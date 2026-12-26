@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import { Bot, Building2, CornerDownLeft, ShieldAlert, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { ProblemError, identity, identityKeys, type ConsentRequest, type Role } from '@owletly/sdk'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { AuthLayout, Button, Checkbox, Field, OwlLoader, Select, cn } from '@owletly/ui'
+import { AuthLayout, Button, Checkbox, OwlLoader, SelectField, cn } from '@owletly/ui'
 
 type Scope = 'mcp:read' | 'mcp:write'
 
@@ -158,20 +158,17 @@ function Consent({ req }: { req: ConsentRequest }) {
         {!scopes.length ? <p className="text-xs text-degraded">Tick at least one, or deny the request.</p> : null}
       </fieldset>
 
-      <Field
+      <SelectField
         label="Acts as"
         help={`${req.roles.find((r) => r.role === role)?.description ?? ''} It can never do more than this role, nor act as the owner. Orders above your confirmation amount wait for a person.`}
-      >
-        <Select
-          value={role}
-          disabled={busy}
-          onChange={(e) => {
-            setRole(e.target.value as Role)
-            setRoleTouched(true)
-          }}
-          options={req.roles.map((r) => ({ value: r.role, label: r.role.charAt(0).toUpperCase() + r.role.slice(1) }))}
-        />
-      </Field>
+        value={role}
+        disabled={busy}
+        onChange={(e) => {
+          setRole(e.target.value as Role)
+          setRoleTouched(true)
+        }}
+        options={req.roles.map((r) => ({ value: r.role, label: r.role.charAt(0).toUpperCase() + r.role.slice(1) }))}
+      />
 
       {extraNotes(req.notes).length ? (
         <ul className="flex flex-col gap-1.5 text-xs text-fg-muted">

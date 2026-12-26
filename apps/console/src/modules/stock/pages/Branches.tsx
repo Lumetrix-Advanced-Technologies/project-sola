@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Clock, Phone, Store, Warehouse as WarehouseIcon } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { stock, stockKeys, type Address, type Branch, type BranchInput, type BranchPatch, type Warehouse } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Card, CardBody, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, Input, Select, useToast } from '@owletly/ui'
+import { Badge, Card, CardBody, Checkbox, ConfirmDialog, EmptyState, Field, FormDialog, Input, Select, SelectField, TextField, useToast } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { PlaceActions, PlaceBadges, PlaceCardHeader, PlaceSkeletons, placeOrder } from '../components/PlaceCard'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -86,96 +86,65 @@ function BranchDialog({ branch, warehouses, onClose }: { branch?: Branch; wareho
   const err = (f: string) => local[f] ?? fieldError(save.error, f)
   const set = (k: keyof Address, v: string) => setAddr((a) => ({ ...a, [k]: v }))
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       size="lg"
       title={branch ? `Edit ${branch.code}` : 'New branch'}
       description={branch ? undefined : 'A shop, outlet or office. It gets its own warehouse (or adopts one of yours); its orders ship from there.'}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} onClick={submit}>
-            {branch ? 'Save branch' : 'Create branch'}
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={branch ? 'Save branch' : 'Create branch'}
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form
-        noValidate
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        {save.error ? <ProblemNotice error={save.error} compact handledFields={['code', 'name', 'address', 'trade_licence', 'bin', 'phone', 'timezone', 'opening_hours']} /> : null}
-        <div className="grid gap-4 sm:grid-cols-[9rem_1fr]">
-          <Field label="Code" required={!branch} error={err('code')} help={branch ? 'Fixed.' : undefined}>
-            <Input value={code} disabled={Boolean(branch)} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s/g, ''))} className="font-mono" placeholder="CTG" />
-          </Field>
-          <Field label="Name" required error={err('name')}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Chattogram Agrabad" />
-          </Field>
-        </div>
-        <Field label="Address" error={err('address.line1') ?? err('address')}>
-          <Input value={addr.line1} onChange={(e) => set('line1', e.target.value)} placeholder="Shop, building, road" />
+      {save.error ? <ProblemNotice error={save.error} compact handledFields={['code', 'name', 'address', 'trade_licence', 'bin', 'phone', 'timezone', 'opening_hours']} /> : null}
+      <div className="grid gap-4 sm:grid-cols-[9rem_1fr]">
+        <Field label="Code" required={!branch} error={err('code')} help={branch ? 'Fixed.' : undefined}>
+          <Input value={code} disabled={Boolean(branch)} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s/g, ''))} className="font-mono" placeholder="CTG" />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Area" error={err('address.area')}>
-            <Input value={addr.area ?? ''} onChange={(e) => set('area', e.target.value)} placeholder="Agrabad" />
-          </Field>
-          <Field label="District" error={err('address.district')}>
-            <Input value={addr.district ?? ''} onChange={(e) => set('district', e.target.value)} placeholder="Chattogram" />
-          </Field>
-          <Field label="Post code" error={err('address.post_code')}>
-            <Input value={addr.post_code ?? ''} onChange={(e) => set('post_code', e.target.value)} inputMode="numeric" />
-          </Field>
+        <TextField label="Name" required error={err('name')} value={name} onChange={(e) => setName(e.target.value)} placeholder="Chattogram Agrabad" />
+      </div>
+      <TextField label="Address" error={err('address.line1') ?? err('address')} value={addr.line1} onChange={(e) => set('line1', e.target.value)} placeholder="Shop, building, road" />
+      <div className="grid gap-4 sm:grid-cols-3">
+        <TextField label="Area" error={err('address.area')} value={addr.area ?? ''} onChange={(e) => set('area', e.target.value)} placeholder="Agrabad" />
+        <TextField label="District" error={err('address.district')} value={addr.district ?? ''} onChange={(e) => set('district', e.target.value)} placeholder="Chattogram" />
+        <TextField label="Post code" error={err('address.post_code')} value={addr.post_code ?? ''} onChange={(e) => set('post_code', e.target.value)} inputMode="numeric" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <TextField label="Trade licence" error={err('trade_licence')} help="The outlet's own, if it has one." value={licence} onChange={(e) => setLicence(e.target.value)} placeholder="TRAD/CCC/118204/2026" />
+        <TextField label="BIN" error={err('bin')} help="VAT registration, when the outlet is registered." value={bin} onChange={(e) => setBin(e.target.value)} placeholder="004512789-0101" />
+        <TextField label="Phone" error={err('phone')} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="+8801811000002" />
+      </div>
+      <SelectField label="Time zone" error={err('timezone')} value={timezone} onChange={(e) => setTimezone(e.target.value)} options={[...new Set([timezone, ...TIMEZONES])].map((z) => ({ value: z, label: z }))} />
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium text-fg">Opening hours</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {DAYS.map((d) => (
+            <Field key={d.key} label={d.label} error={err(`opening_hours.${d.key}`)}>
+              <Input value={hours[d.key] ?? ''} onChange={(e) => setHours((h) => ({ ...h, [d.key]: e.target.value }))} placeholder="10:00-21:00 or closed" className="tabular-nums" />
+            </Field>
+          ))}
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Trade licence" error={err('trade_licence')} help="The outlet's own, if it has one.">
-            <Input value={licence} onChange={(e) => setLicence(e.target.value)} placeholder="TRAD/CCC/118204/2026" />
-          </Field>
-          <Field label="BIN" error={err('bin')} help="VAT registration, when the outlet is registered.">
-            <Input value={bin} onChange={(e) => setBin(e.target.value)} placeholder="004512789-0101" />
-          </Field>
-          <Field label="Phone" error={err('phone')}>
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="+8801811000002" />
-          </Field>
-        </div>
-        <Field label="Time zone" error={err('timezone')}>
-          <Select value={timezone} onChange={(e) => setTimezone(e.target.value)} options={[...new Set([timezone, ...TIMEZONES])].map((z) => ({ value: z, label: z }))} />
+      </fieldset>
+      {!branch ? (
+        <Field label="Warehouse" help="Leave empty to create a warehouse with the branch's code. A warehouse that is another branch's default cannot be adopted.">
+          <Select
+            value={warehouseId}
+            onChange={(e) => setWarehouseId(e.target.value)}
+            options={[{ value: '', label: 'Create a new warehouse' }, ...warehouses.filter((w) => !w.archived_at).map((w) => ({ value: w.id, label: `${w.code}, ${w.name}` }))]}
+          />
         </Field>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-fg">Opening hours</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {DAYS.map((d) => (
-              <Field key={d.key} label={d.label} error={err(`opening_hours.${d.key}`)}>
-                <Input value={hours[d.key] ?? ''} onChange={(e) => setHours((h) => ({ ...h, [d.key]: e.target.value }))} placeholder="10:00-21:00 or closed" className="tabular-nums" />
-              </Field>
-            ))}
-          </div>
-        </fieldset>
-        {!branch ? (
-          <Field label="Warehouse" help="Leave empty to create a warehouse with the branch's code. A warehouse that is another branch's default cannot be adopted.">
-            <Select
-              value={warehouseId}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              options={[{ value: '', label: 'Create a new warehouse' }, ...warehouses.filter((w) => !w.archived_at).map((w) => ({ value: w.id, label: `${w.code}, ${w.name}` }))]}
-            />
-          </Field>
-        ) : null}
-        <Checkbox
-          checked={isDefault}
-          disabled={branch?.is_default}
-          onChange={(e) => setIsDefault(e.target.checked)}
-          label="Default branch"
-          description="Orders, moves and entries that name no branch belong here. The default branch cannot be archived; make another one the default instead."
-        />
-      </form>
-    </Dialog>
+      ) : null}
+      <Checkbox
+        checked={isDefault}
+        disabled={branch?.is_default}
+        onChange={(e) => setIsDefault(e.target.checked)}
+        label="Default branch"
+        description="Orders, moves and entries that name no branch belong here. The default branch cannot be archived; make another one the default instead."
+      />
+    </FormDialog>
   )
 }
 

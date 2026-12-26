@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, Pencil } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { billing, billingKeys, type BusinessStatus, type TaxProfileInput, type TaxProfileView } from '@owletly/sdk/modules/billing'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Dialog, Field, Input, Select, Skeleton, Textarea, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, FormDialog, Input, SelectField, Skeleton, TextField, TextareaField, useToast } from '@owletly/ui'
 import { OwnerGate } from './PayButton'
 import { missingText } from '../lib/tax'
 import { ProblemNotice } from '../../payments/lib/problem'
@@ -112,63 +112,51 @@ function TaxDetailsDialog({ profile: p, onClose }: { profile: TaxProfileView; on
     },
   )
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title="Tax details"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
-            Save details
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form={false}
+      bodyClassName="flex flex-col gap-4 text-sm"
+      submitLabel="Save details"
+      pending={save.isPending}
+      onSubmit={() => save.mutate()}
     >
-      <div className="flex flex-col gap-4 text-sm">
-        <Field label="Legal name" help="As registered with the tax authority.">
-          <Input value={f.legal_name} onChange={(e) => set('legal_name', e.target.value)} maxLength={200} autoComplete="organization" />
-        </Field>
-        <Field label="Address">
-          <Textarea value={f.address} onChange={(e) => set('address', e.target.value)} rows={2} maxLength={400} autoComplete="street-address" />
-        </Field>
-        <Field label={p.id_label} help={p.country === 'BD' ? 'Your 13-digit Business Identification Number.' : p.country === 'AU' ? 'Your 11-digit Australian Business Number.' : undefined}>
-          <Input value={f.tax_id} onChange={(e) => set('tax_id', e.target.value)} maxLength={40} inputMode="numeric" className="font-mono" />
-        </Field>
-        {p.asks.includes('business_status') ? (
-          <Field label="Buying as">
-            <Select
-              value={f.business_status}
-              onChange={(e) => set('business_status', e.target.value as BusinessStatus)}
-              options={[
-                { value: 'unknown', label: 'Not declared' },
-                { value: 'business', label: 'A business' },
-                { value: 'consumer', label: 'Not a business' },
-              ]}
-            />
-          </Field>
-        ) : null}
-        {p.asks.includes('withholding_entity') ? (
-          <Checkbox
-            checked={f.withholding_entity}
-            onChange={(e) => set('withholding_entity', e.target.checked)}
-            label="We deduct VAT at source (VDS)"
-            description="Any limited company, or turnover of Tk 10 crore or more. You then pay invoices net of VAT and send the Mushak-6.6 certificate."
-          />
-        ) : null}
-        {p.asks.includes('australian_establishment') ? (
-          <Checkbox
-            checked={f.australian_establishment}
-            onChange={(e) => set('australian_establishment', e.target.checked)}
-            label="Owletly is used by an entity or branch in Australia"
-            description="Decides whether Australian GST applies to your invoices."
-          />
-        ) : null}
-        <p className="text-xs text-fg-subtle">Applies to invoices issued after you save. Owletly does not give tax advice; ask your adviser if unsure.</p>
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-      </div>
-    </Dialog>
+      <TextField label="Legal name" help="As registered with the tax authority." value={f.legal_name} onChange={(e) => set('legal_name', e.target.value)} maxLength={200} autoComplete="organization" />
+      <TextareaField label="Address" value={f.address} onChange={(e) => set('address', e.target.value)} rows={2} maxLength={400} autoComplete="street-address" />
+      <Field label={p.id_label} help={p.country === 'BD' ? 'Your 13-digit Business Identification Number.' : p.country === 'AU' ? 'Your 11-digit Australian Business Number.' : undefined}>
+        <Input value={f.tax_id} onChange={(e) => set('tax_id', e.target.value)} maxLength={40} inputMode="numeric" className="font-mono" />
+      </Field>
+      {p.asks.includes('business_status') ? (
+        <SelectField
+          label="Buying as"
+          value={f.business_status}
+          onChange={(e) => set('business_status', e.target.value as BusinessStatus)}
+          options={[
+            { value: 'unknown', label: 'Not declared' },
+            { value: 'business', label: 'A business' },
+            { value: 'consumer', label: 'Not a business' },
+          ]}
+        />
+      ) : null}
+      {p.asks.includes('withholding_entity') ? (
+        <Checkbox
+          checked={f.withholding_entity}
+          onChange={(e) => set('withholding_entity', e.target.checked)}
+          label="We deduct VAT at source (VDS)"
+          description="Any limited company, or turnover of Tk 10 crore or more. You then pay invoices net of VAT and send the Mushak-6.6 certificate."
+        />
+      ) : null}
+      {p.asks.includes('australian_establishment') ? (
+        <Checkbox
+          checked={f.australian_establishment}
+          onChange={(e) => set('australian_establishment', e.target.checked)}
+          label="Owletly is used by an entity or branch in Australia"
+          description="Decides whether Australian GST applies to your invoices."
+        />
+      ) : null}
+      <p className="text-xs text-fg-subtle">Applies to invoices issued after you save. Owletly does not give tax advice; ask your adviser if unsure.</p>
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+    </FormDialog>
   )
 }

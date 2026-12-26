@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ProblemError, describeError } from '@owletly/sdk'
 import { ops, opsKeys, type ActionResult, type ModuleDetail, type RunActionInput } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, ConfirmDialog, Field, StatusPill, Textarea, Tooltip, cn } from '@owletly/ui'
+import { Badge, ConfirmDialog, StatusPill, TextareaField, Tooltip, cn } from '@owletly/ui'
 import { LEVEL_LOOK, platformLook, type ConnLevel, type ConnVerdict, type ConnectHealth, type VerdictedRow } from '../../lib/connect'
 import { ProblemNotice } from '../../components/QueryState'
 import { connectKeys, type Tone } from '../../lib/connectReads'
@@ -141,9 +141,7 @@ export function ReasonDialog({
     >
       <div className="flex flex-col gap-4">
         {children}
-        <Field label="Reason" required={reasonRequired} help={reasonHelp}>
-          <Textarea rows={2} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder={reasonPlaceholder} />
-        </Field>
+        <TextareaField label="Reason" required={reasonRequired} help={reasonHelp} rows={2} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder={reasonPlaceholder} />
       </div>
     </ConfirmDialog>
   )

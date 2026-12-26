@@ -5,6 +5,7 @@
 # loc AREA... CODE    scc's Code column of the area as measure.sh prints it; it fails above CODE plus the margin
 # margin PERCENT      the room an area has above its budget before the check fails
 # file-lines MAX      no hand-written Go, TypeScript, JavaScript or Python file is longer than MAX lines
+# wide-lines COLS MAX at most MAX hand-written TypeScript and TSX lines (apps, packages) are wider than COLS columns
 # knip KIND MAX       knip's count of KIND (exports, types, files, unlisted, dependencies, devDependencies)
 # jscpd LANG MAX      jscpd's clones per language (ts: TypeScript and TSX; go; py), tests included
 
@@ -32,6 +33,10 @@ loc py brain 12873
 loc py brain tests 6218
 
 file-lines 800
+
+# wide-lines: R3 moved call sites onto its kits only while the new line stayed within 240 columns (compaction.md §16);
+# the lines already wider stay counted, and the count may only go down
+wide-lines 240 318
 
 # knip: no unused export, type or file, and no unlisted dependency. The 12 files K6 counted were entry points knip did
 # not know, now declared in knip.json; the 23 unlisted imports are listed in their workspaces' package.json, and the

@@ -12,14 +12,14 @@ import {
   DateTime,
   Field,
   IconButton,
-  Input,
   Money,
   PageContainer,
   PageHeader,
-  Select,
+  SelectField,
   TabList,
   TabPanel,
   Tabs,
+  TextField,
   Textarea,
   Tooltip,
   buttonClass,
@@ -27,7 +27,7 @@ import {
   useToast,
   type Column,
 } from '@owletly/ui'
-import { ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { ProblemNotice, SectionTitle, TitledSection } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { deskKeys, runAction, useReadAction } from '../../lib/actions'
 import {
@@ -192,15 +192,14 @@ function WithholdingDesk({ now = new Date() }: { now?: Date }) {
           </IconButton>
         </Tooltip>
       </div>
-      <section aria-labelledby="wh-reviews-h" className="flex flex-col gap-3">
-        <SectionTitle
-          id="wh-reviews-h"
-          description="A Bangladeshi workspace that says it withholds VAT at source pays invoices net of VAT only after you approve. Check the BIN on the NBR’s register and that the customer is a limited company or has a turnover of Tk 10 crore or more. Until then its invoices carry the full VAT."
-        >
-          Declarations to review
-        </SectionTitle>
+      <TitledSection
+        id="wh-reviews-h"
+        className="flex flex-col gap-3"
+        title="Declarations to review"
+        description="A Bangladeshi workspace that says it withholds VAT at source pays invoices net of VAT only after you approve. Check the BIN on the NBR’s register and that the customer is a limited company or has a turnover of Tk 10 crore or more. Until then its invoices carry the full VAT."
+      >
         <DataTable columns={reviewCols} rows={w.reviews} loading={q.isPending} getRowId={(r) => r.tenant_id} density="compact" caption="Withholding declarations waiting for review" empty="No declaration waits for review." />
-      </section>
+      </TitledSection>
       <section aria-labelledby="wh-late-h" className="flex flex-col gap-3">
         <SectionTitle id="wh-late-h" description={`Invoices paid net of VAT whose Mushak-6.6 certificate is past its ${w.certificateDays}-day deadline. The named chaser gets this list daily.`}>
           Late certificates
@@ -344,25 +343,22 @@ function RefundsDesk() {
     },
   ]
   return (
-    <section aria-labelledby="refunds-h" className="flex flex-col gap-3">
-      <SectionTitle
-        id="refunds-h"
-        description="A duplicate payment goes back to the wallet or card it came from, automatically where the provider allows. A credit instead of a refund needs the merchant’s request in writing (P2-09)."
-        aside={
-          <Field label="Show" className="w-40">
-            <Select size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={REFUND_FILTERS} />
-          </Field>
-        }
-      >
-        Refunds
-      </SectionTitle>
+    <TitledSection
+      id="refunds-h"
+      className="flex flex-col gap-3"
+      title="Refunds"
+      description="A duplicate payment goes back to the wallet or card it came from, automatically where the provider allows. A credit instead of a refund needs the merchant’s request in writing (P2-09)."
+      aside={
+        <SelectField label="Show" fieldClassName="w-40" size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={REFUND_FILTERS} />
+      }
+    >
       {q.isError ? (
         <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
       ) : (
         <DataTable columns={cols} rows={rows} loading={q.isPending} getRowId={(r) => r.id} density="compact" caption="Refunds" empty={status === 'manual_required' ? 'No refund needs you.' : 'No refund here.'} />
       )}
       <ResolveDialog refund={resolving} onClose={() => setResolving(null)} />
-    </section>
+    </TitledSection>
   )
 }
 
@@ -422,14 +418,10 @@ function ResolveDialog({ refund, onClose }: { refund: RefundRow | null; onClose:
           ))}
         </fieldset>
         {resolution === 'refunded' ? (
-          <Field label="Provider’s refund reference" required>
-            <Input value={reference} maxLength={160} onChange={(e) => setReference(e.target.value)} />
-          </Field>
+          <TextField label="Provider’s refund reference" required value={reference} maxLength={160} onChange={(e) => setReference(e.target.value)} />
         ) : null}
         {resolution === 'credit' ? (
-          <Field label="The written request" required help="Where the merchant asked for a credit, such as the email’s date and subject.">
-            <Input value={written} maxLength={160} onChange={(e) => setWritten(e.target.value)} />
-          </Field>
+          <TextField label="The written request" required help="Where the merchant asked for a credit, such as the email’s date and subject." value={written} maxLength={160} onChange={(e) => setWritten(e.target.value)} />
         ) : null}
         {resolution === 'credit' ? (
           <p className="flex items-start gap-2 text-xs text-fg-muted">

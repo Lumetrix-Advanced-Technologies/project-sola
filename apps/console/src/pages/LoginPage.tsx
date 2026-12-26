@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { Eye, EyeOff, Info, LockKeyhole, TriangleAlert } from 'lucide-react'
 import { ProblemError, describeError, identity, needsSecondStep, suspendedSignIn, type AuthResult, type SuspendedSignIn } from '@owletly/sdk'
 import { useAuthStore, useOwletlyClient, useSession, useOwletlyMutation } from '@owletly/sdk/react'
-import { AuthLayout, Button, Field, IconButton, Input, NewPasswordForm, OwlMark, TwoStepCodeForm } from '@owletly/ui'
+import { AuthLayout, Button, Field, IconButton, Input, NewPasswordForm, OwlMark, TextField, TwoStepCodeForm } from '@owletly/ui'
 import { ALPHA, SUPPORT_EMAIL, testerAgreementUrl } from '../app/alpha'
 import { takeSignOutReason } from '../app/signout'
 import { SuspendedWorkspacePanel } from '../shell/SuspendedWorkspace'
@@ -242,18 +242,7 @@ export function LoginPage() {
           </div>
 
           <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-4" noValidate>
-            <Field label="Work email" required>
-              <Input
-                type="email"
-                size="lg"
-                autoComplete="username"
-                inputMode="email"
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-              />
-            </Field>
+            <TextField label="Work email" required type="email" size="lg" autoComplete="username" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
             <Field label="Password" required>
               <Input
                 type={reveal ? 'text' : 'password'}

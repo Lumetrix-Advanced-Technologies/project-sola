@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router'
 import { CircleCheck, MailCheck } from 'lucide-react'
 import { identity } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, Field, Input, OwlLoader, buttonClass } from '@owletly/ui'
+import { Button, OwlLoader, TextField, buttonClass } from '@owletly/ui'
 import { RecoveryAlert, RecoveryLayout, emailFrom, recoveryMessage } from './ForgotPage'
 
 /**
@@ -48,9 +48,7 @@ function Inbox({ email: initial, reason }: { email: string; reason: 'sign-up' | 
       ) : (
         <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-4" noValidate>
           {initial && reason !== 'expired' ? null : (
-            <Field label="Work email" required>
-              <Input type="email" size="lg" autoComplete="username" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-            </Field>
+            <TextField label="Work email" required type="email" size="lg" autoComplete="username" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
           )}
           {message ? <RecoveryAlert>{message}</RecoveryAlert> : null}
           <Button type="submit" variant={initial && reason !== 'expired' ? 'secondary' : 'primary'} size="lg" fullWidth loading={resend.isPending} disabled={!email.trim()}>

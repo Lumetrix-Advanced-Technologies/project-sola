@@ -116,3 +116,15 @@ export function SectionTitle({ id, children, aside, description }: { id?: string
     </div>
   )
 }
+
+/** A page section under its SectionTitle, labelled by it (`anchor` is the section's own id, for links to it). */
+export function TitledSection({ id, anchor, className, title, description, aside, children }: { id: string; anchor?: string; className?: string; title: ReactNode; description?: ReactNode; aside?: ReactNode; children?: ReactNode }) {
+  return (
+    <section aria-labelledby={id} id={anchor} className={className}>
+      <SectionTitle id={id} description={description} aside={aside}>
+        {title}
+      </SectionTitle>
+      {children}
+    </section>
+  )
+}

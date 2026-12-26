@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { ArrowRight, Bell, KeyRound, Landmark, ScrollText, ShieldCheck, Store, Users, type LucideIcon } from 'lucide-react'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
+import { KeyValue, PageContainer, PageHeader, SectionCard, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
 import { useSubscription } from '../modules/billing/lib/queries'
 import { canReadBilling } from '../modules/payments/lib/access'
 import { TwoStepCard } from './settings/TwoStepCard'
@@ -72,23 +72,20 @@ export function Component() {
   return (
     <PageContainer width="narrow">
       <PageHeader title="Workspace settings" description="Your business details, the people who can sign in, and keys for connected tools." />
-      <Card className="mb-6">
-        <CardHeader title="Business" />
-        <CardBody>
-          {me.isPending ? (
-            <Skeleton className="h-16 w-full" />
-          ) : (
-            <KeyValue
-              items={[
-                { label: 'Name', value: me.data?.tenant?.name },
-                { label: 'Workspace id', value: me.data?.tenant?.slug, mono: true, copy: me.data?.tenant?.slug },
-                { label: 'Country', value: me.data?.tenant?.country },
-                ...(seesPlan ? [{ label: 'Plan', value: sub.data?.plan_name }] : []),
-              ]}
-            />
-          )}
-        </CardBody>
-      </Card>
+      <SectionCard className="mb-6" title="Business">
+        {me.isPending ? (
+          <Skeleton className="h-16 w-full" />
+        ) : (
+          <KeyValue
+            items={[
+              { label: 'Name', value: me.data?.tenant?.name },
+              { label: 'Workspace id', value: me.data?.tenant?.slug, mono: true, copy: me.data?.tenant?.slug },
+              { label: 'Country', value: me.data?.tenant?.country },
+              ...(seesPlan ? [{ label: 'Plan', value: sub.data?.plan_name }] : []),
+            ]}
+          />
+        )}
+      </SectionCard>
       <TwoStepCard />
       <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
         {AREAS.map(({ icon: Icon, title, text, to, linkLabel }) => (

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Store } from 'lucide-react'
 import { ops, opsKeys, type TenantDetail } from '@owletly/sdk/modules/ops'
 import type { PosDay, PosDayFigures } from '@owletly/sdk/modules/pos'
-import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Money, Skeleton } from '@owletly/ui'
+import { Badge, Button, Money, SectionCard, Skeleton, TextField } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { useAuditedQuery } from '../../lib/audited'
 import { useAccessReason } from '../../lib/access'
@@ -29,41 +29,37 @@ export function PosDayCard({ t }: { t: TenantDetail }) {
 
   return (
     <section aria-labelledby="tenant-pos-h">
-      <Card>
-        <CardHeader
-          title={
-            <span id="tenant-pos-h" className="inline-flex items-center gap-2">
-              <Store className="size-4 text-fg-subtle" aria-hidden="true" />
-              POS day
-            </span>
-          }
-          description="Counter sales of one day. Cashiers record wallet and card payments taken on the merchant’s own QR or terminal; Owletly takes no money at the counter."
-        />
-        <CardBody className="flex flex-col gap-4">
-          {t.modules.pos === false ? (
-            <p className="text-sm text-fg-muted">owlERP POS is off for this tenant.</p>
-          ) : (
-            <form
-              className="flex flex-wrap items-end gap-3"
-              onSubmit={(e) => {
-                e.preventDefault()
-                setAsked(date)
-              }}
-            >
-              <Field label="Day" help="Empty: today in the workspace’s time zone.">
-                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              </Field>
-              <Button type="submit" size="sm" variant="secondary">
-                Read the day
-              </Button>
-              <span className="basis-full text-xs text-fg-subtle">Reads this workspace’s counter figures: recorded in its audit log with your access reason.</span>
-            </form>
-          )}
-          {asked !== null && q.isPending ? <Skeleton className="h-32 w-full" /> : null}
-          {q.isError ? <ProblemNotice error={q.error} compact onRetry={() => void q.refetch()} /> : null}
-          {q.data ? <DayView d={q.data} /> : null}
-        </CardBody>
-      </Card>
+      <SectionCard
+        title={
+          <span id="tenant-pos-h" className="inline-flex items-center gap-2">
+            <Store className="size-4 text-fg-subtle" aria-hidden="true" />
+            POS day
+          </span>
+        }
+        description="Counter sales of one day. Cashiers record wallet and card payments taken on the merchant’s own QR or terminal; Owletly takes no money at the counter."
+        bodyClassName="flex flex-col gap-4"
+      >
+        {t.modules.pos === false ? (
+          <p className="text-sm text-fg-muted">owlERP POS is off for this tenant.</p>
+        ) : (
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setAsked(date)
+            }}
+          >
+            <TextField label="Day" help="Empty: today in the workspace’s time zone." type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <Button type="submit" size="sm" variant="secondary">
+              Read the day
+            </Button>
+            <span className="basis-full text-xs text-fg-subtle">Reads this workspace’s counter figures: recorded in its audit log with your access reason.</span>
+          </form>
+        )}
+        {asked !== null && q.isPending ? <Skeleton className="h-32 w-full" /> : null}
+        {q.isError ? <ProblemNotice error={q.error} compact onRetry={() => void q.refetch()} /> : null}
+        {q.data ? <DayView d={q.data} /> : null}
+      </SectionCard>
     </section>
   )
 }

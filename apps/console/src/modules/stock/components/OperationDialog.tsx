@@ -3,7 +3,7 @@ import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type Location, type Operation, type OperationInput, type OperationLineInput } from '@owletly/sdk/modules/stock'
-import { Button, Dialog, Field, IconButton, Input, Select, Textarea, cn, useToast } from '@owletly/ui'
+import { Button, Field, FormDialog, IconButton, Input, Select, TextField, TextareaField, cn, useToast } from '@owletly/ui'
 import { ProductPicker } from './ProductPicker'
 import { Segmented } from './bits'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -195,104 +195,87 @@ export function OperationDialog({ kind: initialKind = 'adjustment', productId = 
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       size="lg"
       title={copy.title}
       description={copy.description}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} onClick={submit}>
-            {copy.title}
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={copy.title}
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form
-        noValidate
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        <Segmented<OpKind>
-          label="Kind of move"
-          value={kind}
-          onChange={setKind}
-          options={(['adjustment', 'transfer', 'write_off', 'receipt'] as const).map((k) => ({ value: k, label: KIND_COPY[k].label }))}
-        />
-        {save.error ? <ProblemNotice error={save.error} compact handledFields={['lines']} /> : null}
-        <ol className="flex flex-col gap-3">
-          {resolved.map((l, i) => (
-            <li key={l.key} className="flex flex-col gap-3 rounded-lg border border-line bg-surface-2/40 p-3">
-              <div className="flex items-start gap-2">
-                <Field label={`Product${resolved.length > 1 ? ` ${i + 1}` : ''}`} error={err(`lines.${i}.product_id`)} className="min-w-0 flex-1">
-                  <ProductPicker value={l.product_id} onChange={(id) => update(l.key, { product_id: id })} />
+      <Segmented<OpKind>
+        label="Kind of move"
+        value={kind}
+        onChange={setKind}
+        options={(['adjustment', 'transfer', 'write_off', 'receipt'] as const).map((k) => ({ value: k, label: KIND_COPY[k].label }))}
+      />
+      {save.error ? <ProblemNotice error={save.error} compact handledFields={['lines']} /> : null}
+      <ol className="flex flex-col gap-3">
+        {resolved.map((l, i) => (
+          <li key={l.key} className="flex flex-col gap-3 rounded-lg border border-line bg-surface-2/40 p-3">
+            <div className="flex items-start gap-2">
+              <Field label={`Product${resolved.length > 1 ? ` ${i + 1}` : ''}`} error={err(`lines.${i}.product_id`)} className="min-w-0 flex-1">
+                <ProductPicker value={l.product_id} onChange={(id) => update(l.key, { product_id: id })} />
+              </Field>
+              {resolved.length > 1 ? (
+                <IconButton aria-label={`Remove line ${i + 1}`} size="sm" className="mt-6" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                  <Trash2 />
+                </IconButton>
+              ) : null}
+            </div>
+            <div className={cn('grid gap-3', kind === 'transfer' ? 'sm:grid-cols-3' : kind === 'receipt' ? 'sm:grid-cols-3' : 'sm:grid-cols-[1fr_auto_8rem]')}>
+              <Field label={kind === 'transfer' ? 'From' : 'Location'} error={err(`lines.${i}.location_id`) ?? err(`lines.${i}.from_location_id`)}>
+                <LocationSelect value={l.location_id} onChange={(v) => update(l.key, { location_id: v })} locations={locations.list} warehouses={whMap} placeholder="Pick a location" />
+              </Field>
+              {kind === 'transfer' ? (
+                <Field label="To" error={err(`lines.${i}.to_location_id`)}>
+                  <LocationSelect value={l.to_location_id} onChange={(v) => update(l.key, { to_location_id: v })} locations={locations.list} warehouses={whMap} placeholder="Pick a location" />
                 </Field>
-                {resolved.length > 1 ? (
-                  <IconButton aria-label={`Remove line ${i + 1}`} size="sm" className="mt-6" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
-                    <Trash2 />
-                  </IconButton>
-                ) : null}
-              </div>
-              <div className={cn('grid gap-3', kind === 'transfer' ? 'sm:grid-cols-3' : kind === 'receipt' ? 'sm:grid-cols-3' : 'sm:grid-cols-[1fr_auto_8rem]')}>
-                <Field label={kind === 'transfer' ? 'From' : 'Location'} error={err(`lines.${i}.location_id`) ?? err(`lines.${i}.from_location_id`)}>
-                  <LocationSelect value={l.location_id} onChange={(v) => update(l.key, { location_id: v })} locations={locations.list} warehouses={whMap} placeholder="Pick a location" />
+              ) : null}
+              {kind === 'adjustment' ? (
+                <Field label="How">
+                  <Segmented<'counted' | 'delta'>
+                    label="Adjustment type"
+                    value={l.mode}
+                    onChange={(v) => update(l.key, { mode: v })}
+                    options={[
+                      { value: 'counted', label: 'Counted' },
+                      { value: 'delta', label: 'Change by' },
+                    ]}
+                    className="h-8.5 items-center"
+                  />
                 </Field>
-                {kind === 'transfer' ? (
-                  <Field label="To" error={err(`lines.${i}.to_location_id`)}>
-                    <LocationSelect value={l.to_location_id} onChange={(v) => update(l.key, { to_location_id: v })} locations={locations.list} warehouses={whMap} placeholder="Pick a location" />
-                  </Field>
-                ) : null}
-                {kind === 'adjustment' ? (
-                  <Field label="How">
-                    <Segmented<'counted' | 'delta'>
-                      label="Adjustment type"
-                      value={l.mode}
-                      onChange={(v) => update(l.key, { mode: v })}
-                      options={[
-                        { value: 'counted', label: 'Counted' },
-                        { value: 'delta', label: 'Change by' },
-                      ]}
-                      className="h-8.5 items-center"
-                    />
-                  </Field>
-                ) : null}
-                <Field
-                  label={kind === 'adjustment' ? (l.mode === 'counted' ? 'Counted' : 'Change (+/−)') : 'Quantity'}
-                  error={err(`lines.${i}.qty`) ?? err(`lines.${i}.counted_qty`)}
-                >
-                  <Input inputMode="decimal" value={l.qty} onChange={(e) => update(l.key, { qty: e.target.value })} placeholder={kind === 'adjustment' && l.mode === 'delta' ? '-2' : '10'} className="tabular-nums" />
+              ) : null}
+              <Field
+                label={kind === 'adjustment' ? (l.mode === 'counted' ? 'Counted' : 'Change (+/−)') : 'Quantity'}
+                error={err(`lines.${i}.qty`) ?? err(`lines.${i}.counted_qty`)}
+              >
+                <Input inputMode="decimal" value={l.qty} onChange={(e) => update(l.key, { qty: e.target.value })} placeholder={kind === 'adjustment' && l.mode === 'delta' ? '-2' : '10'} className="tabular-nums" />
+              </Field>
+              {kind === 'receipt' ? (
+                <Field label="Unit cost" error={err(`lines.${i}.unit_cost_minor`)} help="Optional.">
+                  <MoneyInput currency={currencyOf(l.product_id)} value={l.unit_cost} onChange={(e) => update(l.key, { unit_cost: e.target.value })} />
                 </Field>
-                {kind === 'receipt' ? (
-                  <Field label="Unit cost" error={err(`lines.${i}.unit_cost_minor`)} help="Optional.">
-                    <MoneyInput currency={currencyOf(l.product_id)} value={l.unit_cost} onChange={(e) => update(l.key, { unit_cost: e.target.value })} />
-                  </Field>
-                ) : null}
-              </div>
-              <LinePreview kind={kind} line={l} />
-            </li>
-          ))}
-        </ol>
-        <div>
-          <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => setLines((ls) => [...ls, newLine(defaultLoc)])}>
-            Add another product
-          </Button>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">
-          <Field label="Reference" help="Optional, e.g. COUNT-NOV." error={err('ref')}>
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} className="font-mono" />
-          </Field>
-          <Field label="Note" error={err('note')}>
-            <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={kind === 'write_off' ? 'Water damage in the Mirpur godown' : 'Why this change'} />
-          </Field>
-        </div>
-      </form>
-    </Dialog>
+              ) : null}
+            </div>
+            <LinePreview kind={kind} line={l} />
+          </li>
+        ))}
+      </ol>
+      <div>
+        <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => setLines((ls) => [...ls, newLine(defaultLoc)])}>
+          Add another product
+        </Button>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">
+        <TextField label="Reference" help="Optional, e.g. COUNT-NOV." error={err('ref')} value={ref} onChange={(e) => setRef(e.target.value)} className="font-mono" />
+        <TextareaField label="Note" error={err('note')} rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={kind === 'write_off' ? 'Water damage in the Mirpur godown' : 'Why this change'} />
+      </div>
+    </FormDialog>
   )
 }

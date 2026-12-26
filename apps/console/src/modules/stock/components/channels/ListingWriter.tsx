@@ -3,7 +3,7 @@ import { ShieldCheck, Sparkles } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import type { Connection } from '@owletly/sdk/modules/connect'
 import { developer, listingJobFinished, type GenerateDrafts, type ListingDraft, type ListingJob } from '@owletly/sdk/modules/developer'
-import { Button, Card, CardBody, CardHeader, Checkbox, EmptyState, OwlLoader, Select, Skeleton, cn, useToast } from '@owletly/ui'
+import { Button, Checkbox, EmptyState, OwlLoader, SectionCard, Select, Skeleton, cn, useToast } from '@owletly/ui'
 import { NO_PERMISSION } from '../../../connect/lib/access'
 import { connectionName } from '../../../connect/lib/platforms'
 import { PlatformTile } from '../../../connect/components/bits'
@@ -237,18 +237,16 @@ export function ListingWriter({ productIds, connections, canManage, onDetails, l
 
   if (!framed) return body
   return (
-    <Card>
-      <CardHeader
-        title={
-          <span className="flex items-center gap-2">
-            <Sparkles className="size-4 text-[var(--product-ink)]" aria-hidden="true" />
-            AI listing writer
-          </span>
-        }
-        description="Channel-ready titles, bullet points and descriptions in English and Bangla, written from this product’s own details. You review every draft before anything goes live."
-      />
-      <CardBody className="pt-0">{body}</CardBody>
-    </Card>
+    <SectionCard
+      title={
+        <span className="flex items-center gap-2">
+          <Sparkles className="size-4 text-[var(--product-ink)]" aria-hidden="true" />
+          AI listing writer
+        </span>
+      }
+      description="Channel-ready titles, bullet points and descriptions in English and Bangla, written from this product’s own details. You review every draft before anything goes live."
+      bodyClassName="pt-0"
+    >{body}</SectionCard>
   )
 }
 

@@ -5,9 +5,6 @@ import type { OrderStatus } from '@owletly/sdk'
 import { sales, salesKeys, type StatsWindow } from '@owletly/sdk/modules/sales'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import {
-  Card,
-  CardBody,
-  CardHeader,
   DataTable,
   DateTime,
   EmptyState,
@@ -15,6 +12,7 @@ import {
   OrderStatusPill,
   PageContainer,
   PageHeader,
+  SectionCard,
   Skeleton,
   StatTile,
   buttonClass,
@@ -170,57 +168,51 @@ export function Component() {
         </p>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader title="Orders by status" description="Where the orders placed in this period are now." />
-            <CardBody>
-              {stats.isPending ? (
-                <BarsSkeleton />
-              ) : statusRows.length ? (
-                <BarList
-                  label="Orders by status"
-                  labelWidth={150}
-                  rows={statusRows.map((r) => ({
-                    key: r.s,
-                    label: (
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/sales/orders?status=${r.s}`)}
-                        className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                        aria-label={`Show ${r.s.replace(/_/g, ' ')} orders`}
-                      >
-                        <OrderStatusPill status={r.s as OrderStatus} />
-                      </button>
-                    ),
-                    value: r.n,
-                    display: r.n.toLocaleString('en-IN'),
-                  }))}
-                />
-              ) : (
-                <p className="py-6 text-center text-sm text-fg-subtle">No orders in this period yet.</p>
-              )}
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader title="Order value by channel" description="Confirmed orders, by where the customer reached you." />
-            <CardBody>
-              {stats.isPending ? (
-                <BarsSkeleton />
-              ) : channelRows.length ? (
-                <BarList
-                  label="Order value by channel"
-                  rows={channelRows.map((r) => ({
-                    key: r.channel,
-                    label: <ChannelName channel={r.channel} />,
-                    value: r.gmv_minor,
-                    display: <Money fraction="auto" minor={r.gmv_minor} currency={cur} compact />,
-                    note: `${r.orders} ${r.orders === 1 ? 'order' : 'orders'}`,
-                  }))}
-                />
-              ) : (
-                <p className="py-6 text-center text-sm text-fg-subtle">No confirmed orders in this period yet.</p>
-              )}
-            </CardBody>
-          </Card>
+          <SectionCard title="Orders by status" description="Where the orders placed in this period are now.">
+            {stats.isPending ? (
+              <BarsSkeleton />
+            ) : statusRows.length ? (
+              <BarList
+                label="Orders by status"
+                labelWidth={150}
+                rows={statusRows.map((r) => ({
+                  key: r.s,
+                  label: (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/sales/orders?status=${r.s}`)}
+                      className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                      aria-label={`Show ${r.s.replace(/_/g, ' ')} orders`}
+                    >
+                      <OrderStatusPill status={r.s as OrderStatus} />
+                    </button>
+                  ),
+                  value: r.n,
+                  display: r.n.toLocaleString('en-IN'),
+                }))}
+              />
+            ) : (
+              <p className="py-6 text-center text-sm text-fg-subtle">No orders in this period yet.</p>
+            )}
+          </SectionCard>
+          <SectionCard title="Order value by channel" description="Confirmed orders, by where the customer reached you.">
+            {stats.isPending ? (
+              <BarsSkeleton />
+            ) : channelRows.length ? (
+              <BarList
+                label="Order value by channel"
+                rows={channelRows.map((r) => ({
+                  key: r.channel,
+                  label: <ChannelName channel={r.channel} />,
+                  value: r.gmv_minor,
+                  display: <Money fraction="auto" minor={r.gmv_minor} currency={cur} compact />,
+                  note: `${r.orders} ${r.orders === 1 ? 'order' : 'orders'}`,
+                }))}
+              />
+            ) : (
+              <p className="py-6 text-center text-sm text-fg-subtle">No confirmed orders in this period yet.</p>
+            )}
+          </SectionCard>
         </div>
 
         <section className="mt-6" aria-labelledby="needs-action">

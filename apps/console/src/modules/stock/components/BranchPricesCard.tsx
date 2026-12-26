@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Pencil, X } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { stock, type BranchPrice, type ProductDetail } from '@owletly/sdk/modules/stock'
-import { Button, Card, CardBody, CardHeader, IconButton, Money, useToast } from '@owletly/ui'
+import { Button, IconButton, Money, SectionCard, useToast } from '@owletly/ui'
 import { ProblemNotice } from '../lib/problem'
 import { PERM, usePermissions } from '../lib/permissions'
 import { useBranchPrices, useBranches, useInvalidateStock } from '../lib/queries'
@@ -57,73 +57,70 @@ export function BranchPricesCard({ product }: { product: ProductDetail }) {
   }
 
   return (
-    <Card>
-      <CardHeader title="Branch prices" description="The price at each branch's counter and branch orders. Online shoppers pay the list price." />
-      <CardBody className="flex flex-col gap-3">
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-        {remove.error ? <ProblemNotice error={remove.error} compact /> : null}
-        <ul className="flex flex-col divide-y divide-line/60">
-          {branches.live.map((b) => {
-            const bp = byBranch.get(b.id)
-            return (
-              <li key={b.id} className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-sm font-medium text-fg">{branchLabel(b)}</span>
-                  <span className="flex items-center gap-1">
-                    {bp ? (
-                      <Money minor={bp.price_minor} currency={bp.currency} fraction="auto" className="font-medium tabular-nums" />
-                    ) : (
-                      <span className="text-sm text-fg-muted">
-                        List price <Money minor={product.list_price_minor} currency={currency} fraction="auto" />
-                      </span>
-                    )}
-                    <Gate allowed={canEdit(b.id)} loading={perms.loading}>
-                      <IconButton
-                        aria-label={`Set the price at ${b.name}`}
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setEditing(b.id)
-                          setLocal(null)
-                          setValue(amountText(bp?.price_minor ?? product.list_price_minor, currency))
-                        }}
-                      >
-                        <Pencil />
-                      </IconButton>
-                    </Gate>
-                    {bp && canEdit(b.id) ? (
-                      <IconButton aria-label={`Remove the price at ${b.name}`} size="sm" variant="ghost" onClick={() => remove.mutate(b.id)}>
-                        <X />
-                      </IconButton>
-                    ) : null}
-                  </span>
-                </div>
-                {editing === b.id ? (
-                  <form
-                    noValidate
-                    className="flex items-start gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      submit(b.id)
-                    }}
-                  >
-                    <div className="flex flex-1 flex-col gap-1">
-                      <MoneyInput aria-label={`Price at ${b.name}`} currency={currency} value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
-                      {local ? <p className="text-xs text-down">{local}</p> : null}
-                    </div>
-                    <Button type="submit" size="sm" variant="primary" loading={save.isPending}>
-                      Save
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-                      Cancel
-                    </Button>
-                  </form>
-                ) : null}
-              </li>
-            )
-          })}
-        </ul>
-      </CardBody>
-    </Card>
+    <SectionCard title="Branch prices" description="The price at each branch's counter and branch orders. Online shoppers pay the list price." bodyClassName="flex flex-col gap-3">
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+      {remove.error ? <ProblemNotice error={remove.error} compact /> : null}
+      <ul className="flex flex-col divide-y divide-line/60">
+        {branches.live.map((b) => {
+          const bp = byBranch.get(b.id)
+          return (
+            <li key={b.id} className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-sm font-medium text-fg">{branchLabel(b)}</span>
+                <span className="flex items-center gap-1">
+                  {bp ? (
+                    <Money minor={bp.price_minor} currency={bp.currency} fraction="auto" className="font-medium tabular-nums" />
+                  ) : (
+                    <span className="text-sm text-fg-muted">
+                      List price <Money minor={product.list_price_minor} currency={currency} fraction="auto" />
+                    </span>
+                  )}
+                  <Gate allowed={canEdit(b.id)} loading={perms.loading}>
+                    <IconButton
+                      aria-label={`Set the price at ${b.name}`}
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditing(b.id)
+                        setLocal(null)
+                        setValue(amountText(bp?.price_minor ?? product.list_price_minor, currency))
+                      }}
+                    >
+                      <Pencil />
+                    </IconButton>
+                  </Gate>
+                  {bp && canEdit(b.id) ? (
+                    <IconButton aria-label={`Remove the price at ${b.name}`} size="sm" variant="ghost" onClick={() => remove.mutate(b.id)}>
+                      <X />
+                    </IconButton>
+                  ) : null}
+                </span>
+              </div>
+              {editing === b.id ? (
+                <form
+                  noValidate
+                  className="flex items-start gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    submit(b.id)
+                  }}
+                >
+                  <div className="flex flex-1 flex-col gap-1">
+                    <MoneyInput aria-label={`Price at ${b.name}`} currency={currency} value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
+                    {local ? <p className="text-xs text-down">{local}</p> : null}
+                  </div>
+                  <Button type="submit" size="sm" variant="primary" loading={save.isPending}>
+                    Save
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                    Cancel
+                  </Button>
+                </form>
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+    </SectionCard>
   )
 }

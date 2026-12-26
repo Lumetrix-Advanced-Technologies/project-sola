@@ -8,20 +8,21 @@ import { stock, stockKeys, type POInput, type POLineInput, type POPatch, type Pu
 import {
   Button,
   Card,
-  CardBody,
   CardHeader,
   ConfirmDialog,
   DateTime,
-  Dialog,
   Field,
+  FormDialog,
   IconButton,
   Input,
   KeyValue,
   Money,
+  SectionCard,
   Select,
   Skeleton,
   SkeletonText,
-  Textarea,
+  TextField,
+  TextareaField,
   cn,
   formatDateTime,
   formatMoney,
@@ -124,79 +125,67 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
       }}
     >
       {save.error ? <ProblemNotice error={save.error} handledFields={['vendor_name', 'vendor_contact_id', 'expected_on', 'note', 'lines']} onRetry={conflict ? () => void qc.invalidateQueries({ queryKey: stockKeys.purchaseOrder(po!.id) }) : undefined} /> : null}
-      <Card>
-        <CardHeader title="Supplier and delivery" />
-        <CardBody className="grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
-          <Field label="Supplier" error={err('vendor_name') ?? err('vendor_contact_id')}>
-            <VendorPicker value={vendor} onChange={setVendor} />
-          </Field>
-          <Field label="Deliver to" error={err('warehouse_id')} help={po ? 'Fixed once created.' : undefined}>
-            <Select
-              value={warehouseId}
-              disabled={Boolean(po)}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              options={[{ value: '', label: `Default (${warehouses.defaultWarehouse?.code ?? 'MAIN'})` }, ...warehouses.list.filter((w) => !w.archived_at).map((w) => ({ value: w.id, label: `${w.code}, ${w.name}` }))]}
-            />
-          </Field>
-          <Field label="Expected on" error={err('expected_on')} help="Dhaka date.">
-            <Input type="date" value={expected} onChange={(e) => setExpected(e.target.value)} />
-          </Field>
-          <Field label="Note for the supplier" error={err('note')} className="md:col-span-3">
-            <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Colours, packing, delivery window" />
-          </Field>
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader title="Lines" description="Leave the unit cost empty to use the product's average cost." />
-        <CardBody className="flex flex-col gap-3">
-          <ol className="flex flex-col gap-3">
-            {lines.map((l, i) => {
-              const p = l.product_id ? index.byId.get(l.product_id) : undefined
-              const q = qtyNumber(parseQtyInput(l.qty) ?? 0)
-              const c = l.cost.trim() ? (parseAmount(l.cost, currency) ?? 0) : (p?.cost_minor ?? 0)
-              return (
-                <li key={l.key} className="grid gap-3 rounded-lg border border-line bg-surface-2/40 p-3 md:grid-cols-[minmax(0,1fr)_6rem_9rem_8rem_auto] md:items-start">
-                  <Field label="Product" error={err(`lines.${i}.product_id`)}>
-                    <ProductPicker value={l.product_id} onChange={(id) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product_id: id } : x)))} filter={(x) => x.type !== 'service' && x.variant_count === 0} />
-                  </Field>
-                  <Field label="Qty" error={err(`lines.${i}.qty`)}>
-                    <Input inputMode="decimal" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} className="tabular-nums" />
-                  </Field>
-                  <Field label="Unit cost" error={err(`lines.${i}.unit_cost_minor`)}>
-                    <MoneyInput
-                      currency={currency}
-                      value={l.cost}
-                      placeholder={p ? costText(p.cost_minor, currency) : ''}
-                      onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, cost: e.target.value } : x)))}
-                    />
-                  </Field>
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-sm font-medium text-fg">Line total</span>
-                    <span className="flex h-8.5 items-center justify-end text-sm md:justify-start">
-                      <Money minor={Math.round(q * c)} currency={currency} fraction="auto" />
-                    </span>
-                  </div>
-                  {lines.length > 1 ? (
-                    <IconButton aria-label={`Remove line ${i + 1}`} size="sm" className="md:mt-6" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
-                      <Trash2 />
-                    </IconButton>
-                  ) : (
-                    <span />
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => setLines((ls) => [...ls, { key: seq++, product_id: null, qty: '', cost: '' }])}>
-              Add a line
-            </Button>
-            <span className="text-sm text-fg-muted">
-              Total <Money minor={total} currency={currency} fraction="auto" className="ml-1 text-md font-semibold text-fg" />
-            </span>
-          </div>
-        </CardBody>
-      </Card>
+      <SectionCard title="Supplier and delivery" bodyClassName="grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <Field label="Supplier" error={err('vendor_name') ?? err('vendor_contact_id')}>
+          <VendorPicker value={vendor} onChange={setVendor} />
+        </Field>
+        <Field label="Deliver to" error={err('warehouse_id')} help={po ? 'Fixed once created.' : undefined}>
+          <Select
+            value={warehouseId}
+            disabled={Boolean(po)}
+            onChange={(e) => setWarehouseId(e.target.value)}
+            options={[{ value: '', label: `Default (${warehouses.defaultWarehouse?.code ?? 'MAIN'})` }, ...warehouses.list.filter((w) => !w.archived_at).map((w) => ({ value: w.id, label: `${w.code}, ${w.name}` }))]}
+          />
+        </Field>
+        <TextField label="Expected on" error={err('expected_on')} help="Dhaka date." type="date" value={expected} onChange={(e) => setExpected(e.target.value)} />
+        <TextareaField label="Note for the supplier" error={err('note')} fieldClassName="md:col-span-3" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Colours, packing, delivery window" />
+      </SectionCard>
+      <SectionCard title="Lines" description="Leave the unit cost empty to use the product's average cost." bodyClassName="flex flex-col gap-3">
+        <ol className="flex flex-col gap-3">
+          {lines.map((l, i) => {
+            const p = l.product_id ? index.byId.get(l.product_id) : undefined
+            const q = qtyNumber(parseQtyInput(l.qty) ?? 0)
+            const c = l.cost.trim() ? (parseAmount(l.cost, currency) ?? 0) : (p?.cost_minor ?? 0)
+            return (
+              <li key={l.key} className="grid gap-3 rounded-lg border border-line bg-surface-2/40 p-3 md:grid-cols-[minmax(0,1fr)_6rem_9rem_8rem_auto] md:items-start">
+                <Field label="Product" error={err(`lines.${i}.product_id`)}>
+                  <ProductPicker value={l.product_id} onChange={(id) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product_id: id } : x)))} filter={(x) => x.type !== 'service' && x.variant_count === 0} />
+                </Field>
+                <TextField label="Qty" error={err(`lines.${i}.qty`)} inputMode="decimal" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} className="tabular-nums" />
+                <Field label="Unit cost" error={err(`lines.${i}.unit_cost_minor`)}>
+                  <MoneyInput
+                    currency={currency}
+                    value={l.cost}
+                    placeholder={p ? costText(p.cost_minor, currency) : ''}
+                    onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, cost: e.target.value } : x)))}
+                  />
+                </Field>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-fg">Line total</span>
+                  <span className="flex h-8.5 items-center justify-end text-sm md:justify-start">
+                    <Money minor={Math.round(q * c)} currency={currency} fraction="auto" />
+                  </span>
+                </div>
+                {lines.length > 1 ? (
+                  <IconButton aria-label={`Remove line ${i + 1}`} size="sm" className="md:mt-6" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                    <Trash2 />
+                  </IconButton>
+                ) : (
+                  <span />
+                )}
+              </li>
+            )
+          })}
+        </ol>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => setLines((ls) => [...ls, { key: seq++, product_id: null, qty: '', cost: '' }])}>
+            Add a line
+          </Button>
+          <span className="text-sm text-fg-muted">
+            Total <Money minor={total} currency={currency} fraction="auto" className="ml-1 text-md font-semibold text-fg" />
+          </span>
+        </div>
+      </SectionCard>
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onCancel} disabled={save.isPending}>
           Cancel
@@ -247,63 +236,57 @@ function ReceiveDialog({ po, onClose }: { po: PurchaseOrder; onClose: () => void
     receive.mutate(everything && !out.some((o) => o.lot_code) ? {} : { lines: out })
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       size="lg"
       title={`Receive ${po.number}`}
       description="Count what arrived. A partial receipt keeps the order open for the rest."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" icon={<PackageCheck />} loading={receive.isPending} onClick={submit}>
-            Book receipt
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form={false}
+      bodyClassName="flex flex-col gap-3 pb-2"
+      submitLabel="Book receipt"
+      submitIcon={<PackageCheck />}
+      pending={receive.isPending}
+      onSubmit={submit}
     >
-      <div className="flex flex-col gap-3 pb-2">
-        {local ? (
-          <p role="alert" className="rounded-md bg-down/10 px-3 py-2 text-sm text-down">
-            {local}
-          </p>
-        ) : null}
-        {receive.error ? <ProblemNotice error={receive.error} compact /> : null}
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-line text-left text-xs text-fg-subtle">
-              <th className="py-2 font-medium">Product</th>
-              <th className="py-2 text-right font-medium">Waiting</th>
-              <th className="w-28 py-2 pl-3 text-right font-medium">Arrived</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l) => {
-              const p = index.byId.get(l.product_id)
-              const outstanding = scaledToNumber(qtyToScaled(l.qty) - qtyToScaled(l.qty_received))
-              const tracked = p && p.tracking !== 'none'
-              return (
-                <tr key={l.id} className="border-b border-line align-top last:border-0">
-                  <td className="py-2.5">
-                    <span className="block text-fg">{p?.name ?? l.sku}</span>
-                    <span className="font-mono text-2xs text-fg-subtle">{l.sku}</span>
-                    {tracked ? (
-                      <Input size="sm" aria-label={`Lot or serial for ${l.sku}`} placeholder={p.tracking === 'serial' ? 'Serial number' : 'Lot code'} value={lot[l.id] ?? ''} onChange={(e) => setLot((x) => ({ ...x, [l.id]: e.target.value }))} className="mt-1.5 max-w-48" />
-                    ) : null}
-                  </td>
-                  <td className="py-2.5 text-right tabular-nums">{formatQty(outstanding)}</td>
-                  <td className="py-2.5 pl-3">
-                    <Input size="sm" inputMode="decimal" aria-label={`Arrived quantity for ${l.sku}`} value={qty[l.id] ?? ''} onChange={(e) => setQty((x) => ({ ...x, [l.id]: e.target.value }))} className="text-right tabular-nums" />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Dialog>
+      {local ? (
+        <p role="alert" className="rounded-md bg-down/10 px-3 py-2 text-sm text-down">
+          {local}
+        </p>
+      ) : null}
+      {receive.error ? <ProblemNotice error={receive.error} compact /> : null}
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-xs text-fg-subtle">
+            <th className="py-2 font-medium">Product</th>
+            <th className="py-2 text-right font-medium">Waiting</th>
+            <th className="w-28 py-2 pl-3 text-right font-medium">Arrived</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((l) => {
+            const p = index.byId.get(l.product_id)
+            const outstanding = scaledToNumber(qtyToScaled(l.qty) - qtyToScaled(l.qty_received))
+            const tracked = p && p.tracking !== 'none'
+            return (
+              <tr key={l.id} className="border-b border-line align-top last:border-0">
+                <td className="py-2.5">
+                  <span className="block text-fg">{p?.name ?? l.sku}</span>
+                  <span className="font-mono text-2xs text-fg-subtle">{l.sku}</span>
+                  {tracked ? (
+                    <Input size="sm" aria-label={`Lot or serial for ${l.sku}`} placeholder={p.tracking === 'serial' ? 'Serial number' : 'Lot code'} value={lot[l.id] ?? ''} onChange={(e) => setLot((x) => ({ ...x, [l.id]: e.target.value }))} className="mt-1.5 max-w-48" />
+                  ) : null}
+                </td>
+                <td className="py-2.5 text-right tabular-nums">{formatQty(outstanding)}</td>
+                <td className="py-2.5 pl-3">
+                  <Input size="sm" inputMode="decimal" aria-label={`Arrived quantity for ${l.sku}`} value={qty[l.id] ?? ''} onChange={(e) => setQty((x) => ({ ...x, [l.id]: e.target.value }))} className="text-right tabular-nums" />
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </FormDialog>
   )
 }
 
@@ -455,24 +438,21 @@ function PODetail({ po }: { po: PurchaseOrder }) {
           </div>
         </Card>
         <aside className="flex flex-col gap-5">
-          <Card>
-            <CardHeader title="Details" />
-            <CardBody>
-              <KeyValue
-                items={[
-                  { label: 'Supplier', value: po.vendor_contact_id ? <Link to={`/crm/contacts/${po.vendor_contact_id}`} className="underline decoration-line-strong underline-offset-4 hover:decoration-fg">{po.vendor_name}</Link> : po.vendor_name || 'Not set' },
-                  { label: 'Deliver to', value: wh ? `${wh.code}, ${wh.name}` : '—' },
-                  { label: 'Expected', value: po.expected_on ? formatDateTime(dhakaDayStart(po.expected_on), 'date') : '—' },
-                  { label: 'From', value: PO_ORIGIN[po.origin] ?? po.origin },
-                  { label: 'Created', value: <DateTime value={po.created_at} /> },
-                  ...(po.sent_at ? [{ label: 'Sent', value: <DateTime value={po.sent_at} /> }] : []),
-                  ...(po.received_at ? [{ label: 'Received', value: <DateTime value={po.received_at} /> }] : []),
-                  ...(po.cancelled_at ? [{ label: 'Cancelled', value: <DateTime value={po.cancelled_at} /> }] : []),
-                ]}
-              />
-              {po.note ? <p className="mt-4 whitespace-pre-line rounded-md bg-surface-2/70 px-3 py-2 text-sm text-fg-muted">{po.note}</p> : null}
-            </CardBody>
-          </Card>
+          <SectionCard title="Details">
+            <KeyValue
+              items={[
+                { label: 'Supplier', value: po.vendor_contact_id ? <Link to={`/crm/contacts/${po.vendor_contact_id}`} className="underline decoration-line-strong underline-offset-4 hover:decoration-fg">{po.vendor_name}</Link> : po.vendor_name || 'Not set' },
+                { label: 'Deliver to', value: wh ? `${wh.code}, ${wh.name}` : '—' },
+                { label: 'Expected', value: po.expected_on ? formatDateTime(dhakaDayStart(po.expected_on), 'date') : '—' },
+                { label: 'From', value: PO_ORIGIN[po.origin] ?? po.origin },
+                { label: 'Created', value: <DateTime value={po.created_at} /> },
+                ...(po.sent_at ? [{ label: 'Sent', value: <DateTime value={po.sent_at} /> }] : []),
+                ...(po.received_at ? [{ label: 'Received', value: <DateTime value={po.received_at} /> }] : []),
+                ...(po.cancelled_at ? [{ label: 'Cancelled', value: <DateTime value={po.cancelled_at} /> }] : []),
+              ]}
+            />
+            {po.note ? <p className="mt-4 whitespace-pre-line rounded-md bg-surface-2/70 px-3 py-2 text-sm text-fg-muted">{po.note}</p> : null}
+          </SectionCard>
           {po.state === 'draft' && !po.vendor_contact_id ? (
             <p className="rounded-lg border border-line bg-surface-2/60 px-4 py-3 text-sm text-fg-muted">Sending needs a supplier linked to a contact in owlKEEPER. Edit the draft and pick the supplier from the list.</p>
           ) : null}

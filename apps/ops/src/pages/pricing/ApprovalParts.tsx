@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { BadgeCheck, Tags } from 'lucide-react'
+import { BadgeCheck, RotateCcw, Save, Tags } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type SettingsView } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, ConfirmDialog, Field, Input, Textarea, Tooltip, useToast } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, SectionCard, TextField, TextareaField, Tooltip, useToast } from '@owletly/ui'
 import { NO_PERMISSION } from '../../lib/access'
 import { isIsoDate, type Approval } from '../../lib/catalog'
 
@@ -37,44 +37,42 @@ export function ApprovalStatusCard({
   onProposal: () => void
 }) {
   return (
-    <Card>
-      <CardBody className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Tags className="size-4 text-fg-subtle" aria-hidden="true" />
-            {approved ? (
-              <Badge tone="ok" icon={<BadgeCheck />}>
-                Approved by the founders
-              </Badge>
-            ) : (
-              <Badge tone="degraded">{pendingBadge}</Badge>
-            )}
-            {approved ? (
-              <span className="text-sm text-fg-muted">
-                {by}, {on}
-              </span>
-            ) : (
-              (pendingMeta ?? null)
-            )}
-          </div>
-          <p className="max-w-3xl text-sm text-fg-muted">{text}</p>
-          {note ? <p className="max-w-3xl text-xs text-fg-subtle">{note}</p> : null}
+    <SectionCard bodyClassName="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Tags className="size-4 text-fg-subtle" aria-hidden="true" />
+          {approved ? (
+            <Badge tone="ok" icon={<BadgeCheck />}>
+              Approved by the founders
+            </Badge>
+          ) : (
+            <Badge tone="degraded">{pendingBadge}</Badge>
+          )}
+          {approved ? (
+            <span className="text-sm text-fg-muted">
+              {by}, {on}
+            </span>
+          ) : (
+            (pendingMeta ?? null)
+          )}
         </div>
-        <Tooltip content={canWrite ? (approved ? 'Back to a proposal, for example while the founders reconsider.' : 'Record that the founders approved these prices: who and when.') : NO_PERMISSION}>
-          <span className="inline-flex">
-            {approved ? (
-              <Button variant="secondary" size="sm" disabled={!canWrite} onClick={onProposal}>
-                Mark as a proposal…
-              </Button>
-            ) : (
-              <Button size="sm" icon={<BadgeCheck />} disabled={!canWrite} onClick={onApprove}>
-                Record the founders’ approval…
-              </Button>
-            )}
-          </span>
-        </Tooltip>
-      </CardBody>
-    </Card>
+        <p className="max-w-3xl text-sm text-fg-muted">{text}</p>
+        {note ? <p className="max-w-3xl text-xs text-fg-subtle">{note}</p> : null}
+      </div>
+      <Tooltip content={canWrite ? (approved ? 'Back to a proposal, for example while the founders reconsider.' : 'Record that the founders approved these prices: who and when.') : NO_PERMISSION}>
+        <span className="inline-flex">
+          {approved ? (
+            <Button variant="secondary" size="sm" disabled={!canWrite} onClick={onProposal}>
+              Mark as a proposal…
+            </Button>
+          ) : (
+            <Button size="sm" icon={<BadgeCheck />} disabled={!canWrite} onClick={onApprove}>
+              Record the founders’ approval…
+            </Button>
+          )}
+        </span>
+      </Tooltip>
+    </SectionCard>
   )
 }
 
@@ -165,21 +163,45 @@ export function ApprovalDialog(p: ApprovalDialogProps) {
         ) : null}
         {recording ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Approved by" required help="The founders who approved, as the decision log names them.">
-              <Input value={by} maxLength={200} onChange={(e) => setBy(e.target.value)} placeholder="Founders (names)" />
-            </Field>
-            <Field label="Approved on" required>
-              <Input type="date" value={on} onChange={(e) => setOn(e.target.value)} />
-            </Field>
-            <Field label="Note" className="sm:col-span-2" help={p.noteHelp}>
-              <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={p.notePlaceholder} />
-            </Field>
+            <TextField label="Approved by" required help="The founders who approved, as the decision log names them." value={by} maxLength={200} onChange={(e) => setBy(e.target.value)} placeholder="Founders (names)" />
+            <TextField label="Approved on" required type="date" value={on} onChange={(e) => setOn(e.target.value)} />
+            <TextField label="Note" fieldClassName="sm:col-span-2" help={p.noteHelp} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={p.notePlaceholder} />
           </div>
         ) : null}
-        <Field label="Reason" required help="Recorded in the audit log. A decision-log row or ticket works best.">
-          <Textarea rows={2} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <TextareaField label="Reason" required help="Recorded in the audit log. A decision-log row or ticket works best." rows={2} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
       </div>
     </ConfirmDialog>
+  )
+}
+
+/** The bar under an edited price table while it has unsaved changes: Discard, and Save that opens the save dialog. */
+export function UnsavedBar({ count, invalid, approved, noun, approvedNote, saveLabel, canWrite, onDiscard, onSave }: {
+  count: number
+  invalid: boolean
+  approved: boolean
+  /** "price" or "value": the words for what changed. */
+  noun: string
+  approvedNote: string
+  saveLabel: string
+  canWrite: boolean
+  onDiscard: () => void
+  onSave: () => void
+}) {
+  if (count === 0 && !invalid) return null
+  return (
+    <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+      <p className="text-sm text-fg" aria-live="polite">
+        {invalid ? `Fix the marked ${noun}s to save.` : `${count} ${count === 1 ? noun : `${noun}s`} changed, not saved.`}
+        {approved && count ? <span className="text-fg-muted"> {approvedNote}</span> : null}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="ghost" size="sm" icon={<RotateCcw />} onClick={onDiscard}>
+          Discard
+        </Button>
+        <Button size="sm" icon={<Save />} disabled={invalid || !canWrite} onClick={onSave}>
+          {saveLabel}
+        </Button>
+      </div>
+    </div>
   )
 }

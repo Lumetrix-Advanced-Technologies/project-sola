@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft, BellRing, FlaskConical, MessageSquarePlus, Plus, RefreshCw, ShieldCheck, Unplug } from 'lucide-react'
+import { BellRing, FlaskConical, MessageSquarePlus, Plus, RefreshCw, ShieldCheck, Unplug } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyClient, useOwletlyMutation } from '@owletly/sdk/react'
 import {
@@ -13,14 +13,15 @@ import {
   type MetaLogin,
   type MetaSubscriptionState,
 } from '@owletly/sdk/modules/connectMeta'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Dialog, EmptyState, Field, OwlLoader, Select, StatusPill, Textarea, buttonClass, formatDateTime, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Dialog, EmptyState, OwlLoader, SectionCard, SelectField, StatusPill, TextareaField, buttonClass, formatDateTime, useToast } from '@owletly/ui'
 import { NO_PERMISSION, READ_ONLY_NOTE, useConnectAccess } from '../lib/access'
 import { metaGateLine } from '../lib/platforms'
 import { problemMessage, ProblemNotice } from '../lib/problem'
 import { useMetaStatus } from '../lib/queries'
-import { useNow } from '../lib/time'
 import { ConnectPage, Notice, PlatformTile } from '../components/bits'
 import { MetaOutcome, WhatsAppPinDialog, useMetaConnect } from '../components/MetaFlow'
+import { BackLink } from '../../../shell/AreaFrame'
+import { useNow } from '../../../lib/hooks'
 
 const SUB: Record<MetaSubscriptionState, { label: string; pill: 'ok' | 'degraded' | 'down' | 'neutral' }> = {
   subscribed: { label: 'Receiving messages', pill: 'ok' },
@@ -70,7 +71,7 @@ export function Component() {
   const client = useOwletlyClient()
   const qc = useQueryClient()
   const { toast } = useToast()
-  const nowMs = useNow()
+  const nowMs = useNow(60_000)
   const [disconnecting, setDisconnecting] = useState<{ asset?: MetaAsset; login?: MetaLogin } | null>(null)
   const [testing, setTesting] = useState<MetaAsset | null>(null)
   const put = (s: MetaConnectStatus) => qc.setQueryData(connectMetaKeys.status(), s)
@@ -208,19 +209,13 @@ export function Component() {
   }
 
   const section = (title: string, list: MetaAsset[], empty: string) => (
-    <Card>
-      <CardHeader title={title} />
-      <CardBody>{list.length ? <ul className="flex flex-col divide-y divide-line">{list.map(assetRow)}</ul> : <p className="text-sm text-fg-muted">{empty}</p>}</CardBody>
-    </Card>
+    <SectionCard title={title}>{list.length ? <ul className="flex flex-col divide-y divide-line">{list.map(assetRow)}</ul> : <p className="text-sm text-fg-muted">{empty}</p>}</SectionCard>
   )
 
   return (
     <ConnectPage
       crumbs={
-        <Link to="/apps" className="inline-flex items-center gap-1 text-sm text-fg-subtle outline-none hover:text-fg focus-visible:rounded-xs focus-visible:ring-2 focus-visible:ring-focus">
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Apps & channels
-        </Link>
+        <BackLink to="/apps" look="quiet">Apps & channels</BackLink>
       }
       title="Facebook, Instagram and WhatsApp"
       description="Pages, Instagram accounts and WhatsApp numbers whose chats land in your owlKEEPER inbox."
@@ -284,34 +279,31 @@ export function Component() {
           )}
 
           {logins.length ? (
-            <Card>
-              <CardHeader title="Who connected them" description="Each Meta sign-in that granted Owletly access. Disconnecting one removes everything it connected." />
-              <CardBody>
-                <ul className="flex flex-col divide-y divide-line">
-                  {logins.map((l) => (
-                    <li key={l.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-                      <div className="min-w-0 flex-1 basis-60">
-                        <p className="font-medium text-fg">{l.name}</p>
-                        <p className="text-xs text-fg-subtle">
-                          {l.kind === 'facebook' ? 'Facebook Login for Business' : 'WhatsApp Embedded Signup'} · <span className="font-mono">{l.token_hint}</span> ·{' '}
-                          {l.expires_at ? `renew by ${formatDateTime(l.expires_at, 'date')}` : 'never expires'}
-                          {l.last_checked_at ? ` · checked ${formatDateTime(l.last_checked_at, 'datetime')}` : ''}
-                        </p>
-                        <p className="mt-0.5 text-xs text-fg-faint">{l.scopes.join(', ')}</p>
-                        {l.last_error ? <p className="text-xs text-down">{l.last_error}</p> : null}
-                      </div>
-                      {l.status === 'reauth_required' ? <StatusPill status="down" label="Reconnect needed" /> : <StatusPill status="ok" label="Active" />}
-                      <Button size="sm" variant="ghost" icon={<ShieldCheck />} disabled={!manage} loading={check.isPending && check.variables === l.id} onClick={() => check.mutate(l.id)}>
-                        Check
-                      </Button>
-                      <Button size="sm" variant="ghost" icon={<Unplug />} disabled={!manage} onClick={() => setDisconnecting({ login: l })}>
-                        Disconnect all
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </CardBody>
-            </Card>
+            <SectionCard title="Who connected them" description="Each Meta sign-in that granted Owletly access. Disconnecting one removes everything it connected.">
+              <ul className="flex flex-col divide-y divide-line">
+                {logins.map((l) => (
+                  <li key={l.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="min-w-0 flex-1 basis-60">
+                      <p className="font-medium text-fg">{l.name}</p>
+                      <p className="text-xs text-fg-subtle">
+                        {l.kind === 'facebook' ? 'Facebook Login for Business' : 'WhatsApp Embedded Signup'} · <span className="font-mono">{l.token_hint}</span> ·{' '}
+                        {l.expires_at ? `renew by ${formatDateTime(l.expires_at, 'date')}` : 'never expires'}
+                        {l.last_checked_at ? ` · checked ${formatDateTime(l.last_checked_at, 'datetime')}` : ''}
+                      </p>
+                      <p className="mt-0.5 text-xs text-fg-faint">{l.scopes.join(', ')}</p>
+                      {l.last_error ? <p className="text-xs text-down">{l.last_error}</p> : null}
+                    </div>
+                    {l.status === 'reauth_required' ? <StatusPill status="down" label="Reconnect needed" /> : <StatusPill status="ok" label="Active" />}
+                    <Button size="sm" variant="ghost" icon={<ShieldCheck />} disabled={!manage} loading={check.isPending && check.variables === l.id} onClick={() => check.mutate(l.id)}>
+                      Check
+                    </Button>
+                    <Button size="sm" variant="ghost" icon={<Unplug />} disabled={!manage} onClick={() => setDisconnecting({ login: l })}>
+                      Disconnect all
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </SectionCard>
           ) : null}
 
           {s ? (
@@ -448,20 +440,17 @@ function TestMessageDialog({ asset, onClose }: { asset: MetaAsset; onClose: () =
       ) : (
         <form id="meta-test" onSubmit={submit} className="flex flex-col gap-3 pb-2">
           {asset.channel !== 'whatsapp' ? (
-            <Field label="As">
-              <Select
-                value={kind}
-                onChange={(e) => setKind(e.target.value as 'message' | 'comment')}
-                options={[
-                  { value: 'message', label: 'A direct message' },
-                  { value: 'comment', label: 'A comment on a post' },
-                ]}
-              />
-            </Field>
+            <SelectField
+              label="As"
+              value={kind}
+              onChange={(e) => setKind(e.target.value as 'message' | 'comment')}
+              options={[
+                { value: 'message', label: 'A direct message' },
+                { value: 'comment', label: 'A comment on a post' },
+              ]}
+            />
           ) : null}
-          <Field label="Message" required>
-            <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={500} />
-          </Field>
+          <TextareaField label="Message" required value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={500} />
           {sim.isError ? <ProblemNotice error={sim.error} compact /> : null}
         </form>
       )}

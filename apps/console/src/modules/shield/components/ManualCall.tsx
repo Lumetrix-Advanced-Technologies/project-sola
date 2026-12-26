@@ -6,7 +6,7 @@ import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import type { Order } from '@owletly/sdk/modules/sales'
 import { salesKeys } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type CallNumber, type ManualCallResult, type Verification } from '@owletly/sdk/modules/shield'
-import { Button, Drawer, Field, Skeleton, Textarea, useToast } from '@owletly/ui'
+import { Button, Drawer, Skeleton, TextareaField, useToast } from '@owletly/ui'
 import { readablePhone } from '../lib/format'
 import { ProblemNotice, problemMessage } from '../lib/problem'
 import { Bn } from './bits'
@@ -149,9 +149,7 @@ export function ManualCallDrawer({ verification, order, onClose }: { verificatio
             )}
             <p className="text-xs text-fg-subtle">Written for the automated call: skip the "press 1 / 2" lines and ask the customer to say yes or no.</p>
           </section>
-          <Field label="What the customer said" help="Optional. Kept with the call.">
-            <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} />
-          </Field>
+          <TextareaField label="What the customer said" help="Optional. Kept with the call." value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} />
           {mark.error ? <ProblemNotice error={mark.error} /> : null}
         </div>
       ) : null}

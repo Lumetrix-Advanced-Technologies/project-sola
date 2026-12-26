@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Archive, ArchiveRestore, ArrowLeft, CalendarClock, ChevronDown, GitMerge, Mail, MapPin, MoreHorizontal, Pencil, Phone, Plus, ShoppingBag, Unlink } from 'lucide-react'
+import { Archive, ArchiveRestore, CalendarClock, ChevronDown, GitMerge, Mail, MapPin, MoreHorizontal, Pencil, Phone, Plus, ShoppingBag, Unlink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { crm, crmKeys, type ChannelIdentity, type Contact, type ContactStats } from '@owletly/sdk/modules/crm'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
@@ -20,6 +20,7 @@ import {
   OrderStatusPill,
   PageContainer,
   PageHeader,
+  SectionCard,
   Skeleton,
   Switch,
   TabList,
@@ -45,6 +46,7 @@ import { channelLabel, orderSourceLabel } from '../shared/labels'
 import { NO_PERMISSION, PERM, usePermissions, useUserName } from '../shared/permissions'
 import { ProblemNotice, problemMessage } from '../shared/problem'
 import { Bn, ChannelGlyph, ChannelName, HeaderActions, LifecycleBadge, RiskBadge, SectionTitle, TagChip } from '../shared/ui'
+import { BackLink } from '../../../shell/AreaFrame'
 
 const LOCALE: Record<string, string> = { bn: 'Bengali', en: 'English', banglish: 'Banglish' }
 
@@ -57,7 +59,7 @@ export function Component() {
       <PageContainer width="wide">
         {q.isError ? (
           <>
-            <Back />
+            <BackLink to="/crm" look="record">Contacts</BackLink>
             {q.error.status === 404 ? (
               <EmptyState title="Contact not found" description="It may have been erased, or the link is mistyped." action={<Link to="/crm" className={buttonClass({ variant: 'secondary' })}>All contacts</Link>} />
             ) : (
@@ -66,7 +68,7 @@ export function Component() {
           </>
         ) : !q.data ? (
           <>
-            <Back />
+            <BackLink to="/crm" look="record">Contacts</BackLink>
             <div className="mt-4 flex items-center gap-4">
               <Skeleton className="size-14 rounded-full" />
               <div className="flex-1">
@@ -85,15 +87,6 @@ export function Component() {
         )}
       </PageContainer>
     </div>
-  )
-}
-
-function Back() {
-  return (
-    <Link to="/crm" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-4" aria-hidden="true" />
-      Contacts
-    </Link>
   )
 }
 
@@ -161,7 +154,7 @@ function ContactView({ contact: c }: { contact: Contact }) {
   return (
     <>
       <PageHeader
-        crumbs={<Back />}
+        crumbs={<BackLink to="/crm" look="record">Contacts</BackLink>}
         title={
           <span className="flex items-center gap-3">
             <Avatar name={name} size={44} />
@@ -224,92 +217,90 @@ function ContactView({ contact: c }: { contact: Contact }) {
       <DeliveryRecord stats={c.stats} />
 
       <div className="mt-6 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <Card className="min-w-0">
-          <CardBody>
-            <Tabs value={tab} onValueChange={setTab}>
-              <TabList
-                aria-label="Contact history"
-                className="mb-5"
-                items={[
-                  { value: 'timeline', label: 'Timeline' },
-                  { value: 'orders', label: 'Orders', count: orders.data?.data.length },
-                  { value: 'deals', label: 'Deals', count: deals.data?.data.length },
-                  { value: 'tasks', label: 'Open tasks', count: tasks.data?.data.length },
-                ]}
-              />
-              <TabPanel value="timeline">
-                <ContactTimeline contactId={c.id} />
-              </TabPanel>
-              <TabPanel value="orders">
-                <OrdersTab rows={orderRows} loading={orders.isPending} error={orders.error} onRetry={() => void orders.refetch()} />
-              </TabPanel>
-              <TabPanel value="deals">
-                <div className="mb-3 flex justify-end">
-                  <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => setDialog('deal')} disabled={!canDeal || inactive} title={canDeal ? undefined : NO_PERMISSION}>
-                    New deal
-                  </Button>
-                </div>
-                {deals.isError ? (
-                  <ProblemNotice error={deals.error} onRetry={() => void deals.refetch()} />
-                ) : deals.isPending ? (
-                  <Skeleton className="h-24" />
-                ) : deals.data.data.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-fg-subtle">No deals with this contact. Deals track wholesale and bulk orders that take a few conversations.</p>
-                ) : (
-                  <ul className="flex flex-col divide-y divide-line">
-                    {deals.data.data.map((d) => (
-                      <li key={d.id}>
-                        <button type="button" onClick={() => setOpenDeal(d.id)} className="flex w-full items-center justify-between gap-3 rounded-sm py-2.5 text-left outline-none hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-focus">
-                          <span className="min-w-0">
-                            <Bn className="block truncate text-sm font-medium text-fg">{d.title}</Bn>
-                            <span className="text-xs text-fg-subtle">
-                              {d.stage_name}, {userName(d.owner_user_id)}
-                            </span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-3">
-                            <DealStatusBadge deal={d} />
-                            <Money fraction="auto" minor={d.value_minor} currency={d.currency} className="text-sm text-fg" />
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </TabPanel>
-              <TabPanel value="tasks">
-                <div className="mb-3 flex justify-end">
-                  <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => setDialog('activity')} disabled={!canAct || inactive}>
-                    Add task
-                  </Button>
-                </div>
-                {tasks.isError ? (
-                  <ProblemNotice error={tasks.error} onRetry={() => void tasks.refetch()} />
-                ) : tasks.isPending ? (
-                  <Skeleton className="h-24" />
-                ) : tasks.data.data.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-fg-subtle">No open tasks for this contact.</p>
-                ) : (
-                  <ul className="flex flex-col divide-y divide-line">
-                    {tasks.data.data.map((t) => (
-                      <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+        <SectionCard className="min-w-0">
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabList
+              aria-label="Contact history"
+              className="mb-5"
+              items={[
+                { value: 'timeline', label: 'Timeline' },
+                { value: 'orders', label: 'Orders', count: orders.data?.data.length },
+                { value: 'deals', label: 'Deals', count: deals.data?.data.length },
+                { value: 'tasks', label: 'Open tasks', count: tasks.data?.data.length },
+              ]}
+            />
+            <TabPanel value="timeline">
+              <ContactTimeline contactId={c.id} />
+            </TabPanel>
+            <TabPanel value="orders">
+              <OrdersTab rows={orderRows} loading={orders.isPending} error={orders.error} onRetry={() => void orders.refetch()} />
+            </TabPanel>
+            <TabPanel value="deals">
+              <div className="mb-3 flex justify-end">
+                <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => setDialog('deal')} disabled={!canDeal || inactive} title={canDeal ? undefined : NO_PERMISSION}>
+                  New deal
+                </Button>
+              </div>
+              {deals.isError ? (
+                <ProblemNotice error={deals.error} onRetry={() => void deals.refetch()} />
+              ) : deals.isPending ? (
+                <Skeleton className="h-24" />
+              ) : deals.data.data.length === 0 ? (
+                <p className="py-6 text-center text-sm text-fg-subtle">No deals with this contact. Deals track wholesale and bulk orders that take a few conversations.</p>
+              ) : (
+                <ul className="flex flex-col divide-y divide-line">
+                  {deals.data.data.map((d) => (
+                    <li key={d.id}>
+                      <button type="button" onClick={() => setOpenDeal(d.id)} className="flex w-full items-center justify-between gap-3 rounded-sm py-2.5 text-left outline-none hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-focus">
                         <span className="min-w-0">
-                          <Bn className="block truncate text-sm text-fg">{t.subject}</Bn>
+                          <Bn className="block truncate text-sm font-medium text-fg">{d.title}</Bn>
                           <span className="text-xs text-fg-subtle">
-                            {t.overdue ? <span className="font-medium text-down">Overdue, </span> : null}
-                            {t.due_at ? <>due <DateTime value={t.due_at} format="relative" /></> : 'No due date'}, {userName(t.user_id)}
+                            {d.stage_name}, {userName(d.owner_user_id)}
                           </span>
                         </span>
-                        <Link to="/crm/tasks" className="shrink-0 text-xs text-fg-muted underline underline-offset-4">
-                          In my tasks
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </TabPanel>
-            </Tabs>
-          </CardBody>
-        </Card>
+                        <span className="flex shrink-0 items-center gap-3">
+                          <DealStatusBadge deal={d} />
+                          <Money fraction="auto" minor={d.value_minor} currency={d.currency} className="text-sm text-fg" />
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </TabPanel>
+            <TabPanel value="tasks">
+              <div className="mb-3 flex justify-end">
+                <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => setDialog('activity')} disabled={!canAct || inactive}>
+                  Add task
+                </Button>
+              </div>
+              {tasks.isError ? (
+                <ProblemNotice error={tasks.error} onRetry={() => void tasks.refetch()} />
+              ) : tasks.isPending ? (
+                <Skeleton className="h-24" />
+              ) : tasks.data.data.length === 0 ? (
+                <p className="py-6 text-center text-sm text-fg-subtle">No open tasks for this contact.</p>
+              ) : (
+                <ul className="flex flex-col divide-y divide-line">
+                  {tasks.data.data.map((t) => (
+                    <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                      <span className="min-w-0">
+                        <Bn className="block truncate text-sm text-fg">{t.subject}</Bn>
+                        <span className="text-xs text-fg-subtle">
+                          {t.overdue ? <span className="font-medium text-down">Overdue, </span> : null}
+                          {t.due_at ? <>due <DateTime value={t.due_at} format="relative" /></> : 'No due date'}, {userName(t.user_id)}
+                        </span>
+                      </span>
+                      <Link to="/crm/tasks" className="shrink-0 text-xs text-fg-muted underline underline-offset-4">
+                        In my tasks
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </TabPanel>
+          </Tabs>
+        </SectionCard>
 
         <aside className="grid min-w-0 grid-cols-1 content-start gap-4 md:grid-cols-2 xl:grid-cols-1" aria-label="Contact details">
           <ProfileCard contact={c} canEdit={canContact && !inactive} />
@@ -317,14 +308,12 @@ function ContactView({ contact: c }: { contact: Contact }) {
           <AddressesCard contact={c} onEdit={canContact && !inactive ? () => setDialog('edit') : undefined} />
           <IdentitiesCard contact={c} canEdit={canContact && !inactive} />
           {c.notes ? (
-            <Card>
-              <CardBody className="flex flex-col gap-2">
-                <SectionTitle>Notes</SectionTitle>
-                <Bn as="p" className="whitespace-pre-line text-sm text-fg-muted">
-                  {c.notes}
-                </Bn>
-              </CardBody>
-            </Card>
+            <SectionCard bodyClassName="flex flex-col gap-2">
+              <SectionTitle>Notes</SectionTitle>
+              <Bn as="p" className="whitespace-pre-line text-sm text-fg-muted">
+                {c.notes}
+              </Bn>
+            </SectionCard>
           ) : null}
         </aside>
       </div>
@@ -369,55 +358,53 @@ function DeliveryRecord({ stats: s }: { stats: ContactStats }) {
   const finished = parts.reduce((n, p) => n + p.n, 0)
   const inFlight = Math.max(0, s.orders_count - finished)
   return (
-    <Card>
-      <CardBody className="grid gap-6 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] md:items-center">
-        <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 className="font-display text-md font-medium text-fg">Delivery record</h2>
-            <span className="text-sm text-fg-muted">
-              {s.orders_count === 0 ? 'No orders yet' : `${s.orders_count} ${s.orders_count === 1 ? 'order' : 'orders'}${inFlight ? `, ${inFlight} on the way` : ''}`}
-            </span>
-          </div>
-          {finished > 0 ? (
-            <>
-              <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-[4px]" role="img" aria-label={parts.map((p) => `${p.n} ${p.label.toLowerCase()}`).join(', ')}>
-                {parts
-                  .filter((p) => p.n > 0)
-                  .map((p) => (
-                    <span key={p.key} className={cn('h-full', p.cls)} style={{ flexGrow: p.n }} title={`${p.label}: ${p.n}`} />
-                  ))}
-              </div>
-              <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                {parts.map((p) => (
-                  <li key={p.key} className={cn('flex items-center gap-1.5', p.n === 0 ? 'text-fg-faint' : 'text-fg-muted')}>
-                    <span aria-hidden="true" className={cn('size-2 rounded-full', p.n === 0 ? 'bg-line-strong' : p.cls)} />
-                    <span className="tabular-nums font-medium text-fg">{p.n}</span> {p.label.toLowerCase()}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="text-sm text-fg-subtle">Outcomes appear here once parcels are delivered, refused or returned.</p>
-          )}
+    <SectionCard bodyClassName="grid gap-6 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] md:items-center">
+      <div className="min-w-0">
+        <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="font-display text-md font-medium text-fg">Delivery record</h2>
+          <span className="text-sm text-fg-muted">
+            {s.orders_count === 0 ? 'No orders yet' : `${s.orders_count} ${s.orders_count === 1 ? 'order' : 'orders'}${inFlight ? `, ${inFlight} on the way` : ''}`}
+          </span>
         </div>
-        <dl className="grid grid-cols-3 gap-4 md:border-l md:border-line md:pl-6">
-          <div>
-            <dt className="text-xs text-fg-subtle">Lifetime value</dt>
-            <dd className="mt-1 font-display text-xl font-semibold tabular-nums text-fg">
-              <Money fraction="auto" minor={s.ltv_minor} currency={s.currency} compact />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-subtle">Delivery rate</dt>
-            <dd className="mt-1 font-display text-xl font-semibold tabular-nums text-fg">{bpPercent(s.delivery_rate_bp)}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-subtle">Last order</dt>
-            <dd className="mt-1.5 text-sm text-fg">{s.last_order_at ? <DateTime value={s.last_order_at} format="relative" /> : 'Never'}</dd>
-          </div>
-        </dl>
-      </CardBody>
-    </Card>
+        {finished > 0 ? (
+          <>
+            <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-[4px]" role="img" aria-label={parts.map((p) => `${p.n} ${p.label.toLowerCase()}`).join(', ')}>
+              {parts
+                .filter((p) => p.n > 0)
+                .map((p) => (
+                  <span key={p.key} className={cn('h-full', p.cls)} style={{ flexGrow: p.n }} title={`${p.label}: ${p.n}`} />
+                ))}
+            </div>
+            <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {parts.map((p) => (
+                <li key={p.key} className={cn('flex items-center gap-1.5', p.n === 0 ? 'text-fg-faint' : 'text-fg-muted')}>
+                  <span aria-hidden="true" className={cn('size-2 rounded-full', p.n === 0 ? 'bg-line-strong' : p.cls)} />
+                  <span className="tabular-nums font-medium text-fg">{p.n}</span> {p.label.toLowerCase()}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-sm text-fg-subtle">Outcomes appear here once parcels are delivered, refused or returned.</p>
+        )}
+      </div>
+      <dl className="grid grid-cols-3 gap-4 md:border-l md:border-line md:pl-6">
+        <div>
+          <dt className="text-xs text-fg-subtle">Lifetime value</dt>
+          <dd className="mt-1 font-display text-xl font-semibold tabular-nums text-fg">
+            <Money fraction="auto" minor={s.ltv_minor} currency={s.currency} compact />
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-fg-subtle">Delivery rate</dt>
+          <dd className="mt-1 font-display text-xl font-semibold tabular-nums text-fg">{bpPercent(s.delivery_rate_bp)}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-fg-subtle">Last order</dt>
+          <dd className="mt-1.5 text-sm text-fg">{s.last_order_at ? <DateTime value={s.last_order_at} format="relative" /> : 'Never'}</dd>
+        </div>
+      </dl>
+    </SectionCard>
   )
 }
 
@@ -471,75 +458,73 @@ function ProfileCard({ contact: c, canEdit }: { contact: Contact; canEdit: boole
     onError: (e) => toast({ title: 'Consent not saved', description: problemMessage(e), tone: 'down' }),
   })
   return (
-    <Card>
-      <CardBody className="flex flex-col gap-3">
-        <SectionTitle>Profile</SectionTitle>
-        <dl className="flex flex-col gap-2 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-fg-subtle">Phone</dt>
-            <dd className="flex items-center gap-1">
-              {c.phone ? (
-                <>
-                  <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1 tabular-nums text-fg underline-offset-4 hover:underline">
-                    <Phone className="size-3.5 text-fg-subtle" aria-hidden="true" />
-                    {formatPhone(c.phone)}
-                  </a>
-                  <CopyButton size="xs" text={c.phone} label="Copy phone" />
-                </>
-              ) : (
-                <span className="text-fg-faint">Chat only</span>
-              )}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-fg-subtle">Email</dt>
-            <dd className="min-w-0 truncate text-fg">
-              {c.email ? (
-                <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1 underline-offset-4 hover:underline">
-                  <Mail className="size-3.5 text-fg-subtle" aria-hidden="true" />
-                  {c.email}
+    <SectionCard bodyClassName="flex flex-col gap-3">
+      <SectionTitle>Profile</SectionTitle>
+      <dl className="flex flex-col gap-2 text-sm">
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-fg-subtle">Phone</dt>
+          <dd className="flex items-center gap-1">
+            {c.phone ? (
+              <>
+                <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1 tabular-nums text-fg underline-offset-4 hover:underline">
+                  <Phone className="size-3.5 text-fg-subtle" aria-hidden="true" />
+                  {formatPhone(c.phone)}
                 </a>
-              ) : (
-                <span className="text-fg-faint">—</span>
-              )}
+                <CopyButton size="xs" text={c.phone} label="Copy phone" />
+              </>
+            ) : (
+              <span className="text-fg-faint">Chat only</span>
+            )}
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt className="text-fg-subtle">Email</dt>
+          <dd className="min-w-0 truncate text-fg">
+            {c.email ? (
+              <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1 underline-offset-4 hover:underline">
+                <Mail className="size-3.5 text-fg-subtle" aria-hidden="true" />
+                {c.email}
+              </a>
+            ) : (
+              <span className="text-fg-faint">—</span>
+            )}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-fg-subtle">Language</dt>
+          <dd className="text-fg">{c.locale ? LOCALE[c.locale] ?? c.locale : 'Not set'}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-fg-subtle">Owner</dt>
+          <dd className="text-fg">{userName(c.owner_user_id)}</dd>
+        </div>
+        {c.risk ? (
+          <div className="flex justify-between gap-2">
+            <dt className="text-fg-subtle">Last risk check</dt>
+            <dd className="text-fg">
+              <DateTime value={c.risk.assessed_at} format="relative" />
             </dd>
           </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-fg-subtle">Language</dt>
-            <dd className="text-fg">{c.locale ? LOCALE[c.locale] ?? c.locale : 'Not set'}</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-fg-subtle">Owner</dt>
-            <dd className="text-fg">{userName(c.owner_user_id)}</dd>
-          </div>
-          {c.risk ? (
-            <div className="flex justify-between gap-2">
-              <dt className="text-fg-subtle">Last risk check</dt>
-              <dd className="text-fg">
-                <DateTime value={c.risk.assessed_at} format="relative" />
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-        <div className="flex items-start justify-between gap-3 border-t border-line pt-3">
-          <div>
-            <p id="optin-label" className="text-sm font-medium text-fg">
-              Offers and campaigns
-            </p>
-            <p className="text-xs text-fg-subtle">
-              {c.marketing_opt_in && c.opted_in_at ? (
-                <>
-                  Agreed <DateTime value={c.opted_in_at} format="date" />
-                </>
-              ) : (
-                'Has not agreed to receive offers.'
-              )}
-            </p>
-          </div>
-          <Switch checked={c.marketing_opt_in} onCheckedChange={(v) => optIn.mutate(v)} disabled={!canEdit || optIn.isPending} aria-describedby="optin-label" aria-label="Agreed to receive offers" />
+        ) : null}
+      </dl>
+      <div className="flex items-start justify-between gap-3 border-t border-line pt-3">
+        <div>
+          <p id="optin-label" className="text-sm font-medium text-fg">
+            Offers and campaigns
+          </p>
+          <p className="text-xs text-fg-subtle">
+            {c.marketing_opt_in && c.opted_in_at ? (
+              <>
+                Agreed <DateTime value={c.opted_in_at} format="date" />
+              </>
+            ) : (
+              'Has not agreed to receive offers.'
+            )}
+          </p>
         </div>
-      </CardBody>
-    </Card>
+        <Switch checked={c.marketing_opt_in} onCheckedChange={(v) => optIn.mutate(v)} disabled={!canEdit || optIn.isPending} aria-describedby="optin-label" aria-label="Agreed to receive offers" />
+      </div>
+    </SectionCard>
   )
 }
 
@@ -559,85 +544,81 @@ function TagsCard({ contact: c, canEdit }: { contact: Contact; canEdit: boolean 
     setText('')
   }
   return (
-    <Card>
-      <CardBody className="flex flex-col gap-3">
-        <SectionTitle>Tags</SectionTitle>
-        {c.tags.length ? (
-          <div className="flex flex-wrap gap-1.5">
-            {c.tags.map((t) => (
-              <TagChip key={t} tag={t} onRemove={canEdit && !t.startsWith('risk:') ? () => tag.mutate({ remove: [t] }) : undefined} />
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-fg-subtle">No tags.</p>
-        )}
-        {canEdit ? (
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              add()
-            }}
-          >
-            <label htmlFor="add-tag" className="sr-only">
-              Add a tag
-            </label>
-            <input
-              id="add-tag"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Add a tag"
-              className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-fg outline-none placeholder:text-fg-faint focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus/20"
-            />
-            <Button type="submit" size="sm" variant="secondary" disabled={!normTag(text)} loading={tag.isPending}>
-              Add
-            </Button>
-          </form>
-        ) : null}
-        {tag.error ? <ProblemNotice error={tag.error} compact /> : null}
-        {c.tags.includes('risk:high') ? <p className="text-xs text-fg-subtle">“Risk high” is set by Order risk from recent checks and clears when a later check scores lower.</p> : null}
-      </CardBody>
-    </Card>
+    <SectionCard bodyClassName="flex flex-col gap-3">
+      <SectionTitle>Tags</SectionTitle>
+      {c.tags.length ? (
+        <div className="flex flex-wrap gap-1.5">
+          {c.tags.map((t) => (
+            <TagChip key={t} tag={t} onRemove={canEdit && !t.startsWith('risk:') ? () => tag.mutate({ remove: [t] }) : undefined} />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-fg-subtle">No tags.</p>
+      )}
+      {canEdit ? (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            add()
+          }}
+        >
+          <label htmlFor="add-tag" className="sr-only">
+            Add a tag
+          </label>
+          <input
+            id="add-tag"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Add a tag"
+            className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-fg outline-none placeholder:text-fg-faint focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus/20"
+          />
+          <Button type="submit" size="sm" variant="secondary" disabled={!normTag(text)} loading={tag.isPending}>
+            Add
+          </Button>
+        </form>
+      ) : null}
+      {tag.error ? <ProblemNotice error={tag.error} compact /> : null}
+      {c.tags.includes('risk:high') ? <p className="text-xs text-fg-subtle">“Risk high” is set by Order risk from recent checks and clears when a later check scores lower.</p> : null}
+    </SectionCard>
   )
 }
 
 function AddressesCard({ contact: c, onEdit }: { contact: Contact; onEdit?: () => void }) {
   return (
-    <Card>
-      <CardBody className="flex flex-col gap-3">
-        <SectionTitle
-          aside={
-            onEdit ? (
-              <Button size="sm" variant="ghost" onClick={onEdit}>
-                Edit
-              </Button>
-            ) : null
-          }
-        >
-          Addresses
-        </SectionTitle>
-        {c.addresses.length === 0 ? (
-          <p className="text-sm text-fg-subtle">No address yet. It is saved from the first order.</p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {c.addresses.map((a, i) => (
-              <li key={i} className="flex gap-2 text-sm">
-                <MapPin className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-xs text-fg-subtle">
-                    {a.label || `Address ${i + 1}`}
-                    {a.is_default ? <Badge>Default</Badge> : null}
-                  </p>
-                  <Bn as="p" className="text-fg">
-                    {addressLine(a)}
-                  </Bn>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardBody>
-    </Card>
+    <SectionCard bodyClassName="flex flex-col gap-3">
+      <SectionTitle
+        aside={
+          onEdit ? (
+            <Button size="sm" variant="ghost" onClick={onEdit}>
+              Edit
+            </Button>
+          ) : null
+        }
+      >
+        Addresses
+      </SectionTitle>
+      {c.addresses.length === 0 ? (
+        <p className="text-sm text-fg-subtle">No address yet. It is saved from the first order.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {c.addresses.map((a, i) => (
+            <li key={i} className="flex gap-2 text-sm">
+              <MapPin className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="flex items-center gap-2 text-xs text-fg-subtle">
+                  {a.label || `Address ${i + 1}`}
+                  {a.is_default ? <Badge>Default</Badge> : null}
+                </p>
+                <Bn as="p" className="text-fg">
+                  {addressLine(a)}
+                </Bn>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SectionCard>
   )
 }
 

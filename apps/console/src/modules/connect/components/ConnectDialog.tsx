@@ -4,7 +4,7 @@ import { ProblemError } from '@owletly/sdk'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { connect, connectKeys, type ConnectApiKey, type PlatformSettingSpec, type PlatformView, type SettingsPatch, type StartConnect } from '@owletly/sdk/modules/connect'
-import { Button, Dialog, Field, Input, Select, SuccessBurst, cn, useToast } from '@owletly/ui'
+import { Button, Dialog, Field, Input, Select, SuccessBurst, TextField, cn, useToast } from '@owletly/ui'
 import { capabilityWords, gateLine, infoOf, moneyLine, shopifyShop, shopPrompt, validateShop } from '../lib/platforms'
 import { browser, RETURN_PATH, safeConsentUrl } from '../lib/returns'
 import { fieldError, problemMessage, ProblemNotice } from '../lib/problem'
@@ -252,14 +252,17 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
             <Field label="Business id" help="Starts with biz_. Find it in your Whop dashboard, under Settings." required error={keyErr && !accountId.trim() ? keyErr : fieldError(paste.error, 'account_id')}>
               <Input value={accountId} onChange={(e) => setAccountId(e.target.value)} placeholder="biz_…" spellCheck={false} autoComplete="off" autoFocus />
             </Field>
-            <Field
+            <TextField
               label="Account API key"
               help="Owletly checks it with Whop, seals it and never shows it again. To stop access later, delete the key in Whop."
               required
               error={keyErr && accountId.trim() ? keyErr : fieldError(paste.error, 'api_key')}
-            >
-              <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" spellCheck={false} />
-            </Field>
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
           </>
         ) : null}
 
@@ -291,9 +294,7 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
           </details>
         ) : null}
 
-        <Field label="Name in Owletly" help="Optional. How this channel is named in your lists, for example “Dhaka Threads on Daraz”.">
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-        </Field>
+        <TextField label="Name in Owletly" help="Optional. How this channel is named in your lists, for example “Dhaka Threads on Daraz”." value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
 
         {error && !(method === 'oauth' && shopApiErr) && !fieldError(error, 'api_key', 'account_id', 'settings') ? <ProblemNotice error={error} compact /> : null}
 

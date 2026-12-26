@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, ArrowRightLeft, Ellipsis, Pause, Play, PlugZap, RefreshCw, ShieldAlert, Unplug, X } from 'lucide-react'
+import { ArrowRightLeft, Ellipsis, Pause, Play, PlugZap, RefreshCw, ShieldAlert, Unplug, X } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { can, connect, parseConnectReturn, parseConsentConfirm, type Connection, type ConnectReturn, type PlatformView } from '@owletly/sdk/modules/connect'
 import { Button, EmptyState, IconButton, Menu, OwlLoader, Skeleton, SuccessBurst, TabList, TabPanel, Tabs, buttonClass, formatDateTime, useToast, type MenuEntry } from '@owletly/ui'
@@ -16,6 +16,7 @@ import { accountLabel, accountMoveOpen, ReconnectDialog } from '../components/Re
 import { ConsentConfirmDialog, confirmedReturn } from '../components/ConsentConfirmDialog'
 import { OverviewTab } from './detail/Overview'
 import type { DetailProps } from './detail/types'
+import { BackLink } from '../../../shell/AreaFrame'
 
 const ListingsTab = lazy(() => import('./detail/Listings'))
 const OrdersTab = lazy(() => import('./detail/Orders'))
@@ -123,14 +124,14 @@ export function Component() {
 
   if (q.isPending) {
     return (
-      <ConnectPage title={<Skeleton className="h-7 w-64" />} crumbs={<BackLink />}>
+      <ConnectPage title={<Skeleton className="h-7 w-64" />} crumbs={<BackLink to="/apps" look="quiet">Apps & channels</BackLink>}>
         <OwlLoader label="Opening the channel…" />
       </ConnectPage>
     )
   }
   if (q.isError || !c) {
     return (
-      <ConnectPage title="Channel" crumbs={<BackLink />}>
+      <ConnectPage title="Channel" crumbs={<BackLink to="/apps" look="quiet">Apps & channels</BackLink>}>
         {isNotFound(q.error) ? (
           <EmptyState
             title="This channel is not here"
@@ -177,7 +178,7 @@ export function Component() {
   return (
     <Tabs value={tab} onValueChange={setTab} className="contents">
       <ConnectPage
-        crumbs={<BackLink />}
+        crumbs={<BackLink to="/apps" look="quiet">Apps & channels</BackLink>}
         title={
           <span className="flex min-w-0 items-center gap-3">
             <PlatformTile platform={c.platform} size={36} />
@@ -309,15 +310,6 @@ export function Component() {
         <ReconnectDialog connection={c} open={dialog === 'reconnect' && !gone} onClose={() => setDialog(null)} />
       </ConnectPage>
     </Tabs>
-  )
-}
-
-function BackLink() {
-  return (
-    <Link to="/apps" className="inline-flex items-center gap-1 text-sm text-fg-subtle outline-none hover:text-fg focus-visible:rounded-xs focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-3.5" aria-hidden="true" />
-      Apps & channels
-    </Link>
   )
 }
 

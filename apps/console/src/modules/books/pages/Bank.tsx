@@ -12,6 +12,7 @@ import { useParamState } from '../../../lib/hooks'
 import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice } from '../lib/problem'
 import { useAccounts } from '../lib/queries'
+import { FilterCell } from '../components/controls'
 
 /** Imported bank and wallet statements, and how far each is reconciled. */
 export function Component() {
@@ -101,10 +102,7 @@ export function Component() {
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-end gap-2">
-            <div className="w-full sm:w-80">
-              <label htmlFor="bank-account" className="mb-1 block text-xs font-medium text-fg-muted">
-                Account
-              </label>
+            <FilterCell id="bank-account" label="Account" className="w-full sm:w-80">
               <Select id="bank-account" value={account} onChange={(e) => setAccount(e.target.value)}>
                 <option value="">All accounts</option>
                 {reconcilable.map((a) => (
@@ -113,7 +111,7 @@ export function Component() {
                   </option>
                 ))}
               </Select>
-            </div>
+            </FilterCell>
           </div>
           {q.isError ? (
             <ProblemNotice error={q.error} title="Statements could not be loaded" onRetry={() => void q.refetch()} />

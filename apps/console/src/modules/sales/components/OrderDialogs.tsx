@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { sales, type Order, type OrderDeliveryMethod } from '@owletly/sdk/modules/sales'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, Checkbox, Dialog, Field, Input, Money, Select, Textarea, useToast } from '@owletly/ui'
+import { Button, Checkbox, Field, FormDialog, Money, Select, SelectField, TextField, TextareaField, useToast } from '@owletly/ui'
 import { AddressFields, cleanAddress, type AddressValue } from '../../crm/shared/AddressFields'
 import { ProblemNotice, fieldError } from '../../crm/shared/problem'
 import { COURIERS } from '../lib/labels'
@@ -27,37 +27,25 @@ function TrackingBody({ order, onClose }: { order: Order; onClose: () => void })
       onClose()
     },
   })
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (tracking.trim()) save.mutate()
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title={order.tracking_id ? 'Change tracking' : 'Add tracking'}
       description="The customer gets this number when the parcel ships. It stays in Latin digits so it can be pasted into the courier's app."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="tracking-form" variant="primary" loading={save.isPending} disabled={!tracking.trim()}>
-            Save tracking
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      bodyClassName="grid gap-4 sm:grid-cols-2"
+      submitLabel="Save tracking"
+      pending={save.isPending}
+      submitDisabled={!tracking.trim()}
+      onSubmit={submit}
     >
-      <form id="tracking-form" onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-        <Field label="Courier" error={fieldError(save.error, 'courier')}>
-          <Select value={courier} onChange={(e) => setCourier(e.target.value)} options={COURIERS} />
-        </Field>
-        <Field label="Tracking ID" required error={fieldError(save.error, 'tracking_id')}>
-          <Input value={tracking} onChange={(e) => setTracking(e.target.value)} placeholder="SF-48213" className="font-mono" autoComplete="off" autoFocus />
-        </Field>
-        {save.error ? <ProblemNotice error={save.error} compact className="sm:col-span-2" /> : null}
-      </form>
-    </Dialog>
+      <SelectField label="Courier" error={fieldError(save.error, 'courier')} value={courier} onChange={(e) => setCourier(e.target.value)} options={COURIERS} />
+      <TextField label="Tracking ID" required error={fieldError(save.error, 'tracking_id')} value={tracking} onChange={(e) => setTracking(e.target.value)} placeholder="SF-48213" className="font-mono" autoComplete="off" autoFocus />
+      {save.error ? <ProblemNotice error={save.error} compact className="sm:col-span-2" /> : null}
+    </FormDialog>
   )
 }
 
@@ -111,8 +99,7 @@ function EditDeliveryBody({ order, onClose, onConflict }: { order: Order; onClos
   )
 
   return (
-    <Dialog
-      open
+    <FormDialog
       size="lg"
       onClose={() => !save.isPending && onClose()}
       title="Edit customer and delivery"
@@ -121,94 +108,75 @@ function EditDeliveryBody({ order, onClose, onConflict }: { order: Order; onClos
           ? 'Changes before dispatch are saved to the order history. Shipping or pickup re-prices the delivery charge.'
           : 'Changes before dispatch are saved to the order history. A new district re-prices the delivery charge.'
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="edit-delivery" variant="primary" loading={save.isPending} disabled={override && chargeMinor === null}>
-            Save changes
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      bodyClassName="flex flex-col gap-5"
+      submitLabel="Save changes"
+      pending={save.isPending}
+      submitDisabled={override && chargeMinor === null}
+      onSubmit={() => save.mutate()}
     >
-      <form
-        id="edit-delivery"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save.mutate()
-        }}
-        className="flex flex-col gap-5"
-      >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Customer name" error={fieldError(save.error, 'customer.name')}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} lang="bn" autoComplete="name" />
-          </Field>
-          <Field label={intl ? 'Phone (optional)' : 'Mobile number'} error={fieldError(save.error, 'customer.phone')}>
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" className="tabular-nums" autoComplete="tel" />
-          </Field>
-        </div>
-        {intl && (s?.pickup_enabled || order.delivery_zone === 'pickup') ? (
-          <Field label="How it reaches the customer" error={fieldError(save.error, 'delivery_method')} className="max-w-sm">
-            <Select
-              value={delivery}
-              onChange={(e) => setDelivery(e.target.value as OrderDeliveryMethod)}
-              options={[
-                { value: 'ship', label: 'Ship to the address' },
-                { value: 'pickup', label: 'Customer picks it up (free)' },
-              ]}
-            />
-          </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField label="Customer name" error={fieldError(save.error, 'customer.name')} value={name} onChange={(e) => setName(e.target.value)} lang="bn" autoComplete="name" />
+        <TextField label={intl ? 'Phone (optional)' : 'Mobile number'} error={fieldError(save.error, 'customer.phone')} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" className="tabular-nums" autoComplete="tel" />
+      </div>
+      {intl && (s?.pickup_enabled || order.delivery_zone === 'pickup') ? (
+        <Field label="How it reaches the customer" error={fieldError(save.error, 'delivery_method')} className="max-w-sm">
+          <Select
+            value={delivery}
+            onChange={(e) => setDelivery(e.target.value as OrderDeliveryMethod)}
+            options={[
+              { value: 'ship', label: 'Ship to the address' },
+              { value: 'pickup', label: 'Customer picks it up (free)' },
+            ]}
+          />
+        </Field>
+      ) : null}
+      {pickup ? null : intl ? (
+        <IntlAddressFields value={address} onChange={setAddress} settings={s} error={save.error} errorPrefix="shipping_address" />
+      ) : (
+        <AddressFields
+          value={address}
+          onChange={setAddress}
+          error={save.error}
+          errorPrefix="shipping_address"
+          rates={s ? { insideDistricts: s.inside_dhaka_districts, insideMinor: s.delivery_charge_inside_dhaka_minor, outsideMinor: s.delivery_charge_outside_dhaka_minor, currency: order.currency } : undefined}
+        />
+      )}
+      <div className="flex flex-col gap-2">
+        <Checkbox
+          checked={override}
+          onChange={(e) => setOverride(e.target.checked)}
+          label="Set the delivery charge by hand"
+          description={
+            <span>
+              Otherwise {intl ? 'your shipping rate' : 'the zone charge'} applies (now <Money fraction="auto" minor={order.delivery_charge_minor} currency={order.currency} />).
+            </span>
+          }
+        />
+        {override ? (
+          <TextField
+            label={`Delivery charge (${currencyMark(order.currency)})`}
+            error={fieldError(save.error, 'delivery_charge_override_minor') ?? (chargeMinor === null ? `Enter an amount, ${amountExample(order.currency, 70)}` : undefined)}
+            fieldClassName="max-w-48"
+            value={charge}
+            onChange={(e) => setCharge(e.target.value)}
+            inputMode="decimal"
+            className="tabular-nums"
+          />
         ) : null}
-        {pickup ? null : intl ? (
-          <IntlAddressFields value={address} onChange={setAddress} settings={s} error={save.error} errorPrefix="shipping_address" />
-        ) : (
-          <AddressFields
-            value={address}
-            onChange={setAddress}
-            error={save.error}
-            errorPrefix="shipping_address"
-            rates={s ? { insideDistricts: s.inside_dhaka_districts, insideMinor: s.delivery_charge_inside_dhaka_minor, outsideMinor: s.delivery_charge_outside_dhaka_minor, currency: order.currency } : undefined}
-          />
-        )}
+      </div>
+      <TextareaField label="Order note" help="Visible to your team, printed on the packing slip." error={fieldError(save.error, 'notes')} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} lang="bn" />
+      <TextField label="Why the change (optional)" help="Saved in the order history." value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Customer corrected the address on call" />
+      {save.error ? (
         <div className="flex flex-col gap-2">
-          <Checkbox
-            checked={override}
-            onChange={(e) => setOverride(e.target.checked)}
-            label="Set the delivery charge by hand"
-            description={
-              <span>
-                Otherwise {intl ? 'your shipping rate' : 'the zone charge'} applies (now <Money fraction="auto" minor={order.delivery_charge_minor} currency={order.currency} />).
-              </span>
-            }
-          />
-          {override ? (
-            <Field
-              label={`Delivery charge (${currencyMark(order.currency)})`}
-              error={fieldError(save.error, 'delivery_charge_override_minor') ?? (chargeMinor === null ? `Enter an amount, ${amountExample(order.currency, 70)}` : undefined)}
-              className="max-w-48"
-            >
-              <Input value={charge} onChange={(e) => setCharge(e.target.value)} inputMode="decimal" className="tabular-nums" />
-            </Field>
+          <ProblemNotice error={save.error} compact />
+          {save.error.code === 'version_conflict' && onConflict ? (
+            <Button size="sm" variant="secondary" className="self-start" onClick={onConflict}>
+              Reload the order
+            </Button>
           ) : null}
         </div>
-        <Field label="Order note" help="Visible to your team, printed on the packing slip." error={fieldError(save.error, 'notes')}>
-          <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} lang="bn" />
-        </Field>
-        <Field label="Why the change (optional)" help="Saved in the order history.">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Customer corrected the address on call" />
-        </Field>
-        {save.error ? (
-          <div className="flex flex-col gap-2">
-            <ProblemNotice error={save.error} compact />
-            {save.error.code === 'version_conflict' && onConflict ? (
-              <Button size="sm" variant="secondary" className="self-start" onClick={onConflict}>
-                Reload the order
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </form>
-    </Dialog>
+      ) : null}
+    </FormDialog>
   )
 }

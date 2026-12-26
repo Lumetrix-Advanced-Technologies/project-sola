@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Bot } from 'lucide-react'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { pilot, pilotKeys, type PilotProposal, type PilotProposalQuery, type PilotProposalStatus, type PilotShadow } from '@owletly/sdk/modules/pilot'
-import { Badge, Button, Card, CardBody, EmptyState, Field, PageContainer, PageHeader, Select, Skeleton, type Tone } from '@owletly/ui'
+import { Badge, Button, EmptyState, PageContainer, PageHeader, SectionCard, SelectField, Skeleton, type Tone } from '@owletly/ui'
 import { useMe } from '../../../lib/me'
 import { productStyle } from '../../../shell/productStyle'
 import { LangSwitch, PilotTabs } from '../components/LangSwitch'
@@ -67,16 +67,15 @@ export function Component() {
         />
         {shadow.data && shadow.data.actions.length > 0 ? <ShadowLog s={shadow.data} lang={lang} /> : null}
         <div className="mb-4 max-w-xs">
-          <Field label={t.filter}>
-            <Select
-              value={status}
-              onChange={(e) => {
-                setStatus(e.target.value as PilotProposalStatus | '')
-                setCursors([])
-              }}
-              options={[{ value: '', label: t.all }, ...STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[lang][s] }))]}
-            />
-          </Field>
+          <SelectField
+            label={t.filter}
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as PilotProposalStatus | '')
+              setCursors([])
+            }}
+            options={[{ value: '', label: t.all }, ...STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[lang][s] }))]}
+          />
         </div>
         {list.isError ? (
           <EmptyState title={t.failed} description={PROBLEM_TEXT[lang][list.error.code] ?? list.error.message} />
@@ -121,34 +120,32 @@ function ShadowLog({ s, lang }: { s: PilotShadow; lang: PilotLang }) {
   const t = ACTIVITY[lang]
   return (
     <section className="mb-4" aria-label={t.shadow}>
-      <Card>
-        <CardBody className="flex flex-col gap-3">
-          <div>
-            <p className="text-sm font-medium text-fg">{t.shadow}</p>
-            <p className="text-xs text-fg-muted">{t.shadowHelp}</p>
-          </div>
-          <ul className="flex flex-col gap-2">
-            {s.actions.map((a) => (
-              <li key={a.action} className="border-t border-line pt-2 first:border-t-0 first:pt-0">
-                <p className="flex flex-wrap items-center gap-1.5 text-sm text-fg">
-                  <span>{lang === 'bn' ? (ACTION_TITLE_BN[a.action] ?? a.title) : a.title}</span>
-                  {a.money_out ? <Badge tone="degraded">{COPY[lang].moneyOut}</Badge> : null}
-                  <span className="text-xs text-fg-muted">{a.act_ready ? t.shadowReady : t.shadowDays(digits(a.dry_run_days, lang))}</span>
-                </p>
-                <p className="text-xs text-fg-muted">
-                  {(['act', 'approve', 'suggest', 'refused'] as const)
-                    .filter((o) => a.would_have[o])
-                    .map((o) => {
-                      const w = a.would_have[o]!
-                      return t.shadowLine(digits(w.count, lang), OUTCOME_TEXT[lang][o] ?? o, w.amount_minor ? formatMoney(w.amount_minor, s.currency, lang) : '')
-                    })
-                    .join(' · ')}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </CardBody>
-      </Card>
+      <SectionCard bodyClassName="flex flex-col gap-3">
+        <div>
+          <p className="text-sm font-medium text-fg">{t.shadow}</p>
+          <p className="text-xs text-fg-muted">{t.shadowHelp}</p>
+        </div>
+        <ul className="flex flex-col gap-2">
+          {s.actions.map((a) => (
+            <li key={a.action} className="border-t border-line pt-2 first:border-t-0 first:pt-0">
+              <p className="flex flex-wrap items-center gap-1.5 text-sm text-fg">
+                <span>{lang === 'bn' ? (ACTION_TITLE_BN[a.action] ?? a.title) : a.title}</span>
+                {a.money_out ? <Badge tone="degraded">{COPY[lang].moneyOut}</Badge> : null}
+                <span className="text-xs text-fg-muted">{a.act_ready ? t.shadowReady : t.shadowDays(digits(a.dry_run_days, lang))}</span>
+              </p>
+              <p className="text-xs text-fg-muted">
+                {(['act', 'approve', 'suggest', 'refused'] as const)
+                  .filter((o) => a.would_have[o])
+                  .map((o) => {
+                    const w = a.would_have[o]!
+                    return t.shadowLine(digits(w.count, lang), OUTCOME_TEXT[lang][o] ?? o, w.amount_minor ? formatMoney(w.amount_minor, s.currency, lang) : '')
+                  })
+                  .join(' · ')}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </SectionCard>
     </section>
   )
 }
@@ -162,35 +159,33 @@ function ProposalCard({ p, lang }: { p: PilotProposal; lang: PilotLang }) {
   const title = lang === 'bn' ? (ACTION_TITLE_BN[p.action] ?? p.title) : p.title
   const reasons = p.reasons.map((r) => REASON_TEXT[lang][r] ?? r)
   return (
-    <Card>
-      <CardBody className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <p className="text-sm font-medium text-fg">{title}</p>
-          <Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{STATUS_LABEL[lang][p.status] ?? p.status}</Badge>
-        </div>
-        <p className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
-          <span>{when(p.created_at, lang)}</span>
-          <span aria-hidden="true">·</span>
-          <span>{MODE_LABEL[lang][p.mode]}</span>
-          <span aria-hidden="true">·</span>
-          <span>{p.amount_minor !== null && p.currency ? formatMoney(p.amount_minor, p.currency, lang) : t.noAmount}</span>
-          {p.money_out ? <Badge tone="degraded">{COPY[lang].moneyOut}</Badge> : null}
+    <SectionCard bodyClassName="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-sm font-medium text-fg">{title}</p>
+        <Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{STATUS_LABEL[lang][p.status] ?? p.status}</Badge>
+      </div>
+      <p className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
+        <span>{when(p.created_at, lang)}</span>
+        <span aria-hidden="true">·</span>
+        <span>{MODE_LABEL[lang][p.mode]}</span>
+        <span aria-hidden="true">·</span>
+        <span>{p.amount_minor !== null && p.currency ? formatMoney(p.amount_minor, p.currency, lang) : t.noAmount}</span>
+        {p.money_out ? <Badge tone="degraded">{COPY[lang].moneyOut}</Badge> : null}
+      </p>
+      {p.dry_run ? <p className="text-sm text-fg">{t.wouldHave(OUTCOME_TEXT[lang][p.outcome] ?? p.outcome)}</p> : null}
+      {p.status === 'queued' && p.not_before ? <p className="text-xs text-fg-muted">{t.runsAt(when(p.not_before, lang))}</p> : null}
+      {reasons.length ? <p className="text-xs text-fg-muted">{reasons.join(' · ')}</p> : null}
+      {p.error ? (
+        <p className="text-xs text-down" role="note">
+          {PROBLEM_TEXT[lang][p.error.code] ?? p.error.message}
+          {p.http_status ? ` (${digits(p.http_status, lang)})` : ''}
         </p>
-        {p.dry_run ? <p className="text-sm text-fg">{t.wouldHave(OUTCOME_TEXT[lang][p.outcome] ?? p.outcome)}</p> : null}
-        {p.status === 'queued' && p.not_before ? <p className="text-xs text-fg-muted">{t.runsAt(when(p.not_before, lang))}</p> : null}
-        {reasons.length ? <p className="text-xs text-fg-muted">{reasons.join(' · ')}</p> : null}
-        {p.error ? (
-          <p className="text-xs text-down" role="note">
-            {PROBLEM_TEXT[lang][p.error.code] ?? p.error.message}
-            {p.http_status ? ` (${digits(p.http_status, lang)})` : ''}
-          </p>
-        ) : null}
-        {p.replayed ? <p className="text-xs text-fg-muted">{t.replayed}</p> : null}
-        <p className="text-xs text-fg-subtle">
-          {t.rule}: <code>{p.rule}</code>
-          {p.attempts > 1 ? ` · ${t.attempts(digits(p.attempts, lang))}` : ''}
-        </p>
-      </CardBody>
-    </Card>
+      ) : null}
+      {p.replayed ? <p className="text-xs text-fg-muted">{t.replayed}</p> : null}
+      <p className="text-xs text-fg-subtle">
+        {t.rule}: <code>{p.rule}</code>
+        {p.attempts > 1 ? ` · ${t.attempts(digits(p.attempts, lang))}` : ''}
+      </p>
+    </SectionCard>
   )
 }

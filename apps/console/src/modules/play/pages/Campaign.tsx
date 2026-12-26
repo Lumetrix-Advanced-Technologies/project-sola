@@ -4,7 +4,7 @@ import { CircleStop, Ellipsis, Link2, Pause, Pencil, Play as PlayIcon, Trash2 } 
 import { useQueryClient } from '@tanstack/react-query'
 import { play, playKeys, type CampaignDetail } from '@owletly/sdk/modules/play'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, IconButton, Menu, Money, Skeleton, Tooltip, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
+import { Button, Card, CardHeader, ConfirmDialog, DateTime, IconButton, Menu, Money, SectionCard, Skeleton, Tooltip, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
 import { CampaignsCrumb, PLAY_BUTTON, PlayPage } from '../components/PlayPage'
 import { Distribution } from '../components/Distribution'
 import { Fairness } from '../components/Fairness'
@@ -268,54 +268,42 @@ export function Component() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] xl:items-start">
         <div className="flex min-w-0 flex-col gap-6">
-          <Card>
-            <CardHeader
-              title="Who won what"
-              description={s && s.plays ? `Each prize's share of the ${s.plays} plays against its configured chance.` : 'Each prize against its configured chance, once customers play.'}
-            />
-            <CardBody>
-              {stats.isPending ? (
-                <Skeleton className="h-48 w-full" />
-              ) : stats.isError ? (
-                <ProblemNotice error={stats.error} onRetry={() => void stats.refetch()} compact />
-              ) : s && s.distribution.length ? (
-                <Distribution rows={s.distribution} plays={s.plays} currency={c.currency} />
-              ) : (
-                <p className="text-sm text-fg-subtle">No prizes yet.</p>
-              )}
-            </CardBody>
-          </Card>
+          <SectionCard
+            title="Who won what"
+            description={s && s.plays ? `Each prize's share of the ${s.plays} plays against its configured chance.` : 'Each prize against its configured chance, once customers play.'}
+          >
+            {stats.isPending ? (
+              <Skeleton className="h-48 w-full" />
+            ) : stats.isError ? (
+              <ProblemNotice error={stats.error} onRetry={() => void stats.refetch()} compact />
+            ) : s && s.distribution.length ? (
+              <Distribution rows={s.distribution} plays={s.plays} currency={c.currency} />
+            ) : (
+              <p className="text-sm text-fg-subtle">No prizes yet.</p>
+            )}
+          </SectionCard>
 
-          <Card>
-            <CardHeader title="Is it fair?" description="The server draws every result. Compare what happened with the configured chances, or test the setup before customers do." />
-            <CardBody>
-              <Fairness stats={s} prizes={ordered} budgetLeft={budgetLeft} currency={c.currency} campaignId={c.id} />
-            </CardBody>
-          </Card>
+          <SectionCard title="Is it fair?" description="The server draws every result. Compare what happened with the configured chances, or test the setup before customers do.">
+            <Fairness stats={s} prizes={ordered} budgetLeft={budgetLeft} currency={c.currency} campaignId={c.id} />
+          </SectionCard>
 
           <div className="grid gap-6 md:grid-cols-2">
-            <Card>
-              <CardHeader
-                title="Vouchers"
-                actions={
-                  <Link to={`/play/vouchers?campaign=${c.id}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
-                    See all
-                  </Link>
-                }
-              />
-              <CardBody>{s ? <VoucherSplit v={s.vouchers} currency={c.currency} /> : <Skeleton className="h-20 w-full" />}</CardBody>
-            </Card>
-            <Card>
-              <CardHeader
-                title="Game links"
-                actions={
-                  <Link to={`/play/plays?campaign=${c.id}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
-                    See plays
-                  </Link>
-                }
-              />
-              <CardBody>{s ? <LinkFunnel links={s.links} /> : <Skeleton className="h-20 w-full" />}</CardBody>
-            </Card>
+            <SectionCard
+              title="Vouchers"
+              actions={
+                <Link to={`/play/vouchers?campaign=${c.id}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+                  See all
+                </Link>
+              }
+            >{s ? <VoucherSplit v={s.vouchers} currency={c.currency} /> : <Skeleton className="h-20 w-full" />}</SectionCard>
+            <SectionCard
+              title="Game links"
+              actions={
+                <Link to={`/play/plays?campaign=${c.id}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+                  See plays
+                </Link>
+              }
+            >{s ? <LinkFunnel links={s.links} /> : <Skeleton className="h-20 w-full" />}</SectionCard>
           </div>
         </div>
 

@@ -4,7 +4,7 @@ import { FileUp, RotateCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type Connection, type SettlementImport } from '@owletly/sdk/modules/connect'
-import { Badge, Button, Card, CardBody, CardHeader, DateTime, Dialog, Field, Money, Skeleton, Textarea, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, DateTime, Field, FormDialog, Money, Skeleton, Textarea, useToast } from '@owletly/ui'
 import { NO_PERMISSION } from '../lib/access'
 import { SETTLEMENT_CSV_HEADER, SETTLEMENT_STATUS, settlementCsvProblem } from '../lib/decisions'
 import { problemMessage, ProblemNotice } from '../lib/problem'
@@ -122,39 +122,28 @@ function ImportDialog({ connection: c, onClose }: { connection: Connection; onCl
     if (f) setCsv(await f.text())
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       size="lg"
       onClose={() => !m.isPending && onClose()}
       title="Import a settlement report"
       description="A CSV from the payment gateway. Importing the same report again changes nothing."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={m.isPending}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={m.isPending}
-            onClick={() => {
-              setTouched(true)
-              if (!settlementCsvProblem(csv)) m.mutate()
-            }}
-          >
-            Import
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form={false}
+      bodyClassName="flex flex-col gap-3 pb-2"
+      submitLabel="Import"
+      pending={m.isPending}
+      onSubmit={() => {
+        setTouched(true)
+        if (!settlementCsvProblem(csv)) m.mutate()
+      }}
     >
-      <div className="flex flex-col gap-3 pb-2">
-        <Field label="CSV file">
-          <input type="file" accept=".csv,text/csv" onChange={(e) => void onFile(e)} className="text-sm text-fg file:mr-3 file:rounded-md file:border file:border-line file:bg-surface-2 file:px-3 file:py-1.5 file:text-sm file:text-fg" />
-        </Field>
-        <Field label="Or paste it" help={`First row: ${SETTLEMENT_CSV_HEADER}. Type is sale, refund, fee or adjustment; amounts in taka or dollars, not cents.`} error={problem ?? undefined}>
-          <Textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} spellCheck={false} className="font-mono text-xs" />
-        </Field>
-        {m.error ? <ProblemNotice error={m.error} compact /> : null}
-      </div>
-    </Dialog>
+      <Field label="CSV file">
+        <input type="file" accept=".csv,text/csv" onChange={(e) => void onFile(e)} className="text-sm text-fg file:mr-3 file:rounded-md file:border file:border-line file:bg-surface-2 file:px-3 file:py-1.5 file:text-sm file:text-fg" />
+      </Field>
+      <Field label="Or paste it" help={`First row: ${SETTLEMENT_CSV_HEADER}. Type is sale, refund, fee or adjustment; amounts in taka or dollars, not cents.`} error={problem ?? undefined}>
+        <Textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} spellCheck={false} className="font-mono text-xs" />
+      </Field>
+      {m.error ? <ProblemNotice error={m.error} compact /> : null}
+    </FormDialog>
   )
 }

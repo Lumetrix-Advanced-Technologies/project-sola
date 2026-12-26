@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { CheckoutStats, FunnelRow } from '@owletly/sdk/modules/checkout'
 import { cn } from '@owletly/ui'
 import { pct } from '../lib/labels'
+import { ChartTable, ChartToggle, useChartWidth } from '../../../lib/chart'
 
 /** "2026-11-27" (a day of the workspace's zone, `timezone`; a date-only key, so the zone it is shown in does not matter) → "27 Nov". */
 export function shortDay(key: string): string {
@@ -54,17 +55,9 @@ const SERIES = [
  * the baseline). Hover or focus a day for every count; a table view carries the same numbers.
  */
 export function DailyChart({ rows }: { rows: FunnelRow[] }) {
-  const wrap = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(640)
+  const [wrap, width] = useChartWidth(280)
   const [hover, setHover] = useState<number | null>(null)
   const [table, setTable] = useState(false)
-  useEffect(() => {
-    const el = wrap.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => e && setWidth(Math.max(280, Math.round(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   const height = 184
   const pad = { l: 28, r: 4, t: 8, b: 22 }
@@ -99,36 +92,20 @@ export function DailyChart({ rows }: { rows: FunnelRow[] }) {
             </li>
           ))}
         </ul>
-        <button type="button" onClick={() => setTable((t) => !t)} aria-pressed={table} className="rounded-sm text-xs text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg">
-          {table ? 'Show chart' : 'Show as table'}
-        </button>
+        <ChartToggle table={table} onToggle={() => setTable((t) => !t)} />
       </div>
       {table ? (
-        <div className="owletly-scroll relative max-h-72 overflow-auto rounded-md border border-line">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Checkout links per day</caption>
-            <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">
-              <tr>
-                <th scope="col" className="px-3 py-1.5 text-left font-medium">Day</th>
-                <th scope="col" className="px-3 py-1.5 text-right font-medium">Sent</th>
-                <th scope="col" className="px-3 py-1.5 text-right font-medium">Opened</th>
-                <th scope="col" className="px-3 py-1.5 text-right font-medium">Ordered</th>
-                <th scope="col" className="px-3 py-1.5 text-right font-medium">Expired</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...rows].reverse().map((r) => (
-                <tr key={r.key} className="border-t border-line">
-                  <th scope="row" className="px-3 py-1.5 text-left font-normal text-fg">{shortDay(r.key)}</th>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{r.issued}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{r.opened}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{r.submitted}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums text-fg-muted">{r.expired}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ChartTable caption="Checkout links per day" head={['Day', 'Sent', 'Opened', 'Ordered', 'Expired']}>
+          {[...rows].reverse().map((r) => (
+            <tr key={r.key} className="border-t border-line">
+              <th scope="row" className="px-3 py-1.5 text-left font-normal text-fg">{shortDay(r.key)}</th>
+              <td className="px-3 py-1.5 text-right tabular-nums">{r.issued}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{r.opened}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{r.submitted}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums text-fg-muted">{r.expired}</td>
+            </tr>
+          ))}
+        </ChartTable>
       ) : (
         <div ref={wrap} className="relative">
           <svg

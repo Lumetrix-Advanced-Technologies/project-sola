@@ -5,16 +5,16 @@ import { useOwletlyQuery } from '@owletly/sdk/react'
 import { shield, type Evidence, type SimulateInput, type Simulation } from '@owletly/sdk/modules/shield'
 import {
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   Field,
   Input,
   Money,
+  SectionCard,
   Select,
+  SelectField,
   Skeleton,
   Spinner,
   Switch,
+  TextField,
   cn,
   formatMoney,
   parseMoneyInput,
@@ -208,151 +208,134 @@ export function Component() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
-        <Card className="h-fit">
-          <CardHeader title="The order" description="Changes update the score as you type." />
-          <CardBody>
-            <form className="flex flex-col gap-4" onSubmit={(e) => e.preventDefault()} aria-label="What-if order">
-              <Field label="Customer phone" help="Bangladesh mobile. Leave empty for a customer with no number." error={err('phone')}>
+        <SectionCard className="h-fit" title="The order" description="Changes update the score as you type.">
+          <form className="flex flex-col gap-4" onSubmit={(e) => e.preventDefault()} aria-label="What-if order">
+            <Field label="Customer phone" help="Bangladesh mobile. Leave empty for a customer with no number." error={err('phone')}>
+              <Input
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                value={form.phone}
+                onChange={(e) => set('phone', e.target.value)}
+                placeholder="01712345678"
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Goods" required error={err('amount', 'amount_minor')}>
                 <Input
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="off"
-                  value={form.phone}
-                  onChange={(e) => set('phone', e.target.value)}
-                  placeholder="01712345678"
+                  inputMode="decimal"
+                  value={form.amount}
+                  onChange={(e) => set('amount', e.target.value)}
+                  leading={<span className="text-fg-subtle">৳</span>}
                 />
               </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Goods" required error={err('amount', 'amount_minor')}>
-                  <Input
-                    inputMode="decimal"
-                    value={form.amount}
-                    onChange={(e) => set('amount', e.target.value)}
-                    leading={<span className="text-fg-subtle">৳</span>}
-                  />
-                </Field>
-                <Field label="Delivery charge" error={err('delivery', 'delivery_charge_minor')}>
-                  <Input
-                    inputMode="decimal"
-                    value={form.delivery}
-                    onChange={(e) => set('delivery', e.target.value)}
-                    leading={<span className="text-fg-subtle">৳</span>}
-                  />
-                </Field>
-              </div>
-              <Field label="District" error={err('district', 'address.district')}>
-                <Select value={form.district} onChange={(e) => set('district', e.target.value)} placeholder="No district">
-                  {DISTRICTS.map((g) => (
-                    <optgroup key={g.division} label={`${g.division} division`}>
-                      {g.districts.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </Select>
+              <Field label="Delivery charge" error={err('delivery', 'delivery_charge_minor')}>
+                <Input
+                  inputMode="decimal"
+                  value={form.delivery}
+                  onChange={(e) => set('delivery', e.target.value)}
+                  leading={<span className="text-fg-subtle">৳</span>}
+                />
               </Field>
-              <Field label="Street address" help="House, road and area raise the address quality." error={err('address', 'address.line1')}>
-                <Input value={form.line1} onChange={(e) => set('line1', e.target.value)} placeholder="House 12, Road 5, Dhanmondi" />
-              </Field>
-              <div className="grid grid-cols-2 items-end gap-3">
-                <Field label="Channel">
-                  <Select
-                    value={form.channel}
-                    onChange={(e) => set('channel', e.target.value)}
-                    options={CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))}
-                  />
-                </Field>
-                <label className="flex h-8.5 items-center justify-between gap-2 rounded-md border border-line px-3 text-sm text-fg">
-                  Prepaid in full
-                  <Switch checked={form.prepaid} onCheckedChange={(v) => set('prepaid', v)} tone="product" aria-label="Prepaid in full" />
-                </label>
-              </div>
+            </div>
+            <Field label="District" error={err('district', 'address.district')}>
+              <Select value={form.district} onChange={(e) => set('district', e.target.value)} placeholder="No district">
+                {DISTRICTS.map((g) => (
+                  <optgroup key={g.division} label={`${g.division} division`}>
+                    {g.districts.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Street address" help="House, road and area raise the address quality." error={err('address', 'address.line1')}>
+              <Input value={form.line1} onChange={(e) => set('line1', e.target.value)} placeholder="House 12, Road 5, Dhanmondi" />
+            </Field>
+            <div className="grid grid-cols-2 items-end gap-3">
+              <SelectField label="Channel" value={form.channel} onChange={(e) => set('channel', e.target.value)} options={CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))} />
+              <label className="flex h-8.5 items-center justify-between gap-2 rounded-md border border-line px-3 text-sm text-fg">
+                Prepaid in full
+                <Switch checked={form.prepaid} onCheckedChange={(v) => set('prepaid', v)} tone="product" aria-label="Prepaid in full" />
+              </label>
+            </div>
 
-              <div className="rounded-md border border-line">
-                <button
-                  type="button"
-                  aria-expanded={advanced}
-                  onClick={() => setAdvanced((a) => !a)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2.5 text-left text-sm font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]"
-                >
-                  <span>
-                    Override the history
-                    {usingOverrides ? <span className="ml-2 text-xs font-normal text-fg-subtle">in use</span> : null}
-                  </span>
-                  <ChevronDown className={cn('size-4 text-fg-subtle transition-transform', advanced && 'rotate-180')} aria-hidden="true" />
-                </button>
-                {advanced ? (
-                  <div className="flex flex-col gap-4 border-t border-line px-3 pb-3 pt-3">
-                    <p className="text-xs text-fg-muted">Empty fields use the real lookup for this phone. Filled ones replace it.</p>
-                    <EvidencePair label="Owletly network" a={['dnet_w', 'Delivered']} b={['rnet_w', 'Came back']} form={form} setEv={setEv} err={err} />
-                    <EvidencePair label="Couriers" a={['dc', 'Delivered']} b={['rc', 'Came back']} form={form} setEv={setEv} err={err} />
-                    <EvidencePair label="Your shop" a={['dl', 'Delivered']} b={['rl', 'Came back']} form={form} setEv={setEv} err={err} />
-                    <div className="grid grid-cols-3 gap-2">
-                      <Field label="Reports" error={err('evidence.b')}>
-                        <Input size="sm" inputMode="numeric" value={form.ev.b} onChange={(e) => setEv('b', e.target.value)} placeholder="auto" />
-                      </Field>
-                      <Field label="Orders 24 h" error={err('evidence.v')}>
-                        <Input size="sm" inputMode="numeric" value={form.ev.v} onChange={(e) => setEv('v', e.target.value)} placeholder="auto" />
-                      </Field>
-                      <Field label="Address 0–1" error={err('evidence.q')}>
-                        <Input size="sm" inputMode="decimal" value={form.ev.q} onChange={(e) => setEv('q', e.target.value)} placeholder="auto" />
-                      </Field>
-                      <Field
-                        label="Device's other numbers"
-                        help="Other phone numbers this customer's device ordered with (DEVICE_REUSE, srs-2.1)."
-                        error={err('evidence.device_phones')}
-                      >
-                        <Input size="sm" inputMode="numeric" value={form.ev.device_phones} onChange={(e) => setEv('device_phones', e.target.value)} placeholder="auto" />
-                      </Field>
-                    </div>
-                    <p className="pt-1 text-xs font-medium text-fg">Try other settings</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      <Field label="Call from" error={err('settings.low_threshold', 'low_threshold')}>
-                        <Input size="sm" inputMode="numeric" value={form.low} onChange={(e) => set('low', e.target.value)} placeholder={String(tenant.low)} />
-                      </Field>
-                      <Field label="Advance from" error={err('settings.high_threshold', 'high_threshold')}>
-                        <Input
-                          size="sm"
-                          inputMode="numeric"
-                          value={form.high}
-                          onChange={(e) => set('high', e.target.value)}
-                          placeholder={String(tenant.high)}
-                        />
-                      </Field>
-                      <Field label="New customers" error={err('settings.new_customer_policy', 'new_customer_policy')}>
-                        <Select
-                          size="sm"
-                          value={form.policy}
-                          onChange={(e) => set('policy', e.target.value as Form['policy'])}
-                          options={[
-                            { value: '', label: 'Yours' },
-                            { value: 'auto', label: 'By score' },
-                            { value: 'voice', label: 'Call' },
-                            { value: 'advance', label: 'Advance' },
-                          ]}
-                        />
-                      </Field>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<RotateCcw />}
-                className="self-start"
-                onClick={() => {
-                  setPreset('regular')
-                  setForm(START)
-                }}
+            <div className="rounded-md border border-line">
+              <button
+                type="button"
+                aria-expanded={advanced}
+                onClick={() => setAdvanced((a) => !a)}
+                className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2.5 text-left text-sm font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]"
               >
-                Start over
-              </Button>
-            </form>
-          </CardBody>
-        </Card>
+                <span>
+                  Override the history
+                  {usingOverrides ? <span className="ml-2 text-xs font-normal text-fg-subtle">in use</span> : null}
+                </span>
+                <ChevronDown className={cn('size-4 text-fg-subtle transition-transform', advanced && 'rotate-180')} aria-hidden="true" />
+              </button>
+              {advanced ? (
+                <div className="flex flex-col gap-4 border-t border-line px-3 pb-3 pt-3">
+                  <p className="text-xs text-fg-muted">Empty fields use the real lookup for this phone. Filled ones replace it.</p>
+                  <EvidencePair label="Owletly network" a={['dnet_w', 'Delivered']} b={['rnet_w', 'Came back']} form={form} setEv={setEv} err={err} />
+                  <EvidencePair label="Couriers" a={['dc', 'Delivered']} b={['rc', 'Came back']} form={form} setEv={setEv} err={err} />
+                  <EvidencePair label="Your shop" a={['dl', 'Delivered']} b={['rl', 'Came back']} form={form} setEv={setEv} err={err} />
+                  <div className="grid grid-cols-3 gap-2">
+                    <TextField label="Reports" error={err('evidence.b')} size="sm" inputMode="numeric" value={form.ev.b} onChange={(e) => setEv('b', e.target.value)} placeholder="auto" />
+                    <TextField label="Orders 24 h" error={err('evidence.v')} size="sm" inputMode="numeric" value={form.ev.v} onChange={(e) => setEv('v', e.target.value)} placeholder="auto" />
+                    <TextField label="Address 0–1" error={err('evidence.q')} size="sm" inputMode="decimal" value={form.ev.q} onChange={(e) => setEv('q', e.target.value)} placeholder="auto" />
+                    <Field
+                      label="Device's other numbers"
+                      help="Other phone numbers this customer's device ordered with (DEVICE_REUSE, srs-2.1)."
+                      error={err('evidence.device_phones')}
+                    >
+                      <Input size="sm" inputMode="numeric" value={form.ev.device_phones} onChange={(e) => setEv('device_phones', e.target.value)} placeholder="auto" />
+                    </Field>
+                  </div>
+                  <p className="pt-1 text-xs font-medium text-fg">Try other settings</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <TextField label="Call from" error={err('settings.low_threshold', 'low_threshold')} size="sm" inputMode="numeric" value={form.low} onChange={(e) => set('low', e.target.value)} placeholder={String(tenant.low)} />
+                    <Field label="Advance from" error={err('settings.high_threshold', 'high_threshold')}>
+                      <Input
+                        size="sm"
+                        inputMode="numeric"
+                        value={form.high}
+                        onChange={(e) => set('high', e.target.value)}
+                        placeholder={String(tenant.high)}
+                      />
+                    </Field>
+                    <Field label="New customers" error={err('settings.new_customer_policy', 'new_customer_policy')}>
+                      <Select
+                        size="sm"
+                        value={form.policy}
+                        onChange={(e) => set('policy', e.target.value as Form['policy'])}
+                        options={[
+                          { value: '', label: 'Yours' },
+                          { value: 'auto', label: 'By score' },
+                          { value: 'voice', label: 'Call' },
+                          { value: 'advance', label: 'Advance' },
+                        ]}
+                      />
+                    </Field>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<RotateCcw />}
+              className="self-start"
+              onClick={() => {
+                setPreset('regular')
+                setForm(START)
+              }}
+            >
+              Start over
+            </Button>
+          </form>
+        </SectionCard>
 
         <div className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-4 lg:self-start">
           {sim.error ? (
@@ -440,21 +423,19 @@ function Result({
 }) {
   if (!sim) {
     return (
-      <Card>
-        <CardBody className="flex flex-col gap-4 pt-5">
-          {loading ? (
-            <>
-              <Skeleton className="h-12 w-56" />
-              <Skeleton className="h-20 w-full" />
-              <Skeleton className="h-40 w-full" />
-            </>
-          ) : (
-            <p className="py-10 text-center text-sm text-fg-subtle">
-              {invalid ? 'Fix the highlighted fields to see the score.' : 'Enter an amount to see the score.'}
-            </p>
-          )}
-        </CardBody>
-      </Card>
+      <SectionCard bodyClassName="flex flex-col gap-4 pt-5">
+        {loading ? (
+          <>
+            <Skeleton className="h-12 w-56" />
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-40 w-full" />
+          </>
+        ) : (
+          <p className="py-10 text-center text-sm text-fg-subtle">
+            {invalid ? 'Fix the highlighted fields to see the score.' : 'Enter an amount to see the score.'}
+          </p>
+        )}
+      </SectionCard>
     )
   }
   const a = sim.assessment
@@ -471,98 +452,90 @@ function Result({
     : [d.label, `score ${a.score}`, ...scored.map((r) => `${REASON[r.code]?.label ?? r.code} (${signedPoints(r.points)})`)].join(' · ')
   return (
     <>
-      <Card aria-live="polite" aria-busy={refreshing}>
-        <CardBody className="flex flex-col gap-6 pt-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex items-end gap-6">
-              <div>
-                <p className="text-xs text-fg-subtle">Score</p>
-                <p className="font-display text-5xl font-semibold leading-none tracking-[-0.02em] text-fg tabular-nums">{a.score}</p>
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs text-fg-subtle">Shield would</p>
-                <p className="flex items-center gap-2 text-xl font-medium text-fg">
-                  <Icon className="size-5 text-[var(--shield-ink)]" aria-hidden="true" strokeWidth={1.75} />
-                  {d.label}
-                </p>
-                {a.decision_basis !== 'score' ? <p className="max-w-sm text-sm text-fg-muted">{BASIS_LONG[a.decision_basis]}</p> : null}
-              </div>
+      <SectionCard aria-live="polite" aria-busy={refreshing} bodyClassName="flex flex-col gap-6 pt-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-end gap-6">
+            <div>
+              <p className="text-xs text-fg-subtle">Score</p>
+              <p className="font-display text-5xl font-semibold leading-none tracking-[-0.02em] text-fg tabular-nums">{a.score}</p>
             </div>
-            <div className="flex items-center gap-3">
-              {refreshing ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
-                  <Spinner /> Updating
-                </span>
-              ) : null}
-              <div role="group" aria-label="Summary language" className="inline-flex rounded-md border border-line-strong p-0.5">
-                {[
-                  [false, 'EN'],
-                  [true, 'বাংলা'],
-                ].map(([v, l]) => (
-                  <button
-                    key={String(v)}
-                    type="button"
-                    aria-pressed={bn === v}
-                    lang={v ? 'bn' : undefined}
-                    onClick={() => setBn(v as boolean)}
-                    className={cn(
-                      'h-6 rounded-[5px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]',
-                      bn === v ? 'bg-inverse text-on-inverse' : 'text-fg-muted',
-                    )}
-                  >
-                    {l as string}
-                  </button>
-                ))}
-              </div>
+            <div className="min-w-0">
+              <p className="text-xs text-fg-subtle">Shield would</p>
+              <p className="flex items-center gap-2 text-xl font-medium text-fg">
+                <Icon className="size-5 text-[var(--shield-ink)]" aria-hidden="true" strokeWidth={1.75} />
+                {d.label}
+              </p>
+              {a.decision_basis !== 'score' ? <p className="max-w-sm text-sm text-fg-muted">{BASIS_LONG[a.decision_basis]}</p> : null}
             </div>
           </div>
-          <p
-            lang={bn ? 'bn' : undefined}
-            className={cn('rounded-md bg-surface-2/60 px-3 py-2 text-fg', bn ? 'font-bengali text-[15px] leading-[1.6]' : 'text-sm')}
-          >
-            {line}
-          </p>
-          <p className="max-w-prose text-sm text-fg-muted">
-            {NEXT[a.decision]}
-            {fee ? (
-              <>
-                {' '}
-                Advance asked: <Money minor={fee.amount_minor} currency={fee.currency} fraction="auto" className="font-medium text-fg" /> by {WALLET.bkash} or{' '}
-                {WALLET.nagad}.
-              </>
+          <div className="flex items-center gap-3">
+            {refreshing ? (
+              <span className="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
+                <Spinner /> Updating
+              </span>
             ) : null}
-          </p>
-          <ScoreRuler probability={a.probability} reasons={a.reasons} score={a.score} decision={a.decision} low={low} high={high} />
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Mini label="Refusal probability" value={pct(a.probability)} />
-            <Mini label="Confidence" value={`${pct(a.confidence, 0)}`} sub={confidenceWord(a.confidence)} />
-            <Mini label="Amount scored" value={<Money minor={a.inputs?.order.amount_minor ?? 0} fraction="auto" />} />
-            <Mini
-              label="Address quality"
-              value={a.inputs ? a.inputs.order.address_quality.toFixed(2) : '—'}
-              sub={a.inputs?.order.address?.district ?? undefined}
-            />
+            <div role="group" aria-label="Summary language" className="inline-flex rounded-md border border-line-strong p-0.5">
+              {[
+                [false, 'EN'],
+                [true, 'বাংলা'],
+              ].map(([v, l]) => (
+                <button
+                  key={String(v)}
+                  type="button"
+                  aria-pressed={bn === v}
+                  lang={v ? 'bn' : undefined}
+                  onClick={() => setBn(v as boolean)}
+                  className={cn(
+                    'h-6 rounded-[5px] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]',
+                    bn === v ? 'bg-inverse text-on-inverse' : 'text-fg-muted',
+                  )}
+                >
+                  {l as string}
+                </button>
+              ))}
+            </div>
           </div>
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader title="How the score was built" />
-        <CardBody>
-          <ScoreLedger probability={a.probability} reasons={a.reasons} score={a.score} decision={a.decision} basis={a.decision_basis} low={low} high={high} />
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader title="History behind it" description="What the network, couriers and your shop know about this number." />
-        <CardBody>
-          <EvidenceTable inputs={a.inputs} probability={a.probability} />
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-fg-subtle">
-            <Sparkles className="size-3.5" aria-hidden="true" />
-            Model <span className="font-mono">{a.model_version}</span>, not saved
-            {sim.settings_overrides && Object.keys(sim.settings_overrides).length ? ', with your trial settings' : ''}. Amounts include the delivery charge (
-            {formatMoney(a.inputs?.order.delivery_charge_minor ?? 0, { fraction: 'auto' })}).
-          </p>
-        </CardBody>
-      </Card>
+        </div>
+        <p
+          lang={bn ? 'bn' : undefined}
+          className={cn('rounded-md bg-surface-2/60 px-3 py-2 text-fg', bn ? 'font-bengali text-[15px] leading-[1.6]' : 'text-sm')}
+        >
+          {line}
+        </p>
+        <p className="max-w-prose text-sm text-fg-muted">
+          {NEXT[a.decision]}
+          {fee ? (
+            <>
+              {' '}
+              Advance asked: <Money minor={fee.amount_minor} currency={fee.currency} fraction="auto" className="font-medium text-fg" /> by {WALLET.bkash} or{' '}
+              {WALLET.nagad}.
+            </>
+          ) : null}
+        </p>
+        <ScoreRuler probability={a.probability} reasons={a.reasons} score={a.score} decision={a.decision} low={low} high={high} />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Mini label="Refusal probability" value={pct(a.probability)} />
+          <Mini label="Confidence" value={`${pct(a.confidence, 0)}`} sub={confidenceWord(a.confidence)} />
+          <Mini label="Amount scored" value={<Money minor={a.inputs?.order.amount_minor ?? 0} fraction="auto" />} />
+          <Mini
+            label="Address quality"
+            value={a.inputs ? a.inputs.order.address_quality.toFixed(2) : '—'}
+            sub={a.inputs?.order.address?.district ?? undefined}
+          />
+        </div>
+      </SectionCard>
+      <SectionCard title="How the score was built">
+        <ScoreLedger probability={a.probability} reasons={a.reasons} score={a.score} decision={a.decision} basis={a.decision_basis} low={low} high={high} />
+      </SectionCard>
+      <SectionCard title="History behind it" description="What the network, couriers and your shop know about this number.">
+        <EvidenceTable inputs={a.inputs} probability={a.probability} />
+        <p className="mt-3 flex items-center gap-1.5 text-xs text-fg-subtle">
+          <Sparkles className="size-3.5" aria-hidden="true" />
+          Model <span className="font-mono">{a.model_version}</span>, not saved
+          {sim.settings_overrides && Object.keys(sim.settings_overrides).length ? ', with your trial settings' : ''}. Amounts include the delivery charge (
+          {formatMoney(a.inputs?.order.delivery_charge_minor ?? 0, { fraction: 'auto' })}).
+        </p>
+      </SectionCard>
     </>
   )
 }

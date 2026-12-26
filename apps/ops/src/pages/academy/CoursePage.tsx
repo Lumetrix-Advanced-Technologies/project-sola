@@ -7,9 +7,6 @@ import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyCourseInput, type A
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   ConfirmDialog,
   DateTime,
   EmptyState,
@@ -17,15 +14,17 @@ import {
   IconButton,
   Input,
   PageHeader,
-  Select,
+  SectionCard,
+  SelectField,
   SuccessBurst,
   Switch,
-  Textarea,
+  TextField,
+  TextareaField,
   Tooltip,
   cn,
   useToast,
 } from '@owletly/ui'
-import { ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { ProblemNotice, TitledSection } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { DIFFICULTIES, EDU_PRODUCTS, LIMITS, SLUG_RE } from '../../lib/academy'
 import { count, plural } from '../../lib/format'
@@ -117,20 +116,19 @@ function CourseBody({ course, lessons, perLesson }: { course: AcademyCourse; les
       />
 
       <div className="grid items-start gap-8 2xl:grid-cols-[minmax(0,1fr)_400px]">
-        <section aria-labelledby="lessons-h" className="min-w-0">
-          <SectionTitle
-            id="lessons-h"
-            description="Lessons in the order learners take them. A lesson reaches workspaces when it and this course are published."
-            aside={
-              <Tooltip content={canWrite ? 'Added at the end of the course, as a draft' : NO_PERMISSION}>
-                <Button size="sm" icon={<Plus />} disabled={!canWrite} onClick={() => setAdding(true)}>
-                  New lesson
-                </Button>
-              </Tooltip>
-            }
-          >
-            Lessons
-          </SectionTitle>
+        <TitledSection
+          id="lessons-h"
+          className="min-w-0"
+          title="Lessons"
+          description="Lessons in the order learners take them. A lesson reaches workspaces when it and this course are published."
+          aside={
+            <Tooltip content={canWrite ? 'Added at the end of the course, as a draft' : NO_PERMISSION}>
+              <Button size="sm" icon={<Plus />} disabled={!canWrite} onClick={() => setAdding(true)}>
+                New lesson
+              </Button>
+            </Tooltip>
+          }
+        >
           {lessons.length ? (
             <LessonList course={course} lessons={lessons} perLesson={perLesson} canWrite={canWrite} />
           ) : (
@@ -146,7 +144,7 @@ function CourseBody({ course, lessons, perLesson }: { course: AcademyCourse; les
               />
             </div>
           )}
-        </section>
+        </TitledSection>
         <CourseDetails course={course} canWrite={canWrite} />
       </div>
 
@@ -311,63 +309,48 @@ function CourseDetails({ course, canWrite }: { course: AcademyCourse; canWrite: 
   }
 
   return (
-    <Card className="2xl:sticky 2xl:top-[calc(var(--topbar-h)+16px)]">
-      <CardHeader title="Course details" description={`Last changed by ${course.updated_by || 'unknown'}`} />
-      <CardBody>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit()
-          }}
-        >
-          <fieldset disabled={!canWrite} className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Product" error={fe.product}>
-                <Select value={form.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
-              </Field>
-              <Field label="Level" error={fe.difficulty}>
-                <Select value={form.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
-              </Field>
-            </div>
-            <Field label="Title in Bangla" required error={fe.title_bn}>
-              <Input lang="bn" className="font-bengali" value={form.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
-            </Field>
-            <Field label="Title in English" required error={fe.title_en}>
-              <Input value={form.title_en} maxLength={LIMITS.title} onChange={(e) => set('title_en', e.target.value)} />
-            </Field>
-            <Field label="Summary in Bangla" error={fe.summary_bn}>
-              <Textarea lang="bn" className="font-bengali" rows={3} value={form.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
-            </Field>
-            <Field label="Summary in English" error={fe.summary_en}>
-              <Textarea rows={3} value={form.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
-            </Field>
-            <Field label="Slug" error={fe.slug ?? (slugBad ? 'Use 2-80 lowercase letters, digits and dashes' : undefined)} help="Changing it breaks links that use the old slug.">
-              <Input className="font-mono" value={form.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
-            </Field>
-          </fieldset>
-          {save.error && !Object.keys(fe).length ? <ProblemNotice error={save.error} compact /> : null}
-          <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
-            <span className="text-xs text-fg-subtle">
-              {changed.length ? `${plural(changed.length, 'unsaved change')}` : (
-                <>
-                  Saved <DateTime value={course.updated_at} format="relative" />
-                </>
-              )}
-            </span>
-            <div className="flex gap-2">
-              {changed.length ? (
-                <Button variant="ghost" size="sm" onClick={() => setForm(base)}>
-                  Discard
-                </Button>
-              ) : null}
-              <Button type="submit" size="sm" variant="primary" disabled={!canWrite || !changed.length || slugBad} loading={save.isPending}>
-                Save course
-              </Button>
-            </div>
+    <SectionCard className="2xl:sticky 2xl:top-[calc(var(--topbar-h)+16px)]" title="Course details" description={`Last changed by ${course.updated_by || 'unknown'}`}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <fieldset disabled={!canWrite} className="flex flex-col gap-4">
+          <div className="grid grid-cols-2 gap-3">
+            <SelectField label="Product" error={fe.product} value={form.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
+            <SelectField label="Level" error={fe.difficulty} value={form.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
           </div>
-        </form>
-      </CardBody>
-    </Card>
+          <TextField label="Title in Bangla" required error={fe.title_bn} lang="bn" className="font-bengali" value={form.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
+          <TextField label="Title in English" required error={fe.title_en} value={form.title_en} maxLength={LIMITS.title} onChange={(e) => set('title_en', e.target.value)} />
+          <TextareaField label="Summary in Bangla" error={fe.summary_bn} lang="bn" className="font-bengali" rows={3} value={form.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
+          <TextareaField label="Summary in English" error={fe.summary_en} rows={3} value={form.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
+          <Field label="Slug" error={fe.slug ?? (slugBad ? 'Use 2-80 lowercase letters, digits and dashes' : undefined)} help="Changing it breaks links that use the old slug.">
+            <Input className="font-mono" value={form.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
+          </Field>
+        </fieldset>
+        {save.error && !Object.keys(fe).length ? <ProblemNotice error={save.error} compact /> : null}
+        <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
+          <span className="text-xs text-fg-subtle">
+            {changed.length ? `${plural(changed.length, 'unsaved change')}` : (
+              <>
+                Saved <DateTime value={course.updated_at} format="relative" />
+              </>
+            )}
+          </span>
+          <div className="flex gap-2">
+            {changed.length ? (
+              <Button variant="ghost" size="sm" onClick={() => setForm(base)}>
+                Discard
+              </Button>
+            ) : null}
+            <Button type="submit" size="sm" variant="primary" disabled={!canWrite || !changed.length || slugBad} loading={save.isPending}>
+              Save course
+            </Button>
+          </div>
+        </div>
+      </form>
+    </SectionCard>
   )
 }

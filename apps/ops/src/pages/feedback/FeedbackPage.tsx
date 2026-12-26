@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, ImageIcon, MessageSquareText, RefreshCw } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient, useSession } from '@owletly/sdk/react'
-import { Badge, Button, Checkbox, DataTable, DateTime, Drawer, Field, IconButton, Input, PageContainer, PageHeader, Select, TabList, Tabs, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, Checkbox, DataTable, DateTime, Drawer, Field, IconButton, Input, PageContainer, PageHeader, SelectField, TabList, Tabs, TextField, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useAccessReason, useCan } from '../../lib/access'
 import { FeedbackBoard } from './FeedbackBoard'
@@ -136,12 +136,8 @@ function FeedbackReports({ onOpenCluster }: { onOpenCluster: (id: string) => voi
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="Status" className="w-64">
-            <Select size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={STATUS_FILTERS} />
-          </Field>
-          <Field label="Severity" className="w-44">
-            <Select size="sm" value={severity} onChange={(e) => setSeverity(e.target.value)} options={SEVERITY_FILTERS} />
-          </Field>
+          <SelectField label="Status" fieldClassName="w-64" size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={STATUS_FILTERS} />
+          <SelectField label="Severity" fieldClassName="w-44" size="sm" value={severity} onChange={(e) => setSeverity(e.target.value)} options={SEVERITY_FILTERS} />
         </div>
         <Tooltip content="Read the newest reports again">
           <IconButton aria-label="Refresh feedback" loading={list.isFetching} onClick={() => void list.refresh()}>
@@ -275,12 +271,8 @@ function FeedbackDetail({ item, onDone, onOpenCluster }: { item: FeedbackItem; o
       >
         <h3 className="text-sm font-medium text-fg">Triage</h3>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Status">
-            <Select size="sm" value={status} disabled={!canManage} onChange={(e) => setStatus(e.target.value)} options={FEEDBACK_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />
-          </Field>
-          <Field label="Owner" help="Who works on it.">
-            <Input size="sm" value={assignee} maxLength={120} disabled={!canManage} onChange={(e) => setAssignee(e.target.value)} />
-          </Field>
+          <SelectField label="Status" size="sm" value={status} disabled={!canManage} onChange={(e) => setStatus(e.target.value)} options={FEEDBACK_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />
+          <TextField label="Owner" help="Who works on it." size="sm" value={assignee} maxLength={120} disabled={!canManage} onChange={(e) => setAssignee(e.target.value)} />
           <Field label="Bug" error={badRef ? 'BUG-NNNN, as in kb/logbook/bugs.md' : undefined} help={!badRef ? 'The bug it became (kb/logbook/bugs.md).' : undefined}>
             <Input size="sm" value={bugRef} maxLength={9} placeholder="BUG-0123" disabled={!canManage} onChange={(e) => setBugRef(e.target.value)} />
           </Field>
@@ -355,9 +347,7 @@ function Screenshot({ id, tenant }: { id: string; tenant: boolean }) {
         The tester attached a screenshot.
       </p>
       {tenant ? (
-        <Field label="Access reason" help="Recorded in the audit log with this view (it may show the workspace’s data).">
-          <Input size="sm" value={draft} maxLength={200} onChange={(e) => setDraft(e.target.value)} placeholder="Feedback triage" />
-        </Field>
+        <TextField label="Access reason" help="Recorded in the audit log with this view (it may show the workspace’s data)." size="sm" value={draft} maxLength={200} onChange={(e) => setDraft(e.target.value)} placeholder="Feedback triage" />
       ) : null}
       {error ? <p className="text-xs text-down">{error}</p> : null}
       <Button size="sm" variant="secondary" icon={<MessageSquareText />} loading={loading} onClick={() => void show()} className="self-start">

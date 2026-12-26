@@ -25,7 +25,7 @@ import { NO_PERMISSION, PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice } from '../lib/problem'
 import { useOverview, useSessions } from '../lib/queries'
 import { bpPercent, clock } from '../lib/format'
-import { useNow } from '../lib/time'
+import { useNow } from '../../../lib/hooks'
 
 type StatusFilter = 'all' | LiveSessionStatus
 

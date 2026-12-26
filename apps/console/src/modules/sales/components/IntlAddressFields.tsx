@@ -1,4 +1,4 @@
-import { Field, Input, Select } from '@owletly/ui'
+import { Field, Input, Select, TextField } from '@owletly/ui'
 import type { CountryRules } from '@owletly/sdk/modules/checkout'
 import type { SalesMeta } from '@owletly/sdk/modules/sales'
 import type { AddressValue } from '../../crm/shared/AddressFields'
@@ -97,9 +97,7 @@ export function IntlAddressFields({
       <Field label="Apartment, suite, unit (optional)" error={fieldError(error, `${errorPrefix}.line2`)} className="sm:col-span-2">
         <Input value={value.line2 ?? ''} onChange={(e) => set({ line2: e.target.value })} placeholder="Level 3" autoComplete="address-line2" disabled={disabled} />
       </Field>
-      <Field label={rules.city_label} required={required} error={fieldError(error, `${errorPrefix}.city`)}>
-        <Input value={value.city ?? ''} onChange={(e) => set({ city: e.target.value })} autoComplete="address-level2" disabled={disabled} />
-      </Field>
+      <TextField label={rules.city_label} required={required} error={fieldError(error, `${errorPrefix}.city`)} value={value.city ?? ''} onChange={(e) => set({ city: e.target.value })} autoComplete="address-level2" disabled={disabled} />
       <Field label={optional(rules.region_label, rules.region_required)} required={required && rules.region_required} error={fieldError(error, `${errorPrefix}.region`)}>
         {rules.regions?.length ? (
           <Select

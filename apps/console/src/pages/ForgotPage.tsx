@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router'
 import { MailCheck, TriangleAlert } from 'lucide-react'
 import { ProblemError, describeError, identity } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { AuthLayout, Button, Field, Input, buttonClass } from '@owletly/ui'
+import { AuthLayout, Button, TextField, buttonClass } from '@owletly/ui'
 import { SUPPORT_EMAIL } from '../app/alpha'
 
 /** The email another auth page handed over (the sign-in form's address), if any. */
@@ -100,9 +100,7 @@ export function ForgotPage() {
           <p className="mt-1.5 text-base text-fg-muted">Enter your work email and we will send you a link to choose a new one.</p>
           <p lang="bn" className="mt-1 font-bengali text-base text-fg-muted">আপনার ইমেইল দিন, নতুন পাসওয়ার্ড বেছে নেওয়ার লিঙ্ক পাঠিয়ে দেব।</p>
           <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4" noValidate>
-            <Field label="Work email" required>
-              <Input type="email" size="lg" autoComplete="username" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-            </Field>
+            <TextField label="Work email" required type="email" size="lg" autoComplete="username" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
             {message ? <RecoveryAlert>{message}</RecoveryAlert> : null}
             <Button type="submit" variant="primary" size="lg" fullWidth loading={forgot.isPending} disabled={!email.trim()} className="mt-2">
               Send me a link

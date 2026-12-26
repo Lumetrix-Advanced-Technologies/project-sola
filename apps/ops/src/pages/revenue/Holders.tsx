@@ -12,7 +12,7 @@ import {
   cn,
 } from "@owletly/ui";
 import { MonthlyColumns } from "../../components/MonthlyColumns";
-import { SectionTitle } from "../../components/QueryState";
+import { TitledSection } from "../../components/QueryState";
 import { count, plural } from "../../lib/format";
 import {
   ACCOUNTS,
@@ -50,37 +50,35 @@ export function HolderCards({
   // one card since ADR-0028 (Lumetrix); an account scope narrows the report the server sends, not the cards
   const cards = useMemo(() => holderCards(report), [report]);
   return (
-    <section aria-labelledby="holders-h">
-      <SectionTitle
-        id="holders-h"
-        description="Lumetrix’s revenue in each currency it bills in, with the settlement accounts that collected it. Currencies are never added together here; the converted total above is the management view."
-        aside={
-          <div
-            role="group"
-            aria-label="Chart shows"
-            className="inline-flex rounded-md border border-line bg-surface p-0.5"
-          >
-            {MEASURES.map((m) => (
-              <button
-                key={m.value}
-                type="button"
-                aria-pressed={measure === m.value}
-                onClick={() => onMeasure(m.value)}
-                className={cn(
-                  "rounded-[5px] px-2.5 py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
-                  measure === m.value
-                    ? "bg-inverse text-on-inverse"
-                    : "text-fg-muted hover:text-fg",
-                )}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        }
-      >
-        Holder and settlement accounts
-      </SectionTitle>
+    <TitledSection
+      id="holders-h"
+      title="Holder and settlement accounts"
+      description="Lumetrix’s revenue in each currency it bills in, with the settlement accounts that collected it. Currencies are never added together here; the converted total above is the management view."
+      aside={
+        <div
+          role="group"
+          aria-label="Chart shows"
+          className="inline-flex rounded-md border border-line bg-surface p-0.5"
+        >
+          {MEASURES.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              aria-pressed={measure === m.value}
+              onClick={() => onMeasure(m.value)}
+              className={cn(
+                "rounded-[5px] px-2.5 py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
+                measure === m.value
+                  ? "bg-inverse text-on-inverse"
+                  : "text-fg-muted hover:text-fg",
+              )}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      }
+    >
       <div className="grid gap-4 xl:grid-cols-2">
         {cards.map((c) => (
           <HolderCardView
@@ -92,7 +90,7 @@ export function HolderCards({
           />
         ))}
       </div>
-    </section>
+    </TitledSection>
   );
 }
 

@@ -12,7 +12,7 @@ import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice, problemMessage } from '../lib/problem'
 import { useClaims, useInvalidateLive, useSessions } from '../lib/queries'
 import { clock, holdProgress, qty } from '../lib/format'
-import { useNow } from '../lib/time'
+import { useNow } from '../../../lib/hooks'
 
 type Filter = 'all' | LiveClaimStatus
 

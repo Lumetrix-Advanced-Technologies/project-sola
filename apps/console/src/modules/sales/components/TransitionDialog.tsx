@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import type { OrderStatus } from '@owletly/sdk'
 import { sales, type Order } from '@owletly/sdk/modules/sales'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, Dialog, Field, Input, Money, OrderStatusPill, Select, Textarea, useToast } from '@owletly/ui'
+import { Button, Field, FormDialog, Input, Money, OrderStatusPill, Select, SelectField, Textarea, useToast } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../../crm/shared/problem'
 import { COURIERS, REASON_PRESETS, REASON_REQUIRED, TRANSITION_VERB, statusLabel } from '../lib/labels'
 import { useOrderWritten } from '../lib/queries'
@@ -59,8 +59,7 @@ function TransitionBody({ order, to, onClose, cancelViaManage, onConflict, onDon
     },
   )
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (required && !finalReason) return
     run.mutate()
   }
@@ -69,8 +68,7 @@ function TransitionBody({ order, to, onClose, cancelViaManage, onConflict, onDon
   const danger = to === 'cancelled' || to === 'refused'
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !run.isPending && onClose()}
       title={TRANSITION_VERB[to]}
       description={
@@ -78,69 +76,62 @@ function TransitionBody({ order, to, onClose, cancelViaManage, onConflict, onDon
           {order.number} moves from <OrderStatusPill status={order.status} /> to <OrderStatusPill status={to} />
         </span>
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={run.isPending}>
-            Keep as is
-          </Button>
-          <Button type="submit" form="transition-form" variant={danger ? 'danger' : 'primary'} loading={run.isPending} disabled={required && !finalReason}>
-            {TRANSITION_VERB[to]}
-          </Button>
-        </>
-      }
+      tone={danger ? 'danger' : 'primary'}
+      cancelLabel="Keep as is"
+      onCancel={onClose}
+      submitLabel={TRANSITION_VERB[to]}
+      pending={run.isPending}
+      submitDisabled={required && !finalReason}
+      onSubmit={submit}
     >
-      <form id="transition-form" onSubmit={submit} className="flex flex-col gap-4">
-        {to === 'pending_verification' && order.status === 'draft' ? (
-          <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-            Prices are checked against the catalog again{order.voucher_applied ? ', the voucher is redeemed' : ''} and stock is reserved. The
-            total today is <Money fraction="auto" minor={order.total_minor} currency={order.currency} className="font-medium text-fg" />.
-          </p>
-        ) : null}
-        {to === 'cancelled' && order.reservation_status === 'active' ? (
-          <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">Reserved stock goes back on the shelf{order.voucher_redeemed ? ' and the voucher can be used again' : ''}.</p>
-        ) : null}
-        {to === 'dispatched' ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Courier" error={fieldError(run.error, 'courier')}>
-              <Select value={courier} onChange={(e) => setCourier(e.target.value)} options={COURIERS} />
-            </Field>
-            <Field label="Tracking ID" help="You can add it later." error={fieldError(run.error, 'tracking_id')}>
-              <Input value={tracking} onChange={(e) => setTracking(e.target.value)} placeholder="SF-48213" className="font-mono" autoComplete="off" />
-            </Field>
-          </div>
-        ) : null}
-        {presets.length ? (
-          <Field label={required ? 'Reason' : 'Reason (optional)'} required={required}>
-            <Select value={preset} onChange={(e) => setPreset(e.target.value)} placeholder="Choose a reason">
-              {presets.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-              <option value="other">Something else</option>
-            </Select>
+      {to === 'pending_verification' && order.status === 'draft' ? (
+        <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
+          Prices are checked against the catalog again{order.voucher_applied ? ', the voucher is redeemed' : ''} and stock is reserved. The
+          total today is <Money fraction="auto" minor={order.total_minor} currency={order.currency} className="font-medium text-fg" />.
+        </p>
+      ) : null}
+      {to === 'cancelled' && order.reservation_status === 'active' ? (
+        <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">Reserved stock goes back on the shelf{order.voucher_redeemed ? ' and the voucher can be used again' : ''}.</p>
+      ) : null}
+      {to === 'dispatched' ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectField label="Courier" error={fieldError(run.error, 'courier')} value={courier} onChange={(e) => setCourier(e.target.value)} options={COURIERS} />
+          <Field label="Tracking ID" help="You can add it later." error={fieldError(run.error, 'tracking_id')}>
+            <Input value={tracking} onChange={(e) => setTracking(e.target.value)} placeholder="SF-48213" className="font-mono" autoComplete="off" />
           </Field>
-        ) : null}
-        {!presets.length || preset === 'other' || (!preset && !required) ? (
-          <Field label={presets.length ? 'In your words' : required ? 'Reason' : 'Note (optional)'} required={required && (!presets.length || preset === 'other')} error={fieldError(run.error, 'reason')}>
-            <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Saved in the order history" />
-          </Field>
-        ) : null}
-        {run.error ? (
-          <div className="flex flex-col gap-2">
-            <ProblemNotice
-              error={run.error}
-              compact
-              title={run.error.code === 'channel_fulfilled' ? 'The marketplace ships this order, not your courier. Mark it packed in the order’s “From …” card instead.' : undefined}
-            />
-            {conflict && onConflict ? (
-              <Button size="sm" variant="secondary" className="self-start" onClick={onConflict}>
-                Reload the order
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </form>
-    </Dialog>
+        </div>
+      ) : null}
+      {presets.length ? (
+        <Field label={required ? 'Reason' : 'Reason (optional)'} required={required}>
+          <Select value={preset} onChange={(e) => setPreset(e.target.value)} placeholder="Choose a reason">
+            {presets.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+            <option value="other">Something else</option>
+          </Select>
+        </Field>
+      ) : null}
+      {!presets.length || preset === 'other' || (!preset && !required) ? (
+        <Field label={presets.length ? 'In your words' : required ? 'Reason' : 'Note (optional)'} required={required && (!presets.length || preset === 'other')} error={fieldError(run.error, 'reason')}>
+          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Saved in the order history" />
+        </Field>
+      ) : null}
+      {run.error ? (
+        <div className="flex flex-col gap-2">
+          <ProblemNotice
+            error={run.error}
+            compact
+            title={run.error.code === 'channel_fulfilled' ? 'The marketplace ships this order, not your courier. Mark it packed in the order’s “From …” card instead.' : undefined}
+          />
+          {conflict && onConflict ? (
+            <Button size="sm" variant="secondary" className="self-start" onClick={onConflict}>
+              Reload the order
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </FormDialog>
   )
 }

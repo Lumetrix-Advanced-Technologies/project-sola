@@ -1,20 +1,18 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, Calculator, ChevronDown, CircleX, MoreHorizontal, PackageSearch, Pencil, Truck, Undo2 } from 'lucide-react'
+import { Calculator, ChevronDown, CircleX, MoreHorizontal, PackageSearch, Pencil, Truck, Undo2 } from 'lucide-react'
 import type { OrderStatus } from '@owletly/sdk'
 import { sales, salesKeys, type Order } from '@owletly/sdk/modules/sales'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   DateTime,
   EmptyState,
   Menu,
   Money,
   OrderStatusPill,
+  SectionCard,
   SuccessBurst,
   PageContainer,
   PageHeader,
@@ -44,6 +42,7 @@ import {
   PaymentCard,
   RiskCard,
 } from './../components/OrderCards'
+import { BackLink } from '../../../shell/AreaFrame'
 
 /** Forward moves get the primary button, in this order of preference. */
 const FORWARD: OrderStatus[] = ['pending_verification', 'ready_for_dispatch', 'dispatched', 'delivered']
@@ -57,7 +56,7 @@ export function Component() {
     return (
       <div style={style}>
         <PageContainer>
-          <BackLink />
+          <BackLink to="/sales/orders" look="record">Orders</BackLink>
           {/* A mistyped link (400 invalid id) is the same dead end as a missing order: no point retrying. */}
           {q.error.status === 404 || (q.error.status === 400 && q.error.code === 'validation_failed') ? (
             <EmptyState title="Order not found" description="It may belong to another workspace, or the link is mistyped." action={<Link to="/sales/orders" className={buttonClass({ variant: 'secondary' })}>All orders</Link>} />
@@ -72,7 +71,7 @@ export function Component() {
     return (
       <div style={style}>
         <PageContainer width="wide">
-          <BackLink />
+          <BackLink to="/sales/orders" look="record">Orders</BackLink>
           <Skeleton className="mt-4 h-8 w-64" />
           <Skeleton className="mt-3 h-5 w-96 max-w-full" />
           <Skeleton className="mt-8 h-24" />
@@ -88,15 +87,6 @@ export function Component() {
     <div style={style}>
       <OrderView order={q.data} onReload={() => void q.refetch()} reloading={q.isFetching} />
     </div>
-  )
-}
-
-function BackLink() {
-  return (
-    <Link to="/sales/orders" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-4" aria-hidden="true" />
-      Orders
-    </Link>
   )
 }
 
@@ -162,7 +152,7 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
   return (
     <PageContainer width="wide">
       <PageHeader
-        crumbs={<BackLink />}
+        crumbs={<BackLink to="/sales/orders" look="record">Orders</BackLink>}
         title={<span className="tabular-nums">{o.number || 'Draft order'}</span>}
         description={
           <>
@@ -220,30 +210,28 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
         }
       />
 
-      <Card>
-        <CardBody className="flex flex-col gap-3">
-          <OrderTrack status={o.status} history={o.history} createdAt={o.created_at} />
-          {reason && reason !== 'created' ? (
-            <p className="text-sm text-fg-muted">
-              <span className="text-fg-subtle">{statusLabel(o.status)}: </span>
-              <Bn>{reason}</Bn>
-            </p>
-          ) : null}
-          {o.pii_erased_at ? <p className="text-sm text-fg-muted">The customer's personal data was erased on request. District, amounts and items remain.</p> : null}
-          {channelShips && o.allowed_transitions.includes('dispatched') ? (
-            <p className="flex gap-2 text-sm text-fg-muted">
-              <Truck className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
-              <span>
-                <span className="font-medium text-fg">{shipper} ships this order, so there is no hand-off to your courier.</span> Mark it packed in the{' '}
-                <a href="#marketplace-card" className="underline decoration-line-strong underline-offset-4 hover:text-fg">
-                  From {shipper}
-                </a>{' '}
-                card; it moves to dispatched when {shipper} reports that it picked the parcel up.
-              </span>
-            </p>
-          ) : null}
-        </CardBody>
-      </Card>
+      <SectionCard bodyClassName="flex flex-col gap-3">
+        <OrderTrack status={o.status} history={o.history} createdAt={o.created_at} />
+        {reason && reason !== 'created' ? (
+          <p className="text-sm text-fg-muted">
+            <span className="text-fg-subtle">{statusLabel(o.status)}: </span>
+            <Bn>{reason}</Bn>
+          </p>
+        ) : null}
+        {o.pii_erased_at ? <p className="text-sm text-fg-muted">The customer's personal data was erased on request. District, amounts and items remain.</p> : null}
+        {channelShips && o.allowed_transitions.includes('dispatched') ? (
+          <p className="flex gap-2 text-sm text-fg-muted">
+            <Truck className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+            <span>
+              <span className="font-medium text-fg">{shipper} ships this order, so there is no hand-off to your courier.</span> Mark it packed in the{' '}
+              <a href="#marketplace-card" className="underline decoration-line-strong underline-offset-4 hover:text-fg">
+                From {shipper}
+              </a>{' '}
+              card; it moves to dispatched when {shipper} reports that it picked the parcel up.
+            </span>
+          </p>
+        ) : null}
+      </SectionCard>
 
       <div className="mt-6 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -258,58 +246,53 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
           <SourcingCard order={o} />
           <RiskCard order={o} />
           {o.status === 'delivered' || o.status === 'returned' || (returns.data?.data.length ?? 0) > 0 ? (
-            <Card>
-              <CardHeader
-                title="Returns"
-                actions={
-                  o.status === 'delivered' && returnsEnabled ? (
-                    <Button size="sm" variant="secondary" icon={<Undo2 />} onClick={() => setDialog('return')} disabled={!canReturn} title={canReturn ? undefined : NO_PERMISSION}>
-                      Start a return
-                    </Button>
-                  ) : undefined
-                }
-              />
-              <CardBody className="pt-0">
-                {returns.isPending ? (
-                  <Skeleton className="h-10" />
-                ) : returns.isError ? (
-                  <ProblemNotice error={returns.error} compact />
-                ) : returns.data.data.length === 0 ? (
-                  <p className="text-sm text-fg-subtle">{returnsEnabled ? 'No returns for this order.' : 'Returns are turned off for this workspace.'}</p>
-                ) : (
-                  <ul className="flex flex-col divide-y divide-line">
-                    {returns.data.data.map((r) => (
-                      <li key={r.id}>
-                        <button
-                          type="button"
-                          onClick={() => setOpenReturn(r.id)}
-                          className="flex w-full items-center justify-between gap-2 rounded-sm py-2 text-left outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-                        >
-                          <span className="flex flex-col">
-                            <span className="text-sm font-medium text-fg">{r.number}</span>
-                            <span className="text-xs text-fg-subtle">{r.reason || 'No reason given'}</span>
-                          </span>
-                          <span className="flex flex-col items-end gap-1">
-                            <ReturnStatePill state={r.state} />
-                            <Money fraction="auto" minor={r.refund_minor} currency={r.currency} className="text-xs text-fg-muted" />
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardBody>
-            </Card>
+            <SectionCard
+              title="Returns"
+              actions={
+                o.status === 'delivered' && returnsEnabled ? (
+                  <Button size="sm" variant="secondary" icon={<Undo2 />} onClick={() => setDialog('return')} disabled={!canReturn} title={canReturn ? undefined : NO_PERMISSION}>
+                    Start a return
+                  </Button>
+                ) : undefined
+              }
+              bodyClassName="pt-0"
+            >
+              {returns.isPending ? (
+                <Skeleton className="h-10" />
+              ) : returns.isError ? (
+                <ProblemNotice error={returns.error} compact />
+              ) : returns.data.data.length === 0 ? (
+                <p className="text-sm text-fg-subtle">{returnsEnabled ? 'No returns for this order.' : 'Returns are turned off for this workspace.'}</p>
+              ) : (
+                <ul className="flex flex-col divide-y divide-line">
+                  {returns.data.data.map((r) => (
+                    <li key={r.id}>
+                      <button
+                        type="button"
+                        onClick={() => setOpenReturn(r.id)}
+                        className="flex w-full items-center justify-between gap-2 rounded-sm py-2 text-left outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        <span className="flex flex-col">
+                          <span className="text-sm font-medium text-fg">{r.number}</span>
+                          <span className="text-xs text-fg-subtle">{r.reason || 'No reason given'}</span>
+                        </span>
+                        <span className="flex flex-col items-end gap-1">
+                          <ReturnStatePill state={r.state} />
+                          <Money fraction="auto" minor={r.refund_minor} currency={r.currency} className="text-xs text-fg-muted" />
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SectionCard>
           ) : null}
           {o.notes ? (
-            <Card>
-              <CardHeader title="Order note" />
-              <CardBody className="pt-0">
-                <Bn as="p" className="whitespace-pre-line text-sm text-fg-muted">
-                  {o.notes}
-                </Bn>
-              </CardBody>
-            </Card>
+            <SectionCard title="Order note" bodyClassName="pt-0">
+              <Bn as="p" className="whitespace-pre-line text-sm text-fg-muted">
+                {o.notes}
+              </Bn>
+            </SectionCard>
           ) : null}
         </aside>
       </div>

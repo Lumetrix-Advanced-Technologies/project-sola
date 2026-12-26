@@ -11,6 +11,17 @@ export function useDebounced<T>(value: T, ms = 250): T {
   return v
 }
 
+/** The current time in ms, refreshed every `everyMs` while `active`, so render never calls Date.now() itself. */
+export function useNow(everyMs: number, active = true): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const t = setInterval(() => setNow(Date.now()), everyMs)
+    return () => clearInterval(t)
+  }, [everyMs, active])
+  return now
+}
+
 /**
  * URL search params as filter state, so filters survive a reload and can be shared. Setting "" removes the
  * key. Replaces the history entry so typing in a search box does not flood Back.

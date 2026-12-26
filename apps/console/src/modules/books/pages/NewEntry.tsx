@@ -4,7 +4,7 @@ import { ArrowLeft, Plus, Scale, Trash2 } from 'lucide-react'
 import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
 import { books, type ManualEntryInput } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, EmptyState, Field, IconButton, Input, Money, Select, cn, useToast, useToastClearance } from '@owletly/ui'
+import { Button, EmptyState, Field, IconButton, Input, Money, Select, TextField, cn, useToast, useToastClearance } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BackLink, BooksPage, CheckMark, Panel } from '../components/ui'
 import { amountToMinor, balanceOf, minorToInput, type DraftLine } from '../lib/amounts'
@@ -178,20 +178,18 @@ export function Component() {
               ))}
             </Select>
           </Field>
-          <Field
+          <TextField
             label="Date"
             required
             error={dateLocked ? `Books are closed through ${formatBizDate(closedThrough)}. Pick a later date.` : fieldError(post.error, 'date')}
             help={closedThrough && !dateLocked ? `Open from ${formatBizDate(addDays(closedThrough, 1))}` : undefined}
-          >
-            <Input type="date" value={date} min={closedThrough ? addDays(closedThrough, 1) : undefined} onChange={(e) => setDate(e.target.value)} />
-          </Field>
-          <Field label="Reference" help="Voucher or document number" error={fieldError(post.error, 'ref')}>
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} autoComplete="off" placeholder="JV-2026-014" />
-          </Field>
-          <Field label="Memo" error={fieldError(post.error, 'memo')}>
-            <Input value={memo} onChange={(e) => setMemo(e.target.value)} autoComplete="off" placeholder="Depreciation, November" />
-          </Field>
+            type="date"
+            value={date}
+            min={closedThrough ? addDays(closedThrough, 1) : undefined}
+            onChange={(e) => setDate(e.target.value)}
+          />
+          <TextField label="Reference" help="Voucher or document number" error={fieldError(post.error, 'ref')} value={ref} onChange={(e) => setRef(e.target.value)} autoComplete="off" placeholder="JV-2026-014" />
+          <TextField label="Memo" error={fieldError(post.error, 'memo')} value={memo} onChange={(e) => setMemo(e.target.value)} autoComplete="off" placeholder="Depreciation, November" />
         </Panel>
 
         <Panel aria-labelledby="entry-lines-title">

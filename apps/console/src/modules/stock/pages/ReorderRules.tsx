@@ -11,12 +11,12 @@ import {
   ConfirmDialog,
   DataTable,
   DateTime,
-  Dialog,
   EmptyState,
   Field,
-  Input,
+  FormDialog,
   Select,
   Switch,
+  TextField,
   formatDateTime,
   useToast,
   type Column,
@@ -72,60 +72,41 @@ function RuleDialog({ rule, onClose }: { rule?: ReorderRule; onClose: () => void
   const err = (f: string) => local[f] ?? fieldError(save.error, f)
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       title={rule ? 'Edit reorder rule' : 'New reorder rule'}
       description="When the forecast (available plus incoming) drops below the reorder point, a line is added to the supplier's draft purchase order, up to the restock level."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} onClick={submit}>
-            {rule ? 'Save rule' : 'Create rule'}
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={rule ? 'Save rule' : 'Create rule'}
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form
-        noValidate
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        {save.error ? <ProblemNotice error={save.error} compact handledFields={['product_id', 'min_qty', 'max_qty', 'multiple_qty', 'vendor_name']} /> : null}
-        <div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
-          <Field label="Product" required error={err('product_id')}>
-            <ProductPicker value={productId} onChange={setProductId} disabled={Boolean(rule)} filter={(p) => p.type === 'stockable' && p.variant_count === 0} />
-          </Field>
-          <Field label="Warehouse" error={err('warehouse_id')}>
-            <Select
-              value={warehouseId}
-              disabled={Boolean(rule)}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              options={[{ value: '', label: 'Default warehouse' }, ...warehouses.list.filter((w) => !w.archived_at).map((w) => ({ value: w.id, label: w.code }))]}
-            />
-          </Field>
-        </div>
-        <div className="grid grid-cols-3 gap-4">
-          <Field label="Reorder point" error={err('min_qty')} help="Below this, reorder.">
-            <Input inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} className="tabular-nums" />
-          </Field>
-          <Field label="Restock up to" error={err('max_qty')}>
-            <Input inputMode="decimal" value={max} onChange={(e) => setMax(e.target.value)} className="tabular-nums" />
-          </Field>
-          <Field label="Pack size" error={err('multiple_qty')} help="Order in multiples.">
-            <Input inputMode="decimal" value={multiple} onChange={(e) => setMultiple(e.target.value)} className="tabular-nums" />
-          </Field>
-        </div>
-        <Field label="Supplier" error={err('vendor_name') ?? err('vendor_contact_id')}>
-          <VendorPicker value={vendor} onChange={setVendor} />
+      {save.error ? <ProblemNotice error={save.error} compact handledFields={['product_id', 'min_qty', 'max_qty', 'multiple_qty', 'vendor_name']} /> : null}
+      <div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
+        <Field label="Product" required error={err('product_id')}>
+          <ProductPicker value={productId} onChange={setProductId} disabled={Boolean(rule)} filter={(p) => p.type === 'stockable' && p.variant_count === 0} />
         </Field>
-      </form>
-    </Dialog>
+        <Field label="Warehouse" error={err('warehouse_id')}>
+          <Select
+            value={warehouseId}
+            disabled={Boolean(rule)}
+            onChange={(e) => setWarehouseId(e.target.value)}
+            options={[{ value: '', label: 'Default warehouse' }, ...warehouses.list.filter((w) => !w.archived_at).map((w) => ({ value: w.id, label: w.code }))]}
+          />
+        </Field>
+      </div>
+      <div className="grid grid-cols-3 gap-4">
+        <TextField label="Reorder point" error={err('min_qty')} help="Below this, reorder." inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} className="tabular-nums" />
+        <TextField label="Restock up to" error={err('max_qty')} inputMode="decimal" value={max} onChange={(e) => setMax(e.target.value)} className="tabular-nums" />
+        <TextField label="Pack size" error={err('multiple_qty')} help="Order in multiples." inputMode="decimal" value={multiple} onChange={(e) => setMultiple(e.target.value)} className="tabular-nums" />
+      </div>
+      <Field label="Supplier" error={err('vendor_name') ?? err('vendor_contact_id')}>
+        <VendorPicker value={vendor} onChange={setVendor} />
+      </Field>
+    </FormDialog>
   )
 }
 

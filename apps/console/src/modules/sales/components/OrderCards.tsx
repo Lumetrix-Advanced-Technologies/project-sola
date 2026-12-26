@@ -18,6 +18,7 @@ import {
   Money,
   OrderStatusPill,
   PRODUCTS,
+  SectionCard,
   Skeleton,
   buttonClass,
   cn,
@@ -239,36 +240,33 @@ function actorLabel(h: StatusChange): string {
 export function HistoryCard({ history }: { history: StatusChange[] | undefined }) {
   const rows = [...(history ?? [])].sort((a, b) => b.at.localeCompare(a.at))
   return (
-    <Card>
-      <CardHeader title="History" description="Every status change, newest first." />
-      <CardBody className="pt-0">
-        {rows.length === 0 ? (
-          <p className="text-sm text-fg-subtle">No history recorded.</p>
-        ) : (
-          <ol className="relative flex flex-col">
-            {rows.map((h, i) => (
-              <li key={h.id} className="relative flex gap-3 pb-4 last:pb-0">
-                {i < rows.length - 1 ? <span aria-hidden="true" className="absolute left-[7px] top-5 bottom-0 w-px bg-line" /> : null}
-                <span aria-hidden="true" className={cn('mt-1 size-[15px] shrink-0 rounded-full border-2', i === 0 ? 'border-fg bg-fg' : 'border-line-strong bg-surface')} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <OrderStatusPill status={h.to_status} />
-                    {h.forced ? <Badge tone="degraded" title="Moved by an operator, outside the normal steps">Forced</Badge> : null}
-                    <span className="text-xs tabular-nums text-fg-subtle">
-                      <DateTime value={h.at} format="datetime" />
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-fg-muted">
-                    {h.reason && h.reason !== 'created' ? <Bn>{h.reason}</Bn> : h.from_status ? `From ${statusLabel(h.from_status).toLowerCase()}` : 'Order created'}
-                    <span className="text-fg-subtle"> by {actorLabel(h)}</span>
-                  </p>
+    <SectionCard title="History" description="Every status change, newest first." bodyClassName="pt-0">
+      {rows.length === 0 ? (
+        <p className="text-sm text-fg-subtle">No history recorded.</p>
+      ) : (
+        <ol className="relative flex flex-col">
+          {rows.map((h, i) => (
+            <li key={h.id} className="relative flex gap-3 pb-4 last:pb-0">
+              {i < rows.length - 1 ? <span aria-hidden="true" className="absolute left-[7px] top-5 bottom-0 w-px bg-line" /> : null}
+              <span aria-hidden="true" className={cn('mt-1 size-[15px] shrink-0 rounded-full border-2', i === 0 ? 'border-fg bg-fg' : 'border-line-strong bg-surface')} />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <OrderStatusPill status={h.to_status} />
+                  {h.forced ? <Badge tone="degraded" title="Moved by an operator, outside the normal steps">Forced</Badge> : null}
+                  <span className="text-xs tabular-nums text-fg-subtle">
+                    <DateTime value={h.at} format="datetime" />
+                  </span>
                 </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </CardBody>
-    </Card>
+                <p className="mt-1 text-sm text-fg-muted">
+                  {h.reason && h.reason !== 'created' ? <Bn>{h.reason}</Bn> : h.from_status ? `From ${statusLabel(h.from_status).toLowerCase()}` : 'Order created'}
+                  <span className="text-fg-subtle"> by {actorLabel(h)}</span>
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </SectionCard>
   )
 }
 
@@ -277,58 +275,56 @@ export function CustomerCard({ order: o }: { order: Order }) {
   const st = contact.data?.stats
   const name = o.pii_erased_at ? 'Erased customer' : o.customer.name || 'No name'
   return (
-    <Card>
-      <CardBody className="flex flex-col gap-3">
-        <SectionTitle
-          aside={
-            o.contact_id ? (
-              <Link to={`/crm/contacts/${o.contact_id}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
-                <User aria-hidden="true" />
-                Contact
-              </Link>
-            ) : null
-          }
-        >
-          Customer
-        </SectionTitle>
-        <div className="flex items-center gap-3">
-          <Avatar name={name} size={36} />
-          <div className="min-w-0">
-            <Bn className="block truncate font-medium text-fg">{name}</Bn>
-            {o.customer.phone ? (
-              <span className="flex items-center gap-1 text-sm tabular-nums text-fg-muted">
-                <a href={`tel:${o.customer.phone}`} className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-                  <Phone className="size-3.5" aria-hidden="true" />
-                  {formatPhone(o.customer.phone)}
-                </a>
-                <CopyButton size="xs" text={o.customer.phone} label="Copy phone" />
-              </span>
-            ) : null}
-            {o.customer.email ? <span className="block truncate text-xs text-fg-subtle">{o.customer.email}</span> : null}
-          </div>
+    <SectionCard bodyClassName="flex flex-col gap-3">
+      <SectionTitle
+        aside={
+          o.contact_id ? (
+            <Link to={`/crm/contacts/${o.contact_id}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+              <User aria-hidden="true" />
+              Contact
+            </Link>
+          ) : null
+        }
+      >
+        Customer
+      </SectionTitle>
+      <div className="flex items-center gap-3">
+        <Avatar name={name} size={36} />
+        <div className="min-w-0">
+          <Bn className="block truncate font-medium text-fg">{name}</Bn>
+          {o.customer.phone ? (
+            <span className="flex items-center gap-1 text-sm tabular-nums text-fg-muted">
+              <a href={`tel:${o.customer.phone}`} className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
+                <Phone className="size-3.5" aria-hidden="true" />
+                {formatPhone(o.customer.phone)}
+              </a>
+              <CopyButton size="xs" text={o.customer.phone} label="Copy phone" />
+            </span>
+          ) : null}
+          {o.customer.email ? <span className="block truncate text-xs text-fg-subtle">{o.customer.email}</span> : null}
         </div>
-        {st ? (
-          <dl className="grid grid-cols-3 gap-2 rounded-md bg-surface-2 px-3 py-2 text-center">
-            <div>
-              <dt className="text-xs text-fg-subtle">Orders</dt>
-              <dd className="font-medium tabular-nums text-fg">{st.orders_count}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-fg-subtle">Delivered</dt>
-              <dd className="font-medium tabular-nums text-fg">{bpPercent(st.delivery_rate_bp)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-fg-subtle">Refused</dt>
-              <dd className={cn('font-medium tabular-nums', st.refused_count > 0 ? 'text-down' : 'text-fg')}>{st.refused_count}</dd>
-            </div>
-          </dl>
-        ) : contact.isPending && o.contact_id ? (
-          <Skeleton className="h-12" />
-        ) : !o.contact_id ? (
-          <p className="text-xs text-fg-subtle">Not linked to a CRM contact.</p>
-        ) : null}
-      </CardBody>
-    </Card>
+      </div>
+      {st ? (
+        <dl className="grid grid-cols-3 gap-2 rounded-md bg-surface-2 px-3 py-2 text-center">
+          <div>
+            <dt className="text-xs text-fg-subtle">Orders</dt>
+            <dd className="font-medium tabular-nums text-fg">{st.orders_count}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg-subtle">Delivered</dt>
+            <dd className="font-medium tabular-nums text-fg">{bpPercent(st.delivery_rate_bp)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-fg-subtle">Refused</dt>
+            <dd className={cn('font-medium tabular-nums', st.refused_count > 0 ? 'text-down' : 'text-fg')}>{st.refused_count}</dd>
+          </div>
+        </dl>
+      ) : contact.isPending && o.contact_id ? (
+        <Skeleton className="h-12" />
+      ) : !o.contact_id ? (
+        <p className="text-xs text-fg-subtle">Not linked to a CRM contact.</p>
+      ) : null}
+    </SectionCard>
   )
 }
 
@@ -336,59 +332,57 @@ export function DeliveryCard({ order: o, canEditTracking, trackedBy, onTracking 
   const a = o.shipping_address
   const line = addressLine(a)
   return (
-    <Card>
-      <CardBody className="flex flex-col gap-3">
-        <SectionTitle aside={<Badge>{zoneLabel(o.delivery_zone)}</Badge>}>Delivery</SectionTitle>
-        <div className="flex gap-2 text-sm">
-          <MapPin className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
-          <div className="min-w-0">
-            <Bn as="p" className="text-fg">{o.delivery_zone === 'pickup' ? 'The customer picks it up' : line || 'No address yet'}</Bn>
-            {a.division ? <p className="text-xs text-fg-subtle">{a.division} division</p> : null}
-          </div>
+    <SectionCard bodyClassName="flex flex-col gap-3">
+      <SectionTitle aside={<Badge>{zoneLabel(o.delivery_zone)}</Badge>}>Delivery</SectionTitle>
+      <div className="flex gap-2 text-sm">
+        <MapPin className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+        <div className="min-w-0">
+          <Bn as="p" className="text-fg">{o.delivery_zone === 'pickup' ? 'The customer picks it up' : line || 'No address yet'}</Bn>
+          {a.division ? <p className="text-xs text-fg-subtle">{a.division} division</p> : null}
         </div>
-        <div className="flex flex-col gap-1 border-t border-line pt-3 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-fg-subtle">Courier</span>
-            <span className="text-fg">{o.courier ? courierLabel(o.courier) : '—'}</span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-fg-subtle">Tracking</span>
-            {o.tracking_id ? (
-              <span className="flex items-center gap-1">
-                <span className="font-mono text-fg">{o.tracking_id}</span>
-                <CopyButton size="xs" text={o.tracking_id} label="Copy tracking ID" />
-              </span>
-            ) : trackedBy && (o.status === 'ready_for_dispatch' || o.status === 'dispatched') ? (
-              <span className="text-fg-subtle">From {trackedBy}</span>
-            ) : o.status === 'ready_for_dispatch' || o.status === 'dispatched' ? (
-              <Button size="sm" variant="link" onClick={onTracking} disabled={!canEditTracking}>
-                Add tracking
-              </Button>
-            ) : (
-              <span className="text-fg-faint">—</span>
-            )}
-          </div>
-          {o.dispatched_at ? (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-fg-subtle">Dispatched</span>
-              <span className="text-fg-muted">{shortStamp(o.dispatched_at)}</span>
-            </div>
-          ) : null}
-          {o.delivered_at ? (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-fg-subtle">Delivered</span>
-              <span className="text-fg-muted">{shortStamp(o.delivered_at)}</span>
-            </div>
-          ) : null}
-          {o.reservation_status !== 'none' ? (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-fg-subtle">Stock</span>
-              <span className="text-fg-muted">{RESERVATION[o.reservation_status] ?? o.reservation_status}</span>
-            </div>
-          ) : null}
+      </div>
+      <div className="flex flex-col gap-1 border-t border-line pt-3 text-sm">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-fg-subtle">Courier</span>
+          <span className="text-fg">{o.courier ? courierLabel(o.courier) : '—'}</span>
         </div>
-      </CardBody>
-    </Card>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-fg-subtle">Tracking</span>
+          {o.tracking_id ? (
+            <span className="flex items-center gap-1">
+              <span className="font-mono text-fg">{o.tracking_id}</span>
+              <CopyButton size="xs" text={o.tracking_id} label="Copy tracking ID" />
+            </span>
+          ) : trackedBy && (o.status === 'ready_for_dispatch' || o.status === 'dispatched') ? (
+            <span className="text-fg-subtle">From {trackedBy}</span>
+          ) : o.status === 'ready_for_dispatch' || o.status === 'dispatched' ? (
+            <Button size="sm" variant="link" onClick={onTracking} disabled={!canEditTracking}>
+              Add tracking
+            </Button>
+          ) : (
+            <span className="text-fg-faint">—</span>
+          )}
+        </div>
+        {o.dispatched_at ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-fg-subtle">Dispatched</span>
+            <span className="text-fg-muted">{shortStamp(o.dispatched_at)}</span>
+          </div>
+        ) : null}
+        {o.delivered_at ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-fg-subtle">Delivered</span>
+            <span className="text-fg-muted">{shortStamp(o.delivered_at)}</span>
+          </div>
+        ) : null}
+        {o.reservation_status !== 'none' ? (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-fg-subtle">Stock</span>
+            <span className="text-fg-muted">{RESERVATION[o.reservation_status] ?? o.reservation_status}</span>
+          </div>
+        ) : null}
+      </div>
+    </SectionCard>
   )
 }
 
@@ -416,37 +410,35 @@ export function PaymentCard({ order: o }: { order: Order }) {
   const { link } = useOrderLink(o, mp)
   const coll = channelCollection(o, mp ? infoOf(mp.platform).short : '', link)
   return (
-    <Card>
-      <CardBody className="flex flex-col gap-2">
-        <SectionTitle>Payment</SectionTitle>
-        <p className="text-sm text-fg">{paymentText(o, coll)}</p>
-        <div className="flex flex-col gap-1 text-sm">
-          {/* a channel payment is stored as prepaid (advance = paid): it is not a delivery-charge advance */}
-          {o.advance_paid_minor > 0 && !coll ? (
-            <Row label="Advance delivery charge paid">
-              <Money fraction="auto" minor={o.advance_paid_minor} currency={o.currency} />
-            </Row>
-          ) : null}
-          {o.paid_minor > 0 ? (
-            <Row label={coll ? `Recorded from ${coll.channel}` : 'Paid so far'}>
-              <Money fraction="auto" minor={o.paid_minor} currency={o.currency} />
-            </Row>
-          ) : null}
-          {o.cod_collected_minor > 0 ? (
-            <Row label="Cash collected">
-              <Money fraction="auto" minor={o.cod_collected_minor} currency={o.currency} />
-            </Row>
-          ) : null}
-          {o.invoice_number ? (
-            <Row label="Invoice">
-              <span className="font-mono text-fg">{o.invoice_number}</span>
-            </Row>
-          ) : (
-            <p className="text-xs text-fg-subtle">{o.status === 'dispatched' || FINAL_STATUSES.includes(o.status) ? 'No invoice from Books yet.' : 'Books issues the invoice when the order ships.'}</p>
-          )}
-        </div>
-      </CardBody>
-    </Card>
+    <SectionCard bodyClassName="flex flex-col gap-2">
+      <SectionTitle>Payment</SectionTitle>
+      <p className="text-sm text-fg">{paymentText(o, coll)}</p>
+      <div className="flex flex-col gap-1 text-sm">
+        {/* a channel payment is stored as prepaid (advance = paid): it is not a delivery-charge advance */}
+        {o.advance_paid_minor > 0 && !coll ? (
+          <Row label="Advance delivery charge paid">
+            <Money fraction="auto" minor={o.advance_paid_minor} currency={o.currency} />
+          </Row>
+        ) : null}
+        {o.paid_minor > 0 ? (
+          <Row label={coll ? `Recorded from ${coll.channel}` : 'Paid so far'}>
+            <Money fraction="auto" minor={o.paid_minor} currency={o.currency} />
+          </Row>
+        ) : null}
+        {o.cod_collected_minor > 0 ? (
+          <Row label="Cash collected">
+            <Money fraction="auto" minor={o.cod_collected_minor} currency={o.currency} />
+          </Row>
+        ) : null}
+        {o.invoice_number ? (
+          <Row label="Invoice">
+            <span className="font-mono text-fg">{o.invoice_number}</span>
+          </Row>
+        ) : (
+          <p className="text-xs text-fg-subtle">{o.status === 'dispatched' || FINAL_STATUSES.includes(o.status) ? 'No invoice from Books yet.' : 'Books issues the invoice when the order ships.'}</p>
+        )}
+      </div>
+    </SectionCard>
   )
 }
 
@@ -462,50 +454,48 @@ export function RiskCard({ order: o }: { order: Order }) {
   // reasons list only the adjustments; the summary says what drove the score (BUG-0299)
   const summary = a.data?.summary?.trim()
   return (
-    <Card>
-      <CardBody className="flex flex-col gap-2">
-        <SectionTitle
-          aside={
-            <span className="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
-              <span aria-hidden="true" className="size-2 rounded-full" style={{ background: PRODUCTS.shield.color }} />
-              Order risk
-            </span>
-          }
-        >
-          Risk check
-        </SectionTitle>
-        {o.risk_score === null ? (
-          <p className="text-sm text-fg-subtle">{o.status === 'draft' ? 'Checked when the order is confirmed.' : 'Not assessed yet.'}</p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <RiskBadge score={o.risk_score} decision={o.risk_decision} />
-              <span className="text-sm text-fg-muted">{riskDecisionLabel(o.risk_decision)}</span>
-            </div>
-            <RiskMeter score={o.risk_score} />
-            {summary ? <p className="text-sm text-fg-muted">{summary}</p> : null}
-            {reasons.length ? (
-              <ul className="flex flex-col gap-1 text-sm">
-                {reasons.map((r) => (
-                  <li key={r.code} className="flex justify-between gap-3">
-                    <span className="text-fg-muted">{r.detail || r.code.replace(/_/g, ' ')}</span>
-                    <span className="shrink-0 tabular-nums text-fg">{r.points > 0 ? `+${r.points}` : r.points}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : a.data && !summary ? (
-              <p className="text-xs text-fg-subtle">No individual reasons were recorded for this score.</p>
-            ) : null}
-            {canShield ? (
-              <Link to="/shield" className="inline-flex items-center gap-1 self-start text-xs text-fg-muted underline underline-offset-4 hover:text-fg">
-                Verification details in Order risk
-                <ExternalLink className="size-3" aria-hidden="true" />
-              </Link>
-            ) : null}
-          </>
-        )}
-      </CardBody>
-    </Card>
+    <SectionCard bodyClassName="flex flex-col gap-2">
+      <SectionTitle
+        aside={
+          <span className="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
+            <span aria-hidden="true" className="size-2 rounded-full" style={{ background: PRODUCTS.shield.color }} />
+            Order risk
+          </span>
+        }
+      >
+        Risk check
+      </SectionTitle>
+      {o.risk_score === null ? (
+        <p className="text-sm text-fg-subtle">{o.status === 'draft' ? 'Checked when the order is confirmed.' : 'Not assessed yet.'}</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <RiskBadge score={o.risk_score} decision={o.risk_decision} />
+            <span className="text-sm text-fg-muted">{riskDecisionLabel(o.risk_decision)}</span>
+          </div>
+          <RiskMeter score={o.risk_score} />
+          {summary ? <p className="text-sm text-fg-muted">{summary}</p> : null}
+          {reasons.length ? (
+            <ul className="flex flex-col gap-1 text-sm">
+              {reasons.map((r) => (
+                <li key={r.code} className="flex justify-between gap-3">
+                  <span className="text-fg-muted">{r.detail || r.code.replace(/_/g, ' ')}</span>
+                  <span className="shrink-0 tabular-nums text-fg">{r.points > 0 ? `+${r.points}` : r.points}</span>
+                </li>
+              ))}
+            </ul>
+          ) : a.data && !summary ? (
+            <p className="text-xs text-fg-subtle">No individual reasons were recorded for this score.</p>
+          ) : null}
+          {canShield ? (
+            <Link to="/shield" className="inline-flex items-center gap-1 self-start text-xs text-fg-muted underline underline-offset-4 hover:text-fg">
+              Verification details in Order risk
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </Link>
+          ) : null}
+        </>
+      )}
+    </SectionCard>
   )
 }
 

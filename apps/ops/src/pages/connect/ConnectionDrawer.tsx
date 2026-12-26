@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowRightLeft, CirclePause, CirclePlay, PackageCheck, RefreshCw, ShieldAlert, Unplug, Webhook } from 'lucide-react'
-import { Badge, Button, Checkbox, DateTime, Dialog, Drawer, EmptyState, Field, KeyValue, Select, Skeleton, TabList, TabPanel, Tabs, Textarea, Tooltip, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Checkbox, DateTime, Drawer, EmptyState, FormDialog, KeyValue, SelectField, Skeleton, TabList, TabPanel, Tabs, TextareaField, Tooltip, cn, useToast } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { STATUS_LABEL, errorCodeText, platformLook, type VerdictedRow } from '../../lib/connect'
@@ -402,19 +402,18 @@ function AccountMoveDialog({
       confirmLabel="Allow the move"
       onConfirm={async (reason) => onRun(Number(hours), reason)}
     >
-      <Field label="Window">
-        <Select
-          size="sm"
-          value={hours}
-          onChange={(e) => setHours(e.target.value)}
-          options={[
-            { value: '6', label: '6 hours' },
-            { value: '24', label: '24 hours' },
-            { value: '48', label: '48 hours' },
-            { value: '72', label: '72 hours (the most)' },
-          ]}
-        />
-      </Field>
+      <SelectField
+        label="Window"
+        size="sm"
+        value={hours}
+        onChange={(e) => setHours(e.target.value)}
+        options={[
+          { value: '6', label: '6 hours' },
+          { value: '24', label: '24 hours' },
+          { value: '48', label: '48 hours' },
+          { value: '72', label: '72 hours (the most)' },
+        ]}
+      />
     </ReasonDialog>
   )
 }
@@ -588,64 +587,51 @@ function ResyncDialog({ open, onClose, title, onRun }: { open: boolean; onClose:
     onClose()
   }
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={close}
       title={title}
       description="Queues the chosen streams now. A stream that is already running runs exactly once more when it ends."
-      footer={
-        <>
-          <Button variant="ghost" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            icon={<RefreshCw />}
-            loading={running}
-            disabled={streams.length === 0}
-            onClick={async () => {
-              setRunning(true)
-              setError(null)
-              try {
-                // every stream = no list (the action's default); a subset is sent as it is
-                await onRun({ ...(streams.length === STREAMS.length ? {} : { streams }), ...(full ? { full: true } : {}), ...(retry ? { retry_failed: true } : {}) }, reason.trim())
-                setReason('')
-                onClose()
-              } catch (e) {
-                setError(e)
-              } finally {
-                setRunning(false)
-              }
-            }}
-          >
-            Queue resync
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form={false}
+      submitLabel="Queue resync"
+      submitIcon={<RefreshCw />}
+      pending={running}
+      submitDisabled={streams.length === 0}
+      onSubmit={async () => {
+        setRunning(true)
+        setError(null)
+        try {
+          // every stream = no list (the action's default); a subset is sent as it is
+          await onRun({ ...(streams.length === STREAMS.length ? {} : { streams }), ...(full ? { full: true } : {}), ...(retry ? { retry_failed: true } : {}) }, reason.trim())
+          setReason('')
+          onClose()
+        } catch (e) {
+          setError(e)
+        } finally {
+          setRunning(false)
+        }
+      }}
     >
-      <div className="flex flex-col gap-4">
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-fg">Streams</legend>
-          {STREAMS.map((s) => (
-            <Checkbox
-              key={s.id}
-              label={s.label}
-              description={s.help}
-              checked={streams.includes(s.id)}
-              onChange={(e) => setStreams((cur) => (e.target.checked ? [...cur, s.id] : cur.filter((x) => x !== s.id)))}
-            />
-          ))}
-        </fieldset>
-        <fieldset className="flex flex-col gap-2 border-t border-line pt-3">
-          <legend className="sr-only">Options</legend>
-          <Checkbox label="Start over (full)" description="Resets the cursors of these streams. Safe: orders and payouts are imported idempotently." checked={full} onChange={(e) => setFull(e.target.checked)} />
-          <Checkbox label="Retry failed imports" description="Pulls the orders whose import failed again (after their listing was linked, for example)." checked={retry} onChange={(e) => setRetry(e.target.checked)} />
-        </fieldset>
-        <Field label="Reason" help="Optional. Recorded in the audit log.">
-          <Textarea rows={2} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-        {error ? <ProblemNotice error={error} compact /> : null}
-      </div>
-    </Dialog>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium text-fg">Streams</legend>
+        {STREAMS.map((s) => (
+          <Checkbox
+            key={s.id}
+            label={s.label}
+            description={s.help}
+            checked={streams.includes(s.id)}
+            onChange={(e) => setStreams((cur) => (e.target.checked ? [...cur, s.id] : cur.filter((x) => x !== s.id)))}
+          />
+        ))}
+      </fieldset>
+      <fieldset className="flex flex-col gap-2 border-t border-line pt-3">
+        <legend className="sr-only">Options</legend>
+        <Checkbox label="Start over (full)" description="Resets the cursors of these streams. Safe: orders and payouts are imported idempotently." checked={full} onChange={(e) => setFull(e.target.checked)} />
+        <Checkbox label="Retry failed imports" description="Pulls the orders whose import failed again (after their listing was linked, for example)." checked={retry} onChange={(e) => setRetry(e.target.checked)} />
+      </fieldset>
+      <TextareaField label="Reason" help="Optional. Recorded in the audit log." rows={2} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+      {error ? <ProblemNotice error={error} compact /> : null}
+    </FormDialog>
   )
 }

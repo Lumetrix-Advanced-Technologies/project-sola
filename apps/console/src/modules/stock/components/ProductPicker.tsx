@@ -1,7 +1,8 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { cn, useFieldControl } from '@owletly/ui'
 import type { Product } from '@owletly/sdk/modules/stock'
+import { useCombobox } from '../../../lib/combobox'
 import { useCatalogIndex } from '../lib/queries'
 import { Bn, ProductThumb } from './bits'
 
@@ -51,9 +52,8 @@ export function ProductPicker({ value, onChange, filter, placeholder = 'Search n
   const p = useFieldControl({ ...rest, disabled })
   const { index, isPending } = useCatalogIndex()
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(0)
-  const listId = useId()
+  const cb = useCombobox()
+  const { open, setOpen, active, listId } = cb
   const inputRef = useRef<HTMLInputElement>(null)
   const selected = value ? index.byId.get(value) : undefined
 
@@ -66,27 +66,7 @@ export function ProductPicker({ value, onChange, filter, placeholder = 'Search n
     setOpen(false)
   }
 
-  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setOpen(true)
-      setActive((a) => Math.min(results.length - 1, a + 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setActive((a) => Math.max(0, a - 1))
-    } else if (e.key === 'Enter') {
-      if (open && results[active]) {
-        e.preventDefault()
-        pick(results[active]!)
-      }
-    } else if (e.key === 'Escape') {
-      if (open) {
-        e.preventDefault()
-        e.stopPropagation()
-        setOpen(false)
-      }
-    }
-  }
+  const { input, option } = cb.bind(results, pick)
 
   if (selected && !open) {
     return (
@@ -136,26 +116,17 @@ export function ProductPicker({ value, onChange, filter, placeholder = 'Search n
       <input
         ref={inputRef}
         id={p.id}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={open && results[active] ? `${listId}-${results[active]!.id}` : undefined}
+        {...input}
         aria-invalid={p['aria-invalid']}
         aria-describedby={p['aria-describedby']}
         disabled={disabled}
         value={query}
         placeholder={isPending ? 'Loading catalog…' : placeholder}
-        autoComplete="off"
         spellCheck={false}
         onChange={(e) => {
           setQuery(e.target.value)
-          setActive(0)
-          setOpen(true)
+          cb.typed()
         }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
-        onKeyDown={onKeyDown}
         className={cn(
           'h-8.5 w-full min-w-0 rounded-md border border-line-strong bg-surface pl-8.5 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-faint',
           'focus-visible:border-[var(--stock-ink)] focus-visible:ring-3 focus-visible:ring-[var(--stock-season)]/20',
@@ -176,14 +147,7 @@ export function ProductPicker({ value, onChange, filter, placeholder = 'Search n
             results.map((r, i) => (
               <li
                 key={r.id}
-                id={`${listId}-${r.id}`}
-                role="option"
-                aria-selected={i === active}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  pick(r)
-                }}
-                onMouseEnter={() => setActive(i)}
+                {...option(r, i)}
                 className={cn('flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5', i === active && 'bg-surface-2')}
               >
                 <ProductThumb product={r} size={28} />

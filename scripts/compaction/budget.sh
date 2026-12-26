@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The code budgets of the compaction (kb/architecture/compaction.md §10, ADR-0033, D-1695): fails when an area's code
-# lines grow past its budget plus the margin, when a hand-written source file is longer than the limit, or when knip or
-# jscpd count more than their budget. The budgets are scripts/compaction/budget.txt.
+# lines grow past its budget plus the margin, when a hand-written source file is longer than the limit, when more
+# hand-written TypeScript lines are wider than the column limit than its budget allows, or when knip or jscpd count more
+# than their budget. The budgets are scripts/compaction/budget.txt.
 #
-#   scripts/compaction/budget.sh [loc|files|knip|jscpd]...     (default: all four)
+#   scripts/compaction/budget.sh [loc|files|width|knip|jscpd]...     (default: all five)
 #
 # SCC, KNIP and JSCPD name the binaries (default ~/go/bin/scc, npx --no-install knip, npx --no-install jscpd); CI
 # (ci.yml, job compaction) pins scc 3.7.0, knip 5.88.1 and jscpd 4.3.0.
@@ -15,7 +16,7 @@ budgets="${BUDGETS:-$here/budget.txt}" # BUDGETS: another budget file (to try a 
 KNIP="${KNIP:-npx --no-install knip}"
 JSCPD="${JSCPD:-npx --no-install jscpd}"
 checks=("$@")
-[ ${#checks[@]} -eq 0 ] && checks=(loc files knip jscpd)
+[ ${#checks[@]} -eq 0 ] && checks=(loc files width knip jscpd)
 failed=0
 fail() { printf 'FAIL  %s\n' "$*"; failed=1; }
 ok() { printf 'ok    %s\n' "$*"; }
@@ -56,6 +57,27 @@ check_files() { # every hand-written Go, TypeScript, JavaScript and Python file 
     printf '%s\n' "$over" | sed 's/^/      /'
   else
     ok "file-lines: none over $max"
+  fi
+}
+
+check_width() { # hand-written TypeScript and TSX lines wider than COLS columns (characters, not bytes): at most MAX
+  local cols max n
+  read -r cols max < <(budget wide-lines)
+  n="$(git ls-files -co --exclude-standard -- 'apps/*.ts' 'apps/*.tsx' 'packages/*.ts' 'packages/*.tsx' |
+    grep -Ev '\.generated\.ts$|/testdata/|(^|/)node_modules/' |
+    node -e '
+const fs = require("fs")
+const cols = Number(process.argv[1])
+let n = 0
+for (const f of fs.readFileSync(0, "utf8").split("\n")) {
+  if (!f || !fs.existsSync(f)) continue
+  for (const l of fs.readFileSync(f, "utf8").split("\n")) if ([...l].length > cols) n++
+}
+console.log(n)' "$cols")"
+  if [ "$n" -gt "$max" ]; then
+    fail "wide-lines: $n TypeScript lines over $cols columns, budget $max (break the new ones, compaction.md §16)"
+  else
+    ok "wide-lines: $n over $cols columns of $max"
   fi
 }
 
@@ -105,9 +127,10 @@ for c in "${checks[@]}"; do
   case "$c" in
   loc) check_loc ;;
   files) check_files ;;
+  width) check_width ;;
   knip) check_knip ;;
   jscpd) check_jscpd ;;
-  *) echo "unknown check: $c (loc, files, knip, jscpd)" >&2; exit 2 ;;
+  *) echo "unknown check: $c (loc, files, width, knip, jscpd)" >&2; exit 2 ;;
   esac
 done
 exit $failed

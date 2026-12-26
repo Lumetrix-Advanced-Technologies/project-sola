@@ -4,8 +4,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { ops, opsKeys, type FlagState } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, DataTable, DateTime, EmptyState, Field, Input, Select, Skeleton, StatusPill, cn, type Column } from '@owletly/ui'
-import { ProblemNotice, SectionTitle, TableSkeleton } from '../../components/QueryState'
+import { Badge, Button, Card, CardBody, CardHeader, DataTable, DateTime, EmptyState, Field, Input, SectionCard, Select, Skeleton, StatusPill, cn, type Column } from '@owletly/ui'
+import { ProblemNotice, SectionTitle, TableSkeleton, TitledSection } from '../../components/QueryState'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import {
@@ -117,79 +117,69 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
   return (
     <div className="flex flex-col gap-8">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Card>
-          <CardBody>
-            <dl className="flex flex-col gap-3">
-              <Fact label="Graph API version (pinned)" value={<span className="font-mono">{meta.graphVersion ?? 'not reported'}</span>} />
-              <Fact label="Mode" value={meta.mode === 'simulator' ? 'Simulator: TEST pages and numbers only' : meta.mode === 'live' ? 'Live Meta APIs' : meta.mode} />
-            </dl>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardBody>
-            <dl className="flex flex-col gap-3">
-              <Fact
-                label="Owletly’s Meta app"
-                value={
-                  creds.isPending ? (
-                    'Reading…'
-                  ) : metaApp?.configured ? (
-                    <>
-                      {'From the server environment, OWLETLY_META_* (app '}
-                      <span className="font-mono text-xs">{metaApp.client_id}</span>)
-                      {appSecret && appSecret.tone !== 'ok' ? <span className={cn('block text-xs', appSecret.tone === 'down' ? 'text-down' : 'text-degraded')}>{appSecret.text}</span> : null}
-                    </>
-                  ) : creds.isError ? (
-                    <span className="text-fg-subtle">Could not be read</span>
-                  ) : (
-                    <span className="text-degraded">Not set in the server environment (OWLETLY_META_APP_ID, _APP_SECRET, _VERIFY_TOKEN)</span>
-                  )
-                }
-              />
-              <Fact
-                label="Configuration"
-                value={
-                  metaApp?.configured
-                    ? [has('config_id') ? 'login config' : '', has('whatsapp_config_id') ? 'WhatsApp signup config' : '', has('verify_token') ? 'webhook verify token' : ''].filter(Boolean).join(', ') || 'none of the extras'
-                    : '—'
-                }
-              />
-            </dl>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardBody>
-            <dl className="flex flex-col gap-3">
-              <Fact
-                label="Workspaces with Meta"
-                value={
+        <SectionCard>
+          <dl className="flex flex-col gap-3">
+            <Fact label="Graph API version (pinned)" value={<span className="font-mono">{meta.graphVersion ?? 'not reported'}</span>} />
+            <Fact label="Mode" value={meta.mode === 'simulator' ? 'Simulator: TEST pages and numbers only' : meta.mode === 'live' ? 'Live Meta APIs' : meta.mode} />
+          </dl>
+        </SectionCard>
+        <SectionCard>
+          <dl className="flex flex-col gap-3">
+            <Fact
+              label="Owletly’s Meta app"
+              value={
+                creds.isPending ? (
+                  'Reading…'
+                ) : metaApp?.configured ? (
                   <>
-                    {count(connected)}
-                    <span className="block text-xs text-fg-subtle">{count(oneClick)} with one click</span>
+                    {'From the server environment, OWLETLY_META_* (app '}
+                    <span className="font-mono text-xs">{metaApp.client_id}</span>)
+                    {appSecret && appSecret.tone !== 'ok' ? <span className={cn('block text-xs', appSecret.tone === 'down' ? 'text-down' : 'text-degraded')}>{appSecret.text}</span> : null}
                   </>
-                }
-              />
-              <Fact label="Needing attention" value={problems ? <span className="text-degraded">{count(problems)}</span> : 'None'} />
-            </dl>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardBody>
-            <dl className="flex flex-col gap-3">
-              <Fact label="Invalid tokens" value={count(meta.counts.invalid_tokens)} />
-              <Fact label="Conversions API failed, 24 h" value={count(meta.counts.capi_failed_24h)} />
-            </dl>
-          </CardBody>
-        </Card>
+                ) : creds.isError ? (
+                  <span className="text-fg-subtle">Could not be read</span>
+                ) : (
+                  <span className="text-degraded">Not set in the server environment (OWLETLY_META_APP_ID, _APP_SECRET, _VERIFY_TOKEN)</span>
+                )
+              }
+            />
+            <Fact
+              label="Configuration"
+              value={
+                metaApp?.configured
+                  ? [has('config_id') ? 'login config' : '', has('whatsapp_config_id') ? 'WhatsApp signup config' : '', has('verify_token') ? 'webhook verify token' : ''].filter(Boolean).join(', ') || 'none of the extras'
+                  : '—'
+              }
+            />
+          </dl>
+        </SectionCard>
+        <SectionCard>
+          <dl className="flex flex-col gap-3">
+            <Fact
+              label="Workspaces with Meta"
+              value={
+                <>
+                  {count(connected)}
+                  <span className="block text-xs text-fg-subtle">{count(oneClick)} with one click</span>
+                </>
+              }
+            />
+            <Fact label="Needing attention" value={problems ? <span className="text-degraded">{count(problems)}</span> : 'None'} />
+          </dl>
+        </SectionCard>
+        <SectionCard>
+          <dl className="flex flex-col gap-3">
+            <Fact label="Invalid tokens" value={count(meta.counts.invalid_tokens)} />
+            <Fact label="Conversions API failed, 24 h" value={count(meta.counts.capi_failed_24h)} />
+          </dl>
+        </SectionCard>
       </div>
 
-      <section aria-labelledby="cx-meta-ws">
-        <SectionTitle
-          id="cx-meta-ws"
-          description="Every Page, Instagram account and number connected to a workspace’s inbox (with one click, a pasted token, the demo seed or the simulator), and live counters from closer’s token and webhook check of the one-click ones (every few hours, or now with Check tokens). Choose a workspace to see its one-click Pages, Instagram accounts and numbers."
-        >
-          Workspaces
-        </SectionTitle>
+      <TitledSection
+        id="cx-meta-ws"
+        title="Workspaces"
+        description="Every Page, Instagram account and number connected to a workspace’s inbox (with one click, a pasted token, the demo seed or the simulator), and live counters from closer’s token and webhook check of the one-click ones (every few hours, or now with Check tokens). Choose a workspace to see its one-click Pages, Instagram accounts and numbers."
+      >
         {closer.isPending ? (
           <div className="rounded-lg border border-line bg-surface">
             <TableSkeleton rows={4} />
@@ -228,7 +218,7 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
             />
           </div>
         )}
-      </section>
+      </TitledSection>
 
       {tenantId ? (
         <WorkspaceMeta
@@ -499,21 +489,20 @@ function DataDeletions() {
   ]
 
   return (
-    <section aria-labelledby="cx-meta-dd" className="flex flex-col gap-3">
-      <SectionTitle
-        id="cx-meta-dd"
-        description="When a person removes Owletly in their Facebook settings, Meta asks Owletly to delete their data. Their login’s tokens are erased in every workspace and the assets connected with it are disconnected; conversations and orders stay with the shop. A Meta catalog they connected is flagged for your review."
-        aside={
-          <div className="flex items-center gap-2">
-            <label htmlFor="cx-dd-status" className="text-xs text-fg-subtle">
-              Status
-            </label>
-            <Select id="cx-dd-status" size="sm" className="min-w-40" value={status ?? ''} options={[{ value: '', label: 'Any status' }, ...DELETION_FILTERS]} onChange={(e) => setStatus(e.target.value || null)} />
-          </div>
-        }
-      >
-        Data deletion requests
-      </SectionTitle>
+    <TitledSection
+      id="cx-meta-dd"
+      className="flex flex-col gap-3"
+      title="Data deletion requests"
+      description="When a person removes Owletly in their Facebook settings, Meta asks Owletly to delete their data. Their login’s tokens are erased in every workspace and the assets connected with it are disconnected; conversations and orders stay with the shop. A Meta catalog they connected is flagged for your review."
+      aside={
+        <div className="flex items-center gap-2">
+          <label htmlFor="cx-dd-status" className="text-xs text-fg-subtle">
+            Status
+          </label>
+          <Select id="cx-dd-status" size="sm" className="min-w-40" value={status ?? ''} options={[{ value: '', label: 'Any status' }, ...DELETION_FILTERS]} onChange={(e) => setStatus(e.target.value || null)} />
+        </div>
+      }
+    >
       {stuck.length ? (
         <Card className="border-down/40">
           <CardHeader title="Erasures that need attention" description="The erasure job ran out of attempts or is retrying: read its error, fix, retry. The person’s status page says “needs attention” meanwhile." />
@@ -548,6 +537,6 @@ function DataDeletions() {
         </p>
       </div>
       <ResolveReviewDialog choice={choice} onClose={() => setChoice(null)} />
-    </section>
+    </TitledSection>
   )
 }

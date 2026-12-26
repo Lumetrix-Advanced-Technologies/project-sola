@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { CalendarClock, MessageSquareText, NotebookPen, PhoneCall, Users, type LucideIcon } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { crm, crmKeys, type Activity, type ActivityType, type Contact } from '@owletly/sdk/modules/crm'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, cn, useToast } from '@owletly/ui'
+import { Button, Checkbox, Field, FormDialog, Input, SelectField, TextField, TextareaField, cn, useToast } from '@owletly/ui'
 import { ContactPicker } from '../shared/ContactPicker'
 import { addDays } from '../shared/format'
 import { isoToZonedLocal, useWorkspaceZone, zonePlace, zoneToday, zonedLocalToIso } from '../../../lib/zone'
@@ -107,101 +107,87 @@ function ActivityBody({ onClose, contact, dealId, activity, defaultType = 'task'
     },
   )
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (subject.trim() && (contactId || dealId)) save.mutate()
   }
   const needsTarget = !contactId && !dealId
 
   return (
-    <Dialog
-      open
+    <FormDialog
       size="md"
       onClose={() => !save.isPending && onClose()}
       title={editing ? `Edit ${ACTIVITY_TYPE[type].label.toLowerCase()}` : 'Log activity or add a task'}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="activity-form" variant="primary" loading={save.isPending} disabled={!subject.trim() || needsTarget || (isTask && due !== '' && !dueIso)}>
-            {editing ? 'Save' : ACTIVITY_TYPE[type].verb}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel={editing ? 'Save' : ACTIVITY_TYPE[type].verb}
+      pending={save.isPending}
+      submitDisabled={!subject.trim() || needsTarget || (isTask && due !== '' && !dueIso)}
+      onSubmit={submit}
     >
-      <form id="activity-form" onSubmit={submit} className="flex flex-col gap-4">
-        <div role="radiogroup" aria-label="Type" className="flex flex-wrap gap-1.5">
-          {TYPES.map((t) => {
-            const Icon = ACTIVITY_TYPE[t].icon
-            const on = type === t
-            return (
-              <button
-                key={t}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => {
-                  setType(t)
-                  if ((t === 'task' || t === 'meeting') && !due) setDue(preset('tomorrow', tz))
-                }}
-                className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus',
-                  on ? 'border-fg bg-inverse text-on-inverse' : 'border-line-strong bg-surface text-fg-muted hover:text-fg',
-                )}
-              >
-                <Icon className="size-4" aria-hidden="true" />
-                {ACTIVITY_TYPE[t].label}
-              </button>
-            )
-          })}
-        </div>
-        {!fixedContact && !dealId ? (
-          <Field label="Contact" required error={needsTarget && save.isError ? 'Pick a contact' : undefined}>
-            {activity?.contact_id && !picked ? (
-              <p className="text-sm text-fg">{linkedContact.data?.name || linkedContact.data?.phone || 'Linked contact'}</p>
-            ) : (
-              <ContactPicker value={picked} onChange={setPicked} />
-            )}
-          </Field>
-        ) : null}
-        <Field label={type === 'task' ? 'What needs doing' : 'Subject'} required error={fieldError(save.error, 'subject')}>
-          <Input
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            lang="bn"
-            autoFocus
-            placeholder={type === 'task' ? 'Call back about the wholesale price' : type === 'call' ? 'Confirmed the address' : 'Wants the maroon colour'}
-            maxLength={200}
+      <div role="radiogroup" aria-label="Type" className="flex flex-wrap gap-1.5">
+        {TYPES.map((t) => {
+          const Icon = ACTIVITY_TYPE[t].icon
+          const on = type === t
+          return (
+            <button
+              key={t}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => {
+                setType(t)
+                if ((t === 'task' || t === 'meeting') && !due) setDue(preset('tomorrow', tz))
+              }}
+              className={cn(
+                'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus',
+                on ? 'border-fg bg-inverse text-on-inverse' : 'border-line-strong bg-surface text-fg-muted hover:text-fg',
+              )}
+            >
+              <Icon className="size-4" aria-hidden="true" />
+              {ACTIVITY_TYPE[t].label}
+            </button>
+          )
+        })}
+      </div>
+      {!fixedContact && !dealId ? (
+        <Field label="Contact" required error={needsTarget && save.isError ? 'Pick a contact' : undefined}>
+          {activity?.contact_id && !picked ? (
+            <p className="text-sm text-fg">{linkedContact.data?.name || linkedContact.data?.phone || 'Linked contact'}</p>
+          ) : (
+            <ContactPicker value={picked} onChange={setPicked} />
+          )}
+        </Field>
+      ) : null}
+      <Field label={type === 'task' ? 'What needs doing' : 'Subject'} required error={fieldError(save.error, 'subject')}>
+        <Input
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+          lang="bn"
+          autoFocus
+          placeholder={type === 'task' ? 'Call back about the wholesale price' : type === 'call' ? 'Confirmed the address' : 'Wants the maroon colour'}
+          maxLength={200}
+        />
+      </Field>
+      <TextareaField label="Details" error={fieldError(save.error, 'body')} rows={3} value={body} onChange={(e) => setBody(e.target.value)} lang="bn" />
+      {isTask ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField label="Due" help={`${zonePlace(tz)} time`} error={fieldError(save.error, 'due_at') ?? (due && !dueIso ? 'Pick a date and time' : undefined)} type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+          <SelectField
+            label="Assigned to"
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+            options={[{ value: '', label: 'Team queue (nobody)' }, ...(team.data ?? []).map((u) => ({ value: u.id, label: u.id === me ? `${u.name} (me)` : u.name }))]}
           />
-        </Field>
-        <Field label="Details" error={fieldError(save.error, 'body')}>
-          <Textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} lang="bn" />
-        </Field>
-        {isTask ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Due" help={`${zonePlace(tz)} time`} error={fieldError(save.error, 'due_at') ?? (due && !dueIso ? 'Pick a date and time' : undefined)}>
-              <Input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
-            </Field>
-            <Field label="Assigned to">
-              <Select
-                value={assignee}
-                onChange={(e) => setAssignee(e.target.value)}
-                options={[{ value: '', label: 'Team queue (nobody)' }, ...(team.data ?? []).map((u) => ({ value: u.id, label: u.id === me ? `${u.name} (me)` : u.name }))]}
-              />
-            </Field>
-            <div className="flex flex-wrap gap-1.5 sm:col-span-2">
-              {(['today', 'tomorrow', 'week'] as const).map((k) => (
-                <Button key={k} size="sm" variant="ghost" onClick={() => setDue(preset(k, tz))}>
-                  {k === 'today' ? 'Today 5 pm' : k === 'tomorrow' ? 'Tomorrow 11 am' : 'In a week'}
-                </Button>
-              ))}
-            </div>
+          <div className="flex flex-wrap gap-1.5 sm:col-span-2">
+            {(['today', 'tomorrow', 'week'] as const).map((k) => (
+              <Button key={k} size="sm" variant="ghost" onClick={() => setDue(preset(k, tz))}>
+                {k === 'today' ? 'Today 5 pm' : k === 'tomorrow' ? 'Tomorrow 11 am' : 'In a week'}
+              </Button>
+            ))}
           </div>
-        ) : null}
-        {editing && isTask ? <Checkbox checked={done} onChange={(e) => setDone(e.target.checked)} label="Done" /> : null}
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-      </form>
-    </Dialog>
+        </div>
+      ) : null}
+      {editing && isTask ? <Checkbox checked={done} onChange={(e) => setDone(e.target.checked)} label="Done" /> : null}
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+    </FormDialog>
   )
 }

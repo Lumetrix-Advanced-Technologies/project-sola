@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
 import { books, type Invoice, type PaymentDirection, type PaymentMethod } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, Dialog, Field, Input, Money, Select, Textarea, useToast } from '@owletly/ui'
+import { Field, FormDialog, Input, Money, Select, TextField, Textarea, TextareaField, useToast } from '@owletly/ui'
 import { amountToMinor, minorToInput } from '../lib/amounts'
 import { formatBizDate, todayDhaka } from '../lib/dates'
 import { INVOICE_KIND, PAYMENT_METHOD, PAYMENT_METHODS } from '../lib/labels'
@@ -56,8 +56,7 @@ export function RegisterPaymentDialog({ invoice: inv, onClose }: { invoice: Invo
       },
     },
   )
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (minor && !tooMuch && !pay.isPending) pay.mutate()
   }
   const title =
@@ -69,8 +68,7 @@ export function RegisterPaymentDialog({ invoice: inv, onClose }: { invoice: Invo
           ? 'Record the supplier refund'
           : 'Register a payment'
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !pay.isPending && onClose()}
       title={title}
       description={
@@ -79,59 +77,48 @@ export function RegisterPaymentDialog({ invoice: inv, onClose }: { invoice: Invo
           still due.
         </>
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={pay.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="pay-form" loading={pay.isPending} disabled={!minor || tooMuch}>
-            {direction === 'inbound' ? 'Record payment' : 'Record payment out'}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel={direction === 'inbound' ? 'Record payment' : 'Record payment out'}
+      pending={pay.isPending}
+      submitDisabled={!minor || tooMuch}
+      onSubmit={submit}
     >
-      <form id="pay-form" onSubmit={submit} className="flex flex-col gap-4">
-        {pay.error ? <ProblemNotice error={pay.error} compact /> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Method" error={fieldError(pay.error, 'method')}>
-            <Select
-              value={method}
-              onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-              options={PAYMENT_METHODS.map((m) => ({
-                value: m,
-                label: PAYMENT_METHOD[m],
-              }))}
-            />
-          </Field>
-          <Field
-            label={`Amount (${inv.currency})`}
-            required
-            error={
-              tooMuch
-                ? 'That is more than is still due.'
-                : invalid
-                  ? 'Enter an amount above zero, like 1,450 or 1450.50.'
-                  : fieldError(pay.error, 'amount_minor')
-            }
-          >
-            <Input inputMode="decimal" className="text-right tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </Field>
-          <Field label="Date" error={fieldError(pay.error, 'date')}>
-            <Input type="date" value={date} max={todayDhaka()} onChange={(e) => setDate(e.target.value)} />
-          </Field>
-          <Field
-            label="Reference"
-            help={method === 'bkash' || method === 'nagad' ? 'The wallet TrxID. The same TrxID is never counted twice.' : 'Bank reference or receipt number'}
-            error={fieldError(pay.error, 'ref')}
-          >
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} autoComplete="off" spellCheck={false} className="font-mono text-xs" />
-          </Field>
-        </div>
-        <Field label="Note" error={fieldError(pay.error, 'memo')}>
-          <Input value={memo} onChange={(e) => setMemo(e.target.value)} />
+      {pay.error ? <ProblemNotice error={pay.error} compact /> : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Method" error={fieldError(pay.error, 'method')}>
+          <Select
+            value={method}
+            onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+            options={PAYMENT_METHODS.map((m) => ({
+              value: m,
+              label: PAYMENT_METHOD[m],
+            }))}
+          />
         </Field>
-      </form>
-    </Dialog>
+        <Field
+          label={`Amount (${inv.currency})`}
+          required
+          error={
+            tooMuch
+              ? 'That is more than is still due.'
+              : invalid
+                ? 'Enter an amount above zero, like 1,450 or 1450.50.'
+                : fieldError(pay.error, 'amount_minor')
+          }
+        >
+          <Input inputMode="decimal" className="text-right tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </Field>
+        <TextField label="Date" error={fieldError(pay.error, 'date')} type="date" value={date} max={todayDhaka()} onChange={(e) => setDate(e.target.value)} />
+        <Field
+          label="Reference"
+          help={method === 'bkash' || method === 'nagad' ? 'The wallet TrxID. The same TrxID is never counted twice.' : 'Bank reference or receipt number'}
+          error={fieldError(pay.error, 'ref')}
+        >
+          <Input value={ref} onChange={(e) => setRef(e.target.value)} autoComplete="off" spellCheck={false} className="font-mono text-xs" />
+        </Field>
+      </div>
+      <TextField label="Note" error={fieldError(pay.error, 'memo')} value={memo} onChange={(e) => setMemo(e.target.value)} />
+    </FormDialog>
   )
 }
 
@@ -152,8 +139,7 @@ export function CancelInvoiceDialog({ invoice: inv, onClose }: { invoice: Invoic
   })
   const posted = inv.state !== 'draft'
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !cancel.isPending && onClose()}
       title={`Cancel ${inv.number ?? `this draft ${INVOICE_KIND[inv.kind].short.toLowerCase()}`}?`}
       description={
@@ -161,31 +147,21 @@ export function CancelInvoiceDialog({ invoice: inv, onClose }: { invoice: Invoic
           ? `Its journal entry is reversed and the number stays used (numbers are never reused). This cannot be undone. If the customer already paid, issue a credit note instead.`
           : 'The draft is kept as cancelled. Nothing was posted, so the ledger does not change.'
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={cancel.isPending}>
-            Keep it
-          </Button>
-          <Button variant="danger" type="submit" form="cancel-form" loading={cancel.isPending} disabled={!reason.trim()}>
-            Cancel {INVOICE_KIND[inv.kind].short.toLowerCase()}
-          </Button>
-        </>
-      }
+      tone="danger"
+      cancelLabel="Keep it"
+      onCancel={onClose}
+      submitLabel={`Cancel ${INVOICE_KIND[inv.kind].short.toLowerCase()}`}
+      pending={cancel.isPending}
+      submitDisabled={!reason.trim()}
+      onSubmit={() => {
+        if (reason.trim() && !cancel.isPending) cancel.mutate()
+      }}
     >
-      <form
-        id="cancel-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (reason.trim() && !cancel.isPending) cancel.mutate()
-        }}
-        className="flex flex-col gap-4"
-      >
-        {cancel.error ? <ProblemNotice error={cancel.error} compact /> : null}
-        <Field label="Reason" required help="Kept on the document and in the audit log." error={fieldError(cancel.error, 'reason')}>
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Issued to the wrong customer" />
-        </Field>
-      </form>
-    </Dialog>
+      {cancel.error ? <ProblemNotice error={cancel.error} compact /> : null}
+      <Field label="Reason" required help="Kept on the document and in the audit log." error={fieldError(cancel.error, 'reason')}>
+        <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Issued to the wrong customer" />
+      </Field>
+    </FormDialog>
   )
 }
 
@@ -208,42 +184,27 @@ export function CreditNoteDialog({ invoice: inv, onClose, onCreated }: { invoice
   })
   const paid = inv.amount_paid_minor
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !credit.isPending && onClose()}
       title={`Credit ${inv.number}?`}
       description="A credit note reverses the revenue and VAT of what is not credited yet. It posts at once and cannot be edited."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={credit.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="credit-form" loading={credit.isPending} disabled={!reason.trim()}>
-            Issue credit note
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel="Issue credit note"
+      pending={credit.isPending}
+      submitDisabled={!reason.trim()}
+      onSubmit={() => {
+        if (reason.trim() && !credit.isPending) credit.mutate()
+      }}
     >
-      <form
-        id="credit-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (reason.trim() && !credit.isPending) credit.mutate()
-        }}
-        className="flex flex-col gap-4"
-      >
-        {credit.error ? <ProblemNotice error={credit.error} compact /> : null}
-        {paid > 0 ? (
-          <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-            <Money minor={paid} currency={inv.currency} className="font-medium text-fg" /> was already paid. That part stays due on the credit note until you
-            register the refund against it.
-          </p>
-        ) : null}
-        <Field label="Reason" required error={fieldError(credit.error, 'reason')}>
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Goods returned, wrong price" />
-        </Field>
-        <p className="text-xs text-fg-subtle">Dated today, {formatBizDate(todayDhaka())}.</p>
-      </form>
-    </Dialog>
+      {credit.error ? <ProblemNotice error={credit.error} compact /> : null}
+      {paid > 0 ? (
+        <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
+          <Money minor={paid} currency={inv.currency} className="font-medium text-fg" /> was already paid. That part stays due on the credit note until you
+          register the refund against it.
+        </p>
+      ) : null}
+      <TextareaField label="Reason" required error={fieldError(credit.error, 'reason')} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Goods returned, wrong price" />
+      <p className="text-xs text-fg-subtle">Dated today, {formatBizDate(todayDhaka())}.</p>
+    </FormDialog>
   )
 }

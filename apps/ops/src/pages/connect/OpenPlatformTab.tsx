@@ -5,8 +5,8 @@ import { Ban, KeyRound, RotateCcw } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type FlagState, type SettingsView } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardHeader, DataTable, DateTime, Field, Input, Skeleton, StatTile, Tooltip, buttonClass, useToast, type Column, type JSONSchema } from '@owletly/ui'
-import { ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { Badge, Button, Card, CardHeader, DataTable, DateTime, Field, Input, Skeleton, StatTile, TextField, Tooltip, buttonClass, useToast, type Column, type JSONSchema } from '@owletly/ui'
+import { ProblemNotice, SectionTitle, TitledSection } from '../../components/QueryState'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
 import { auditedKey, useAuditedQuery } from '../../lib/audited'
 import { NO_PERMISSION, useAccessReason, useCan } from '../../lib/access'
@@ -98,10 +98,7 @@ export function OpenPlatformTab({ ctx }: { ctx: ConnectCtx }) {
       </div>
       {ctx.health.openPlatformError ? <ProblemNotice error={new Error(`connect could not read the open platform’s health: ${ctx.health.openPlatformError}`)} compact /> : null}
 
-      <section aria-labelledby="cx-op-ws">
-        <SectionTitle id="cx-op-ws" description="Workspaces with webhook endpoints or MCP traffic. Choose one to see its API keys and its assistants’ write calls.">
-          Workspaces
-        </SectionTitle>
+      <TitledSection id="cx-op-ws" title="Workspaces" description="Workspaces with webhook endpoints or MCP traffic. Choose one to see its API keys and its assistants’ write calls.">
         <div className="min-w-0">
           <DataTable
             columns={cols}
@@ -114,7 +111,7 @@ export function OpenPlatformTab({ ctx }: { ctx: ConnectCtx }) {
             empty="No workspace uses webhooks or the MCP server yet."
           />
         </div>
-      </section>
+      </TitledSection>
 
       <ProblemEndpoints endpoints={op?.problem_endpoints ?? []} />
 
@@ -347,9 +344,7 @@ function WorkspaceOpenPlatform({ tenantId }: { tenantId: string }) {
             }
           }}
         >
-          <Field label="Delivery id" className="min-w-0 flex-1 basis-64">
-            <Input size="sm" className="font-mono" spellCheck={false} value={deliveryId} onChange={(e) => setDeliveryId(e.target.value)} placeholder="01a2…" />
-          </Field>
+          <TextField label="Delivery id" fieldClassName="min-w-0 flex-1 basis-64" size="sm" className="font-mono" spellCheck={false} value={deliveryId} onChange={(e) => setDeliveryId(e.target.value)} placeholder="01a2…" />
           <Tooltip content={!canRun ? NO_PERMISSION : undefined}>
             <span className="inline-flex">
               <Button type="submit" size="sm" variant="secondary" icon={<RotateCcw />} loading={replaying} disabled={!canRun || !deliveryId.trim()}>

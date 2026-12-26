@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import type { LucideIcon } from 'lucide-react'
+import { ArrowLeft, type LucideIcon } from 'lucide-react'
 import { PageContainer, PageHeader, cn } from '@owletly/ui'
 
 /**
@@ -124,6 +124,24 @@ export function AreaCrumb({ to, label, children }: { to: string; label: string; 
         </>
       ) : null}
     </>
+  )
+}
+
+/** The console's three back links: in a page header's crumbs, under connect's header, above a record page. */
+const BACK_LOOK = {
+  crumb: ['inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus', 'size-3.5'],
+  quiet: ['inline-flex items-center gap-1 text-sm text-fg-subtle outline-none hover:text-fg focus-visible:rounded-xs focus-visible:ring-2 focus-visible:ring-focus', 'size-3.5'],
+  record: ['inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus', 'size-4'],
+} as const
+
+/** "← Orders": the link back to where a page belongs. */
+export function BackLink({ to, look = 'crumb', children }: { to: string; look?: keyof typeof BACK_LOOK; children: ReactNode }) {
+  const [className, icon] = BACK_LOOK[look]
+  return (
+    <Link to={to} className={className}>
+      <ArrowLeft className={icon} aria-hidden="true" />
+      {children}
+    </Link>
   )
 }
 

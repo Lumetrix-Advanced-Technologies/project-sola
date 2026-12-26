@@ -4,7 +4,7 @@ import { Download } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type TrainingExport } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, DateTime, Field, Input, KeyValue, useToast } from '@owletly/ui'
+import { Badge, Button, DateTime, KeyValue, SectionCard, TextField, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 
 /**
@@ -35,40 +35,35 @@ export function TrainingExportCard() {
   const dayAgo = ledger.dataUpdatedAt - 86_400_000
   const refused = attempts.filter((x) => x.outcome !== 'exported' && x.outcome !== 'running' && Date.parse(x.created_at) > dayAgo).length
   return (
-    <Card>
-      <CardHeader
-        title="Training data export"
-        description="Consented first-party records of opted-in workspaces only (sandbox chats, orders on Owletly's own pages, listing drafts), de-identified. Platform data never. Three attempts a day; audited."
-      />
-      <CardBody>
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (reason.trim()) run.mutate({ reason: reason.trim() })
-          }}
-        >
-          <Field label="Why (audited)" className="min-w-64 flex-1">
-            <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="e.g. LoRA data set v1 (D-1693)" disabled={!allowed} />
-          </Field>
-          <Button type="submit" size="sm" disabled={!allowed || !reason.trim() || run.isPending} title={allowed ? undefined : NO_PERMISSION}>
-            {run.isPending ? 'Exporting…' : 'Export the last 30 days'}
-          </Button>
-        </form>
-        {result ? <ExportFiles x={result} /> : null}
-        {refused > 0 ? (
-          <p className="mt-4 text-xs text-fg-subtle">
-            {refused === 1 ? '1 attempt' : `${refused} attempts`} in the last 24 hours ended without an export (too many records, or an error). They count toward the three a day.
-          </p>
-        ) : null}
-        {last ? (
-          <p className="mt-4 text-xs text-fg-subtle">
-            Last export <DateTime value={last.created_at} format="relative" />: {last.records} records, {last.workspaces} workspaces, by {last.created_by}.
-            {last.rejected > 0 ? ' It left out records a module should never have offered: report it.' : null}
-          </p>
-        ) : null}
-      </CardBody>
-    </Card>
+    <SectionCard
+      title="Training data export"
+      description="Consented first-party records of opted-in workspaces only (sandbox chats, orders on Owletly's own pages, listing drafts), de-identified. Platform data never. Three attempts a day; audited."
+    >
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (reason.trim()) run.mutate({ reason: reason.trim() })
+        }}
+      >
+        <TextField label="Why (audited)" fieldClassName="min-w-64 flex-1" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="e.g. LoRA data set v1 (D-1693)" disabled={!allowed} />
+        <Button type="submit" size="sm" disabled={!allowed || !reason.trim() || run.isPending} title={allowed ? undefined : NO_PERMISSION}>
+          {run.isPending ? 'Exporting…' : 'Export the last 30 days'}
+        </Button>
+      </form>
+      {result ? <ExportFiles x={result} /> : null}
+      {refused > 0 ? (
+        <p className="mt-4 text-xs text-fg-subtle">
+          {refused === 1 ? '1 attempt' : `${refused} attempts`} in the last 24 hours ended without an export (too many records, or an error). They count toward the three a day.
+        </p>
+      ) : null}
+      {last ? (
+        <p className="mt-4 text-xs text-fg-subtle">
+          Last export <DateTime value={last.created_at} format="relative" />: {last.records} records, {last.workspaces} workspaces, by {last.created_by}.
+          {last.rejected > 0 ? ' It left out records a module should never have offered: report it.' : null}
+        </p>
+      ) : null}
+    </SectionCard>
   )
 }
 

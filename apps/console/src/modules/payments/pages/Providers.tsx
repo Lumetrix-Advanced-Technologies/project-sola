@@ -4,7 +4,7 @@ import { Banknote, CirclePause, Info } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch, type ProviderOverride, type StripeLinkResult } from '@owletly/sdk/modules/payments'
-import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Field, Input, SectionCard, Skeleton, cn, useToast } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { BkashCard, NagadCard, StripeCard, stripeStatusLine } from '../components/ProviderCards'
 import { SSLCommerzCard } from '../components/SSLCommerzCard'
@@ -239,31 +239,28 @@ function CheckoutSettings({ settings, canManage, businessName }: { settings: Pay
   })
 
   return (
-    <Card>
-      <CardHeader title="Payment page" description="How your business appears on the provider's payment page and how long a payment link stays open." />
-      <CardBody>
-        <form
-          className="grid gap-4 sm:grid-cols-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (ttlError || descError || !dirty) return
-            save.mutate({ statement_descriptor: descriptor.trim(), attempt_ttl_minutes: ttlNum })
-          }}
-        >
-          <Field label="Business name shown to shoppers" help="Up to 22 characters." error={descError ?? fieldError(save.error, 'statement_descriptor')} disabled={!canManage}>
-            <Input value={descriptor} maxLength={30} onChange={(e) => setDescriptor(e.target.value)} placeholder={(businessName ?? '').toUpperCase().slice(0, 22)} />
-          </Field>
-          <Field label="Payment link stays open for" help="In minutes, 5 to 1440." error={ttlError ?? fieldError(save.error, 'attempt_ttl_minutes')} disabled={!canManage}>
-            <Input value={ttl} inputMode="numeric" onChange={(e) => setTtl(e.target.value)} trailing={<span className="text-fg-subtle">min</span>} />
-          </Field>
-          {save.error ? <ProblemNotice error={save.error} compact className="sm:col-span-2" /> : null}
-          <div className="flex justify-end sm:col-span-2">
-            <Button type="submit" variant="primary" disabled={!canManage || !dirty || Boolean(ttlError || descError)} loading={save.isPending}>
-              Save
-            </Button>
-          </div>
-        </form>
-      </CardBody>
-    </Card>
+    <SectionCard title="Payment page" description="How your business appears on the provider's payment page and how long a payment link stays open.">
+      <form
+        className="grid gap-4 sm:grid-cols-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (ttlError || descError || !dirty) return
+          save.mutate({ statement_descriptor: descriptor.trim(), attempt_ttl_minutes: ttlNum })
+        }}
+      >
+        <Field label="Business name shown to shoppers" help="Up to 22 characters." error={descError ?? fieldError(save.error, 'statement_descriptor')} disabled={!canManage}>
+          <Input value={descriptor} maxLength={30} onChange={(e) => setDescriptor(e.target.value)} placeholder={(businessName ?? '').toUpperCase().slice(0, 22)} />
+        </Field>
+        <Field label="Payment link stays open for" help="In minutes, 5 to 1440." error={ttlError ?? fieldError(save.error, 'attempt_ttl_minutes')} disabled={!canManage}>
+          <Input value={ttl} inputMode="numeric" onChange={(e) => setTtl(e.target.value)} trailing={<span className="text-fg-subtle">min</span>} />
+        </Field>
+        {save.error ? <ProblemNotice error={save.error} compact className="sm:col-span-2" /> : null}
+        <div className="flex justify-end sm:col-span-2">
+          <Button type="submit" variant="primary" disabled={!canManage || !dirty || Boolean(ttlError || descError)} loading={save.isPending}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </SectionCard>
   )
 }

@@ -117,3 +117,18 @@ export function useWorkspaceZone(): string {
   const me = useMe()
   return validZone(me.data?.tenant?.timezone)
 }
+
+/** RFC 3339 → the value of an <input type="datetime-local"> in Asia/Dhaka (UTC+6, no DST): live's and play's schedules. */
+export function toDhakaLocalInput(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return ''
+  return new Date(t + 6 * 3600_000).toISOString().slice(0, 16)
+}
+
+/** An <input type="datetime-local"> value read as Dhaka time → RFC 3339 UTC, or null when empty or invalid. */
+export function fromDhakaLocalInput(v: string): string | null {
+  if (!v) return null
+  const t = Date.parse(`${v}:00+06:00`)
+  return Number.isFinite(t) ? new Date(t).toISOString() : null
+}

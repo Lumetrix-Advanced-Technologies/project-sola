@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { pilot, pilotKeys, type PilotPolicies, type PilotPolicyView } from '@owletly/sdk/modules/pilot'
 import { stock, stockKeys } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Card, CardBody, EmptyState, PageContainer, PageHeader, Skeleton, cn, useToast, type Tone } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, EmptyState, PageContainer, PageHeader, SectionCard, Skeleton, cn, useToast, type Tone } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { hasPermission, useMe } from '../../../lib/me'
 import { LangSwitch, PilotTabs } from '../components/LangSwitch'
@@ -91,17 +91,15 @@ export function Component() {
         ) : (
           <div className="flex flex-col gap-4">
             <StopCard v={v} lang={lang} />
-            <Card>
-              <CardBody className="flex flex-col gap-1.5 text-sm text-fg-muted">
-                <p className="flex items-start gap-2">
-                  <ShieldAlert className="mt-0.5 size-4 shrink-0 text-product" aria-hidden="true" />
-                  <span>{t.threshold(formatMoney(v.two_step_threshold_minor, v.currency, lang))}</span>
-                </p>
-                <p>{t.dryRunRule}</p>
-                <p>{t.branchRule}</p>
-                {!canManage ? <p>{t.readOnly}</p> : null}
-              </CardBody>
-            </Card>
+            <SectionCard bodyClassName="flex flex-col gap-1.5 text-sm text-fg-muted">
+              <p className="flex items-start gap-2">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0 text-product" aria-hidden="true" />
+                <span>{t.threshold(formatMoney(v.two_step_threshold_minor, v.currency, lang))}</span>
+              </p>
+              <p>{t.dryRunRule}</p>
+              <p>{t.branchRule}</p>
+              {!canManage ? <p>{t.readOnly}</p> : null}
+            </SectionCard>
             <HelpCard lang={lang} />
             <ul className="flex flex-col gap-3">
               {groups.map((g) => {
@@ -110,46 +108,44 @@ export function Component() {
                 const canBranch = canManage && Boolean(action?.caller_allowed) && free.length > 0 && myBranches.length > (v.branch_ids ? 0 : 1)
                 return (
                   <li key={g.ws.action}>
-                    <Card>
-                      <CardBody className="flex flex-col gap-3">
-                        <PolicyRow
-                          p={g.ws}
-                          lang={lang}
-                          heading={
-                            <>
-                              <span className="font-medium text-fg">{lang === 'bn' ? (ACTION_TITLE_BN[g.ws.action] ?? g.ws.title) : g.ws.title}</span>
-                              {lang === 'bn' ? <span className="ml-2 text-xs text-fg-subtle" lang="en">{g.ws.title}</span> : null}
-                            </>
-                          }
-                          scope={t.workspace}
-                          onEdit={() => setEditing({ action: g.ws.action, title: g.ws.title, moneyOut: g.ws.money_out, current: g.ws, branchId: null })}
-                        />
-                        {action ? <p className="text-xs text-fg-subtle" lang="en">{action.description}</p> : null}
-                        {g.branches.map((b) => (
-                          <div key={b.id ?? b.branch_id} className="border-t border-line pt-3">
-                            <PolicyRow
-                              p={b}
-                              lang={lang}
-                              heading={<span className="text-fg">{branchName.get(b.branch_id ?? '') ?? t.branch}</span>}
-                              scope={t.branch}
-                              onEdit={() => setEditing({ action: b.action, title: b.title, moneyOut: b.money_out, current: b, branchId: b.branch_id })}
-                              removable
-                            />
-                          </div>
-                        ))}
-                        {canBranch ? (
-                          <div>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setEditing({ action: g.ws.action, title: g.ws.title, moneyOut: g.ws.money_out, branches: free })}
-                            >
-                              {t.addBranch}
-                            </Button>
-                          </div>
-                        ) : null}
-                      </CardBody>
-                    </Card>
+                    <SectionCard bodyClassName="flex flex-col gap-3">
+                      <PolicyRow
+                        p={g.ws}
+                        lang={lang}
+                        heading={
+                          <>
+                            <span className="font-medium text-fg">{lang === 'bn' ? (ACTION_TITLE_BN[g.ws.action] ?? g.ws.title) : g.ws.title}</span>
+                            {lang === 'bn' ? <span className="ml-2 text-xs text-fg-subtle" lang="en">{g.ws.title}</span> : null}
+                          </>
+                        }
+                        scope={t.workspace}
+                        onEdit={() => setEditing({ action: g.ws.action, title: g.ws.title, moneyOut: g.ws.money_out, current: g.ws, branchId: null })}
+                      />
+                      {action ? <p className="text-xs text-fg-subtle" lang="en">{action.description}</p> : null}
+                      {g.branches.map((b) => (
+                        <div key={b.id ?? b.branch_id} className="border-t border-line pt-3">
+                          <PolicyRow
+                            p={b}
+                            lang={lang}
+                            heading={<span className="text-fg">{branchName.get(b.branch_id ?? '') ?? t.branch}</span>}
+                            scope={t.branch}
+                            onEdit={() => setEditing({ action: b.action, title: b.title, moneyOut: b.money_out, current: b, branchId: b.branch_id })}
+                            removable
+                          />
+                        </div>
+                      ))}
+                      {canBranch ? (
+                        <div>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setEditing({ action: g.ws.action, title: g.ws.title, moneyOut: g.ws.money_out, branches: free })}
+                          >
+                            {t.addBranch}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </SectionCard>
                   </li>
                 )
               })}
@@ -166,21 +162,19 @@ export function Component() {
 function HelpCard({ lang }: { lang: PilotLang }) {
   const t = COPY[lang]
   return (
-    <Card>
-      <CardBody className="text-sm">
-        <details>
-          <summary className="cursor-pointer font-medium text-fg">{t.helpTitle}</summary>
-          <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-fg-muted">
-            {t.help.map((h) => (
-              <li key={h}>{h}</li>
-            ))}
-          </ul>
-          <h3 className="mt-3 font-medium text-fg">{t.costTitle}</h3>
-          <p className="mt-1 text-fg-muted">{t.cost}</p>
-          <p className="mt-2 text-xs text-fg-subtle">{t.helpMore}</p>
-        </details>
-      </CardBody>
-    </Card>
+    <SectionCard bodyClassName="text-sm">
+      <details>
+        <summary className="cursor-pointer font-medium text-fg">{t.helpTitle}</summary>
+        <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-fg-muted">
+          {t.help.map((h) => (
+            <li key={h}>{h}</li>
+          ))}
+        </ul>
+        <h3 className="mt-3 font-medium text-fg">{t.costTitle}</h3>
+        <p className="mt-1 text-fg-muted">{t.cost}</p>
+        <p className="mt-2 text-xs text-fg-subtle">{t.helpMore}</p>
+      </details>
+    </SectionCard>
   )
 }
 
@@ -227,15 +221,13 @@ function StopCard({ v, lang }: { v: PilotPolicies; lang: PilotLang }) {
   }
   if (!v.can_stop) return null
   return (
-    <Card>
-      <CardBody className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <p className="min-w-0 flex-1 text-fg-muted">{t.stopHelp}</p>
-        <Button size="sm" variant="danger" loading={stop.isPending} onClick={() => stop.mutate()}>
-          <OctagonX className="size-4" aria-hidden="true" />
-          {t.stop}
-        </Button>
-      </CardBody>
-    </Card>
+    <SectionCard bodyClassName="flex flex-wrap items-center justify-between gap-3 text-sm">
+      <p className="min-w-0 flex-1 text-fg-muted">{t.stopHelp}</p>
+      <Button size="sm" variant="danger" loading={stop.isPending} onClick={() => stop.mutate()}>
+        <OctagonX className="size-4" aria-hidden="true" />
+        {t.stop}
+      </Button>
+    </SectionCard>
   )
 }
 

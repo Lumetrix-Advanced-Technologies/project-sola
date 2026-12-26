@@ -8,7 +8,7 @@ import { useParamState } from '../../../../lib/hooks'
 import { ACCOUNT_TYPE, sourceTypeLabel } from '../../lib/labels'
 import { ProblemNotice } from '../../lib/problem'
 import { useAccounts } from '../../lib/queries'
-import { AccountSelect, CsvButton, DateRange, rangeLabel, validRange } from '../controls'
+import { AccountSelect, CsvButton, DateRange, FilterCell, rangeLabel, validRange } from '../controls'
 import { Bn, DocNumber, FillCell, Panel, SideAmount, TOTAL_ROW } from '../ui'
 import { ReportToolbar, useRangeParams } from './shared'
 
@@ -60,12 +60,9 @@ export function GeneralLedgerReport() {
           />
         }
       >
-        <div className="w-full min-w-0 sm:w-80">
-          <label htmlFor="gl-account" className="mb-1 block text-xs font-medium text-fg-muted">
-            Account
-          </label>
+        <FilterCell id="gl-account" label="Account" className="w-full min-w-0 sm:w-80">
           <AccountSelect id="gl-account" accounts={accounts.data} by="code" value={code} onValueChange={(v) => setCode(v)} />
-        </div>
+        </FilterCell>
         <DateRange idPrefix="gl" from={r.from} to={r.to} onChange={r.set} />
       </ReportToolbar>
 

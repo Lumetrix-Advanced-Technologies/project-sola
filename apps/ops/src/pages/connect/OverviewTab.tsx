@@ -4,9 +4,9 @@ import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, ExternalLink, KeyRound, OctagonX, Rows3, ShieldAlert } from 'lucide-react'
 import { ops, opsKeys, type FlagDetail } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, DateTime, StatTile, Switch, Tooltip, buttonClass, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, DateTime, SectionCard, StatTile, Switch, Tooltip, buttonClass, cn, useToast } from '@owletly/ui'
 import { BarList } from '../../components/BarList'
-import { ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { ProblemNotice, TitledSection } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { emptySummary, gateCodes, platformFlagKey, platformLook, summarizePlatforms, type PlatformSummary } from '../../lib/connect'
 import { KIND_LABEL, connectKeys, platformInfos, secretState, type AppCredentialView, type PlatformInfo } from '../../lib/connectReads'
@@ -117,22 +117,20 @@ export function OverviewTab({ ctx }: { ctx: ConnectCtx }) {
         </Link>
       </div>
 
-      <section aria-labelledby="cx-platforms">
-        <SectionTitle
-          id="cx-platforms"
-          description={
-            live
-              ? 'Each flag opens the real platform API for every workspace. Switch one on only after its gate is cleared and Owletly’s app credentials are set.'
-              : 'Each flag is that platform’s kill switch: off refuses new connections and pauses every sync of its connections (cursors are kept, nothing is lost).'
-          }
-          aside={
-            <Link to="/modules/connect?tab=flags" className={buttonClass({ variant: 'link', size: 'sm' })}>
-              Per-workspace overrides
-            </Link>
-          }
-        >
-          Platforms
-        </SectionTitle>
+      <TitledSection
+        id="cx-platforms"
+        title="Platforms"
+        description={
+          live
+            ? 'Each flag opens the real platform API for every workspace. Switch one on only after its gate is cleared and Owletly’s app credentials are set.'
+            : 'Each flag is that platform’s kill switch: off refuses new connections and pauses every sync of its connections (cursors are kept, nothing is lost).'
+        }
+        aside={
+          <Link to="/modules/connect?tab=flags" className={buttonClass({ variant: 'link', size: 'sm' })}>
+            Per-workspace overrides
+          </Link>
+        }
+      >
         {profiles.isError ? (
           <ProblemNotice
             error={profiles.error}
@@ -159,38 +157,32 @@ export function OverviewTab({ ctx }: { ctx: ConnectCtx }) {
             />
           ))}
         </div>
-      </section>
+      </TitledSection>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader title="Last 24 hours, every workspace" description="Events connect published." />
-          <CardBody>
-            <BarList
-              label="connect events in the last 24 hours"
-              max={ACTIVITY.length}
-              items={ACTIVITY.map((a) => ({ key: a.type, label: a.label, value: published[a.type] ?? 0 }))}
-              empty="Nothing happened in the last 24 hours."
-            />
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader
-            title="Background jobs"
-            description="connect’s queue by status (every workspace)."
-            actions={
-              <Link to="/modules/connect?tab=jobs" className={buttonClass({ variant: 'link', size: 'sm' })}>
-                Open the jobs
-              </Link>
-            }
+        <SectionCard title="Last 24 hours, every workspace" description="Events connect published.">
+          <BarList
+            label="connect events in the last 24 hours"
+            max={ACTIVITY.length}
+            items={ACTIVITY.map((a) => ({ key: a.type, label: a.label, value: published[a.type] ?? 0 }))}
+            empty="Nothing happened in the last 24 hours."
           />
-          <CardBody>
-            <BarList
-              label="connect jobs by status"
-              items={Object.entries(m.jobs ?? {}).map(([k, v]) => ({ key: k, label: k === 'dead' ? 'Dead (gave up)' : k === 'failed' ? 'Failed, retrying' : k[0]?.toUpperCase() + k.slice(1), value: v }))}
-              empty="No jobs waiting or failed."
-            />
-          </CardBody>
-        </Card>
+        </SectionCard>
+        <SectionCard
+          title="Background jobs"
+          description="connect’s queue by status (every workspace)."
+          actions={
+            <Link to="/modules/connect?tab=jobs" className={buttonClass({ variant: 'link', size: 'sm' })}>
+              Open the jobs
+            </Link>
+          }
+        >
+          <BarList
+            label="connect jobs by status"
+            items={Object.entries(m.jobs ?? {}).map(([k, v]) => ({ key: k, label: k === 'dead' ? 'Dead (gave up)' : k === 'failed' ? 'Failed, retrying' : k[0]?.toUpperCase() + k.slice(1), value: v }))}
+            empty="No jobs waiting or failed."
+          />
+        </SectionCard>
       </div>
 
       <ReasonDialog

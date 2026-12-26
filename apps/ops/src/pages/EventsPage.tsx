@@ -3,10 +3,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { RotateCcw, Search } from 'lucide-react'
 import { ops, opsKeys, type DeadLetter, type OutboxError, type ReplayInput } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, Checkbox, ConfirmDialog, DataTable, DateTime, Field, Input, PageContainer, PageHeader, Select, StatTile, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
+import { Button, Checkbox, ConfirmDialog, DataTable, DateTime, Input, PageContainer, PageHeader, Select, StatTile, TextareaField, Tooltip, useToast, type Column } from '@owletly/ui'
 import { EventsTable } from '../components/EventsTable'
 import { ModuleName } from '../components/ModuleName'
-import { ProblemNotice, SectionTitle } from '../components/QueryState'
+import { ProblemNotice, TitledSection } from '../components/QueryState'
 import { RefreshRead } from '../components/RefreshRead'
 import { ScopePicker } from '../components/ScopePicker'
 import { useAuditedPaged } from '../lib/paged'
@@ -99,37 +99,33 @@ export function EventsPage() {
       </div>
 
       <div className="mb-8 grid gap-8 xl:grid-cols-2">
-        <section aria-labelledby="fail-h" className="min-w-0">
-          <SectionTitle
-            id="fail-h"
-            description="Outbox rows that failed to publish; they back off and retry on their own."
-            aside={
-              <Tooltip content={canReplay ? 'Make every failing row due now' : NO_PERMISSION}>
-                <Button
-                  size="sm"
-                  icon={<RotateCcw />}
-                  disabled={!canReplay || !o?.failed}
-                  onClick={() => {
-                    setReason('')
-                    setAsk({ input: { retry_failing: true }, title: 'Retry failing events now?', description: 'Every failing outbox row is made due immediately instead of waiting for its back-off.' })
-                  }}
-                >
-                  Retry now
-                </Button>
-              </Tooltip>
-            }
-          >
-            Publish failures
-          </SectionTitle>
+        <TitledSection
+          id="fail-h"
+          className="min-w-0"
+          title="Publish failures"
+          description="Outbox rows that failed to publish; they back off and retry on their own."
+          aside={
+            <Tooltip content={canReplay ? 'Make every failing row due now' : NO_PERMISSION}>
+              <Button
+                size="sm"
+                icon={<RotateCcw />}
+                disabled={!canReplay || !o?.failed}
+                onClick={() => {
+                  setReason('')
+                  setAsk({ input: { retry_failing: true }, title: 'Retry failing events now?', description: 'Every failing outbox row is made due immediately instead of waiting for its back-off.' })
+                }}
+              >
+                Retry now
+              </Button>
+            </Tooltip>
+          }
+        >
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
             <DataTable columns={failureColumns} rows={o?.failures ?? o?.last_errors} getRowId={(r) => r.id} loading={outbox.isPending} density="compact" empty="No publish failures. The relay is keeping up." caption="Outbox publish failures" />
           </div>
-        </section>
+        </TitledSection>
 
-        <section aria-labelledby="cons-h" className="min-w-0">
-          <SectionTitle id="cons-h" description={`${plural(consumers.length, 'consumer')} subscribed. Each retries up to its limit, then dead-letters.`}>
-            Consumers
-          </SectionTitle>
+        <TitledSection id="cons-h" className="min-w-0" title="Consumers" description={`${plural(consumers.length, 'consumer')} subscribed. Each retries up to its limit, then dead-letters.`}>
           <div className="max-h-[340px] overflow-auto rounded-lg border border-line bg-surface owletly-scroll">
             <ul className="divide-y divide-line">
               {consumers.map((c) => (
@@ -144,67 +140,66 @@ export function EventsPage() {
               {!consumers.length && !outbox.isPending ? <li className="px-4 py-3 text-sm text-fg-subtle">No consumers registered.</li> : null}
             </ul>
           </div>
-        </section>
+        </TitledSection>
       </div>
 
-      <section aria-labelledby="dead-h" className="mb-8">
-        <SectionTitle
-          id="dead-h"
-          description="Deliveries that ran out of attempts. Replaying re-queues them; consumers deduplicate, so a replay never double-applies."
-          aside={
-            <>
-              <Select
-                aria-label="Consumer"
-                size="sm"
-                value={consumer}
-                onChange={(e) => {
-                  setConsumer(e.target.value)
-                  setSelected(new Set())
-                }}
-                options={[{ value: '', label: 'Every consumer' }, ...consumers.map((c) => ({ value: c.name, label: c.name }))]}
-              />
-              <Button
-                size="sm"
-                disabled={!canReplay || selected.size === 0}
-                onClick={() => {
-                  setReason('')
-                  const picks = dlRows.filter((d) => selected.has(dlKey(d)))
-                  const one = new Set(picks.map((d) => d.consumer))
-                  setAsk({
-                    input: one.size === 1 ? { consumer: [...one][0], ids: picks.map((d) => d.event_id) } : { ids: picks.map((d) => d.event_id) },
-                    title: `Replay ${plural(picks.length, 'dead letter')}?`,
-                    description: one.size === 1 ? `Re-queued for ${[...one][0]}.` : 'Re-queued for every consumer that dead-lettered them.',
-                  })
-                }}
-              >
-                Replay selected
-              </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                disabled={!canReplay || dlRows.length === 0}
-                onClick={() => {
-                  setReason('')
-                  setAsk({
-                    input: consumer ? { all: true, consumer } : { all: true },
-                    title: consumer ? `Replay every dead letter of ${consumer}?` : 'Replay every dead letter?',
-                    description: 'Everything that died is re-queued at once. Fix the cause first, or they will die again.',
-                    typed: consumer || 'replay all',
-                  })
-                }}
-              >
-                Replay all
-              </Button>
-            </>
-          }
-        >
-          Dead letters
-        </SectionTitle>
+      <TitledSection
+        id="dead-h"
+        className="mb-8"
+        title="Dead letters"
+        description="Deliveries that ran out of attempts. Replaying re-queues them; consumers deduplicate, so a replay never double-applies."
+        aside={
+          <>
+            <Select
+              aria-label="Consumer"
+              size="sm"
+              value={consumer}
+              onChange={(e) => {
+                setConsumer(e.target.value)
+                setSelected(new Set())
+              }}
+              options={[{ value: '', label: 'Every consumer' }, ...consumers.map((c) => ({ value: c.name, label: c.name }))]}
+            />
+            <Button
+              size="sm"
+              disabled={!canReplay || selected.size === 0}
+              onClick={() => {
+                setReason('')
+                const picks = dlRows.filter((d) => selected.has(dlKey(d)))
+                const one = new Set(picks.map((d) => d.consumer))
+                setAsk({
+                  input: one.size === 1 ? { consumer: [...one][0], ids: picks.map((d) => d.event_id) } : { ids: picks.map((d) => d.event_id) },
+                  title: `Replay ${plural(picks.length, 'dead letter')}?`,
+                  description: one.size === 1 ? `Re-queued for ${[...one][0]}.` : 'Re-queued for every consumer that dead-lettered them.',
+                })
+              }}
+            >
+              Replay selected
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={!canReplay || dlRows.length === 0}
+              onClick={() => {
+                setReason('')
+                setAsk({
+                  input: consumer ? { all: true, consumer } : { all: true },
+                  title: consumer ? `Replay every dead letter of ${consumer}?` : 'Replay every dead letter?',
+                  description: 'Everything that died is re-queued at once. Fix the cause first, or they will die again.',
+                  typed: consumer || 'replay all',
+                })
+              }}
+            >
+              Replay all
+            </Button>
+          </>
+        }
+      >
         {dead.isError ? <ProblemNotice error={dead.error} onRetry={() => void dead.refetch()} className="mb-3" /> : null}
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
           <DataTable columns={deadColumns} rows={dead.isError ? [] : dlRows} getRowId={dlKey} loading={dead.isPending} density="compact" empty="No dead letters. Every consumer is keeping up." caption="Dead letters" />
         </div>
-      </section>
+      </TitledSection>
 
       <RecentEvents moduleIds={(modules.data?.data ?? []).map((m) => m.manifest.id)} />
 
@@ -230,9 +225,7 @@ export function EventsPage() {
           void qc.invalidateQueries({ queryKey: ['ops', 'audit'] })
         }}
       >
-        <Field label="Reason" help="Recorded in the audit log.">
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <TextareaField label="Reason" help="Recorded in the audit log." rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
       </ConfirmDialog>
     </PageContainer>
   )
@@ -252,22 +245,20 @@ function RecentEvents({ moduleIds }: { moduleIds: string[] }) {
     refetchInterval: 20_000,
   })
   return (
-    <section aria-labelledby="recent-h">
-      <SectionTitle
-        id="recent-h"
-        description="Last 24 hours, newest first. Click an event to read its payload."
-        aside={
-          <>
-            <RefreshRead label="Refresh events" onRefresh={q.refresh} refreshing={q.isFetching && !q.isFetchingNextPage} audited={Boolean(tenantId)} />
-            <ScopePicker value={tenantId} onChange={setTenantId} label="Tenant" />
-            <Select aria-label="Source module" size="sm" value={source} onChange={(e) => setSource(e.target.value)} options={[{ value: '', label: 'Every module' }, ...moduleIds.map((m) => ({ value: m, label: m }))]} />
-            <Input aria-label="Event type prefix" size="sm" placeholder="sales.order" value={type} onChange={(e) => setType(e.target.value)} leading={<Search className="size-4" />} className="w-full sm:w-48" />
-            <Checkbox label="Unpublished only" checked={pending} onChange={(e) => setPending(e.target.checked)} />
-          </>
-        }
-      >
-        Recent events
-      </SectionTitle>
+    <TitledSection
+      id="recent-h"
+      title="Recent events"
+      description="Last 24 hours, newest first. Click an event to read its payload."
+      aside={
+        <>
+          <RefreshRead label="Refresh events" onRefresh={q.refresh} refreshing={q.isFetching && !q.isFetchingNextPage} audited={Boolean(tenantId)} />
+          <ScopePicker value={tenantId} onChange={setTenantId} label="Tenant" />
+          <Select aria-label="Source module" size="sm" value={source} onChange={(e) => setSource(e.target.value)} options={[{ value: '', label: 'Every module' }, ...moduleIds.map((m) => ({ value: m, label: m }))]} />
+          <Input aria-label="Event type prefix" size="sm" placeholder="sales.order" value={type} onChange={(e) => setType(e.target.value)} leading={<Search className="size-4" />} className="w-full sm:w-48" />
+          <Checkbox label="Unpublished only" checked={pending} onChange={(e) => setPending(e.target.checked)} />
+        </>
+      }
+    >
       {q.isError ? <ProblemNotice error={q.error} onRetry={() => void q.refetch()} className="mb-3" /> : null}
       <div className="overflow-hidden rounded-lg border border-line bg-surface">
         <EventsTable
@@ -279,6 +270,6 @@ function RecentEvents({ moduleIds }: { moduleIds: string[] }) {
           empty={pending ? 'Nothing waiting to be published.' : 'No events match these filters in the last 24 hours.'}
         />
       </div>
-    </section>
+    </TitledSection>
   )
 }

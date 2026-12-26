@@ -3,7 +3,7 @@ import { Eye, EyeOff, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { Button } from '../components/Button'
 import { Badge } from '../components/Badge'
-import { Checkbox, Field, Input, Select, Switch, Textarea } from '../components/form'
+import { Checkbox, Field, FieldsetError, Input, RequiredMark, Select, Switch, Textarea } from '../components/form'
 import { TagInput, type TagValue } from './TagInput'
 import { type SchemaFormApi } from './useSchemaForm'
 import {
@@ -354,11 +354,7 @@ function ArrayField(props: NodeProps) {
       <fieldset id={id} aria-describedby={error ? `${id}-error` : undefined} className="flex flex-col gap-2" disabled={disabled}>
         <legend className="mb-1.5 text-sm font-medium text-fg">
           {label}
-          {required ? (
-            <span className="ml-0.5 text-fg-subtle" aria-hidden="true">
-              *
-            </span>
-          ) : null}
+          {required ? <RequiredMark /> : null}
         </legend>
         {schema.description ? <p className="-mt-1 text-xs text-fg-subtle">{schema.description}</p> : null}
         <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
@@ -380,11 +376,7 @@ function ArrayField(props: NodeProps) {
             )
           })}
         </div>
-        {error ? (
-          <p id={`${id}-error`} role="alert" className="text-xs font-medium text-down">
-            {error}
-          </p>
-        ) : null}
+        <FieldsetError id={id}>{error}</FieldsetError>
       </fieldset>
     )
   }
@@ -463,19 +455,11 @@ function ObjectListField({ ctx, schema, pointer, name, required, depth }: NodePr
       <legend className="mb-1 flex flex-col gap-0.5">
         <span className="font-display text-[15px] font-medium leading-6 text-fg">
           {titleOf(schema, name)}
-          {required ? (
-            <span className="ml-0.5 text-fg-subtle" aria-hidden="true">
-              *
-            </span>
-          ) : null}
+          {required ? <RequiredMark /> : null}
         </span>
         {schema.description ? <span className="text-sm text-fg-muted">{schema.description}</span> : null}
       </legend>
-      {error ? (
-        <p id={`${id}-error`} role="alert" className="text-xs font-medium text-down">
-          {error}
-        </p>
-      ) : null}
+      <FieldsetError id={id}>{error}</FieldsetError>
       {list.length === 0 ? <p className="text-sm text-fg-subtle">No items yet.</p> : null}
       {list.map((item, i) => {
         const p = joinPointer(pointer, i)
@@ -491,11 +475,7 @@ function ObjectListField({ ctx, schema, pointer, name, required, depth }: NodePr
             className="flex min-w-0 flex-col gap-4 rounded-lg border border-line px-4 pb-4 pt-2 sm:px-5"
           >
             <legend className="px-1 text-sm font-medium text-fg">{label}</legend>
-            {itemError ? (
-              <p id={`${itemId}-error`} role="alert" className="text-xs font-medium text-down">
-                {itemError}
-              </p>
-            ) : null}
+            <FieldsetError id={itemId}>{itemError}</FieldsetError>
             <ObjectFields ctx={innerCtx(ctx, schema)} schema={items} pointer={p} depth={depth + 1} />
             {canRemove ? (
               <div className="flex justify-end">
@@ -669,11 +649,7 @@ export function SchemaNode(props: NodeProps) {
           <span className="font-display text-[15px] font-medium leading-6 text-fg">{titleOf(schema, name)}</span>
           {schema.description ? <span className="text-sm text-fg-muted">{schema.description}</span> : null}
         </legend>
-        {error ? (
-          <p id={`${id}-error`} role="alert" className="text-xs font-medium text-down">
-            {error}
-          </p>
-        ) : null}
+        <FieldsetError id={id}>{error}</FieldsetError>
         <div className="border-l-2 border-line pl-4 sm:pl-5">
           <ObjectFields ctx={innerCtx(ctx, schema)} schema={schema} pointer={pointer} depth={depth} title={titleOf(schema, name)} />
         </div>

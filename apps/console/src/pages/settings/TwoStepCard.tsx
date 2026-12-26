@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ShieldCheck } from 'lucide-react'
 import { ProblemError, identity, identityKeys } from '@owletly/sdk'
 import { useAuthStore, useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, Dialog, Field, Input, Skeleton, TwoStepCodeForm, TwoStepSetup } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, Dialog, Skeleton, TextField, TwoStepCodeForm, TwoStepSetup } from '@owletly/ui'
 
 const problemText = (e: unknown): string =>
   e instanceof ProblemError
@@ -87,9 +87,7 @@ export function TwoStepCard() {
       {off ? (
         <Dialog open onClose={() => setOff(false)} title="Turn off two-step login" description="Your password and a code from the app (or a recovery code)." size="sm">
           <div className="flex flex-col gap-4">
-            <Field label="Your password" required>
-              <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
-            </Field>
+            <TextField label="Your password" required type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
             <TwoStepCodeForm
               submitLabel="Turn off"
               pending={disable.isPending}

@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, isReadyToShipQueued, readyToShipLink, type Connection, type OrderLink, type OrderLinkPage, type SourcingOrder } from '@owletly/sdk/modules/connect'
 import { salesKeys, type Order } from '@owletly/sdk/modules/sales'
-import { Badge, Button, Card, CardBody, ConfirmDialog, CopyButton, DateTime, Money, OwlSpinner, Skeleton, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, ConfirmDialog, CopyButton, DateTime, Money, OwlSpinner, SectionCard, Skeleton, cn, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useConnectAccess } from '../../connect/lib/access'
 import { connectionName, infoOf } from '../../connect/lib/platforms'
 import { problemMessage } from '../../connect/lib/problem'
@@ -119,186 +119,184 @@ function MarketplaceBody({ order, mp }: { order: Order; mp: MarketplaceRef }) {
   const tracking = link?.channel_tracking
 
   return (
-    <Card id="marketplace-card" className="scroll-mt-20">
-      <CardBody className="flex flex-col gap-3">
-        <SectionTitle aside={c?.mode === 'simulator' ? <ModeBadge mode="simulator" /> : undefined}>
-          <span className="flex items-center gap-2">
-            <PlatformTile platform={mp.platform} size={22} />
-            From {name}
-          </span>
-        </SectionTitle>
-        <dl className="flex flex-col gap-1.5 text-sm">
-          <div className="flex items-baseline justify-between gap-3">
-            <dt className="text-fg-subtle">{name} order</dt>
-            <dd className="flex min-w-0 items-center gap-1">
-              <span className="truncate font-mono text-fg" title={mp.external_order_id}>
-                {mp.external_number || mp.external_order_id}
-              </span>
-              <CopyButton size="xs" text={mp.external_number || mp.external_order_id} label={`Copy the ${name} order number`} />
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-3">
-            <dt className="text-fg-subtle">Shop</dt>
-            <dd className="min-w-0 truncate text-right">
-              {c ? (
-                <Link to={`/apps/connections/${encodeURIComponent(c.id)}?tab=orders`} className="inline-flex items-center gap-1 text-fg underline-offset-4 hover:underline">
-                  {connectionName(c)}
-                  <ExternalLink className="size-3 text-fg-subtle" aria-hidden="true" />
-                </Link>
-              ) : conn.isPending ? (
-                <Skeleton className="h-4 w-28" />
-              ) : (
-                <span className="text-fg-muted">{name}</span>
-              )}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-3">
-            <dt className="text-fg-subtle">Status on {name}</dt>
-            <dd className="capitalize text-fg">
-              {isPending ? (
-                <Skeleton className="h-4 w-20" />
-              ) : link ? (
-                link.external_status.replace(/_/g, ' ')
-              ) : (
-                <span className="normal-case text-fg-subtle">{isError ? 'Could not be read' : 'Unknown'}</span>
-              )}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-3">
-            <dt className="text-fg-subtle">{mp.platform_collected ? `Buyer pays ${name}` : 'Buyer pays you'}</dt>
-            <dd className="text-right text-fg">{payWords(mp, link)}</dd>
-          </div>
-          {link?.fee_minor ? (
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-fg-subtle">{name} kept as fee</dt>
-              <dd className="tabular-nums text-fg">
-                <Money fraction="auto" minor={link.fee_minor} currency={link.currency ?? order.currency} />
-              </dd>
-            </div>
-          ) : null}
-          {link?.reduced_minor ? (
-            // items the channel cancelled or refunded after import: the order (or its invoice) and the channel's payment went down with it
-            <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-0.5">
-              <dt className="text-fg-subtle">Taken off by {name}</dt>
-              <dd className="tabular-nums text-fg">
-                −<Money fraction="auto" minor={link.reduced_minor} currency={link.currency ?? order.currency} />
-              </dd>
-              <dd className="col-span-2 text-xs text-fg-subtle">
-                Items {name} cancelled or refunded after the order came in. Owletly {orderLowered(order, link) ? 'lowered this order' : 'credited its invoice'}
-                {link.payment_recorded ? ` and refunded ${name}’s payment by it` : ''}.
-              </dd>
-            </div>
-          ) : null}
-          {remittedTax(mp) > 0 ? (
-            // marketplace-facilitator tax (Amazon): charged to the buyer and paid to the tax office by the channel itself
-            <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-0.5">
-              <dt className="text-fg-subtle">Tax {name} remits itself</dt>
-              <dd className="tabular-nums text-fg">
-                <Money fraction="auto" minor={remittedTax(mp)} currency={order.currency} />
-              </dd>
-              <dd className="col-span-2 text-xs text-fg-subtle">Charged to the buyer and paid to the tax office by {name}: not in this order’s total or your tax.</dd>
-            </div>
-          ) : null}
-          {link?.settled_at ? (
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-fg-subtle">Paid out to you</dt>
-              <dd className="text-fg">
-                <DateTime value={link.settled_at} format="date" />
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-
-        <div className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
-          <p className="flex gap-2 text-fg-muted">
-            <Truck className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
-            <span>
-              <span className="font-medium text-fg">{shippingLine(mp, name).head}</span> {shippingLine(mp, name).rest}
+    <SectionCard id="marketplace-card" className="scroll-mt-20" bodyClassName="flex flex-col gap-3">
+      <SectionTitle aside={c?.mode === 'simulator' ? <ModeBadge mode="simulator" /> : undefined}>
+        <span className="flex items-center gap-2">
+          <PlatformTile platform={mp.platform} size={22} />
+          From {name}
+        </span>
+      </SectionTitle>
+      <dl className="flex flex-col gap-1.5 text-sm">
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-fg-subtle">{name} order</dt>
+          <dd className="flex min-w-0 items-center gap-1">
+            <span className="truncate font-mono text-fg" title={mp.external_order_id}>
+              {mp.external_number || mp.external_order_id}
             </span>
+            <CopyButton size="xs" text={mp.external_number || mp.external_order_id} label={`Copy the ${name} order number`} />
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-fg-subtle">Shop</dt>
+          <dd className="min-w-0 truncate text-right">
+            {c ? (
+              <Link to={`/apps/connections/${encodeURIComponent(c.id)}?tab=orders`} className="inline-flex items-center gap-1 text-fg underline-offset-4 hover:underline">
+                {connectionName(c)}
+                <ExternalLink className="size-3 text-fg-subtle" aria-hidden="true" />
+              </Link>
+            ) : conn.isPending ? (
+              <Skeleton className="h-4 w-28" />
+            ) : (
+              <span className="text-fg-muted">{name}</span>
+            )}
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-fg-subtle">Status on {name}</dt>
+          <dd className="capitalize text-fg">
+            {isPending ? (
+              <Skeleton className="h-4 w-20" />
+            ) : link ? (
+              link.external_status.replace(/_/g, ' ')
+            ) : (
+              <span className="normal-case text-fg-subtle">{isError ? 'Could not be read' : 'Unknown'}</span>
+            )}
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-fg-subtle">{mp.platform_collected ? `Buyer pays ${name}` : 'Buyer pays you'}</dt>
+          <dd className="text-right text-fg">{payWords(mp, link)}</dd>
+        </div>
+        {link?.fee_minor ? (
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-fg-subtle">{name} kept as fee</dt>
+            <dd className="tabular-nums text-fg">
+              <Money fraction="auto" minor={link.fee_minor} currency={link.currency ?? order.currency} />
+            </dd>
+          </div>
+        ) : null}
+        {link?.reduced_minor ? (
+          // items the channel cancelled or refunded after import: the order (or its invoice) and the channel's payment went down with it
+          <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-0.5">
+            <dt className="text-fg-subtle">Taken off by {name}</dt>
+            <dd className="tabular-nums text-fg">
+              −<Money fraction="auto" minor={link.reduced_minor} currency={link.currency ?? order.currency} />
+            </dd>
+            <dd className="col-span-2 text-xs text-fg-subtle">
+              Items {name} cancelled or refunded after the order came in. Owletly {orderLowered(order, link) ? 'lowered this order' : 'credited its invoice'}
+              {link.payment_recorded ? ` and refunded ${name}’s payment by it` : ''}.
+            </dd>
+          </div>
+        ) : null}
+        {remittedTax(mp) > 0 ? (
+          // marketplace-facilitator tax (Amazon): charged to the buyer and paid to the tax office by the channel itself
+          <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-0.5">
+            <dt className="text-fg-subtle">Tax {name} remits itself</dt>
+            <dd className="tabular-nums text-fg">
+              <Money fraction="auto" minor={remittedTax(mp)} currency={order.currency} />
+            </dd>
+            <dd className="col-span-2 text-xs text-fg-subtle">Charged to the buyer and paid to the tax office by {name}: not in this order’s total or your tax.</dd>
+          </div>
+        ) : null}
+        {link?.settled_at ? (
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-fg-subtle">Paid out to you</dt>
+            <dd className="text-fg">
+              <DateTime value={link.settled_at} format="date" />
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+
+      <div className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
+        <p className="flex gap-2 text-fg-muted">
+          <Truck className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+          <span>
+            <span className="font-medium text-fg">{shippingLine(mp, name).head}</span> {shippingLine(mp, name).rest}
+          </span>
+        </p>
+        <p className="flex gap-2 text-fg-muted">
+          <ShoppingBasket className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+          <span>{moneyLine(mp, name, link)}</span>
+        </p>
+      </div>
+
+      {mp.fulfilled_by_channel && (tracking || link?.rts_at) ? (
+        <div className="rounded-md bg-surface-2 px-3 py-2 text-sm">
+          <p className="font-medium text-fg">
+            Ready to ship{link?.rts_at ? (
+              <>
+                {' '}
+                <span className="font-normal text-fg-subtle">
+                  since <DateTime value={link.rts_at} format="relative" />
+                </span>
+              </>
+            ) : null}
           </p>
-          <p className="flex gap-2 text-fg-muted">
-            <ShoppingBasket className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
-            <span>{moneyLine(mp, name, link)}</span>
+          {tracking ? (
+            <p className="mt-0.5 flex flex-wrap items-center gap-1 text-fg-muted">
+              {link?.channel_carrier ?? name} tracking <span className="font-mono text-fg">{tracking}</span>
+              <CopyButton size="xs" text={tracking} label="Copy the tracking number" />
+            </p>
+          ) : null}
+          {link?.channel_label_ref ? (
+            <p className="mt-0.5 text-xs text-fg-subtle">
+              Package <span className="font-mono">{link.channel_label_ref}</span>: print its label in {name} Seller Center.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {waiting ? (
+        <div role="status" className="flex flex-col gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm">
+          <p className="flex items-center gap-2 font-medium text-fg">
+            <OwlSpinner size={16} label="" />
+            Waiting for {name} to confirm
+          </p>
+          <p className="text-fg-muted">
+            You marked it packed <DateTime value={new Date(rtsNow.since).toISOString()} format="relative" />. {name} did not answer then, so Owletly asks again by
+            itself; the carrier and tracking show here once {name} confirms.
+          </p>
+          {rtsNow.reason ? <p className="break-words text-xs text-fg-subtle">Last answer from {name}: {rtsNow.reason}</p> : null}
+          <Button size="sm" variant="ghost" icon={<RefreshCw />} loading={isFetching} className="self-start" onClick={() => void refetch()}>
+            Check now
+          </Button>
+        </div>
+      ) : null}
+
+      {rtsNow.kind === 'failed' && !rts.isPending && !rts.error ? (
+        <div role="alert" className="flex flex-col gap-1 rounded-md bg-down/6 px-3 py-2 text-sm">
+          <p className="font-medium text-down">{rtsNow.gaveUp ? `${name} did not answer, so Owletly stopped asking` : `${name} did not take “Packed, ready to ship”`}</p>
+          <p className="break-words text-fg-muted">
+            {rtsNow.gaveUp ? 'Last answer' : 'Reason'}: <span className="text-fg">{rtsNow.error}</span>. Check the order on {name}, then ask again.
           </p>
         </div>
+      ) : null}
 
-        {mp.fulfilled_by_channel && (tracking || link?.rts_at) ? (
-          <div className="rounded-md bg-surface-2 px-3 py-2 text-sm">
-            <p className="font-medium text-fg">
-              Ready to ship{link?.rts_at ? (
-                <>
-                  {' '}
-                  <span className="font-normal text-fg-subtle">
-                    since <DateTime value={link.rts_at} format="relative" />
-                  </span>
-                </>
-              ) : null}
-            </p>
-            {tracking ? (
-              <p className="mt-0.5 flex flex-wrap items-center gap-1 text-fg-muted">
-                {link?.channel_carrier ?? name} tracking <span className="font-mono text-fg">{tracking}</span>
-                <CopyButton size="xs" text={tracking} label="Copy the tracking number" />
-              </p>
-            ) : null}
-            {link?.channel_label_ref ? (
-              <p className="mt-0.5 text-xs text-fg-subtle">
-                Package <span className="font-mono">{link.channel_label_ref}</span>: print its label in {name} Seller Center.
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {waiting ? (
-          <div role="status" className="flex flex-col gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-sm">
-            <p className="flex items-center gap-2 font-medium text-fg">
-              <OwlSpinner size={16} label="" />
-              Waiting for {name} to confirm
-            </p>
-            <p className="text-fg-muted">
-              You marked it packed <DateTime value={new Date(rtsNow.since).toISOString()} format="relative" />. {name} did not answer then, so Owletly asks again by
-              itself; the carrier and tracking show here once {name} confirms.
-            </p>
-            {rtsNow.reason ? <p className="break-words text-xs text-fg-subtle">Last answer from {name}: {rtsNow.reason}</p> : null}
-            <Button size="sm" variant="ghost" icon={<RefreshCw />} loading={isFetching} className="self-start" onClick={() => void refetch()}>
-              Check now
-            </Button>
-          </div>
-        ) : null}
-
-        {rtsNow.kind === 'failed' && !rts.isPending && !rts.error ? (
-          <div role="alert" className="flex flex-col gap-1 rounded-md bg-down/6 px-3 py-2 text-sm">
-            <p className="font-medium text-down">{rtsNow.gaveUp ? `${name} did not answer, so Owletly stopped asking` : `${name} did not take “Packed, ready to ship”`}</p>
-            <p className="break-words text-fg-muted">
-              {rtsNow.gaveUp ? 'Last answer' : 'Reason'}: <span className="text-fg">{rtsNow.error}</span>. Check the order on {name}, then ask again.
-            </p>
-          </div>
-        ) : null}
-
-        {showReady ? (
-          <div className="flex flex-col gap-1.5">
-            <Button
-              variant="primary"
-              icon={<PackageCheck />}
-              loading={rts.isPending}
-              disabled={!access.canManage}
-              title={access.canManage ? `Tells ${name} the parcel is packed; ${name} allocates the carrier and tracking.` : NO_PERMISSION}
-              onClick={() => rts.mutate()}
-            >
-              Packed, ready to ship
-            </Button>
-            <p className="text-xs text-fg-subtle">Tells {name} the parcel is packed. {name} allocates the carrier and the tracking number, which show here.</p>
-          </div>
-        ) : null}
-        <p className="sr-only" aria-live="polite">
-          {result ?? ''}
+      {showReady ? (
+        <div className="flex flex-col gap-1.5">
+          <Button
+            variant="primary"
+            icon={<PackageCheck />}
+            loading={rts.isPending}
+            disabled={!access.canManage}
+            title={access.canManage ? `Tells ${name} the parcel is packed; ${name} allocates the carrier and tracking.` : NO_PERMISSION}
+            onClick={() => rts.mutate()}
+          >
+            Packed, ready to ship
+          </Button>
+          <p className="text-xs text-fg-subtle">Tells {name} the parcel is packed. {name} allocates the carrier and the tracking number, which show here.</p>
+        </div>
+      ) : null}
+      <p className="sr-only" aria-live="polite">
+        {result ?? ''}
+      </p>
+      {rts.error ? (
+        <p role="alert" className="rounded-md bg-down/6 px-3 py-2 text-sm text-down">
+          {readyToShipProblem(rts.error, name, c?.mode === 'simulator', problemMessage)}
         </p>
-        {rts.error ? (
-          <p role="alert" className="rounded-md bg-down/6 px-3 py-2 text-sm text-down">
-            {readyToShipProblem(rts.error, name, c?.mode === 'simulator', problemMessage)}
-          </p>
-        ) : null}
-      </CardBody>
-    </Card>
+      ) : null}
+    </SectionCard>
   )
 }
 

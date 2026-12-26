@@ -7,7 +7,8 @@ import { closureCancellable, closureTokenFromSearch, exportDownloadable, privacy
 import { closer, closerKeys } from '@owletly/sdk/modules/closer'
 import type { PrivacyView, WorkspaceClosure, WorkspaceExport } from '@owletly/sdk/modules/privacy'
 import { useAuthStore, useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, PageContainer, PageHeader, Skeleton, Switch, Textarea, buttonClass, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, PageContainer, PageHeader, SectionCard, Skeleton, Switch, TextareaField, buttonClass, useToast } from '@owletly/ui'
+import { useNow } from '../../lib/hooks'
 
 /**
  * Settings → Privacy (beta E7; security.md §6.7): the two requests an owner makes about the workspace itself.
@@ -93,16 +94,6 @@ function pendingPoll(query: { state: { data?: PrivacyView } }): number | false {
 
 const problemText = (e: unknown, fallback: string): string => (e instanceof ProblemError ? e.detail || e.title : fallback)
 
-/** The clock, refreshed every half minute (the link's remaining time, the next allowed export). */
-function useNow(every = 30_000): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), every)
-    return () => clearInterval(id)
-  }, [every])
-  return now
-}
-
 function ExportCard({ view, onChange }: { view: PrivacyView; onChange: () => void }) {
   const { toast } = useToast()
   const x = view.export
@@ -113,7 +104,7 @@ function ExportCard({ view, onChange }: { view: PrivacyView; onChange: () => voi
     },
     onError: (e) => toast({ title: 'The export was not started', description: problemText(e, 'Try again in a moment.'), tone: 'down' }),
   })
-  const now = useNow()
+  const now = useNow(30_000)
   const downloadable = exportDownloadable(x, new Date(now))
   const tooSoon = Boolean(view.export_next_allowed_at && new Date(view.export_next_allowed_at).getTime() > now)
   return (
@@ -176,22 +167,20 @@ function TrainingCard() {
   const on = consent.data.opted_in
   const paused = !consent.data.available
   return (
-    <Card className="mb-6">
-      <CardHeader
-        title="Improve Owletly's AI"
-        description="Optional, off by default. Lets content first created in Owletly itself (your sandbox chats, orders taken on Owletly's own pages, listing drafts of products you keep in Owletly) improve Owletly's own models, with names, phone numbers and addresses removed."
-        actions={<Badge tone={on ? 'ok' : 'neutral'}>{on ? 'On' : 'Off'}</Badge>}
-      />
-      <CardBody>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p id="training-consent-note" className="max-w-prose text-sm text-fg-muted">
-            Never your shoppers' personal information, and never anything from Shopify, Facebook, Instagram, WhatsApp, Daraz or another platform. You can opt out at any time.
-            {paused && ' The programme is paused for this workspace: nothing is shared while it is, and your consent applies again if it reopens.'}
-          </p>
-          <Switch checked={on} onCheckedChange={(v) => set.mutate(v)} disabled={set.isPending || (paused && !on)} aria-label="Let content first created in Owletly improve Owletly's AI" aria-describedby="training-consent-note" />
-        </div>
-      </CardBody>
-    </Card>
+    <SectionCard
+      className="mb-6"
+      title="Improve Owletly's AI"
+      description="Optional, off by default. Lets content first created in Owletly itself (your sandbox chats, orders taken on Owletly's own pages, listing drafts of products you keep in Owletly) improve Owletly's own models, with names, phone numbers and addresses removed."
+      actions={<Badge tone={on ? 'ok' : 'neutral'}>{on ? 'On' : 'Off'}</Badge>}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p id="training-consent-note" className="max-w-prose text-sm text-fg-muted">
+          Never your shoppers' personal information, and never anything from Shopify, Facebook, Instagram, WhatsApp, Daraz or another platform. You can opt out at any time.
+          {paused && ' The programme is paused for this workspace: nothing is shared while it is, and your consent applies again if it reopens.'}
+        </p>
+        <Switch checked={on} onCheckedChange={(v) => set.mutate(v)} disabled={set.isPending || (paused && !on)} aria-label="Let content first created in Owletly improve Owletly's AI" aria-describedby="training-consent-note" />
+      </div>
+    </SectionCard>
   )
 }
 
@@ -291,9 +280,7 @@ function ClosureCard({ view, onChange }: { view: PrivacyView; onChange: () => vo
           await request.mutateAsync({ reason })
         }}
       >
-        <Field label="Why are you closing it? (optional)" help="Helps us improve Owletly. Never shared.">
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
-        </Field>
+        <TextareaField label="Why are you closing it? (optional)" help="Helps us improve Owletly. Never shared." value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
       </ConfirmDialog>
     </Card>
   )

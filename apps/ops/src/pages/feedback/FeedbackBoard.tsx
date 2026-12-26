@@ -4,7 +4,7 @@ import { BellRing, GitMerge, Pin, RefreshCw, Scissors, TriangleAlert } from 'luc
 import { ProblemError } from '@owletly/sdk'
 import { NOTIFY_ACTIONS } from '@owletly/sdk/modules/notify'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, Checkbox, DataTable, DateTime, Drawer, Field, IconButton, Input, Select, Skeleton, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, Checkbox, DataTable, DateTime, Drawer, Field, IconButton, Input, Select, SelectField, Skeleton, TextField, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { runAction, useReadAction } from '../../lib/actions'
@@ -156,15 +156,9 @@ export function FeedbackBoard({ clusterId, onOpenCluster }: { clusterId: string 
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="Status" className="w-full sm:w-56">
-            <Select size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={STATUS_FILTERS} />
-          </Field>
-          <Field label="Team" className="w-full sm:w-48">
-            <Select size="sm" value={team} onChange={(e) => setTeam(e.target.value)} options={[{ value: '', label: 'Every team' }, ...teams.map((t) => ({ value: t.id, label: t.label }))]} />
-          </Field>
-          <Field label="Severity" className="w-full sm:w-40">
-            <Select size="sm" value={severity} onChange={(e) => setSeverity(e.target.value)} options={SEVERITY_FILTERS} />
-          </Field>
+          <SelectField label="Status" fieldClassName="w-full sm:w-56" size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={STATUS_FILTERS} />
+          <SelectField label="Team" fieldClassName="w-full sm:w-48" size="sm" value={team} onChange={(e) => setTeam(e.target.value)} options={[{ value: '', label: 'Every team' }, ...teams.map((t) => ({ value: t.id, label: t.label }))]} />
+          <SelectField label="Severity" fieldClassName="w-full sm:w-40" size="sm" value={severity} onChange={(e) => setSeverity(e.target.value)} options={SEVERITY_FILTERS} />
         </div>
         <Tooltip content="Read the board again (an audited action)">
           <IconButton aria-label="Refresh the triage board" loading={board.isFetching} onClick={() => void board.refetch()}>
@@ -373,39 +367,24 @@ function ClusterDetailView({
         }}
       >
         <h3 className="text-sm font-medium text-fg">Override and status</h3>
-        <Field label="Title" help="How the team names it (the first report's words until someone renames it).">
-          <Input size="sm" value={form.title} maxLength={200} onChange={(e) => set('title', e.target.value)} />
-        </Field>
+        <TextField label="Title" help="How the team names it (the first report's words until someone renames it)." size="sm" value={form.title} maxLength={200} onChange={(e) => set('title', e.target.value)} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Area">
-            <Select
-              size="sm"
-              value={form.area}
-              onChange={(e) => {
-                const area = areas.find((a) => a.id === e.target.value)
-                setForm((f) => ({ ...f, area: e.target.value, team: area?.team && f.team === c.team ? area.team : f.team }))
-              }}
-              options={areas.map((a) => ({ value: a.id, label: a.label }))}
-            />
-          </Field>
-          <Field label="Team" help="Whose queue it is in.">
-            <Select size="sm" value={form.team} onChange={(e) => set('team', e.target.value)} options={teams.map((t) => ({ value: t.id, label: t.label }))} />
-          </Field>
-          <Field label="Kind">
-            <Select size="sm" value={form.kind} onChange={(e) => set('kind', e.target.value)} options={KINDS} />
-          </Field>
-          <Field label="Severity" help="High or blocker alerts on-call.">
-            <Select size="sm" value={form.severity} onChange={(e) => set('severity', e.target.value)} options={SEVERITIES} />
-          </Field>
-          <Field label="Status">
-            <Select size="sm" value={form.status} onChange={(e) => set('status', e.target.value)} options={ALL_STATUSES} />
-          </Field>
-          <Field label="Owner" help="Who works on it.">
-            <Input size="sm" value={form.assignee} maxLength={120} onChange={(e) => set('assignee', e.target.value)} />
-          </Field>
-          <Field label="Bug" error={badRef ? 'BUG-NNNN, as in kb/logbook/bugs.md' : undefined}>
-            <Input size="sm" value={form.bug_ref} maxLength={9} placeholder="BUG-0123" onChange={(e) => set('bug_ref', e.target.value)} />
-          </Field>
+          <SelectField
+            label="Area"
+            size="sm"
+            value={form.area}
+            onChange={(e) => {
+              const area = areas.find((a) => a.id === e.target.value)
+              setForm((f) => ({ ...f, area: e.target.value, team: area?.team && f.team === c.team ? area.team : f.team }))
+            }}
+            options={areas.map((a) => ({ value: a.id, label: a.label }))}
+          />
+          <SelectField label="Team" help="Whose queue it is in." size="sm" value={form.team} onChange={(e) => set('team', e.target.value)} options={teams.map((t) => ({ value: t.id, label: t.label }))} />
+          <SelectField label="Kind" size="sm" value={form.kind} onChange={(e) => set('kind', e.target.value)} options={KINDS} />
+          <SelectField label="Severity" help="High or blocker alerts on-call." size="sm" value={form.severity} onChange={(e) => set('severity', e.target.value)} options={SEVERITIES} />
+          <SelectField label="Status" size="sm" value={form.status} onChange={(e) => set('status', e.target.value)} options={ALL_STATUSES} />
+          <TextField label="Owner" help="Who works on it." size="sm" value={form.assignee} maxLength={120} onChange={(e) => set('assignee', e.target.value)} />
+          <TextField label="Bug" error={badRef ? 'BUG-NNNN, as in kb/logbook/bugs.md' : undefined} size="sm" value={form.bug_ref} maxLength={9} placeholder="BUG-0123" onChange={(e) => set('bug_ref', e.target.value)} />
           <Field label="Released in" error={badVersion ? 'A version such as v0.7.1' : undefined} help={!badVersion ? 'The version the fix shipped in (testers see it).' : undefined}>
             <Input size="sm" value={form.released_in} maxLength={64} placeholder="v0.7.1" onChange={(e) => set('released_in', e.target.value)} />
           </Field>

@@ -1,5 +1,3 @@
-import { Link } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
 import { billing, billingKeys, type Invoice } from '@owletly/sdk/modules/billing'
 import { EmptyState } from '@owletly/ui'
 import { pagingProps, usePagedRows } from '@owletly/ui/query'
@@ -7,6 +5,7 @@ import { BillingPage } from '../components/bits'
 import { InvoiceTable } from '../components/InvoiceTable'
 import { canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
+import { BackLink } from '../../../shell/AreaFrame'
 
 /** Every owletly invoice of the workspace, newest first (renewals, plan purchases, mirrored card invoices). */
 export function Component() {
@@ -20,10 +19,7 @@ export function Component() {
   return (
     <BillingPage
       crumbs={
-        <Link to="/billing" className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Plan &amp; billing
-        </Link>
+        <BackLink to="/billing">Plan &amp; billing</BackLink>
       }
       title="Invoices"
       description="Invoices for your Owletly subscription. Open one to see its lines or pay it."

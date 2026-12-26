@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ExternalLink, FileClock, RotateCcw, Save } from 'lucide-react'
+import { ExternalLink, FileClock } from 'lucide-react'
 import { ops, opsKeys, type SettingsView } from '@owletly/sdk/modules/ops'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, Field, Input, PageContainer, PageHeader, TabList, Tabs, buttonClass, cn, formatMoney } from '@owletly/ui'
+import { Badge, Field, Input, PageContainer, PageHeader, SectionCard, TabList, Tabs, buttonClass, cn, formatMoney } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { useCan } from '../../lib/access'
@@ -27,7 +27,7 @@ import {
 } from '../../lib/catalog'
 import { PUBLISHED_PRICING, type PublishedPricing } from '../../lib/publicPricing'
 import { parsePricingSetting } from '../../lib/pricingV2'
-import { ApprovalDialog, ApprovalStatusCard, type SaveMode } from './ApprovalParts'
+import { ApprovalDialog, ApprovalStatusCard, UnsavedBar, type SaveMode } from './ApprovalParts'
 import { PricingV2Editor } from './PricingV2Editor'
 
 const PRICING_DOC = '/kb/product/pricing.md'
@@ -88,28 +88,24 @@ export function PricingPage({ published = PUBLISHED_PRICING }: { published?: Pub
         pricing ? (
           <PricingV2Editor key={q.data.global_meta?.version ?? 0} view={q.data} pricing={pricing} published={published} />
         ) : (
-          <Card>
-            <CardBody>
-              <p className="text-sm text-fg-muted">
-                Pricing v2 is not configured: billing’s <code>pricing</code> setting has no products or actions, so no tiers, packs or token prices are offered.{' '}
-                <Link to="/modules/billing?tab=settings" className="underline">
-                  Billing settings
-                </Link>
-              </p>
-            </CardBody>
-          </Card>
-        )
-      ) : !catalog ? (
-        <Card>
-          <CardBody>
+          <SectionCard>
             <p className="text-sm text-fg-muted">
-              Per-module billing is not configured: billing’s <code>catalog</code> setting has no modules, so only the plan ladder is sold.{' '}
+              Pricing v2 is not configured: billing’s <code>pricing</code> setting has no products or actions, so no tiers, packs or token prices are offered.{' '}
               <Link to="/modules/billing?tab=settings" className="underline">
                 Billing settings
               </Link>
             </p>
-          </CardBody>
-        </Card>
+          </SectionCard>
+        )
+      ) : !catalog ? (
+        <SectionCard>
+          <p className="text-sm text-fg-muted">
+            Per-module billing is not configured: billing’s <code>catalog</code> setting has no modules, so only the plan ladder is sold.{' '}
+            <Link to="/modules/billing?tab=settings" className="underline">
+              Billing settings
+            </Link>
+          </p>
+        </SectionCard>
       ) : (
         <CatalogEditor key={q.data.global_meta?.version ?? 0} view={q.data} catalog={catalog} />
       )}
@@ -219,22 +215,17 @@ function CatalogEditor({ view, catalog }: { view: SettingsView; catalog: Catalog
         match={(e) => JSON.stringify(e.after ?? '').includes('"catalog"')}
       />
 
-      {changes.length > 0 || invalid ? (
-        <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
-          <p className="text-sm text-fg" aria-live="polite">
-            {invalid ? 'Fix the marked prices to save.' : `${changes.length} ${changes.length === 1 ? 'price' : 'prices'} changed, not saved.`}
-            {catalog.status === 'approved' && changes.length ? <span className="text-fg-muted"> Saving makes the catalogue a proposal again unless you record the founders’ approval.</span> : null}
-          </p>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" icon={<RotateCcw />} onClick={() => setDrafts({})}>
-              Discard
-            </Button>
-            <Button size="sm" icon={<Save />} disabled={invalid || !canWrite} onClick={() => setSaving('prices')}>
-              Save prices…
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      <UnsavedBar
+        count={changes.length}
+        invalid={invalid}
+        approved={catalog.status === 'approved'}
+        noun="price"
+        approvedNote="Saving makes the catalogue a proposal again unless you record the founders’ approval."
+        saveLabel="Save prices…"
+        canWrite={canWrite}
+        onDiscard={() => setDrafts({})}
+        onSave={() => setSaving('prices')}
+      />
 
       <SaveDialog
         mode={saving}

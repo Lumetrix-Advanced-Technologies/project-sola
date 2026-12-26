@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { newIdempotencyKey } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type AttemptDetail, type PaymentRefund } from '@owletly/sdk/modules/payments'
-import { Button, Dialog, Field, Input, Money, Textarea, cn, currencySymbol, formatMoney, useToast } from '@owletly/ui'
+import { Field, FormDialog, Input, Money, Textarea, cn, currencySymbol, formatMoney, useToast } from '@owletly/ui'
 import { checkRefund, type RefundMode } from '../lib/money'
 import { providerLabel } from '../lib/labels'
 import { ProblemNotice } from '../lib/problem'
@@ -77,8 +77,7 @@ function RefundForm({ attempt, onClose, partialAllowed }: { attempt: AttemptDeta
 
   const sym = currencySymbol(refundable.currency).trim()
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !refund.isPending && onClose()}
       title="Refund payment"
       description={
@@ -87,66 +86,54 @@ function RefundForm({ attempt, onClose, partialAllowed }: { attempt: AttemptDeta
           {providerLabel(attempt.provider)}.
         </>
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={refund.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={submit} loading={refund.isPending} disabled={touched && Boolean(check.error)}>
-            {check.preview && !check.error ? `Refund ${formatMoney(check.preview.minor, { currency: check.preview.currency, fraction: 'auto' })}` : 'Refund'}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form="detached"
+      submitLabel={check.preview && !check.error ? `Refund ${formatMoney(check.preview.minor, { currency: check.preview.currency, fraction: 'auto' })}` : 'Refund'}
+      pending={refund.isPending}
+      submitDisabled={touched && Boolean(check.error)}
+      onSubmit={submit}
     >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-fg">How much</legend>
-          <ModeOption
-            checked={mode === 'full'}
-            onSelect={() => setMode('full')}
-            title="Everything still refundable"
-            detail={<Money minor={refundable.minor} currency={refundable.currency} fraction="auto" />}
-          />
-          <ModeOption
-            checked={mode === 'partial'}
-            onSelect={() => setMode('partial')}
-            disabled={!partialAllowed}
-            title="Part of it"
-            detail={partialAllowed ? 'For a returned item or a discount after delivery.' : `${providerLabel(attempt.provider)} only refunds the full amount.`}
-          />
-        </fieldset>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium text-fg">How much</legend>
+        <ModeOption
+          checked={mode === 'full'}
+          onSelect={() => setMode('full')}
+          title="Everything still refundable"
+          detail={<Money minor={refundable.minor} currency={refundable.currency} fraction="auto" />}
+        />
+        <ModeOption
+          checked={mode === 'partial'}
+          onSelect={() => setMode('partial')}
+          disabled={!partialAllowed}
+          title="Part of it"
+          detail={partialAllowed ? 'For a returned item or a discount after delivery.' : `${providerLabel(attempt.provider)} only refunds the full amount.`}
+        />
+      </fieldset>
 
-        {mode === 'partial' ? (
-          <Field label={`Amount (${refundable.currency})`} error={touched ? check.error : undefined} required>
-            <Input
-              inputMode="decimal"
-              autoComplete="off"
-              autoFocus
-              leading={<span className="text-fg-subtle">{sym}</span>}
-              placeholder="0.00"
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              onBlur={() => setTouched(true)}
-            />
-          </Field>
-        ) : null}
-
-        <Field label="Reason" help="Kept with the payment for your team. Do not type card or wallet numbers.">
-          <Textarea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Returned item, size exchange, out of stock…" />
+      {mode === 'partial' ? (
+        <Field label={`Amount (${refundable.currency})`} error={touched ? check.error : undefined} required>
+          <Input
+            inputMode="decimal"
+            autoComplete="off"
+            autoFocus
+            leading={<span className="text-fg-subtle">{sym}</span>}
+            placeholder="0.00"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onBlur={() => setTouched(true)}
+          />
         </Field>
+      ) : null}
 
-        {touched && mode === 'full' && check.error ? <p className="text-sm text-down">{check.error}</p> : null}
-        {refund.error ? <ProblemNotice error={refund.error} compact /> : null}
-        <p className="text-xs text-fg-subtle">Refunds cannot be undone. Provider fees are usually not returned to you.</p>
-        <button type="submit" hidden />
-      </form>
-    </Dialog>
+      <Field label="Reason" help="Kept with the payment for your team. Do not type card or wallet numbers.">
+        <Textarea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Returned item, size exchange, out of stock…" />
+      </Field>
+
+      {touched && mode === 'full' && check.error ? <p className="text-sm text-down">{check.error}</p> : null}
+      {refund.error ? <ProblemNotice error={refund.error} compact /> : null}
+      <p className="text-xs text-fg-subtle">Refunds cannot be undone. Provider fees are usually not returned to you.</p>
+      <button type="submit" hidden />
+    </FormDialog>
   )
 }
 

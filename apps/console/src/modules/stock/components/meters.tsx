@@ -1,18 +1,8 @@
-import { useEffect, useState } from 'react'
 import { Timer } from 'lucide-react'
 import { cn } from '@owletly/ui'
 import { formatCountdown } from '../lib/dates'
 import { formatQty } from '../lib/qty'
-
-/** A clock that ticks every `ms` while mounted (TTL countdowns). */
-function useNow(ms = 1000): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms)
-    return () => clearInterval(t)
-  }, [ms])
-  return now
-}
+import { useNow } from '../../../lib/hooks'
 
 /**
  * On hand split into available (olive) and reserved (violet) with a 2 px surface gap; `max` scales bars across a

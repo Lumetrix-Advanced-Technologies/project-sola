@@ -5,7 +5,7 @@ import { ArrowLeft, Phone } from 'lucide-react'
 import { ProblemError, identity, identityKeys } from '@owletly/sdk'
 import { notify, notifyKeys, type NotificationPreferences, type NotifyLocale, type PreferencesPatch } from '@owletly/sdk/modules/notify'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, Field, Input, PageContainer, PageHeader, Select, Skeleton, Switch, buttonClass, cn, safeStorage } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, PageContainer, PageHeader, SectionCard, SelectField, Skeleton, Switch, TextField, buttonClass, cn, safeStorage } from '@owletly/ui'
 import { LangSwitch } from '../../shell/LangSwitch'
 
 type Lang = 'en' | 'bn'
@@ -205,39 +205,33 @@ export function Component() {
                 {t.saved}
               </p>
             ) : null}
-            <Card className="mb-6">
-              <CardHeader title={t.email} description={t.emailHelp} />
-              <CardBody className="flex flex-col gap-4">
-                {(['alerts', 'billing', 'privacy', 'feedback'] as const).map((cat) => (
-                  <Toggle
-                    key={cat}
-                    label={t[cat]}
-                    help={t[`${cat}Help`]}
-                    checked={p.email[cat]}
-                    disabled={update.isPending}
-                    onChange={(v) => update.mutate({ email: { [cat]: v } })}
-                  />
-                ))}
-              </CardBody>
-            </Card>
+            <SectionCard className="mb-6" title={t.email} description={t.emailHelp} bodyClassName="flex flex-col gap-4">
+              {(['alerts', 'billing', 'privacy', 'feedback'] as const).map((cat) => (
+                <Toggle
+                  key={cat}
+                  label={t[cat]}
+                  help={t[`${cat}Help`]}
+                  checked={p.email[cat]}
+                  disabled={update.isPending}
+                  onChange={(v) => update.mutate({ email: { [cat]: v } })}
+                />
+              ))}
+            </SectionCard>
             <SmsCard lang={lang} prefs={p} onSaved={put} update={(patch) => update.mutate(patch)} pending={update.isPending} />
             <QuietCard key={`${p.quiet_hours.start}-${p.quiet_hours.end}`} lang={lang} prefs={p} update={(patch) => update.mutate(patch)} pending={update.isPending} />
-            <Card className="mb-6">
-              <CardBody>
-                <Field label={t.messages}>
-                  <Select
-                    value={p.locale}
-                    disabled={update.isPending}
-                    onChange={(e) => update.mutate({ locale: e.target.value as NotifyLocale })}
-                    options={[
-                      { value: '', label: t.messagesWorkspace },
-                      { value: 'bn', label: 'বাংলা' },
-                      { value: 'en', label: 'English' },
-                    ]}
-                  />
-                </Field>
-              </CardBody>
-            </Card>
+            <SectionCard className="mb-6">
+              <SelectField
+                label={t.messages}
+                value={p.locale}
+                disabled={update.isPending}
+                onChange={(e) => update.mutate({ locale: e.target.value as NotifyLocale })}
+                options={[
+                  { value: '', label: t.messagesWorkspace },
+                  { value: 'bn', label: 'বাংলা' },
+                  { value: 'en', label: 'English' },
+                ]}
+              />
+            </SectionCard>
           </>
         )}
       </div>
@@ -313,9 +307,7 @@ function SmsCard({
                 if (phone.trim()) start.mutate(phone.trim())
               }}
             >
-              <Field label={t.phone} help={t.phoneHelp}>
-                <Input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-              </Field>
+              <TextField label={t.phone} help={t.phoneHelp} type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
               <div>
                 <Button type="submit" size="sm" variant="secondary" loading={start.isPending} disabled={!phone.trim()}>
                   {t.sendCode}
@@ -335,9 +327,7 @@ function SmsCard({
                 {t.codeSent(waiting)}
                 {start.data?.simulated ? ` ${t.codeSimulated}` : ''}
               </p>
-              <Field label={t.code}>
-                <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
-              </Field>
+              <TextField label={t.code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
               <div>
                 <Button type="submit" size="sm" variant="primary" loading={verify.isPending} disabled={code.length !== 6}>
                   {t.verify}
@@ -376,34 +366,27 @@ function QuietCard({ lang, prefs, update, pending }: { lang: Lang; prefs: Notifi
   const [start, setStart] = useState(q.start)
   const [end, setEnd] = useState(q.end)
   return (
-    <Card className="mb-6">
-      <CardHeader title={t.quiet} description={t.quietHelp} />
-      <CardBody className="flex flex-col gap-4">
-        <Toggle label={t.quietOn} checked={q.enabled} disabled={pending} onChange={(v) => update({ quiet_hours: { enabled: v } })} />
-        {q.enabled ? (
-          <>
-            <form
-              className="flex flex-wrap items-end gap-3"
-              onSubmit={(e) => {
-                e.preventDefault()
-                update({ quiet_hours: { start, end } })
-              }}
-            >
-              <Field label={t.quietStart}>
-                <Input type="time" value={start} onChange={(e) => setStart(e.target.value)} />
-              </Field>
-              <Field label={t.quietEnd}>
-                <Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
-              </Field>
-              <Button type="submit" size="sm" variant="secondary" loading={pending} disabled={start === q.start && end === q.end}>
-                {t.saveQuiet}
-              </Button>
-            </form>
-            <Toggle label={t.quietEmail} checked={q.email} disabled={pending} onChange={(v) => update({ quiet_hours: { email: v } })} />
-          </>
-        ) : null}
-        <Toggle label={t.urgent} help={t.urgentHelp} checked={prefs.urgent_bypass} disabled={pending} onChange={(v) => update({ urgent_bypass: v })} />
-      </CardBody>
-    </Card>
+    <SectionCard className="mb-6" title={t.quiet} description={t.quietHelp} bodyClassName="flex flex-col gap-4">
+      <Toggle label={t.quietOn} checked={q.enabled} disabled={pending} onChange={(v) => update({ quiet_hours: { enabled: v } })} />
+      {q.enabled ? (
+        <>
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              update({ quiet_hours: { start, end } })
+            }}
+          >
+            <TextField label={t.quietStart} type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+            <TextField label={t.quietEnd} type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+            <Button type="submit" size="sm" variant="secondary" loading={pending} disabled={start === q.start && end === q.end}>
+              {t.saveQuiet}
+            </Button>
+          </form>
+          <Toggle label={t.quietEmail} checked={q.email} disabled={pending} onChange={(v) => update({ quiet_hours: { email: v } })} />
+        </>
+      ) : null}
+      <Toggle label={t.urgent} help={t.urgentHelp} checked={prefs.urgent_bypass} disabled={pending} onChange={(v) => update({ urgent_bypass: v })} />
+    </SectionCard>
   )
 }

@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { pos, posKeys } from '@owletly/sdk/modules/pos'
-import { Button, EmptyState, Field, Textarea, buttonClass, formatMoney } from '@owletly/ui'
+import { Button, EmptyState, Field, TextareaField, buttonClass, formatMoney } from '@owletly/ui'
 import { MoneyInput } from '../../lib/MoneyInput'
 import { parseAmount } from '../../lib/money'
 import { usePosCopy } from '../lib/i18n'
@@ -103,9 +103,7 @@ export function Component() {
               : c.short(m(report.data.cash.expected_minor - amount))}
         </p>
       )}
-      <Field label={c.note}>
-        <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-      </Field>
+      <TextareaField label={c.note} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="accent" loading={busy} disabled={!t.online || pending > 0 || amount === null}>
           {c.submit}

@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { connectKeys, type Connection } from '@owletly/sdk/modules/connect'
 import { developer, type ListingDraft } from '@owletly/sdk/modules/developer'
-import { Badge, Button, DateTime, Field, IconButton, Input, SuccessBurst, Textarea, cn, useToast } from '@owletly/ui'
+import { Badge, Button, DateTime, Field, IconButton, Input, SuccessBurst, TextField, Textarea, cn, useToast } from '@owletly/ui'
 import { NO_PERMISSION } from '../../../connect/lib/access'
 import { connectionName, infoOf } from '../../../connect/lib/platforms'
 import { PlatformTile } from '../../../connect/components/bits'
@@ -146,9 +146,7 @@ export function DraftCard({
 
       {editing ? (
         <div className="flex flex-col gap-4">
-          <Field label="Title" labelAside={<Count n={check.title} max={d.limits.title} />} error={check.titleError}>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} lang={d.language === 'bn' ? 'bn' : undefined} />
-          </Field>
+          <TextField label="Title" labelAside={<Count n={check.title} max={d.limits.title} />} error={check.titleError} value={title} onChange={(e) => setTitle(e.target.value)} lang={d.language === 'bn' ? 'bn' : undefined} />
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 flex w-full items-baseline justify-between gap-2 text-sm font-medium text-fg">
               <span>Bullet points</span>
@@ -199,9 +197,7 @@ export function DraftCard({
           >
             <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={6} lang={d.language === 'bn' ? 'bn' : undefined} />
           </Field>
-          <Field label="Category" help="A hint for the channel’s category. The category the channel actually receives is set under Channel details.">
-            <Input value={category} onChange={(e) => setCategory(e.target.value)} />
-          </Field>
+          <TextField label="Category" help="A hint for the channel’s category. The category the channel actually receives is set under Channel details." value={category} onChange={(e) => setCategory(e.target.value)} />
           <AttributeEditor idBase={idBase} channel={infoOf(d.platform).short} rows={attrs} onChange={setAttrs} errors={attrCheck.rows} listError={attrCheck.list} language={d.language} />
           <p className="text-xs text-fg-subtle">Limits: {d.limits.source}</p>
         </div>

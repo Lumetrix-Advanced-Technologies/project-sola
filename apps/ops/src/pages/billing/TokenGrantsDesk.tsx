@@ -4,8 +4,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Check, X } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, ConfirmDialog, DateTime, Field, Select, Textarea, useToast } from '@owletly/ui'
-import { ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { Badge, Button, ConfirmDialog, DateTime, Select, TextareaField, useToast } from '@owletly/ui'
+import { ProblemNotice, TitledSection } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { runAction, useReadAction } from '../../lib/actions'
 import { count, shortId } from '../../lib/format'
@@ -33,14 +33,13 @@ export function TokenGrantsDesk() {
   if (!canRun) return <p className="text-sm text-fg-subtle">{NO_PERMISSION}</p>
   const rows = q.data ?? []
   return (
-    <section aria-labelledby="grants-h" className="flex flex-col gap-3">
-      <SectionTitle
-        id="grants-h"
-        description="Free tokens above the threshold wait for a second operator. Tokens are never money: a grant has no value and is never invoiced."
-        aside={<Select size="sm" aria-label="Show" value={status} onChange={(e) => setStatus(e.target.value)} options={STATUS} />}
-      >
-        Token grants
-      </SectionTitle>
+    <TitledSection
+      id="grants-h"
+      className="flex flex-col gap-3"
+      title="Token grants"
+      description="Free tokens above the threshold wait for a second operator. Tokens are never money: a grant has no value and is never invoiced."
+      aside={<Select size="sm" aria-label="Show" value={status} onChange={(e) => setStatus(e.target.value)} options={STATUS} />}
+    >
       {q.isError ? (
         <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
       ) : q.isPending ? (
@@ -81,7 +80,7 @@ export function TokenGrantsDesk() {
         <p className="rounded-lg border border-dashed border-line px-4 py-6 text-sm text-fg-muted">{status === 'pending' ? 'No grant is waiting.' : 'None.'}</p>
       )}
       <DecideGrant decision={decide} onClose={() => setDecide(null)} />
-    </section>
+    </TitledSection>
   )
 }
 
@@ -117,9 +116,7 @@ function DecideGrant({ decision, onClose }: { decision: { g: GrantRequest; appro
         onClose()
       }}
     >
-      <Field label="Note" help="Optional, kept with the decision.">
-        <Textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-      </Field>
+      <TextareaField label="Note" help="Optional, kept with the decision." rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
     </ConfirmDialog>
   )
 }

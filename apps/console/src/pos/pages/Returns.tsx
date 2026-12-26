@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { pos, posKeys, type PosMethod, type Return, type Sale } from '@owletly/sdk/modules/pos'
-import { Button, Checkbox, EmptyState, Field, Input, OwlLoader, Select, cn, formatDateTime, formatMoney } from '@owletly/ui'
+import { Button, Checkbox, EmptyState, Field, Input, OwlLoader, Select, TextField, cn, formatDateTime, formatMoney } from '@owletly/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { formatQty, parseQty } from '../lib/pricing'
 import { usePosCopy } from '../lib/i18n'
@@ -159,9 +159,7 @@ function ReturnForm({ sale }: { sale: Sale }) {
           </li>
         ))}
       </ul>
-      <Field label={c.reason}>
-        <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={c.reasonPlaceholder} />
-      </Field>
+      <TextField label={c.reason} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={c.reasonPlaceholder} />
       <Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} label={c.restock} />
       <Field label={c.payBackBy} help={c.payBackHelp}>
         <Select

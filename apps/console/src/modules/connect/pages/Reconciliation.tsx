@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ArrowLeft, CheckCheck, RotateCw } from 'lucide-react'
+import { CheckCheck, RotateCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type ReconciliationItem } from '@owletly/sdk/modules/connect'
-import { Badge, Button, DateTime, Dialog, EmptyState, Field, Money, Select, Skeleton, TabList, Tabs, Textarea, useToast } from '@owletly/ui'
+import { Badge, Button, DateTime, EmptyState, FormDialog, Money, Select, Skeleton, TabList, Tabs, TextareaField, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useConnectAccess } from '../lib/access'
 import { RECON_REASON, RECON_STATUS, reconActions, reconDetail } from '../lib/decisions'
 import { connectionName } from '../lib/platforms'
 import { problemMessage, ProblemNotice } from '../lib/problem'
 import { useConnections } from '../lib/queries'
 import { ConnectPage, PlatformTile } from '../components/bits'
+import { BackLink } from '../../../shell/AreaFrame'
 
 type View = 'open' | 'all'
 
@@ -58,10 +59,7 @@ export function Component() {
     <Tabs value={view} onValueChange={(v) => set('view', v === 'all' ? 'all' : '')} className="contents">
       <ConnectPage
         crumbs={
-          <Link to="/apps" className="inline-flex items-center gap-1 text-sm text-fg-subtle outline-none hover:text-fg focus-visible:rounded-xs focus-visible:ring-2 focus-visible:ring-focus">
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Apps & channels
-          </Link>
+          <BackLink to="/apps" look="quiet">Apps & channels</BackLink>
         }
         title="Settlement reconciliation"
         description="Owletly imports your payment gateways’ settlement reports and books their fees, including fees kept on refunds, by itself. A line it cannot match to an order waits here for you."
@@ -193,8 +191,7 @@ function DecideDialog({ item, kind, onClose }: { item: ReconciliationItem; kind:
   })
   const missing = touched && !note.trim()
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !m.isPending && onClose()}
       title={kind === 'accept' ? 'Book this line as reported?' : 'Ignore this line?'}
       description={
@@ -202,30 +199,18 @@ function DecideDialog({ item, kind, onClose }: { item: ReconciliationItem; kind:
           ? 'Owletly books the money the gateway reported. A difference from the order goes to other income or a small expense, with your note.'
           : 'Nothing is booked for this line. Use this when the line is not yours or was handled another way.'
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={m.isPending}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={m.isPending}
-            onClick={() => {
-              setTouched(true)
-              if (note.trim()) m.mutate()
-            }}
-          >
-            {kind === 'accept' ? 'Book it' : 'Ignore it'}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form={false}
+      bodyClassName="flex flex-col gap-3 pb-2"
+      submitLabel={kind === 'accept' ? 'Book it' : 'Ignore it'}
+      pending={m.isPending}
+      onSubmit={() => {
+        setTouched(true)
+        if (note.trim()) m.mutate()
+      }}
     >
-      <div className="flex flex-col gap-3 pb-2">
-        <Field label="Note" required help="Your accountant reads it in the books." error={missing ? 'Say why, so your accountant knows.' : undefined}>
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={500} />
-        </Field>
-        {m.error ? <ProblemNotice error={m.error} compact /> : null}
-      </div>
-    </Dialog>
+      <TextareaField label="Note" required help="Your accountant reads it in the books." error={missing ? 'Say why, so your accountant knows.' : undefined} value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={500} />
+      {m.error ? <ProblemNotice error={m.error} compact /> : null}
+    </FormDialog>
   )
 }

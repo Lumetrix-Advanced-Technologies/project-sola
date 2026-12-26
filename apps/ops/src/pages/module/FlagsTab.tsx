@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { ops, opsKeys, type FlagDetail } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Card, CardBody, Field, Input, Skeleton } from '@owletly/ui'
+import { Badge, Field, Input, SectionCard, Skeleton } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ProblemNotice } from '../../components/QueryState'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
@@ -41,13 +41,11 @@ export function FlagsTab({ module: m, tenantId, setTenantId }: ModuleTabProps) {
           <p className="text-xs text-fg-subtle">{tenantId ? 'A tenant override beats the global value.' : 'Global values apply to every tenant without an override.'}</p>
         </div>
         {q.isPending ? (
-          <Card>
-            <CardBody className="flex flex-col gap-4">
-              {Array.from({ length: 3 }, (_, i) => (
-                <Skeleton key={i} className="h-12" />
-              ))}
-            </CardBody>
-          </Card>
+          <SectionCard bodyClassName="flex flex-col gap-4">
+            {Array.from({ length: 3 }, (_, i) => (
+              <Skeleton key={i} className="h-12" />
+            ))}
+          </SectionCard>
         ) : q.isError ? (
           <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
         ) : (

@@ -13,8 +13,8 @@ import {
   Dialog,
   EmptyState,
   Field,
-  Input,
   Money,
+  TextField,
   Textarea,
   buttonClass,
   cn,
@@ -400,20 +400,17 @@ export function BookDialog({ orders, onClose }: { orders: Order[]; onClose: (boo
           </div>
         </fieldset>
         <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
-          <Field
+          <TextField
             label="Weight"
             help={`Grams. Default ${count(defaultWeight)} g.`}
             error={fieldError(singleError, 'weight_grams') ?? (weightBad ? 'Whole grams, up to 50,000.' : undefined)}
-          >
-            <Input
-              inputMode="numeric"
-              value={weight}
-              onChange={(e) => setWeight(e.target.value)}
-              placeholder={String(defaultWeight)}
-              trailing={<span className="text-xs text-fg-subtle">g</span>}
-              disabled={running}
-            />
-          </Field>
+            inputMode="numeric"
+            value={weight}
+            onChange={(e) => setWeight(e.target.value)}
+            placeholder={String(defaultWeight)}
+            trailing={<span className="text-xs text-fg-subtle">g</span>}
+            disabled={running}
+          />
           <Field label="Note for the rider" help="Optional. Uses the order note when empty." error={fieldError(singleError, 'note')}>
             <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} disabled={running} placeholder="For example: call before delivery" />
           </Field>

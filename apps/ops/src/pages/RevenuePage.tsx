@@ -18,11 +18,12 @@ import {
   DateTime,
   Field,
   IconButton,
-  Input,
   Money,
   PageContainer,
   PageHeader,
   Select,
+  SelectField,
+  TextField,
   Tooltip,
   cn,
   useToast,
@@ -34,7 +35,7 @@ import { FxRatesPanel } from "../components/FxRatesPanel";
 import {
   PageSkeleton,
   ProblemNotice,
-  SectionTitle,
+  TitledSection,
 } from "../components/QueryState";
 import { useCan } from "../lib/access";
 import {
@@ -303,33 +304,33 @@ function Filters({
       </Field>
       {preset === "custom" ? (
         <>
-          <Field label="From" className="w-40">
-            <Input
-              size="sm"
-              type="date"
-              value={customFrom}
-              onChange={(e) => update({ from: e.target.value })}
-            />
-          </Field>
-          <Field label="To (inclusive)" className="w-40">
-            <Input
-              size="sm"
-              type="date"
-              value={customTo}
-              min={customFrom}
-              onChange={(e) => update({ to: e.target.value })}
-            />
-          </Field>
+          <TextField
+            label="From"
+            fieldClassName="w-40"
+            size="sm"
+            type="date"
+            value={customFrom}
+            onChange={(e) => update({ from: e.target.value })}
+          />
+          <TextField
+            label="To (inclusive)"
+            fieldClassName="w-40"
+            size="sm"
+            type="date"
+            value={customTo}
+            min={customFrom}
+            onChange={(e) => update({ to: e.target.value })}
+          />
         </>
       ) : null}
-      <Field label="Scope" className="w-56">
-        <Select
-          size="sm"
-          value={scope}
-          onChange={(e) => update({ scope: e.target.value || null })}
-          options={SCOPES}
-        />
-      </Field>
+      <SelectField
+        label="Scope"
+        fieldClassName="w-56"
+        size="sm"
+        value={scope}
+        onChange={(e) => update({ scope: e.target.value || null })}
+        options={SCOPES}
+      />
       <Field label="Total in" className="w-28">
         <Select
           size="sm"
@@ -361,13 +362,11 @@ const REGIME_LABEL: Record<string, string> = {
 function TaxByRegime({ rows }: { rows: RevenueTaxRow[] }) {
   if (!rows.length) return null;
   return (
-    <section aria-labelledby="tax-h">
-      <SectionTitle
-        id="tax-h"
-        description="Output tax on Owletly’s invoices, per regime (BD VAT on the Bangladesh rail, AU GST on the international one), whichever account collected the money. Never netted across regimes."
-      >
-        Tax on Owletly’s invoices
-      </SectionTitle>
+    <TitledSection
+      id="tax-h"
+      title="Tax on Owletly’s invoices"
+      description="Output tax on Owletly’s invoices, per regime (BD VAT on the Bangladesh rail, AU GST on the international one), whichever account collected the money. Never netted across regimes."
+    >
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="w-full min-w-[560px] text-sm">
           <thead className="bg-surface-2 text-xs text-fg-subtle">
@@ -423,7 +422,7 @@ function TaxByRegime({ rows }: { rows: RevenueTaxRow[] }) {
           </tbody>
         </table>
       </div>
-    </section>
+    </TitledSection>
   );
 }
 

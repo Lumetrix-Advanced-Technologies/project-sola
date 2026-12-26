@@ -2,7 +2,7 @@
 
 > Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline); K6 (the splits, the
 > guards and the result, §10 and §11) 2026-12-26; F4 (the round-1 follow-ups, §12) 2026-12-26; F5 (the integration
-> defects R2's review found, §15) 2026-12-27 · Decision: D-1695 (the
+> defects R2's review found, §15) 2026-12-27; R3 (the console's pages, §16) 2026-12-27 · Decision: D-1695 (the
 > founder, 2026-12-22), [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on
 > `feat/beta-ai` (every beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`,
 > `apishape_source_test.go` (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6),
@@ -739,6 +739,7 @@ demo runbook and README (`capture.ts`, `records.ts`), connect's test list, the A
 |---|---|---|
 | Code budget per area | `scripts/compaction/budget.sh loc` against `budget.txt`: scc's code lines of every area `measure.sh` prints (§4), each with and without its tests | the figures of §11; an area fails above its budget plus 2 %, and an area without a budget fails |
 | File length | `budget.sh files`: every Go, TypeScript, JavaScript and Python file git tracks or would track, generated files, `testdata` and `tests/data` aside | 800 lines |
+| Line width | `budget.sh width`: the hand-written TypeScript and TSX lines of `apps` and `packages` wider than 240 columns (characters), generated files aside | added in R3 (§16.3): 318, the count at R3 (319 before it); it may only go down |
 | knip | `budget.sh knip` (`knip.json`) | exports 0, types 0, files 12, unlisted 23, dependencies 0, devDependencies 0 (the files and unlisted imports are entry points and imports knip does not see; `budget.txt` lists them); since F4 files 0 and unlisted 0 (§12) |
 | jscpd | `budget.sh jscpd` (`.jscpd.json`, per language as `finders.sh` counts) | TypeScript and TSX 225 clones, Go 916, Python 6 |
 | golangci-lint | `/.golangci.yml`, the Go and voice jobs | `dupl` 150 tokens (its default); `gocyclo` over 128 outside the tests (the most complex function, billing's `PricingSettings.validate`, is 128; 154 functions outside the tests are over the default of 30) |
@@ -746,7 +747,7 @@ demo runbook and README (`capture.ts`, `records.ts`), connect's test list, the A
 | The generated SDK | `go run ./cmd/gen-sdk -check` and `TestGeneratedSDKIsCurrent` (K4, §9) | current |
 
 ```bash
-scripts/compaction/budget.sh                     # all four checks (loc, files, knip, jscpd); any of them by name
+scripts/compaction/budget.sh                     # all five checks (loc, files, width, knip, jscpd); any of them by name
 BUDGETS=/tmp/budget.txt scripts/compaction/budget.sh loc   # try a changed budget file
 cd services/core && go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run ./...
 cd services/core && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000 ./...
@@ -1041,3 +1042,133 @@ next provider's).
 scc's code lines (§4), before and after F5: `internal/integrations` outside the tests 30,995 → 31,085 (+90: the kit's
 masking and `Unreadable`, the v1 execute's query, `ParseServerURL`'s misread userinfo), its tests 18,821 → 19,122;
 payments' tests 6,792 → 6,849. `measure.sh`: `go core` 223,361 → 223,451, `go core tests` 141,228 → 141,586.
+
+## 16. Round 2: the console's pages (R3)
+
+R3 took the pages of `apps/console` and `apps/ops`: every page shape that three or more screens wrote out for themselves
+is one typed component now, in `@owletly/ui` when both apps use it, else in the app's own kit, and every copy that could
+move without a change in what it does moved onto it. No test changed; every suite is green (console 1,032 tests and ops
+412 with the kits' own, UI 190, SDK 177, checkout 185, demo 162, site 54), as are `typecheck`, `npm run lint` and the
+four builds. The kits' tests: `packages/ui/src/components/kits.test.tsx`, the console's `src/lib/kits.test.tsx`,
+`src/lib/chart.test.tsx` and `src/lib/combobox.test.tsx`, ops' `src/components/kits.test.tsx`. The SDK's snapshots (`api-surface.txt`,
+`api-requests.txt`) are as they were; the UI kit's `api-surface.txt` only gains the new exports (regenerated, nothing
+else in it changed).
+
+### 16.1 The kits
+
+| Kit | Where | What it is | Call sites |
+|---|---|---|---|
+| `FormDialog` | `@owletly/ui` (`components/Dialog.tsx`) | the create, edit and confirm dialog: the body, Cancel and the submit button (`submitLabel`, `pending`, `submitDisabled`, `tone`, `submitIcon`, `cancelLabel`, `cancelTone`, `onCancel`, `lockCancel`). `form` keeps each dialog's Enter: `true` (default) the button is the form's own submit button (`form={id}`), so Enter submits exactly when the button would; `"detached"` the body is a form whose button is not its submit button (Enter submits only where the browser lets a form without one); `false` a plain body, only the button submits. `ConfirmDialog` is a `FormDialog` now (detached, as it was) | 67 (26 form, 19 detached, 22 plain) |
+| `TextField`, `TextareaField`, `SelectField`, `fieldOf` | `@owletly/ui` (`components/form.tsx`) | a control in its `Field` in one element. The field takes `label`, `help`, `error`, `required`, `id`, `inline`, `labelAside` and `fieldClassName`; everything else, `className` and `disabled` too, goes to the control (105 of the 107 disabled fields wrote `disabled` on the control, whose label is not dimmed; a field greyed out whole is still `<Field disabled>`) | 361 (one in the UI kit's own two-step set-up) |
+| `SectionCard` | `@owletly/ui` (`components/Card.tsx`) | a `Card` with its `CardHeader` (when it has a title, description or actions) and its `CardBody` (`headerClassName`, `bodyClassName`) | 153 |
+| `TitledSection` | ops `components/QueryState.tsx` | a page section labelled by its `SectionTitle` (`anchor` is the section's own id) | 34 |
+| `UnsavedBar` | ops `pages/pricing/ApprovalParts.tsx` | the bar under an edited price table (the v1 catalogue and pricing v2) | 2 |
+| `BackLink` | console `shell/AreaFrame.tsx` | "← Orders" in the console's three looks (`crumb`, `quiet`, `record`), and the local `Back` and `BackLink` copies of crm, sales and connect | 30 |
+| `useNow` | console `lib/hooks.ts` | the clock that ticks while a page shows it: six copies (closer, connect, live, shield, stock, settings); each caller names its interval | 15 |
+| `toDhakaLocalInput`, `fromDhakaLocalInput` | console `lib/zone.ts` | live's and play's identical datetime-local helpers | 10 |
+| `useCombobox` | console `lib/combobox.ts` | the search-as-you-type picker's state and ARIA (`bind(items, onPick)` gives the input's and each option's props): live's product search, stock's product picker and the supplier picker, which open on focus, stop at the list's ends and pick on mouse-down. Sales' and crm's pickers wrap round and pick on click, so they keep their own | 3 |
+| `FilterCell` | console books `components/controls.tsx` | a list filter's small label over its control | 16 |
+| `RequiredMark`, `FieldsetError` | `@owletly/ui` (`components/form.tsx`), not exported | the asterisk and the fieldset error that `Field` and the schema form wrote out three and four times | 6 |
+| `useChartWidth`, `ChartToggle`, `ChartTable` | console `lib/chart.tsx` | the charts' frame: the width a chart draws at (`min`; `initial`, `measure` on mount for pulse, `watch` to observe the new element after the table view for billing), the "Show as table" switch (`ring`: the area's focus ring) and the table view (`caption`, `head`: the first column left-aligned, the figures right-aligned, `maxHeight`). Checkout's, pulse's, shield's and billing's daily charts; ops' `MonthlyColumns` keeps its own (the kit would have to move into `@owletly/ui`) | 4 |
+| `CodeInput` | `@owletly/ui` (`twostep/TwoStep.tsx`), not exported | the six-digit code box of the sign-in step and the set-up | 2 |
+
+The call sites moved by codemods over the TypeScript syntax tree, not by hand: each moved a site only when the result
+did the same (a dialog whose Cancel or submit button carried anything else, whose body was not one form or one element,
+or whose form submitted something other than its button stayed a `Dialog`: 33 with a footer do), kept every attribute's
+text, and skipped any site whose new line would pass 240 columns or that came out no shorter. A check over every changed
+file compared its multi-line template literals before and after (re-indenting moves code, never a string).
+
+**What the console shows differently:** nothing. The forms of the converted dialogs have a generated id instead of their
+own (`account-form`), which nothing referred to but their own button; the five whose form only prevented its submit
+(ops' incident, tenant and app-credential dialogs) have a plain body, which behaves the same.
+
+### 16.2 The numbers
+
+| Area | Before R3 | After R3 | Tests before | Tests after |
+|---|---|---|---|---|
+| TS `apps/console` | 83,242 | 81,672 (−1,570, −1.9 %) | 17,266 | 17,463 |
+| TS `apps/ops` | 27,117 | 26,690 (−427, −1.6 %) | 6,884 | 6,914 |
+| TS `packages/ui` | 6,255 | 6,315 (+60: the kits) | 2,846 | 2,899 |
+
+The console and ops together: 110,359 → 108,362 code lines (−1,997, −1.8 %); with the UI kit, −1,937. The UI kit's code
+is above its budget of §10.5 (6,255) and inside its margin (6,381): the shared kits live there (§16.3), and its budget can
+only go down, so it stays at 6,255 until the kit loses as much elsewhere. jscpd's TypeScript clones (the budget's count,
+§10.5): 225 → 208.
+
+**Against the target.** The batch asked for at least 10 % (about 11,000 lines); R3 reached 1.8 %. The shapes with three
+or more copies were the dialogs, the fields, the cards, the titled sections, the back links, the clocks, three of the
+pickers and books' filter cells: K5 had already folded the problem, query, permission and frame shapes (§8.6), and what
+jscpd still finds in the two apps outside the tests is 119 clones of 1,343 lines, 97 of them pairs under 15 lines that
+differ in their words or one class (after the review's round, §16.3, 117 clones of 1,210 lines: all of them shared would
+take about 1 % more). The rest is each screen's own content: its columns, its copy, its layout and its logic. A
+formatter is no lever either: prettier at 200 columns makes the console longer (82,282 code lines where it then had
+81,852), so the apps are already about as dense as a formatter writes them. What the first round left, and what became
+of it (§16.3): the charts' frame is shared (four of its five copies). Not shared, and why: sales' and crm's pickers (two
+copies that differ from each other and from `useCombobox`: they wrap round, pick on click, name their options by
+position, close 150 and 120 ms after a blur, and sales' steps back from a product's variants on Esc and Backspace; one
+hook would need four switches for two call sites) and try's (always open); the charts' axis maxima (their steps differ);
+the form drawers (33 drawers, two of them forms, whose footers differ); the 33 dialogs whose footer differs (17 change
+it with a step, the rest carry a third button, a link or a body that is not one element); the fields whose one-element
+form would pass 240 columns; and 94 fields that moved in the first round with a layout no formatter writes, back in
+their `Field` (§16.3).
+
+### 16.3 The review's round
+
+The review of R3 found no change in behaviour and four problems; this round answers each.
+
+1. **The target.** Missed, as §16.2 says: 1.8 % against at least 10 %. The round shared what the first one left where a
+   kit makes each call site shorter and clearer and the code shorter in all: the charts' frame (`lib/chart.tsx`, four
+   copies; the fifth, ops' `MonthlyColumns`, would need the kit in `@owletly/ui`, which is the next point's problem).
+   Connect's and pilot's queue cards (two identical copies of 25 lines) were tried and put back: the shared card made
+   both call sites shorter and the console 9 lines longer. The rest of §16.2's list was surveyed and left, with the
+   reason given there. What jscpd still finds in the two apps outside their tests is 117 clones of 1,210 duplicated
+   lines (about 1 % of their 108,362 code lines), so no amount of sharing reaches 10 %; the lines left are each screen's
+   own. The other levers would change what the founder's rule protects: collapsing JSX text children onto one line saves
+   about 2,900 lines and shares nothing (layout only, which R3 does not do: point 4), and rewriting screens
+   as data (columns, forms from schemas) changes their markup. Whether the 25–35 % goal applies to the web apps is the
+   founder's to decide (§16.2).
+2. **The UI kit's budget.** `packages/ui` is 6,315 code lines against its budget of 6,255 (+60, +1.0 %), inside the 2 %
+   margin, and no budget was raised. The kits that both apps use (`FormDialog`, the field kit, `SectionCard`,
+   `RequiredMark`, `FieldsetError`: about 140 lines) have to live in the shared package: a copy in each app is the
+   duplication R3 removes, and they take about 2,000 lines out of the apps. This round took 23 lines out of the UI kit
+   itself (`FormDialog` lost `footerStart` and `submitIconEnd`, which no dialog used; the two-step forms share their code
+   box, `CodeInput`); jscpd finds one clone of five lines in the whole kit outside its tests, so sharing inside it has no
+   more to give. What could take
+   the rest is deleting the kit's public exports that nothing in the repository uses (`Divider`, `VisuallyHidden`,
+   `CardFooter`, `OWL_STATES`, `resolveProduct`: about 25 lines), which changes its `api-surface.txt` and is left for R4
+   to decide. R4 keeps the kit's budget at 6,255 and lowers the console's and ops'.
+3. **The 240-column ceiling.** Five of the lines the first round wrote were new lines over 240 columns: three
+   `SectionCard`s with their children on their opening line (checkout's "Day by day" and "By channel", shield's "Where
+   the probability came from"), whose children now sit on their own line, and two imports (closer's broadcast detail,
+   ops' system page), now one name per line as the repository writes a long import. The other lines the review counted
+   were over 240 columns before R3 and are two columns shorter now (their element lost a level of nesting). Counted over
+   the hand-written TypeScript of `apps` and `packages`: 319 lines over 240 columns before R3, 318 after. `budget.sh
+   width` (§10.5, `wide-lines 240 318` in `budget.txt`) now fails when the count grows, in CI too.
+4. **The layout of 94 fields.** The first round wrote 94 fields with the field's props on the tag line and the control's
+   below it (`<SelectField label=… error=…` then `value=…` one per line), a layout no formatter writes, where the kit's
+   one-prop-per-line form was no shorter than the `Field` it replaced. They are back in their `Field` and control, as
+   before R3 (a codemod checked each against the file at the batch's start; five by hand). Four ops files are formatted
+   by prettier at its defaults (80 columns, double quotes): R3's edits in them are now written that way too (merged onto
+   their own text with `git merge-file`), which leaves `RevenuePage.tsx`, `TaxPage.tsx`, `revenue/Holders.tsx` and
+   `tax/TaxCollected.tsx` each shorter than before R3.
+
+### 16.4 The second review
+
+The second review found no change in behaviour and no defect; it left three things open, answered here.
+
+1. **The target** is still missed, and sharing cannot reach it. jscpd at a finer grain than its budget's (30 tokens and
+   3 lines, a kit for every three-line repeat) finds about 3,400 duplicated lines in the two apps outside their tests
+   (TSX 3,218, TypeScript 212; its "javascript" row reads the same TSX files a second time): were every one of them shared
+   at no cost, the console and ops would lose about 3 % more, not the 8 % the target still needs. The one shape the
+   finders do not see, the mutations' `onSuccess` (a toast, a refresh of the list, a close), was surveyed too: of 282
+   `useOwletlyMutation` calls, 58 do only that, in 289 lines, and a helper that wrote each in one line would save about
+   230 lines before its own code and imports; the rest each do something of their own. The target is the founder's and
+   the orchestrator's to restate (§16.2); R3 stops at 1.8 %.
+2. **The UI kit's budget** is still 60 lines over, inside its margin. Its own code has nothing more to share (jscpd at
+   30 tokens finds four repeats of four or five lines: the owl's drawing, a schema-form field, the two-step forms), and the
+   only lever left, deleting its unused public exports, changes its `api-surface.txt` (§3), so it is R4's decision.
+3. **The charts' width after the table view.** Checkout's, pulse's and shield's daily charts observe the element they
+   mounted with; after "Show as table" and back the chart is a new element nobody observes, so it keeps the width it
+   had and no longer follows the window until the page remounts. It did so before R3 too (only billing's copy observed
+   again), so R3 kept it: the fix is `watch: table` at the three call sites of `useChartWidth`, a change in behaviour for
+   a bug batch, reported for the logbook.

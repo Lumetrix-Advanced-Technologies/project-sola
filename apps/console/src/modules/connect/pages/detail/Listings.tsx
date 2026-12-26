@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { can, connect, connectKeys, type Link, type LinkPatch, type LinkStatus } from '@owletly/sdk/modules/connect'
 import type { Product } from '@owletly/sdk/modules/stock'
-import { Badge, Button, DataTable, DateTime, Drawer, Field, IconButton, Input, Switch, cn, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, DataTable, DateTime, Drawer, Field, IconButton, Input, Switch, TextField, cn, useToast, type Column } from '@owletly/ui'
 import { NO_PERMISSION } from '../../lib/access'
 import { infoOf } from '../../lib/platforms'
 import { fieldError, problemMessage, ProblemNotice } from '../../lib/problem'
@@ -476,9 +476,7 @@ function LinkEditor({
             <Field label="Hold back (buffer)" help={`Empty = the channel’s ${defaultBuffer}`} error={qtyErr(buffer) ?? fieldError(patch.error, 'buffer_qty')}>
               <Input value={buffer} onChange={(e) => setBuffer(e.target.value)} inputMode="numeric" disabled={ro} />
             </Field>
-            <Field label="Show at most" help="Empty = no cap" error={qtyErr(max) ?? fieldError(patch.error, 'max_qty')}>
-              <Input value={max} onChange={(e) => setMax(e.target.value)} inputMode="numeric" disabled={ro} />
-            </Field>
+            <TextField label="Show at most" help="Empty = no cap" error={qtyErr(max) ?? fieldError(patch.error, 'max_qty')} value={max} onChange={(e) => setMax(e.target.value)} inputMode="numeric" disabled={ro} />
           </div>
           <div>
             <Button size="sm" disabled={ro || busy || (buffer.trim() === (l.buffer_qty ?? '') && max.trim() === (l.max_qty ?? ''))} onClick={saveQty}>

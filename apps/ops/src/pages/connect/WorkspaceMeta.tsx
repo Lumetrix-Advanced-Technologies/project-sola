@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { BellRing, RefreshCw, Unplug } from 'lucide-react'
-import { Badge, Button, Checkbox, DataTable, DateTime, Dialog, Field, Input, Skeleton, Tooltip, buttonClass, cn, type Column } from '@owletly/ui'
+import { Badge, Button, Checkbox, DataTable, DateTime, FormDialog, Skeleton, TextField, Tooltip, buttonClass, cn, type Column } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import {
@@ -396,51 +396,34 @@ function CapiDialog({ open, onClose, workspace, onRun }: { open: boolean; onClos
   const h = Number(hours)
   const invalid = !orderId.trim() && (!Number.isInteger(h) || h < 1 || h > 168)
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={onClose}
       title={`Resend Conversions API events for ${workspace}`}
       description="One order, or every event of the last hours (at most 168: Meta refuses events older than 7 days). Meta deduplicates on the event id, so a resend never double counts."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={running}
-            disabled={invalid}
-            onClick={async () => {
-              setRunning(true)
-              setError(null)
-              try {
-                await onRun(orderId.trim() ? { order_id: orderId.trim(), failed_only: failedOnly } : { since_hours: h, failed_only: failedOnly }, reason.trim())
-                onClose()
-              } catch (e) {
-                setError(e)
-              } finally {
-                setRunning(false)
-              }
-            }}
-          >
-            Resend
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form={false}
+      submitLabel="Resend"
+      pending={running}
+      submitDisabled={invalid}
+      onSubmit={async () => {
+        setRunning(true)
+        setError(null)
+        try {
+          await onRun(orderId.trim() ? { order_id: orderId.trim(), failed_only: failedOnly } : { since_hours: h, failed_only: failedOnly }, reason.trim())
+          onClose()
+        } catch (e) {
+          setError(e)
+        } finally {
+          setRunning(false)
+        }
+      }}
     >
-      <div className="flex flex-col gap-4">
-        <Field label="Order id" help="Leave empty to resend by time instead.">
-          <Input value={orderId} className="font-mono" spellCheck={false} onChange={(e) => setOrderId(e.target.value)} placeholder="01a2…" />
-        </Field>
-        <Field label="Last hours" error={!orderId.trim() && invalid ? 'Between 1 and 168.' : undefined}>
-          <Input type="number" min={1} max={168} value={hours} disabled={Boolean(orderId.trim())} onChange={(e) => setHours(e.target.value)} />
-        </Field>
-        <Checkbox label="Only events that failed" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} />
-        <Field label="Reason" help="Optional. Recorded in the audit log.">
-          <Input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-        {error ? <ProblemNotice error={error} compact /> : null}
-      </div>
-    </Dialog>
+      <TextField label="Order id" help="Leave empty to resend by time instead." value={orderId} className="font-mono" spellCheck={false} onChange={(e) => setOrderId(e.target.value)} placeholder="01a2…" />
+      <TextField label="Last hours" error={!orderId.trim() && invalid ? 'Between 1 and 168.' : undefined} type="number" min={1} max={168} value={hours} disabled={Boolean(orderId.trim())} onChange={(e) => setHours(e.target.value)} />
+      <Checkbox label="Only events that failed" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} />
+      <TextField label="Reason" help="Optional. Recorded in the audit log." value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+      {error ? <ProblemNotice error={error} compact /> : null}
+    </FormDialog>
   )
 }

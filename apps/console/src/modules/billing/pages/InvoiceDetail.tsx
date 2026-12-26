@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, CircleAlert, Download, FileCheck2, Link2 } from 'lucide-react'
+import { CircleAlert, Download, FileCheck2, Link2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { billing, billingKeys, type Invoice } from '@owletly/sdk/modules/billing'
-import { Button, Dialog, Field, Input, Money, Skeleton, Wordmark, buttonClass, cn, copyText, useToast } from '@owletly/ui'
+import { Button, FormDialog, Money, Skeleton, TextField, Wordmark, buttonClass, cn, copyText, useToast } from '@owletly/ui'
 import { BillingPage, InvoiceStatusPill } from '../components/bits'
 import { PayButton } from '../components/PayButton'
 import { INVOICE_KIND, RAIL_TEXT, billedBy } from '../lib/labels'
@@ -14,6 +14,7 @@ import { creditNoteSeller, invoiceTax, lineTax, missingText } from '../lib/tax'
 import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
 import { formatWhen } from '../../payments/lib/time'
+import { BackLink } from '../../../shell/AreaFrame'
 
 /**
  * One owletly invoice as a document: the regime's title (Bangladesh: "Tax Invoice", Mushak-6.3; Australia: "Tax
@@ -36,10 +37,7 @@ export function Component() {
   const inv = q.data
   const doc = inv ? invoiceTax(inv) : null
   const crumbs = (
-    <Link to="/billing/invoices" className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-3.5" aria-hidden="true" />
-      Invoices
-    </Link>
+    <BackLink to="/billing/invoices">Invoices</BackLink>
   )
 
   return (
@@ -398,33 +396,23 @@ function VdsDialog({ invoice, onClose }: { invoice: Invoice; onClose: () => void
     },
   })
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title="Record the Mushak-6.6 certificate"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} disabled={!number.trim() || !date} onClick={() => save.mutate()}>
-            Record certificate
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form={false}
+      bodyClassName="flex flex-col gap-4 text-sm"
+      submitLabel="Record certificate"
+      pending={save.isPending}
+      submitDisabled={!number.trim() || !date}
+      onSubmit={() => save.mutate()}
     >
-      <div className="flex flex-col gap-4 text-sm">
-        <p className="text-fg-muted">
-          The certificate you issued for the <Money minor={invoice.vds_withheld_minor ?? 0} currency={invoice.currency} /> of VAT you deducted at source on {invoice.number}.
-        </p>
-        <Field label="Certificate number">
-          <Input value={number} onChange={(e) => setNumber(e.target.value)} maxLength={64} autoFocus />
-        </Field>
-        <Field label="Certificate date">
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-      </div>
-    </Dialog>
+      <p className="text-fg-muted">
+        The certificate you issued for the <Money minor={invoice.vds_withheld_minor ?? 0} currency={invoice.currency} /> of VAT you deducted at source on {invoice.number}.
+      </p>
+      <TextField label="Certificate number" value={number} onChange={(e) => setNumber(e.target.value)} maxLength={64} autoFocus />
+      <TextField label="Certificate date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+    </FormDialog>
   )
 }

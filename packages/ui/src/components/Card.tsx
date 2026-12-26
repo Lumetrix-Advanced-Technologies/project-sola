@@ -49,3 +49,22 @@ export function CardBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>)
 export function CardFooter({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('flex items-center justify-end gap-2 border-t border-line px-5 py-3', className)} {...rest} />
 }
+
+export interface SectionCardProps extends Omit<CardProps, 'title'> {
+  title?: ReactNode
+  description?: ReactNode
+  actions?: ReactNode
+  headerClassName?: string
+  bodyClassName?: string
+}
+
+/** A card with its header (when it has a title, description or actions) and its body: most cards (compaction R3). */
+export function SectionCard({ title, description, actions, headerClassName, bodyClassName, children, ...card }: SectionCardProps) {
+  const header = title !== undefined || description !== undefined || actions !== undefined
+  return (
+    <Card {...card}>
+      {header ? <CardHeader title={title} description={description} actions={actions} className={headerClassName} /> : null}
+      <CardBody className={bodyClassName}>{children}</CardBody>
+    </Card>
+  )
+}
