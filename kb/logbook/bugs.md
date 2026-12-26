@@ -1608,10 +1608,10 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1551](#bug-1551) | 2026-12-26 | core/internal/modules/all (TestSeedData) | S4 | The seed-data snapshot hashed a migration's duration_ms, so it failed now and then | Fixed |
 | [BUG-1552](#bug-1552) | 2026-12-27 | apps/console (src/frames.test.ts) / tooling (knip) | S4 | knip checked no export of the console's .tsx files: frames.test.ts globbed them with import.meta.glob | Fixed |
 | [BUG-1553](#bug-1553) | 2026-12-27 | payments (connect_link_test.go), integrations/payment (simulator_test.go), pilot (approvals_integration_test.go, safety_integration_test.go) | S4 | Four more tamper tests could leave a token unchanged (the same flake as BUG-1535 and BUG-1538) | Fixed |
-| [BUG-1554](#bug-1554) | 2026-12-27 | billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState) | S4 | Several link-token parsers accept non-canonical base64 spellings of a valid token | Open |
+| [BUG-1554](#bug-1554) | 2026-12-27 | billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState) | S4 | Several link-token parsers accept non-canonical base64 spellings of a valid token | Fixed |
 | [BUG-1555](#bug-1555) | 2026-12-27 | packages/sdk (src/modules/payments.ts) | S4 | The SDK's NagadProviderName doc still called Nagad a first-class, default-enabled shopper rail | Fixed |
-| [BUG-1556](#bug-1556) | 2026-12-27 | apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx) | S4 | Console: three comments still say a symbol is exported for the tests after knip --fix made it file-local | Open |
-| [BUG-1557](#bug-1557) | 2026-12-27 | books (admin.go provisionBooks) | S4 | Books seeder's quiet provision skips the audit row even when it adds a new fiscal year's periods | Open |
+| [BUG-1556](#bug-1556) | 2026-12-27 | apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx) | S4 | Console: three comments still say a symbol is exported for the tests after knip --fix made it file-local | Fixed |
+| [BUG-1557](#bug-1557) | 2026-12-27 | books (admin.go provisionBooks) | S4 | Books seeder's quiet provision skips the audit row even when it adds a new fiscal year's periods | Fixed |
 | [BUG-1558](#bug-1558) | 2026-12-27 | checkout (tests) | S4 | checkout test fake catalog: the missing map was never written | Fixed |
 | [BUG-1559](#bug-1559) | 2026-12-27 | play (tests) | S4 | play test fake contacts: the merged-contact alias map was never written | Fixed |
 | [BUG-1560](#bug-1560) | 2026-12-27 | integrations/courier (shield) | S4 | Courier adapters treat an answer whose body could not be read as an empty success | Fixed |
@@ -1619,9 +1619,9 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1562](#bug-1562) | 2026-12-27 | integrations/messaging (notify) | S4 | Alpha SMS status poll writes the API key into the logs on a transport error | Fixed |
 | [BUG-1563](#bug-1563) | 2026-12-27 | integrations (channel wire tests) | S4 | WhatsApp FetchMedia wire scenarios never reach the media download they claim to pin | Fixed |
 | [BUG-1564](#bug-1564) | 2026-12-27 | integrations/wallet (bKash v1.2.0-beta and Nagad, through wallet.call) and integrations/courier (shield) | S3 | bKash v1, Nagad and the couriers read a 2xx whose body never arrived as an empty answer (a bKash v1 refund the wallet may have executed reads as failed) | Fixed |
-| [BUG-1565](#bug-1565) | 2026-12-27 | integrations/courier + shield (dispatch.go) | S3 | A courier booking whose answer is lost has no way to be settled | Open |
-| [BUG-1566](#bug-1566) | 2026-12-27 | integrations/messaging (sms.go do) | S4 | The SMS routes ignore a cut-off answer body | Open |
-| [BUG-1567](#bug-1567) | 2026-12-27 | integrations/payment (stripe.go call, sslcommerz_transport.go call) | S4 | Stripe and SSLCommerz accept a 2xx whose body arrived cut off | Open |
+| [BUG-1565](#bug-1565) | 2026-12-27 | integrations/courier + shield (dispatch.go) | S3 | A courier booking whose answer is lost has no way to be settled | Fixed |
+| [BUG-1566](#bug-1566) | 2026-12-27 | integrations/messaging (sms.go do) | S4 | The SMS routes ignore a cut-off answer body | Fixed |
+| [BUG-1567](#bug-1567) | 2026-12-27 | integrations/payment (stripe.go call, sslcommerz_transport.go call) | S4 | Stripe and SSLCommerz accept a 2xx whose body arrived cut off | Fixed |
 | [BUG-1568](#bug-1568) | 2026-12-27 | integrations/ikit (SafeURL, SafeURLError) + integrations/messaging (config.go ParseServerURL) | S4 | An SMTP/POP3 URL whose password has an unescaped '/', '?' or '#' still prints the password when it fails to parse | Fixed |
 | [BUG-1569](#bug-1569) | 2026-12-27 | integrations/messaging (config.go ParseServerURL) | S4 | ParseServerURL's 'bad port' error quotes the numeric start of an SMTP/POP3 password | Fixed |
 | [BUG-1570](#bug-1570) | 2026-12-27 | integrations/courier (httpjson.go call, redx.go CancelParcel, steadfast/pathao CustomerHistory) | S4 | An empty 2xx to RedX CancelParcel and to courier CustomerHistory is now an outage | Fixed |
@@ -1631,8 +1631,24 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1574](#bug-1574) | 2026-12-27 | tooling (local dev environment) | S4 | The golangci-lint in ~/go/bin cannot lint Go 1.27 code | Open |
 | [BUG-1575](#bug-1575) | 2026-12-27 | packages/ui | S4 | packages/ui tests are 1.9 % over their budget, close to the 2 % margin | Open |
 | [BUG-1576](#bug-1576) | 2026-12-27 | services/core/internal/modules/all (snapshot tool seeddata_integration_test.go) | S3 | TestSeedData is flaky under parallel load: schema_migrations.applied_at escapes the time mask | Fixed |
+| [BUG-1577](#bug-1577) | 2026-12-27 | shield (dispatch.go bookParcel) | S3 | A failed take-back of a settlement's parcel is only logged | Fixed |
+| [BUG-1578](#bug-1578) | 2026-12-27 | shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry) | S2 | BUG-1565 race fixes do nothing in production: Steadfast, the only courier whose settlements book parcels, has no cancel API | Fixed |
+| [BUG-1579](#bug-1579) | 2026-12-27 | shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking) | S4 | A settle job for a courier disabled since the booking ends Permanent with no note when its credentials are gone | Fixed |
+| [BUG-1580](#bug-1580) | 2026-12-27 | shield (dispatch.go applyTracking, noteLiveParcel) | S4 | A cancelled shipment's needs_attention has no way to be cleared | Open |
+| [BUG-1581](#bug-1581) | 2026-12-27 | shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel) | S4 | When an order cancel retries and the courier refuses to cancel a parcel a settlement recorded, it is only logged | Open |
+| [BUG-1582](#bug-1582) | 2026-12-27 | shield (dispatch.go bookParcel, claimBooking with settles=false) | S4 | A concurrent booking that loses never takes back or records its own parcel | Open |
+| [BUG-1583](#bug-1583) | 2026-12-27 | shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable) | S4 | A manual courier booking during a courier outage answers 500 internal | Open |
+| [BUG-1584](#bug-1584) | 2026-12-27 | integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go) | S4 | Steadfast's lookup cannot give a found parcel's tracking code | Open |
+| [BUG-1585](#bug-1585) | 2026-12-27 | shield (dispatch_unknown.go, runBookParcel) | S4 | A cancelled order can leave a booking_unknown shipment and an orphaned parcel at the courier | Fixed |
+| [BUG-1586](#bug-1586) | 2026-12-27 | shield (dispatch.go bookParcel, dispatch_unknown.go) | S3 | Settling an unknown courier booking that was never made books the parcel with the COD of the lost attempt | Fixed |
+| [BUG-1587](#bug-1587) | 2026-12-27 | shield (dispatch.go cancelShipment, dispatch_unknown.go) | S4 | An operator-cancelled booking_unknown shipment stays flagged needs_attention | Open |
+| [BUG-1588](#bug-1588) | 2026-12-27 | shield (dispatch.go bookParcel final tx) | S4 | Concurrent settlements of an unknown courier booking are not serialised | Fixed |
+| [BUG-1589](#bug-1589) | 2026-12-27 | shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go) | S2 | Cancelling the order of an unknown courier booking auto-cancels the shipment and clears its attention flag, orphaning a possibly live COD parcel | Fixed |
+| [BUG-1590](#bug-1590) | 2026-12-27 | shield (dispatch.go bookParcel orphan branch) | S3 | A failed settlement write cancels the courier's original parcel that the lookup found | Fixed |
+| [BUG-1591](#bug-1591) | 2026-12-27 | shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking) | S2 | A settlement write that fails because the order was cancelled leaves its newly created courier parcel live | Fixed |
+| [BUG-1592](#bug-1592) | 2026-12-27 | shield (dispatch.go cancelShipment) | S3 | cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock | Fixed |
 
-Next free number: **BUG-1577**.
+Next free number: **BUG-1593**.
 
 ---
 
@@ -17759,13 +17775,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1554
 
-**Several link-token parsers accept non-canonical base64 spellings of a valid token** · 2026-12-27 · billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState) · **S4** · Open
+**Several link-token parsers accept non-canonical base64 spellings of a valid token** · 2026-12-27 · billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState) · **S4** · Fixed
 
 * **Found by:** compaction round 2 builders and reviewers
 * **Symptom:** A token whose last character has different padding bits (for example ...A versus ...B where only the top bits count) verifies as the same token. Harmless, because the MAC is identical, but each token has a few aliases. platform/linktoken refuses them already (Strict decoding, with a test).
 * **Root cause:** These parsers decode with base64.RawURLEncoding rather than RawURLEncoding.Strict().
 * **Fix:** Not changed in F4, because the compaction allows no behaviour change; the tests were fixed instead. Suggested: decode with .Strict() (an alias would answer 404), with a test like linktoken's alias case.
 * **Links:** module `billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState)`
+* **Note (2026-12-27):** Every signed-token parser (billing parseLink, payments return token and Stripe link state, pilot parseSigned, notify unsubscribe, shield advance token, the payment simulator) decodes with base64.RawURLEncoding.Strict(), and shield's advance signature is compared as the exact lower-case hex: tamper.Alias/Aliases (checked in TestSymbolAlwaysChangesTheDecodedBytes) drive alias cases in TestDecideTokenSignedRotatedAndExpiring, TestReturnTokens, TestLinkTokens, TestUnsubscribeTokens, TestSimulatorPaymentApprove and TestAdvanceTokenHasOneSpelling, each failing on the lenient decoder.
 
 ### BUG-1555
 
@@ -17779,23 +17796,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1556
 
-**Console: three comments still say a symbol is exported for the tests after knip --fix made it file-local** · 2026-12-27 · apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx) · **S4** · Open
+**Console: three comments still say a symbol is exported for the tests after knip --fix made it file-local** · 2026-12-27 · apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx) · **S4** · Fixed
 
 * **Found by:** compaction round 2 builders and reviewers
 * **Symptom:** The doc comments of signInMessage, resetProblem and SignupProblem say they are exported for the tests, but none is exported any more and no test imports them.
 * **Root cause:** F4 removed the export keyword from 115 symbols used only in their own file (knip --fix) and left these comments as they were.
 * **Fix:** Drop 'Exported for the tests' / '(exported for the tests)' from the three comments.
 * **Links:** module `apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx)`
+* **Note (2026-12-27):** The stale 'exported for the tests' comments of signInMessage, resetProblem and SignupProblem are gone (F4 made those symbols file-local). recoveryMessage's comment went too, but not because it was false: the function is exported for the sign-up, reset and verify pages and is also imported and tested by ForgotPage.test.tsx (line 8, line 49), so 'for the tests' was only part of the reason, and the export speaks for itself. Comments only; console typecheck, lint and tests green.
 
 ### BUG-1557
 
-**Books seeder's quiet provision skips the audit row even when it adds a new fiscal year's periods** · 2026-12-27 · books (admin.go provisionBooks) · **S4** · Open
+**Books seeder's quiet provision skips the audit row even when it adds a new fiscal year's periods** · 2026-12-27 · books (admin.go provisionBooks) · **S4** · Fixed
 
 * **Found by:** compaction round 2 builders and reviewers
 * **Symptom:** provisionBooks(quiet=true) leaves out the audit row when no company was created or renamed and no accounts, taxes or journals were created. Periods inserted by ensurePeriods are not counted, so a seed pass that only adds a new fiscal year's periods writes no audit row.
 * **Root cause:** The quiet condition checks created, renamed and res.Accounts+res.Taxes+res.Journals, but not whether ensurePeriods inserted anything.
 * **Fix:** Have ensurePeriods report how many periods it inserted, and include that count in the quiet check, or accept the gap and document it.
 * **Links:** module `books (admin.go provisionBooks)`
+* **Note (2026-12-27):** ensurePeriods is addPeriods, which counts the periods it inserted, and provisionBooks(quiet) audits whenever that count is not zero: books TestQuietProvisionAuditsWhatItWrote (no row for a pass that changes nothing, one for a pass that only opens the next fiscal year; fails without the fix).
 
 ### BUG-1558
 
@@ -17869,33 +17888,36 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1565
 
-**A courier booking whose answer is lost has no way to be settled** · 2026-12-27 · integrations/courier + shield (dispatch.go) · **S3** · Open
+**A courier booking whose answer is lost has no way to be settled** · 2026-12-27 · integrations/courier + shield (dispatch.go) · **S3** · Fixed
 
 * **Found by:** compaction round 2 builders and reviewers
 * **Symptom:** When a Steadfast, Pathao or RedX booking's 2xx answer is lost (transport error after sending, cut off, empty), shield's booking fails with a retryable 503. If the courier did book the parcel, a retry with the same merchant ref is refused by Steadfast ('invoice has already been taken'), and at the other couriers it may create a second parcel. Owletly never learns the first parcel's tracking id.
 * **Root cause:** courier.Provider has no lookup by merchant ref, so an unknown booking outcome cannot be settled by a query as wallet payments are.
 * **Fix:** Add a lookup by merchant ref (Steadfast status_by_invoice, Pathao and RedX equivalents) and have shield's booking try it on ikit.ErrUnavailable before failing or re-booking.
 * **Links:** module `integrations/courier + shield (dispatch.go)`
+* **Note (2026-12-27):** A courier booking whose request may have reached the courier but whose answer was lost (courier.BookingUnknown) is recorded as a shipment holding the order's place (booked, no tracking, courier status booking_unknown, needs attention), never booked under another ref, and settled by courier.ParcelFinder (simulator, Steadfast status_by_invoice) from a settle job or the next booking, or by an operator's cancel where the courier cannot tell: shield TestBookingWhoseAnswerWasLostIsSettledByTheCourier (booked and not booked) and TestBookingWhoseOutcomeIsUnknownIsSettledByAnOperator, courier TestBookingUnknownOnlyWhenTheRequestMayHaveReachedTheCourier, golden courier-steadfast/pathao/redx re-recorded. After review: the settling write locks the shipment row (shield claimBooking), so overlapping settlements settle it once, and a settlement that finds the row settled with another parcel, or cancelled by an operator meanwhile, writes nothing and cancels its parcel at the courier (before, it turned the cancelled shipment back into a booked one). A parcel booked at settlement (the courier had none) collects the COD due now, which is also written to the row; a parcel found keeps the COD it was booked with. The operator's cancel clears needs_attention. The settle job is queued only for a courier with a lookup. New tests, each failing on the code before the review fixes except the first, which covers the Steadfast branch: TestBookingTheCourierFindsWithoutItsTrackingCodeIsLeftToAnOperator (note once, job done, attention queue emptied by the cancel), TestSettledBookingCollectsTheCODOfItsParcel (found / booked now), TestOverlappingSettlementsSettleTheBookingOnce (8 concurrent bookings), TestBookingCancelledWhileItIsSettledStaysCancelled. Second review: an order cancelled while its booking is unknown no longer closes it silently (abortOnCancel took the booking_unknown row as an ordinary booked shipment, cancelled it with no courier call and cleared needs_attention): shield closeUnknownBooking runs the courier's lookup and cancels the shipment when there is no parcel, cancels a parcel found with its tracking id at the courier and then the shipment, and otherwise leaves the shipment booked and in the attention queue with a note for the operator. A settlement whose booking write fails no longer cancels a parcel the next settlement will find (it could cancel the parcel it only found, after which the next settlement recorded a cancelled parcel as booked), and no longer answers success for that failed write (a fall-through the new test exposed). A booking under the ref that fails at settlement is looked up once more, so a settlement that Steadfast refuses because another settlement took the ref answers that parcel instead of 422 courier_rejected. A courier the merchant has disabled since is never asked (a note for the operator). New tests, each failing without its fix: TestCancelledOrderClosesItsUnknownBooking (no parcel / booked / lookup down / courier will not cancel), TestSettlementWhoseWriteFailsKeepsTheParcelItFound, TestSettlementRefusedAfterAnotherBookedTheRefAnswersThatParcel, TestUnknownBookingWithADisabledCourierIsLeftToAnOperator; TestOverlappingSettlementsSettleTheBookingOnce now also runs the booked-now cases, with the simulator answering a taken ref and refusing it (courier.Simulator RefuseTakenRefs; BeforeFind became Before(op)). Third review: two races that left a live COD parcel at the courier for a cancelled order and shipment, with no note and needs_attention cleared, are closed. (A) A settlement whose write fails now takes its parcel back unless a settlement follows (shield settlementFollows: the booking still unknown and the order not cancelled, or the row settled with this very parcel), because a cancelled order is settled by nobody and its cancel may have asked the courier before the parcel existed: TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack drives the interleaving with the simulator's Before(create) and new After(find) hooks and fails without the fix. (B) cancelShipment starts again when, under the row lock, the shipment has a tracking code it did not read, so the parcel a settlement recorded meanwhile is cancelled at the courier too: TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier (the cancel waits on the settlement's row lock, driven from the fake sales' AttachTracking inside the settlement's transaction) fails without the fix. Also: the settle job carries the booking it settles (bookJob.settles), books nothing once that booking is settled or cancelled, and notes a courier disabled since on the shipment instead of ending as a permanent failure (TestUnknownBookingWithADisabledCourierIsLeftToAnOperator, now for a booking by hand and for the settle job); a parcel the lookup finds cancelled at the courier is never recorded as booked (TestUnknownBookingWhoseParcelIsCancelledAtTheCourierIsLeftToAnOperator); TestCancelledOrderClosesItsUnknownBooking gained Steadfast's lookup that answers without a tracking code; shield.md says what a 201 with a cancelled shipment means. Fourth review: Steadfast, the one live courier with a lookup and so the one where a settlement books a parcel, has no cancel API, so the take-backs of (A), of an orphan and the retried cancel of (B) were only a Warn log line there. A parcel Owletly booked and cannot take back at the courier (ErrUnsupported or any refusal) is now never only logged (shield noteLiveParcel / leaveLiveParcel): the booking goes to the needs_attention queue with a note naming the parcel and its merchant ref, audited as shield.parcel.not_cancelled; a booking still unknown records the parcel as its own tracking code, so the concurrent cancel neither clears its attention nor misses the parcel; a cancelled booking or one settled with another parcel keeps its own; a new booking whose write failed has no row, so the audit row goes under the order. The retried cancel of (B) that the courier cannot cancel leaves the cancelled shipment in the attention queue with the same note. A courier disabled since is now checked before its adapter is resolved, so the note is written when its credentials are gone too. The simulator's lost-answer switch now loses the answer for a taken ref too. Tests failing without their fix: the 'the courier cannot cancel it' subtests of TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier and TestBookingCancelledWhileItIsSettledStaysCancelled, the new TestBookingWhoseWriteFailsTakesItsParcelBack, TestUnknownBookingWithADisabledCourierIsLeftToAnOperator (credentials removed with shield.UnresolveCourierForTest) and courier TestSimulatorDeterminism (lost answer for a taken ref).
 
 ### BUG-1566
 
-**The SMS routes ignore a cut-off answer body** · 2026-12-27 · integrations/messaging (sms.go do) · **S4** · Open
+**The SMS routes ignore a cut-off answer body** · 2026-12-27 · integrations/messaging (sms.go do) · **S4** · Fixed
 
 * **Found by:** compaction round 2 builders and reviewers
 * **Symptom:** `do` drops the error from io.ReadAll. A 2xx send answer cut off part way reads as 'unreadable answer' (a temporary error, retried), and the gateway may already have sent the SMS: a duplicate SMS. A cut-off answer that still parses is taken as an answer.
 * **Root cause:** messaging's `do` reads the body with io.ReadAll and ignores the read error.
 * **Fix:** Return the read error and treat a sent-but-unreadable SMS as delivered-unknown (a status poll or receipt settles it) rather than retrying the send.
 * **Links:** module `integrations/messaging (sms.go do)`
+* **Note (2026-12-27):** messaging's do returns the read error: a 2xx whose answer cannot be read is answerLost, and every SMS route answers it as accepted with NoteAnswerLost (never retried, never sent on the next route), a chat post as posted: notify TestSMSWhoseAnswerWasLostIsSentOnce (before, the next route sent the SMS again) and new golden scenarios in messaging-sslwireless/alphasms/twilio/android/chat.
 
 ### BUG-1567
 
-**Stripe and SSLCommerz accept a 2xx whose body arrived cut off** · 2026-12-27 · integrations/payment (stripe.go call, sslcommerz_transport.go call) · **S4** · Open
+**Stripe and SSLCommerz accept a 2xx whose body arrived cut off** · 2026-12-27 · integrations/payment (stripe.go call, sslcommerz_transport.go call) · **S4** · Fixed
 
 * **Found by:** compaction round 2 builders and reviewers
 * **Symptom:** Neither checks Response.ReadErr. A truncated answer that still decodes as JSON is taken as complete. One that does not decode is a retryable outage, which is safe for Stripe (idempotency keys) but not clearly so for SSLCommerz refunds.
 * **Root cause:** The read error from ikit.Do is not checked on these money paths.
 * **Fix:** Apply resp.Unreadable() on their 2xx paths. For an SSLCommerz refund, map an unreadable answer to provider_outcome_unknown, as bKash's is.
 * **Links:** module `integrations/payment (stripe.go call, sslcommerz_transport.go call)`
+* **Note (2026-12-27):** Stripe's and SSLCommerz's call apply ikit.Response.Unreadable on 2xx answers (Stripe: retryable outage under its idempotency key; an SSLCommerz refund becomes pending provider_outcome_unknown, which payments hands to the merchant as it does bKash's): payments TestSSLCommerzRefundWhoseAnswerCannotBeReadIsNeverSentAgain (cut and empty) and new golden scenarios in payment-stripe and payment-sslcommerz (a cut-off Stripe refund was read as succeeded, a cut-off SSLCommerz refund as failed).
 
 ### BUG-1568
 
@@ -17972,6 +17994,7 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The installed binary was built with Go 1.26. CI runs it through `go run` with the current toolchain, so CI is not affected.
 * **Fix:** Not fixed (outside the batch). Rebuild ~/go/bin/golangci-lint with Go 1.27, or document the GOPROXY=file:// command in compaction.md §10.5.
 * **Links:** module `tooling (local dev environment)`
+* **Note (2026-12-27):** Not in F6's scope (local tooling, not code): ~/go/bin/golangci-lint is still v1.64.8 built with go1.26.5 and refuses the go1.27 module. F6 did not rebuild it, because replacing a tool binary in the shared environment is not a code change. CI is unaffected, since it runs the linter through go run. F6 checked its own packages with gofmt, go vet and staticcheck instead.
 
 ### BUG-1575
 
@@ -17982,6 +18005,7 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** R3's kits added their own tests to the UI kit. Budgets only go down, so the row stays at K6's figure.
 * **Fix:** Not a defect in the code. The next change that adds tests to the UI kit has to take as many test lines out, or raise the budget in a reviewed change. Written up in compaction.md §17.4.
 * **Links:** module `packages/ui`
+* **Note (2026-12-27):** Not exceeded: F6 changed no packages/ui test, so budget.sh still reports ts packages/ui tests at 2,899 against 2,846 (within the 2 % margin of 2,903); no action, as compaction.md §17.4 says.
 
 ### BUG-1576
 
@@ -17993,6 +18017,173 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Fix:** Treat applied_at like duration_ms: select `to_jsonb(t) - 'duration_ms' - 'applied_at'` for platform.schema_migrations. Alternatively, take `start` before testkit.NewDB. Either way this is a fix to the snapshot tool itself, and should be said so explicitly. The snapshot file only needs regenerating if it was written from a run whose mask was wrong.
 * **Links:** module `services/core/internal/modules/all (snapshot tool seeddata_integration_test.go)`
 * **Note (2026-12-27):** Fixed in 986c161: the masking window opens before testkit.NewDB; reproduced with a three-second pause after the build (fails before, passes after).
+
+### BUG-1577
+
+**A failed take-back of a settlement's parcel is only logged** · 2026-12-27 · shield (dispatch.go bookParcel) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A take-back can fail after a settlement has created a parcel (an orphan, or now a failed write with no settlement to follow). The courier refuses the cancel, or it has no cancel API: Steadfast and Pathao. Then the parcel stays live with its COD and the only trace is a Warn log line; the shipment gets no note and needs_attention is not set.
+* **Root cause:** bookParcel's take-back only logs a CancelParcel error. A note written on a row that is still unknown would also be cleared by the concurrent cancelShipment that clears needs_attention.
+* **Fix:** Fixed in F6's last round: noteLiveParcel and leaveLiveParcel put the booking in the attention queue with a note naming the parcel, audited shield.parcel.not_cancelled (TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, 'the courier cannot cancel it').
+* **Links:** module `shield (dispatch.go bookParcel)`
+
+### BUG-1578
+
+**BUG-1565 race fixes do nothing in production: Steadfast, the only courier whose settlements book parcels, has no cancel API** · 2026-12-27 · shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Race A: the order is cancelled while a Steadfast settlement books the ref its lookup had no parcel under. The settlement's write fails, the take-back CancelParcel answers ErrUnsupported and is only logged, and the order's cancel then cancels the shipment and clears needs_attention. The parcel stays live and collects COD on a cancelled order, and nothing records it. Race B: the retried cancel's CancelParcel answers ErrUnsupported, which isUnsupported() swallows, so the shipment is cancelled only in Owletly. The tests miss this because the simulator, registered as "steadfast", supports cancel.
+* **Root cause:** The take-back and the cancel retry both assume the courier can cancel. Only Steadfast (and the simulator) implements courier.ParcelFinder, and Steadfast.CancelParcel returns ErrUnsupported. A failed or unsupported cancel leaves no durable trace, and cancelShipmentOnce clears needs_attention on the unknown row.
+* **Fix:** Fixed in F6's last round: a parcel the courier cannot take back (ErrUnsupported or a refusal) is always recorded on the shipment with needs_attention and an audit row; the race tests run with cancel unsupported (three 'the courier cannot cancel it' subtests).
+* **Links:** module `shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry)`
+
+### BUG-1579
+
+**A settle job for a courier disabled since the booking ends Permanent with no note when its credentials are gone** · 2026-12-27 · shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A merchant disables a courier and removes its credentials while one of its bookings is unknown. s.d.Integr.Courier fails with integration_not_configured before settleBooking's disabled-courier check, so runBookParcel ends the settle job as Permanent with only a Warn log. The 'no longer enabled' note is never written on the shipment, and an HTTP booking returns integration_not_configured.
+* **Root cause:** bookParcel resolves the provider for existing.Courier before settleBooking checks cfg.EnabledCouriers.
+* **Fix:** Fixed in F6's last round: bookParcel checks the courier is enabled before resolving the adapter, so the note is written even without credentials (TestUnknownBookingWithADisabledCourierIsLeftToAnOperator).
+* **Links:** module `shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking)`
+
+### BUG-1580
+
+**A cancelled shipment's needs_attention has no way to be cleared** · 2026-12-27 · shield (dispatch.go applyTracking, noteLiveParcel) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A cancelled shipment with needs_attention stays in the attention queue for good. This already happened to a parcel the courier cancelled (applyTracking) and now also to a cancelled shipment holding a live parcel the courier would not cancel. The cancel endpoint returns early for an already-cancelled shipment, and no endpoint acknowledges an attention item.
+* **Root cause:** needs_attention is cleared only by cancelling an unknown booking. There is no resolve or acknowledge action.
+* **Fix:** Not fixed (it is older than F6). Suggested: an operator action that acknowledges an attention item, audited.
+* **Links:** module `shield (dispatch.go applyTracking, noteLiveParcel)`
+
+### BUG-1581
+
+**When an order cancel retries and the courier refuses to cancel a parcel a settlement recorded, it is only logged** · 2026-12-27 · shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Start: an order is cancelled while its booking is unknown, and a settlement records the parcel between the cancel's read and its lock. The cancel runs again, and on that run the courier refuses or is down (any error other than ErrUnsupported). Result: cancelShipment returns the error, abortOnCancel logs a Warn, and the shipment stays booked and settled without needs_attention while the order is cancelled and the parcel is live with its COD. This is latent: no live courier has both a lookup and a cancel API today.
+* **Root cause:** live is set only when isUnsupported(err) on the again run. Any other CancelParcel error returns before the transaction, and abortOnCancel swallows it.
+* **Fix:** On the again run, when CancelParcel fails with an error other than ErrUnsupported, note the shipment through leaveLiveParcel (attention, note, audit) before returning the error. Or have abortOnCancel note it.
+* **Links:** module `shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel)`
+
+### BUG-1582
+
+**A concurrent booking that loses never takes back or records its own parcel** · 2026-12-27 · shield (dispatch.go bookParcel, claimBooking with settles=false) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Two non-settlement bookings of the same order run at once and both get a parcel from the courier. The loser takes the winner's shipment and leaves its own parcel live with no cancel, no note and no audit. This is harmless only where the courier deduplicates the merchant ref.
+* **Root cause:** claimBooking returns write=false and orphan=false when an active shipment exists, so the take-back branch never runs for the loser's parcel. This is older than F6.
+* **Fix:** Mark it an orphan when the winner's tracking code differs from the loser's parcel.TrackingID, so the existing take-back and noteLiveParcel path runs.
+* **Links:** module `shield (dispatch.go bookParcel, claimBooking with settles=false)`
+
+### BUG-1583
+
+**A manual courier booking during a courier outage answers 500 internal** · 2026-12-27 · shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** POST /v1/shield/shipments while the courier is down, or after its answer was lost, answers 500 internal error, not a retryable 503. The console therefore cannot tell 'try again later' from a server fault.
+* **Root cause:** ikit.Unavailable is a plain wrapped error (ErrUnavailable), not an apperr, so httpx maps it to 500 internal. Shield's booking route returns it unchanged. The auto-dispatch job retries anyway, so only the manual route is affected.
+* **Fix:** Map ikit.ErrUnavailable to a 503 problem (e.g. integration_unavailable) at the shield boundary or in apperr.From. This changes handlers.txt and errors.txt, so it needs its own reviewed change. Not done in F6, which had to keep the API-shape snapshots unchanged; F6's tests expect the existing 500.
+* **Links:** module `shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable)`
+
+### BUG-1584
+
+**Steadfast's lookup cannot give a found parcel's tracking code** · 2026-12-27 · integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** When a Steadfast booking's answer was lost and status_by_invoice shows the parcel exists, shield cannot complete the shipment. It stays booking_unknown (needs attention, with an event note), and an operator must cancel the parcel in the Steadfast panel and in Owletly, then book again. There is no API to attach a tracking code by hand.
+* **Root cause:** Steadfast's status_by_invoice answers only {status, delivery_status}. Webhooks route only by courier-issued ids, which Owletly does not have for this parcel. Adding a manual 'attach tracking code' route would change the API shape.
+* **Fix:** A reviewed API change: an operator route to attach a tracking code to a booking_unknown shipment, or tracking by invoice for Steadfast. Also confirm whether Pathao and RedX offer a lookup by merchant order id, which their documentation as recorded here does not show.
+* **Links:** module `integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go)`
+
+### BUG-1585
+
+**A cancelled order can leave a booking_unknown shipment and an orphaned parcel at the courier** · 2026-12-27 · shield (dispatch_unknown.go, runBookParcel) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** If an order is cancelled while its booking is unknown, the settle job stops (not_ready_for_dispatch) and the shipment stays booked with no tracking code. A parcel the courier did book is never cancelled automatically.
+* **Root cause:** The settle path runs only through bookParcel, which refuses orders that are no longer ready for dispatch.
+* **Fix:** On sales.order.cancelled, close a booking_unknown shipment: look it up and cancel the parcel found, or cancel the shipment and leave it flagged for an operator.
+* **Links:** module `shield (dispatch_unknown.go, runBookParcel)`
+* **Note (2026-12-27):** Fixed in F6: cancelling the order runs closeUnknownBooking (dispatch_unknown.go), which looks the parcel up and cancels it, or leaves the shipment in the attention queue with a note; TestCancelledOrderClosesItsUnknownBooking.
+
+### BUG-1586
+
+**Settling an unknown courier booking that was never made books the parcel with the COD of the lost attempt** · 2026-12-27 · shield (dispatch.go bookParcel, dispatch_unknown.go) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An order whose booking answer was lost gets settled later. The courier's lookup says no parcel exists (ErrNoParcel), and the parcel is booked now under the same ref with the COD computed at the lost attempt. If the order was paid online, or its advance refunded, in between, the courier collects the wrong cash on delivery.
+* **Root cause:** In the unknown branch bookParcel overwrites req.CODAmountMinor and cod with existing.CODAmountMinor before settleBooking. That value is right only when the parcel already exists at the courier. When settleBooking falls through to CreateParcel, the freshly computed codDue(o, advPaid, advHeld) is thrown away.
+* **Fix:** Keep existing.CODAmountMinor only for a parcel FindParcel found. When the lookup answers ErrNoParcel, book with the current codDue and store that COD on the settled row (updateShipment does not write cod_amount_minor today). Add a shield test that changes the order's payments between the lost booking and the settlement.
+* **Links:** module `shield (dispatch.go bookParcel, dispatch_unknown.go)`
+* **Note (2026-12-27):** Fixed in F6: a parcel booked at settlement collects the COD due now, also written to the row, while a found parcel keeps its own; TestSettledBookingCollectsTheCODOfItsParcel.
+
+### BUG-1587
+
+**An operator-cancelled booking_unknown shipment stays flagged needs_attention** · 2026-12-27 · shield (dispatch.go cancelShipment, dispatch_unknown.go) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** After an operator settles an unknown booking by cancelling it (POST /v1/shield/shipments/{id}/cancel), the cancelled row keeps needs_attention=true. The needs-attention list keeps showing it after it has been dealt with.
+* **Root cause:** recordUnknownBooking sets NeedsAttention=true. cancelShipment does not clear it, and nothing else in shield ever clears the flag.
+* **Fix:** Clear needs_attention when an operator cancels a booking_unknown shipment (cancelShipment), and assert it in TestBookingWhoseOutcomeIsUnknownIsSettledByAnOperator.
+* **Links:** module `shield (dispatch.go cancelShipment, dispatch_unknown.go)`
+
+### BUG-1588
+
+**Concurrent settlements of an unknown courier booking are not serialised** · 2026-12-27 · shield (dispatch.go bookParcel final tx) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** The settle job, an auto-dispatch retry and a manual booking can overlap (auto retries at about 62s, settle job at 60s). They can then both update the same shipment and both publish shield.parcel.booked, AttachTracking and audit. If the second tx fails on the stale order status, its orphan path cancels at the courier the parcel the first tx recorded. Latent today, because only the simulator's FindParcel returns a tracking id.
+* **Root cause:** The settle path re-checks the row with activeShipment, which has no FOR UPDATE, and then UPDATEs it. The old insert path had the shipments_one_active unique index as a guard; the update path has nothing equivalent.
+* **Fix:** In the settle branch, lock the row (s.st.shipment(ctx, tx, existing.ID, true)), re-check bookingUnknown under the lock, and treat a row settled meanwhile as 'a concurrent settlement won' without calling CancelParcel.
+* **Links:** module `shield (dispatch.go bookParcel final tx)`
+* **Note (2026-12-27):** Fixed in F6: the settling write locks the shipment row and claimBooking decides under the lock; TestOverlappingSettlementsSettleTheBookingOnce.
+
+### BUG-1589
+
+**Cancelling the order of an unknown courier booking auto-cancels the shipment and clears its attention flag, orphaning a possibly live COD parcel** · 2026-12-27 · shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** After a booking whose answer was lost (booking_unknown, needs_attention), cancelling the order (sales.order.cancelled) cancels the shipment and takes it out of the needs_attention queue, with no courier lookup or cancel and no note. If the courier did book the parcel, it is picked up and delivered with COD for a cancelled order, and nobody is told.
+* **Root cause:** abortOnCancel cancels any active booked shipment through cancelShipment. That makes no courier call when tracking_code is NULL, and since F6 review fix (4) it sets needs_attention=false for every bookingUnknown row, whoever the caller is.
+* **Fix:** In abortOnCancel, handle booking_unknown separately. Where the courier implements courier.ParcelFinder, look the parcel up and cancel it, or note it. Otherwise cancel the shipment but keep needs_attention true, with an event telling the operator to check the courier panel. Clear needs_attention only on the operator's manual cancel route. Add an integration test: unknown booking, then order cancelled, then the shipment is still flagged or its parcel was looked up.
+* **Links:** module `shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go)`
+* **Note (2026-12-27):** Fixed in F6: abortOnCancel no longer cancels an unknown booking blindly; closeUnknownBooking keeps it in the attention queue unless the lookup proves no parcel or the parcel is cancelled at the courier; TestCancelledOrderClosesItsUnknownBooking, TestUnknownBookingWhoseParcelIsCancelledAtTheCourierIsLeftToAnOperator.
+
+### BUG-1590
+
+**A failed settlement write cancels the courier's original parcel that the lookup found** · 2026-12-27 · shield (dispatch.go bookParcel orphan branch) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A settlement finds the original parcel through FindParcel (RedX or simulator style, with a tracking id), but the booking transaction fails, for example on a transient DB error or an order transition error. The `err != nil \|\| orphan` branch then calls CancelParcel on that parcel. The shipment stays booking_unknown, and a later settlement can record the now-cancelled parcel as booked.
+* **Root cause:** The orphan-cancel branch written for parcels created in the same call now also runs for parcels that were only found by the lookup.
+* **Fix:** On the settle path, cancel only a parcel this call created (not a found one), or only when the transaction proved the order had moved on (for example not_ready_for_dispatch). Add a test with a failing transaction after a found parcel.
+* **Links:** module `shield (dispatch.go bookParcel orphan branch)`
+* **Note (2026-12-27):** Fixed in F6: a settlement whose write fails keeps the parcel its lookup found (the next settlement finds it again); TestSettlementWhoseWriteFailsKeepsTheParcelItFound.
+
+### BUG-1591
+
+**A settlement write that fails because the order was cancelled leaves its newly created courier parcel live** · 2026-12-27 · shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An order is cancelled while a settlement of its unknown booking runs. The courier keeps a live COD parcel, while the shipment is cancelled, needs_attention is cleared and no note is left.
+* **Root cause:** `if err != nil && !unknown \|\| orphan` never takes back the parcel when a settlement write fails. When the failure is Transition(dispatched) on a cancelled order, no later settlement runs (not_ready_for_dispatch), and the cancel's FindParcel may have run before CreateParcel.
+* **Fix:** Take the parcel back when this settlement created it (ErrNoParcel then CreateParcel) and the write failed, or when the order is no longer bookable. Or decide closeUnknownBooking's no-parcel outcome under the row lock. Add a deterministic test with sim.Before("create") cancelling the order and running abortOnCancel.
+* **Links:** module `shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking)`
+* **Note (2026-12-27):** Fixed in F6 (race A): a parcel this settlement created is taken back when its write fails or the order is no longer bookable, and recorded when the courier cannot cancel it; TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, TestBookingWhoseWriteFailsTakesItsParcelBack.
+
+### BUG-1592
+
+**cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock** · 2026-12-27 · shield (dispatch.go cancelShipment) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An operator cancels (or the order's cancel closes) an unknown booking while a settlement commits. The shipment is cancelled in Owletly, but the parcel just recorded stays live at the courier.
+* **Root cause:** The decision to call prov.CancelParcel uses the tracking code read before the tx. Under the lock, cur.TrackingCode is not checked again, and with F6 a booked row can go from no tracking code to tracked.
+* **Fix:** Inside the tx, if cur.TrackingCode != nil and the read copy had none, cancel at the courier first (or retry, or answer a conflict). Add a test with the settlement committing between the read and the lock.
+* **Links:** module `shield (dispatch.go cancelShipment)`
+* **Note (2026-12-27):** Fixed in F6 (race B): cancelShipment re-reads the tracking code under the row lock and cancels at the courier (or records the live parcel) before cancelling the row; TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier, TestBookingCancelledWhileItIsSettledStaysCancelled.
 
 ---
 
