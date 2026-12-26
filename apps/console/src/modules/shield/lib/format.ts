@@ -24,12 +24,6 @@ export function shortId(id: string | null | undefined): string {
   return id.slice(0, 8)
 }
 
-const BENGALI = /[ঀ-৿]/
-
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && BENGALI.test(s))
-}
-
 const DHAKA_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 /** The Asia/Dhaka calendar day of an instant: "2026-11-28". */

@@ -1,29 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query'
 import { Link2, Plus } from 'lucide-react'
-import type { Page, ProblemError } from '@owletly/sdk'
 import { checkout, checkoutKeys, type CheckoutLink, type LinkChannel, type LinkPurpose, type LinkState, type ListLinksParams } from '@owletly/sdk/modules/checkout'
-import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
-import {
-  Badge,
-  Button,
-  Card,
-  CardBody,
-  CardHeader,
-  CopyButton,
-  DataTable,
-  DateTime,
-  EmptyState,
-  Money,
-  PageContainer,
-  PageHeader,
-  Select,
-  Skeleton,
-  StatTile,
-  Tooltip,
-  type Column,
-} from '@owletly/ui'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, Card, CardBody, CardHeader, CopyButton, DataTable, DateTime, EmptyState, Money, PageContainer, PageHeader, Select, Skeleton, StatTile, Tooltip, type Column } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { validZone, zonePlace } from '../../../lib/zone'
 import { ContactName } from '../../closer/components/ContactName'
@@ -153,7 +134,6 @@ function linkWhat(l: CheckoutLink) {
 }
 
 export function Component() {
-  const client = useOwletlyClient()
   const navigate = useNavigate()
   const { linkId } = useParams()
   const [sp, setSp] = useSearchParams()
@@ -179,13 +159,7 @@ export function Component() {
       { replace: true },
     )
   const meta = useOwletlyQuery(checkoutKeys.meta(), (c, { signal }) => checkout.meta(c, { signal }), { staleTime: 5 * 60_000 })
-  const list = useInfiniteQuery<Page<CheckoutLink>, ProblemError, InfiniteData<Page<CheckoutLink>>, ReturnType<typeof checkoutKeys.links>, string | null>({
-    queryKey: checkoutKeys.links(filters),
-    queryFn: ({ pageParam, signal }) => checkout.listLinks(client, { ...filters, limit: 25, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (p) => p.next_cursor,
-    refetchInterval: 30_000,
-  })
+  const list = usePagedQuery(checkoutKeys.links(filters), (c, cursor, signal) => checkout.listLinks(c, { ...filters, limit: 25, cursor }, { signal }), { refetchInterval: 30_000 })
   const canManage = perms.can(PERM.linkManage)
   const search = sp.toString() ? `?${sp.toString()}` : ''
 
@@ -326,9 +300,7 @@ export function Component() {
               getRowId={(l) => l.id}
               selectedId={linkId}
               onRowClick={(l) => navigate(`/checkout/l/${l.id}${search}`)}
-              hasMore={list.hasNextPage}
-              onLoadMore={() => void list.fetchNextPage()}
-              loadingMore={list.isFetchingNextPage}
+              {...pagingProps(list)}
               caption="Checkout links"
               empty={
                 <EmptyState

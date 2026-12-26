@@ -3,10 +3,11 @@ import { RotateCw } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { connect, connectKeys, type RunKind, type SyncRun } from '@owletly/sdk/modules/connect'
 import { Button, Checkbox, DataTable, DateTime, Drawer, Field, JsonViewer, KeyValue, Select, StatusPill, useToast, type Column } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { NO_PERMISSION } from '../../lib/access'
 import { canReplay, formatDuration, replayStream, RUN_KIND_LABEL, RUN_STATUS } from '../../lib/health'
 import { PROBLEM_TEXT, problemMessage, ProblemNotice } from '../../lib/problem'
-import { useCursorList, useRefreshConnect } from '../../lib/queries'
+import { useRefreshConnect } from '../../lib/queries'
 import { importErrorText } from './Orders'
 import type { DetailProps } from './types'
 
@@ -57,7 +58,7 @@ export default function RunsTab({ connection: c, canManage, onTab }: DetailProps
   const { toast } = useToast()
   const refresh = useRefreshConnect()
   const params = kind ? { kind, limit: 50 } : { limit: 50 }
-  const list = useCursorList<SyncRun>([...connectKeys.runs(c.id, params), 'pages'], (cl, cursor, signal) => connect.listRuns(cl, c.id, { ...params, cursor }, { signal }))
+  const list = usePagedRows<SyncRun>([...connectKeys.runs(c.id, params), 'pages'], (cl, cursor, signal) => connect.listRuns(cl, c.id, { ...params, cursor }, { signal }))
   const replay = useOwletlyMutation((cl, r: SyncRun) => connect.syncNow(cl, c.id, { streams: [replayStream(r.kind)!], retry_failed: r.kind === 'orders_pull' }), {
     onSuccess: (res) => {
       toast({ tone: 'ok', title: 'Queued again', description: `${res.queued.join(', ') || 'Nothing'} will run in a moment. Refresh to see the new run.` })
@@ -144,9 +145,7 @@ export default function RunsTab({ connection: c, canManage, onTab }: DetailProps
           loading={list.isPending}
           onRowClick={setOpen}
           selectedId={open?.id}
-          hasMore={list.hasNextPage}
-          onLoadMore={() => void list.fetchNextPage()}
-          loadingMore={list.isFetchingNextPage}
+          {...pagingProps(list)}
           density="compact"
           caption={`Sync runs of ${c.display_name}`}
           empty={<p className="py-8 text-center text-sm text-fg-muted">{kind ? 'No runs of this kind yet.' : 'No sync has run yet. The first runs start within a minute of connecting.'}</p>}

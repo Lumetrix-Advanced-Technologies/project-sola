@@ -1,6 +1,5 @@
-import { identity, identityKeys, type Me, type Role } from '@owletly/sdk'
-import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
-import { hasPermission } from '../../connect/lib/access'
+import type { Me, Role } from '@owletly/sdk'
+import { hasPermission, useMe } from '../../../lib/me'
 
 /**
  * Permissions behind the Developer page (kb/architecture/open-platform.md §2-§3): API keys are identity's, webhook
@@ -34,8 +33,7 @@ interface DeveloperAccess {
 }
 
 export function useDeveloperAccess(): DeveloperAccess {
-  const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useMe()
   const perms = me.data?.permissions
   const roles = (me.data?.roles ?? []) as Role[]
   return {

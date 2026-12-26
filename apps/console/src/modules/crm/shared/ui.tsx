@@ -1,9 +1,9 @@
 import type { ReactNode, SVGProps } from 'react'
-import { Link, useLocation } from 'react-router'
 import { Globe, PenLine, Radio, ShieldAlert, ShieldCheck, ShieldQuestion, Store, type LucideIcon } from 'lucide-react'
 import { Badge, Tooltip, cn } from '@owletly/ui'
 import { channelLabel, LIFECYCLE, RISK_DECISION, riskBand, type LifecycleId } from './labels'
-import { hasBengali, tagLabel } from './format'
+import { hasBengali } from '../../../lib/bengali'
+import { tagLabel } from './format'
 
 /**
  * Text that may be Bengali (names, addresses, notes): sets lang="bn" so the Bengali font stack applies,
@@ -150,44 +150,6 @@ export function TagChip({ tag, onRemove, className }: { tag: string; onRemove?: 
         </button>
       ) : null}
     </span>
-  )
-}
-
-export interface AreaNavItem {
-  to: string
-  label: string
-  icon: LucideIcon
-  /** Active when the path matches; default: exact or a sub-path. */
-  match?: (pathname: string) => boolean
-}
-
-/** An area's own tab navigation (the sidebar lists one entry per area). Underline in the product colour. */
-export function AreaNav({ items, label, aside, className }: { items: AreaNavItem[]; label: string; aside?: ReactNode; className?: string }) {
-  const { pathname } = useLocation()
-  return (
-    <div className={cn('mb-6 flex min-w-0 items-center justify-between gap-3 border-b border-line', className)}>
-      <nav aria-label={label} className="owletly-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
-        {items.map((it) => {
-          const Icon = it.icon
-          const active = it.match ? it.match(pathname) : pathname === it.to || pathname.startsWith(`${it.to}/`)
-          return (
-            <Link
-              key={it.to}
-              to={it.to}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'flex h-11 shrink-0 items-center gap-1.5 border-b-2 text-sm outline-none transition-colors duration-150 focus-visible:text-fg',
-                active ? 'border-product font-medium text-fg' : 'border-transparent text-fg-subtle hover:text-fg',
-              )}
-            >
-              <Icon className="size-4" aria-hidden="true" />
-              {it.label}
-            </Link>
-          )
-        })}
-      </nav>
-      {aside ? <div className="flex shrink-0 items-center gap-2 pb-1">{aside}</div> : null}
-    </div>
   )
 }
 

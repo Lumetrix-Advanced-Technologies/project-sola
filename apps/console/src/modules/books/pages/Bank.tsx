@@ -8,7 +8,7 @@ import { Button, DataTable, EmptyState, Money, Select, type Column } from '@owle
 import { ImportStatementDialog } from '../components/ImportStatementDialog'
 import { BooksPage, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate } from '../lib/dates'
-import { useParamState } from '../lib/hooks'
+import { useParamState } from '../../../lib/hooks'
 import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice } from '../lib/problem'
 import { useAccounts } from '../lib/queries'

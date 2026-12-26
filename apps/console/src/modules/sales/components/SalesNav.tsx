@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { LayoutDashboard, ListOrdered, Undo2 } from 'lucide-react'
-import { AreaNav, type AreaNavItem } from '../../crm/shared/ui'
+import { AreaNav, type AreaTab } from '../../../shell/AreaFrame'
 
-const ITEMS: AreaNavItem[] = [
+const ITEMS: AreaTab[] = [
   { to: '/sales', label: 'Overview', icon: LayoutDashboard, match: (p) => p === '/sales' },
   { to: '/sales/orders', label: 'Orders', icon: ListOrdered },
   { to: '/sales/returns', label: 'Returns', icon: Undo2 },

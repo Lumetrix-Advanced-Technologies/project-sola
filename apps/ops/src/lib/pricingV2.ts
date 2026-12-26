@@ -16,7 +16,7 @@
  * pack. Pure helpers; every other field of the setting is kept as read.
  */
 import { formatMoney } from '@owletly/ui'
-import { isIsoDate, parsePrice, priceInput, type Approval } from './catalog'
+import { parsePrice, priceInput, type Approval } from './catalog'
 
 export type PricingStatus = 'proposal' | 'approved'
 type TierKind = 'free' | 'payg' | 'plan' | 'add_on'
@@ -405,4 +405,3 @@ export function pricingPatch(p: PricingV2): Record<string, unknown> {
   return { pricing: p }
 }
 
-export { isIsoDate }

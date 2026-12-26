@@ -32,6 +32,7 @@ import {
   useToast,
   type Column,
 } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { ShieldPage } from '../components/ShieldPage'
 import { DecisionBadge, FilterBar, Gate, LabelPill, OrderCell } from '../components/bits'
 import { AdvanceCard, CallAttempt, advanceWallet, refundOverdue, refundOwed } from '../components/Panels'
@@ -40,7 +41,7 @@ import { CallLink, ManualCallDrawer, awaitsCall } from '../components/ManualCall
 import { ProblemNotice, problemMessage } from '../lib/problem'
 import { ADVANCE_MODE, ADVANCE_STATUS, CALL_STATUS, VERIFICATION_STATE, VOICE_OUTCOME, VOICE_STATES } from '../lib/labels'
 import { duration } from '../lib/format'
-import { useCursorList, useOrderLookup, useShieldSettings } from '../lib/queries'
+import { useOrderLookup, useShieldSettings } from '../lib/queries'
 import { useNow } from '../lib/time'
 import { NO_PERMISSION, PERM, usePermissions } from '../lib/permissions'
 
@@ -121,7 +122,7 @@ function VoiceTab({ open, loading }: { open: Verification[] | undefined; loading
   const settings = useShieldSettings()
   const max = settings.data?.settings.voice_max_attempts
   const inProgress = (open ?? []).filter((v) => (VOICE_STATES as string[]).includes(v.state))
-  const calls = useCursorList<VoiceCall>(shieldKeys.voiceCalls({ status }), (c, cursor, signal) =>
+  const calls = usePagedRows<VoiceCall>(shieldKeys.voiceCalls({ status }), (c, cursor, signal) =>
     shield.listVoiceCalls(c, { status: status || undefined, cursor, limit: 50 }, { signal }),
   )
   const orders = useOrderLookup([...inProgress.map((v) => v.order_id), ...(calls.rows?.map((c) => c.order_id) ?? [])])
@@ -253,9 +254,7 @@ function VoiceTab({ open, loading }: { open: Verification[] | undefined; loading
           getRowId={(c) => c.id}
           onRowClick={setSelected}
           selectedId={selected?.id}
-          hasMore={calls.hasNextPage}
-          onLoadMore={() => void calls.fetchNextPage()}
-          loadingMore={calls.isFetchingNextPage}
+          {...pagingProps(calls)}
           empty={
             <EmptyState
               size="sm"
@@ -345,7 +344,7 @@ function AdvanceTab() {
   const [status, setStatus] = useState<AdvanceStatus | ''>('')
   const [picked, setSelected] = useState<AdvancePayment | null>(null)
   const perms = usePermissions()
-  const list = useCursorList<AdvancePayment>(shieldKeys.advancePayments({ status }), (c, cursor, signal) =>
+  const list = usePagedRows<AdvancePayment>(shieldKeys.advancePayments({ status }), (c, cursor, signal) =>
     shield.listAdvancePayments(c, { status: status || undefined, cursor, limit: 50 }, { signal }),
   )
   // the drawer follows the list: after a refund or a payment the refetched row replaces the snapshot
@@ -454,9 +453,7 @@ function AdvanceTab() {
         getRowId={(p) => p.id}
         onRowClick={setSelected}
         selectedId={selected?.id}
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           <EmptyState
             size="sm"

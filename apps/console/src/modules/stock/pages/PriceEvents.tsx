@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, Clock, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, Clock, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type PriceEvent, type PriceEventInput, type PriceEventKind, type PriceEventPatch, type PriceEventScope } from '@owletly/sdk/modules/stock'
@@ -17,7 +17,6 @@ import {
   Field,
   IconButton,
   Input,
-  Menu,
   Select,
   Skeleton,
   cn,
@@ -28,7 +27,7 @@ import {
   type Column,
 } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
-import { Bn, Gate, Segmented } from '../components/bits'
+import { Bn, Gate, MoreMenu, Segmented } from '../components/bits'
 import { YearTimeline, type TimelineBar } from '../components/YearTimeline'
 import { ProductPicker } from '../components/ProductPicker'
 import { eventDiscount } from '../components/PricePreview'
@@ -513,18 +512,13 @@ export function Component() {
       cell: (e) =>
         canEdit(e) ? (
           <span onClick={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()}>
-            <Menu
-              align="end"
+            <MoreMenu
+              label={`Actions for ${e.name}`}
               width={180}
               items={[
                 { id: 'edit', label: 'Edit', icon: <Pencil />, onSelect: () => setEditing(e) },
                 { id: 'delete', label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => setDeleting(e) },
               ]}
-              trigger={(p) => (
-                <IconButton {...p} aria-label={`Actions for ${e.name}`} size="sm">
-                  <MoreHorizontal />
-                </IconButton>
-              )}
             />
           </span>
         ) : null,

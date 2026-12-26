@@ -4,10 +4,11 @@ import { ArrowRight, Ban, PackageCheck, RotateCw, Truck } from 'lucide-react'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { channelRemittedTax, connect, connectKeys, isReadyToShipQueued, readyToShipLink, type OrderLink, type OrderLinkState } from '@owletly/sdk/modules/connect'
 import { Badge, Button, DataTable, DateTime, Money, OwlSpinner, buttonClass, cn, useToast, type Column } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { NO_PERMISSION } from '../../lib/access'
 import { infoOf, remittedTaxNote } from '../../lib/platforms'
 import { problemMessage, ProblemNotice } from '../../lib/problem'
-import { useCursorList, useRefreshConnect } from '../../lib/queries'
+import { useRefreshConnect } from '../../lib/queries'
 import { QUEUE_POLL_MS, clearRtsQueued, markRtsQueued, rtsDone, rtsState, useRtsQueue } from '../../lib/rtsQueue'
 import { DismissImportDialog } from '../../components/DismissImportDialog'
 import { actorName } from './Overview'
@@ -158,7 +159,7 @@ export default function OrdersTab({ connection: c, canManage }: DetailProps) {
   const name = infoOf(c.platform).short
   const gone = c.status === 'disconnected'
   const filter = { connection_id: c.id, ...(state ? { state } : {}) }
-  const list = useCursorList<OrderLink>([...connectKeys.orders(filter), 'pages'], (cl, cursor, signal) =>
+  const list = usePagedRows<OrderLink>([...connectKeys.orders(filter), 'pages'], (cl, cursor, signal) =>
     connect.listOrders(cl, { ...filter, limit: PAGE, ...(cursor ? { cursor } : {}) }, { signal }),
   )
   // the count on the "Not imported yet" filter: one page of up to 200 is plenty to count (more shows "200+")
@@ -429,9 +430,7 @@ export default function OrdersTab({ connection: c, canManage }: DetailProps) {
           rows={list.rows}
           getRowId={(o) => o.id}
           loading={list.isPending}
-          hasMore={list.hasNextPage}
-          onLoadMore={() => void list.fetchNextPage()}
-          loadingMore={list.isFetchingNextPage}
+          {...pagingProps(list)}
           caption={`Orders from ${name}`}
           empty={<p className="py-8 text-center text-sm text-fg-muted">{state ? 'No orders in this state.' : `No orders from ${name} yet. New ones arrive within minutes.`}</p>}
         />

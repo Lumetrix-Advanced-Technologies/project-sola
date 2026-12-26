@@ -1,13 +1,14 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { CircleDashed, CircleCheck } from 'lucide-react'
-import { ProblemError } from '@owletly/sdk'
+import { ProblemError, type OwletlyClient } from '@owletly/sdk'
 import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyCourseInput, type ContentStatus, type Difficulty, type EduProduct } from '@owletly/sdk/modules/edu'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Badge, Button, Dialog, Field, Input, OwlDot, Select, Textarea, Wordmark, cn, markColor, useToast } from '@owletly/ui'
-import { ProblemNotice } from '../../components/QueryState'
-import { DIFFICULTIES, EDU_PRODUCTS, LIMITS, SLUG_RE, brandOf, productLabel, slugFrom, suggestedMinutes } from '../../lib/academy'
+import { Badge, Button, Dialog, EmptyState, Field, Input, OwlDot, PageContainer, PageHeader, Select, Skeleton, Textarea, Wordmark, buttonClass, cn, markColor, useToast } from '@owletly/ui'
+import { PageSkeleton, ProblemNotice } from '../../components/QueryState'
+import { DIFFICULTIES, EDU_PRODUCTS, LIMITS, SLUG_RE, brandOf, productLabel, reorderIds, slugFrom, suggestedMinutes } from '../../lib/academy'
+import { useFlip } from '../../lib/useFlip'
 
 /** The owlEDU colour for this section (theme aware), for bg-product / text-product inside the academy. */
 export const EDU_STYLE = {
@@ -62,6 +63,89 @@ export function StatusBadge({ status }: { status: ContentStatus }) {
   ) : (
     <Badge icon={<CircleDashed />}>Draft</Badge>
   )
+}
+
+/**
+ * A course's or a lesson's page: "not in the academy" for an id that is gone (404) or malformed (400), the header's
+ * outline while it loads, the problem when it failed, and otherwise the page itself.
+ */
+export function AcademyItemFrame<T>({
+  q,
+  crumb,
+  missing,
+  missingText,
+  titleWidth,
+  children,
+}: {
+  q: UseQueryResult<T, ProblemError>
+  crumb: string
+  missing: string
+  missingText: string
+  titleWidth: string
+  children: (data: T) => ReactNode
+}) {
+  if (q.isError && q.error instanceof ProblemError && (q.error.status === 404 || q.error.status === 400)) {
+    return (
+      <PageContainer width="narrow">
+        <EmptyState
+          size="lg"
+          title={missing}
+          description={missingText}
+          action={
+            <Link to="/academy" className={buttonClass({ variant: 'primary' })}>
+              Back to the academy
+            </Link>
+          }
+        />
+      </PageContainer>
+    )
+  }
+  return (
+    <PageContainer width="wide">
+      <div style={EDU_STYLE}>
+        {q.isPending ? (
+          <>
+            <PageHeader crumbs={<AcademyCrumbs>{crumb}</AcademyCrumbs>} title={<Skeleton className={cn('h-8', titleWidth)} />} />
+            <PageSkeleton tiles={0} />
+          </>
+        ) : !q.data ? (
+          <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+        ) : (
+          children(q.data)
+        )}
+      </div>
+    </PageContainer>
+  )
+}
+
+/**
+ * A list the operator reorders with its up and down buttons: the new order shows at once (animated unless the keyboard
+ * moved it), is saved, and falls back to the server's when the save fails.
+ */
+export function useReorder<T extends { id: string }>(items: T[], listRef: RefObject<HTMLElement | null>, saveOrder: (c: OwletlyClient, ids: string[]) => Promise<unknown>) {
+  const [order, setOrder] = useState<string[] | null>(null)
+  const { toast } = useToast()
+  const refresh = useAcademyRefresh()
+  const byId = new Map(items.map((x) => [x.id, x]))
+  const shown = (order ?? items.map((x) => x.id)).map((id) => byId.get(id)).filter((x): x is T => Boolean(x))
+  const capture = useFlip(listRef, shown.map((x) => x.id))
+  const save = useOwletlyMutation(saveOrder, {
+    onSuccess: () => {
+      refresh()
+      setOrder(null)
+    },
+    onError: (e) => {
+      setOrder(null)
+      toast({ tone: 'down', title: 'The new order was not saved', description: e.detail || e.title })
+    },
+  })
+  const move = (index: number, delta: -1 | 1, animate: boolean) => {
+    const ids = reorderIds(shown, index, delta)
+    capture(animate)
+    setOrder(ids)
+    save.mutate(ids)
+  }
+  return { shown, move, saving: save.isPending }
 }
 
 /** Invalidate everything authoring shows (lists, counts, the course and the stats). */

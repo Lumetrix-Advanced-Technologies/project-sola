@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { Funnel, LayoutDashboard, Megaphone, Receipt, Share2 } from 'lucide-react'
-import { AreaFrame, type AreaNavItem } from './AreaFrame'
+import type { AreaTab } from '../../../shell/AreaFrame'
+import { AreaFrame } from './AreaFrame'
 import { RangePicker } from './RangePicker'
 import { rangeSearch, type RangeState } from '../lib/range'
 
-const NAV: AreaNavItem[] = [
+const NAV: AreaTab[] = [
   { to: '/pulse', label: 'Profit', icon: LayoutDashboard, match: (p) => p === '/pulse' || p === '/pulse/' },
   { to: '/pulse/campaigns', label: 'Campaigns', icon: Megaphone, match: (p) => p.startsWith('/pulse/campaigns') },
   { to: '/pulse/funnel', label: 'Funnel', icon: Funnel, match: (p) => p.startsWith('/pulse/funnel') },

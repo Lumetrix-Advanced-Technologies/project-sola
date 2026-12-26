@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { Plus } from 'lucide-react'
 import type { Campaign, CampaignStatus } from '@owletly/sdk/modules/play'
 import { Button, DataTable, DateTime, EmptyState, Money, StatTile, TabList, Tabs, Tooltip, formatMoneyCompact, type Column } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { PLAY_BUTTON, PlayPage } from '../components/PlayPage'
 import { Bn, Meter, PhaseBadge } from '../components/bits'
 import { KIND } from '../lib/labels'
@@ -159,9 +160,7 @@ export function Component() {
             getRowId={(c) => c.id}
             loading={campaigns.isPending}
             onRowClick={(c) => navigate(`/play/campaigns/${c.id}`)}
-            hasMore={campaigns.hasNextPage}
-            onLoadMore={() => void campaigns.fetchNextPage()}
-            loadingMore={campaigns.isFetchingNextPage}
+            {...pagingProps(campaigns)}
             empty={
               <EmptyState
                 size="sm"

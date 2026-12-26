@@ -2,15 +2,14 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Bot, ChevronRight, PackageX, ShieldAlert, Sparkles } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { identity, identityKeys } from '@owletly/sdk'
-import { useOwletlyMutation, useOwletlyQuery, useSession } from '@owletly/sdk/react'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys } from '@owletly/sdk/modules/connect'
 import { developer, developerKeys } from '@owletly/sdk/modules/developer'
 import { pilot, pilotKeys, type PilotApprovalStatus, type PilotApprovalView } from '@owletly/sdk/modules/pilot'
 import { shield, shieldKeys } from '@owletly/sdk/modules/shield'
 import { Badge, Button, Card, CardBody, Dialog, EmptyState, Field, PageContainer, PageHeader, Select, Skeleton, Textarea, cn, useToast, type Tone } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
-import { hasPermission } from '../../connect/lib/access'
+import { hasPermission, useMe } from '../../../lib/me'
 import { LangSwitch, PilotTabs } from '../components/LangSwitch'
 import { ACTION_TITLE_BN, APPROVALS, COPY, PROBLEM_TEXT, REASON_TEXT, digits, formatMoney, usePilotLang, type PilotLang } from '../lib/copy'
 
@@ -32,8 +31,7 @@ const STATUS_TEXT: Record<PilotLang, Record<PilotApprovalStatus, string>> = {
  * read only, with links to their own pages. Owners and admins also get every approval by email and SMS with a link.
  */
 export function Component() {
-  const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useMe()
   const [lang, setLang] = usePilotLang(me.data?.tenant?.country === 'BD' ? 'bn' : 'en')
   const t = APPROVALS[lang]
   const [params] = useSearchParams()

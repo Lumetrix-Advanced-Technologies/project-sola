@@ -117,7 +117,7 @@ describe('the seller’s inbox', () => {
       ({ path }) => (path === '/v1/closer/conversations/c9/messages' ? { body: { data: messages, next_cursor: null } } : undefined),
       ({ path }) => (path === '/v1/closer/quick-replies' ? { body: { data: [] } } : undefined),
     ])
-    const perms = { loading: false, can: () => true, userId: 'u1' }
+    const perms = { loading: false, can: () => true, userId: 'u1', roles: [] }
     renderAt(<Thread conversation={c} perms={perms} teamName={() => undefined} />, { path: '/closer/c/c9', client, roles: AGENT.roles })
     const header = screen.getByRole('banner')
     expect(within(header).getByText('AI chat')).toBeInTheDocument()

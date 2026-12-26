@@ -199,8 +199,9 @@ Limits, by design and named so nobody mistakes them for proof (§3.6 says what c
 to clean up), type-checks the emitted declarations on their own and prints every export of every entry point in
 `package.json` `exports` (for the SDK `.`, `./react` and each `./modules/*`), **structurally**: a type by its members
 (sorted, inherited ones included), a function by its signatures (parameter types only: names are not API), a value by
-its type, members a library declares (React's HTML attributes) as one line with a digest. A type an entry point exports
-is referred to by its name (its own description is where it is exported); every other type, a module's private
+its type, members a library declares (React's HTML attributes) as one line with a digest (of their types, every
+union's members sorted since K5, §8.6). A type an entry point exports is referred to by its name (its own description
+is where it is exported); every other type, a module's private
 `type Opts = Omit<RequestOptions, 'body' | 'query'>`, the `ToastApi` that `useToast()` returns, a mapped or inline
 type, is written out where it is used, member by member, however deep (a type met again inside itself as `<Name>`), and
 union members are sorted. So two ways of writing the same type print the same (one shared `Opts` instead of 23 private
@@ -520,6 +521,79 @@ separators, and ops's, which have no tenant, keep their own), `seed.Hash` and `s
 `seed.FillSettings` (the demo shop's settings, only the keys a workspace has not set: checkout, try). `TestDemoKeys`
 pins that each helper gives the value the formula it replaced gave, and `TestSeedData` (§3.4) that the seeded database
 is the same: every table, row for row.
+
+### 8.6 The console and ops kits (K5)
+
+What every console module wrote out for itself now lives once, in two entries of `@owletly/ui` (separate entries, like
+`./markdown`, so the checkout and the site that import the main entry never load the SDK or React Query) and in the
+console's own `src/lib` and `src/shell`:
+
+| Kit | Where | Replaces |
+|---|---|---|
+| The problem kit: `problemNotice(words)`, `fieldError`, `fieldLabel`, `sentence`, `isNotFound` | `@owletly/ui/problem` | the inline error block, the field-error lookup and the label and sentence helpers of the 11 `problem.tsx` copies (closer's `components/ProblemNotice.tsx` included) |
+| The query kit: `usePagedQuery`, `usePagedRows`, `useCursorList`, `pagingProps`, `useInvalidate` | `@owletly/ui/query` | the five `useCursorList` copies (books, crm's `shared/paging.ts`, payments, shield, connect), 18 hand-written `useInfiniteQuery` calls, 32 DataTable "Load more" prop triples, four invalidate-everything hooks |
+| `useMe`, `hasPermission`, `usePermissions`, `NO_PERMISSION` | `apps/console/src/lib/me.ts` | the 11 permission copies (`*/lib/permissions.ts`, `*/lib/access.ts`) and 14 more `/me` reads with the same options |
+| `AreaFrame`, `AreaTabs`, `AreaNav`, `AreaCrumb` | `apps/console/src/shell/AreaFrame.tsx` | the page frames and tab bars of play, live, stock, shield, payments, pulse and try; the bar of crm, sales, books and developer |
+| `useDebounced`, `useFilterParams`, `useParamState`, `useSearchBox` | `apps/console/src/lib/hooks.ts` | books' `lib/hooks.ts`, crm's `shared/hooks.ts` and six private `useDebounced` copies |
+| `hasBengali`, `Bn` | `apps/console/src/lib/bengali.tsx` | six `hasBengali` copies and the identical `Bn` of play, live and stock (crm's, shield's and books' differ and stay) |
+
+**The problem kit.** A module keeps its own words: the code → sentence map and its `problemMessage`, whose order of
+checks differs per module (crm answers 403 before its map, connect after it). `problemNotice({ message, label, text,
+fields, detail, extra })` builds the module's `<ProblemNotice>` from them: `label` names a field in the list (default
+`fieldLabel`; null lists the messages alone, as connect and payments did), `text` words one field error (default the
+server's message; crm, books and connect make it a sentence, pulse uses its field codes), `fields: false` leaves the
+list out (developer), `detail: false` never quotes the server's detail (connect, payments, developer, closer) and
+`extra` adds lines under the list (stock's shortages). `handledFields` (the fields shown next to their inputs) now works
+in every module. A module's own `fieldLabel` is the kit's after a rewrite of its paths (`prizes[0]` → "Prize 1",
+`lines.0` → "Line 1", pulse's plain names). closer's `fieldError` (exact paths, the server's words) and pulse's (its
+field codes) stay their own.
+
+**The query kit.** `usePagedQuery(key, (client, cursor, signal) => …, options)` is the infinite query over a cursor
+list (`next_cursor`, the next page's cursor; `null` first), `usePagedRows` adds the loaded rows flattened (`rows`), and
+`useCursorList` the growing list books, crm, sales and developer read (`rows`, `hasMore`, `loadMore`, under the key
+plus `"pages"`); its stale time is the one given (none: stale at once, as crm's copy had it), books keeps its 30 s with
+a one-line wrapper. `{...pagingProps(list)}` gives a DataTable its "Load more" props from either.
+
+**The frames.** `AreaFrame` is the page (the area's style, the header, the tabs, an optional filter row, the body) and
+`AreaTabs` the tab bar inside the header that keeps the current tab in view on phones; the classes that paint a tab in
+the area's colour are passed as literals (`ring`, `underline`, `iconTone`), so Tailwind still sees them, and each
+module's `PlayPage`, `StockPage` … is a few lines over them. `AreaNav` is the bar under the header with room for
+controls at its end (crm, sales, books with `linkClassName="focus-visible:underline"`, developer). closer's bar
+differs in its focus style and margins and stays its own.
+
+**Smaller shares where jscpd showed copies.** stock's branch and warehouse cards (`components/PlaceCard.tsx`) and its
+row menu (`MoreMenu` in `components/bits.tsx`); billing's module and plan pickers (`components/ChangeParts.tsx`: the
+callouts, "what changes when", the wallet choice, the test-mode note and the idempotency key per selection); closer's
+channel marks (crm's `ChannelGlyph`); the Bangla / English switch (`shell/LangSwitch.tsx`, Settings → Notifications
+and the Autopilot pages); in ops, the founders' approval of the v1 catalogue and of pricing v2 (`pages/pricing/
+ApprovalParts.tsx`: the status card and the save dialog) and the academy's course and lesson pages
+(`AcademyItemFrame` and `useReorder` in `pages/academy/parts.tsx`).
+
+**What the console shows differently** (no test changed; each one a copy that had drifted):
+
+* the status line under a problem (`HTTP 422, validation_failed: …`) wraps a long word in every module (`break-words`,
+  books' and pulse's copies had it);
+* crm no longer quotes the server's detail when it only repeats the sentence above it in lower case (the other copies
+  compared both forms);
+* stock's and shield's `handledFields` also cover the bracketed paths their APIs send (`lines[0].qty` under `lines`),
+  so a line error already shown at its input is not listed twice;
+* the permission checks and the `/me` reads are the same function in every module: `*.read` still counts only where it
+  counted (`usePermissions({ anyRead: false })` in crm, sales, closer and books).
+
+The module permission tests (stock, shield, pulse, payments, connect, crm, books) are now one table test with all their
+cases (`src/lib/me.test.ts`); the kits have their own (`packages/ui/src/problem/problem.test.tsx`,
+`packages/ui/src/query/query.test.tsx`).
+
+**The UI surface.** `packages/ui/api-surface.txt` gains the two entries. Its digests of library members (`… 277
+members from AriaAttributes … #…`) changed with them although no type did: the tool wrote a library union's members
+in the order the checker first met them, and the new entries' imports (the SDK, React Query) moved that order. The tool
+now sorts them (`libraryText` in `packages/sdk/scripts/api-surface.ts`), a fix of the tool itself: both snapshots were
+regenerated, and the SDK's differs from K4 only in two such digests.
+
+Code lines (`measure.sh`): `apps/console` 84,956 → 83,149 (its tests 17,234 → 17,217); `apps/ops` 27,006 → 26,971;
+`packages/ui` 6,088 → 6,241 (the kits; its tests 2,697 → 2,845); the console's `problem.tsx` copies 1,380 → 630 lines,
+`lib/queries.ts` 1,143 → 978, the permission files 649 → 341, the area frames 732 → 300. jscpd (TypeScript and TSX):
+316 clones and 3,308 duplicated lines → 212 and 1,858; outside the tests 210 → 106.
 
 ## 9. The generated SDK (K4)
 

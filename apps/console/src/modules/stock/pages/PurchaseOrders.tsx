@@ -1,11 +1,9 @@
 import { useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { useInfiniteQuery } from '@tanstack/react-query'
 import { FilePlus } from 'lucide-react'
-import type { ProblemError } from '@owletly/sdk'
-import { useOwletlyClient } from '@owletly/sdk/react'
 import { stock, stockKeys, type POListParams, type PurchaseOrder, type PurchaseOrderState } from '@owletly/sdk/modules/stock'
 import { Button, DataTable, DateTime, EmptyState, Money, cn, formatDateTime, type Column } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { StockPage } from '../components/StockPage'
 import { Gate, Segmented, StateBadge } from '../components/bits'
 import { ProblemNotice } from '../lib/problem'
@@ -17,7 +15,6 @@ import { dhakaDate, dhakaDayStart } from '../lib/dates'
 type StateFilter = PurchaseOrderState | 'open' | 'all'
 
 export function Component() {
-  const client = useOwletlyClient()
   const navigate = useNavigate()
   const perms = usePermissions()
   const canBuy = perms.can(PERM.purchase)
@@ -26,13 +23,7 @@ export function Component() {
   const warehouses = useWarehouses()
 
   const listParams: POListParams = { limit: 50, state: state === 'all' || state === 'open' ? undefined : state }
-  const list = useInfiniteQuery<Awaited<ReturnType<typeof stock.listPurchaseOrders>>, ProblemError>({
-    queryKey: stockKeys.purchaseOrders(listParams),
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => stock.listPurchaseOrders(client, { ...listParams, cursor: pageParam as string | null }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    staleTime: 15_000,
-  })
+  const list = usePagedQuery(stockKeys.purchaseOrders(listParams), (c, cursor, signal) => stock.listPurchaseOrders(c, { ...listParams, cursor }, { signal }), { staleTime: 15_000 })
   const rows = useMemo(() => {
     const all = list.data?.pages.flatMap((p) => p.data) ?? []
     return state === 'open' ? all.filter((p) => p.state === 'draft' || p.state === 'sent') : all
@@ -105,9 +96,7 @@ export function Component() {
         onRowClick={(p) => navigate(`/stock/purchase-orders/${p.id}`)}
         density="compact"
         caption="Purchase orders"
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           <EmptyState
             size="sm"

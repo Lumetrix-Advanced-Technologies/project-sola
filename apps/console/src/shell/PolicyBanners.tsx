@@ -3,8 +3,9 @@ import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { FileCheck, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { identity, identityKeys, type Me } from '@owletly/sdk'
-import { useOwletlyMutation, useOwletlyQuery, useSession } from '@owletly/sdk/react'
+import { useOwletlyMutation } from '@owletly/sdk/react'
 import { Button, IconButton, buttonClass } from '@owletly/ui'
+import { useMe } from '../lib/me'
 import { TwoStepCard } from '../pages/settings/TwoStepCard'
 import { privacyUrl, termsUrl } from '../pages/SignupPage'
 
@@ -15,8 +16,7 @@ import { privacyUrl, termsUrl } from '../pages/SignupPage'
  * Everything reads GET /me (`terms`, `owner_two_step`): nothing here guesses.
  */
 function useMeView() {
-  const session = useSession()
-  return useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  return useMe()
 }
 
 function Banner({ tone, icon, children, actions }: { tone: 'info' | 'warn'; icon: ReactNode; children: ReactNode; actions?: ReactNode }) {

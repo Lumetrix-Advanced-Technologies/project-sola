@@ -1,19 +1,11 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Search } from 'lucide-react'
 import { keepPreviousData } from '@tanstack/react-query'
 import { stock, type Product } from '@owletly/sdk/modules/stock'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Money, cn } from '@owletly/ui'
+import { useDebounced } from '../../../lib/hooks'
 import { Bn } from './bits'
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
 
 export interface ProductSearchProps {
   onPick: (product: Product) => void

@@ -12005,7 +12005,7 @@
   }
 # ./react
   type OwletlyMutationOptions<T, V, C = unknown>
-    … 12 members from MutationObserverOptions, MutationOptions #6c073e55
+    … 12 members from MutationObserverOptions, MutationOptions #3ed23565
   function OwletlyProvider
     (OwletlyProviderProps) => Element
   type OwletlyProviderProps
@@ -12014,7 +12014,7 @@
     client: OwletlyClient
     queryClient?: QueryClient | undefined
   type OwletlyQueryOptions<T, TKey extends QueryKey = QueryKey>
-    … 29 members from QueryObserverOptions, QueryOptions, UseBaseQueryOptions #bacd2ae6
+    … 29 members from QueryObserverOptions, QueryOptions, UseBaseQueryOptions #630c16e3
   function createOwletlyQueryClient
     () => QueryClient
   function useAuthStore

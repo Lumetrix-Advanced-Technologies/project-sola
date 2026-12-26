@@ -1,7 +1,8 @@
 import { Badge, cn } from '@owletly/ui'
 import type { CampaignPhase, PrizeType, VoucherStatus } from '@owletly/sdk/modules/play'
 import { PHASE, PRIZE_TYPE, VOUCHER_STATUS, type StateMeta } from '../lib/labels'
-import { hasBengali } from '../lib/format'
+
+export { Bn } from '../../../lib/bengali'
 
 export function StateBadge({ meta, className }: { meta: StateMeta; className?: string }) {
   const Icon = meta.icon
@@ -49,17 +50,6 @@ export function PrizeTypeLabel({ type, className }: { type: PrizeType; className
 /** A swatch for a prize's segment colour (decorative: the label always carries the identity). */
 export function Swatch({ color, className }: { color: string; className?: string }) {
   return <span aria-hidden="true" className={cn('inline-block size-3 shrink-0 rounded-full ring-1 ring-fg/15', className)} style={{ background: color || 'var(--color-fg-faint)' }} />
-}
-
-/** Bengali-aware text: lang="bn" (Hind Siliguri), ≥ 14 px, line height 1.6, no tracking. */
-export function Bn({ children, className, as: As = 'span' }: { children: string | null | undefined; className?: string; as?: 'span' | 'p' | 'div' }) {
-  if (!children) return null
-  const bn = hasBengali(children)
-  return (
-    <As lang={bn ? 'bn' : undefined} className={cn(bn && 'text-[14px] leading-[1.6] tracking-normal', className)}>
-      {children}
-    </As>
-  )
 }
 
 /** A thin meter (0..1) in text-safe gold, with an optional marker (e.g. the configured share). */

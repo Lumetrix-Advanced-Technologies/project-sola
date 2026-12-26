@@ -1,11 +1,9 @@
 import { useMemo, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { useInfiniteQuery } from '@tanstack/react-query'
 import { ChevronRight, CircleCheck, CircleDashed, ExternalLink, Megaphone, TriangleAlert, X } from 'lucide-react'
-import type { ProblemError } from '@owletly/sdk'
-import { useOwletlyClient } from '@owletly/sdk/react'
 import { pulse, pulseKeys, type OrderEconomics, type OrderListParams, type OrderRow, type OrderTimeline, type WaterfallStep } from '@owletly/sdk/modules/pulse'
 import { Badge, Button, DateTime, Drawer, EmptyState, Money, OrderStatusPill, Select, Skeleton, Tooltip, cn } from '@owletly/ui'
+import { usePagedQuery } from '@owletly/ui/query'
 import { PulsePage } from '../components/PulsePage'
 import { ProfitBridge } from '../components/ProfitBridge'
 import { ATTRIBUTION_MODEL, COGS_SOURCE, SHIPPING_SOURCE, channelLabel, count, type BridgeStep } from '../lib/labels'
@@ -126,7 +124,6 @@ function Filters({
 }
 
 function useOrders(range: DayRange, status: string, channel: string, campaignId: string, branchId: string) {
-  const client = useOwletlyClient()
   const params: OrderListParams = {
     from: range.from,
     to: range.to,
@@ -136,12 +133,7 @@ function useOrders(range: DayRange, status: string, channel: string, campaignId:
     ...(campaignId ? { campaign_id: campaignId } : {}),
     ...(branchId ? { branch_id: branchId } : {}),
   }
-  return useInfiniteQuery<Awaited<ReturnType<typeof pulse.orders>>, ProblemError>({
-    queryKey: pulseKeys.orders(params),
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => pulse.orders(client, { ...params, cursor: (pageParam as string | null) ?? undefined }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-  })
+  return usePagedQuery(pulseKeys.orders(params), (c, cursor, signal) => pulse.orders(c, { ...params, cursor: cursor ?? undefined }, { signal }))
 }
 
 function OrderList({

@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
-import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import type { ProblemError } from '@owletly/sdk'
-import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { keepPreviousData } from '@tanstack/react-query'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type Product } from '@owletly/sdk/modules/stock'
 import { crm, crmKeys } from '@owletly/sdk/modules/crm'
 import { tryOn, tryKeys, type ListAssetsParams, type ListShareLinksParams } from '@owletly/sdk/modules/try'
+import { useInvalidate, usePagedQuery } from '@owletly/ui/query'
 import type { DayRange } from '../../pulse/lib/range'
 
 export function useTryMeta() {
@@ -23,14 +23,8 @@ export function useAssets(params: ListAssetsParams = {}) {
 }
 
 export function useShareLinks(params: Omit<ListShareLinksParams, 'cursor'> = {}) {
-  const client = useOwletlyClient()
   const p = { limit: 50, ...params }
-  return useInfiniteQuery<Awaited<ReturnType<typeof tryOn.listShareLinks>>, ProblemError>({
-    queryKey: tryKeys.shareLinks(p),
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => tryOn.listShareLinks(client, { ...p, cursor: (pageParam as string | null) ?? undefined }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-  })
+  return usePagedQuery(tryKeys.shareLinks(p), (c, cursor, signal) => tryOn.listShareLinks(c, { ...p, cursor: cursor ?? undefined }, { signal }))
 }
 
 /** Analytics for an inclusive Dhaka-day range (the server accepts YYYY-MM-DD with `to` inclusive). */
@@ -45,10 +39,7 @@ export function useVisits(productId: string | undefined) {
 }
 
 /** Invalidate every try read after a write (assets, links and analytics feed each other). */
-export function useInvalidateTry() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: tryKeys.all })
-}
+export const useInvalidateTry = () => useInvalidate(tryKeys.all)
 
 const CATALOG_CAP = 1000
 

@@ -1,7 +1,5 @@
-import type { ReactNode } from 'react'
-import { CircleX, RotateCw, WifiOff } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
-import { Button, cn } from '@owletly/ui'
+import { fieldLabel as label, problemNotice, sentence } from '@owletly/ui/problem'
 
 /** Plain-language messages for the problem codes of pulse and try (kb pulse §5, try §5) and the platform. */
 const CODE_MESSAGE: Record<string, string> = {
@@ -68,88 +66,21 @@ export function fieldMessage(code: string, message: string): string {
   return FIELD_CODE_MESSAGE[code] ?? sentence(message)
 }
 
-/**
- * Inline error block: what failed, the server's words, per-field errors, and a retry when it helps.
- * Used for failed queries (page sections) and failed mutations (forms and dialogs).
- */
-export function ProblemNotice({
-  error,
-  title,
-  onRetry,
-  className,
-  compact,
-}: {
-  error: unknown
-  title?: ReactNode
-  onRetry?: () => void
-  className?: string
-  compact?: boolean
-}) {
-  const p = error instanceof ProblemError ? error : null
-  const fields = p?.errors.filter((e) => e.field && e.field !== '$') ?? []
-  const Icon = p?.isNetwork ? WifiOff : CircleX
-  const msg = problemMessage(error)
-  const detail = p?.detail && sentence(p.detail) !== msg ? p.detail : null
-  return (
-    <div role="alert" className={cn('flex gap-3 rounded-lg border border-down/25 bg-down/6 text-sm', compact ? 'px-3 py-2' : 'px-4 py-3', className)}>
-      <Icon className="mt-0.5 size-4 shrink-0 text-down" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
-        <p className="font-medium text-fg">{title ?? msg}</p>
-        {title ? <p className="mt-0.5 text-fg-muted">{msg}</p> : null}
-        {fields.length ? (
-          <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-fg-muted">
-            {fields.map((f) => (
-              <li key={f.field + f.code}>
-                <span className="font-medium text-fg">{fieldLabel(f.field)}</span>: {fieldMessage(f.code, f.message)}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {p && !compact ? (
-          <p className="mt-1 break-words text-xs text-fg-subtle">
-            {p.status ? `HTTP ${p.status}` : 'No response'}
-            {p.code ? `, ${p.code}` : ''}
-            {detail && !fields.length ? `: ${detail}` : ''}
-          </p>
-        ) : null}
-      </div>
-      {onRetry ? (
-        <Button size="sm" variant="ghost" icon={<RotateCw />} onClick={onRetry} className="-my-0.5 shrink-0">
-          Retry
-        </Button>
-      ) : null}
-    </div>
-  )
-}
+const NICE_LABEL: Record<string, string> = { url: 'Address', 'poster url': 'Poster address', 'ttl hours': 'Valid for', 'product id': 'Product', 'contact id': 'Customer' }
 
-function sentence(s: string): string {
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s
-}
-
-/** "metadata.offset.x" → "Offset x"; "ttl_hours" → "Ttl hours". */
+/** "metadata.offset.x" → "Offset x"; "ttl_hours" → "Valid for". */
 export function fieldLabel(field: string): string {
-  const s = field
-    .replace(/^metadata\./, '')
-    .replace(/_minor\b/, '')
-    .replace(/\[(\d+)\]/g, ' $1')
-    .replace(/[._]/g, ' ')
-    .trim()
-  const nice: Record<string, string> = { url: 'Address', 'poster url': 'Poster address', 'ttl hours': 'Valid for', 'product id': 'Product', 'contact id': 'Customer' }
-  const k = s.toLowerCase()
-  if (nice[k]) return nice[k]!
-  return s.charAt(0).toUpperCase() + s.slice(1)
+  const s = label(field.replace(/^metadata\./, '').replace(/_minor\b/, ''))
+  return NICE_LABEL[s.toLowerCase()] ?? s
 }
 
 /** Field-error lookup for forms: tries each dotted path exactly, then by prefix. */
 export function fieldError(error: unknown, ...fields: string[]): string | undefined {
   if (!(error instanceof ProblemError)) return undefined
-  for (const f of fields) {
-    const hit = error.errors.find((e) => e.field === f)
-    if (hit) return fieldMessage(hit.code, hit.message)
-  }
-  for (const f of fields) {
-    const hit = error.errors.find((e) => e.field.startsWith(`${f}.`) || e.field.startsWith(`${f}[`))
-    if (hit) return fieldMessage(hit.code, hit.message)
-  }
-  return undefined
+  const hit =
+    fields.map((f) => error.errors.find((e) => e.field === f)).find(Boolean) ??
+    fields.map((f) => error.errors.find((e) => e.field.startsWith(`${f}.`) || e.field.startsWith(`${f}[`))).find(Boolean)
+  return hit ? fieldMessage(hit.code, hit.message) : undefined
 }
+
+export const ProblemNotice = problemNotice({ message: problemMessage, label: fieldLabel, text: (e) => fieldMessage(e.code, e.message) })

@@ -26,7 +26,7 @@
     className?: string | undefined
     icon?: ReactNode
     tone?: 'accent' | 'degraded' | 'down' | 'info' | 'neutral' | 'ok' | 'product' | undefined
-    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #70754abf
+    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #be4d1397
   type BrandProductId
     = 'edu' | 'erp' | 'keeper' | 'live' | 'ops' | 'platform' | 'xr'
   function Button
@@ -40,7 +40,7 @@
     ref?: (HTMLButtonElement | null) => () => VoidOrUndefinedOnly | void | RefObject<HTMLButtonElement | null> | null | undefined
     size?: 'lg' | 'md' | 'sm' | 'xl' | undefined
     variant?: 'accent' | 'danger' | 'ghost' | 'link' | 'primary' | 'secondary' | undefined
-    … 287 members from AriaAttributes, ButtonHTMLAttributes, DOMAttributes, HTMLAttributes #f3812a3a
+    … 287 members from AriaAttributes, ButtonHTMLAttributes, DOMAttributes, HTMLAttributes #e652c469
   type ButtonSize
     = 'lg' | 'md' | 'sm' | 'xl'
   type ButtonVariant
@@ -57,11 +57,11 @@
     actions?: ReactNode
     description?: ReactNode
     title?: ReactNode
-    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #0428f51a
+    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #397ef070
   type CardProps
     interactive?: boolean | undefined
     raised?: boolean | undefined
-    … 278 members from AriaAttributes, DOMAttributes, HTMLAttributes #b3c07466
+    … 278 members from AriaAttributes, DOMAttributes, HTMLAttributes #2809674c
   type Change
     after: unknown
     before: unknown
@@ -74,7 +74,7 @@
     indeterminate?: boolean | undefined
     label?: ReactNode
     ref?: (HTMLInputElement | null) => () => VoidOrUndefinedOnly | void | RefObject<HTMLInputElement | null> | null | undefined
-    … 306 members from AriaAttributes, DOMAttributes, HTMLAttributes, InputHTMLAttributes #4b191f5f
+    … 306 members from AriaAttributes, DOMAttributes, HTMLAttributes, InputHTMLAttributes #a5f46199
   function CodeBlock
     (CodeBlockProps) => Element
   type CodeBlockProps
@@ -154,7 +154,7 @@
   type DateTimeProps
     format?: 'date' | 'datetime' | 'iso' | 'relative' | 'time' | undefined
     value: Date | null | number | string | undefined
-    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #831e8a63
+    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #249910e1
   function Dialog
     (DialogProps) => Element | null
   type DialogProps
@@ -290,7 +290,7 @@
     ref?: (HTMLButtonElement | null) => () => VoidOrUndefinedOnly | void | RefObject<HTMLButtonElement | null> | null | undefined
     size?: 'lg' | 'md' | 'sm' | 'xl' | undefined
     variant?: 'accent' | 'danger' | 'ghost' | 'link' | 'primary' | 'secondary' | undefined
-    … 285 members from AriaAttributes, ButtonHTMLAttributes, DOMAttributes, HTMLAttributes #f4f06f11
+    … 285 members from AriaAttributes, ButtonHTMLAttributes, DOMAttributes, HTMLAttributes #bc08933e
   function Input
     (InputProps) => Element
   type InputProps
@@ -298,7 +298,7 @@
     ref?: (HTMLInputElement | null) => () => VoidOrUndefinedOnly | void | RefObject<HTMLInputElement | null> | null | undefined
     size?: 'lg' | 'md' | 'sm' | undefined
     trailing?: ReactNode
-    … 307 members from AriaAttributes, DOMAttributes, HTMLAttributes, InputHTMLAttributes #4e9cf163
+    … 307 members from AriaAttributes, DOMAttributes, HTMLAttributes, InputHTMLAttributes #52c1c696
   type JSONSchema
     [key: string]: unknown
     $id?: string | undefined
@@ -415,7 +415,7 @@
     numerals?: 'beng' | 'latn' | undefined
     signDisplay?: 'always' | 'auto' | undefined
     tabular?: boolean | undefined
-    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #951ae7e5
+    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #760c0737
   function NewPasswordForm
     (NewPasswordFormProps) => Element
   type NewPasswordFormProps
@@ -432,7 +432,7 @@
     text: string
   type Numerals
     = 'beng' | 'latn'
-  const ORDER_STATUS: { advance_required: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; cancelled: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; delivered: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; dispatched: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; draft: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; pending_verification: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; ready_for_dispatch: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; refused: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; returned: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone }; voice_confirming: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>; label: string; tone: Tone } }
+  const ORDER_STATUS: { advance_required: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; cancelled: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; delivered: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; dispatched: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; draft: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; pending_verification: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; ready_for_dispatch: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; refused: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; returned: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; voice_confirming: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone } }
   const OWL_STATES: readonly OwlState[]
   type OrderStatus
     = 'advance_required' | 'cancelled' | 'delivered' | 'dispatched' | 'draft' | 'pending_verification' | 'ready_for_dispatch' | 'refused' | 'returned' | 'voice_confirming'
@@ -440,7 +440,7 @@
     (OrderStatusPillProps) => Element
   type OrderStatusPillProps
     status: 'advance_required' | 'cancelled' | 'delivered' | 'dispatched' | 'draft' | 'pending_verification' | 'ready_for_dispatch' | 'refused' | 'returned' | 'voice_confirming' | string & {}
-    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #951ae7e5
+    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #760c0737
   function OwlDot
     (OwlDotProps) => Element
   type OwlDotProps
@@ -450,7 +450,7 @@
     pulse?: boolean | undefined
     size?: number | undefined
     title?: string | undefined
-    … 486 members from AriaAttributes, Attributes, DOMAttributes, RefAttributes, SVGAttributes #121a0503
+    … 486 members from AriaAttributes, Attributes, DOMAttributes, RefAttributes, SVGAttributes #2006835a
   function OwlFigure
     (OwlFigureProps) => Element
   type OwlFigureProps
@@ -481,7 +481,7 @@
     size?: '2xl' | '3xl' | 'lg' | 'md' | 'sm' | 'xl' | 'xs' | number | undefined
     state?: 'follow-pointer' | 'happy-hop' | 'idle-blink' | 'look-around' | 'shy' | 'sleepy-awake' | 'static' | 'thinking' | 'wink' | undefined
     title?: string | undefined
-    … 486 members from AriaAttributes, Attributes, DOMAttributes, RefAttributes, SVGAttributes #121a0503
+    … 486 members from AriaAttributes, Attributes, DOMAttributes, RefAttributes, SVGAttributes #2006835a
   type OwlSize
     = '2xl' | '3xl' | 'lg' | 'md' | 'sm' | 'xl' | 'xs'
   function OwlSpinner
@@ -518,18 +518,18 @@
     (ProductBadgeProps) => Element
   type ProductBadgeProps
     product: ProductId
-    … 278 members from AriaAttributes, DOMAttributes, HTMLAttributes #6a5b8370
+    … 278 members from AriaAttributes, DOMAttributes, HTMLAttributes #5cb116ae
   function ProductIcon
     (ProductIconProps) => Element
   type ProductIconProps
     product: ProductId
     size?: 'lg' | 'md' | 'sm' | undefined
-    … 278 members from AriaAttributes, DOMAttributes, HTMLAttributes #6a5b8370
+    … 278 members from AriaAttributes, DOMAttributes, HTMLAttributes #5cb116ae
   type ProductId
     = 'books' | 'closer' | 'edu' | 'erp' | 'keeper' | 'live' | 'ops' | 'platform' | 'play' | 'pulse' | 'shield' | 'stock' | 'try' | 'xr'
   type ProductInfo
     color: string
-    icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #b82f47a7 }>
+    icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>
     id: BrandProductId
     modules: readonly string[]
     name: string
@@ -547,7 +547,7 @@
     pulse?: boolean | undefined
     size?: number | undefined
     title?: string | undefined
-    … 486 members from AriaAttributes, Attributes, DOMAttributes, RefAttributes, SVGAttributes #121a0503
+    … 486 members from AriaAttributes, Attributes, DOMAttributes, RefAttributes, SVGAttributes #2006835a
   function QrCode
     (QrCodeProps) => Element
   type QrCodeProps
@@ -627,7 +627,7 @@
     placeholder?: string | undefined
     ref?: (HTMLSelectElement | null) => () => VoidOrUndefinedOnly | void | RefObject<HTMLSelectElement | null> | null | undefined
     size?: 'lg' | 'md' | 'sm' | undefined
-    … 285 members from AriaAttributes, DOMAttributes, HTMLAttributes, SelectHTMLAttributes #f253c019
+    … 285 members from AriaAttributes, DOMAttributes, HTMLAttributes, SelectHTMLAttributes #9c241708
   function SidebarBrand
     <E extends ElementType>(SidebarBrandProps<E> & { [key: string]: ComponentPropsWithoutRef<E>[string]; [key: number]: ComponentPropsWithoutRef<E>[number]; [key: symbol]: ComponentPropsWithoutRef<E>[symbol] }) => Element
   type SidebarBrandProps<E extends ElementType = 'a'>
@@ -691,7 +691,7 @@
   type StatusPillProps
     label?: ReactNode
     status: HealthStatus
-    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #951ae7e5
+    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #760c0737
   function SuccessBurst
     (SuccessBurstProps) => Element
   type SuccessBurstProps
@@ -754,7 +754,7 @@
     (TextareaProps) => Element
   type TextareaProps
     ref?: (HTMLTextAreaElement | null) => () => VoidOrUndefinedOnly | void | RefObject<HTMLTextAreaElement | null> | null | undefined
-    … 292 members from AriaAttributes, DOMAttributes, HTMLAttributes, TextareaHTMLAttributes #de4e6bf6
+    … 292 members from AriaAttributes, DOMAttributes, HTMLAttributes, TextareaHTMLAttributes #8cd2b727
   type Theme
     = 'dark' | 'light'
   type ToastInput
@@ -821,7 +821,7 @@
     product?: 'books' | 'closer' | 'edu' | 'erp' | 'keeper' | 'live' | 'ops' | 'platform' | 'play' | 'pulse' | 'shield' | 'stock' | 'try' | 'xr' | undefined
     size?: '2xl' | '3xl' | 'lg' | 'md' | 'sm' | 'xl' | 'xs' | number | undefined
     title?: string | undefined
-    … 487 members from AriaAttributes, Attributes, DOMAttributes, RefAttributes, SVGAttributes #35288a9a
+    … 487 members from AriaAttributes, Attributes, DOMAttributes, RefAttributes, SVGAttributes #575d20f5
   type WordmarkSize
     = '2xl' | '3xl' | 'lg' | 'md' | 'sm' | 'xl' | 'xs'
   function applyDefaults
@@ -1003,3 +1003,53 @@
     resolveSrc?: (string) => string | undefined
   function slugify
     (string) => string
+# ./problem
+  type ProblemNoticeProps
+    className?: string | undefined
+    compact?: boolean | undefined
+    error: unknown
+    handledFields?: string[] | undefined
+    onRetry?: () => void | undefined
+    title?: ReactNode
+  type ProblemWords
+    detail?: boolean | undefined
+    extra?: ({ code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }) => ReactNode | undefined
+    fields?: boolean | undefined
+    label?: (string) => string | null | undefined
+    message: (unknown) => string
+    text?: ({ code: string; field: string; message: string }) => string | undefined
+  function fieldError
+    (unknown, ...string[]) => string | undefined
+  function fieldLabel
+    (string) => string
+  const isNotFound: (unknown) => boolean
+  function problemNotice
+    (ProblemWords) => (ProblemNoticeProps) => Element | null
+  function sentence
+    (string) => string
+    (string | undefined) => string | undefined
+# ./query
+  type CursorList<T>
+    error: null | { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }
+    hasMore: boolean
+    isError: boolean
+    isFetching: boolean
+    isPending: boolean
+    loadMore: () => void
+    loadingMore: boolean
+    refetch: () => void
+    rows: T[] | undefined
+  type PageFetcher<T>
+    = ({ readonly baseUrl: string; delete: <T>(string, undefined | { auth?: boolean | undefined; body?: unknown; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; query?: undefined | { [key: string]: bigint | boolean | null | number | readonly (boolean | number | string)[] | string | undefined }; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<T>; get: <T>(string, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; query?: undefined | { [key: string]: bigint | boolean | null | number | readonly (boolean | number | string)[] | string | undefined }; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<T>; page: <T>(string, undefined | { [key: string]: bigint | boolean | null | number | readonly (boolean | number | string)[] | string | undefined; cursor?: null | string | undefined; limit?: number | undefined }?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<{ data: T[]; next_cursor: null | string }>; paginate: <T>(string, undefined | { [key: string]: bigint | boolean | null | number | readonly (boolean | number | string)[] | string | undefined; cursor?: null | string | undefined; limit?: number | undefined }?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => AsyncGenerator<T, void, undefined>; patch: <T>(string, unknown?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; query?: undefined | { [key: string]: bigint | boolean | null | number | readonly (boolean | number | string)[] | string | undefined }; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<T>; post: <T>(string, unknown?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; query?: undefined | { [key: string]: bigint | boolean | null | number | readonly (boolean | number | string)[] | string | undefined }; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<T>; put: <T>(string, unknown?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; query?: undefined | { [key: string]: bigint | boolean | null | number | readonly (boolean | number | string)[] | string | undefined }; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<T>; request: <T>(string, string, undefined | { auth?: boolean | undefined; body?: unknown; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; query?: undefined | { [key: string]: bigint | boolean | null | number | readonly (boolean | number | string)[] | string | undefined }; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<T> }, null | string, AbortSignal) => Promise<{ data: T[]; next_cursor: null | string }>
+  type PagedOptions<T = unknown, K extends QueryKey = QueryKey>
+    … 4 members from QueryObserverOptions, QueryOptions #afed9556
+  function pagingProps
+    (CursorList<unknown> | { fetchNextPage: () => Promise<unknown>; hasNextPage: boolean; isFetchingNextPage: boolean }) => { hasMore: boolean; loadingMore: boolean; onLoadMore: () => void }
+  function useCursorList
+    <T>(readonly unknown[], PageFetcher<T>, PagedOptions<T, readonly unknown[]> | undefined?) => CursorList<T>
+  function useInvalidate
+    (readonly unknown[]) => () => Promise<void>
+  function usePagedQuery
+    <T, K extends readonly unknown[]>(K, PageFetcher<T>, PagedOptions<T, K> | undefined?) => UseInfiniteQueryResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>
+  function usePagedRows
+    <T>(readonly unknown[], PageFetcher<T>, PagedOptions<T, readonly unknown[]> | undefined?) => { data: InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>; dataUpdatedAt: number; error: null; errorUpdateCount: number; errorUpdatedAt: number; failureCount: number; failureReason: null | { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }; fetchNextPage: (FetchNextPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchPreviousPage: (FetchPreviousPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchStatus: FetchStatus; hasNextPage: boolean; hasPreviousPage: boolean; isEnabled: boolean; isError: false; isFetchNextPageError: false; isFetchPreviousPageError: false; isFetched: boolean; isFetchedAfterMount: boolean; isFetching: boolean; isFetchingNextPage: boolean; isFetchingPreviousPage: boolean; isInitialLoading: boolean; isLoading: false; isLoadingError: false; isPaused: boolean; isPending: false; isPlaceholderData: false; isRefetchError: false; isRefetching: boolean; isStale: boolean; isSuccess: true; refetch: (RefetchOptions | undefined?) => Promise<QueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; rows: T[] | undefined; status: 'success' } | { data: InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>; dataUpdatedAt: number; error: null; errorUpdateCount: number; errorUpdatedAt: number; failureCount: number; failureReason: null | { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }; fetchNextPage: (FetchNextPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchPreviousPage: (FetchPreviousPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchStatus: FetchStatus; hasNextPage: boolean; hasPreviousPage: boolean; isEnabled: boolean; isError: false; isFetchNextPageError: false; isFetchPreviousPageError: false; isFetched: boolean; isFetchedAfterMount: boolean; isFetching: boolean; isFetchingNextPage: boolean; isFetchingPreviousPage: boolean; isInitialLoading: boolean; isLoading: false; isLoadingError: false; isPaused: boolean; isPending: false; isPlaceholderData: true; isRefetchError: false; isRefetching: boolean; isStale: boolean; isSuccess: true; refetch: (RefetchOptions | undefined?) => Promise<QueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; rows: T[] | undefined; status: 'success' } | { data: InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>; dataUpdatedAt: number; error: { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }; errorUpdateCount: number; errorUpdatedAt: number; failureCount: number; failureReason: null | { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }; fetchNextPage: (FetchNextPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchPreviousPage: (FetchPreviousPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchStatus: FetchStatus; hasNextPage: boolean; hasPreviousPage: boolean; isEnabled: boolean; isError: true; isFetchNextPageError: boolean; isFetchPreviousPageError: boolean; isFetched: boolean; isFetchedAfterMount: boolean; isFetching: boolean; isFetchingNextPage: boolean; isFetchingPreviousPage: boolean; isInitialLoading: boolean; isLoading: false; isLoadingError: false; isPaused: boolean; isPending: false; isPlaceholderData: false; isRefetchError: true; isRefetching: boolean; isStale: boolean; isSuccess: false; refetch: (RefetchOptions | undefined?) => Promise<QueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; rows: T[] | undefined; status: 'error' } | { data: undefined; dataUpdatedAt: number; error: null; errorUpdateCount: number; errorUpdatedAt: number; failureCount: number; failureReason: null | { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }; fetchNextPage: (FetchNextPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchPreviousPage: (FetchPreviousPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchStatus: FetchStatus; hasNextPage: boolean; hasPreviousPage: boolean; isEnabled: boolean; isError: false; isFetchNextPageError: false; isFetchPreviousPageError: false; isFetched: boolean; isFetchedAfterMount: boolean; isFetching: boolean; isFetchingNextPage: boolean; isFetchingPreviousPage: boolean; isInitialLoading: boolean; isLoading: boolean; isLoadingError: false; isPaused: boolean; isPending: true; isPlaceholderData: false; isRefetchError: false; isRefetching: boolean; isStale: boolean; isSuccess: false; refetch: (RefetchOptions | undefined?) => Promise<QueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; rows: T[] | undefined; status: 'pending' } | { data: undefined; dataUpdatedAt: number; error: null; errorUpdateCount: number; errorUpdatedAt: number; failureCount: number; failureReason: null | { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }; fetchNextPage: (FetchNextPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchPreviousPage: (FetchPreviousPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchStatus: FetchStatus; hasNextPage: boolean; hasPreviousPage: boolean; isEnabled: boolean; isError: false; isFetchNextPageError: false; isFetchPreviousPageError: false; isFetched: boolean; isFetchedAfterMount: boolean; isFetching: boolean; isFetchingNextPage: boolean; isFetchingPreviousPage: boolean; isInitialLoading: boolean; isLoading: true; isLoadingError: false; isPaused: boolean; isPending: true; isPlaceholderData: false; isRefetchError: false; isRefetching: boolean; isStale: boolean; isSuccess: false; refetch: (RefetchOptions | undefined?) => Promise<QueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; rows: T[] | undefined; status: 'pending' } | { data: undefined; dataUpdatedAt: number; error: { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }; errorUpdateCount: number; errorUpdatedAt: number; failureCount: number; failureReason: null | { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }; fetchNextPage: (FetchNextPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchPreviousPage: (FetchPreviousPageOptions | undefined?) => Promise<InfiniteQueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; fetchStatus: FetchStatus; hasNextPage: boolean; hasPreviousPage: boolean; isEnabled: boolean; isError: true; isFetchNextPageError: false; isFetchPreviousPageError: false; isFetched: boolean; isFetchedAfterMount: boolean; isFetching: boolean; isFetchingNextPage: boolean; isFetchingPreviousPage: boolean; isInitialLoading: boolean; isLoading: false; isLoadingError: true; isPaused: boolean; isPending: false; isPlaceholderData: false; isRefetchError: false; isRefetching: boolean; isStale: boolean; isSuccess: false; refetch: (RefetchOptions | undefined?) => Promise<QueryObserverResult<InfiniteData<{ data: T[]; next_cursor: null | string }, unknown>, { code: string; detail: string | undefined; errors: { code: string; field: string; message: string }[]; fieldErrors: () => { [key: string]: string }; is: (string) => boolean; isNetwork: boolean; readonly name: 'ProblemError'; readonly problem: { [key: string]: unknown; code: string; detail?: string | undefined; errors?: undefined | { code: string; field: string; message: string }[]; instance?: string | undefined; status: number; title: string; type: string }; status: number; title: string; … 3 members from Error #aaeb28db }>>; rows: T[] | undefined; status: 'error' }

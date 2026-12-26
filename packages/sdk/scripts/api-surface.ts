@@ -255,6 +255,9 @@ export function apiSurface(pkgDir: string): string {
   }
 
   const external = (p: ts.Symbol) => fromLibrary(p)
+  // typeToString lists a union's members in the order the checker first met them, which moves when the program gains a
+  // file (K5: the UI kit's query entry reordered React's aria unions): sorted, the hash depends on the types alone
+  const libraryText = (t: ts.Type) => (t.isUnion() ? sortJoin(t.types.map(typeText), ' | ') : typeText(t))
 
   const readonly = (s: ts.Symbol) =>
     (s.declarations ?? []).some((d) => (ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Readonly) !== 0)
@@ -285,7 +288,7 @@ export function apiSurface(pkgDir: string): string {
         lines.push(`${indent}${readonly(p) ? 'readonly ' : ''}${p.name}${optional}: ${render(checker.getTypeOfSymbol(p))}`)
         continue
       }
-      inherited.push(`${readonly(p) ? 'readonly ' : ''}${p.name}${optional}: ${typeText(checker.getTypeOfSymbol(p))}`)
+      inherited.push(`${readonly(p) ? 'readonly ' : ''}${p.name}${optional}: ${libraryText(checker.getTypeOfSymbol(p))}`)
       for (const d of p.declarations ?? []) {
         if (ts.isInterfaceDeclaration(d.parent) || ts.isClassDeclaration(d.parent)) from.add(d.parent.name?.text ?? '?')
         else if (ts.isTypeLiteralNode(d.parent) && ts.isTypeAliasDeclaration(d.parent.parent)) from.add(d.parent.parent.name.text)

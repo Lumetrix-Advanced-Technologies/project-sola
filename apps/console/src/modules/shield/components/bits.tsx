@@ -4,7 +4,8 @@ import type { Order } from '@owletly/sdk/modules/sales'
 import type { Decision } from '@owletly/sdk/modules/shield'
 import { Badge, Skeleton, Tooltip, cn } from '@owletly/ui'
 import { DECISION, type Label } from '../lib/labels'
-import { hasBengali, readablePhone, shortId } from '../lib/format'
+import { hasBengali } from '../../../lib/bengali'
+import { readablePhone, shortId } from '../lib/format'
 import { decisionForScore } from '../lib/score'
 
 /**

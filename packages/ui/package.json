@@ -9,6 +9,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./markdown": "./src/markdown/index.ts",
+    "./problem": "./src/problem/index.ts",
+    "./query": "./src/query/index.ts",
     "./styles.css": "./src/styles/index.css",
     "./tokens.css": "./src/styles/tokens.css"
   },
@@ -18,6 +20,7 @@
     "api-surface": "node ../sdk/scripts/update-api-surface.ts ."
   },
   "dependencies": {
+    "@owletly/sdk": "*",
     "lucide-react": "^1.74.0",
     "mermaid": "^12.3.0",
     "react-markdown": "^10.1.0",
@@ -25,10 +28,12 @@
     "uqr": "^0.1.3"
   },
   "peerDependencies": {
+    "@tanstack/react-query": "^5.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@tanstack/react-query": "^5.107.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

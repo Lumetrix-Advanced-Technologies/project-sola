@@ -65,11 +65,6 @@ export function minorToInput(minor: number | null | undefined): string {
   return frac ? `${whole}.${String(frac).padStart(2, '0')}` : String(whole)
 }
 
-/** Has the text any Bengali script? */
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && /[ঀ-৿]/.test(s))
-}
-
 /** "a3dfe371-cfd5-…" → "a3dfe371" for compact id display. */
 export function shortId(id: string | null | undefined): string {
   return id ? id.slice(0, 8) : '—'

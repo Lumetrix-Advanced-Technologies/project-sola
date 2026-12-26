@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { CircleCheck, CircleX, RotateCcw, Trophy } from 'lucide-react'
 import type { Play, PlayOutcome } from '@owletly/sdk/modules/play'
 import { DataTable, DateTime, Drawer, EmptyState, KeyValue, Money, Select, cn, type Column } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { PlayPage } from '../components/PlayPage'
 import { Bn, PrizeTypeLabel } from '../components/bits'
 import { EXCLUSION } from '../lib/labels'
@@ -235,9 +236,7 @@ export function Component() {
           loading={plays.isPending}
           onRowClick={setOpen}
           selectedId={open?.id}
-          hasMore={plays.hasNextPage}
-          onLoadMore={() => void plays.fetchNextPage()}
-          loadingMore={plays.isFetchingNextPage}
+          {...pagingProps(plays)}
           empty={<EmptyState size="sm" title="No plays yet" description={campaignId || outcome ? 'Nothing matches these filters.' : 'Plays appear here as customers open their game links and play.'} />}
         />
       )}

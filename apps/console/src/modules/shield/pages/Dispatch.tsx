@@ -31,13 +31,14 @@ import {
   useToast,
   type Column,
 } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { ShieldPage } from '../components/ShieldPage'
 import { Bn, FilterBar, Gate, LabelPill, OrderCell, ScoreChip } from '../components/bits'
 import { ShipmentSummary, TrackingTimeline } from '../components/Panels'
 import { ProblemNotice, fieldError, problemMessage } from '../lib/problem'
 import { COURIER, COURIERS, DECISION, SHIPMENT_STATUS, SHIPMENT_STATUSES, courierLabel, courierStatusLabel } from '../lib/labels'
 import { count } from '../lib/format'
-import { actorLabel, useCursorList, useOrderLookup, useShieldSettings, useTeamNames, useThresholds } from '../lib/queries'
+import { actorLabel, useOrderLookup, useShieldSettings, useTeamNames, useThresholds } from '../lib/queries'
 import { NO_PERMISSION, PERM, usePermissions } from '../lib/permissions'
 
 type Tab = 'ready' | 'parcels'
@@ -511,7 +512,7 @@ function ParcelsTab() {
     () => ({ limit: 50, ...(status ? { status } : {}), ...(courier ? { courier } : {}), ...(attention ? { needs_attention: true } : {}) }),
     [status, courier, attention],
   )
-  const list = useCursorList<Shipment>(shieldKeys.shipments(filter), (c, cursor, signal) => shield.listShipments(c, { ...filter, cursor }, { signal }))
+  const list = usePagedRows<Shipment>(shieldKeys.shipments(filter), (c, cursor, signal) => shield.listShipments(c, { ...filter, cursor }, { signal }))
   const orders = useOrderLookup(list.rows?.map((s) => s.order_id) ?? [])
   const set = (key: string, value: string) =>
     setParams(
@@ -648,9 +649,7 @@ function ParcelsTab() {
         getRowId={(s) => s.id}
         onRowClick={(s) => set('parcel', s.id)}
         selectedId={parcelId ?? undefined}
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           <EmptyState
             size="sm"

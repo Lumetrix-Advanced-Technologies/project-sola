@@ -12,7 +12,7 @@ import { ProblemError, identity, identityKeys, type OwletlyClient } from '@owlet
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { pos, type CatalogueItem, type Register, type Session } from '@owletly/sdk/modules/pos'
 import { stock, type Branch } from '@owletly/sdk/modules/stock'
-import { hasPermission } from '../modules/stock/lib/permissions'
+import { hasPermission } from '../lib/me'
 import { catalogueMeta, loadCatalogue, syncCatalogue, type CatalogueMeta } from './lib/catalogue'
 import { openPosStore, type PosStore } from './lib/db'
 import { useOnline } from './lib/online'

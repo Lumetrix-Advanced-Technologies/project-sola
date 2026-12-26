@@ -1,10 +1,10 @@
 import { Link } from 'react-router'
 import { sales, salesKeys, type ReturnListParams, type ReturnState, type SalesReturn } from '@owletly/sdk/modules/sales'
 import { DataTable, DateTime, EmptyState, Money, PageContainer, PageHeader, TabList, Tabs, type Column } from '@owletly/ui'
+import { pagingProps, useCursorList } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { formatQty } from '../../crm/shared/format'
-import { useParamState } from '../../crm/shared/hooks'
-import { useCursorList } from '../../crm/shared/paging'
+import { useParamState } from '../../../lib/hooks'
 import { ProblemNotice } from '../../crm/shared/problem'
 import { Bn } from '../../crm/shared/ui'
 import { ReturnDrawer, ReturnStatePill } from '../components/ReturnParts'
@@ -82,9 +82,7 @@ export function Component() {
             getRowId={(r) => r.id}
             onRowClick={(r) => setOpen(r.id)}
             selectedId={open || undefined}
-            hasMore={list.hasMore}
-            onLoadMore={list.loadMore}
-            loadingMore={list.loadingMore}
+            {...pagingProps(list)}
             density="compact"
             caption="Returns"
             empty={

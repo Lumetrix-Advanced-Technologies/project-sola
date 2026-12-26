@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, MapPin, MoreHorizontal, Pencil, Plus, Star, Warehouse as WarehouseIcon } from 'lucide-react'
+import { Plus, Warehouse as WarehouseIcon } from 'lucide-react'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type Address, type Location, type LocationInput, type LocationKind, type Warehouse, type WarehouseInput, type WarehousePatch } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Skeleton, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, Input, Select, Skeleton, useToast } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Gate } from '../components/bits'
+import { PlaceActions, PlaceBadges, PlaceCardHeader, PlaceSkeletons, placeOrder } from '../components/PlaceCard'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { PERM, usePermissions } from '../lib/permissions'
 import { useLocations, useWarehouses } from '../lib/queries'
@@ -14,11 +15,6 @@ import { LOCATION_KIND } from '../lib/labels'
 import { formatQty, sumQty } from '../lib/qty'
 
 const DIVISIONS = ['Dhaka', 'Chattogram', 'Khulna', 'Rajshahi', 'Barishal', 'Sylhet', 'Rangpur', 'Mymensingh']
-
-function addressLine(a: Address | undefined): string {
-  if (!a) return ''
-  return [a.line1, a.area, a.district, a.post_code].filter(Boolean).join(', ')
-}
 
 function WarehouseDialog({ warehouse, onClose }: { warehouse?: Warehouse; onClose: () => void }) {
   const toast = useToast()
@@ -200,54 +196,10 @@ function WarehouseCard({
 }) {
   return (
     <Card className={w.archived_at ? 'opacity-70' : undefined}>
-      <CardHeader
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm text-fg-muted">{w.code}</span>
-            {w.name}
-          </span>
-        }
-        description={
-          addressLine(w.address) ? (
-            <span className="flex items-start gap-1">
-              <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              {addressLine(w.address)}
-            </span>
-          ) : (
-            'No address yet'
-          )
-        }
-        actions={
-          canEdit ? (
-            <Menu
-              align="end"
-              width={200}
-              items={[
-                { id: 'edit', label: 'Edit details', icon: <Pencil />, onSelect: onEdit },
-                { id: 'loc', label: 'Add a location', icon: <Plus />, onSelect: onAddLocation, disabled: Boolean(w.archived_at) },
-                { type: 'separator', id: 's' },
-                w.archived_at
-                  ? { id: 'restore', label: 'Restore', icon: <ArchiveRestore />, onSelect: onRestore }
-                  : { id: 'archive', label: 'Archive', icon: <Archive />, danger: true, onSelect: onArchive, disabled: w.is_default },
-              ]}
-              trigger={(p) => (
-                <IconButton {...p} aria-label={`Actions for ${w.name}`} size="sm">
-                  <MoreHorizontal />
-                </IconButton>
-              )}
-            />
-          ) : null
-        }
-      />
+      <PlaceCardHeader place={w} canEdit={canEdit} onEdit={onEdit} onArchive={onArchive} onRestore={onRestore}
+        more={[{ id: 'loc', label: 'Add a location', icon: <Plus />, onSelect: onAddLocation, disabled: Boolean(w.archived_at) }]} />
       <CardBody className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {w.is_default ? (
-            <Badge tone="product" icon={<Star aria-hidden="true" />}>
-              Default
-            </Badge>
-          ) : null}
-          {w.archived_at ? <Badge icon={<Archive aria-hidden="true" />}>Archived</Badge> : null}
-        </div>
+        <PlaceBadges place={w} />
         <div className="grid grid-cols-2 gap-2">
           <Link to={`/stock/inventory?warehouse=${w.id}`} className="rounded-md bg-surface-2/60 px-3 py-2 outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-[var(--stock-ink)]">
             {stockLoading ? <Skeleton className="h-6 w-12" /> : <span className="block text-lg font-semibold tabular-nums text-fg">{formatQty(units)}</span>}
@@ -323,31 +275,12 @@ export function Component() {
     <StockPage
       title="Warehouses"
       description="Where stock lives: godowns, shop back rooms and courier hubs, each with its own shelves and locations."
-      actions={
-        <>
-          <Button size="sm" variant={showArchived ? 'secondary' : 'ghost'} aria-pressed={showArchived} icon={<Archive />} onClick={() => setShowArchived((v) => !v)}>
-            Archived
-          </Button>
-          <Gate allowed={canEdit} loading={perms.loading}>
-            <Button variant="primary" icon={<Plus />} onClick={() => setEditing('new')}>
-              New warehouse
-            </Button>
-          </Gate>
-        </>
-      }
+      actions={<PlaceActions showArchived={showArchived} onToggle={() => setShowArchived((v) => !v)} canEdit={canEdit} loading={perms.loading} onNew={() => setEditing('new')} newLabel="New warehouse" />}
     >
       {warehouses.error ? <ProblemNotice error={warehouses.error} onRetry={() => void warehouses.refetch()} /> : null}
       {archive.error ? <ProblemNotice error={archive.error} /> : null}
       {warehouses.isPending ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {[0, 1].map((i) => (
-            <Card key={i} className="p-5">
-              <Skeleton className="mb-3 h-5 w-48" />
-              <Skeleton className="mb-5 h-4 w-64" />
-              <Skeleton className="h-24 w-full" />
-            </Card>
-          ))}
-        </div>
+        <PlaceSkeletons />
       ) : list.length === 0 ? (
         <Card>
           <EmptyState
@@ -366,7 +299,7 @@ export function Component() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {[...list]
-            .sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(Boolean(a.archived_at)) - Number(Boolean(b.archived_at)) || a.code.localeCompare(b.code))
+            .sort(placeOrder)
             .map((w) => (
               <WarehouseCard
                 key={w.id}

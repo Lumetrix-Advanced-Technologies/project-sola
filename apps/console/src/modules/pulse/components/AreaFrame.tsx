@@ -1,15 +1,7 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
-import type { LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, cn } from '@owletly/ui'
+import type { CSSProperties, ReactNode } from 'react'
+import { cn } from '@owletly/ui'
+import { AreaFrame as Frame, AreaTabs, type AreaPageProps, type AreaTab } from '../../../shell/AreaFrame'
 import { productStyle } from '../../../shell/productStyle'
-
-export interface AreaNavItem {
-  to: string
-  label: string
-  icon: LucideIcon
-  match: (path: string) => boolean
-}
 
 type AreaProduct = 'pulse' | 'try'
 
@@ -35,76 +27,29 @@ export const AREA_TOKENS: Record<AreaProduct, string> = {
   try: cn('[--area-ink:var(--color-p-xr-text)] [--area-mark:var(--color-product)] [--area-mark-2:var(--color-chart-2)]'),
 }
 
-/** The area's own tabs (the sidebar lists one entry per product area). */
-export function AreaNav({ items, label, search = '' }: { items: AreaNavItem[]; label: string; search?: string }) {
-  const { pathname } = useLocation()
-  const ref = useRef<HTMLElement>(null)
-  // phones show three or four tabs at a time: keep the current one in view
-  useEffect(() => {
-    const nav = ref.current
-    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
-    if (!nav || !active) return
-    const left = active.offsetLeft - nav.offsetLeft
-    if (left < nav.scrollLeft || left + active.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = Math.max(0, left - 16)
-  }, [pathname])
-  return (
-    <nav ref={ref} aria-label={label} className="-mb-px flex min-w-0 gap-4 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {items.map((it) => {
-        const Icon = it.icon
-        const active = it.match(pathname)
-        return (
-          <Link
-            key={it.to}
-            to={`${it.to}${search}`}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-0.5 text-sm outline-none transition-colors duration-150',
-              'focus-visible:rounded-t-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--area-ink)]',
-              active ? 'border-[var(--area-ink)] font-medium text-fg' : 'border-transparent text-fg-subtle hover:text-fg',
-            )}
-          >
-            <Icon className={cn('size-4', active && 'text-[var(--area-ink)]')} aria-hidden="true" strokeWidth={1.75} />
-            {it.label}
-          </Link>
-        )
-      })}
-    </nav>
-  )
-}
-
-export interface AreaFrameProps {
+export interface AreaFrameProps extends Omit<AreaPageProps, 'nav' | 'width'> {
   product: AreaProduct
-  nav: AreaNavItem[]
+  nav: AreaTab[]
   navLabel: string
   /** Query string carried by the tabs (the shared date range). */
   navSearch?: string
-  title: ReactNode
-  description?: ReactNode
-  actions?: ReactNode
-  crumbs?: ReactNode
-  meta?: ReactNode
   /** A filter row directly under the tabs (scopes everything below it). */
   filters?: ReactNode
-  children: ReactNode
 }
 
-/**
- * Page frame for every Profit (owlERP) and Try-on (owlXR) screen: product colour, header, area tabs, one filter row.
- * Wide tables position their own scroller (DataTable does; hand-made tables add `relative`), so `sr-only` text stays
- * clipped by it on phones without a frame-wide `.owletly-scroll` rule, which used to pull Menu and picker popups into the flow (BUG-0717).
- */
-export function AreaFrame({ product, nav, navLabel, navSearch, title, description, actions, crumbs, meta, filters, children }: AreaFrameProps) {
-  return (
-    <div style={areaStyle(product)} className={cn('min-h-full', AREA_TOKENS[product])}>
-      <PageContainer width="wide">
-        <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
-          <AreaNav items={nav} label={navLabel} search={navSearch} />
-        </PageHeader>
-        {filters ? <div className="-mt-1 mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">{filters}</div> : null}
-        <div className="flex flex-col gap-6">{children}</div>
-      </PageContainer>
-    </div>
+/** Page frame for every Profit (owlERP) and Try-on (owlXR) screen: product colour, header, area tabs, one filter row. */
+export function AreaFrame({ product, nav, navLabel, navSearch, ...page }: AreaFrameProps) {
+  const tabs = (
+    <AreaTabs
+      items={nav}
+      label={navLabel}
+      search={navSearch}
+      ring="focus-visible:ring-[var(--area-ink)]"
+      underline="border-[var(--area-ink)]"
+      iconTone="text-[var(--area-ink)]"
+    />
   )
+  return <Frame style={areaStyle(product)} className={AREA_TOKENS[product]} tabs={tabs} {...page} />
 }
 
 /** A titled block inside a page: quieter than a Card header, for dense dashboards. */

@@ -1,26 +1,10 @@
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import type { Page, ProblemError } from '@owletly/sdk'
-import {
-  play,
-  playKeys,
-  type Campaign,
-  type ListCampaignsParams,
-  type ListPlaysParams,
-  type ListVouchersParams,
-  type Play,
-  type Voucher,
-} from '@owletly/sdk/modules/play'
-import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { useQueryClient } from '@tanstack/react-query'
+import { play, playKeys, type Campaign, type ListCampaignsParams, type ListPlaysParams, type ListVouchersParams } from '@owletly/sdk/modules/play'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { usePagedQuery } from '@owletly/ui/query'
 
 export function useCampaigns(params: ListCampaignsParams) {
-  const client = useOwletlyClient()
-  return useInfiniteQuery<Page<Campaign>, ProblemError, InfiniteData<Page<Campaign>>, ReturnType<typeof playKeys.campaigns>, string | null>({
-    queryKey: playKeys.campaigns(params),
-    queryFn: ({ pageParam, signal }) => play.listCampaigns(client, { limit: 50, ...params, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    staleTime: 15_000,
-  })
+  return usePagedQuery(playKeys.campaigns(params), (c, cursor, signal) => play.listCampaigns(c, { limit: 50, ...params, cursor }, { signal }), { staleTime: 15_000 })
 }
 
 export function useCampaign(id: string | undefined) {
@@ -43,26 +27,11 @@ export function useMeta() {
 }
 
 export function usePlays(params: ListPlaysParams) {
-  const client = useOwletlyClient()
-  return useInfiniteQuery<Page<Play>, ProblemError, InfiniteData<Page<Play>>, ReturnType<typeof playKeys.plays>, string | null>({
-    queryKey: playKeys.plays(params),
-    queryFn: ({ pageParam, signal }) => play.listPlays(client, { limit: 50, ...params, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    staleTime: 15_000,
-  })
+  return usePagedQuery(playKeys.plays(params), (c, cursor, signal) => play.listPlays(c, { limit: 50, ...params, cursor }, { signal }), { staleTime: 15_000 })
 }
 
 export function useVouchers(params: ListVouchersParams, enabled = true) {
-  const client = useOwletlyClient()
-  return useInfiniteQuery<Page<Voucher>, ProblemError, InfiniteData<Page<Voucher>>, ReturnType<typeof playKeys.vouchers>, string | null>({
-    queryKey: playKeys.vouchers(params),
-    queryFn: ({ pageParam, signal }) => play.listVouchers(client, { limit: 50, ...params, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    staleTime: 15_000,
-    enabled,
-  })
+  return usePagedQuery(playKeys.vouchers(params), (c, cursor, signal) => play.listVouchers(c, { limit: 50, ...params, cursor }, { signal }), { staleTime: 15_000, enabled })
 }
 
 /** Campaign names by id for list pages (plays and vouchers carry only the id). */

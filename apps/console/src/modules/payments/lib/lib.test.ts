@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AttemptDetail, ProviderStats } from '@owletly/sdk/modules/payments'
-import { canManageBilling, canReadBilling, hasPermission } from './access'
+import { canManageBilling, canReadBilling } from './access'
 import { activeFilterCount, rangeError, readFilters, toAttemptFilter, writeFilters } from './filters'
 import {
   ACCOUNT_ERROR_FALLBACK,
@@ -280,13 +280,6 @@ describe('transaction filters', () => {
 })
 
 describe('access', () => {
-  it('matches exact, wildcard and module-wide grants', () => {
-    expect(hasPermission(['*'], 'payments.refund')).toBe(true)
-    expect(hasPermission(['payments.*'], 'payments.refund')).toBe(true)
-    expect(hasPermission(['*.read'], 'payments.read')).toBe(true)
-    expect(hasPermission(['*.read'], 'payments.refund')).toBe(false)
-    expect(hasPermission(undefined, 'payments.read')).toBe(false)
-  })
   it('lets owner, admin and accountant read billing and only the owner change it', () => {
     expect(canReadBilling(['accountant'], ['*.read'])).toBe(true)
     expect(canReadBilling(['agent'], ['*.read'])).toBe(false)

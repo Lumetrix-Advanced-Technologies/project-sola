@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { Badge, cn } from '@owletly/ui'
 import type { LiveSessionStatus } from '@owletly/sdk/modules/live'
 import { SESSION_STATUS, type StateMeta } from '../lib/labels'
-import { hasBengali } from '../lib/format'
+
+export { Bn } from '../../../lib/bengali'
 
 /** Status with icon + word, never colour alone. The hint is a native tooltip (the word already says it). */
 export function StateBadge({ meta, className, title }: { meta: StateMeta; className?: string; title?: string }) {
@@ -42,17 +43,6 @@ export function SessionStatusBadge({ status, className }: { status: LiveSessionS
     )
   }
   return <StateBadge meta={meta} className={className} />
-}
-
-/** Bengali-aware text: lang="bn" (Hind Siliguri), ≥ 14 px, line height 1.6, no tracking. */
-export function Bn({ children, className, as: As = 'span' }: { children: string | null | undefined; className?: string; as?: 'span' | 'p' | 'div' }) {
-  if (!children) return null
-  const bn = hasBengali(children)
-  return (
-    <As lang={bn ? 'bn' : undefined} className={cn(bn && 'text-[14px] leading-[1.6] tracking-normal', className)}>
-      {children}
-    </As>
-  )
 }
 
 /** A comment code / SKU: monospace, copyable, Latin digits always. */

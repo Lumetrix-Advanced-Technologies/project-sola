@@ -23,11 +23,12 @@ import {
   useToast,
   type Column,
 } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { DateRange } from '../components/controls'
 import { BooksPage, DocNumber, GatedButton, Note, SectionTitle } from '../components/ui'
 import { amountToMinor, minorToInput } from '../lib/amounts'
 import { formatBizDate, isDateString, todayDhaka } from '../lib/dates'
-import { useDebounced, useFilterParams, useSearchBox } from '../lib/hooks'
+import { useDebounced, useFilterParams, useSearchBox } from '../../../lib/hooks'
 import { DIRECTION, PAYMENT_METHOD, PAYMENT_METHODS } from '../lib/labels'
 import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -222,9 +223,7 @@ export function Component() {
           getRowId={(p) => p.id}
           selectedId={openId ?? undefined}
           onRowClick={(p) => setParams({ id: p.id })}
-          hasMore={list.hasMore}
-          onLoadMore={list.loadMore}
-          loadingMore={list.loadingMore}
+          {...pagingProps(list)}
           caption="Payments"
           empty={
             filtered ? (

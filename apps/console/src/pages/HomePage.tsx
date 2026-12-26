@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, CircleCheck, RotateCw, TriangleAlert } from 'lucide-react'
-import { identity, identityKeys, type ProblemError, type Tenant } from '@owletly/sdk'
+import type { ProblemError, Tenant } from '@owletly/sdk'
 import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 import { sales, salesKeys, type SalesStats } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type Stats as ShieldStats } from '@owletly/sdk/modules/shield'
@@ -30,7 +30,7 @@ import {
 import { usePalette } from '../shell/palette'
 import { useBranchScope } from '../shell/branch'
 import { LearningCard } from '../modules/edu/components/LearningCard'
-import { hasPermission } from '../modules/pulse/lib/permissions'
+import { hasPermission, useMe } from '../lib/me'
 import { InlineBar } from '../modules/pulse/components/charts'
 import { ALERT_KIND, bpPct, change, channelLabel, count, ratio } from '../modules/pulse/lib/labels'
 import { addDays, shortDay } from '../modules/pulse/lib/range'
@@ -138,7 +138,7 @@ interface MeWithModules {
 
 function useAccess() {
   const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useMe()
   const perms = me.data?.permissions
   const modules = (me.data as unknown as MeWithModules | undefined)?.modules
   const on = (id: string) => !modules || modules.find((m) => m.id === id)?.enabled !== false

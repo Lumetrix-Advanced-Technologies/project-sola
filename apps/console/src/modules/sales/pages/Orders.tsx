@@ -6,12 +6,12 @@ import { useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys } from '@owletly/sdk/modules/connect'
 import { sales, salesKeys, type OrderListParams } from '@owletly/sdk/modules/sales'
 import { Button, DataTable, EmptyState, Input, PageContainer, PageHeader, Select, buttonClass } from '@owletly/ui'
+import { pagingProps, useCursorList } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { addDays } from '../../crm/shared/format'
 import { useWorkspaceToday } from '../../pulse/lib/range'
-import { useDebounced, useParamState } from '../../crm/shared/hooks'
+import { useDebounced, useParamState } from '../../../lib/hooks'
 import { CHANNELS, channelLabel } from '../../crm/shared/labels'
-import { useCursorList } from '../../crm/shared/paging'
 import { PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice } from '../../crm/shared/problem'
 import { LifecycleFilter, NEEDS_ACTION_KEY } from '../components/Lifecycle'
@@ -191,9 +191,7 @@ export function Component() {
             loading={list.isPending}
             getRowId={(o) => o.id}
             onRowClick={(o) => navigate(`/sales/orders/${o.id}`)}
-            hasMore={list.hasMore}
-            onLoadMore={list.loadMore}
-            loadingMore={list.loadingMore}
+            {...pagingProps(list)}
             density="compact"
             caption="Orders"
             empty={

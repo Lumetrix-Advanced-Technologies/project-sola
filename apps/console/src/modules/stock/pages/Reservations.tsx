@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Lock, Plus, Trash2, Unlock } from 'lucide-react'
-import type { ProblemError } from '@owletly/sdk'
-import { useOwletlyClient, useOwletlyMutation } from '@owletly/sdk/react'
+import { useOwletlyMutation } from '@owletly/sdk/react'
 import { stock, stockKeys, type Reservation, type ReservationInput, type ReservationListParams, type ReservationState } from '@owletly/sdk/modules/stock'
 import { Button, ConfirmDialog, DataTable, DateTime, Dialog, Drawer, EmptyState, Field, IconButton, Input, KeyValue, Select, useToast, type Column } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { StockPage } from '../components/StockPage'
 import { Gate, Segmented, StateBadge } from '../components/bits'
 import { LiveCountdown } from '../components/meters'
@@ -136,7 +136,6 @@ function NewHoldDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function Component() {
-  const client = useOwletlyClient()
   const qc = useQueryClient()
   const toast = useToast()
   const perms = usePermissions()
@@ -151,11 +150,7 @@ export function Component() {
   const { index } = useCatalogIndex()
 
   const params: ReservationListParams = { limit: 50, state: state === 'all' ? undefined : state, ref: source === 'all' ? undefined : source }
-  const list = useInfiniteQuery<Awaited<ReturnType<typeof stock.listReservations>>, ProblemError>({
-    queryKey: stockKeys.reservations(params),
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => stock.listReservations(client, { ...params, cursor: pageParam as string | null }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  const list = usePagedQuery(stockKeys.reservations(params), (c, cursor, signal) => stock.listReservations(c, { ...params, cursor }, { signal }), {
     staleTime: 10_000,
     // holds expire on their own: keep the active list honest
     refetchInterval: state === 'active' ? 30_000 : false,
@@ -305,9 +300,7 @@ export function Component() {
         selectedId={open?.id}
         density="compact"
         caption="Stock holds"
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           <EmptyState
             size="sm"

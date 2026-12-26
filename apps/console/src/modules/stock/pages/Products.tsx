@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { useInfiniteQuery } from '@tanstack/react-query'
 import { Archive, LayoutGrid, List, PackagePlus, Search, TriangleAlert } from 'lucide-react'
-import { useOwletlyClient } from '@owletly/sdk/react'
-import type { ProblemError } from '@owletly/sdk'
 import { stock, stockKeys, type Product, type ProductListParams, type ProductType } from '@owletly/sdk/modules/stock'
 import { Badge, Button, Card, DataTable, EmptyState, Input, Select, Skeleton, Tooltip, buttonClass, cn, safeStorage, type Column } from '@owletly/ui'
+import { usePagedQuery } from '@owletly/ui/query'
+import { useDebounced } from '../../../lib/hooks'
 import { StockPage } from '../components/StockPage'
 import { Bn, CodeChips, Gate, ProductThumb, Segmented } from '../components/bits'
 import { SeasonGlyph } from '../components/SeasonRing'
@@ -25,15 +24,6 @@ const PAGE = 24
 const NEW_PRODUCT_PRICES = 'A new product sets a price for every branch and the online shop, so an owner or admin adds it.'
 
 type SeasonFilter = 'all' | 'seasonal' | 'regular'
-
-function useDebounced<T>(value: T, ms = 250): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
 
 function StockLine({ t, loading, threshold = LOW_STOCK_DEFAULT, type }: { t: StockTotals | undefined; loading: boolean; threshold?: number; type: ProductType }) {
   if (type === 'service') return <span className="text-xs text-fg-subtle">No stock (service)</span>
@@ -97,7 +87,6 @@ function ProductCard({ p, t, stockLoading, nowMonth }: { p: Product; t: StockTot
 }
 
 export function Component() {
-  const client = useOwletlyClient()
   const navigate = useNavigate()
   const perms = usePermissions()
   const pricing = useCatalogPricing()
@@ -143,13 +132,7 @@ export function Component() {
     include_archived: archived || undefined,
   }
 
-  const list = useInfiniteQuery<Awaited<ReturnType<typeof stock.listProducts>>, ProblemError>({
-    queryKey: stockKeys.products(listParams),
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => stock.listProducts(client, { ...listParams, cursor: pageParam as string | null }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    staleTime: 30_000,
-  })
+  const list = usePagedQuery(stockKeys.products(listParams), (c, cursor, signal) => stock.listProducts(c, { ...listParams, cursor }, { signal }), { staleTime: 30_000 })
   const products = useMemo(() => list.data?.pages.flatMap((p) => p.data) ?? [], [list.data])
   const { totals, isPending: stockPending } = useStockTotals(products)
   const filtered = Boolean(q || category || season !== 'all' || type || archived)

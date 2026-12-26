@@ -20,13 +20,13 @@ import {
   formatMoneyCompact,
   type Column,
 } from '@owletly/ui'
+import { pagingProps, useCursorList } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { ContactFormDialog } from '../components/ContactForm'
 import { CrmNav } from '../components/CrmNav'
 import { bpPercent, formatPhone } from '../shared/format'
-import { useDebounced, useParamState } from '../shared/hooks'
+import { useDebounced, useParamState } from '../../../lib/hooks'
 import { CHANNELS, LIFECYCLE, channelLabel } from '../shared/labels'
-import { useCursorList } from '../shared/paging'
 import { NO_PERMISSION, PERM, usePermissions } from '../shared/permissions'
 import { ProblemNotice } from '../shared/problem'
 import { Bn, ChannelName, LifecycleBadge, RiskBadge, TagChip } from '../shared/ui'
@@ -197,9 +197,7 @@ export function Component() {
             loading={list.isPending}
             getRowId={(c) => c.id}
             onRowClick={(c) => navigate(`/crm/contacts/${c.id}`)}
-            hasMore={list.hasMore}
-            onLoadMore={list.loadMore}
-            loadingMore={list.loadingMore}
+            {...pagingProps(list)}
             density="compact"
             caption="Contacts"
             empty={

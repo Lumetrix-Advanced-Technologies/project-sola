@@ -1,9 +1,4 @@
-/** Bengali script block (U+0980–U+09FF). */
-const BENGALI = /[ঀ-৿]/
-
-function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && BENGALI.test(s))
-}
+import { hasBengali } from '../../../lib/bengali'
 
 /**
  * `lang` for a run of chat text: Bengali script gets `bn` so the design system switches to Hind Siliguri

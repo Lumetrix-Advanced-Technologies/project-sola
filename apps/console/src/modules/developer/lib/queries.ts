@@ -3,7 +3,7 @@ import type { ID } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys } from '@owletly/sdk/modules/connect'
 import { developer, developerKeys, type DeliveryStatus, type WebhookDelivery } from '@owletly/sdk/modules/developer'
-import { useCursorList } from '../../crm/shared/paging'
+import { useCursorList } from '@owletly/ui/query'
 import { isActive, isMcpKey } from './scopes'
 
 /** Every API key of the workspace (revoked ones included: they stay listed for the record). */

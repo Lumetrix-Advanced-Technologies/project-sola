@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { formatOffSeason, formatSeason, monthsUntilSeason, seasonRuns } from './season'
 import { addDays, dhakaDate, dhakaMonth, formatCountdown, fromDhakaInput, monthStart, toDhakaInput } from './dates'
 import { formatQty, formatUnits, parseQtyInput, sumQty } from './qty'
-import { hasPermission } from './permissions'
 import { fieldLabel, isNotFound } from './problem'
 import { ProblemError } from '@owletly/sdk'
 import { shortRef, taxField } from './labels'
@@ -80,13 +79,6 @@ describe('quantities', () => {
 })
 
 describe('permissions and labels', () => {
-  it('matches wildcards', () => {
-    expect(hasPermission(['*'], 'stock.move.manage')).toBe(true)
-    expect(hasPermission(['stock.*'], 'stock.move.manage')).toBe(true)
-    expect(hasPermission(['stock.read'], 'stock.move.manage')).toBe(false)
-    expect(hasPermission(['*.read'], 'stock.read')).toBe(true)
-    expect(hasPermission(undefined, 'stock.read')).toBe(false)
-  })
   it('labels fields and refs', () => {
     expect(fieldLabel('lines.0.qty')).toBe('Line 1 qty')
     expect(fieldLabel('address.post_code')).toBe('Address post code')
@@ -95,7 +87,6 @@ describe('permissions and labels', () => {
     expect(shortRef('SEED-OPENING-MAIN')).toBe('SEED-OPENING-MAIN')
   })
 })
-
 
 const hoodie: Product = {
   id: 'p1',

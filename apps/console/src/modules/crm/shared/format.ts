@@ -3,13 +3,6 @@
  * Money and dates go through @owletly/ui (<Money>, <DateTime>), never through these.
  */
 
-const BENGALI = /[ঀ-৿]/
-
-/** True when the string carries Bengali script (it then needs lang="bn" and ≥ 14 px). */
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && BENGALI.test(s))
-}
-
 /**
  * "+8801711500001" → "01711-500001" (how merchants read and type BD mobiles). Anything that is not a
  * BD mobile is returned unchanged. Phones always stay in Latin digits (they are copied into apps).

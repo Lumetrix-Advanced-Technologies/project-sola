@@ -1,19 +1,6 @@
-import { identity, identityKeys } from '@owletly/sdk'
-import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
+import { usePermissions as useMePermissions, type Permissions } from '../../../lib/me'
 
-/**
- * Permission check against the effective list from /v1/identity/me. Owners carry `*`; the accountant role
- * holds `books.*`. Anything else must match exactly.
- */
-export function hasPermission(perms: readonly string[] | undefined, permission: string): boolean {
-  if (!perms || perms.length === 0) return false
-  if (perms.includes('*') || perms.includes(permission)) return true
-  const parts = permission.split('.')
-  for (let i = parts.length - 1; i > 0; i--) {
-    if (perms.includes(`${parts.slice(0, i).join('.')}.*`)) return true
-  }
-  return false
-}
+export { NO_PERMISSION } from '../../../lib/me'
 
 /** owletly-core books permissions (manifest). */
 export const PERM = {
@@ -28,24 +15,7 @@ export const PERM = {
 
 type BooksPermission = (typeof PERM)[keyof typeof PERM]
 
-interface Permissions {
-  /** True until /me has answered: render actions disabled, not hidden, so the layout does not jump. */
-  loading: boolean
-  can: (permission: BooksPermission) => boolean
+/** The signed-in user's books permissions (books never honoured `*.read`, lib/me.ts). */
+export function usePermissions(): Omit<Permissions, 'can'> & { can: (permission: BooksPermission) => boolean } {
+  return useMePermissions({ anyRead: false })
 }
-
-/** The signed-in user's permissions (the shell already caches /me). */
-export function usePermissions(): Permissions {
-  const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
-    enabled: Boolean(session),
-    staleTime: 5 * 60_000,
-  })
-  const perms = me.data?.permissions
-  return {
-    loading: me.isPending,
-    can: (p) => hasPermission(perms, p),
-  }
-}
-
-export const NO_PERMISSION = 'Your role cannot do this. Ask the workspace owner for access.'

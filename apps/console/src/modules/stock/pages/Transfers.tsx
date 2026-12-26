@@ -1,27 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { useInfiniteQuery } from '@tanstack/react-query'
 import { ArrowRight, Minus, PackageCheck, Plus, ScanBarcode, Send, Trash2, Truck, X } from 'lucide-react'
-import type { ProblemError } from '@owletly/sdk'
-import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type Transfer, type TransferCount, type TransferInput, type TransferLine, type TransferListParams, type TransferState } from '@owletly/sdk/modules/stock'
-import {
-  Badge,
-  Button,
-  ConfirmDialog,
-  DataTable,
-  DateTime,
-  Dialog,
-  EmptyState,
-  Field,
-  IconButton,
-  Input,
-  Select,
-  Textarea,
-  cn,
-  useToast,
-  type Column,
-} from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, DataTable, DateTime, Dialog, EmptyState, Field, IconButton, Input, Select, Textarea, cn, useToast, type Column } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { StockPage } from '../components/StockPage'
 import { Gate, Segmented, StateBadge } from '../components/bits'
 import { BranchSelect, branchLabel } from '../components/BranchSelect'
@@ -486,7 +469,6 @@ function TransferDialog({ id, initial, onClose }: { id: string; initial?: Transf
 }
 
 export function Component() {
-  const client = useOwletlyClient()
   const perms = usePermissions()
   const canMove = perms.can(PERM.move)
   const [params, setParams] = useSearchParams()
@@ -499,11 +481,7 @@ export function Component() {
   const [open, setOpen] = useState<Transfer | null>(null)
 
   const listParams: TransferListParams = { limit: 50, state: state === 'all' || state === 'open' ? undefined : state, branch_id: branch || undefined }
-  const list = useInfiniteQuery<Awaited<ReturnType<typeof stock.listTransfers>>, ProblemError>({
-    queryKey: stockKeys.transfers(listParams),
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => stock.listTransfers(client, { ...listParams, cursor: pageParam as string | null }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  const list = usePagedQuery(stockKeys.transfers(listParams), (c, cursor, signal) => stock.listTransfers(c, { ...listParams, cursor }, { signal }), {
     staleTime: 15_000,
     retry: (n, e) => e.code !== 'feature_disabled' && n < 2,
   })
@@ -596,9 +574,7 @@ export function Component() {
             onRowClick={(t) => setOpen(t)}
             density="compact"
             caption="Transfers"
-            hasMore={list.hasNextPage}
-            onLoadMore={() => void list.fetchNextPage()}
-            loadingMore={list.isFetchingNextPage}
+            {...pagingProps(list)}
             empty={
               <EmptyState
                 size="sm"
