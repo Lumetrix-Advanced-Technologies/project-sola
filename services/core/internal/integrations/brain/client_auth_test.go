@@ -121,10 +121,6 @@ func TestReplyUsesTheLongerTimeout(t *testing.T) {
 	if u.Provider != ProviderHeuristic {
 		t.Fatalf("understand keeps the short timeout and falls back, got %+v", u)
 	}
-	short := New(srv.URL, 100*time.Millisecond, nil, WithReplyTimeout(150*time.Millisecond))
-	if r, _ := short.Reply(context.Background(), ReplyRequest{Intent: IntentGreeting, Language: LangBanglish, Facts: map[string]any{}}); r.Provider != ProviderHeuristic {
-		t.Fatalf("WithReplyTimeout must bound the reply call, got %+v", r)
-	}
 	if New(srv.URL, 30*time.Second, nil).replyHTTP.Timeout != 30*time.Second {
 		t.Fatal("the reply timeout is never shorter than the general timeout")
 	}

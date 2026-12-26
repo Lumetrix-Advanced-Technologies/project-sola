@@ -35,7 +35,7 @@ var methodsOf = map[string][]string{
 	countrypack.ProviderBkash:  {countrypack.MethodBkash},
 	countrypack.ProviderStripe: {countrypack.MethodCard},
 	countrypack.ProviderNagad:  {countrypack.MethodNagad},
-	// SSLCommerz's hosted page shows cards (and, with channels "all" / "auto" once direct wallets are off, the store's
+	// SSLCommerz's hosted page shows cards (and, with channels "all" / "auto" once direct bKash is off, the store's
 	// wallets too); at checkout it is the card method.
 	countrypack.ProviderSSLCommerz: {countrypack.MethodCard},
 }
@@ -283,7 +283,7 @@ func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, c
 		return s.d.Integr.Payment(name, nil)
 	}
 	live := s.modeOf(name, cfg) == contracts.PaymentModeLive && s.liveAllowed(ctx, tenantID)
-	creds := map[string]string{}
+	var creds map[string]string
 	switch name {
 	case countrypack.ProviderBkash:
 		b := cfg.Credentials.Bkash
@@ -331,8 +331,10 @@ func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, c
 }
 
 // sslChannels is the multi_card_name the merchant's SSLCommerz page is limited to: cards only, every channel of the
-// store (""), or — auto, the default — cards only while Owletly's direct bKash or Nagad can take payments for the
-// workspace, every channel once both are off (the contingency keeps wallets reachable through SSLCommerz, D-585).
+// store (""), or — auto, the default — cards only while Owletly's direct bKash can take payments for the workspace,
+// every channel once bKash is off (the contingency keeps wallets reachable through SSLCommerz, D-585). bKash is the
+// only direct wallet that counts: Nagad is not a shopper rail (D-1120), so a workspace's stored Nagad credentials never
+// keep the page on cards (until 2026-12-07 the rule read "bKash or Nagad … once both are off").
 func (s *service) sslChannels(ctx context.Context, tenantID uuid.UUID, cfg Settings) string {
 	switch strings.ToLower(strings.TrimSpace(cfg.Credentials.SSLCommerz.Channels)) {
 	case ChannelsCards:
@@ -348,10 +350,8 @@ func (s *service) sslChannels(ctx context.Context, tenantID uuid.UUID, cfg Setti
 		return payment.SSLCommerzCardsOnly
 	}
 	cfg.ProvidersEnabled = enabledProviders(cfg.ProvidersEnabled, prof.Pack)
-	for _, w := range []string{countrypack.ProviderBkash, countrypack.ProviderNagad} {
-		if s.railState(ctx, tenantID, w, cfg, prof, nil).usable() {
-			return payment.SSLCommerzCardsOnly
-		}
+	if s.railState(ctx, tenantID, countrypack.ProviderBkash, cfg, prof, nil).usable() {
+		return payment.SSLCommerzCardsOnly
 	}
 	return ""
 }
@@ -373,8 +373,9 @@ func (s *service) platformStripeClient(ctx context.Context, p StripePlatform, li
 	if s.d.Integr.Simulated() {
 		return s.d.Integr.Payment(countrypack.ProviderStripe, nil)
 	}
-	if !p.Configured() {
-		return nil, apperr.Unavailable("platform_not_configured", "the platform Stripe account is not configured (ops: payments settings, global layer)")
+	if missing := p.Missing(); len(missing) > 0 {
+		return nil, apperr.Unavailable("platform_not_configured", "the platform Stripe account is not configured: set "+strings.Join(missing, " and ")+
+			" in the server environment (deploy/prod/.env, D-1676)")
 	}
 	creds := s.stripeCreds(p)
 	if strings.EqualFold(p.Mode, contracts.PaymentModeLive) && s.d.Flags.Enabled(ctx, liveTenant, FlagLiveMode) {

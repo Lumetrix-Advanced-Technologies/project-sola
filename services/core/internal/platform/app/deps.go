@@ -152,6 +152,11 @@ func BuildDeps(o DepsOptions) (*module.Deps, error) {
 			System:    o.System,
 		},
 	}
+	// A secret ring in use (beta E10, D-1687): the key ids and the pepper version, so a rotation is visible in the
+	// start-up log (ids and versions only, never a secret). Silent for the plain secrets of the alpha.
+	if ids := d.Platform.Tokens.KeyIDs(); len(ids) > 1 || ids[0] != "" || o.Config.PIIPepperVersion != 1 || len(o.Config.PIIPeppers) > 1 {
+		o.Log.Info("app: secret rings", "jwt_key_ids", ids, "pii_pepper_version", o.Config.PIIPepperVersion, "pii_pepper_versions", len(o.Config.PIIPeppers))
+	}
 	// Kill switches pause a module's event consumers and jobs too, not only its HTTP routes (D-059).
 	d.Platform.Relay.SetPauseCheck(d.Platform.Tenancy.IsKilled)
 	d.Jobs.SetPauseCheck(d.Platform.Tenancy.IsKilled)

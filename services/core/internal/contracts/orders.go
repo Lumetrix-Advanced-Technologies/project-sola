@@ -41,6 +41,11 @@ type OrderSource struct {
 	// Marketplace is set on orders imported from a connected channel (channel "marketplace", ADR-0025 §2).
 	// Added 2026-12-04 by sales for connect (additive).
 	Marketplace *MarketplaceRef `json:"marketplace,omitempty"`
+	// POSSaleID is the owlERP POS sale (pos.sales) a counter order was rung up as. With channel ChannelPOS it makes the
+	// order a counter sale: handed over at the counter (no delivery charge, no shipping address, the phone optional) and
+	// walked to delivered by pos itself. Set only through the Orders port (the sales API drops it). Added 2026-12-25 by
+	// sales for pos (public beta, track B3; additive).
+	POSSaleID *uuid.UUID `json:"pos_sale_id,omitempty"`
 }
 
 // MarketplaceRef identifies where a marketplace order came from. (Connection, ExternalOrderID) is unique per
@@ -68,6 +73,10 @@ type MarketplaceRef struct {
 	// ChannelRemittedTaxMinor is tax the channel charged the buyer and remits itself (Amazon marketplace facilitator,
 	// ImportOrderInput.TaxRemittedByChannel; added 2026-12-05): recorded for reference, outside the order's amounts.
 	ChannelRemittedTaxMinor int64 `json:"channel_remitted_tax_minor,omitempty"`
+	// NoticeVersion is the Owletly shopper fraud-check notice version the channel's checkout showed the buyer (added
+	// 2026-12-25, beta D1 / D-1686): the merchant's own WooCommerce shop with Owletly's snippet writes it on the order
+	// (meta _owletly_network_notice_version). "" = no record; shield then keeps the order merchant-local.
+	NoticeVersion string `json:"notice_version,omitempty" ts:"-"`
 }
 
 // CreateOrderInput creates an order. IdempotencyKey makes creation
@@ -93,12 +102,29 @@ type CreateOrderInput struct {
 	// model of a non-Bangladeshi workspace whose shipping settings offer it (422 pickup_unavailable otherwise).
 	// Additive 2026-12-18 (BUG-0490).
 	DeliveryMethod string `json:"delivery_method,omitempty"`
+	// BranchID is the branch (contracts.Branches) the order is taken for; nil = the workspace's default branch.
+	// Lines that name no warehouse ship from the branch's default warehouse when the branch is not the default one.
+	// Additive 2026-12-23 (public beta, track B1).
+	BranchID *uuid.UUID `json:"branch_id,omitempty"`
+	// AllowNegativeStock reserves a counter sale (ChannelPOS with Source.POSSaleID) past the stock on hand
+	// (ReserveRequest.AllowNegative): the register sells past its stock and pos flags the sale oversold (D-1680).
+	// Ignored on every other order. Additive 2026-12-25 (public beta, track B3).
+	AllowNegativeStock bool `json:"allow_negative_stock,omitempty"`
+	// PricedAt prices a counter sale (ChannelPOS with Source.POSSaleID) at the instant it was sold rather than now:
+	// a till's offline sale replayed later is priced as the till showed it (an Eid price that began in between does
+	// not refuse it as price_changed). pos bounds it by the sale's session and its max_offline_hours; sales prices an
+	// instant ahead of now or more than 30 days back at now; nil = now. Ignored on every other order.
+	// Additive 2026-12-25 (public beta, track B4).
+	PricedAt *time.Time `json:"priced_at,omitempty"`
 }
+
+// DeliveryMethod is one of the constants below.
+type DeliveryMethod = string
 
 // Delivery methods (CreateOrderInput.DeliveryMethod, OrderSnapshot.DeliveryMethod). Added 2026-12-18 (BUG-0490).
 const (
-	DeliveryShip   = "ship"   // shipped to the shipping address (every Bangladeshi order)
-	DeliveryPickup = "pickup" // collected by the customer (merchant shipping with pickup on)
+	DeliveryShip   DeliveryMethod = "ship"   // shipped to the shipping address (every Bangladeshi order)
+	DeliveryPickup DeliveryMethod = "pickup" // collected by the customer (merchant shipping with pickup on)
 )
 
 // OrderLine is a priced line on a snapshot.
@@ -112,8 +138,8 @@ type OrderLine struct {
 type TaxLine struct {
 	Code   string       `json:"code"` // e.g. "VAT15"
 	RateBP int64        `json:"rate_bp"`
-	Base   money.Amount `json:"base"`
-	Amount money.Amount `json:"amount"`
+	Base   money.Amount `json:"base" ts:"{ minor: number; currency: string }"`
+	Amount money.Amount `json:"amount" ts:"{ minor: number; currency: string }"`
 }
 
 // OrderTotals are the order money totals (all in the order currency).
@@ -161,6 +187,9 @@ type OrderSnapshot struct {
 	HasPreOrder bool `json:"has_pre_order,omitempty"`
 	// DeliveryMethod: DeliveryShip or DeliveryPickup. Added 2026-12-18 by sales (BUG-0490).
 	DeliveryMethod string `json:"delivery_method,omitempty"`
+	// BranchID is the branch the order belongs to (stock's branch dimension; every order has one). Added 2026-12-23
+	// by sales (public beta, track B1).
+	BranchID uuid.UUID `json:"branch_id"`
 }
 
 // IsPrepaid reports whether the customer paid the whole order before delivery (money held covers the total).

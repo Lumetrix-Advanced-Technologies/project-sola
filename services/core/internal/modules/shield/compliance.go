@@ -175,14 +175,14 @@ func (s Settings) ValidateForCountry(country string) error {
 type ComplianceRule struct {
 	ID                string   `json:"id"` // A1…A19 of the KB research §5
 	Rule              string   `json:"rule"`
-	Enforcement       string   `json:"enforcement"` // invariant | default | validation | clamp | ui_copy | note
+	Enforcement       string   `json:"enforcement" ts:"'clamp' | 'default' | 'invariant' | 'note' | 'ui_copy' | 'validation'"` // invariant | default | validation | clamp | ui_copy | note
 	Settings          []string `json:"settings,omitempty"`
 	Value             any      `json:"value,omitempty"` // the effective value for this workspace
 	Source            string   `json:"source"`          // KB path and section
 	Citation          string   `json:"citation"`        // the primary/secondary source as the KB cites it
 	URL               string   `json:"url,omitempty"`
 	AccessedOn        string   `json:"accessed_on"`
-	Confidence        string   `json:"confidence"` // P primary · S secondary · W weak · C conflicting (KB §0)
+	Confidence        string   `json:"confidence" ts:"'C' | 'P' | 'S' | 'W'"` // P primary · S secondary · W weak · C conflicting (KB §0)
 	NeedsCounsel      bool     `json:"needs_counsel"`
 	CounselQuestion   string   `json:"counsel_question,omitempty"`
 	VerifiedByAdvisor bool     `json:"verified_by_advisor"`
@@ -200,7 +200,7 @@ type ComplianceWarning struct {
 type ComplianceView struct {
 	Country    string              `json:"country"`
 	Applies    bool                `json:"applies"`
-	Status     string              `json:"status"` // research_not_reviewed_by_counsel
+	Status     string              `json:"status" ts:"'research_not_reviewed_by_counsel'"` // research_not_reviewed_by_counsel
 	Source     string              `json:"source"`
 	Rules      []ComplianceRule    `json:"rules"`
 	Warnings   []ComplianceWarning `json:"warnings"`
@@ -292,7 +292,7 @@ func complianceView(r advanceRules, cfg Settings) ComplianceView {
 
 // Disclosure is one bilingual statement the payment page shows before the shopper pays (Bangla governs).
 type Disclosure struct {
-	Key          string `json:"key"`
+	Key          string `json:"key" ts:"'seller' | 'advance_covers' | 'delivery_time' | 'refund' | 'refusal' | 'consent' | 'complaints' | (string & {})"`
 	BN           string `json:"bn"`
 	EN           string `json:"en"`
 	Source       string `json:"source"`

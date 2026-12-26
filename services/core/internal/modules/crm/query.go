@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // ListContacts searches contacts: q matches a phone (any format, or ≥ 4
@@ -41,13 +42,9 @@ func (s *service) ListContacts(ctx context.Context, tenantID uuid.UUID, f contac
 
 // Tags lists the tags in use with their contact counts.
 func (s *service) Tags(ctx context.Context, tenantID uuid.UUID, limit int) ([]TagCount, error) {
-	var out []TagCount
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.tagCounts(ctx, tx, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]TagCount, error) {
+		return s.st.tagCounts(ctx, tx, limit)
 	})
-	return out, err
 }
 
 // Summary is the CRM headline (GET /summary): console home cards.

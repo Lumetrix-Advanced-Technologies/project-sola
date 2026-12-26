@@ -1,6 +1,7 @@
 package books
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -44,6 +45,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/invoices", httpx.H(m.listInvoices))
 	r.With(invoice).Post("/invoices", httpx.H(m.createInvoice))
 	r.With(read).Get("/invoices/{id}", httpx.H(m.getInvoice))
+	r.With(read).Get("/invoices/{id}/print", httpx.H(m.printInvoice)) // the Mushak-6.3 print of the Bangladesh pack (print.go)
 	r.With(invoice).Patch("/invoices/{id}", httpx.H(m.updateInvoice))
 	r.With(invoice).Post("/invoices/{id}/post", httpx.H(m.postInvoice))
 	r.With(invoice).Post("/invoices/{id}/cancel", httpx.H(m.cancelInvoice))
@@ -90,6 +92,26 @@ func (m *Module) routes(r chi.Router) {
 
 // --- helpers ------------------------------------------------------------------------------------------------------
 
+// queryDates reads a list's ?from= and ?to= (queryDate).
+func queryDates(r *http.Request, from, to *Date) (err error) {
+	if *from, err = queryDate(r, "from"); err != nil {
+		return err
+	}
+	*to, err = queryDate(r, "to")
+	return err
+}
+
+// queryParties reads a list of documents' ?contact_id= and ?order_id=, then its dates (queryDates).
+func queryParties(r *http.Request, contact, order **uuid.UUID, from, to *Date) (err error) {
+	if *contact, err = httpx.QueryUUID(r, "contact_id"); err != nil {
+		return err
+	}
+	if *order, err = httpx.QueryUUID(r, "order_id"); err != nil {
+		return err
+	}
+	return queryDates(r, from, to)
+}
+
 func queryDate(r *http.Request, name string) (Date, error) {
 	v := strings.TrimSpace(r.URL.Query().Get(name))
 	if v == "" {
@@ -110,162 +132,61 @@ type pageCursor struct {
 	I uuid.UUID `json:"i"`
 }
 
-func readPage(r *http.Request) (limit int, after Date, afterID uuid.UUID, err error) {
-	limit, cursor, err := httpx.PageParams(r)
+// afterOf is the date and id a page cursor holds (zero on the first page).
+func afterOf(c *pageCursor) (Date, uuid.UUID, error) {
+	if c == nil {
+		return Date{}, uuid.Nil, nil
+	}
+	d, err := ParseDate(c.D)
 	if err != nil {
-		return 0, Date{}, uuid.Nil, err
+		return Date{}, uuid.Nil, apperr.BadRequest("invalid_cursor", "cursor is malformed")
 	}
-	var c pageCursor
-	ok, err := httpx.DecodeCursor(cursor, &c)
-	if err != nil {
-		return 0, Date{}, uuid.Nil, err
-	}
-	if ok {
-		if after, err = ParseDate(c.D); err != nil {
-			return 0, Date{}, uuid.Nil, apperr.BadRequest("invalid_cursor", "cursor is malformed")
-		}
-		afterID = c.I
-	}
-	return limit, after, afterID, nil
-}
-
-type ctxIDs struct {
-	tid uuid.UUID
-	id  uuid.UUID
-}
-
-func ids2(r *http.Request) (ctxIDs, error) {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return ctxIDs{}, err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	return ctxIDs{tid, id}, err
-}
-
-func decodeOptional(r *http.Request, dst any) error {
-	if r.Body == nil || r.ContentLength == 0 {
-		return nil
-	}
-	return httpx.Decode(r, dst)
+	return d, c.I, nil
 }
 
 // --- company, accounts, journals ---------------------------------------------------------------------------------
 
 func (m *Module) getCompany(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.GetCompany(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Call(w, r, m.svc.GetCompany)
 }
 
 // updateCompanyTax: PATCH /company {legal_name, tax_id, tax_status, address} — the tax registration of the books
 // company (status validated against the country's regime).
 func (m *Module) updateCompanyTax(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var p CompanyTaxPatch
-	if err := httpx.Decode(r, &p); err != nil {
-		return err
-	}
-	c, err := m.svc.UpdateCompanyTax(r.Context(), tid, p)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Apply(w, r, http.StatusOK, m.svc.UpdateCompanyTax)
 }
 
 // getTaxRegime: GET /tax-regime — the workspace's country-locked tax regime, registration and code states.
 func (m *Module) getTaxRegime(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.TaxRegime(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.TaxRegime)
 }
 
 func (m *Module) listAccounts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	archived, err := httpx.QueryBool(r, "archived", false)
+	tid, archived, err := httpx.TenantAndQueryBool(r, "archived", false)
 	if err != nil {
 		return err
 	}
 	list, err := m.svc.ListAccounts(r.Context(), tid, q(r, "type"), q(r, "q"), archived)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[AccountView]{Data: list})
+	return httpx.Reply(w, httpx.Page[AccountView]{Data: list}, err)
 }
 
 func (m *Module) createAccount(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in AccountInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	a, err := m.svc.CreateAccount(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, a)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateAccount)
 }
 
 func (m *Module) getAccount(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	a, err := m.svc.GetAccount(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.CallID(w, r, m.svc.GetAccount)
 }
 
 func (m *Module) updateAccount(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	var p AccountPatch
-	if err := httpx.Decode(r, &p); err != nil {
-		return err
-	}
-	a, err := m.svc.UpdateAccount(r.Context(), x.tid, x.id, p)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateAccount)
 }
 
 func (m *Module) archiveAccount(archive bool) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		x, err := ids2(r)
-		if err != nil {
-			return err
-		}
-		a, err := m.svc.ArchiveAccount(r.Context(), x.tid, x.id, archive)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, a)
+		return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Account, error) {
+			return m.svc.ArchiveAccount(ctx, tid, id, archive)
+		})
 	}
 }
 
@@ -275,332 +196,173 @@ func (m *Module) listJournals(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	list, err := m.svc.ListJournals(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Journal]{Data: list})
+	return httpx.Reply(w, httpx.Page[Journal]{Data: list}, err)
 }
 
 // --- entries ---------------------------------------------------------------------------------------------------------
 
 func (m *Module) listEntries(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, after, afterID, err := readPage(r)
-	if err != nil {
-		return err
-	}
-	f := EntryFilter{JournalCode: strings.ToUpper(q(r, "journal")), SourceModule: q(r, "source_module"), SourceType: q(r, "source_type"),
-		State: q(r, "state"), Q: q(r, "q"), AfterDate: after, AfterID: afterID, Limit: limit + 1}
-	if f.AccountID, err = httpx.QueryUUID(r, "account_id"); err != nil {
-		return err
-	}
-	if f.SourceID, err = httpx.QueryUUID(r, "source_id"); err != nil {
-		return err
-	}
-	if f.From, err = queryDate(r, "from"); err != nil {
-		return err
-	}
-	if f.To, err = queryDate(r, "to"); err != nil {
-		return err
-	}
-	list, err := m.svc.ListEntries(r.Context(), tid, f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(list, limit, func(e Entry) any { return pageCursor{e.Date.String(), e.ID} }))
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *pageCursor, n int) ([]Entry, error) {
+		at, atID, err := afterOf(after)
+		if err != nil {
+			return nil, err
+		}
+		f := EntryFilter{JournalCode: strings.ToUpper(q(r, "journal")), SourceModule: q(r, "source_module"), SourceType: q(r, "source_type"),
+			State: q(r, "state"), Q: q(r, "q"), AfterDate: at, AfterID: atID, Limit: n}
+		if f.AccountID, err = httpx.QueryUUID(r, "account_id"); err != nil {
+			return nil, err
+		}
+		if f.SourceID, err = httpx.QueryUUID(r, "source_id"); err != nil {
+			return nil, err
+		}
+		if err := queryDates(r, &f.From, &f.To); err != nil {
+			return nil, err
+		}
+		return m.svc.ListEntries(ctx, tid, f)
+	}, func(e Entry) pageCursor { return pageCursor{e.Date.String(), e.ID} })
 }
 
 func (m *Module) getEntry(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	e, err := m.svc.GetEntry(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, e)
+	return httpx.CallID(w, r, m.svc.GetEntry)
 }
 
 func (m *Module) postEntry(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ManualEntryInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	e, err := m.svc.PostManual(r.Context(), tid, in, strings.TrimSpace(r.Header.Get("Idempotency-Key")))
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, e)
+	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in ManualEntryInput) (Entry, error) {
+		return m.svc.PostManual(ctx, tid, in, strings.TrimSpace(r.Header.Get("Idempotency-Key")))
+	})
 }
 
 func (m *Module) reverseEntry(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
 	var in ReverseInput
-	if err := decodeOptional(r, &in); err != nil {
-		return err
-	}
-	e, err := m.svc.Reverse(r.Context(), x.tid, x.id, in)
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
 	if err != nil {
 		return err
 	}
-	return httpx.Created(w, e)
+	e, err := m.svc.Reverse(r.Context(), tid, id, in)
+	return httpx.ReplyStatus(w, http.StatusCreated, e, err)
 }
 
 func (m *Module) listRejections(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 50)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 50)
 	if err != nil {
 		return err
 	}
 	list, err := m.svc.ListRejections(r.Context(), tid, limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Rejection]{Data: list})
+	return httpx.Reply(w, httpx.Page[Rejection]{Data: list}, err)
 }
 
 // --- invoices --------------------------------------------------------------------------------------------------------
 
 func (m *Module) listInvoices(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, after, afterID, err := readPage(r)
-	if err != nil {
-		return err
-	}
-	f := InvoiceFilter{Kind: q(r, "kind"), State: q(r, "state"), Q: q(r, "q"), AfterDate: after, AfterID: afterID, Limit: limit + 1}
-	if f.Kind != "" && !ValidKind(f.Kind) {
-		return apperr.Invalid("invalid filter", apperr.Field("kind", "invalid", "out_invoice, out_refund, in_invoice or in_refund"))
-	}
-	if f.Open, err = httpx.QueryBool(r, "open", false); err != nil {
-		return err
-	}
-	if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
-		return err
-	}
-	if f.OrderID, err = httpx.QueryUUID(r, "order_id"); err != nil {
-		return err
-	}
-	if f.From, err = queryDate(r, "from"); err != nil {
-		return err
-	}
-	if f.To, err = queryDate(r, "to"); err != nil {
-		return err
-	}
-	list, err := m.svc.ListInvoices(r.Context(), tid, f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(list, limit, func(v Invoice) any { return pageCursor{v.IssueDate.String(), v.ID} }))
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *pageCursor, n int) ([]Invoice, error) {
+		at, atID, err := afterOf(after)
+		if err != nil {
+			return nil, err
+		}
+		f := InvoiceFilter{Kind: q(r, "kind"), State: q(r, "state"), Q: q(r, "q"), AfterDate: at, AfterID: atID, Limit: n}
+		if f.Kind != "" && !ValidKind(f.Kind) {
+			return nil, apperr.Invalid("invalid filter", apperr.Field("kind", "invalid", "out_invoice, out_refund, in_invoice or in_refund"))
+		}
+		if f.Open, err = httpx.QueryBool(r, "open", false); err != nil {
+			return nil, err
+		}
+		if err := queryParties(r, &f.ContactID, &f.OrderID, &f.From, &f.To); err != nil {
+			return nil, err
+		}
+		return m.svc.ListInvoices(ctx, tid, f)
+	}, func(v Invoice) pageCursor { return pageCursor{v.IssueDate.String(), v.ID} })
 }
 
 func (m *Module) createInvoice(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in InvoiceInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.CreateInvoice(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, v)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateInvoice)
 }
 
 func (m *Module) getInvoice(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.GetInvoice(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.CallID(w, r, m.svc.GetInvoice)
 }
 
 func (m *Module) updateInvoice(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	var in InvoiceInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.UpdateDraft(r.Context(), x.tid, x.id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateDraft)
 }
 
 func (m *Module) postInvoice(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.PostInvoice(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.CallID(w, r, m.svc.PostInvoice)
 }
 
 type reasonBody struct {
 	Reason string `json:"reason"`
 }
 
-func (m *Module) cancelInvoice(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
+// withReason answers status with fn(ctx, tenant, id, reason): the actions that take an optional {"reason"} body.
+func withReason[T any](w http.ResponseWriter, r *http.Request, status int, fn func(ctx context.Context, tid, id uuid.UUID, reason string) (T, error)) error {
 	var in reasonBody
-	if err := decodeOptional(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.CancelInvoice(r.Context(), x.tid, x.id, in.Reason)
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, v)
+	v, err := fn(r.Context(), tid, id, in.Reason)
+	return httpx.ReplyStatus(w, status, v, err)
+}
+
+func (m *Module) cancelInvoice(w http.ResponseWriter, r *http.Request) error {
+	return withReason(w, r, http.StatusOK, m.svc.CancelInvoice)
 }
 
 func (m *Module) creditNote(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	var in reasonBody
-	if err := decodeOptional(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.CreditNote(r.Context(), x.tid, x.id, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, v)
+	return withReason(w, r, http.StatusCreated, m.svc.CreditNote)
 }
 
 func (m *Module) registerPayment(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	var in PaymentInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	in.InvoiceID = &x.id
-	if in.Direction == "" {
-		v, err := m.svc.GetInvoice(r.Context(), x.tid, x.id)
-		if err != nil {
-			return err
+	return httpx.ApplyID(w, r, http.StatusCreated, func(ctx context.Context, tid, id uuid.UUID, in PaymentInput) (Payment, error) {
+		in.InvoiceID = &id
+		if in.Direction == "" {
+			v, err := m.svc.GetInvoice(ctx, tid, id)
+			if err != nil {
+				return Payment{}, err
+			}
+			if v.Kind == KindInInvoice || v.Kind == KindOutRefund {
+				in.Direction = DirOutbound
+			}
 		}
-		if v.Kind == KindInInvoice || v.Kind == KindOutRefund {
-			in.Direction = DirOutbound
-		}
-	}
-	p, err := m.svc.RecordPayment(r.Context(), x.tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, p)
+		return m.svc.RecordPayment(ctx, tid, in)
+	})
 }
 
 // --- payments --------------------------------------------------------------------------------------------------------
 
 func (m *Module) listPayments(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, after, afterID, err := readPage(r)
-	if err != nil {
-		return err
-	}
-	f := PaymentFilter{Method: NormalizeMethod(q(r, "method")), Direction: q(r, "direction"), Q: q(r, "q"), AfterDate: after,
-		AfterID: afterID, Limit: limit + 1}
-	if q(r, "method") != "" && f.Method == "" {
-		return apperr.Invalid("invalid filter", apperr.Field("method", "invalid", "cash, bank, bkash, nagad, cod_courier or card"))
-	}
-	if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
-		return err
-	}
-	if f.OrderID, err = httpx.QueryUUID(r, "order_id"); err != nil {
-		return err
-	}
-	if f.From, err = queryDate(r, "from"); err != nil {
-		return err
-	}
-	if f.To, err = queryDate(r, "to"); err != nil {
-		return err
-	}
-	list, err := m.svc.ListPayments(r.Context(), tid, f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(list, limit, func(p Payment) any { return pageCursor{p.Date.String(), p.ID} }))
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *pageCursor, n int) ([]Payment, error) {
+		at, atID, err := afterOf(after)
+		if err != nil {
+			return nil, err
+		}
+		f := PaymentFilter{Method: NormalizeMethod(q(r, "method")), Direction: q(r, "direction"), Q: q(r, "q"), AfterDate: at,
+			AfterID: atID, Limit: n}
+		if q(r, "method") != "" && f.Method == "" {
+			return nil, apperr.Invalid("invalid filter", apperr.Field("method", "invalid", "cash, bank, bkash, nagad, cod_courier or card"))
+		}
+		if err := queryParties(r, &f.ContactID, &f.OrderID, &f.From, &f.To); err != nil {
+			return nil, err
+		}
+		return m.svc.ListPayments(ctx, tid, f)
+	}, func(p Payment) pageCursor { return pageCursor{p.Date.String(), p.ID} })
 }
 
 func (m *Module) recordPayment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in PaymentInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	p, err := m.svc.RecordPayment(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, p)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.RecordPayment)
 }
 
 func (m *Module) getPayment(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	p, err := m.svc.GetPayment(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.CallID(w, r, m.svc.GetPayment)
 }
 
 func (m *Module) allocatePayment(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		InvoiceID   uuid.UUID `json:"invoice_id"`
 		AmountMinor int64     `json:"amount_minor"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.InvoiceID == uuid.Nil {
@@ -609,101 +371,49 @@ func (m *Module) allocatePayment(w http.ResponseWriter, r *http.Request) error {
 	if in.AmountMinor < 0 {
 		return apperr.Invalid("invalid allocation", apperr.Field("amount_minor", "negative", "omit or 0 = as much as possible"))
 	}
-	p, err := m.svc.Allocate(r.Context(), x.tid, x.id, in.InvoiceID, in.AmountMinor)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	p, err := m.svc.Allocate(r.Context(), tid, id, in.InvoiceID, in.AmountMinor)
+	return httpx.Reply(w, p, err)
 }
 
 func (m *Module) refundPayment(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		AmountMinor int64  `json:"amount_minor"`
 		Ref         string `json:"ref"`
 		Reason      string `json:"reason"`
 		Date        Date   `json:"date"`
 	}
-	if err := decodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.AmountMinor < 0 {
 		return apperr.Invalid("invalid refund", apperr.Field("amount_minor", "negative", "omit or 0 = everything refundable"))
 	}
-	p, err := m.svc.RefundPayment(r.Context(), x.tid, x.id, in.AmountMinor, in.Ref, in.Reason, in.Date)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, p)
+	p, err := m.svc.RefundPayment(r.Context(), tid, id, in.AmountMinor, in.Ref, in.Reason, in.Date)
+	return httpx.ReplyStatus(w, http.StatusCreated, p, err)
 }
 
 func (m *Module) cancelPayment(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	var in reasonBody
-	if err := decodeOptional(r, &in); err != nil {
-		return err
-	}
-	p, err := m.svc.CancelPayment(r.Context(), x.tid, x.id, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return withReason(w, r, http.StatusOK, m.svc.CancelPayment)
 }
 
 // --- taxes, periods, fx ------------------------------------------------------------------------------------------------
 
 func (m *Module) listTaxes(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	archived, err := httpx.QueryBool(r, "archived", false)
+	tid, archived, err := httpx.TenantAndQueryBool(r, "archived", false)
 	if err != nil {
 		return err
 	}
 	list, err := m.svc.ListTaxes(r.Context(), tid, archived)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Tax]{Data: list})
+	return httpx.Reply(w, httpx.Page[Tax]{Data: list}, err)
 }
 
 func (m *Module) createTax(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in TaxInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	t, err := m.svc.CreateTax(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, t)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateTax)
 }
 
 func (m *Module) updateTax(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	var p TaxPatch
-	if err := httpx.Decode(r, &p); err != nil {
-		return err
-	}
-	t, err := m.svc.UpdateTax(r.Context(), x.tid, x.id, p)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, t)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateTax)
 }
 
 func (m *Module) listPeriods(w http.ResponseWriter, r *http.Request) error {
@@ -723,193 +433,89 @@ func (m *Module) listPeriods(w http.ResponseWriter, r *http.Request) error {
 		fy = &n
 	}
 	list, err := m.svc.Periods(r.Context(), tid, fy)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[FiscalPeriod]{Data: list})
+	return httpx.Reply(w, httpx.Page[FiscalPeriod]{Data: list}, err)
 }
 
 func (m *Module) lockPeriods(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		ThroughDate Date `json:"through_date"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	res, err := m.svc.LockPeriod(r.Context(), tid, uuid.Nil, in.ThroughDate)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 func (m *Module) reopenPeriods(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		FromDate Date   `json:"from_date"`
 		Reason   string `json:"reason"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	res, err := m.svc.ReopenPeriod(r.Context(), tid, uuid.Nil, in.FromDate, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 func (m *Module) listFXRates(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 100)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 100)
 	if err != nil {
 		return err
 	}
 	list, err := m.svc.ListFXRates(r.Context(), tid, q(r, "currency"), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[FXRate]{Data: list})
+	return httpx.Reply(w, httpx.Page[FXRate]{Data: list}, err)
 }
 
 func (m *Module) setFXRate(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in FXRateInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	f, err := m.svc.SetFXRate(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, f)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.SetFXRate)
 }
 
 // --- bank statements ---------------------------------------------------------------------------------------------------
 
 func (m *Module) listStatements(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 50)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 50)
 	if err != nil {
 		return err
 	}
 	list, err := m.svc.ListStatements(r.Context(), tid, q(r, "account_code"), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Statement]{Data: list})
+	return httpx.Reply(w, httpx.Page[Statement]{Data: list}, err)
 }
 
 func (m *Module) importStatement(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in StatementImport
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	res, err := m.svc.ImportStatement(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, res)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.ImportStatement)
 }
 
 func (m *Module) getStatement(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	st, err := m.svc.GetStatement(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.CallID(w, r, m.svc.GetStatement)
 }
 
 func (m *Module) autoMatch(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	run, err := m.svc.AutoMatch(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, run)
+	return httpx.CallID(w, r, m.svc.AutoMatch)
 }
 
 func (m *Module) suggestions(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
-	list, err := m.svc.Suggestions(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[MatchCandidate]{Data: list})
+	list, err := m.svc.Suggestions(r.Context(), tid, id)
+	return httpx.Reply(w, httpx.Page[MatchCandidate]{Data: list}, err)
 }
 
 func (m *Module) reconcile(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	var in ReconcileInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	l, err := m.svc.Reconcile(r.Context(), x.tid, x.id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.Reconcile)
 }
 
 func (m *Module) unreconcile(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	var in reasonBody
-	if err := decodeOptional(r, &in); err != nil {
-		return err
-	}
-	l, err := m.svc.Unreconcile(r.Context(), x.tid, x.id, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return withReason(w, r, http.StatusOK, m.svc.Unreconcile)
 }
 
 func (m *Module) ignoreLine(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
-	if err != nil {
-		return err
-	}
-	l, err := m.svc.IgnoreLine(r.Context(), x.tid, x.id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.CallID(w, r, m.svc.IgnoreLine)
 }
 
 // --- reports ---------------------------------------------------------------------------------------------------------
@@ -929,20 +535,26 @@ func rangeParams(r *http.Request) (uuid.UUID, Date, Date, error) {
 	return company, from, to, err
 }
 
-func (m *Module) reportSummary(w http.ResponseWriter, r *http.Request) error {
+// reportTenant reads the caller's tenant and refuses a branch-scoped caller: what is named has no branch form (B2).
+func reportTenant(r *http.Request, what string) (uuid.UUID, error) {
 	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return tid, httpx.BranchScopeFrom(r.Context()).RequireUnscoped(what)
+}
+
+func (m *Module) reportSummary(w http.ResponseWriter, r *http.Request) error {
+	tid, err := reportTenant(r, "the summary")
 	if err != nil {
 		return err
 	}
 	s, err := m.svc.Summary(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.Reply(w, s, err)
 }
 
 func (m *Module) reportTrialBalance(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, err := reportTenant(r, "the trial balance")
 	if err != nil {
 		return err
 	}
@@ -955,10 +567,7 @@ func (m *Module) reportTrialBalance(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	tb, err := m.svc.TrialBalance(r.Context(), tid, company, from, to, zero)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, tb)
+	return httpx.Reply(w, tb, err)
 }
 
 func (m *Module) reportPL(w http.ResponseWriter, r *http.Request) error {
@@ -970,15 +579,16 @@ func (m *Module) reportPL(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	pl, err := m.svc.ProfitAndLoss(r.Context(), tid, company, from, to)
+	branch, err := httpx.QueryUUID(r, "branch_id")
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, pl)
+	pl, err := m.svc.ProfitAndLoss(r.Context(), tid, company, from, to, branch)
+	return httpx.Reply(w, pl, err)
 }
 
 func (m *Module) reportBS(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, err := reportTenant(r, "the balance sheet")
 	if err != nil {
 		return err
 	}
@@ -996,14 +606,11 @@ func (m *Module) reportBS(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	bs, err := m.svc.BalanceSheet(r.Context(), tid, company, asOf)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, bs)
+	return httpx.Reply(w, bs, err)
 }
 
 func (m *Module) reportGL(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, err := reportTenant(r, "the general ledger")
 	if err != nil {
 		return err
 	}
@@ -1024,15 +631,12 @@ func (m *Module) reportGL(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	gl, err := m.svc.GeneralLedger(r.Context(), tid, acc, code, from, to, limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, gl)
+	return httpx.Reply(w, gl, err)
 }
 
 func (m *Module) reportAged(kind string) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, err := httpx.TenantID(r.Context())
+		tid, err := reportTenant(r, "the aged "+kind+"s report")
 		if err != nil {
 			return err
 		}
@@ -1041,15 +645,12 @@ func (m *Module) reportAged(kind string) httpx.HandlerFunc {
 			return err
 		}
 		rep, err := m.svc.Aged(r.Context(), tid, kind, asOf)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, rep)
+		return httpx.Reply(w, rep, err)
 	}
 }
 
 func (m *Module) reportVAT(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, err := reportTenant(r, "the VAT summary")
 	if err != nil {
 		return err
 	}
@@ -1058,14 +659,11 @@ func (m *Module) reportVAT(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.VAT(r.Context(), tid, from, to)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) reportIntegrity(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, err := reportTenant(r, "the integrity report")
 	if err != nil {
 		return err
 	}
@@ -1074,8 +672,5 @@ func (m *Module) reportIntegrity(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rep, err := m.svc.VerifyIntegrity(r.Context(), tid, from, to)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, rep)
+	return httpx.Reply(w, rep, err)
 }

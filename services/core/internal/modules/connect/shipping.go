@@ -188,11 +188,7 @@ func (s *service) runReadyToShip(ctx context.Context, j jobs.Job) error {
 }
 
 func (m *Module) readyToShip(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	oid, err := httpx.URLParamUUID(r, "order_id")
+	tid, oid, err := httpx.TenantAndParam(r, "order_id")
 	if err != nil {
 		return err
 	}

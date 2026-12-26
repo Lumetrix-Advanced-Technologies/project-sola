@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -211,9 +212,7 @@ func TestNewEnvWaitsForTheJobBacklog(t *testing.T) {
 	var notes bytes.Buffer
 	e, err := newEnv(Config{BaseURL: srv.URL, OpsEmail: "ops@e2e.test", OwnerEmail: "owner@e2e.test",
 		AccountantEmail: "accounts@e2e.test", Timeout: time.Second, Settle: time.Minute, Notes: &notes})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mu.Lock()
 	defer mu.Unlock()
 	want := "login ops@e2e.test, system, stats, stats, login owner@e2e.test, login accounts@e2e.test, warehouses"

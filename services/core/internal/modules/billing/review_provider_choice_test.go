@@ -35,8 +35,7 @@ func TestProviderChoiceIsCheckedOnTheStripeRail(t *testing.T) {
 			body["provider"] = choice
 		}
 		rec := h.do("POST", "/v1/billing/subscription/checkout", owner, body)
-		testkit.Status(t, rec, http.StatusOK)
-		if res := testkit.JSON[CheckoutResult](t, rec); res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) {
+		if res := testkit.StatusJSON[CheckoutResult](t, rec, http.StatusOK); res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) {
 			t.Fatalf("card checkout (provider %q): %+v", choice, res)
 		}
 	}

@@ -28,6 +28,8 @@ what they *mean*, how the module works and how to operate it.
 | `play` | `play.md` | owlKEEPER (`keeper`) | extension | crm |
 | `edu` | `edu.md` | owlEDU (`edu`) | suite | identity |
 | `connect` | `connect.md` | Owletly, the parent (`owletly`): Owletly connect, *Apps & channels* | suite | identity, stock, sales, books (seed order; ports resolved lazily; also crm and checkout through contracts) |
+| `pos` | `pos.md` | owlERP (`erp`): owlERP POS, the counter | suite | identity, stock, sales, books, crm (every port resolved at call time; public beta track B3, [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md)) |
+| `pilot` | `pilot.md` | owlKEEPER (`keeper`): the owner-controlled autopilot | suite | identity (the agent principal through `AgentPrincipals`, resolved at call time; every action calls its module's REST route in process; the owner policies read billing's `ProductTiers` for `act` and stock's `Branches`, both optional; the runtime's rules read sales' `Orders` and consume four source events; the live gates read notify's `SMSReach`; public beta track C1-C10, runbook [autopilot](../../runbooks/autopilot.md), [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md)) |
 
 *(Every registered module has its document in this directory ([contract](../00-architecture-contract.md) §12): a module
 without one fails `services/core/internal/modules/all/kb_docs_test.go`, so a new module brings its `<id>.md` in the

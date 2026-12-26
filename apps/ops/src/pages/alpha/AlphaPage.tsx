@@ -8,9 +8,6 @@ import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/
 import {
   Badge,
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   ConfirmDialog,
   CopyButton,
   DateTime,
@@ -20,7 +17,10 @@ import {
   PageContainer,
   PageHeader,
   RecoveryCodes,
+  SectionCard,
   Select,
+  SelectField,
+  TextField,
   Textarea,
   isTotpCode,
   normalizeTotp,
@@ -72,19 +72,16 @@ function OneTimePassword({ email, password, onDone }: { email: string; password:
 
 function Section({ icon, title, description, children, actions }: { icon: ReactNode; title: string; description: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (
-    <Card>
-      <CardHeader
-        title={
-          <span className="flex items-center gap-2">
-            <span className="text-accent-strong [&_svg]:size-4">{icon}</span>
-            {title}
-          </span>
-        }
-        description={description}
-        actions={actions}
-      />
-      <CardBody>{children}</CardBody>
-    </Card>
+    <SectionCard
+      title={
+        <span className="flex items-center gap-2">
+          <span className="text-accent-strong [&_svg]:size-4">{icon}</span>
+          {title}
+        </span>
+      }
+      description={description}
+      actions={actions}
+    >{children}</SectionCard>
   )
 }
 
@@ -123,9 +120,7 @@ function CreateTesterWorkspace({ canRun }: { canRun: boolean }) {
       description="An empty workspace on the free alpha plan (never invoiced, never suspended). The owner joins the console access list and gets a one-time password."
     >
       <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
-        <Field label="Workspace name" required>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Rangpur Crafts" disabled={!canRun} />
-        </Field>
+        <TextField label="Workspace name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="Rangpur Crafts" disabled={!canRun} />
         <Field label="Address name (slug)" required help="Lower-case letters, digits and dashes.">
           <Input
             value={effectiveSlug}
@@ -137,26 +132,21 @@ function CreateTesterWorkspace({ canRun }: { canRun: boolean }) {
             disabled={!canRun}
           />
         </Field>
-        <Field label="Owner’s email" required>
-          <Input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="mina@rangpur-crafts.example" disabled={!canRun} />
-        </Field>
-        <Field label="Owner’s name" required>
-          <Input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Mina" disabled={!canRun} />
-        </Field>
+        <TextField label="Owner’s email" required type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="mina@rangpur-crafts.example" disabled={!canRun} />
+        <TextField label="Owner’s name" required value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Mina" disabled={!canRun} />
         <Field label="Who tests" help={PROFILES.find((p) => p.value === profile)?.help}>
           <Select value={profile} onChange={(e) => setProfile(e.target.value as TesterProfile)} options={PROFILES.map((p) => ({ value: p.value, label: p.label }))} disabled={!canRun} />
         </Field>
-        <Field label="Country">
-          <Select
-            value={country}
-            onChange={(e) => setCountry(e.target.value)}
-            options={[
-              { value: 'BD', label: 'Bangladesh' },
-              { value: 'AU', label: 'Australia' },
-            ]}
-            disabled={!canRun}
-          />
-        </Field>
+        <SelectField
+          label="Country"
+          value={country}
+          onChange={(e) => setCountry(e.target.value)}
+          options={[
+            { value: 'BD', label: 'Bangladesh' },
+            { value: 'AU', label: 'Australia' },
+          ]}
+          disabled={!canRun}
+        />
         <Field label="Note" help="For the team: who this is, the tester agreement date (A-21)." className="md:col-span-2">
           <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Friendly shop 1, agreement signed 2027-01-15" disabled={!canRun} />
         </Field>
@@ -228,15 +218,9 @@ function AddPerson({ canRun }: { canRun: boolean }) {
             disabled={!canRun}
           />
         </Field>
-        <Field label="Role">
-          <Select value={role} onChange={(e) => setRole(e.target.value as (typeof ROLES)[number])} options={ROLES.map((r) => ({ value: r, label: r }))} disabled={!canRun} />
-        </Field>
-        <Field label="Email" required>
-          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!canRun} />
-        </Field>
-        <Field label="Name" required>
-          <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canRun} />
-        </Field>
+        <SelectField label="Role" value={role} onChange={(e) => setRole(e.target.value as (typeof ROLES)[number])} options={ROLES.map((r) => ({ value: r, label: r }))} disabled={!canRun} />
+        <TextField label="Email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!canRun} />
+        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} disabled={!canRun} />
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
           <Button type="submit" variant="secondary" icon={<UserPlus />} loading={add.isPending} disabled={!canRun || !ready} title={canRun ? undefined : NO_PERMISSION}>
             Add to workspace
@@ -317,9 +301,7 @@ function AccessList({ canRun }: { canRun: boolean }) {
           <Field label="Emails to add" help="One per line, or separated by commas." error={parsed.invalid.length ? `Not an email: ${parsed.invalid.join(', ')}` : undefined}>
             <Textarea rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="rafi@rangpur-crafts.example" />
           </Field>
-          <Field label="Note">
-            <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Rangpur Crafts (friendly shop 1)" />
-          </Field>
+          <TextField label="Note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Rangpur Crafts (friendly shop 1)" />
           <Button type="submit" variant="secondary" loading={add.isPending} disabled={!parsed.valid.length || parsed.invalid.length > 0}>
             Add {parsed.valid.length > 1 ? `${parsed.valid.length} emails` : 'email'}
           </Button>
@@ -450,9 +432,7 @@ function RecoveryCodesDialog({ onClose, account }: { onClose: () => void; accoun
         <RecoveryCodes codes={codes} account={account} onConfirmedChange={setStored} />
       ) : (
         <div className="flex flex-col gap-3">
-          <Field label="Code from your authenticator app" required>
-            <Input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} autoFocus className="font-mono tracking-[0.2em]" />
-          </Field>
+          <TextField label="Code from your authenticator app" required inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} autoFocus className="font-mono tracking-[0.2em]" />
           {regen.error ? <ProblemNotice error={regen.error} compact /> : null}
         </div>
       )}

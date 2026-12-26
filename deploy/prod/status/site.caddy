@@ -1,0 +1,117 @@
+# status.<domain>: the public status page (beta E12; kb/runbooks/on-call.md §5, monitoring.md §8), imported inside the
+# Caddyfile's `status.{$OWLETLY_DOMAIN}` block and shipped in the owletly-web image (web.Dockerfile).
+#
+# Zero dependencies on purpose: no status-page product, no database, no extra container. Caddy's `templates` renders
+# index.html on every request from two sub-requests of this same host:
+#   /api/probes    ONE fixed, read-only VictoriaMetrics query (probe_success of the blackbox probes of the public names,
+#                  scrape.yml job probe-public: what a shopper's phone or a merchant's browser reaches). GET and HEAD
+#                  only (anything else is a 405 before the proxy: VictoriaMetrics reads `query` from a POST form body
+#                  before the URL, so a body must never reach it) and the rewrite replaces the whole URI, query string
+#                  included, so a visitor cannot ask VictoriaMetrics anything else; the answer names only public
+#                  hostnames and 0/1, which anyone can learn with curl. VictoriaMetrics itself stays on the internal
+#                  monui network (Caddy already proxies it, behind the gate, on mon.<domain>/vm). When it does not
+#                  answer (a deploy restarting it, OOM, the monitoring network) the sub-request is a 200
+#                  {"status":"error"} from handle_errors below and the page renders "Status unknown" rather than an
+#                  empty 500 — the page must be there exactly when merchants look.
+#   /notice.html   a human notice (an incident in progress, planned work) written by the person on duty with
+#                  deploy/prod/status/notice.sh into Caddy's data volume; absent = no notice (an empty sub-request)
+# Never gated, never cached, no script (CSP default-src 'none'); the page refreshes itself every 60 s with a meta tag.
+#
+# Rate limited per client address like every public endpoint (caddy-ratelimit, the Caddyfile's `edge_limits`): each
+# page render and each direct /api/probes is one VictoriaMetrics query on the instance vmalert evaluates, so a flood
+# from one address is answered 429 with Retry-After here instead. 120 a minute per address is two a second: a shared
+# office or carrier address refreshing every minute stays far under it, a script does not. The page's own sub-request
+# for /api/probes comes from Caddy itself (templates give it the loopback address 127.0.0.1:10000, one key for every
+# visitor), so the probes zone leaves the loopback out — otherwise the page would read "unknown" for everyone at
+# 120 visitors a minute; the loopback is only the server itself (the heartbeat, smoke.sh), never a remote client.
+	rate_limit {
+		zone status_page {
+			match {
+				path / /index.html
+			}
+			key {remote_host}
+			events 120
+			window 1m
+		}
+		zone status_probes {
+			match {
+				path /api/probes
+				not remote_ip 127.0.0.1
+			}
+			key {remote_host}
+			events 120
+			window 1m
+		}
+	}
+	header >Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header -Server
+	header {
+		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Cache-Control "no-store"
+	}
+	encode zstd gzip
+
+	# the fixed probe query (probe_success{job="probe-public"}, URL-encoded: braces would be Caddy placeholders); read
+	# methods only, a short dial so a wedged VictoriaMetrics cannot hold the page for the proxy's default 30 s
+	@probes {
+		path /api/probes
+		method GET HEAD
+	}
+	handle @probes {
+		header Content-Type "application/json; charset=utf-8"
+		header Access-Control-Allow-Origin "*"
+		rewrite * /vm/api/v1/query?query=probe_success%7Bjob%3D%22probe-public%22%7D
+		reverse_proxy victoriametrics:8428 {
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 5s
+			}
+			# its own 5xx is the same case as not answering: hand it to handle_errors below
+			@failing status 5xx
+			handle_response @failing {
+				error "monitoring is not reporting" 502
+			}
+		}
+	}
+	handle /api/probes {
+		header Allow "GET, HEAD"
+		respond 405
+	}
+
+	# the notice, from Caddy's data volume (notice.sh writes /data/status/notice.html); missing = an empty 200, which
+	# the template includes as nothing (httpInclude refuses a 404)
+	handle /notice.html {
+		root * /data/status
+		@missing not file
+		respond @missing 200
+		file_server
+	}
+
+	# the page itself (and its stylesheet), rendered by Caddy's templates on every request
+	handle {
+		root * /srv/owletly/status
+		@notpage not path / /index.html /status.css
+		respond @notpage 404
+		templates {
+			mime text/html
+		}
+		file_server
+	}
+
+	# VictoriaMetrics unreachable or failing (a 502/504 from the proxy, or its own 5xx): the probe sub-request answers
+	# an error document with status 200, which index.html renders as "Status unknown: monitoring is not reporting";
+	# every other error keeps Caddy's plain status — a rate-limited direct probe stays a 429 with Retry-After
+	handle_errors {
+		@probe_failed {
+			path /api/probes
+			expression {http.error.status_code} >= 500
+		}
+		handle @probe_failed {
+			header Content-Type "application/json; charset=utf-8"
+			header Cache-Control "no-store"
+			respond `{"status":"error","errorType":"upstream","error":"monitoring is not reporting ({http.error.status_code})"}` 200
+		}
+	}

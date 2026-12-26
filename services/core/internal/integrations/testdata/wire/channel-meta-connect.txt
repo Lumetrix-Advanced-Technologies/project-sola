@@ -1,0 +1,273 @@
+# channel-meta-connect: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## ExchangeCode
+> GET https://graph.facebook.com/v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&code=AQD-code&redirect_uri=https%3A%2F%2Fapp.owletly.test%2Fcb
+>   Accept: application/json
+< 200 {"access_token":"EAAB-user","token_type":"bearer","expires_in":5183944}
+= {"token_type":"bearer","expires_at":"2027-02-18T09:29:04Z"}
+
+## ExchangeCode used code
+> GET https://graph.facebook.com/v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&code=AQD-code
+>   Accept: application/json
+< 400 {"error":{"message":"This authorization code has been used.","type":"OAuthException","code":100}}
+! channel_auth_failed: Meta refused the login code (expired or already used); connect again
+!   problem 422 channel_auth_failed "Meta refused the login code (expired or already used); connect again" meta null
+
+## ExchangeCode no code
+! oauth_code_missing: Meta did not return an authorization code
+!   problem 400 oauth_code_missing "Meta did not return an authorization code" meta null
+
+## LongLived without a token back
+> GET https://graph.facebook.com/v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&fb_exchange_token=EAAB-short&grant_type=fb_exchange_token
+>   Accept: application/json
+< 200 {"access_token":""}
+! channel_rejected: meta: the token response carried no access token
+!   problem 422 channel_rejected "meta: the token response carried no access token" meta null
+
+## LongLived
+> GET https://graph.facebook.com/v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&fb_exchange_token=EAAB-short&grant_type=fb_exchange_token
+>   Accept: application/json
+< 200 {"access_token":"EAAB-user","token_type":"bearer","expires_in":5183944}
+= {"token_type":"bearer","expires_at":"2027-02-18T09:29:04Z"}
+
+## DebugToken
+> GET https://graph.facebook.com/v26.0/debug_token?input_token=EAAB-user
+>   Authorization: Bearer 1234567890|meta-app-secret
+< 200 {"data":{"app_id":"1234567890","type":"USER","user_id":"555","is_valid":true,"expires_at":1798000000,"data_access_expires_at":0,"scopes":["pages_messaging","pages_show_list"],"granular_scopes":[{"scope":"pages_messaging","target_ids":["1001"]}]}}
+= {"app_id":"1234567890","type":"USER","user_id":"555","is_valid":true,"expires_at":"2026-12-23T04:26:40Z","scopes":["pages_messaging","pages_show_list"],"granular_scopes":[{"scope":"pages_messaging","target_ids":["1001"]}]}
+
+## DebugToken of another app
+> GET https://graph.facebook.com/v26.0/debug_token?input_token=EAAB-user
+>   Authorization: Bearer 1234567890|meta-app-secret
+< 200 {"data":{"app_id":"999","is_valid":true,"error":{"code":190,"message":"expired"}}}
+= {"app_id":"999","type":"","is_valid":false,"error":"the token belongs to another app"}
+
+## DebugToken outage
+> GET https://graph.facebook.com/v26.0/debug_token?input_token=EAAB-user
+>   Authorization: Bearer 1234567890|meta-app-secret
+< 500 {"error":{"message":"down","code":2}}
+! meta: integration unavailable: meta: down (code 2)
+!   unavailable (retryable)
+
+## Me
+> GET https://graph.facebook.com/v26.0/me?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 200 {"id":"555","name":"Karim"}
+= ["555","Karim"]
+
+## Pages
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 200 {"data":[{"id":"1001","name":"Dhaka Threads","category":"Clothing","tasks":["MESSAGING"],"access_token":"EAAB-page","instagram_business_account":{"id":"1784","username":"dhakathreads"}}],"paging":{"cursors":{"after":"QVFI"},"next":"https://graph.facebook.com/x"}}
+> GET https://graph.facebook.com/v26.0/me/accounts?after=QVFI&appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 200 {"data":[{"id":"1002","name":"Second","access_token":"EAAB-page2"}],"paging":{"cursors":{"after":"QVFJ"}}}
+= [{"id":"1001","name":"Dhaka Threads","category":"Clothing","tasks":["MESSAGING"],"instagram":{"id":"1784","username":"dhakathreads"}},{"id":"1002","name":"Second"}]
+
+## SubscribePage
+> POST https://graph.facebook.com/v26.0/1001/subscribed_apps?appsecret_proof=ba4ceb6bb2accfb33d7565157c2e110f62bd4116021c1f496016ff26dfcc2846&subscribed_fields=messages%2Cmessaging_postbacks%2Cmessaging_referrals%2Cmessage_deliveries%2Cmessage_reads%2Cfeed
+>   Accept: application/json
+>   Authorization: Bearer EAAB-page
+< 200 {"success":true}
+= null
+
+## SubscribePage unconfirmed
+> POST https://graph.facebook.com/v26.0/1001/subscribed_apps?appsecret_proof=ba4ceb6bb2accfb33d7565157c2e110f62bd4116021c1f496016ff26dfcc2846&subscribed_fields=messages
+>   Accept: application/json
+>   Authorization: Bearer EAAB-page
+< 200 {"success":"false"}
+! channel_rejected: meta: the page webhook subscription was not confirmed
+!   problem 422 channel_rejected "meta: the page webhook subscription was not confirmed" meta null
+
+## PageSubscription
+> GET https://graph.facebook.com/v26.0/1001/subscribed_apps?appsecret_proof=ba4ceb6bb2accfb33d7565157c2e110f62bd4116021c1f496016ff26dfcc2846
+>   Accept: application/json
+>   Authorization: Bearer EAAB-page
+< 200 {"data":[{"id":"1234567890","subscribed_fields":["messages","feed"],"whatsapp_business_api_data":{"id":"1234567890"}}]}
+= ["messages","feed"]
+
+## UnsubscribePage
+> DELETE https://graph.facebook.com/v26.0/1001/subscribed_apps?appsecret_proof=ba4ceb6bb2accfb33d7565157c2e110f62bd4116021c1f496016ff26dfcc2846
+>   Accept: application/json
+>   Authorization: Bearer EAAB-page
+< 200 {"success":true}
+= null
+
+## PhoneNumbers
+> GET https://graph.facebook.com/v26.0/20202/phone_numbers?appsecret_proof=46660a0d428652e6dd217a0eded858bf5178d71d73b3a5d4cce3f9ef7fa32b46&fields=id%2Cdisplay_phone_number%2Cverified_name%2Cquality_rating%2Ccode_verification_status%2Cname_status%2Cstatus
+>   Accept: application/json
+>   Authorization: Bearer EAAB-biz
+< 200 {"data":[{"id":"106540352242922","display_phone_number":"+880 1711-111111","verified_name":"Dhaka Threads","quality_rating":"GREEN","status":"CONNECTED"}]}
+= [{"id":"106540352242922","display_phone_number":"+880 1711-111111","verified_name":"Dhaka Threads","quality_rating":"GREEN","status":"CONNECTED"}]
+
+## PhoneNumber
+> GET https://graph.facebook.com/v26.0/106540352242922?appsecret_proof=46660a0d428652e6dd217a0eded858bf5178d71d73b3a5d4cce3f9ef7fa32b46&fields=id%2Cdisplay_phone_number%2Cverified_name%2Cquality_rating%2Ccode_verification_status%2Cname_status%2Cstatus
+>   Accept: application/json
+>   Authorization: Bearer EAAB-biz
+< 200 {"id":"106540352242922","display_phone_number":"+880 1711-111111","code_verification_status":"VERIFIED"}
+= {"id":"106540352242922","display_phone_number":"+880 1711-111111","code_verification_status":"VERIFIED"}
+
+## SubscribeWABA
+> POST https://graph.facebook.com/v26.0/20202/subscribed_apps?appsecret_proof=46660a0d428652e6dd217a0eded858bf5178d71d73b3a5d4cce3f9ef7fa32b46
+>   Accept: application/json
+>   Authorization: Bearer EAAB-biz
+< 200 {"success":true}
+= null
+
+## WABASubscribed
+> GET https://graph.facebook.com/v26.0/20202/subscribed_apps?appsecret_proof=46660a0d428652e6dd217a0eded858bf5178d71d73b3a5d4cce3f9ef7fa32b46
+>   Accept: application/json
+>   Authorization: Bearer EAAB-biz
+< 200 {"data":[{"id":"1234567890","subscribed_fields":["messages","feed"],"whatsapp_business_api_data":{"id":"1234567890"}}]}
+= true
+
+## UnsubscribeWABA
+> DELETE https://graph.facebook.com/v26.0/20202/subscribed_apps?appsecret_proof=46660a0d428652e6dd217a0eded858bf5178d71d73b3a5d4cce3f9ef7fa32b46
+>   Accept: application/json
+>   Authorization: Bearer EAAB-biz
+< 200 {"success":true}
+= null
+
+## RegisterPhone
+> POST https://graph.facebook.com/v26.0/106540352242922/register?appsecret_proof=46660a0d428652e6dd217a0eded858bf5178d71d73b3a5d4cce3f9ef7fa32b46
+>   Accept: application/json
+>   Authorization: Bearer EAAB-biz
+>   Content-Type: application/json
+>   [47 bytes, length 47] {"messaging_product":"whatsapp","pin":"123456"}
+< 200 {"success":true}
+= null
+
+## RegisterPhone bad PIN
+! validation_failed: invalid PIN
+!   problem 400 validation_failed "invalid PIN" meta null
+
+## Dataset
+> POST https://graph.facebook.com/v26.0/1001/dataset?appsecret_proof=ba4ceb6bb2accfb33d7565157c2e110f62bd4116021c1f496016ff26dfcc2846
+>   Accept: application/json
+>   Authorization: Bearer EAAB-page
+< 200 {"id":"880088008800"}
+= "880088008800"
+
+## Dataset without an id
+> POST https://graph.facebook.com/v26.0/1001/dataset?appsecret_proof=ba4ceb6bb2accfb33d7565157c2e110f62bd4116021c1f496016ff26dfcc2846
+>   Accept: application/json
+>   Authorization: Bearer EAAB-page
+< 200 {"id":"x"}
+! channel_rejected: meta: no dataset id returned
+!   problem 422 channel_rejected "meta: no dataset id returned" meta null
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 400 {"error":{"message":"Invalid OAuth access token.","type":"OAuthException","code":190,"error_subcode":463,"fbtrace_id":"AbC"}}
+! channel_auth_failed: meta: Invalid OAuth access token. (code 190/463, trace AbC)
+!   problem 422 channel_auth_failed "meta: Invalid OAuth access token. (code 190/463, trace AbC)" meta {"graph_code":190}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 400 {"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"fbtrace_id":"AbD"}}
+! channel_rejected: meta: (#100) Invalid parameter (code 100, trace AbD)
+!   problem 422 channel_rejected "meta: (#100) Invalid parameter (code 100, trace AbD)" meta {"graph_code":100}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 400 {"error":{"message":"(#10) Permission denied","code":10,"error_subcode":2018278}}
+! outside_messaging_window: meta: (#10) Permission denied (code 10/2018278)
+!   problem 422 outside_messaging_window "meta: (#10) Permission denied (code 10/2018278)" meta {"graph_code":10}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 400 {"error":{"message":"(#131047) Re-engagement message","code":131047}}
+! outside_messaging_window: meta: (#131047) Re-engagement message (code 131047)
+!   problem 422 outside_messaging_window "meta: (#131047) Re-engagement message (code 131047)" meta {"graph_code":131047}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 400 {"error":{"message":"User request limit reached","code":17}}
+! meta: integration unavailable: meta: User request limit reached (code 17)
+!   unavailable (retryable)
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 400 {"error":{"message":"(#200) Requires ads_read","code":200}}
+! channel_auth_failed: meta: (#200) Requires ads_read (code 200)
+!   problem 422 channel_auth_failed "meta: (#200) Requires ads_read (code 200)" meta {"graph_code":200}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 400 {"error":{"code":80004}}
+! channel_rejected: meta: Bad Request (code 80004)
+!   problem 422 channel_rejected "meta: Bad Request (code 80004)" meta {"graph_code":80004}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 400 {"error":{"message":"Unknown","code":999}}
+! channel_rejected: meta: Unknown (code 999)
+!   problem 422 channel_rejected "meta: Unknown (code 999)" meta {"graph_code":999}
+
+## GET answered HTTP 401
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 401 
+! channel_auth_failed: meta: Unauthorized (code 0)
+!   problem 422 channel_auth_failed "meta: Unauthorized (code 0)" meta {"graph_code":0}
+
+## GET answered HTTP 403
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 403 
+! channel_send_failed: meta: Forbidden (code 0)
+!   problem 422 channel_send_failed "meta: Forbidden (code 0)" meta {"graph_code":0}
+
+## GET answered HTTP 429
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 429 
+! meta: integration unavailable: meta: Too Many Requests (code 0)
+!   unavailable (retryable)
+
+## GET answered HTTP 500
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 500 
+! meta: integration unavailable: meta: Internal Server Error (code 0)
+!   unavailable (retryable)
+
+## GET answered unreadable JSON
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+< 200 not json
+! channel_rejected: meta: unreadable response
+!   problem 422 channel_rejected "meta: unreadable response" meta null
+
+## GET transport error
+> GET https://graph.facebook.com/v26.0/me/accounts?appsecret_proof=50fdc4d7abd2e2e24361d80173986404f1e5643ca31c75100bbf1fa446267a7d&fields=id%2Cname%2Ccategory%2Ctasks%2Caccess_token%2Cinstagram_business_account%7Bid%2Cusername%2Cname%7D&limit=100
+>   Accept: application/json
+>   Authorization: Bearer EAAB-user
+<   transport error: connection reset by peer
+! meta: integration unavailable: Get request failed: connection reset by peer
+!   unavailable (retryable)

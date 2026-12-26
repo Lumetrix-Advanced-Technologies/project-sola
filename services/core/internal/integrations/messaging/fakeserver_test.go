@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"math/big"
 	"net"
 	"net/textproto"
@@ -23,16 +24,12 @@ import (
 func testCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "mail.test"},
 		DNSNames: []string{"mail.test"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	leaf, _ := x509.ParseCertificate(der)
 	pool := x509.NewCertPool()
 	pool.AddCert(leaf)
@@ -60,9 +57,7 @@ type fakeMail struct {
 func newFakeSMTP(t *testing.T, cert *tls.Certificate, user, pass string) *fakeSMTP {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s := &fakeSMTP{ln: ln, cert: cert, user: user, pass: pass}
 	go func() {
 		for {
@@ -185,9 +180,7 @@ type fakePOP3 struct {
 func newFakePOP3(t *testing.T, cert *tls.Certificate, box []string) *fakePOP3 {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s := &fakePOP3{ln: ln, cert: cert, box: box}
 	go func() {
 		for {

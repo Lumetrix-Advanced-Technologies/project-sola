@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { FilterX } from 'lucide-react'
-import { ops, opsKeys, type AuditEntry } from '@owletly/sdk/modules/ops'
+import { AUDIT_ACTOR_TYPES, ops, opsKeys, type AuditActorType, type AuditEntry } from '@owletly/sdk/modules/ops'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, DataTable, DateTime, Drawer, Field, Input, KeyValue, PageContainer, PageHeader, Select, type Column } from '@owletly/ui'
+import { Badge, Button, DataTable, DateTime, Drawer, KeyValue, PageContainer, PageHeader, SelectField, TextField, type Column } from '@owletly/ui'
 import { AuditDiff, actionLabel, actorLabel, auditReason } from '../components/AuditTrail'
 import { ProblemNotice } from '../components/QueryState'
 import { ScopePicker } from '../components/ScopePicker'
@@ -17,6 +17,17 @@ const TEXT_FILTERS = [
   { key: 'resource', label: 'Resource', placeholder: 'platform.tenant' },
   { key: 'resource_id', label: 'Resource id', placeholder: 'shield:global' },
 ] as const
+
+/** Who an entry's actor is, in words: the filter's options. `agent` is the owlKEEPER autopilot (ADR-0030). */
+const ACTOR_TYPE_LABEL: Record<AuditActorType, string> = {
+  user: 'People',
+  api_key: 'API keys and assistants',
+  agent: 'Autopilot (agent)',
+  system: 'System (jobs and events)',
+  platform_admin: 'Owletly operators',
+}
+
+const isActorType = (v: string): v is AuditActorType => (AUDIT_ACTOR_TYPES as readonly string[]).includes(v)
 
 /** datetime-local value (read as Asia/Dhaka wall time) ⇄ RFC 3339 with +06:00. */
 function toRfc3339(local: string): string | undefined {
@@ -48,6 +59,7 @@ export function AuditPage() {
     action: get('action') || undefined,
     module: get('module') || undefined,
     actor: get('actor') || undefined,
+    actor_type: isActorType(get('actor_type')) ? (get('actor_type') as AuditActorType) : undefined,
     resource: get('resource') || undefined,
     resource_id: get('resource_id') || undefined,
     tenant_id: tenantId ?? undefined,
@@ -99,22 +111,23 @@ export function AuditPage() {
     <PageContainer width="wide">
       <PageHeader title="Audit log" description="Every change on Owletly, with before and after. Newest first; times in Asia/Dhaka." />
       <div className="mb-4 grid gap-3 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Module">
-          <Select
-            value={get('module')}
-            onChange={(e) => set('module', e.target.value || null)}
-            options={[{ value: '', label: 'Every module' }, ...(modules.data?.data ?? []).map((m) => ({ value: m.manifest.id, label: m.manifest.name }))]}
-          />
-        </Field>
+        <SelectField
+          label="Module"
+          value={get('module')}
+          onChange={(e) => set('module', e.target.value || null)}
+          options={[{ value: '', label: 'Every module' }, ...(modules.data?.data ?? []).map((m) => ({ value: m.manifest.id, label: m.manifest.name }))]}
+        />
+        <SelectField
+          label="Actor type"
+          value={isActorType(get('actor_type')) ? get('actor_type') : ''}
+          onChange={(e) => set('actor_type', e.target.value || null)}
+          options={[{ value: '', label: 'Every actor' }, ...AUDIT_ACTOR_TYPES.map((a) => ({ value: a, label: ACTOR_TYPE_LABEL[a] }))]}
+        />
         {TEXT_FILTERS.map((f) => (
           <FilterInput key={f.key} label={f.label} placeholder={f.placeholder} value={get(f.key)} onCommit={(v) => set(f.key, v || null)} />
         ))}
-        <Field label="From">
-          <Input type="datetime-local" value={fromRfc3339(params.get('from'))} onChange={(e) => set('from', toRfc3339(e.target.value) ?? null)} />
-        </Field>
-        <Field label="To">
-          <Input type="datetime-local" value={fromRfc3339(params.get('to'))} onChange={(e) => set('to', toRfc3339(e.target.value) ?? null)} />
-        </Field>
+        <TextField label="From" type="datetime-local" value={fromRfc3339(params.get('from'))} onChange={(e) => set('from', toRfc3339(e.target.value) ?? null)} />
+        <TextField label="To" type="datetime-local" value={fromRfc3339(params.get('to'))} onChange={(e) => set('to', toRfc3339(e.target.value) ?? null)} />
         <div className="flex flex-col justify-end gap-2 sm:col-span-2 lg:col-span-4 lg:flex-row lg:items-end lg:justify-between">
           <ScopePicker value={tenantId} onChange={(v) => set('tenant_id', v)} label="Tenant" />
           <div className="flex items-center gap-3">
@@ -178,17 +191,16 @@ function FilterInput({ label, placeholder, value, onCommit }: { label: string; p
     setDraft(value)
   }
   return (
-    <Field label={label}>
-      <Input
-        value={draft}
-        placeholder={placeholder}
-        spellCheck={false}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => draft.trim() !== value && onCommit(draft.trim())}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') onCommit(draft.trim())
-        }}
-      />
-    </Field>
+    <TextField
+      label={label}
+      value={draft}
+      placeholder={placeholder}
+      spellCheck={false}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => draft.trim() !== value && onCommit(draft.trim())}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onCommit(draft.trim())
+      }}
+    />
   )
 }

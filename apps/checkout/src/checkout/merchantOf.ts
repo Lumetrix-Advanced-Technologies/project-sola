@@ -20,7 +20,7 @@ export function merchantOfLink(link: Pick<PublicLink, 'merchant' | 'site'>, toke
 }
 
 /** The seller fields a try-on viewer's or a game's own theme may set for its page. */
-export interface MerchantTheme {
+interface MerchantTheme {
   brand_name?: string
   logo_url?: string
   primary?: string

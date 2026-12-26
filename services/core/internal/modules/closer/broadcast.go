@@ -2,7 +2,6 @@ package closer
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -14,63 +13,70 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
+// BroadcastStatus is one of the broadcast statuses below.
+type BroadcastStatus = string
+
 // Broadcast statuses.
 const (
-	BroadcastDraft     = "draft"
-	BroadcastScheduled = "scheduled"
-	BroadcastSending   = "sending"
-	BroadcastSent      = "sent"
-	BroadcastCancelled = "cancelled"
-	BroadcastFailed    = "failed"
+	BroadcastDraft     BroadcastStatus = "draft"
+	BroadcastScheduled BroadcastStatus = "scheduled"
+	BroadcastSending   BroadcastStatus = "sending"
+	BroadcastSent      BroadcastStatus = "sent"
+	BroadcastCancelled BroadcastStatus = "cancelled"
+	BroadcastFailed    BroadcastStatus = "failed"
 )
+
+// AudienceKind is one of the audience kinds below.
+type AudienceKind = string
 
 // Audience kinds.
 const (
-	AudiencePastBuyers    = "past_buyers"   // contacts who bought a category / product (closer.purchases)
-	AudienceContacts      = "contacts"      // an explicit list
-	AudienceConversations = "conversations" // everyone who chatted within since_days
-	AudienceSegment       = "segment"       // a crm segment (needs crm to expose segment members)
+	AudiencePastBuyers    AudienceKind = "past_buyers"   // contacts who bought a category / product (closer.purchases)
+	AudienceContacts      AudienceKind = "contacts"      // an explicit list
+	AudienceConversations AudienceKind = "conversations" // everyone who chatted within since_days
+	AudienceSegment       AudienceKind = "segment"       // a crm segment (needs crm to expose segment members)
 )
 
 const maxAudience = 5000
 
 // Audience selects broadcast recipients.
 type Audience struct {
-	Kind       string      `json:"kind"`
-	CategoryID *uuid.UUID  `json:"category_id,omitempty"`
-	Category   string      `json:"category,omitempty"`
-	ProductID  *uuid.UUID  `json:"product_id,omitempty"`
-	ContactIDs []uuid.UUID `json:"contact_ids,omitempty"`
-	SinceDays  int         `json:"since_days,omitempty"`
-	SegmentID  *uuid.UUID  `json:"segment_id,omitempty"`
+	Kind       AudienceKind `json:"kind"`
+	CategoryID *uuid.UUID   `json:"category_id,omitempty"`
+	Category   string       `json:"category,omitempty"`
+	ProductID  *uuid.UUID   `json:"product_id,omitempty"`
+	ContactIDs []uuid.UUID  `json:"contact_ids,omitempty"`
+	SinceDays  int          `json:"since_days,omitempty"`
+	SegmentID  *uuid.UUID   `json:"segment_id,omitempty"`
 }
 
 // Broadcast is an opt-in marketing / re-engagement message to many contacts.
 type Broadcast struct {
-	ID               uuid.UUID      `json:"id"`
-	Name             string         `json:"name"`
-	SegmentID        *uuid.UUID     `json:"segment_id"`
-	Audience         Audience       `json:"audience"`
-	Channel          string         `json:"channel"` // any | messenger | instagram | whatsapp
-	TemplateName     string         `json:"template_name"`
-	TemplateLanguage string         `json:"template_language"`
-	TemplateParams   []string       `json:"template_params"`
-	Body             string         `json:"body"`
-	ScheduledAt      *time.Time     `json:"scheduled_at"`
-	Status           string         `json:"status"`
-	Stats            map[string]any `json:"stats"`
-	Source           string         `json:"source"`
-	SourceRef        *string        `json:"source_ref"`
-	CreatedBy        string         `json:"created_by"`
-	StartedAt        *time.Time     `json:"started_at"`
-	FinishedAt       *time.Time     `json:"finished_at"`
-	Version          int            `json:"version"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	ID               uuid.UUID       `json:"id"`
+	Name             string          `json:"name"`
+	SegmentID        *uuid.UUID      `json:"segment_id"`
+	Audience         Audience        `json:"audience"`
+	Channel          string          `json:"channel" ts:"'any' | 'instagram' | 'messenger' | 'whatsapp'"` // any | messenger | instagram | whatsapp
+	TemplateName     string          `json:"template_name"`
+	TemplateLanguage string          `json:"template_language"`
+	TemplateParams   []string        `json:"template_params"`
+	Body             string          `json:"body"`
+	ScheduledAt      *time.Time      `json:"scheduled_at"`
+	Status           BroadcastStatus `json:"status"`
+	Stats            map[string]any  `json:"stats"`
+	Source           string          `json:"source" ts:"'manual' | 'season_start'"`
+	SourceRef        *string         `json:"source_ref"`
+	CreatedBy        string          `json:"created_by"`
+	StartedAt        *time.Time      `json:"started_at"`
+	FinishedAt       *time.Time      `json:"finished_at"`
+	Version          int             `json:"version"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 // Recipient is one broadcast target.
@@ -78,202 +84,12 @@ type Recipient struct {
 	ID             uuid.UUID  `json:"id"`
 	ContactID      uuid.UUID  `json:"contact_id"`
 	ConversationID *uuid.UUID `json:"conversation_id"`
-	Status         string     `json:"status"`
+	Status         string     `json:"status" ts:"RecipientStatus"`
 	SkipReason     *string    `json:"skip_reason"`
 	MessageID      *uuid.UUID `json:"message_id"`
 	Error          *string    `json:"error"`
 	SentAt         *time.Time `json:"sent_at"`
 	CreatedAt      time.Time  `json:"created_at"`
-}
-
-// ---------------------------------------------------------------------------------------------
-// store
-// ---------------------------------------------------------------------------------------------
-
-const bcCols = `id, name, segment_id, audience, channel, template_name, template_language, template_params, body, scheduled_at,
- status, stats, source, source_ref, created_by, started_at, finished_at, version, created_at, updated_at`
-
-func scanBroadcast(row pgx.Row) (Broadcast, error) {
-	var b Broadcast
-	var aud, params, stats []byte
-	err := row.Scan(&b.ID, &b.Name, &b.SegmentID, &aud, &b.Channel, &b.TemplateName, &b.TemplateLanguage, &params, &b.Body,
-		&b.ScheduledAt, &b.Status, &stats, &b.Source, &b.SourceRef, &b.CreatedBy, &b.StartedAt, &b.FinishedAt, &b.Version,
-		&b.CreatedAt, &b.UpdatedAt)
-	if err != nil {
-		return b, err
-	}
-	_ = json.Unmarshal(aud, &b.Audience)
-	_ = json.Unmarshal(params, &b.TemplateParams)
-	_ = json.Unmarshal(stats, &b.Stats)
-	if b.TemplateParams == nil {
-		b.TemplateParams = []string{}
-	}
-	if b.Stats == nil {
-		b.Stats = map[string]any{}
-	}
-	return b, nil
-}
-
-func (store) insertBroadcast(ctx context.Context, tx pgx.Tx, tid uuid.UUID, b Broadcast, ignoreDup bool) (bool, error) {
-	if b.TemplateParams == nil {
-		b.TemplateParams = []string{}
-	}
-	if b.Stats == nil {
-		b.Stats = map[string]any{}
-	}
-	q := `INSERT INTO closer.broadcasts (id, tenant_id, name, segment_id, audience, channel, template_name, template_language,
-		template_params, body, scheduled_at, status, stats, source, source_ref, created_by, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17)`
-	if ignoreDup {
-		q += ` ON CONFLICT (tenant_id, source_ref) WHERE source_ref IS NOT NULL DO NOTHING`
-	}
-	tag, err := tx.Exec(ctx, q, b.ID, tid, b.Name, b.SegmentID, mustJSON(b.Audience), b.Channel, b.TemplateName, b.TemplateLanguage,
-		mustJSON(b.TemplateParams), b.Body, b.ScheduledAt, b.Status, mustJSON(b.Stats), b.Source, b.SourceRef, b.CreatedBy, b.CreatedAt)
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, nil
-}
-
-func (store) getBroadcast(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (Broadcast, error) {
-	q := `SELECT ` + bcCols + ` FROM closer.broadcasts WHERE id = $1`
-	if forUpdate {
-		q += ` FOR UPDATE`
-	}
-	b, err := scanBroadcast(tx.QueryRow(ctx, q, id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return b, apperr.NotFound("broadcast", id)
-	}
-	return b, err
-}
-
-func (store) updateBroadcast(ctx context.Context, tx pgx.Tx, b *Broadcast) error {
-	return tx.QueryRow(ctx, `UPDATE closer.broadcasts SET name=$2, segment_id=$3, audience=$4, channel=$5, template_name=$6,
-		template_language=$7, template_params=$8, body=$9, scheduled_at=$10, status=$11, stats=$12, started_at=$13, finished_at=$14,
-		version = version + 1 WHERE id = $1 RETURNING version, updated_at`,
-		b.ID, b.Name, b.SegmentID, mustJSON(b.Audience), b.Channel, b.TemplateName, b.TemplateLanguage, mustJSON(b.TemplateParams),
-		b.Body, b.ScheduledAt, b.Status, mustJSON(b.Stats), b.StartedAt, b.FinishedAt).Scan(&b.Version, &b.UpdatedAt)
-}
-
-func (store) listBroadcasts(ctx context.Context, tx pgx.Tx, status string, afterAt *time.Time, afterID uuid.UUID, limit int) ([]Broadcast, error) {
-	args := []any{status, limit}
-	q := `SELECT ` + bcCols + ` FROM closer.broadcasts WHERE ($1 = '' OR status = $1)`
-	if afterAt != nil {
-		q += ` AND (created_at, id) < ($3, $4)`
-		args = append(args, *afterAt, afterID)
-	}
-	q += ` ORDER BY created_at DESC, id DESC LIMIT $2`
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Broadcast
-	for rows.Next() {
-		b, err := scanBroadcast(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
-}
-
-func (store) insertRecipients(ctx context.Context, tx pgx.Tx, tid, broadcastID uuid.UUID, contacts []uuid.UUID, at time.Time) (int, error) {
-	n := 0
-	for _, c := range contacts {
-		tag, err := tx.Exec(ctx, `INSERT INTO closer.broadcast_recipients (id, tenant_id, broadcast_id, contact_id, status, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,'pending',$5,$5) ON CONFLICT (tenant_id, broadcast_id, contact_id) DO NOTHING`, ids.New(), tid, broadcastID, c, at)
-		if err != nil {
-			return n, err
-		}
-		n += int(tag.RowsAffected())
-	}
-	return n, nil
-}
-
-const rcCols = `id, contact_id, conversation_id, status, skip_reason, message_id, error, sent_at, created_at`
-
-func scanRecipient(row pgx.Row) (Recipient, error) {
-	var r Recipient
-	err := row.Scan(&r.ID, &r.ContactID, &r.ConversationID, &r.Status, &r.SkipReason, &r.MessageID, &r.Error, &r.SentAt, &r.CreatedAt)
-	return r, err
-}
-
-func (store) pendingRecipients(ctx context.Context, tx pgx.Tx, broadcastID uuid.UUID, limit int) ([]Recipient, error) {
-	rows, err := tx.Query(ctx, `SELECT `+rcCols+` FROM closer.broadcast_recipients WHERE broadcast_id = $1 AND status = 'pending'
-		ORDER BY created_at, id LIMIT $2`, broadcastID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Recipient
-	for rows.Next() {
-		r, err := scanRecipient(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func (store) listRecipients(ctx context.Context, tx pgx.Tx, broadcastID uuid.UUID, status string, afterAt *time.Time, afterID uuid.UUID, limit int) ([]Recipient, error) {
-	args := []any{broadcastID, status, limit}
-	q := `SELECT ` + rcCols + ` FROM closer.broadcast_recipients WHERE broadcast_id = $1 AND ($2 = '' OR status = $2)`
-	if afterAt != nil {
-		q += ` AND (created_at, id) > ($4, $5)`
-		args = append(args, *afterAt, afterID)
-	}
-	q += ` ORDER BY created_at, id LIMIT $3`
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Recipient
-	for rows.Next() {
-		r, err := scanRecipient(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-func (store) setRecipient(ctx context.Context, tx pgx.Tx, r Recipient) error {
-	_, err := tx.Exec(ctx, `UPDATE closer.broadcast_recipients SET status=$2, skip_reason=$3, conversation_id=$4, message_id=$5,
-		error=$6, sent_at=$7 WHERE id = $1`, r.ID, r.Status, r.SkipReason, r.ConversationID, r.MessageID, r.Error, r.SentAt)
-	return err
-}
-
-// recipientStats counts recipients by status and skip reason.
-func (store) recipientStats(ctx context.Context, tx pgx.Tx, broadcastID uuid.UUID) (map[string]any, error) {
-	rows, err := tx.Query(ctx, `SELECT status, coalesce(skip_reason, ''), count(*) FROM closer.broadcast_recipients
-		WHERE broadcast_id = $1 GROUP BY 1, 2`, broadcastID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]any{"recipients": 0, "pending": 0, "sent": 0, "failed": 0, "skipped": 0}
-	skips := map[string]any{}
-	total := 0
-	for rows.Next() {
-		var st, reason string
-		var n int
-		if err := rows.Scan(&st, &reason, &n); err != nil {
-			return nil, err
-		}
-		total += n
-		out[st] = out[st].(int) + n
-		if reason != "" {
-			skips[reason] = n
-		}
-	}
-	out["recipients"] = total
-	out["skip_reasons"] = skips
-	return out, rows.Err()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -284,13 +100,13 @@ func (store) recipientStats(ctx context.Context, tx pgx.Tx, broadcastID uuid.UUI
 type BroadcastInput struct {
 	Name             *string    `json:"name"`
 	Audience         *Audience  `json:"audience"`
-	SegmentID        *uuid.UUID `json:"segment_id"`
-	Channel          *string    `json:"channel"`
+	SegmentID        *uuid.UUID `json:"segment_id" ts:"null"`
+	Channel          *string    `json:"channel" ts:"'any' | 'instagram' | 'messenger' | 'whatsapp'"`
 	TemplateName     *string    `json:"template_name"`
 	TemplateLanguage *string    `json:"template_language"`
 	TemplateParams   []string   `json:"template_params"`
 	Body             *string    `json:"body"`
-	ScheduledAt      *time.Time `json:"scheduled_at"`
+	ScheduledAt      *time.Time `json:"scheduled_at" ts:"null"`
 }
 
 func (in BroadcastInput) apply(b *Broadcast) error {
@@ -405,35 +221,40 @@ func (s *service) GetBroadcast(ctx context.Context, tid, id uuid.UUID) (Broadcas
 
 // ListBroadcasts returns broadcasts newest first.
 func (s *service) ListBroadcasts(ctx context.Context, tid uuid.UUID, status string, afterAt *time.Time, afterID uuid.UUID, limit int) ([]Broadcast, error) {
-	var out []Broadcast
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listBroadcasts(ctx, tx, status, afterAt, afterID, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]Broadcast, error) {
+		return s.st.listBroadcasts(ctx, tx, status, afterAt, afterID, limit)
 	})
-	return out, err
+}
+
+// changeBroadcast runs change on the broadcast, locked, in a tenant transaction, and answers it as change left it.
+func (s *service) changeBroadcast(ctx context.Context, tid, id uuid.UUID, change func(tx pgx.Tx, b *Broadcast) error) (Broadcast, error) {
+	b, err := db.TenantWrite(ctx, s.d.DB, tid, func(tx pgx.Tx) (Broadcast, error) {
+		b, err := s.st.getBroadcast(ctx, tx, id, true)
+		if err != nil {
+			return b, err
+		}
+		return b, change(tx, &b)
+	})
+	if err != nil {
+		return Broadcast{}, err
+	}
+	return b, nil
 }
 
 // UpdateBroadcast edits a draft or scheduled broadcast.
 func (s *service) UpdateBroadcast(ctx context.Context, tid, id uuid.UUID, in BroadcastInput) (Broadcast, error) {
-	var out Broadcast
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		b, err := s.st.getBroadcast(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	out, err := s.changeBroadcast(ctx, tid, id, func(tx pgx.Tx, b *Broadcast) error {
 		if b.Status != BroadcastDraft && b.Status != BroadcastScheduled {
 			return apperr.Conflict("broadcast_locked", "only draft or scheduled broadcasts can be edited")
 		}
-		before := b
-		if err := in.apply(&b); err != nil {
+		before := *b
+		if err := in.apply(b); err != nil {
 			return err
 		}
-		if err := s.st.updateBroadcast(ctx, tx, &b); err != nil {
+		if err := s.st.updateBroadcast(ctx, tx, b); err != nil {
 			return err
 		}
-		out = b
-		return s.audit(ctx, tx, "closer.broadcast.updated", "closer.broadcast", id.String(), before, b)
+		return s.audit(ctx, tx, "closer.broadcast.updated", "closer.broadcast", id.String(), before, *b)
 	})
 	return out, err
 }
@@ -443,12 +264,7 @@ func (s *service) SendBroadcast(ctx context.Context, tid, id uuid.UUID, at *time
 	if !s.d.Flags.Enabled(ctx, tid, FlagBroadcasts) {
 		return Broadcast{}, apperr.Forbidden("broadcasts_disabled", "broadcasts are switched off for this workspace (flag closer.broadcasts)")
 	}
-	var out Broadcast
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		b, err := s.st.getBroadcast(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	out, err := s.changeBroadcast(ctx, tid, id, func(tx pgx.Tx, b *Broadcast) error {
 		if b.Status != BroadcastDraft && b.Status != BroadcastScheduled {
 			return apperr.Conflict("broadcast_not_sendable", "broadcast is "+b.Status)
 		}
@@ -462,7 +278,7 @@ func (s *service) SendBroadcast(ctx context.Context, tid, id uuid.UUID, at *time
 		} else {
 			b.Status, b.StartedAt = BroadcastSending, &now
 		}
-		if err := s.st.updateBroadcast(ctx, tx, &b); err != nil {
+		if err := s.st.updateBroadcast(ctx, tx, b); err != nil {
 			return err
 		}
 		if _, err := s.d.Jobs.EnqueueTx(ctx, tx, jobs.Job{Kind: JobBroadcastSend, RunAt: runAt,
@@ -470,7 +286,6 @@ func (s *service) SendBroadcast(ctx context.Context, tid, id uuid.UUID, at *time
 			Payload:   jobs.MustJSON(map[string]any{"broadcast_id": id, "batch": 0})}); err != nil {
 			return err
 		}
-		out = b
 		return s.audit(ctx, tx, "closer.broadcast.sent", "closer.broadcast", id.String(), nil, map[string]any{"status": b.Status, "run_at": runAt})
 	})
 	return out, err
@@ -478,12 +293,7 @@ func (s *service) SendBroadcast(ctx context.Context, tid, id uuid.UUID, at *time
 
 // CancelBroadcast stops a draft, scheduled or sending broadcast (sent recipients stay sent).
 func (s *service) CancelBroadcast(ctx context.Context, tid, id uuid.UUID) (Broadcast, error) {
-	var out Broadcast
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		b, err := s.st.getBroadcast(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	out, err := s.changeBroadcast(ctx, tid, id, func(tx pgx.Tx, b *Broadcast) error {
 		switch b.Status {
 		case BroadcastDraft, BroadcastScheduled, BroadcastSending:
 		default:
@@ -491,10 +301,9 @@ func (s *service) CancelBroadcast(ctx context.Context, tid, id uuid.UUID) (Broad
 		}
 		now := s.now()
 		b.Status, b.FinishedAt = BroadcastCancelled, &now
-		if err := s.st.updateBroadcast(ctx, tx, &b); err != nil {
+		if err := s.st.updateBroadcast(ctx, tx, b); err != nil {
 			return err
 		}
-		out = b
 		return s.audit(ctx, tx, "closer.broadcast.cancelled", "closer.broadcast", id.String(), nil, map[string]any{"status": b.Status})
 	})
 	if err == nil {
@@ -639,12 +448,10 @@ func (s *service) RunBroadcastBatch(ctx context.Context, tid, id uuid.UUID, batc
 	if err != nil {
 		return 0, err
 	}
-	var b Broadcast
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		b, err = s.st.getBroadcast(ctx, tx, id, false)
-		return err
-	}); err != nil {
+	b, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (Broadcast, error) {
+		return s.st.getBroadcast(ctx, tx, id, false)
+	})
+	if err != nil {
 		return 0, err
 	}
 	switch b.Status {
@@ -681,12 +488,10 @@ func (s *service) RunBroadcastBatch(ctx context.Context, tid, id uuid.UUID, batc
 			return 0, err
 		}
 	}
-	var pending []Recipient
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		pending, err = s.st.pendingRecipients(ctx, tx, id, cfg.BroadcastBatchSize)
-		return err
-	}); err != nil {
+	pending, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]Recipient, error) {
+		return s.st.pendingRecipients(ctx, tx, id, cfg.BroadcastBatchSize)
+	})
+	if err != nil {
 		return 0, err
 	}
 	for _, r := range pending {

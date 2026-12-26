@@ -72,7 +72,7 @@ terms are frozen (`prize_locked`); weight, stock, labels, colour and `active` st
 value% of max(`assumed_order_value_minor`, `min_order_minor`) capped by `max_discount_minor`; amount_off = value;
 free_delivery = `assumed_delivery_cost_minor`; gift_product = value; nothing = 0.
 
-**Selection** (`DrawPrize` in `domain.go`, one code path for plays and the simulation):
+**Selection** (`DrawPrize` in `draw.go`, one code path for plays and the simulation):
 
 1. Candidates = active prizes with weight > 0, stock left (`awarded_count < max_awards`) and expected cost ≤ the
    campaign budget remaining and ≤ the tenant's daily budget remaining (cost 0 always fits). Excluded prizes are
@@ -144,7 +144,7 @@ order commits.
 
 ### 3.5 Links and tokens
 
-A link is a row in `play_links`; its token follows the checkout scheme (D-056): 71 base64url characters,
+A link is a row in `play_links`; its token is checkout's scheme (D-056, `platform/linktoken`): 71 base64url characters,
 `HMAC-SHA256(OWLETLY_LINK_SECRET)` with its own key domain (`owletly/play/link/…`, so a checkout token never opens a
 game), tenant id masked by a per-link keystream, expiry inside the MAC. The token is a pure function of
 (link id, tenant, expiry): never stored (only its sha256), re-derivable, no PII. It is verified with

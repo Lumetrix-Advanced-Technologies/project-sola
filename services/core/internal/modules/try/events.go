@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/events"
 )
@@ -87,11 +88,7 @@ type sessionConvertedEvent struct {
 
 // publish writes an event to the outbox inside the caller's transaction.
 func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ string, subject uuid.UUID, data any) error {
-	evt, err := events.New(tenantID, typ, subject.String(), data)
-	if err != nil {
-		return err
-	}
-	return s.d.Bus.PublishTx(ctx, tx, evt)
+	return events.Publish(ctx, s.d.Bus, tx, tenantID, typ, subject.String(), data)
 }
 
 // auditTx records a staff / system mutation inside the business transaction.
@@ -186,10 +183,7 @@ func (s *service) onContactMerged(ctx context.Context, e events.Event) error {
 
 // onContactArchived erases a data subject (reason "erasure" only; a plain archive keeps their links).
 func (s *service) onContactArchived(ctx context.Context, e events.Event) error {
-	var p struct {
-		ContactID uuid.UUID `json:"contact_id"`
-		Reason    string    `json:"reason"`
-	}
+	var p contracts.ContactArchived
 	if err := e.Decode(&p); err != nil || p.ContactID == uuid.Nil {
 		return events.Permanent(errBadPayload(e.Type))
 	}

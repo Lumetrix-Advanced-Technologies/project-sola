@@ -67,13 +67,7 @@ func (s *service) transition(ctx context.Context, tenantID, id uuid.UUID, to con
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		tctx := db.WithTx(ctx, tx)
 		var err error
-		if o, err = s.st.getOrder(tctx, tx, id, true); err != nil {
-			return err
-		}
-		if opts.Expected != nil && *opts.Expected != o.Version {
-			return errVersionConflict.WithMeta("current_version", o.Version)
-		}
-		if err := s.loadDetails(tctx, tx, &o, false); err != nil {
+		if o, err = s.lockedOrder(tctx, tx, id, opts.Expected); err != nil {
 			return err
 		}
 		if opts.Guard != nil {
@@ -228,7 +222,7 @@ func (s *service) enter(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg 
 		}
 		if o.VoucherRedeemed && o.DispatchedAt == nil {
 			if vs, err := s.vouchers(ctx, tenantID); err == nil {
-				err = savepoint(ctx, tx, func() error { return vs.Release(ctx, tenantID, o.VoucherCode, o.ID) })
+				err = db.Savepoint(ctx, tx, func() error { return vs.Release(ctx, tenantID, o.VoucherCode, o.ID) })
 				if err != nil {
 					s.d.Log.Warn("sales: voucher release failed on cancel", "order", o.ID, "err", err)
 				} else {
@@ -329,11 +323,6 @@ func (s *service) courierReturn(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 	return s.st.insertReturn(ctx, tx, tenantID, &r)
 }
 
-// cancel is the convenience wrapper used by HTTP and the stale sweep.
-func (s *service) cancel(ctx context.Context, tenantID, id uuid.UUID, reason string, expected *int) (Order, error) {
-	return s.transition(ctx, tenantID, id, contracts.StatusCancelled, orDefault(reason, "cancelled"), transitionOpts{Expected: expected})
-}
-
 // attachTracking records the courier and tracking id (emits sales.order.tracking_attached).
 // attachTracking records the courier and tracking number. merchant: the merchant asked through the API (POST
 // /orders/{id}/tracking), refused on a channel-fulfilled marketplace order (the channel's tracking comes through the
@@ -354,10 +343,7 @@ func (s *service) attachTracking(ctx context.Context, tenantID, id uuid.UUID, co
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		tctx := db.WithTx(ctx, tx)
 		var err error
-		if o, err = s.st.getOrder(tctx, tx, id, true); err != nil {
-			return err
-		}
-		if err := s.loadDetails(tctx, tx, &o, false); err != nil {
+		if o, err = s.lockedOrder(tctx, tx, id, nil); err != nil {
 			return err
 		}
 		switch o.Status {
@@ -395,4 +381,16 @@ func remainingReturnable(lines []Line, returned map[uuid.UUID]qty.Qty) map[uuid.
 		out[l.ID] = l.Qty.Sub(returned[l.ID])
 	}
 	return out
+}
+
+// lockedOrder reads the order locked, refusing a stale expected version (409 version_conflict), with its details.
+func (s *service) lockedOrder(tctx context.Context, tx pgx.Tx, id uuid.UUID, expected *int) (Order, error) {
+	o, err := s.st.getOrder(tctx, tx, id, true)
+	if err != nil {
+		return o, err
+	}
+	if expected != nil && *expected != o.Version {
+		return o, errVersionConflict.WithMeta("current_version", o.Version)
+	}
+	return o, s.loadDetails(tctx, tx, &o, false)
 }

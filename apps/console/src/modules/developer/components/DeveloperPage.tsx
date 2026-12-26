@@ -2,18 +2,18 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Bot, KeyRound, Webhook } from 'lucide-react'
 import { PageContainer, PageHeader } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
-import { AreaNav, type AreaNavItem } from '../../crm/shared/ui'
+import { AreaNav, type AreaTab } from '../../../shell/AreaFrame'
 
 /** Developer belongs to the owletly parent (`productOf('developer')` is `platform`): the owl-teal accent. */
-export const DEVELOPER_STYLE = { ...productStyle('platform') } as CSSProperties
+const DEVELOPER_STYLE = { ...productStyle('platform') } as CSSProperties
 
-const NAV: AreaNavItem[] = [
+const NAV: AreaTab[] = [
   { to: '/developer', label: 'API keys', icon: KeyRound, match: (p) => p === '/developer' || p === '/developer/keys' },
   { to: '/developer/webhooks', label: 'Webhooks', icon: Webhook },
   { to: '/developer/mcp', label: 'AI assistants (MCP)', icon: Bot },
 ]
 
-export interface DeveloperPageProps {
+interface DeveloperPageProps {
   title?: ReactNode
   description?: ReactNode
   actions?: ReactNode

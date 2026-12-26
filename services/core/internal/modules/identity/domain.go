@@ -46,15 +46,41 @@ const (
 
 // Settings is the decoded identity settings object.
 type Settings struct {
-	AllowSelfSignup   bool `json:"allow_self_signup"`
-	SessionTTLHours   int  `json:"session_ttl_hours"`
-	PasswordMinLength int  `json:"password_min_length"`
+	AllowSelfSignup   bool `json:"allow_self_signup" default:"true" doc:"Allow POST /public/v1/identity/auth/signup. Default true for dev; set a global override to false in production."`
+	SessionTTLHours   int  `json:"session_ttl_hours" min:"1" max:"720" default:"12" doc:"Access-token lifetime in hours."`
+	PasswordMinLength int  `json:"password_min_length" min:"8" max:"128" default:"10" doc:"Minimum password length for sign-up, invites and resets."`
 	// AccessAllowlist: only emails on the access allow-list (and platform operators) get a console session, and
 	// sign-up is closed (A-14). Always on while OWLETLY_ALPHA=1, whatever this says.
-	AccessAllowlist bool `json:"access_allowlist"`
+	AccessAllowlist bool `json:"access_allowlist" default:"false" doc:"Only emails on the access list (and platform operators) may sign in to the console, and sign-up is closed. Always on while OWLETLY_ALPHA=1 (the internal alpha). Manage the list with the identity.access_allowlist_* actions. While it is on, an API key or a connected AI assistant stops working when the person who created it is taken off the list."`
 	// OAuth configures AI-assistant sign-in (oauth.go; global only).
-	OAuth OAuthSettings `json:"oauth"`
+	OAuth OAuthSettings `json:"oauth" global:"true" doc:"AI-assistant sign-in: Owletly as the OAuth 2.1 authorization server of its MCP server (NEW-27; open-platform.md §4.4)."`
+	// SignupCountries are the ISO countries sign-up is open to (D-1691: Bangladesh and Australia); everyone else leaves
+	// an address on the waiting list (signup.go). Global only.
+	SignupCountries []string `json:"signup_countries" max:"250" unique:"true" global:"true" elem.pattern:"^[A-Za-z]{2}$" doc:"ISO 3166-1 alpha-2 countries sign-up is open to (D-1691: BD and AU). A sign-up from any other country answers 403 signup_country_closed and the console offers the waiting list (identity.waitlist_list)."`
+	// CurrentTermsVersion is the version of the merchant terms and privacy policy a sign-up must accept
+	// (SignupInput.AcceptedTermsVersion); a change shows every owner a banner until they accept the new one. Empty (the
+	// default, dev) asks for nothing. Global only.
+	CurrentTermsVersion string `json:"current_terms_version" max:"40" global:"true" default:"" doc:"The version of the terms of service and privacy policy in force (e.g. 2026-12-23). A sign-up must accept it (accepted_terms_version); a change shows every owner a banner until they accept the new one. Empty = nothing to accept (dev)."`
+	// OwnerTwoStep is the owner two-step policy (D-1682): "optional" (the default, with a strong prompt in the console)
+	// or "required" (a 7-day grace, then owner sessions without two-step login lose their roles; twostep_policy.go).
+	// Global with a per-workspace override.
+	OwnerTwoStep string `json:"owner_two_step" enum:"optional,required" default:"optional" doc:"Two-step login for workspace owners (D-1682): optional (the default: the console prompts strongly) or required (7-day grace with a banner, then owner sessions without two-step login lose their roles until it is set up; owners cannot switch it off; identity.reset_two_step restarts the grace). A workspace override narrows or widens the global value."`
 }
+
+// OwnerTwoStepPolicy is one of the constants below.
+type OwnerTwoStepPolicy = string
+
+// Owner two-step policies (Settings.OwnerTwoStep).
+const (
+	OwnerTwoStepOptional OwnerTwoStepPolicy = "optional"
+	OwnerTwoStepRequired OwnerTwoStepPolicy = "required"
+)
+
+// ownerTwoStepGrace is how long an owner may keep signing in with the password alone once the policy is required.
+const ownerTwoStepGrace = 7 * 24 * time.Hour
+
+// defaultSignupCountries is D-1691: the markets whose packs sign-up is open to.
+var defaultSignupCountries = []string{"BD", "AU"}
 
 // userRow is identity.users (never serialised: it holds the hash).
 type userRow struct {
@@ -71,6 +97,16 @@ type userRow struct {
 	// PasswordChangeRequired marks a one-time password (CLI, operator reset, tester workspace): the console asks the
 	// person to choose their own.
 	PasswordChangeRequired bool
+	// EmailVerifiedAt is set once the address is proven (the email_verify link, a password reset, or at creation for
+	// an account the Owletly team or an inviter made). nil only for a self sign-up that has not confirmed yet: no
+	// console session for an owner until then (recovery.go, beta E1).
+	EmailVerifiedAt *time.Time
+	// SessionsNotBefore refuses every token issued before it (a self-service password reset ended all sign-ins).
+	SessionsNotBefore *time.Time
+	// PasswordFailures and PasswordLockedUntil are the durable password lockout (lockout.go, beta E6): wrong passwords
+	// of the current series, and until when password sign-in is refused (nil or past: not locked).
+	PasswordFailures    int
+	PasswordLockedUntil *time.Time
 }
 
 // UserView is a user as returned by the API.
@@ -82,14 +118,17 @@ type UserView struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	LastLoginAt     *time.Time `json:"last_login_at"`
 	// TwoStepEnabled: two-step login (TOTP) is on for this account (added 2026-12-07).
-	TwoStepEnabled bool `json:"two_step_enabled"`
+	TwoStepEnabled bool `json:"two_step_enabled" ts:"?"`
 	// PasswordChangeRequired: the account signed in with a one-time password; ask for a new one (added 2026-12-07).
-	PasswordChangeRequired bool `json:"password_change_required"`
+	PasswordChangeRequired bool `json:"password_change_required" ts:"?"`
+	// EmailVerified: the address is confirmed. False only after a self sign-up until the email_verify link is opened;
+	// an owner gets no console session until then (403 email_unverified; added 2026-12-23, beta E1).
+	EmailVerified bool `json:"email_verified" ts:"?"`
 }
 
 func (u userRow) view() UserView {
 	return UserView{ID: u.ID, Email: u.Email, Name: u.Name, IsPlatformAdmin: u.IsPlatformAdmin, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt,
-		TwoStepEnabled: u.TOTPEnabledAt != nil, PasswordChangeRequired: u.PasswordChangeRequired}
+		TwoStepEnabled: u.TOTPEnabledAt != nil, PasswordChangeRequired: u.PasswordChangeRequired, EmailVerified: u.EmailVerifiedAt != nil}
 }
 
 // tenantMembership is a membership joined with its tenant.
@@ -101,6 +140,36 @@ type tenantMembership struct {
 	Roles        []string
 	CreatedAt    time.Time
 	DisabledAt   *time.Time
+	// AcceptedTermsVersion / AcceptedTermsAt: the terms the person accepted for this workspace (sign-up, or
+	// POST /v1/identity/terms/accept after a change; E3).
+	AcceptedTermsVersion string
+	AcceptedTermsAt      *time.Time
+	// TwoStepRequiredSince starts the owner two-step grace (twostep_policy.go; E4); nil until the policy first applied.
+	TwoStepRequiredSince *time.Time
+}
+
+// TermsView is GET /me "terms": the terms version in force and the one the person accepted for this workspace.
+type TermsView struct {
+	CurrentVersion  string     `json:"current_version"`
+	AcceptedVersion string     `json:"accepted_version"`
+	AcceptedAt      *time.Time `json:"accepted_at"`
+	// AcceptanceRequired: the person owns this workspace and has not accepted the version in force (the console shows
+	// the first-login banner until POST /v1/identity/terms/accept).
+	AcceptanceRequired bool `json:"acceptance_required"`
+}
+
+// OwnerTwoStepView is GET /me "owner_two_step" (set for owners only): the policy of this workspace and where the
+// person stands under it.
+type OwnerTwoStepView struct {
+	Policy OwnerTwoStepPolicy `json:"policy"` // optional | required
+	// Required: the policy is required and this person's two-step login is off.
+	Required bool `json:"required"`
+	// GraceUntil: when the grace ends (Required only). Enforced: it ended, so this session's roles are withheld until
+	// two-step login is set up (only GET /me, the two-step routes, change-password and sign-out still answer).
+	GraceUntil *time.Time `json:"grace_until,omitempty"`
+	Enforced   bool       `json:"enforced"`
+	// SessionMFA: this session passed two-step login (an older session of an account with it on may not have).
+	SessionMFA bool `json:"session_mfa"`
 }
 
 func (m tenantMembership) usable() bool { return m.TenantStatus == "active" && m.DisabledAt == nil }
@@ -129,10 +198,10 @@ func workspacesOf(mems []tenantMembership) (usable, suspended []TenantView) {
 
 // TenantView is a workspace the caller can switch to.
 type TenantView struct {
-	ID    uuid.UUID `json:"id"`
-	Slug  string    `json:"slug"`
-	Name  string    `json:"name"`
-	Roles []string  `json:"roles"`
+	ID    uuid.UUID   `json:"id"`
+	Slug  string      `json:"slug"`
+	Name  string      `json:"name"`
+	Roles []rbac.Role `json:"roles"`
 }
 
 // Session is the login / signup / switch-tenant response.
@@ -149,6 +218,9 @@ type Session struct {
 	SuspendedWorkspaces []TenantView `json:"suspended_workspaces"`
 	// MFA reports that this session passed two-step login (added 2026-12-07).
 	MFA bool `json:"mfa"`
+	// EmailVerificationRequired: a sign-up's answer carries no token; the owner confirms the address with the emailed
+	// link (POST /public/v1/identity/auth/verify-email), then signs in (added 2026-12-23, beta E1).
+	EmailVerificationRequired bool `json:"email_verification_required,omitempty"`
 }
 
 // MFAChallenge is the login response for an account with two-step login: no session yet, a short-lived challenge
@@ -164,13 +236,16 @@ type MFAChallenge struct {
 // carries both "id" and "user_id" (same value): every other resource is
 // addressed by "id", and "user_id" stays for existing callers.
 type Member struct {
-	UserID      uuid.UUID  `json:"user_id"`
-	Email       string     `json:"email"`
-	Name        string     `json:"name"`
-	Roles       []string   `json:"roles"`
-	CreatedAt   time.Time  `json:"created_at"`
-	LastLoginAt *time.Time `json:"last_login_at"`
-	DisabledAt  *time.Time `json:"disabled_at"`
+	UserID      uuid.UUID   `json:"user_id"`
+	Email       string      `json:"email"`
+	Name        string      `json:"name"`
+	Roles       []rbac.Role `json:"roles"`
+	CreatedAt   time.Time   `json:"created_at"`
+	LastLoginAt *time.Time  `json:"last_login_at"`
+	DisabledAt  *time.Time  `json:"disabled_at"`
+	// BranchIDs: the branches the member is narrowed to; null = every branch (owners and admins always; public
+	// beta, track B2).
+	BranchIDs []uuid.UUID `json:"branch_ids" ts:"null"`
 }
 
 // MarshalJSON adds "id" (= user_id).
@@ -194,7 +269,7 @@ type Company struct {
 	// /v1/books/company; founders' P3-13 clean-up 3, D-1098). identity shows the books value when books is loaded
 	// (BINSource "books") and refuses to change it here.
 	BINVATRegNo          string            `json:"bin_vat_reg_no"`
-	BINSource            string            `json:"bin_source,omitempty"`
+	BINSource            string            `json:"bin_source,omitempty" ts:"-"`
 	Address              contracts.Address `json:"address"`
 	FiscalYearStartMonth int               `json:"fiscal_year_start_month"`
 	Timezone             string            `json:"timezone"`
@@ -263,12 +338,15 @@ func (p CompanyPatch) apply(c *Company) error {
 
 // APIKeyView is an API key without its secret.
 type APIKeyView struct {
-	ID        uuid.UUID  `json:"id"`
-	Name      string     `json:"name"`
-	Prefix    string     `json:"prefix"`
-	Roles     []string   `json:"roles"`
-	Scopes    []string   `json:"scopes"` // read | write | mcp:read | mcp:write | webhooks:manage (scopes.go)
-	CreatedBy *uuid.UUID `json:"created_by"`
+	ID        uuid.UUID     `json:"id"`
+	Name      string        `json:"name"`
+	Prefix    string        `json:"prefix"`
+	Roles     []rbac.Role   `json:"roles"`
+	Scopes    []ApiKeyScope `json:"scopes"` // read | write | mcp:read | mcp:write | webhooks:manage (scopes.go)
+	CreatedBy *uuid.UUID    `json:"created_by"`
+	// BranchIDs: the branches the key is limited to; null = every branch (narrowed again by its creator's branches
+	// on use; public beta, track B2).
+	BranchIDs []uuid.UUID `json:"branch_ids" ts:"? null"`
 	// CreatedByKey: the API key that created this key (it inherits that key's creator; revoking it revokes this one).
 	CreatedByKey *uuid.UUID `json:"created_by_key,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
@@ -276,26 +354,38 @@ type APIKeyView struct {
 	RevokedAt    *time.Time `json:"revoked_at"`
 	// Kind is "api_key" (a secret was shown once) or "oauth" (an AI assistant connected through the consent screen:
 	// no secret exists; revoking it ends the connection). 2026-12-07, NEW-27.
-	Kind string `json:"kind"`
+	Kind KeyKind `json:"kind" ts:"?"`
 	// OAuthClientID / OAuthClientName name the connected assistant of an "oauth" grant.
 	OAuthClientID   *string `json:"oauth_client_id,omitempty"`
 	OAuthClientName string  `json:"oauth_client_name,omitempty"`
 	// FullAccess marks a key to re-issue (NEW-18): every scope at once, or an assistant key with the owner role.
-	FullAccess       bool   `json:"full_access"`
-	FullAccessReason string `json:"full_access_reason,omitempty"`
+	FullAccess       bool           `json:"full_access" ts:"?"`
+	FullAccessReason FullAccessKind `json:"full_access_reason,omitempty"`
+	// Agent names the agent of an "agent" principal (the owner-controlled autopilot, "pilot"; public beta, track C2,
+	// agents.go): no secret exists, it holds exactly AgentPermissions and no role; revoking it stops the agent.
+	Agent            string     `json:"agent,omitempty"`
+	AgentPermissions []string   `json:"agent_permissions,omitempty"`
+	AgentUpdatedAt   *time.Time `json:"agent_updated_at,omitempty"`
 }
+
+// KeyKind is one of the constants below.
+type KeyKind = string
 
 // Key kinds (APIKeyView.Kind).
 const (
-	KeyKindAPIKey = "api_key"
-	KeyKindOAuth  = "oauth"
+	KeyKindAPIKey KeyKind = "api_key"
+	KeyKindOAuth  KeyKind = "oauth"
+	KeyKindAgent  KeyKind = "agent"
 )
 
 // decorate fills the derived fields.
 func (k *APIKeyView) decorate() {
 	k.Kind = KeyKindAPIKey
-	if k.OAuthClientID != nil {
+	switch {
+	case k.OAuthClientID != nil:
 		k.Kind = KeyKindOAuth
+	case k.Agent != "":
+		k.Kind = KeyKindAgent
 	}
 	if k.Kind == KeyKindAPIKey {
 		k.FullAccessReason = FullAccessReason(k.Roles, k.Scopes)
@@ -305,9 +395,9 @@ func (k *APIKeyView) decorate() {
 
 // RoleView is GET /v1/identity/roles.
 type RoleView struct {
-	Role        string   `json:"role"`
-	Description string   `json:"description"`
-	Permissions []string `json:"permissions"`
+	Role        rbac.Role `json:"role"`
+	Description string    `json:"description"`
+	Permissions []string  `json:"permissions"`
 }
 
 // normEmail lowercases and trims an email address.

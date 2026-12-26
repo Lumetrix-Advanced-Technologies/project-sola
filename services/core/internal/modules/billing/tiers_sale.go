@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Product tiers on sale (founders' D-1130 of 2026-12-11: the v2 prices are approved, ADR-0027 §3). A workspace buys the
@@ -138,7 +139,8 @@ func lineQuantities(q Quote) map[string]int {
 }
 
 // tierEntitlements are what tier items give (never fails on a price): the tiers' modules (with owlERP's and owlEDU's Free
-// start always held), seats = the highest tier's seats plus extra seats (D-1134), the tiers' other limits (the highest).
+// start always held), seats = the highest tier's seats plus extra seats (D-1134), POS outlets = the outlets the plans include
+// plus the outlets bought (track B9), the tiers' other limits (the highest).
 func (p PricingSettings) tierEntitlements(codes []string, qty map[string]int) ([]string, map[string]int64) {
 	held := map[string]string{} // product → tier
 	extra := 0
@@ -167,7 +169,7 @@ func (p PricingSettings) tierEntitlements(codes []string, qty map[string]int) ([
 		}
 	}
 	mods := map[string]bool{}
-	limits := map[string]int64{}
+	limits := tierLimits{}
 	seats := 0
 	for _, code := range held {
 		t, _, ok := p.tier(code)
@@ -178,12 +180,56 @@ func (p PricingSettings) tierEntitlements(codes []string, qty map[string]int) ([
 			mods[e] = true
 		}
 		seats = max(seats, seatsOf(t))
-		for k, v := range t.Limits {
-			limits[k] = max(limits[k], v)
+		limits.add(t, int64(max(qty[tierItemCode(code)], 1)))
+	}
+	out := limits.merged()
+	out[LimitSeats] = int64(seats + extra)
+	return sortedKeys(mods), out
+}
+
+// limitPOSOutletsIncluded is a plan tier's published "POS outlets included" (pricing v2: ERP Pro's 1). It is not a limit
+// key of its own: tierLimits adds it to the outlets bought as the pos_outlets limit.
+const limitPOSOutletsIncluded = "pos_outlets_included"
+
+// tierLimits merges the limits of the tiers a selection holds, the same way for the quote and for the entitlements a
+// purchase grants: the highest of each, except POS outlets (track B9), which add up: the outlets the plans include
+// (pos_outlets_included) plus the outlets bought (the add-on's pos_outlets × its quantity, as D-1134 does for seats).
+// A selection with neither has no outlet limit (unlimited).
+type tierLimits struct {
+	m       map[string]int64
+	outlets int64
+	counted bool
+}
+
+// add takes one held tier, bought qty times (only an add-on's quantity counts).
+func (l *tierLimits) add(t Tier, qty int64) {
+	if l.m == nil {
+		l.m = map[string]int64{}
+	}
+	for k, v := range t.Limits {
+		switch {
+		case k == limitPOSOutletsIncluded: // the outlets a plan includes (ERP Pro: 1)
+			l.outlets += v
+			l.counted = true
+		case k == LimitPOSOutlets && t.Kind == TierAddOn: // outlets bought, per outlet
+			l.outlets += v * max(qty, 1)
+			l.counted = true
+		default:
+			l.m[k] = max(l.m[k], v)
 		}
 	}
-	limits[LimitSeats] = int64(seats + extra)
-	return sortedKeys(mods), limits
+}
+
+// merged is the limits as one map (pos_outlets set when a tier included or sold outlets).
+func (l *tierLimits) merged() map[string]int64 {
+	out := map[string]int64{}
+	for k, v := range l.m {
+		out[k] = v
+	}
+	if l.counted {
+		out[LimitPOSOutlets] = l.outlets
+	}
+	return out
 }
 
 // itemListMinor is an item's list price per interval: a tier's (tierListMinor) or a v1 module's catalogue price.
@@ -276,14 +322,9 @@ func (s *service) configureTiers(ctx context.Context, cfg Settings, tenantID uui
 		return ModulesResult{}, apperr.Unprocessable("plan_not_available", "plans are not sold in "+sub.Currency)
 	}
 	now := s.now()
-	paidModular := sub.modular() && sub.Status == StatusActive && !sub.CancelAtPeriodEnd
-	interval := orStr(in.Interval, IntervalMonth)
-	if paidModular {
-		if in.Interval != "" && in.Interval != sub.Interval {
-			return ModulesResult{}, apperr.Unprocessable("interval_change_at_renewal",
-				"a paid selection keeps its billing interval until it renews; change the interval after the period ends")
-		}
-		interval = sub.Interval
+	paidModular, interval, err := sub.saleInterval(in.Interval)
+	if err != nil {
+		return ModulesResult{}, err
 	}
 	tin := TierQuoteInput{Tiers: in.Tiers, Currency: sub.Currency, Interval: interval, Pilot: sub.pilotAt(now), ExtraSeats: in.ExtraSeats, Outlets: in.Outlets}
 	raw, det, err := cfg.Pricing.quoteTiers(cfg.Catalog, tin)
@@ -300,12 +341,10 @@ func (s *service) configureTiers(ctx context.Context, cfg Settings, tenantID uui
 	if sub.providerManaged() || sub.Contingency != "" || !isWalletRail(sub.Rail) {
 		return withDetail(s.stripeSelection(ctx, cfg, sub, in, &q))
 	}
-	var items []Item
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		items, err = s.st.items(ctx, tx, tenantID)
-		return err
-	}); err != nil {
+	items, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Item, error) {
+		return s.st.items(ctx, tx, tenantID)
+	})
+	if err != nil {
 		return ModulesResult{}, err
 	}
 	chg := ModuleChange{Kind: ChangeNone, Added: []string{}, Removed: []string{}, Restored: []string{}, SwitchedOff: []string{}, SwitchedOn: []string{}}
@@ -326,31 +365,12 @@ func (s *service) configureTiers(ctx context.Context, cfg Settings, tenantID uui
 		return ModulesResult{}, err
 	}
 	end := addInterval(now, interval)
-	inv, err := s.modulesInvoice(ctx, cfg, sub, KindSubscribe, tierLines(q, cfg, sub.Rail, now, end, "", true), now, end, sub.OptedOut)
-	if err != nil {
-		return ModulesResult{}, err
-	}
-	pay, err := s.payInvoice(ctx, tenantID, inv.ID, in.Provider)
+	_, pay, err := s.invoiceAndPay(ctx, cfg, sub, KindSubscribe, tierLines(q, cfg, sub.Rail, now, end, "", true), now, end, sub.OptedOut, in.Provider)
 	if err != nil {
 		return ModulesResult{}, err
 	}
 	chg.Kind, chg.Added, chg.RenewalMinor = ChangePurchase, q.Codes(), q.PriceMinor
 	return withDetail(s.modulesResult(ctx, cfg, tenantID, q, chg, &pay.Invoice, pay.NextAction))
-}
-
-// sameSelection reports whether items (active and removing) are exactly the wanted codes and quantities.
-func sameSelection(items []Item, want []string, qty map[string]int) bool {
-	held := codesOf(items, ItemActive, ItemRemoving)
-	if len(held) != len(want) || len(minus(want, held)) > 0 {
-		return false
-	}
-	have := quantities(items)
-	for _, c := range want {
-		if have[c] != max(qty[c], 1) {
-			return false
-		}
-	}
-	return true
 }
 
 // changeTiers changes a paid tier selection: dearer at once with a prorated charge, otherwise from the next period.
@@ -402,11 +422,7 @@ func (s *service) changeTiers(ctx context.Context, cfg Settings, sub Subscriptio
 		for j, a := range allocate(charge, weights) {
 			up.Lines[idx[j]].AmountMinor = a
 		}
-		inv, err := s.modulesInvoice(ctx, cfg, sub, KindUpgrade, tierLines(up, cfg, sub.Rail, now, end, "prorated", true), now, end, sub.OptedOut)
-		if err != nil {
-			return ModulesResult{}, err
-		}
-		pay, err := s.payInvoice(ctx, sub.TenantID, inv.ID, provider)
+		inv, pay, err := s.invoiceAndPay(ctx, cfg, sub, KindUpgrade, tierLines(up, cfg, sub.Rail, now, end, "prorated", true), now, end, sub.OptedOut, provider)
 		if err != nil {
 			return ModulesResult{}, err
 		}
@@ -415,12 +431,9 @@ func (s *service) changeTiers(ctx context.Context, cfg Settings, sub Subscriptio
 	}
 	atOnce := newQ.PriceMinor > oldQ.PriceMinor // dearer, but nothing left to charge (the period is ending)
 	err = s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
-		prev, err := t.sub()
+		prev, err := t.modularSub()
 		if err != nil {
 			return err
-		}
-		if !prev.modular() || prev.Status != StatusActive {
-			return errNotModular
 		}
 		if atOnce {
 			_, err := t.replaceTierItems(prev, newQ, SourceUpgrade, "tiers_changed")
@@ -518,12 +531,9 @@ func (t *txn) tiersFromNextPeriod(prev Subscription, q Quote) error {
 // tiers are scheduled.
 func (s *service) tiersAtPeriodEnd(ctx context.Context, cfg Settings, sub Subscription, _ []Item, q Quote, chg ModuleChange) (ModulesResult, error) {
 	err := s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
-		prev, err := t.sub()
+		prev, err := t.modularSub()
 		if err != nil {
 			return err
-		}
-		if !prev.modular() || prev.Status != StatusActive {
-			return errNotModular
 		}
 		return t.tiersFromNextPeriod(prev, q)
 	})

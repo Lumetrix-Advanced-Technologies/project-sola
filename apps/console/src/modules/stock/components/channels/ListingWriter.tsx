@@ -3,7 +3,7 @@ import { ShieldCheck, Sparkles } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import type { Connection } from '@owletly/sdk/modules/connect'
 import { developer, listingJobFinished, type GenerateDrafts, type ListingDraft, type ListingJob } from '@owletly/sdk/modules/developer'
-import { Button, Card, CardBody, CardHeader, Checkbox, EmptyState, OwlLoader, Select, Skeleton, cn, useToast } from '@owletly/ui'
+import { Button, Checkbox, EmptyState, OwlLoader, SectionCard, Select, Skeleton, cn, useToast } from '@owletly/ui'
 import { NO_PERMISSION } from '../../../connect/lib/access'
 import { connectionName } from '../../../connect/lib/platforms'
 import { PlatformTile } from '../../../connect/components/bits'
@@ -19,7 +19,7 @@ const TONES: { value: NonNullable<GenerateDrafts['tone']>; label: string }[] = [
 ]
 
 /** The facts-only promise, shown wherever drafts are written. */
-export function FactsOnlyNote() {
+function FactsOnlyNote() {
   return (
     <p className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm text-fg-muted">
       <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
@@ -31,7 +31,7 @@ export function FactsOnlyNote() {
   )
 }
 
-export interface ListingWriterProps {
+interface ListingWriterProps {
   /** Templates (or standalone products): drafts are written per product, not per variant. One on the product page. */
   productIds: readonly string[]
   /** The workspace's connections; the writer offers those it can write for. */
@@ -237,23 +237,21 @@ export function ListingWriter({ productIds, connections, canManage, onDetails, l
 
   if (!framed) return body
   return (
-    <Card>
-      <CardHeader
-        title={
-          <span className="flex items-center gap-2">
-            <Sparkles className="size-4 text-[var(--product-ink)]" aria-hidden="true" />
-            AI listing writer
-          </span>
-        }
-        description="Channel-ready titles, bullet points and descriptions in English and Bangla, written from this product’s own details. You review every draft before anything goes live."
-      />
-      <CardBody className="pt-0">{body}</CardBody>
-    </Card>
+    <SectionCard
+      title={
+        <span className="flex items-center gap-2">
+          <Sparkles className="size-4 text-[var(--product-ink)]" aria-hidden="true" />
+          AI listing writer
+        </span>
+      }
+      description="Channel-ready titles, bullet points and descriptions in English and Bangla, written from this product’s own details. You review every draft before anything goes live."
+      bodyClassName="pt-0"
+    >{body}</SectionCard>
   )
 }
 
 /** A listing job's progress: the owl thinks while it runs, then the outcome in words, with per-product errors. */
-export function JobProgress({ job: j, running, error }: { job: ListingJob | undefined; running: boolean; error: unknown }): ReactNode {
+function JobProgress({ job: j, running, error }: { job: ListingJob | undefined; running: boolean; error: unknown }): ReactNode {
   return (
     <div aria-live="polite" className="flex flex-col gap-2 rounded-lg border border-line px-4 py-3">
       {running ? (

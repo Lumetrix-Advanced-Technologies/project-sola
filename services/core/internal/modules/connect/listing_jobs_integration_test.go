@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The AI listing writer as a job (follow-up, 2026-12-04): several products (or async, or an LLM writer) answer 202
@@ -52,12 +53,10 @@ func TestListingDraftJobs(t *testing.T) {
 	}
 	path := "/v1/connect/listing-jobs/" + res.Job.ID.String()
 	// an earlier attempt finished product b already: the job resumes with the others
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.listing_jobs SET status='running', done=1, done_product_ids=ARRAY[$2::uuid] WHERE id=$1`, res.Job.ID, b)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if n := w.env.RunJobs(t, connect.JobGenerateListings); n != 1 {
 		t.Fatalf("job runs %d", n)
 	}
@@ -80,9 +79,7 @@ func TestListingDraftJobs(t *testing.T) {
 	if one.Job == nil || one.Job.Total != 1 {
 		t.Fatalf("async one %+v", one)
 	}
-	list := testkit.JSON[struct {
-		Data []connect.ListingJob `json:"data"`
-	}](t, w.call("GET", "/v1/connect/listing-jobs?status=queued", nil, 200)).Data
+	list := testkit.Data[connect.ListingJob](t, w.call("GET", "/v1/connect/listing-jobs?status=queued", nil, 200))
 	if len(list) != 1 || list[0].ID != one.Job.ID {
 		t.Fatalf("queued jobs %+v", list)
 	}

@@ -57,7 +57,7 @@ type LinkResult struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 	Test         bool      `json:"test"`
 	// Relationship: the merchant's own Stripe account, the merchant is the seller, Owletly takes no cut (D-587).
-	Relationship Relationship `json:"relationship"`
+	Relationship Relationship `json:"relationship" ts:"?"`
 }
 
 // linkKey derives the state MAC key (domain-separated from every other link token).
@@ -85,7 +85,7 @@ func signLinkState(secret string, tenant uuid.UUID, exp time.Time) string {
 // OWLETLY_LINK_SECRET_PREVIOUS: a merchant on Stripe's page during a rotation still comes back, BUG-0479).
 func parseLinkState(secrets []string, state string, now time.Time) (uuid.UUID, error) {
 	bad := apperr.BadRequest(errLinkState, "the Stripe link is invalid or expired: start again from Payments")
-	raw, err := base64.RawURLEncoding.DecodeString(state)
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(state)
 	if err != nil || len(raw) != 1+16+16+8+16 || raw[0] != linkStateVersion {
 		return uuid.Nil, bad
 	}
@@ -307,15 +307,7 @@ func (s *service) completeLink(ctx context.Context, q map[string]string) (string
 }
 
 func (m *Module) linkStripe(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.LinkStripe(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Call(w, r, m.svc.LinkStripe)
 }
 
 func (m *Module) publicStripeOAuth(w http.ResponseWriter, r *http.Request) error {

@@ -9,7 +9,7 @@ export interface AccountNode {
   total: number
 }
 
-export interface AccountGroup {
+interface AccountGroup {
   type: AccountType
   nodes: AccountNode[]
   total: number

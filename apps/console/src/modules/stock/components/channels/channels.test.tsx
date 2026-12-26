@@ -4,11 +4,10 @@ import userEvent from '@testing-library/user-event'
 import type { Link } from '@owletly/sdk/modules/connect'
 import type { ListingDraft, ListingJob } from '@owletly/sdk/modules/developer'
 import type { ProductDetail } from '@owletly/sdk/modules/stock'
-import { fakeApi, me, renderAt, type Handler } from '../../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../../test/harness'
 import { conn } from '../../../connect/test/fixtures'
 import { ProductChannels } from './ProductChannels'
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const VIEWER = { roles: ['viewer'], permissions: ['*.read'] }
 
 const product = {

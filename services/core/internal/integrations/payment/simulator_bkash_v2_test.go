@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0501: the bkash simulator's BkashV2 view brings bKash's API v2 to simulator mode (Auth & Capture, Void of a hold),
@@ -18,9 +19,7 @@ func bkashV2Sim(t *testing.T) (*Simulator, Provider, *hook) {
 	t.Helper()
 	s, h, _ := newSim(t, NameBkash)
 	v2, err := s.BkashV2()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got, err := AsSimulator(v2); err != nil || got != s {
 		t.Fatalf("AsSimulator(view): %v", err)
 	}
@@ -55,9 +54,7 @@ func TestSimulatorBkashV2Sale(t *testing.T) {
 	ctx := context.Background()
 	_, v2, h := bkashV2Sim(t)
 	a, err := v2.CreatePayment(ctx, payReq(t, "s1", 49900, "BDT"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ck := key(t, PurposeOrderPrepayment, "s1", 1, "capture")
 	got, err := v2.Capture(ctx, CaptureRequest{ID: a.ID, IdempotencyKey: ck, ConfirmOnly: true})
 	if err != nil || got.Status != StatusRequiresAction || len(h.types()) != 0 {
@@ -81,9 +78,8 @@ func TestSimulatorBkashV2Sale(t *testing.T) {
 	if err != nil || r.Status != RefundSucceeded {
 		t.Fatalf("refund %+v %v", r, err)
 	}
-	if _, err := v2.Void(ctx, VoidRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, "s1", 1, "void")}); err != nil {
-		t.Fatalf("void of a paid payment is returned as it is (like the live adapter): %v", err)
-	}
+	_, err = v2.Void(ctx, VoidRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, "s1", 1, "void")})
+	must.NoErr(t, err, "void of a paid payment is returned as it is (like the live adapter)")
 }
 
 // BUG-0501: Auth & Capture in the simulator: the approval's capture (ConfirmOnly, however often) only makes the hold;
@@ -95,9 +91,7 @@ func TestSimulatorBkashV2AuthCaptureVoid(t *testing.T) {
 		req := payReq(t, ref, 49900, "BDT")
 		req.CaptureMethod = CaptureManual
 		a, err := v2.CreatePayment(ctx, req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if _, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove); err != nil {
 			t.Fatal(err)
 		}
@@ -209,9 +203,8 @@ func TestSimulatorBkashV2Persists(t *testing.T) {
 	req2.CaptureMethod = CaptureManual
 	c, _ := b.CreatePayment(ctx, req2)
 	s4 := NewSimulator(ikit.Config{Name: NameBkash, Clock: clk, WebhookSecret: testSecret}, SimOptions{})
-	if _, err := s4.Complete(ctx, tokenOf(t, c), OutcomeApprove); err != nil {
-		t.Fatal(err)
-	}
+	_, err = s4.Complete(ctx, tokenOf(t, c), OutcomeApprove)
+	must.NoErr(t, err)
 	ck := key(t, PurposeOrderPrepayment, "p2", 1, "capture")
 	for range 2 {
 		if got, err := s4.Capture(ctx, CaptureRequest{ID: c.ID, IdempotencyKey: ck, ConfirmOnly: true}); err != nil || got.Status != StatusAuthorised {

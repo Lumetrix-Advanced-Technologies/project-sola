@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // 2026-12-05 review (run 5) security regressions: outbound-webhook secrets in the idempotency store, and development
@@ -26,22 +27,18 @@ func TestWebhookSecretIsNotKeptForReplay(t *testing.T) {
 	rc := newReceiver(t)
 	body := map[string]any{"url": rc.srv.URL + "/hook", "event_types": []string{"sales.order.created"}}
 	rec := w.env.Do(t, "POST", "/v1/connect/webhook-endpoints", w.owner, body, "Idempotency-Key", "ep-once-1")
-	testkit.Status(t, rec, 201)
-	created := testkit.JSON[connect.EndpointWithSecret](t, rec)
+	created := testkit.StatusJSON[connect.EndpointWithSecret](t, rec, 201)
 	rot := w.env.Do(t, "POST", "/v1/connect/webhook-endpoints/"+created.Endpoint.ID.String()+"/rotate-secret", w.owner, nil, "Idempotency-Key", "rot-once-1")
-	testkit.Status(t, rot, 200)
-	rotated := testkit.JSON[connect.EndpointWithSecret](t, rot)
+	rotated := testkit.StatusJSON[connect.EndpointWithSecret](t, rot, 200)
 	for _, secret := range []string{created.Secret, rotated.Secret} {
 		if !strings.HasPrefix(secret, "whsec_") {
 			t.Fatalf("secret %q", secret)
 		}
 		var n int
-		if err := w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT count(*) FROM platform.idempotency_keys WHERE response_body IS NOT NULL
 				AND position(convert_to($1, 'UTF8') IN response_body) > 0`, secret).Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if n != 0 {
 			t.Fatalf("a webhook signing secret is stored in platform.idempotency_keys (%d rows)", n)
 		}

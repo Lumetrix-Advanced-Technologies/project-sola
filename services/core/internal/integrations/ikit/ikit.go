@@ -8,11 +8,13 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +38,76 @@ type Config struct {
 	WebhookSecret string
 }
 
+// ClockOrReal is c.Clock, or the real clock when none is set.
+func (c Config) ClockOrReal() clock.Clock {
+	if c.Clock == nil {
+		return clock.Real{}
+	}
+	return c.Clock
+}
+
+// NameOr is c.Name, or def when none is set (a simulator answers as SimulatorName).
+func (c Config) NameOr(def string) string {
+	if c.Name == "" {
+		return def
+	}
+	return c.Name
+}
+
+// Failures are the errors a simulator was told to answer per operation (its FailWith), guarded by the simulator's
+// own mutex.
+type Failures map[string]error
+
+// Set makes op fail with err until it is cleared with nil.
+func (f Failures) Set(op string, err error) {
+	if err == nil {
+		delete(f, op)
+		return
+	}
+	f[op] = err
+}
+
+// SignedJSON is v as a simulator's webhook: its JSON body, and the headers with the body's signature
+// (SignatureHeader, SignHex) when secret is set.
+func SignedJSON(secret string, v any) ([]byte, http.Header) {
+	body, _ := json.Marshal(v)
+	h := http.Header{}
+	h.Set("Content-Type", "application/json")
+	if secret != "" {
+		h.Set(SignatureHeader, "sha256="+SignHex(secret, body))
+	}
+	return body, h
+}
+
+// BaseOr is the provider endpoint: the credential base_url (an operator's override), else BaseURL (sandbox,
+// tests), else def; without a trailing slash.
+func (c Config) BaseOr(def string) string {
+	if b := strings.TrimSpace(c.Credentials["base_url"]); b != "" {
+		return strings.TrimRight(b, "/")
+	}
+	if c.BaseURL != "" {
+		return strings.TrimRight(c.BaseURL, "/")
+	}
+	return def
+}
+
+// TakaMinor parses an amount a Bangladeshi provider sends in taka (a JSON number or a decimal string) into poisha (0
+// when it is neither).
+func TakaMinor(v any) int64 {
+	switch x := v.(type) {
+	case float64:
+		return int64(x*100 + 0.5)
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
+			return int64(f*100 + 0.5)
+		}
+	case json.Number:
+		f, _ := x.Float64()
+		return int64(f*100 + 0.5)
+	}
+	return 0
+}
+
 // Cred returns a credential or an integration_not_configured error.
 func (c Config) Cred(key string) (string, error) {
 	v := strings.TrimSpace(c.Credentials[key])
@@ -43,6 +115,24 @@ func (c Config) Cred(key string) (string, error) {
 		return "", NotConfigured(c.Name, "missing credential "+key)
 	}
 	return v, nil
+}
+
+// WithDefaults returns creds with every key of defaults that creds leaves unset or blank filled in (a copy; creds
+// itself is never changed). The hub fills a live adapter's platform fields this way (Hub.platformDefaults).
+func WithDefaults(creds, defaults map[string]string) map[string]string {
+	if len(defaults) == 0 {
+		return creds
+	}
+	out := make(map[string]string, len(creds)+len(defaults))
+	for k, v := range creds {
+		out[k] = v
+	}
+	for k, v := range defaults {
+		if strings.TrimSpace(out[k]) == "" && v != "" {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // Masked returns credentials with values masked (for ops display / logs).
@@ -75,10 +165,21 @@ func Unavailable(provider string, cause error) error {
 	return fmt.Errorf("%s: %w: %v", provider, ErrUnavailable, cause)
 }
 
+// Factory builds a kind's adapter P from its config.
+type Factory[P any] func(cfg Config) (P, error)
+
 // Registry is a name → factory map for one kind. Safe for concurrent use.
 type Registry[F any] struct {
 	mu sync.RWMutex
 	m  map[string]F
+}
+
+// NewRegistry is a kind's registry with its simulator registered (under SimulatorName); the live adapters register
+// themselves in their files' init.
+func NewRegistry[F any](simulator F) *Registry[F] {
+	r := &Registry[F]{}
+	r.Register(SimulatorName, simulator)
+	return r
 }
 
 // Register adds a factory (panics on duplicates: a programming error).

@@ -1,5 +1,6 @@
-# Context of deploy/prod/web.Dockerfile is the repository root: the npm workspace, deploy/web, the edge files and the
-# legal drafts apps/site renders.
+# Context of deploy/prod/web.Dockerfile is the repository root: the npm workspace, deploy/web, the edge files, the
+# legal drafts apps/site renders and the brand's legal entity (brand/legal-entity.json, which apps/site imports).
+# deploy/prod/tests/run.sh checks that every file the web apps import from outside their own directories is let through.
 *
 !package.json
 !package-lock.json
@@ -12,7 +13,9 @@
 !packages/sdk/
 !deploy/web/
 !deploy/prod/caddy/Caddyfile
+!deploy/prod/status/
 !kb/legal/drafts/
+!brand/legal-entity.json
 **/node_modules
 **/dist
 **/*.tsbuildinfo

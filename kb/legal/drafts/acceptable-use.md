@@ -93,8 +93,9 @@ breach the couriers' terms and APP 3.5 (collect only by lawful and fair means). 
 ## 7. Keep Owletly secure
 
 * Keep passwords and API keys secret and do not share accounts. Each person should have their own login.
-* Do not probe, scan or test Owletly's security without our written permission. If you find a vulnerability, report it to
-  [TODO: security@owletly.com] and give us reasonable time to fix it before telling anyone else.
+* Do not probe, scan or test Owletly's security outside the rules of our
+  [security and responsible disclosure page](https://owletly.com/legal/security/). If you find a vulnerability, report it to
+  security@owletly.com and give us reasonable time to fix it before telling anyone else.
 * Do not upload malware, overload Owletly, or get round usage limits, plan limits or kill switches.
 * Do not copy, resell or reverse-engineer Owletly, or use it to build a competing product.
 
@@ -108,5 +109,9 @@ review it.
 
 ## 9. Report abuse
 
-If you see Owletly being used against this policy, tell us at [TODO: abuse@owletly.com or support email]. Shoppers with a
-complaint about a shop should contact the shop first.
+If you see Owletly being used against this policy, tell us at abuse@owletly.com. Shoppers with a complaint about a shop
+should contact the shop first.
+
+<!-- NOTE (review 2026-12-23): security@ and abuse@ are decided addresses (the site's security.txt and /legal/security
+name security@; abuse@ is in the role-mailbox list of kb/runbooks/accounts-and-secrets.md A12). The mailboxes are
+created with the others by deploy/mail/setup.sh; security@ still has to be added to that list (reported). -->

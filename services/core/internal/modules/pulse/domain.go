@@ -59,28 +59,37 @@ func StageOf(status string) (stage int, ok bool) {
 	return 0, false
 }
 
+// AttributionModel is one of the constants below.
+type AttributionModel = string
+
 // Attribution models (attributions.model).
 const (
-	ModelRefCode    = "ref_code"
-	ModelLastTouch  = "last_touch"
-	ModelFirstTouch = "first_touch"
+	ModelRefCode    AttributionModel = "ref_code"
+	ModelLastTouch  AttributionModel = "last_touch"
+	ModelFirstTouch AttributionModel = "first_touch"
 )
+
+// ShippingSource is one of the constants below.
+type ShippingSource = string
 
 // Shipping cost sources (order_economics.shipping_source), weakest to strongest.
 const (
-	ShipNone      = "none"
-	ShipEstimate  = "estimate"
-	ShipBooked    = "booked"
-	ShipDelivered = "delivered"
-	ShipSettled   = "settled"
+	ShipNone      ShippingSource = "none"
+	ShipEstimate  ShippingSource = "estimate"
+	ShipBooked    ShippingSource = "booked"
+	ShipDelivered ShippingSource = "delivered"
+	ShipSettled   ShippingSource = "settled"
 )
+
+// CogsSource is one of the constants below.
+type CogsSource = string
 
 // COGS sources (order_economics.cogs_source).
 const (
-	CogsNone       = "none"
-	CogsStock      = "stock"       // stock.move.completed (outgoing minus returns): the authoritative figure
-	CogsOrderLines = "order_lines" // unit cost snapshotted on the sales order lines
-	CogsCatalog    = "catalog"     // current moving-average cost from the catalog (fallback)
+	CogsNone       CogsSource = "none"
+	CogsStock      CogsSource = "stock"       // stock.move.completed (outgoing minus returns): the authoritative figure
+	CogsOrderLines CogsSource = "order_lines" // unit cost snapshotted on the sales order lines
+	CogsCatalog    CogsSource = "catalog"     // current moving-average cost from the catalog (fallback)
 )
 
 // shipSourceOf maps order_costs.forward_fee_rank to a source label.
@@ -373,21 +382,11 @@ func ConvertToBase(minor int64, from, base string, rates map[string]string) (int
 		new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(money.Exponent(base))), nil),
 		new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(money.Exponent(from))), nil))
 	r.Mul(r, scale)
-	num, den := r.Num(), r.Denom()
-	q, rem := new(big.Int).QuoRem(num, den, new(big.Int))
-	twice := new(big.Int).Abs(rem)
-	twice.Lsh(twice, 1)
-	if c := twice.Cmp(den); c > 0 || (c == 0 && q.Bit(0) == 1) {
-		if num.Sign() < 0 {
-			q.Sub(q, big.NewInt(1))
-		} else {
-			q.Add(q, big.NewInt(1))
-		}
-	}
-	if !q.IsInt64() {
+	v, ok := money.DivRoundHalfEven(r.Num(), r.Denom())
+	if !ok {
 		return 0, apperr.Unprocessable("fx_overflow", "converted amount is too large")
 	}
-	return q.Int64(), nil
+	return v, nil
 }
 
 // --- ratios and dates ----------------------------------------------------------------------------

@@ -17,7 +17,8 @@ import (
 // decision first and the real assessment must agree:
 //
 //	auto_approve  — default policy, new customer (no courier history: phone ends in 1)
-//	voice_confirm — tenant new_customer_policy=voice; the gateway reports the call confirmed (signed webhook)
+//	voice_confirm — tenant new_customer_policy=voice and shield.voice_enabled on for the tenant (off by default,
+//	                D-1683); the gateway reports the call confirmed (signed webhook)
 //	advance_fee   — tenant new_customer_policy=advance; the customer pays the advance on the public page
 //	                through the bKash simulator (payer phone ends in 1 → completed)
 //
@@ -72,6 +73,11 @@ func TestQuoteToCash(t *testing.T) {
 				restore := e.ShieldSettings(t, map[string]any{"new_customer_policy": path.policy,
 					"voice_quiet_hours": map[string]any{"start": "00:00", "end": "00:00"}}) // start == end: no quiet hours
 				defer restore()
+			}
+			if path.decision == "voice_confirm" {
+				// automated voice is off by default until a SIP trunk exists (D-1683); this path stands for a workspace with
+				// one: the simulated gateway places the call
+				defer e.OpsTenantFlag(t, "shield.voice_enabled", e.TenantID, true)()
 			}
 			// shield's what-if must predict the decision the real assessment takes.
 			sim := e.Owner.Post(t, "/v1/shield/simulate", map[string]any{"phone": cust.Phone, "amount_minor": total,

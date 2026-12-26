@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/modules/ops"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // When the notifications module emails a new person's one-time password (A-27, P2-12), the operator who created the
@@ -30,9 +31,7 @@ func TestOperatorLearnsTheInvitationWasEmailed(t *testing.T) {
 	var res struct {
 		Result map[string]any `json:"result"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &res))
 	if res.Result["invitation_sent"] != true || res.Result["temporary_password"] != nil {
 		t.Fatalf("add member = %v, want invitation_sent and no password", res.Result)
 	}

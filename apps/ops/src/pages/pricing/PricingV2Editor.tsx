@@ -1,19 +1,15 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
-import { BadgeCheck, Globe, RotateCcw, Save, Tags } from 'lucide-react'
-import { ProblemError } from '@owletly/sdk'
-import { ops, opsKeys, type SettingsView } from '@owletly/sdk/modules/ops'
-import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, ConfirmDialog, DateTime, Field, Input, Textarea, Tooltip, cn, formatMoney, useToast } from '@owletly/ui'
+import { BadgeCheck, Globe } from 'lucide-react'
+import type { SettingsView } from '@owletly/sdk/modules/ops'
+import { Badge, DateTime, Field, Input, SectionCard, cn, formatMoney } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
-import { SectionTitle } from '../../components/QueryState'
-import { NO_PERMISSION, useCan } from '../../lib/access'
-import type { Approval } from '../../lib/catalog'
+import { SectionTitle, TitledSection } from '../../components/QueryState'
+import { useCan } from '../../lib/access'
+import { ApprovalDialog, ApprovalStatusCard, UnsavedBar, type SaveMode } from './ApprovalParts'
 import {
   applyV2Drafts,
   bundleListV2,
-  isIsoDate,
   nextPricing,
   packName,
   per1000,
@@ -166,13 +162,12 @@ export function PricingV2Editor({ view, pricing, published }: { view: SettingsVi
         </section>
       ) : null}
 
-      <section aria-labelledby="actions-h" className="flex flex-col gap-3">
-        <SectionTitle
-          id="actions-h"
-          description="Tokens per metered action (per-country costs for SMS and WhatsApp are kept as they are). What one costs in money follows the smallest pack. A customer conversation is priced per conversation, never per reply: an auto-reply is never dearer than an AI chat, and a conversation pays the higher of the two, never both."
-        >
-          Metered actions
-        </SectionTitle>
+      <TitledSection
+        id="actions-h"
+        className="flex flex-col gap-3"
+        title="Metered actions"
+        description="Tokens per metered action (per-country costs for SMS and WhatsApp are kept as they are). What one costs in money follows the smallest pack. A customer conversation is priced per conversation, never per reply: an auto-reply is never dearer than an AI chat, and a conversation pays the higher of the two, never both."
+      >
         <EditTable
           label="Metered actions"
           head={['Action', 'Tokens', 'At the smallest pack']}
@@ -209,7 +204,7 @@ export function PricingV2Editor({ view, pricing, published }: { view: SettingsVi
             }
           })}
         />
-      </section>
+      </TitledSection>
 
       <AuditTrail
         title="Pricing history"
@@ -217,22 +212,17 @@ export function PricingV2Editor({ view, pricing, published }: { view: SettingsVi
         match={(e) => JSON.stringify(e.after ?? '').includes('"pricing"')}
       />
 
-      {changes.length > 0 || invalid ? (
-        <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
-          <p className="text-sm text-fg" aria-live="polite">
-            {invalid ? 'Fix the marked values to save.' : `${changes.length} ${changes.length === 1 ? 'value' : 'values'} changed, not saved.`}
-            {pricing.status === 'approved' && changes.length ? <span className="text-fg-muted"> Saving makes the prices a proposal again unless you record the founders’ approval.</span> : null}
-          </p>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" icon={<RotateCcw />} onClick={() => setDrafts({})}>
-              Discard
-            </Button>
-            <Button size="sm" icon={<Save />} disabled={invalid || !canWrite} onClick={() => setSaving('prices')}>
-              Save pricing…
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      <UnsavedBar
+        count={changes.length}
+        invalid={invalid}
+        approved={pricing.status === 'approved'}
+        noun="value"
+        approvedNote="Saving makes the prices a proposal again unless you record the founders’ approval."
+        saveLabel="Save pricing…"
+        canWrite={canWrite}
+        onDiscard={() => setDrafts({})}
+        onSave={() => setSaving('prices')}
+      />
 
       <V2SaveDialog
         mode={saving}
@@ -317,51 +307,29 @@ function EditTable({ label, head, rows }: { label: string; head: string[]; rows:
 function V2StatusCard({ pricing, canWrite, onApprove, onProposal }: { pricing: PricingV2; canWrite: boolean; onApprove: () => void; onProposal: () => void }) {
   const approved = pricing.status === 'approved'
   return (
-    <Card>
-      <CardBody className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Tags className="size-4 text-fg-subtle" aria-hidden="true" />
-            {approved ? (
-              <Badge tone="ok" icon={<BadgeCheck />}>
-                Approved by the founders
-              </Badge>
-            ) : (
-              <Badge tone="degraded">Proposal, not approved</Badge>
-            )}
-            {approved ? (
-              <span className="text-sm text-fg-muted">
-                {pricing.approved_by}, {pricing.approved_on}
-              </span>
-            ) : pricing.proposed_by ? (
-              <span className="text-sm text-fg-muted">
-                proposed by {pricing.proposed_by}
-                {pricing.proposed_on ? `, ${pricing.proposed_on}` : ''}
-              </span>
-            ) : null}
-          </div>
-          <p className="max-w-3xl text-sm text-fg-muted">
-            {approved
-              ? 'The founders’ prices: the console quotes and sells the tiers, and token packs are sold at these prices.'
-              : 'Engineering’s proposal (D-1121: premium, not far above comparable apps). The console marks it as proposed and quotes tiers without selling them; nothing is charged in the alpha.'}
-          </p>
-          {pricing.note ? <p className="max-w-3xl text-xs text-fg-subtle">{pricing.note}</p> : null}
-        </div>
-        <Tooltip content={canWrite ? (approved ? 'Back to a proposal, for example while the founders reconsider.' : 'Record that the founders approved these prices: who and when.') : NO_PERMISSION}>
-          <span className="inline-flex">
-            {approved ? (
-              <Button variant="secondary" size="sm" disabled={!canWrite} onClick={onProposal}>
-                Mark as a proposal…
-              </Button>
-            ) : (
-              <Button size="sm" icon={<BadgeCheck />} disabled={!canWrite} onClick={onApprove}>
-                Record the founders’ approval…
-              </Button>
-            )}
+    <ApprovalStatusCard
+      approved={approved}
+      by={pricing.approved_by}
+      on={pricing.approved_on}
+      pendingBadge="Proposal, not approved"
+      pendingMeta={
+        pricing.proposed_by ? (
+          <span className="text-sm text-fg-muted">
+            proposed by {pricing.proposed_by}
+            {pricing.proposed_on ? `, ${pricing.proposed_on}` : ''}
           </span>
-        </Tooltip>
-      </CardBody>
-    </Card>
+        ) : null
+      }
+      text={
+        approved
+          ? 'The founders’ prices: the console quotes and sells the tiers, and token packs are sold at these prices.'
+          : 'Engineering’s proposal (D-1121: premium, not far above comparable apps). The console marks it as proposed and quotes tiers without selling them; nothing is charged in the alpha.'
+      }
+      note={pricing.note}
+      canWrite={canWrite}
+      onApprove={onApprove}
+      onProposal={onProposal}
+    />
   )
 }
 
@@ -375,52 +343,50 @@ function PublicPageCard({ pricing, published }: { pricing: PricingV2; published:
   const shown = lines.slice(0, 8)
   return (
     <section aria-labelledby="public-page-h">
-      <Card>
-        <CardBody className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Globe className="size-4 text-fg-subtle" aria-hidden="true" />
-            <h2 id="public-page-h" className="text-sm font-medium text-fg">
-              owletly.com/pricing
-            </h2>
-            {!published ? (
-              <Badge tone="degraded">Snapshot unreadable</Badge>
-            ) : lines.length ? (
-              <Badge tone="degraded">Behind these prices</Badge>
-            ) : (
-              <Badge tone="ok" icon={<BadgeCheck />}>
-                Matches these prices
-              </Badge>
-            )}
-          </div>
-          <p className="max-w-3xl text-sm text-fg-muted">
-            The public page does not read these prices: it is built from a snapshot of them when the site is released.
-            {published ? (
-              <>
-                {' '}
-                This release’s snapshot was taken <DateTime value={published.fetched_at} format="date" /> and shows the prices{' '}
-                {published.status === 'approved' ? 'as final; the page is indexed.' : 'as proposed and is not indexed.'}
-              </>
-            ) : (
-              ' This release’s snapshot could not be read, so what the page shows is unknown here.'
-            )}
-          </p>
-          {shown.length ? (
-            <ul aria-label="What the public page shows differently" className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
-              {shown.map((l, i) => (
-                <li key={i}>{l.text}</li>
-              ))}
-              {lines.length > shown.length ? <li className="text-fg-muted">and {lines.length - shown.length} more</li> : null}
-            </ul>
-          ) : null}
-          <p className="max-w-3xl text-xs text-fg-subtle">
-            To publish a change, engineering refreshes the snapshot from production (<code>npm run pricing:snapshot -w @owletly/site</code>) and releases the
-            site; <code>npm run pricing:check -w @owletly/site</code> lists what still differs.{' '}
-            <Link to={SITE_RUNBOOK} className="underline">
-              Web hosting runbook
-            </Link>
-          </p>
-        </CardBody>
-      </Card>
+      <SectionCard bodyClassName="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Globe className="size-4 text-fg-subtle" aria-hidden="true" />
+          <h2 id="public-page-h" className="text-sm font-medium text-fg">
+            owletly.com/pricing
+          </h2>
+          {!published ? (
+            <Badge tone="degraded">Snapshot unreadable</Badge>
+          ) : lines.length ? (
+            <Badge tone="degraded">Behind these prices</Badge>
+          ) : (
+            <Badge tone="ok" icon={<BadgeCheck />}>
+              Matches these prices
+            </Badge>
+          )}
+        </div>
+        <p className="max-w-3xl text-sm text-fg-muted">
+          The public page does not read these prices: it is built from a snapshot of them when the site is released.
+          {published ? (
+            <>
+              {' '}
+              This release’s snapshot was taken <DateTime value={published.fetched_at} format="date" /> and shows the prices{' '}
+              {published.status === 'approved' ? 'as final; the page is indexed.' : 'as proposed and is not indexed.'}
+            </>
+          ) : (
+            ' This release’s snapshot could not be read, so what the page shows is unknown here.'
+          )}
+        </p>
+        {shown.length ? (
+          <ul aria-label="What the public page shows differently" className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
+            {shown.map((l, i) => (
+              <li key={i}>{l.text}</li>
+            ))}
+            {lines.length > shown.length ? <li className="text-fg-muted">and {lines.length - shown.length} more</li> : null}
+          </ul>
+        ) : null}
+        <p className="max-w-3xl text-xs text-fg-subtle">
+          To publish a change, engineering refreshes the snapshot from production (<code>npm run pricing:snapshot -w @owletly/site</code>) and releases the
+          site; <code>npm run pricing:check -w @owletly/site</code> lists what still differs.{' '}
+          <Link to={SITE_RUNBOOK} className="underline">
+            Web hosting runbook
+          </Link>
+        </p>
+      </SectionCard>
     </section>
   )
 }
@@ -439,7 +405,7 @@ function V2SaveDialog({
   onClose,
   onSaved,
 }: {
-  mode: null | 'prices' | 'approve' | 'proposal'
+  mode: SaveMode
   view: SettingsView
   before: PricingV2
   edited: PricingV2
@@ -447,100 +413,40 @@ function V2SaveDialog({
   onClose: () => void
   onSaved: () => void
 }) {
-  const client = useOwletlyClient()
-  const qc = useQueryClient()
-  const { toast } = useToast()
-  const [reason, setReason] = useState('')
-  const [approve, setApprove] = useState(false)
-  const [by, setBy] = useState('')
-  const [on, setOn] = useState(() => new Date().toISOString().slice(0, 10))
-  const [note, setNote] = useState('')
-  const recording = mode === 'approve' || (mode === 'prices' && approve)
-  const title = mode === 'approve' ? 'Record the founders’ approval of pricing v2' : mode === 'proposal' ? 'Mark pricing v2 as a proposal again?' : 'Save pricing v2?'
-  const reset = () => {
-    setReason('')
-    setApprove(false)
-    setBy('')
-    setNote('')
-  }
-
   return (
-    <ConfirmDialog
-      open={mode !== null}
-      onClose={() => {
-        reset()
-        onClose()
-      }}
-      size="lg"
-      title={title}
+    <ApprovalDialog
+      mode={mode}
+      view={view}
+      approved={before.status === 'approved'}
+      title={mode === 'approve' ? 'Record the founders’ approval of pricing v2' : mode === 'proposal' ? 'Mark pricing v2 as a proposal again?' : 'Save pricing v2?'}
       description={
         mode === 'proposal'
           ? 'The console marks the prices as proposed again and stops selling tiers; the public page follows with its next release. Packs already bought keep their tokens.'
           : 'Saved prices apply to new quotes, packs and plan periods; the public pricing page shows them from its next release. Audited with your reason.'
       }
       confirmLabel={mode === 'approve' ? 'Record approval' : mode === 'proposal' ? 'Mark as proposal' : 'Save pricing'}
-      onConfirm={async () => {
-        if (reason.trim().length < 3) throw new Error('Give a reason: it is recorded in the audit log next to this change.')
-        let approval: Approval | null = null
-        if (recording) {
-          if (!by.trim()) throw new Error('Name who approved the prices (the founders, and who recorded it).')
-          if (!isIsoDate(on)) throw new Error('The approval date is YYYY-MM-DD.')
-          approval = { by, on, note }
-        }
-        const next = mode === 'proposal' ? { ...before, status: 'proposal' as const, approved_by: '', approved_on: '' } : nextPricing(before, mode === 'approve' ? before : edited, approval)
-        try {
-          await ops.patchSettings(client, 'billing', { values: pricingPatch(next), reason: reason.trim(), expected_version: view.global_meta?.version })
-        } catch (e) {
-          if (e instanceof ProblemError && e.code === 'settings_version_conflict') throw new Error('Someone saved billing settings meanwhile. Close this, reload the page and make your change again.', { cause: e })
-          throw e instanceof ProblemError ? new Error(`${e.detail || e.title} (${e.status} ${e.code})`, { cause: e }) : e
-        }
-        void qc.invalidateQueries({ queryKey: opsKeys.settings('billing', null) })
-        void qc.invalidateQueries({ queryKey: ['ops', 'audit'] })
-        toast({ tone: 'ok', title: approval ? 'Founders’ approval recorded' : mode === 'proposal' ? 'Pricing is a proposal again' : 'Pricing saved', description: 'Audited with your reason.' })
-        reset()
-        onSaved()
-      }}
-    >
-      <div className="flex flex-col gap-4">
-        {mode === 'prices' ? (
-          <ul className="max-h-60 overflow-y-auto rounded-md border border-line text-sm" aria-label="Pricing changes">
-            {changes.map((c) => (
-              <li key={c.key} className="flex flex-wrap justify-between gap-2 border-b border-line px-3 py-2 last:border-0">
-                <span className="text-fg">
-                  {c.name} <span className="text-fg-subtle">({c.currency ?? c.unit})</span>
-                </span>
-                <span className="tabular-nums text-fg-muted">{changeText(c)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {mode === 'prices' ? (
-          <label className="flex items-start gap-2 text-sm text-fg">
-            <input type="checkbox" className="mt-1" checked={approve} onChange={(e) => setApprove(e.target.checked)} />
-            <span>
-              {before.status === 'approved'
-                ? 'The founders approved these new prices (otherwise they become a proposal again).'
-                : 'The founders approved these prices: record it with this save.'}
-            </span>
-          </label>
-        ) : null}
-        {recording ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Approved by" required help="The founders who approved, as the decision log names them.">
-              <Input value={by} maxLength={200} onChange={(e) => setBy(e.target.value)} placeholder="Founders (names)" />
-            </Field>
-            <Field label="Approved on" required>
-              <Input type="date" value={on} onChange={(e) => setOn(e.target.value)} />
-            </Field>
-            <Field label="Note" className="sm:col-span-2" help="Shown with the prices, e.g. the decision-log row.">
-              <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="Founders’ prices of …" />
-            </Field>
-          </div>
-        ) : null}
-        <Field label="Reason" required help="Recorded in the audit log. A decision-log row or ticket works best.">
-          <Textarea rows={2} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-      </div>
-    </ConfirmDialog>
+      values={(approval) =>
+        pricingPatch(mode === 'proposal' ? { ...before, status: 'proposal' as const, approved_by: '', approved_on: '' } : nextPricing(before, mode === 'approve' ? before : edited, approval))
+      }
+      savedTitle={mode === 'proposal' ? 'Pricing is a proposal again' : 'Pricing saved'}
+      changes={
+        <ul className="max-h-60 overflow-y-auto rounded-md border border-line text-sm" aria-label="Pricing changes">
+          {changes.map((c) => (
+            <li key={c.key} className="flex flex-wrap justify-between gap-2 border-b border-line px-3 py-2 last:border-0">
+              <span className="text-fg">
+                {c.name} <span className="text-fg-subtle">({c.currency ?? c.unit})</span>
+              </span>
+              <span className="tabular-nums text-fg-muted">{changeText(c)}</span>
+            </li>
+          ))}
+        </ul>
+      }
+      approveAgain="The founders approved these new prices (otherwise they become a proposal again)."
+      approveNow="The founders approved these prices: record it with this save."
+      noteHelp="Shown with the prices, e.g. the decision-log row."
+      notePlaceholder="Founders’ prices of …"
+      onClose={onClose}
+      onSaved={onSaved}
+    />
   )
 }

@@ -13,11 +13,12 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func buildMeta(t *testing.T, base string, creds map[string]string) Provider {
 	t.Helper()
-	f, ok := Lookup(MetaName)
+	f, ok := Adapters.Lookup(MetaName)
 	if !ok {
 		t.Fatal("meta adapter not registered")
 	}
@@ -28,14 +29,12 @@ func buildMeta(t *testing.T, base string, creds map[string]string) Provider {
 		creds[CredAccessToken] = "EAAB-secret-token-1234"
 	}
 	p, err := f(ikit.Config{Name: MetaName, Credentials: creds, BaseURL: base, Clock: clock.NewFixed(time.Date(2026, 11, 20, 4, 0, 0, 0, time.UTC))})
-	if err != nil {
-		t.Fatalf("build: %v", err)
-	}
+	must.NoErr(t, err, "build")
 	return p
 }
 
 func TestMetaRegisteredAndNeedsToken(t *testing.T) {
-	f, ok := Lookup(MetaName)
+	f, ok := Adapters.Lookup(MetaName)
 	if !ok {
 		t.Fatal("meta not registered")
 	}
@@ -50,7 +49,7 @@ func TestMetaRegisteredAndNeedsToken(t *testing.T) {
 			t.Fatalf("accepted %v", creds)
 		}
 	}
-	names := Names()
+	names := Adapters.Names()
 	if len(names) != 2 || names[0] != MetaName || names[1] != ikit.SimulatorName {
 		t.Fatalf("names %v", names)
 	}

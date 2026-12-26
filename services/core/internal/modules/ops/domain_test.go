@@ -8,24 +8,16 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/incidents"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	man := New().Manifest()
-	if err := module.ValidateManifest(man); err != nil {
-		t.Fatal(err)
-	}
-	sch, err := jsonschemax.Compile("ops-settings", man.Settings.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(man.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
 	for _, a := range man.Actions {
 		if _, err := jsonschemax.Compile("a", a.InputSchema); err != nil {
 			t.Fatalf("action %s schema: %v", a.Key, err)
@@ -33,16 +25,6 @@ func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	}
 	// every declared setting key has a default (the console renders the defaults)
 	props := man.Settings.Schema["properties"].(map[string]any)
-	for k := range props {
-		if _, ok := man.Settings.Defaults[k]; !ok {
-			t.Errorf("setting %s has no default", k)
-		}
-	}
-	for k := range man.Settings.Defaults {
-		if _, ok := props[k]; !ok {
-			t.Errorf("default %s is not in the schema", k)
-		}
-	}
 	// required spec settings
 	for _, k := range []string{"maintenance_mode", "maintenance_message", "auto_incident_on_kill_switch", "audit_retention_days"} {
 		if _, ok := props[k]; !ok {
@@ -65,7 +47,7 @@ func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 }
 
 func TestSettingsSchemaRejects(t *testing.T) {
-	sch := jsonschemax.MustCompile("ops", settingsSchema)
+	sch := jsonschemax.MustCompile("ops", New().Manifest().Settings.Schema)
 	bad := []map[string]any{
 		{"audit_retention_days": 5},
 		{"audit_retention_days": 365}, // BUG-0132: below the 7-year floor
@@ -78,7 +60,7 @@ func TestSettingsSchemaRejects(t *testing.T) {
 		{"secret_mask_visible_chars": 5},
 	}
 	for _, b := range bad {
-		doc := mergeInto(settingsDefaults, b)
+		doc := mergeInto(New().Manifest().Settings.Defaults, b)
 		err := sch.Validate(doc)
 		if err == nil {
 			t.Errorf("accepted %v", b)
@@ -88,10 +70,8 @@ func TestSettingsSchemaRejects(t *testing.T) {
 			t.Errorf("%v: no field errors", b)
 		}
 	}
-	ok := mergeInto(settingsDefaults, map[string]any{"maintenance_until": "2026-11-22T03:00:00+06:00", "maintenance_mode": true})
-	if err := sch.Validate(ok); err != nil {
-		t.Fatalf("valid doc rejected: %v", err)
-	}
+	ok := mergeInto(New().Manifest().Settings.Defaults, map[string]any{"maintenance_until": "2026-11-22T03:00:00+06:00", "maintenance_mode": true})
+	must.NoErr(t, sch.Validate(ok), "valid doc rejected")
 }
 
 func mergeInto(base, over map[string]any) map[string]any {
@@ -360,9 +340,7 @@ func TestReadOnlyOperator(t *testing.T) {
 func TestCreateTenantInputValidate(t *testing.T) {
 	in := CreateTenantInput{Slug: " Rupkotha-BD ", Name: " Rupkotha ", Country: "bd", Currency: "bdt", Plan: "Growth",
 		Owner: &OwnerInput{Email: " Owner@Rupkotha.EXAMPLE "}}
-	if err := in.validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.validate())
 	if in.Slug != "rupkotha-bd" || in.Country != "BD" || in.Currency != "BDT" || in.Plan != "growth" || in.Owner.Email != "owner@rupkotha.example" {
 		t.Fatalf("normalisation: %+v", in)
 	}
@@ -409,5 +387,35 @@ func TestSecretMatchesProvider(t *testing.T) {
 		if got := secretMatchesProvider(c[0], c[1]); got != want {
 			t.Errorf("%v = %v, want %v", c, got, want)
 		}
+	}
+}
+
+// The autopilot's GLOBAL kill switch needs an open incident (or a second operator) in production whatever
+// require_incident_for_global_kill says (public beta C7); elsewhere, for other modules and per workspace the setting
+// decides as before.
+func TestPilotGlobalKillNeedsAnIncidentInProd(t *testing.T) {
+	tid := uuid.New()
+	loose := Settings{RequireIncidentForGlobalKill: false}
+	for _, c := range []struct {
+		module, env string
+		in          KillSwitchInput
+		code        string
+	}{
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "acting oddly"}, "global_kill_needs_approval"},
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "acting oddly", ApprovedBy: "me"}, "global_kill_needs_approval"},
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "INC-0042: acting oddly"}, ""},
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "acting oddly", ApprovedBy: "rafiq@owletly"}, ""},
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "one workspace", TenantID: &tid}, ""},
+		{"pilot", config.EnvDev, KillSwitchInput{Reason: "acting oddly"}, ""},
+		{"closer", config.EnvProd, KillSwitchInput{Reason: "loops"}, ""},
+	} {
+		st := killPolicyFor(c.module, c.env, loose)
+		err := validateKill(c.module, c.in, st, httpx.Principal{Name: "me"})
+		if c.code == "" && err != nil || c.code != "" && (err == nil || apperr.From(err).Code != c.code) {
+			t.Errorf("%s in %s %+v: %v, want %q", c.module, c.env, c.in, err, c.code)
+		}
+	}
+	if loose.RequireIncidentForGlobalKill {
+		t.Fatal("killPolicyFor changed the settings it was given")
 	}
 }

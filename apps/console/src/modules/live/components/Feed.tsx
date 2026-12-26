@@ -7,12 +7,12 @@ import { dhakaTime } from '../lib/format'
 import { CommentText, ParsedChips } from './CommentText'
 import { Bn, StateBadge } from './bits'
 
-export type FeedFilter = 'all' | 'claims' | 'questions' | 'attention' | 'chat'
+type FeedFilter = 'all' | 'claims' | 'questions' | 'attention' | 'chat'
 
 /** Comments a person should look at: the parser could not finish the job. */
 const ATTENTION = new Set(['unknown_code', 'needs_variant', 'out_of_stock'])
 
-export function feedMatch(c: LiveComment, f: FeedFilter): boolean {
+function feedMatch(c: LiveComment, f: FeedFilter): boolean {
   switch (f) {
     case 'all':
       return true
@@ -35,7 +35,7 @@ function outcomeLine(c: LiveComment): string {
   return reason
 }
 
-export const CommentRow = memo(function CommentRow({
+const CommentRow = memo(function CommentRow({
   comment: c,
   fresh,
   canClaim,

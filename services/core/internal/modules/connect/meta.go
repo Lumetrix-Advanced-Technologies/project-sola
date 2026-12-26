@@ -66,10 +66,7 @@ func (m *Module) metaStatus(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	st, err := p.MetaStatus(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 // metaStartBody is the start request: return_path is a console path (never another origin).
@@ -102,10 +99,7 @@ func (m *Module) metaStart(w http.ResponseWriter, r *http.Request) error {
 	}
 	out, err := p.StartMetaConnect(r.Context(), tid, contracts.MetaStartInput{Kind: kind, ReturnURL: ret,
 		PublicBaseURL: strings.TrimRight(cfg.CallbackBaseURL, "/")})
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, out)
+	return httpx.ReplyStatus(w, http.StatusCreated, out, err)
 }
 
 func (m *Module) metaCompleteFacebook(w http.ResponseWriter, r *http.Request) error {
@@ -121,10 +115,7 @@ func (m *Module) metaCompleteFacebook(w http.ResponseWriter, r *http.Request) er
 		return apperr.Invalid("too many assets", apperr.Field("page_ids", "too_many", "at most 50 pages and 50 Instagram accounts"))
 	}
 	st, err := p.CompleteFacebook(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 func (m *Module) metaCompleteWhatsApp(w http.ResponseWriter, r *http.Request) error {
@@ -137,10 +128,7 @@ func (m *Module) metaCompleteWhatsApp(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	st, err := p.CompleteWhatsApp(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 func (m *Module) metaResubscribe(w http.ResponseWriter, r *http.Request) error {
@@ -157,10 +145,7 @@ func (m *Module) metaResubscribe(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	st, err := p.ResubscribeMeta(r.Context(), tid, in.AssetID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 func (m *Module) metaCheck(w http.ResponseWriter, r *http.Request) error {
@@ -177,10 +162,7 @@ func (m *Module) metaCheck(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	st, err := p.CheckMetaTokens(r.Context(), tid, in.LoginID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 func (m *Module) metaDisconnect(w http.ResponseWriter, r *http.Request) error {
@@ -193,10 +175,7 @@ func (m *Module) metaDisconnect(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	st, err := p.DisconnectMeta(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 func (m *Module) metaSimulate(w http.ResponseWriter, r *http.Request) error {
@@ -212,8 +191,5 @@ func (m *Module) metaSimulate(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := p.SimulateMetaInbound(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }

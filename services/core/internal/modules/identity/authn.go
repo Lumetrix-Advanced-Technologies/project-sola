@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -30,16 +31,33 @@ func (a authenticator) Authenticate(ctx context.Context, credential string) (htt
 	if auth.IsAPIKey(credential) {
 		return a.apiKey(ctx, credential)
 	}
-	p, err := httpx.PrincipalFromToken(a.s.d.Platform.Tokens, nil, credential)
+	// verified here rather than through httpx.PrincipalFromToken: the issue time decides whether a password reset
+	// ended this session (E2)
+	c, err := a.s.d.Platform.Tokens.Verify(credential)
 	if err != nil {
-		return p, err
+		if errors.Is(err, auth.ErrInvalidToken) {
+			return httpx.Principal{}, apperr.Unauthorized("invalid or expired token")
+		}
+		return httpx.Principal{}, apperr.Unauthorized("")
 	}
+	uid, _ := c.UserID()
+	p := httpx.Principal{UserID: uid, TenantID: c.Tenant(), Roles: c.Roles, PlatformAdmin: c.PlatformAdmin, Name: c.Name, MFA: c.MFA}
 	st, err := a.state(ctx, p.UserID, p.TenantID)
 	if err != nil {
 		return httpx.Principal{}, err
 	}
 	if !st.UserFound || st.UserOff {
 		return httpx.Principal{}, apperr.Unauthorized("account disabled or removed")
+	}
+	if st.SessionsNotBefore != nil && (c.IssuedAt == nil || c.IssuedAt.Time.Before(*st.SessionsNotBefore)) {
+		a.s.logins.WithLabelValues(codeSessionRevoked).Inc()
+		return httpx.Principal{}, apperr.UnauthorizedCode(codeSessionRevoked, "the password of this account was reset; sign in again")
+	}
+	// E1: an owner whose address is not confirmed yet has no console session (staff and operators are never
+	// unverified; API keys never reach this branch)
+	if !st.Verified && !st.Admin && st.Found && slices.Contains(st.Roles, rbac.Owner) {
+		a.s.logins.WithLabelValues(codeEmailUnverified).Inc()
+		return httpx.Principal{}, apperr.UnauthorizedCode(codeEmailUnverified, "confirm your email address first: open the link Owletly sent you")
 	}
 	// A-14: while the access allow-list is on, a person taken off it loses their console session (operators never do)
 	if !st.Admin && !st.Listed && a.s.allowlistOn(ctx) {
@@ -57,6 +75,12 @@ func (a authenticator) Authenticate(ctx context.Context, credential string) (htt
 			return httpx.Principal{}, apperr.Unauthorized("workspace no longer exists")
 		case st.Found && !st.Disabled:
 			p.Roles = st.Roles
+			p.BranchIDs = branchScopeOf(st.Roles, st.Branches) // B2: the membership's branches (owners and admins: every branch)
+			// E4: once the owner two-step grace is over, a session without two-step login keeps no role of the workspace
+			// (GET /me, the two-step set-up routes, change-password and sign-out carry no permission and still answer)
+			if a.s.ownerTwoStepEnforced(ctx, p.TenantID, st, p.MFA) {
+				p.Roles = nil
+			}
 		case admin && !st.Found:
 			// platform admin support access: keep the token's roles
 		default:
@@ -114,7 +138,8 @@ func (a authenticator) apiKey(ctx context.Context, secret string) (httpx.Princip
 
 // keyPrincipal is the REST principal of a resolved key: its scopes narrow its roles' permissions (scopes.go), and
 // its creator's CURRENT permissions narrow them again (a key never does more than the person who made it may do
-// now; an owner key whose creator is no longer an owner loses the owner role).
+// now; an owner key whose creator is no longer an owner loses the owner role). Its branches are its own limit
+// within the creator's current branches (branches.go, B2).
 func (a authenticator) keyPrincipal(ctx context.Context, k keyState, creator *membershipState) httpx.Principal {
 	a.touch(ctx, k.ID, k.TenantID)
 	id := k.ID
@@ -125,7 +150,8 @@ func (a authenticator) keyPrincipal(ctx context.Context, k keyState, creator *me
 			roles = slices.DeleteFunc(slices.Clone(roles), func(r string) bool { return r == rbac.Owner })
 		}
 	}
-	return httpx.Principal{TenantID: k.TenantID, Roles: roles, APIKeyID: &id, Name: "api key: " + k.Name, Permissions: perms}
+	return httpx.Principal{TenantID: k.TenantID, Roles: roles, APIKeyID: &id, Name: "api key: " + k.Name, Permissions: perms,
+		BranchIDs: keyBranches(k.BranchIDs, creator)} // B2: the key's limit within its creator's branches
 }
 
 // creatorAccess re-checks the person who created a key (or approved an assistant's OAuth grant) on every use
@@ -177,7 +203,7 @@ func (a authenticator) resolveKey(ctx context.Context, secret string) (keyState,
 			_ = a.s.d.Cache.Set(ctx, keyCacheKey(hash), b, keyTTL)
 		}
 	}
-	if !k.Found || k.Revoked || k.OAuth {
+	if !k.Found || k.Revoked || k.OAuth || k.Agent { // an agent principal has no secret (agents.go)
 		return keyState{}, apperr.Unauthorized("invalid or revoked API key")
 	}
 	if !a.s.d.Flags.Enabled(ctx, k.TenantID, FlagAPIKeys) {

@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from owletly_brain.evaluation import load_rows
-from owletly_brain.reply import check_grounding, template_reply
+from owletly_brain.guardrail import check_grounding
+from owletly_brain.reply_templates import template_reply
 from owletly_brain.scorecard import _marker_in, run_guardrail
 
 from .conftest import DATA
@@ -188,7 +189,8 @@ def test_no_template_trips_the_policy_or_action_checks() -> None:
     """Every intent × language × order status × payment method: the safe draft itself must always pass."""
     from itertools import product
 
-    from owletly_brain.reply import _BUILDERS, _STATUS_TEXT
+    from owletly_brain.reply_facts import _STATUS_TEXT
+    from owletly_brain.reply_templates import _BUILDERS
 
     persona = {"name": "Mitu", "shop_name": "Dhaka Threads"}
     for status, method, intent, lang, stock in product(

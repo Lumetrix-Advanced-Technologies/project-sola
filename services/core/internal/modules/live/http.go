@@ -1,6 +1,7 @@
 package live
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -58,15 +59,10 @@ func (m *Module) routes(r chi.Router) {
 // tuning) for the console's read-only reference; secrets are reported as set / not set. Changes go through
 // ops (manifest settings).
 func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, settingsViewOf(cfg))
+	return httpx.Call(w, r, func(ctx context.Context, tid uuid.UUID) (SettingsView, error) {
+		cfg, err := m.svc.settings(ctx, tid)
+		return settingsViewOf(cfg), err
+	})
 }
 
 // ---- helpers ----------------------------------------------------------------------------------
@@ -87,21 +83,7 @@ func redactClaims(cs []Claim, reveal bool) {
 
 func idParam(r *http.Request) (uuid.UUID, error) { return httpx.URLParamUUID(r, "id") }
 
-func decodeCursor(r *http.Request) (int, *pageCursor, error) {
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return 0, nil, err
-	}
-	var after pageCursor
-	ok, err := httpx.DecodeCursor(cur, &after)
-	if err != nil {
-		return 0, nil, err
-	}
-	if !ok {
-		return limit, nil, nil
-	}
-	return limit, &after, nil
-}
+func cursorOf(at time.Time, id uuid.UUID) pageCursor { return pageCursor{At: at, ID: id} }
 
 func oneOf(field, v string, allowed []string) error {
 	if v != "" && !slices.Contains(allowed, v) {
@@ -113,223 +95,91 @@ func oneOf(field, v string, allowed []string) error {
 // ---- sessions ---------------------------------------------------------------------------------
 
 func (m *Module) listSessions(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, after, err := decodeCursor(r)
-	if err != nil {
-		return err
-	}
-	q := r.URL.Query()
-	f := sessionFilter{Status: strings.TrimSpace(q.Get("status")), Platform: strings.TrimSpace(q.Get("platform")),
-		Q: cleanText(q.Get("q"), 100)}
-	if err := oneOf("status", f.Status, []string{SessionScheduled, SessionLive, SessionEnded}); err != nil {
-		return err
-	}
-	if err := oneOf("platform", f.Platform, []string{PlatformFacebook, PlatformInstagram}); err != nil {
-		return err
-	}
-	list, err := m.svc.ListSessions(r.Context(), tid, f, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(list, limit, func(s Session) any { return pageCursor{At: s.CreatedAt, ID: s.ID} }))
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *pageCursor, n int) ([]Session, error) {
+		q := r.URL.Query()
+		f := sessionFilter{Status: strings.TrimSpace(q.Get("status")), Platform: strings.TrimSpace(q.Get("platform")),
+			Q: cleanText(q.Get("q"), 100)}
+		if err := oneOf("status", f.Status, []string{SessionScheduled, SessionLive, SessionEnded}); err != nil {
+			return nil, err
+		}
+		if err := oneOf("platform", f.Platform, []string{PlatformFacebook, PlatformInstagram}); err != nil {
+			return nil, err
+		}
+		return m.svc.ListSessions(ctx, tid, f, after, n)
+	}, func(s Session) pageCursor { return cursorOf(s.CreatedAt, s.ID) })
 }
 
 func (m *Module) createSession(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in SessionInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	s, err := m.svc.CreateSession(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, s)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateSession)
 }
 
 func (m *Module) getSession(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	s, err := m.svc.GetSession(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.CallID(w, r, m.svc.GetSession)
 }
 
 func (m *Module) updateSession(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var p SessionPatch
-	if err := httpx.Decode(r, &p); err != nil {
-		return err
-	}
-	s, err := m.svc.UpdateSession(r.Context(), tid, id, p)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateSession)
 }
 
 func (m *Module) deleteSession(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteSession(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeleteSession)
 }
 
 func (m *Module) startSession(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	s, err := m.svc.StartSession(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.CallID(w, r, m.svc.StartSession)
 }
 
 func (m *Module) endSession(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		ReleaseLocked *bool `json:"release_locked"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	res, err := m.svc.EndSession(r.Context(), tid, id, in.ReleaseLocked)
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, res)
+	res, err := m.svc.EndSession(r.Context(), tid, id, in.ReleaseLocked)
+	return httpx.Reply(w, res, err)
 }
 
 func (m *Module) getFeatured(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	s, err := m.svc.GetSession(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": s.Featured, "current_code": s.CurrentCode})
+	return httpx.Reply(w, map[string]any{"data": s.Featured, "current_code": s.CurrentCode}, err)
 }
 
 func (m *Module) setFeatured(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Featured []FeaturedInput `json:"featured"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	s, err := m.svc.SetFeatured(r.Context(), tid, id, in.Featured)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.Reply(w, s, err)
 }
 
 func (m *Module) addFeatured(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var in FeaturedInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	s, err := m.svc.AddFeatured(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.AddFeatured)
 }
 
 func (m *Module) removeFeatured(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	s, err := m.svc.RemoveFeatured(r.Context(), tid, id, chi.URLParam(r, "code"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Session, error) {
+		return m.svc.RemoveFeatured(ctx, tid, id, chi.URLParam(r, "code"))
+	})
 }
 
 // ---- comments ---------------------------------------------------------------------------------
 
 func (m *Module) listSessionComments(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	limit, after, err := decodeCursor(r)
+	limit, after, err := httpx.PageAfter[pageCursor](r)
 	if err != nil {
 		return err
 	}
@@ -343,120 +193,57 @@ func (m *Module) listSessionComments(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	list, err := m.svc.ListComments(r.Context(), tid, f, after, limit+1, order != "asc")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(list, limit, func(c Comment) any { return pageCursor{At: c.CreatedAt, ID: c.ID} }))
+	return httpx.ReplyPage(w, list, limit, err, func(c Comment) any { return cursorOf(c.CreatedAt, c.ID) })
 }
 
 func (m *Module) getComment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.result(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	redactClaim(res.Claim, canSeeLinks(r))
-	return httpx.OK(w, res)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (ProcessResult, error) {
+		res, err := m.svc.result(ctx, tid, id)
+		redactClaim(res.Claim, canSeeLinks(r))
+		return res, err
+	})
 }
 
 func (m *Module) simulateComment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var in SimulateInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	res, err := m.svc.Simulate(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, res)
+	return httpx.ApplyID(w, r, http.StatusCreated, m.svc.Simulate)
 }
 
 func (m *Module) claimComment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var in ManualClaimInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	res, err := m.svc.ClaimComment(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, res)
+	return httpx.ApplyID(w, r, http.StatusCreated, m.svc.ClaimComment)
 }
 
 func (m *Module) replayComments(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Limit int `json:"limit"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	res, err := m.svc.replay(r.Context(), tid, id, in.Limit)
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, res)
+	res, err := m.svc.replay(r.Context(), tid, id, in.Limit)
+	return httpx.Reply(w, res, err)
 }
 
 // ---- claims -----------------------------------------------------------------------------------
 
+// claimsPage lists claims under f (a session's, or every session's), the checkout links redacted for read-only roles.
 func (m *Module) claimsPage(w http.ResponseWriter, r *http.Request, f claimFilter) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, after, err := decodeCursor(r)
-	if err != nil {
-		return err
-	}
-	f.Status = strings.TrimSpace(r.URL.Query().Get("status"))
-	if err := oneOf("status", f.Status, ClaimStatuses); err != nil {
-		return err
-	}
-	if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
-		return err
-	}
-	if f.ProductID, err = httpx.QueryUUID(r, "product_id"); err != nil {
-		return err
-	}
-	list, err := m.svc.ListClaims(r.Context(), tid, f, after, limit+1)
-	if err != nil {
-		return err
-	}
-	redactClaims(list, canSeeLinks(r))
-	return httpx.OK(w, httpx.NewPage(list, limit, func(c Claim) any { return pageCursor{At: c.CreatedAt, ID: c.ID} }))
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *pageCursor, n int) ([]Claim, error) {
+		f.Status = strings.TrimSpace(r.URL.Query().Get("status"))
+		if err := oneOf("status", f.Status, ClaimStatuses); err != nil {
+			return nil, err
+		}
+		var err error
+		if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
+			return nil, err
+		}
+		if f.ProductID, err = httpx.QueryUUID(r, "product_id"); err != nil {
+			return nil, err
+		}
+		list, err := m.svc.ListClaims(ctx, tid, f, after, n)
+		redactClaims(list, canSeeLinks(r))
+		return list, err
+	}, func(c Claim) pageCursor { return cursorOf(c.CreatedAt, c.ID) })
 }
 
 func (m *Module) listSessionClaims(w http.ResponseWriter, r *http.Request) error {
@@ -476,62 +263,23 @@ func (m *Module) listClaims(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) getClaim(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.GetClaim(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	redactClaim(&c, canSeeLinks(r))
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Claim, error) {
+		c, err := m.svc.GetClaim(ctx, tid, id)
+		redactClaim(&c, canSeeLinks(r))
+		return c, err
+	})
 }
 
 func (m *Module) releaseClaim(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	c, err := m.svc.ReleaseClaim(r.Context(), tid, id, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.ApplyIDOptional(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in httpx.Reason) (Claim, error) {
+		return m.svc.ReleaseClaim(ctx, tid, id, in.Reason)
+	})
 }
 
 // ---- stats, stream, parser --------------------------------------------------------------------
 
 func (m *Module) sessionStats(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	st, err := m.svc.Stats(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.CallID(w, r, m.svc.Stats)
 }
 
 func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
@@ -584,11 +332,7 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) stream(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -604,34 +348,22 @@ func (m *Module) stream(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) feed(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	f, err := m.svc.Feed(r.Context(), tid, id, r.URL.Query().Get("cursor"))
-	if err != nil {
-		return err
-	}
-	redactFeed(&f, canSeeLinks(r))
-	return httpx.OK(w, f)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Feed, error) {
+		f, err := m.svc.Feed(ctx, tid, id, r.URL.Query().Get("cursor"))
+		redactFeed(&f, canSeeLinks(r))
+		return f, err
+	})
 }
 
 // parsePreview runs the comment parser on a text (console: "test your code pattern").
 func (m *Module) parsePreview(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Text        string     `json:"text"`
 		CodePattern string     `json:"code_pattern"`
 		SessionID   *uuid.UUID `json:"session_id"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	in.Text = cleanText(in.Text, 2000)

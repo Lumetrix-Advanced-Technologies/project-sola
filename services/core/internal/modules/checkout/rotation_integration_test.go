@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // BUG-1001: rotating OWLETLY_LINK_SECRET with the old secret in OWLETLY_LINK_SECRET_PREVIOUS keeps the checkout links
@@ -37,7 +38,7 @@ func TestLinkSurvivesSecretRotation(t *testing.T) {
 		t.Fatalf("the console must show the link with the new secret's token: %q", shown)
 	}
 	open(shown, 200)
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+sent+"/submit", goodSubmit()), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+sent+"/submit", goodSubmit()), 201)
 	if rec := h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil); rec.Code != 200 {
 		t.Fatalf("status link after the rotation: %d %s", rec.Code, rec.Body.String())
 	}

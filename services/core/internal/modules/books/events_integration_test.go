@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // orderEvent builds a sales.order.<status> payload (event catalog §3.5): 2 hoodies at ৳1,250 VAT-inclusive
@@ -41,13 +42,11 @@ func (e *testEnv) orderInvoice(t *testing.T, orderID uuid.UUID) (Invoice, bool) 
 	t.Helper()
 	var v Invoice
 	var ok bool
-	if err := e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+	must.NoErr(t, e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		v, ok, err = orderInvoice(ctx, tx, orderID, false)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return v, ok
 }
 
@@ -121,10 +120,8 @@ func TestOrderLifecycleOnDispatch(t *testing.T) {
 			e.balance(t, "6110", Date{}), e.balance(t, "6115", Date{}))
 	}
 	// gross profit = 2,173.91 + 70 − 1,040 − 60 − 25
-	pl, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30))
-	if err != nil {
-		t.Fatal(err)
-	}
+	pl, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
+	must.NoErr(t, err)
 	if pl.NetProfitMinor != 217391+7000-104000-6000-2500 {
 		t.Fatalf("net profit %d", pl.NetProfitMinor)
 	}

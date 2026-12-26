@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeConnectOps answers the ops read port with fixed JSON and records the workspace it was asked about.
@@ -148,12 +149,9 @@ func TestOpsConnectReads(t *testing.T) {
 	for _, conn := range []uuid.UUID{cid, uuid.New()} {
 		j, err := h.Deps.Jobs.Enqueue(context.Background(), jobs.Job{Kind: "connect.pull_orders", TenantID: &tid, MaxAttempts: 1,
 			Payload: jobs.MustJSON(map[string]any{"connection_id": conn})})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.DB.Pool().Exec(context.Background(), `UPDATE platform.jobs SET status='dead' WHERE id=$1`, j); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
+		_, err = h.DB.Pool().Exec(context.Background(), `UPDATE platform.jobs SET status='dead' WHERE id=$1`, j)
+		must.NoErr(t, err)
 	}
 	dl := decode[struct {
 		Webhooks json.RawMessage `json:"webhooks"`

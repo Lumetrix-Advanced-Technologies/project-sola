@@ -9,23 +9,24 @@ import {
   Badge,
   Button,
   Card,
-  CardBody,
   CardHeader,
   ConfirmDialog,
   DataTable,
   DateTime,
-  Dialog,
   EmptyState,
   Field,
-  Input,
+  FormDialog,
   JsonViewer,
   KeyValue,
   Money,
   PageContainer,
   PageHeader,
+  SectionCard,
   Select,
   StatTile,
+  TextField,
   Textarea,
+  TextareaField,
   Tooltip,
   buttonClass,
   useToast,
@@ -35,7 +36,7 @@ import { AuditTrail } from '../components/AuditTrail'
 import { BarList } from '../components/BarList'
 import { EnablementSwitch } from '../components/EnablementSwitch'
 import { ModuleName } from '../components/ModuleName'
-import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
+import { PageSkeleton, ProblemNotice, TitledSection } from '../components/QueryState'
 import { RefreshRead } from '../components/RefreshRead'
 import { useAuditedQuery } from '../lib/audited'
 import { NO_PERMISSION, useAccessReason, useCan } from '../lib/access'
@@ -45,6 +46,7 @@ import { BillingPanel } from './tenant/BillingPanel'
 import { TokensPanel } from './tenant/TokensPanel'
 import { ConnectPanel } from './tenant/ConnectPanel'
 import { PaymentProvidersCard } from './tenant/PaymentProvidersCard'
+import { PosDayCard } from './tenant/PosDayCard'
 
 const PLANS = ['trial', 'demo', 'starter', 'growth', 'scale', 'enterprise', 'internal']
 
@@ -230,14 +232,11 @@ function TenantBody({ t, refresh }: { t: TenantDetail; refresh: ReactNode }) {
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-8">
-          <section aria-labelledby="mods-h">
-            <SectionTitle id="mods-h" description="Turning a module off answers 403 for this tenant; its data is kept. Dependencies are checked.">
-              Modules
-            </SectionTitle>
+          <TitledSection id="mods-h" title="Modules" description="Turning a module off answers 403 for this tenant; its data is kept. Dependencies are checked.">
             <div className="overflow-hidden rounded-lg border border-line bg-surface">
               <DataTable columns={moduleColumns} rows={t.module_states} getRowId={(r) => r.module_id} density="compact" caption="Modules for this tenant" />
             </div>
-          </section>
+          </TitledSection>
 
           <BillingPanel t={t} />
 
@@ -245,22 +244,18 @@ function TenantBody({ t, refresh }: { t: TenantDetail; refresh: ReactNode }) {
 
           <ConnectPanel t={t} />
 
+          <PosDayCard t={t} />
+
           <section aria-labelledby="act-h" className="grid gap-4 md:grid-cols-2">
-            <Card>
-              <CardHeader title="Events by source" description="Last 24 hours." />
-              <CardBody>
-                <BarList label="Events in the last 24 hours by source module" items={Object.entries(u.events_by_source_24h).map(([k, v]) => ({ key: k, label: k, value: v }))} empty="No events in the last 24 hours." />
-              </CardBody>
-            </Card>
-            <Card>
-              <CardHeader title="Background jobs" description="This tenant's jobs by status." />
-              <CardBody className="flex flex-col gap-4">
-                <BarList label="Jobs by status" items={Object.entries(u.jobs).map(([k, v]) => ({ key: k, label: jobStatusLabel(k), value: v }))} empty="No jobs." />
-                <Link to={`/jobs?tenant=${t.id}`} className="text-sm text-fg-muted underline underline-offset-2 hover:text-fg">
-                  Open this tenant’s jobs
-                </Link>
-              </CardBody>
-            </Card>
+            <SectionCard title="Events by source" description="Last 24 hours.">
+              <BarList label="Events in the last 24 hours by source module" items={Object.entries(u.events_by_source_24h).map(([k, v]) => ({ key: k, label: k, value: v }))} empty="No events in the last 24 hours." />
+            </SectionCard>
+            <SectionCard title="Background jobs" description="This tenant's jobs by status." bodyClassName="flex flex-col gap-4">
+              <BarList label="Jobs by status" items={Object.entries(u.jobs).map(([k, v]) => ({ key: k, label: jobStatusLabel(k), value: v }))} empty="No jobs." />
+              <Link to={`/jobs?tenant=${t.id}`} className="text-sm text-fg-muted underline underline-offset-2 hover:text-fg">
+                Open this tenant’s jobs
+              </Link>
+            </SectionCard>
           </section>
         </div>
 
@@ -282,53 +277,47 @@ function TenantBody({ t, refresh }: { t: TenantDetail; refresh: ReactNode }) {
             </Card>
           ) : null}
           <PaymentProvidersCard t={t} />
-          <Card>
-            <CardHeader title="Overrides" description="Where this tenant differs from the platform defaults." />
-            <CardBody className="flex flex-col gap-4">
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-fg-subtle">Settings</p>
-                {u.settings_overrides.length ? (
-                  <div className="flex flex-wrap gap-2">
-                    {u.settings_overrides.map((mid) => (
-                      <ModuleName key={mid} id={mid} showId={false} to={`/modules/${mid}?tab=settings&tenant=${t.id}`} className="rounded-sm border border-line px-2 py-1 text-sm" />
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-fg-subtle">None</p>
-                )}
-              </div>
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-fg-subtle">Flags</p>
-                {Object.keys(u.flag_overrides).length ? (
-                  <ul className="flex flex-col gap-1 text-sm">
-                    {Object.entries(u.flag_overrides).map(([key, on]) => (
-                      <li key={key} className="flex items-center justify-between gap-3">
-                        <Link to={`/modules/${key.split('.')[0]}?tab=flags&tenant=${t.id}`} className="truncate font-mono text-xs text-fg hover:underline">
-                          {key}
-                        </Link>
-                        <Badge tone={on ? 'ok' : 'neutral'}>{on ? 'On' : 'Off'}</Badge>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-sm text-fg-subtle">None</p>
-                )}
-              </div>
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader title="Details" />
-            <CardBody className="flex flex-col gap-4">
-              <KeyValue
-                items={[
-                  { label: 'Tenant id', value: t.id, mono: true, copy: t.id },
-                  { label: 'Audit entries, 30 days', value: count(u.audit_entries_30d) },
-                  { label: 'Updated', value: <DateTime value={t.updated_at} format="datetime" /> },
-                ]}
-              />
-              {t.metadata && Object.keys(t.metadata).length ? <JsonViewer value={t.metadata} expandDepth={1} maxHeight={220} /> : null}
-            </CardBody>
-          </Card>
+          <SectionCard title="Overrides" description="Where this tenant differs from the platform defaults." bodyClassName="flex flex-col gap-4">
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-fg-subtle">Settings</p>
+              {u.settings_overrides.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {u.settings_overrides.map((mid) => (
+                    <ModuleName key={mid} id={mid} showId={false} to={`/modules/${mid}?tab=settings&tenant=${t.id}`} className="rounded-sm border border-line px-2 py-1 text-sm" />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-fg-subtle">None</p>
+              )}
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-fg-subtle">Flags</p>
+              {Object.keys(u.flag_overrides).length ? (
+                <ul className="flex flex-col gap-1 text-sm">
+                  {Object.entries(u.flag_overrides).map(([key, on]) => (
+                    <li key={key} className="flex items-center justify-between gap-3">
+                      <Link to={`/modules/${key.split('.')[0]}?tab=flags&tenant=${t.id}`} className="truncate font-mono text-xs text-fg hover:underline">
+                        {key}
+                      </Link>
+                      <Badge tone={on ? 'ok' : 'neutral'}>{on ? 'On' : 'Off'}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-fg-subtle">None</p>
+              )}
+            </div>
+          </SectionCard>
+          <SectionCard title="Details" bodyClassName="flex flex-col gap-4">
+            <KeyValue
+              items={[
+                { label: 'Tenant id', value: t.id, mono: true, copy: t.id },
+                { label: 'Audit entries, 30 days', value: count(u.audit_entries_30d) },
+                { label: 'Updated', value: <DateTime value={t.updated_at} format="datetime" /> },
+              ]}
+            />
+            {t.metadata && Object.keys(t.metadata).length ? <JsonViewer value={t.metadata} expandDepth={1} maxHeight={220} /> : null}
+          </SectionCard>
           <AuditTrail
             title="Operator changes"
             // Status, details and module enablement (ops.tenant.*, ops.tenant_module.*); operator reads are left out.
@@ -398,7 +387,7 @@ function EditTenantDialog({ open, tenant, onClose, onSave }: { open: boolean; te
   if (form.locale.trim() !== tenant.locale) changed.locale = form.locale.trim()
   const dirty = Object.keys(changed).length > 0
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={() => {
         reset()
@@ -406,58 +395,38 @@ function EditTenantDialog({ open, tenant, onClose, onSave }: { open: boolean; te
       }}
       title="Edit tenant details"
       description="Changes apply immediately and are audited with before and after."
-      footer={
-        <>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              reset()
-              onClose()
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={saving}
-            disabled={!dirty}
-            onClick={async () => {
-              setSaving(true)
-              setError(null)
-              try {
-                await onSave({ ...changed, reason: form.reason.trim() || undefined })
-                reset()
-                onClose()
-              } catch (e) {
-                setError(e)
-              } finally {
-                setSaving(false)
-              }
-            }}
-          >
-            Save details
-          </Button>
-        </>
-      }
+      onCancel={() => {
+        reset()
+        onClose()
+      }}
+      lockCancel={false}
+      form={false}
+      bodyClassName="grid gap-4 sm:grid-cols-2"
+      submitLabel="Save details"
+      pending={saving}
+      submitDisabled={!dirty}
+      onSubmit={async () => {
+        setSaving(true)
+        setError(null)
+        try {
+          await onSave({ ...changed, reason: form.reason.trim() || undefined })
+          reset()
+          onClose()
+        } catch (e) {
+          setError(e)
+        } finally {
+          setSaving(false)
+        }
+      }}
     >
-      <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => e.preventDefault()}>
-        <Field label="Business name" error={fe.name} className="sm:col-span-2">
-          <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-        </Field>
-        <Field label="Plan label" error={fe.plan} help="Only the label. To change what the workspace pays and gets, use Set plan under Billing.">
-          <Select value={form.plan} onChange={(e) => setForm((f) => ({ ...f, plan: e.target.value }))} options={[...new Set([...PLANS, tenant.plan])].map((p) => ({ value: p, label: p[0]?.toUpperCase() + p.slice(1) }))} />
-        </Field>
-        <Field label="Locale" error={fe.locale}>
-          <Input value={form.locale} onChange={(e) => setForm((f) => ({ ...f, locale: e.target.value }))} />
-        </Field>
-        <Field label="Time zone" error={fe.timezone} className="sm:col-span-2">
-          <Input value={form.timezone} onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))} />
-        </Field>
-        <Field label="Reason" help="Recorded in the audit log." className="sm:col-span-2">
-          <Textarea rows={2} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} />
-        </Field>
-        {error ? <ProblemNotice error={error} compact className="sm:col-span-2" shownOnFields={['name', 'plan', 'timezone', 'locale']} /> : null}
-      </form>
-    </Dialog>
+      <TextField label="Business name" error={fe.name} fieldClassName="sm:col-span-2" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+      <Field label="Plan label" error={fe.plan} help="Only the label. To change what the workspace pays and gets, use Set plan under Billing.">
+        <Select value={form.plan} onChange={(e) => setForm((f) => ({ ...f, plan: e.target.value }))} options={[...new Set([...PLANS, tenant.plan])].map((p) => ({ value: p, label: p[0]?.toUpperCase() + p.slice(1) }))} />
+      </Field>
+      <TextField label="Locale" error={fe.locale} value={form.locale} onChange={(e) => setForm((f) => ({ ...f, locale: e.target.value }))} />
+      <TextField label="Time zone" error={fe.timezone} fieldClassName="sm:col-span-2" value={form.timezone} onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))} />
+      <TextareaField label="Reason" help="Recorded in the audit log." fieldClassName="sm:col-span-2" rows={2} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} />
+      {error ? <ProblemNotice error={error} compact className="sm:col-span-2" shownOnFields={['name', 'plan', 'timezone', 'locale']} /> : null}
+    </FormDialog>
   )
 }

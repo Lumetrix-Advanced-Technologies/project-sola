@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 )
@@ -30,7 +31,7 @@ import (
 // resubscribes).
 
 // SimulatorAppID and SimulatorAppSecret are the simulated owletly Meta app. In simulator mode closer verifies
-// X-Hub-Signature-256 with SimulatorAppSecret when no meta_app_secret is configured (never in live mode).
+// X-Hub-Signature-256 with SimulatorAppSecret while the environment holds no OWLETLY_META_APP_SECRET (never in live mode).
 const (
 	SimulatorAppID     = "1000000000000001"
 	SimulatorAppSecret = "owletly-simulator-meta-app-secret"
@@ -164,7 +165,7 @@ type MetaSimulator struct {
 	registered map[string]string // phone number id → PIN
 	revoked    map[string]bool   // token nonce → revoked
 	revokedAll bool              // the seller removed the app (RevokeEverything)
-	failures   map[string]error
+	failures   ikit.Failures
 	calls      []string
 }
 
@@ -185,11 +186,7 @@ var _ MetaGraph = (*MetaSimulator)(nil)
 func (s *MetaSimulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
-	}
-	s.failures[op] = err
+	s.failures.Set(op, err)
 }
 
 // Calls returns "op:object" for every call (tests).

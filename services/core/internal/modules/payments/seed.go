@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data (`owletly seed`, idempotent): the workspace's country-pack default provider is enabled (Dhaka Threads,
@@ -27,13 +28,7 @@ import (
 var seedNS = uuid.MustParse("3b7f1c52-9e0d-5c4a-8f61-70617967656e")
 
 func seedID(tenantID uuid.UUID, kind string, n int) uuid.UUID {
-	return uuid.NewSHA1(seedNS, []byte(fmt.Sprintf("%s:%s:%d", tenantID, kind, n)))
-}
-
-// crm's coordination phone of demo contact n (crm.md §4.1).
-func seedPhone(n int) string {
-	ops := []string{"17", "18", "19", "15", "16", "13"}
-	return fmt.Sprintf("+880%s115000%02d", ops[(n-1)%len(ops)], n)
+	return seed.ID(seedNS, tenantID, kind, n)
 }
 
 // Seed implements module.Seeder.
@@ -75,7 +70,7 @@ func (s *service) seedRefs(ctx context.Context, tenantID uuid.UUID, prof contrac
 	orders, errO := ports.Get[contracts.Orders](s.d.Ports)
 	if errC == nil && errO == nil {
 		for n := 1; n <= 39 && len(out) < 4; n++ {
-			c, err := contacts.FindByPhone(ctx, tenantID, seedPhone(n))
+			c, err := contacts.FindByPhone(ctx, tenantID, seed.Phone(n))
 			if err != nil {
 				continue
 			}

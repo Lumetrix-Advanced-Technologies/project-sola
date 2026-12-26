@@ -22,8 +22,6 @@ import { readFileSync } from 'node:fs'
 
 /** The billing currencies the page offers, in the order of the currency switch (Bangladesh first). */
 export const PRICING_CURRENCIES = ['BDT', 'USD', 'AUD'] as const
-export type PricingCurrency = (typeof PRICING_CURRENCIES)[number]
-
 export const SNAPSHOT_PATH = new URL('./catalog.snapshot.json', import.meta.url)
 
 /** billing's public catalogue, relative to an owletly-core API origin. */

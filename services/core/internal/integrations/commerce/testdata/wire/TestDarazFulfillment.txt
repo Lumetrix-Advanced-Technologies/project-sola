@@ -1,0 +1,39 @@
+# TestDarazFulfillment: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /rest/order/items/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&order_id=211234567890123&sign=237F11767C96460047119E2AE932A2015B178165C9986BA559FFA93F4F6F5A31&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/order/items/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&order_id=211234567890123&sign=237F11767C96460047119E2AE932A2015B178165C9986BA559FFA93F4F6F5A31&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/order/items/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&order_id=211234567890123&sign=237F11767C96460047119E2AE932A2015B178165C9986BA559FFA93F4F6F5A31&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/order/items/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&order_id=211234567890123&sign=237F11767C96460047119E2AE932A2015B178165C9986BA559FFA93F4F6F5A31&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> POST /rest/order/fulfill/pack?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=9B84973D75E995932FEF4511C3789786F96C22EC7D4431DAAE9A9A049993EE82&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 248
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [248 bytes] packReq=%7B%22delivery_type%22%3A%22dropship%22%2C%22pack_order_list%22%3A%5B%7B%22order_id%22%3A%22211234567890123%22%2C%22order_item_list%22%3A%5B%22411234567890001%22%2C%22411234567890002%22%5D%7D%5D%2C%22shipping_allocate_type%22%3A%22TFS%22%7D
+> POST /rest/order/package/rts?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=D3E3DCB0D39A77DD29A8493D9EFC43C7FA464863762C41A40F2ECEAC02315FBC&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 84
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [84 bytes] readyToShipReq=%7B%22packages%22%3A%5B%7B%22package_id%22%3A%22FP0225117%22%7D%5D%7D
+> POST /rest/order/rts?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=1B847D1D65158AA6DEDEE9E0539940CA4650858515AED8190E2A3DA786CCE786&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 124
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [124 bytes] delivery_type=dropship&order_item_ids=%5B411234567890001%2C411234567890002%5D&shipment_provider=Pathao&tracking_number=PTH-1

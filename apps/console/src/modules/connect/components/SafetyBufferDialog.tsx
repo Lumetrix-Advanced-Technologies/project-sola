@@ -9,7 +9,7 @@ import { fieldError, ProblemNotice } from '../lib/problem'
 import { ProductPicker } from './ProductPicker'
 
 /** The API keeps 0 to 100 000 units (connect lastunit.go). */
-export const SAFETY_MAX = 100_000
+const SAFETY_MAX = 100_000
 
 /** A typed safety buffer as the API takes it (a whole number, 0 removes it), or what is wrong with it. Exported for tests. */
 export function parseSafetyQty(raw: string): { qty: number } | { error: string } {

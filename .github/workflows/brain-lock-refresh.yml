@@ -1,0 +1,92 @@
+# The brain's weekly lock refresh. requirements.lock is frozen at the cutoff on its first line (`# uploaded-prior-to:`,
+# services/brain/Makefile), so CI's `make lock-check` never fails because a package published a release. Updates
+# still arrive: every Monday this job runs `make lock` (the cutoff moved to now), runs the brain's tests on the new
+# lock, and opens (or updates) one pull request into dev when anything changed. Read the diff and the release notes of
+# what moved, then merge (kb/runbooks/deploy.md §8.1 step 2).
+#
+# A pull request opened with GITHUB_TOKEN does not start other workflows (GitHub's rule against recursive runs): when
+# the repository secret OWLETLY_BOT_TOKEN (a fine-grained token with contents and pull-requests write on this
+# repository only) exists, the branch is pushed and the pull request opened with it, so ci.yml runs as usual; without
+# it, close and reopen the pull request to start CI.
+name: brain-lock-refresh
+
+on:
+  schedule:
+    - cron: "30 2 * * 1" # Monday 02:30 UTC (08:30 Dhaka)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: brain-lock-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: make lock (cutoff now) and a pull request when it moved
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/brain
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          token: ${{ secrets.OWLETLY_BOT_TOKEN || github.token }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/brain/pyproject.toml
+      - name: re-lock with the cutoff moved to now
+        run: make lock
+      - name: anything moved?
+        id: moved
+        run: |
+          # the cutoff line always changes; only a package line is a reason for a pull request
+          if git diff -U0 -- requirements.lock | grep -E '^[-+][a-z0-9]' >/dev/null; then
+            echo "moved=true" >>"$GITHUB_OUTPUT"
+            git diff -U0 -- requirements.lock | grep -E '^[-+][a-z0-9_.-]+==' | sed 's/ \\$//' >../../lock-moved.txt
+          else
+            echo "moved=false" >>"$GITHUB_OUTPUT"
+            echo "nothing moved since the committed cutoff"
+          fi
+      - name: the brain's tests on the new lock
+        if: steps.moved.outputs.moved == 'true'
+        run: |
+          python -m venv .venv-lock
+          # the lock first (hashed, exactly what the image installs), then the package and its dev tools: pip keeps
+          # every locked version that already satisfies a requirement, so the tests run on the new lock
+          .venv-lock/bin/pip install -q --require-hashes -r requirements.lock
+          .venv-lock/bin/pip install -q -e '.[dev]'
+          .venv-lock/bin/python -m pytest -q
+      - name: open or update the pull request
+        if: steps.moved.outputs.moved == 'true'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.OWLETLY_BOT_TOKEN || github.token }}
+        run: |
+          branch=chore/brain-lock-refresh
+          git config user.name "owletly-bot"
+          git config user.email "owletly-bot@users.noreply.github.com"
+          git switch -C "$branch"
+          git add services/brain/requirements.lock
+          git commit -q -m "chore(brain): refresh requirements.lock (cutoff $(sed -nE '1s/^# uploaded-prior-to: //p' services/brain/requirements.lock))"
+          git push -f origin "$branch"
+          {
+            echo "The weekly refresh of services/brain/requirements.lock (kb/runbooks/deploy.md §8.1 step 2). What moved:"
+            echo
+            echo '~~~'
+            cat lock-moved.txt
+            echo '~~~'
+            echo
+            echo "Read the release notes of each package that moved before merging. The brain's tests passed on this lock in the refresh job."
+          } >lock-pr-body.md
+          if gh pr view "$branch" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$branch" --body-file lock-pr-body.md
+          else
+            gh pr create --base dev --head "$branch" --title "chore(brain): weekly requirements.lock refresh" --body-file lock-pr-body.md
+          fi

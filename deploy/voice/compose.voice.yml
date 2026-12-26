@@ -1,0 +1,134 @@
+# Owletly's voice gateway (beta A13; kb/runbooks/voice.md): Asterisk (the SIP engine) and owletly-voice-gateway (the
+# control service owletly-core's telephony "gateway" adapter calls), as their own compose project on the stack's
+# backend network, like the AI slot:
+#
+#   deploy/prod/compose.sh voice build              # both images are built here from services/telephony-gateway
+#   deploy/prod/compose.sh voice up -d
+#   (by hand: docker compose --env-file deploy/prod/.env -f deploy/voice/compose.voice.yml up -d)
+#
+# No trunk exists yet (gate G2, D-1683): without OWLETLY_SIP_HOST every call fails "trunk not configured" and
+# shield.voice_enabled stays off, so orders wait in the manual call queue. The end-to-end test runs this file against
+# a softphone on a private network (deploy/voice/tests/e2e.sh).
+#
+# Networks: core reaches voice-gateway:8070 on the backend network (OWLETLY_VOICE_GATEWAY_URL); the gateway reaches
+# Asterisk's ARI on `voice_ctl` (internal: nothing else is on it); Asterisk alone is on `voice_sip`, the egress to the
+# trunk. The gateway writes each call's rendered prompts to `voice_media` (a tmpfs), which Asterisk mounts read-only;
+# they are removed when the call ends. NO port is published: calls are outbound, and the trunk's answers
+# return through the connection tracking of the egress (symmetric RTP). A trunk that must reach the server first
+# (registration-less inbound media, a provider's IP allow-list) is a G2 decision: kb/runbooks/voice.md §5.
+#
+# Hardening: both containers non-root, read-only root filesystems, every capability dropped, no new privileges, every
+# writable directory a tmpfs except the gateway's call records (voice_state, 0600 files, 7 days).
+name: owletly-voice
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3", labels: "com.docker.compose.project,com.docker.compose.service" }
+
+services:
+  voice-asterisk:
+    <<: *hardening
+    # built on the server from services/telephony-gateway/asterisk (Alpine's Asterisk 22 LTS on the stack's pinned
+    # Alpine), never pulled: a fixed local name, like the SMS tunnel
+    image: owletly-local/owletly-voice-asterisk:1
+    pull_policy: build
+    build:
+      context: ../../services/telephony-gateway/asterisk
+    environment:
+      OWLETLY_VOICE_ROLE: gateway
+      # the trunk (D-1676: deploy/prod/.env §5.7, empty until G2); OWLETLY_SIP_REGISTER=1 if the trunk wants a REGISTER
+      OWLETLY_SIP_HOST: ${OWLETLY_SIP_HOST:-}
+      OWLETLY_SIP_USERNAME: ${OWLETLY_SIP_USERNAME:-}
+      OWLETLY_SIP_PASSWORD: ${OWLETLY_SIP_PASSWORD:-}
+      OWLETLY_SIP_REGISTER: ${OWLETLY_SIP_REGISTER:-0}
+      OWLETLY_SIP_QUALIFY: ${OWLETLY_SIP_QUALIFY:-0}
+      OWLETLY_VOICE_ARI_PASSWORD: ${OWLETLY_VOICE_ARI_PASSWORD:?set OWLETLY_VOICE_ARI_PASSWORD (openssl rand -hex 32; kb/runbooks/voice.md §3)}
+      OWLETLY_VOICE_EXTERNAL_ADDRESS: ${OWLETLY_VOICE_EXTERNAL_ADDRESS:-}
+      OWLETLY_VOICE_MAX_CHANNELS: ${OWLETLY_VOICE_MAX_CHANNELS:-8}
+      OWLETLY_VOICE_RTP_START: ${OWLETLY_VOICE_RTP_START:-10000}
+      OWLETLY_VOICE_RTP_END: ${OWLETLY_VOICE_RTP_END:-10199}
+      OWLETLY_VOICE_ASTERISK_VERBOSE: ${OWLETLY_VOICE_ASTERISK_VERBOSE:-0}
+    tmpfs:
+      - /run/asterisk:uid=100,gid=101,mode=0700,size=16m
+      - /tmp:uid=100,gid=101,mode=0700,size=16m
+      - /var/lib/asterisk:uid=100,gid=101,mode=0700,size=16m
+      - /var/spool/asterisk:uid=100,gid=101,mode=0700,size=16m
+      - /var/log/asterisk:uid=100,gid=101,mode=0700,size=8m
+      - /var/cache/asterisk:uid=100,gid=101,mode=0700,size=16m
+    volumes:
+      - voice_media:/run/owletly-voice/media:ro
+    networks: [voice_ctl, voice_sip]
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: "${OWLETLY_VOICE_ASTERISK_MEM:-192m}", pids: 256 }
+
+  voice-gateway:
+    <<: *hardening
+    image: owletly-local/owletly-voice-gateway:1
+    pull_policy: build
+    build:
+      context: ../../services/telephony-gateway
+    depends_on: [voice-asterisk]
+    environment:
+      # D-1676: the same platform variables owletly-core reads (deploy/prod/.env §5.7), so both sides agree
+      OWLETLY_VOICE_GATEWAY_API_KEY: ${OWLETLY_VOICE_GATEWAY_API_KEY:?set OWLETLY_VOICE_GATEWAY_API_KEY (kb/runbooks/voice.md §3)}
+      OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET: ${OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET:?set OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET (kb/runbooks/voice.md §3)}
+      OWLETLY_VOICE_GATEWAY_CALLER_ID: ${OWLETLY_VOICE_GATEWAY_CALLER_ID:-}
+      OWLETLY_VOICE_ARI_URL: http://voice-asterisk:8088
+      OWLETLY_VOICE_ARI_PASSWORD: ${OWLETLY_VOICE_ARI_PASSWORD:?set OWLETLY_VOICE_ARI_PASSWORD}
+      OWLETLY_VOICE_MEDIA_DIR: /run/owletly-voice/media
+      OWLETLY_VOICE_DIAL_FORMAT: ${OWLETLY_VOICE_DIAL_FORMAT:-e164}
+      OWLETLY_VOICE_ALLOWED_PREFIXES: ${OWLETLY_VOICE_ALLOWED_PREFIXES:-+8801}
+      # the result webhook goes only to core's public API host (shield's callback URL in prod, BUG-1511), never anywhere
+      OWLETLY_VOICE_CALLBACK_HOSTS: ${OWLETLY_VOICE_CALLBACK_HOSTS:-api.${OWLETLY_DOMAIN:-owletly.com}}
+      OWLETLY_VOICE_QUIET_HOURS: ${OWLETLY_VOICE_QUIET_HOURS:-21:00-09:00}
+      OWLETLY_VOICE_TIMEZONE: ${OWLETLY_VOICE_TIMEZONE:-Asia/Dhaka}
+      OWLETLY_VOICE_MAX_DURATION_SECONDS: ${OWLETLY_VOICE_MAX_DURATION_SECONDS:-180}
+      OWLETLY_VOICE_RING_SECONDS: ${OWLETLY_VOICE_RING_SECONDS:-30}
+      OWLETLY_VOICE_MAX_CONCURRENT: ${OWLETLY_VOICE_MAX_CONCURRENT:-4}
+      OWLETLY_VOICE_MAX_CALLS_PER_DAY: ${OWLETLY_VOICE_MAX_CALLS_PER_DAY:-500}
+      OWLETLY_VOICE_MAX_CALLS_PER_NUMBER: ${OWLETLY_VOICE_MAX_CALLS_PER_NUMBER:-6}
+      # owletly-brain's /v1/tts first (its Bangla voice: OWLETLY_BRAIN_TTS_PROVIDER=selfhosted once Owletly's speech
+      # server passed the word-accuracy gates, kb/runbooks/voice.md §9), espeak-ng in the image otherwise
+      OWLETLY_VOICE_TTS: ${OWLETLY_VOICE_TTS:-brain,espeak}
+      OWLETLY_VOICE_TTS_VOICE: ${OWLETLY_VOICE_TTS_VOICE:-}
+      OWLETLY_BRAIN_URL: ${OWLETLY_VOICE_BRAIN_URL:-http://brain:8090}
+      OWLETLY_BRAIN_API_KEY: ${OWLETLY_BRAIN_API_KEY:-}
+      OWLETLY_VOICE_STATE_DIR: /var/lib/owletly-voice
+      OWLETLY_VOICE_RETENTION_DAYS: ${OWLETLY_VOICE_RETENTION_DAYS:-7}
+    volumes:
+      - voice_state:/var/lib/owletly-voice
+      - voice_media:/run/owletly-voice/media
+    tmpfs:
+      - /tmp:size=16m
+    expose: ["8070"]
+    networks:
+      owletly:
+        aliases: [voice-gateway]
+      voice_ctl: {}
+    stop_grace_period: 75s # OWLETLY_VOICE_DRAIN_SECONDS (60) for the calls in progress, then the hangups
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: "${OWLETLY_VOICE_GATEWAY_MEM:-128m}", pids: 128 }
+
+networks:
+  owletly:
+    name: ${OWLETLY_NETWORK:-owletly}
+    external: true
+  voice_ctl:
+    internal: true
+  voice_sip: {}
+
+volumes:
+  voice_state:
+  # the prompts of the calls in progress: memory only, written by the gateway (uid 10001), read by Asterisk (uid 100)
+  voice_media:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=64m,uid=10001,gid=10001,mode=0755"

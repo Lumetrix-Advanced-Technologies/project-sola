@@ -8,7 +8,7 @@ import { infoOf } from '../../connect/lib/platforms'
 import { OrderChannel, PlatformBadge } from './Marketplace'
 
 /** "Puffer Jacket (M) ×2, +1 more" — what is in the parcel, at a glance. */
-export function linesSummary(o: Pick<Order, 'lines'>): string {
+function linesSummary(o: Pick<Order, 'lines'>): string {
   const [first, ...rest] = o.lines
   if (!first) return 'No items'
   const qty = Number(first.qty)
@@ -16,7 +16,7 @@ export function linesSummary(o: Pick<Order, 'lines'>): string {
   return rest.length ? `${head}, +${rest.length} more` : head
 }
 
-export function OrderLink({ order }: { order: Pick<Order, 'id' | 'number'> }) {
+function OrderLink({ order }: { order: Pick<Order, 'id' | 'number'> }) {
   return (
     <Link
       to={`/sales/orders/${order.id}`}
@@ -75,8 +75,8 @@ function DueNote({ order: o }: { order: Order }) {
  * Columns for order tables (list, dashboard, contact page). Money right-aligned in tabular figures;
  * customer and items hold Bengali-safe text.
  */
-export function orderColumns(opts: { customer?: boolean; items?: boolean; risk?: boolean; due?: boolean } = {}): Column<Order>[] {
-  const { customer = true, items = true, risk = true, due = true } = opts
+export function orderColumns(opts: { customer?: boolean; items?: boolean; risk?: boolean; due?: boolean; branch?: (id: string) => string | undefined } = {}): Column<Order>[] {
+  const { customer = true, items = true, risk = true, due = true, branch } = opts
   const cols: Column<Order>[] = [{ id: 'number', header: 'Order', cell: (o) => <OrderCell order={o} /> }]
   if (customer)
     cols.push({
@@ -101,6 +101,8 @@ export function orderColumns(opts: { customer?: boolean; items?: boolean; risk?:
     })
   cols.push({ id: 'status', header: 'Status', hideOnMobile: true, cell: (o) => <OrderStatusPill status={o.status} className="whitespace-nowrap" /> })
   cols.push({ id: 'channel', header: 'Channel', hideOnMobile: true, cell: (o) => <OrderChannel order={o} compact /> })
+  // the branch the order was taken for (public beta, track B1): only once the workspace has a second outlet
+  if (branch) cols.push({ id: 'branch', header: 'Branch', hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap text-xs text-fg-muted">{branch(o.branch_id) ?? '—'}</span> })
   if (risk)
     cols.push({
       id: 'risk',

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { identity, needsSecondStep, suspendedSignIn } from './identity'
+import { branchScopeOf, identity, identityKeys, needsEmailVerification, needsSecondStep, signupWaitlisted, suspendedSignIn } from './identity'
 
 type Call = { url: string; init: RequestInit }
 
@@ -169,5 +169,144 @@ describe('identity suspended-workspace sign-in', () => {
       (e: unknown) => e,
     )
     expect(suspendedSignIn(err)?.suspended_workspaces).toEqual([old, shop])
+  })
+})
+
+// Email verification and password reset by emailed link (beta E1 and E2, 2026-12-23): public routes, no token sent.
+describe('identity email verification and password reset', () => {
+  it('a sign-up without a token asks for the emailed link', async () => {
+    const m = mockFetch(
+      json({ token_type: 'Bearer', expires_at: '', email_verification_required: true, user: { id: 'u1', email: 'a@b.test', email_verified: false }, tenant: { id: 't1', slug: 's', name: 'S', roles: ['owner'] }, roles: ['owner'], tenants: [] }, 201),
+    )
+    const c = createClient({ fetch: m.fetch })
+    const s = await identity.signup(c, { tenant_name: 'S', slug: 's', email: 'a@b.test', password: 'long-enough-pass', name: 'A' })
+    expect(needsEmailVerification(s)).toBe(true)
+    expect(s.token).toBe('')
+    expect(needsEmailVerification({ access_token: 'jwt' })).toBe(false)
+  })
+
+  it('verify, resend, forgot and reset use the public routes without a token', async () => {
+    const m = mockFetch(
+      json({ verified: true, email: 'a@b.test' }),
+      json({ accepted: true }, 202),
+      json({ accepted: true }, 202),
+      new Response(null, { status: 204 }),
+    )
+    const c = createClient({ fetch: m.fetch, getToken: () => 'stale' })
+    const v = await identity.verifyEmail(c, { token: 'tok-1' })
+    expect(v).toEqual({ verified: true, email: 'a@b.test' })
+    const r = await identity.resendVerification(c, { email: 'a@b.test' })
+    expect(r.accepted).toBe(true)
+    const f = await identity.forgotPassword(c, { email: 'a@b.test' })
+    expect(f.accepted).toBe(true)
+    await identity.resetPassword(c, { token: 'tok-2', password: 'a quiet owl at dawn' })
+    expect(m.calls.map((x) => [x.init.method ?? 'GET', x.url])).toEqual([
+      ['POST', '/public/v1/identity/auth/verify-email'],
+      ['POST', '/public/v1/identity/auth/resend-verification'],
+      ['POST', '/public/v1/identity/auth/forgot'],
+      ['POST', '/public/v1/identity/auth/reset'],
+    ])
+    for (const call of m.calls) expect(auth(call)).toBeUndefined()
+    expect(body(m.calls[0]!)).toEqual({ token: 'tok-1' })
+    expect(body(m.calls[3]!)).toEqual({ token: 'tok-2', password: 'a quiet owl at dawn' })
+  })
+})
+
+// Public sign-up and the owner two-step policy (beta E3 and E4, 2026-12-23).
+describe('identity public sign-up', () => {
+  it('reads what the sign-up page may offer and joins the waiting list without a token', async () => {
+    const m = mockFetch(
+      json({ open: true, invite_only: false, countries: [{ code: 'BD', name: 'Bangladesh' }, { code: 'AU', name: 'Australia' }], terms_version: '2026-12-23', password_min_length: 10 }),
+      json({ accepted: true }, 202),
+    )
+    const c = createClient({ fetch: m.fetch, getToken: () => 'stale' })
+    const info = await identity.signupInfo(c)
+    expect(info.countries.map((x) => x.code)).toEqual(['BD', 'AU'])
+    expect(info.terms_version).toBe('2026-12-23')
+    const r = await identity.joinWaitlist(c, { email: 'amina@nairobi-shop.test', country: 'KE', tenant_name: 'Nairobi Shop' })
+    expect(r.accepted).toBe(true)
+    expect(m.calls.map((x) => [x.init.method ?? 'GET', x.url])).toEqual([
+      ['GET', '/public/v1/identity/signup'],
+      ['POST', '/public/v1/identity/waitlist'],
+    ])
+    for (const call of m.calls) expect(auth(call)).toBeUndefined()
+    expect(body(m.calls[1]!)).toEqual({ email: 'amina@nairobi-shop.test', country: 'KE', tenant_name: 'Nairobi Shop' })
+  })
+
+  it('a sign-up while invite-only answers the waiting list, not a session', async () => {
+    const m = mockFetch(json({ accepted: true, waitlisted: true, reason: 'access_allowlist' }, 202))
+    const c = createClient({ fetch: m.fetch })
+    const s = await identity.signup(c, { tenant_name: 'S', slug: 's', email: 'a@b.test', password: 'long-enough-pass', name: 'A', country: 'BD', accepted_terms_version: '2026-12-23' })
+    expect(signupWaitlisted(s)).toBe(true)
+    expect(needsEmailVerification(s)).toBe(false)
+    expect(s.token).toBe('')
+    expect(body(m.calls[0]!).accepted_terms_version).toBe('2026-12-23')
+    expect(signupWaitlisted({ access_token: 'jwt' })).toBe(false)
+  })
+
+  it('accepts the terms version in force on the authenticated API', async () => {
+    const m = mockFetch(new Response(null, { status: 204 }))
+    const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
+    await identity.acceptTerms(c, { version: '2027-01-10' })
+    expect(m.calls[0]!.url).toBe('/v1/identity/terms/accept')
+    expect(auth(m.calls[0]!)).toBe('Bearer jwt')
+    expect(body(m.calls[0]!)).toEqual({ version: '2027-01-10' })
+  })
+})
+
+// Beta E17: the workspace's activity log is a cursor page on the authenticated API, filtered by actor and action.
+describe('identity activity log', () => {
+  it('lists the page with its filters and cursor, and carries only who, what, which and when', async () => {
+    const row = { id: 'a1', at: '2026-12-23T10:00:00Z', actor: { type: 'user', id: 'u1', name: 'Nusrat' }, action: 'identity.api_key.created', resource: 'identity.api_key', resource_id: 'k1' }
+    const m = mockFetch(json({ data: [row], next_cursor: 'c2' }), json({ data: [], next_cursor: null }))
+    const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
+    const first = await identity.listAudit(c, { limit: 50, actor: 'u1', action: 'identity.' })
+    expect(first.data).toEqual([row])
+    expect(first.next_cursor).toBe('c2')
+    const url = new URL(m.calls[0]!.url, 'http://x')
+    expect(url.pathname).toBe('/v1/identity/audit')
+    expect(url.searchParams.get('limit')).toBe('50')
+    expect(url.searchParams.get('actor')).toBe('u1')
+    expect(url.searchParams.get('action')).toBe('identity.')
+    expect(auth(m.calls[0]!)).toBe('Bearer jwt')
+    const second = await identity.listAudit(c, { cursor: first.next_cursor })
+    expect(new URL(m.calls[1]!.url, 'http://x').searchParams.get('cursor')).toBe('c2')
+    expect(second.next_cursor).toBeNull()
+    expect(identityKeys.audit({ actor: 'u1' })).toEqual(['identity', 'audit', { actor: 'u1' }])
+  })
+})
+
+// Branch-scoped roles (public beta, B2): members and keys carry `branch_ids` (null = every branch), the invite and
+// the patch send them, and /me says which branches the session reaches.
+describe('identity branch-scoped roles', () => {
+  it('invites and patches a member with branches, and clears them with []', async () => {
+    const member = { id: 'u2', user_id: 'u2', email: 'till@shop.test', name: 'Till', roles: ['cashier'], branch_ids: ['b-ctg'], created_at: '', last_login_at: null, disabled_at: null }
+    const m = mockFetch(json({ member, created: true }, 201), json({ ...member, roles: ['branch_manager'], branch_ids: ['b-ctg', 'b-main'] }), json({ ...member, branch_ids: null }))
+    const c = createClient({ fetch: m.fetch, getToken: () => 't' })
+    const inv = await identity.inviteUser(c, { email: 'till@shop.test', name: 'Till', roles: ['cashier'], branch_ids: ['b-ctg'] })
+    expect(body(m.calls[0]!)).toMatchObject({ roles: ['cashier'], branch_ids: ['b-ctg'] })
+    expect(inv.member.branch_ids).toEqual(['b-ctg'])
+    const widened = await identity.updateUser(c, 'u2', { roles: ['branch_manager'], branch_ids: ['b-ctg', 'b-main'] })
+    expect(m.calls[1]!.init.method).toBe('PATCH')
+    expect(body(m.calls[1]!)).toEqual({ roles: ['branch_manager'], branch_ids: ['b-ctg', 'b-main'] })
+    expect(widened.branch_ids).toHaveLength(2)
+    const cleared = await identity.updateUser(c, 'u2', { branch_ids: [] })
+    expect(body(m.calls[2]!)).toEqual({ branch_ids: [] })
+    expect(cleared.branch_ids).toBeNull()
+  })
+
+  it('reads the session\'s branches from /me (null = every branch) and limits a key to branches', async () => {
+    const m = mockFetch(
+      json({ user: { id: 'u1' }, api_key: null, tenant: null, tenants: [], roles: ['cashier'], permissions: ['pos.sell'], platform_admin: false, modules: [], branch_ids: ['b-ctg'] }),
+      json({ user: { id: 'u1' }, api_key: null, tenant: null, tenants: [], roles: ['owner'], permissions: ['*'], platform_admin: false, modules: [] }),
+      json({ api_key: { id: 'k1', name: 'till', prefix: 'owletly_sk_x', roles: ['viewer'], branch_ids: ['b-ctg'], created_by: 'u1', created_at: '', last_used_at: null, revoked_at: null }, secret: 'owletly_sk_x.s' }, 201),
+    )
+    const c = createClient({ fetch: m.fetch, getToken: () => 't' })
+    expect(branchScopeOf(await identity.me(c))).toEqual(['b-ctg'])
+    expect(branchScopeOf(await identity.me(c))).toBeNull()
+    expect(branchScopeOf(undefined)).toBeNull()
+    const key = await identity.createApiKey(c, { name: 'till', roles: ['viewer'], branch_ids: ['b-ctg'] })
+    expect(body(m.calls[2]!)).toMatchObject({ branch_ids: ['b-ctg'] })
+    expect(key.api_key.branch_ids).toEqual(['b-ctg'])
   })
 })

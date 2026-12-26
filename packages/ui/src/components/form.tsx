@@ -1,5 +1,6 @@
 import {
   createContext,
+  type ComponentType,
   useContext,
   useId,
   type InputHTMLAttributes,
@@ -56,11 +57,7 @@ export function Field({ label, help, error, required = false, disabled = false, 
             {label ? (
               <label htmlFor={controlId} className={cn('text-sm font-medium text-fg', disabled && 'opacity-60')}>
                 {label}
-                {required ? (
-                  <span className="ml-0.5 text-fg-subtle" aria-hidden="true">
-                    *
-                  </span>
-                ) : null}
+                {required ? <RequiredMark /> : null}
               </label>
             ) : null}
             {inline && help ? (
@@ -102,6 +99,43 @@ export function useFieldControl<T extends { id?: string; 'aria-describedby'?: st
   }
 }
 
+/** A Field's own props, for a control and its field in one element (`TextField`, …): the field's classes are `fieldClassName`. */
+export type FieldOwnProps = Omit<FieldProps, 'children' | 'className' | 'disabled'> & { fieldClassName?: string }
+
+/**
+ * One control in its Field (compaction R3): `<TextField label="Name" error={…} value={…} onChange={…} />`. The field
+ * takes its own props (`required` and `id` reach the control through it, as they always did); everything else goes to
+ * the control, `className` and `disabled` too (the label of a disabled control stays as it is, as the console has
+ * always drawn it; a whole field greyed out is still `<Field disabled>`).
+ */
+export function fieldOf<P extends object>(Control: ComponentType<P>) {
+  return function ControlField({ label, help, error, required, id, inline, labelAside, fieldClassName, ...control }: FieldOwnProps & P) {
+    return (
+      <Field label={label} help={help} error={error} required={required} id={id} inline={inline} labelAside={labelAside} className={fieldClassName}>
+        <Control {...(control as P)} />
+      </Field>
+    )
+  }
+}
+
+/** The asterisk after a required field's label (hidden from screen readers: the control itself says required). */
+export function RequiredMark() {
+  return (
+    <span className="ml-0.5 text-fg-subtle" aria-hidden="true">
+      *
+    </span>
+  )
+}
+
+/** A fieldset's error under it, for its aria-describedby. */
+export function FieldsetError({ id, children }: { id: string; children: ReactNode }) {
+  return children ? (
+    <p id={`${id}-error`} role="alert" className="text-xs font-medium text-down">
+      {children}
+    </p>
+  ) : null
+}
+
 // ───────────────────────────── Input ─────────────────────────────
 
 // Focus cue: the border turns the focus colour (≥ 4.6:1), the soft ring only frames it. An invalid field keeps its red
@@ -112,6 +146,16 @@ const CONTROL =
   'hover:border-fg-faint/70 focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 ' +
   'aria-invalid:border-down aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down ' +
   'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-70 read-only:bg-surface-2/60'
+
+// A width utility of the caller's (`w-16`, `sm:w-40`, `w-[7ch]`, `w-auto!`). cn never resolves conflicts, so a control
+// given one drops its own `w-full`: which of two widths wins would otherwise depend on the order of the generated CSS
+// (BUG-1332: `<Input className="w-16" />` stayed full width).
+const WIDTH = /(?:^|\s)!?(?:[a-z0-9-]+:)*!?w-\S+/
+
+/** The control's classes for a caller's className: without `w-full` when the caller sets a width. */
+function controlClass(className?: string): string {
+  return className && WIDTH.test(className) ? CONTROL.replace('w-full ', '') : CONTROL
+}
 
 export type ControlSize = 'sm' | 'md' | 'lg'
 const INPUT_SIZE: Record<ControlSize, string> = {
@@ -131,7 +175,7 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 
 export function Input({ size = 'md', leading, trailing, className, ...props }: InputProps) {
   const p = useFieldControl(props)
-  if (!leading && !trailing) return <input className={cn(CONTROL, INPUT_SIZE[size], className)} {...p} />
+  if (!leading && !trailing) return <input className={cn(controlClass(className), INPUT_SIZE[size], className)} {...p} />
   return (
     <div className={cn('relative flex items-center', className)}>
       {leading ? (
@@ -152,7 +196,7 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
 
 export function Textarea({ className, rows = 4, ...props }: TextareaProps) {
   const p = useFieldControl(props)
-  return <textarea rows={rows} className={cn(CONTROL, 'min-h-20 px-3 py-2 text-sm leading-relaxed', className)} {...p} />
+  return <textarea rows={rows} className={cn(controlClass(className), 'min-h-20 px-3 py-2 text-sm leading-relaxed', className)} {...p} />
 }
 
 export interface SelectOption {
@@ -282,3 +326,7 @@ export function Switch({ checked, onCheckedChange, size = 'md', tone = 'accent',
     </button>
   )
 }
+
+export const TextField = fieldOf(Input)
+export const TextareaField = fieldOf(Textarea)
+export const SelectField = fieldOf(Select)

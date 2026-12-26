@@ -9,7 +9,7 @@ import type { Catalog, CatalogModule, ModuleChange, Quote, Subscription } from '
  */
 
 /** Suites in the family order (Owletly base first, then owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR). */
-export const SUITE_ORDER = ['Owletly', 'owlERP', 'owlKEEPER', 'owlLIVE', 'owlEDU', 'owlXR'] as const
+const SUITE_ORDER = ['Owletly', 'owlERP', 'owlKEEPER', 'owlLIVE', 'owlEDU', 'owlXR'] as const
 
 export interface Selection {
   /** Paid modules picked (core modules are always in; required ones are added). */
@@ -83,7 +83,7 @@ export function dependentsOf(code: string, picked: readonly string[], catalog: P
   return picked.filter((p) => p !== code && requiresClosure(p, catalog).includes(code))
 }
 
-export interface ToggleResult {
+interface ToggleResult {
   selection: Selection
   /** Added because the toggled module needs them. */
   alsoAdded: string[]
@@ -108,11 +108,6 @@ export function toggle(sel: Selection, code: string, catalog: Pick<Catalog, 'mod
   return { selection: { ...sel, modules: unique([...sel.modules, ...alsoAdded, code]) }, alsoAdded, alsoRemoved: [] }
 }
 
-/** The selection a bundle stands for (its modules; free switches kept). */
-export function bundleSelection(sel: Selection, modules: readonly string[]): Selection {
-  return { ...sel, modules: unique([...modules]) }
-}
-
 /** Same modules and switches, ignoring order: has the owner changed anything? */
 export function sameSelection(a: Selection, b: Selection): boolean {
   const eq = (x: readonly string[], y: readonly string[]) => x.length === y.length && [...x].sort().join() === [...y].sort().join()
@@ -126,7 +121,7 @@ export function isOn(m: Pick<CatalogModule, 'code' | 'kind'>, sel: Selection): b
   return sel.modules.includes(m.code)
 }
 
-export interface SuiteGroup {
+interface SuiteGroup {
   suite: string
   modules: CatalogModule[]
 }
@@ -153,13 +148,13 @@ export function listNames(codes: readonly string[], nameOf: (code: string) => st
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-export interface ChangeLine {
+interface ChangeLine {
   /** `now`: happens when the owner confirms (or pays); `later`: at the period end / renewal; `money`: what is charged. */
   when: 'now' | 'later' | 'money' | 'none'
   text: string
 }
 
-export interface ChangeCopy {
+interface ChangeCopy {
   lines: ChangeLine[]
   /** The commit button's label. */
   action: string
@@ -169,7 +164,7 @@ export interface ChangeCopy {
   nothing: boolean
 }
 
-export type QuoteTax = Pick<Quote['tax'], 'status' | 'inclusive' | 'code' | 'rate_bps' | 'label'>
+type QuoteTax = Pick<Quote['tax'], 'status' | 'inclusive' | 'code' | 'rate_bps' | 'label'>
 
 /**
  * How an amount of the quote stands on tax, for "You pay Tk 4,970 now, <this>" (review 2: the configurator said "tax

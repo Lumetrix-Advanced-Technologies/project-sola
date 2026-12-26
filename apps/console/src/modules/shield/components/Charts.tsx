@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { Decision, Stats } from '@owletly/sdk/modules/shield'
 import { cn } from '@owletly/ui'
 import { DECISION, DECISIONS } from '../lib/labels'
 import { count, pct } from '../lib/format'
+import { ChartTable, ChartToggle, useChartWidth } from '../../../lib/chart'
 
 export interface TrendPoint {
   label: string
@@ -14,20 +15,7 @@ export interface TrendPoint {
 }
 
 /** Weeks with fewer finished orders than this are drawn hollow: the rate is too noisy to read. */
-export const SMALL_SAMPLE = 5
-
-function useWidth(min = 280) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(640)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => e && setWidth(Math.max(min, Math.round(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [min])
-  return [ref, width] as const
-}
+const SMALL_SAMPLE = 5
 
 function niceTop(v: number): number {
   for (const t of [0.1, 0.2, 0.25, 0.4, 0.5, 0.6, 0.8, 1]) if (v <= t) return t
@@ -40,9 +28,9 @@ function niceTop(v: number): number {
  * view carries the same numbers.
  */
 export function RefusalTrend({ points, prior }: { points: TrendPoint[]; prior?: number }) {
-  const [wrap, width] = useWidth()
-  const [hover, setHover] = useState<number | null>(null)
   const [table, setTable] = useState(false)
+  const [wrap, width] = useChartWidth(280, { watch: table })
+  const [hover, setHover] = useState<number | null>(null)
   const height = 200
   const pad = { l: 40, r: 12, t: 14, b: 24 }
   const innerW = width - pad.l - pad.r
@@ -82,49 +70,21 @@ export function RefusalTrend({ points, prior }: { points: TrendPoint[]; prior?: 
           {count(totalRefused)} of {count(totalFinished)} finished parcels came back over {points.length} weeks
           {prior !== undefined ? `; dashed level: your model's starting belief (${pct(prior, 0)})` : ''}
         </span>
-        <button
-          type="button"
-          onClick={() => setTable((t) => !t)}
-          aria-pressed={table}
-          className="rounded-sm text-xs text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]"
-        >
-          {table ? 'Show chart' : 'Show as table'}
-        </button>
+        <ChartToggle table={table} onToggle={() => setTable((t) => !t)} ring="focus-visible:ring-[var(--shield-ink)]" />
       </div>
       {table ? (
-        <div className="owletly-scroll relative max-h-72 overflow-auto rounded-md border border-line">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Weekly refusal rate</caption>
-            <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">
-              <tr>
-                <th scope="col" className="px-3 py-1.5 text-left font-medium">
-                  Week
-                </th>
-                <th scope="col" className="px-3 py-1.5 text-right font-medium">
-                  Finished
-                </th>
-                <th scope="col" className="px-3 py-1.5 text-right font-medium">
-                  Came back
-                </th>
-                <th scope="col" className="px-3 py-1.5 text-right font-medium">
-                  Rate
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...points].reverse().map((p) => (
-                <tr key={p.label} className="border-t border-line">
-                  <th scope="row" className="px-3 py-1.5 text-left font-normal text-fg">
-                    {p.label}
-                  </th>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{p.finished}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{p.refused}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{p.rate === null ? '—' : pct(p.rate)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ChartTable caption="Weekly refusal rate" head={['Week', 'Finished', 'Came back', 'Rate']}>
+          {[...points].reverse().map((p) => (
+            <tr key={p.label} className="border-t border-line">
+              <th scope="row" className="px-3 py-1.5 text-left font-normal text-fg">
+                {p.label}
+              </th>
+              <td className="px-3 py-1.5 text-right tabular-nums">{p.finished}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{p.refused}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">{p.rate === null ? '—' : pct(p.rate)}</td>
+            </tr>
+          ))}
+        </ChartTable>
       ) : (
         <div ref={wrap} className="relative">
           <svg

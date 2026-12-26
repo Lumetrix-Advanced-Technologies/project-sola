@@ -4,7 +4,7 @@ import { KeyRound, RotateCcw } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type LayerMeta, type SettingsView } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Skeleton, Textarea, splitPointer, useToast, type Change, type JSONSchema } from '@owletly/ui'
+import { Badge, Button, Card, CardHeader, ConfirmDialog, DateTime, SectionCard, Skeleton, TextareaField, splitPointer, useToast, type Change, type JSONSchema } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ProblemNotice } from '../../components/QueryState'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
@@ -125,16 +125,14 @@ export function SettingsTab({ module: m, tenantId, setTenantId }: ModuleTabProps
         ) : null}
 
         {q.isPending ? (
-          <Card>
-            <CardBody className="flex flex-col gap-5">
-              {Array.from({ length: 5 }, (_, i) => (
-                <div key={i} className="flex flex-col gap-2">
-                  <Skeleton className="h-4 w-40" />
-                  <Skeleton className="h-9 w-full max-w-md" />
-                </div>
-              ))}
-            </CardBody>
-          </Card>
+          <SectionCard bodyClassName="flex flex-col gap-5">
+            {Array.from({ length: 5 }, (_, i) => (
+              <div key={i} className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-9 w-full max-w-md" />
+              </div>
+            ))}
+          </SectionCard>
         ) : q.isError ? (
           <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
         ) : (
@@ -215,9 +213,7 @@ export function SettingsTab({ module: m, tenantId, setTenantId }: ModuleTabProps
           toast({ tone: 'ok', title: 'Layer reset', description: scope ? scopeLabel : 'Global layer' })
         }}
       >
-        <Field label="Reason" help="Recorded in the audit log.">
-          <Textarea rows={2} value={resetReason} onChange={(e) => setResetReason(e.target.value)} />
-        </Field>
+        <TextareaField label="Reason" help="Recorded in the audit log." rows={2} value={resetReason} onChange={(e) => setResetReason(e.target.value)} />
       </ConfirmDialog>
     </div>
   )

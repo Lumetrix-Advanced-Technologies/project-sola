@@ -23,7 +23,7 @@ No inventory and no fulfillment capability (digital goods; Whop's shipment API i
 
 ## 2. Version
 
-- REST API v1, **pinned with `Api-Version-Date: 2026-12-04-1`** (the version the OpenAPI document described on 2026-12-04). Without the header Whop serves the original `2025-01-01` shapes; an unknown date is a 400 listing the supported versions [P: W3]. An operator may override the pin with `connect.set_app_credentials` `api_version` (a `YYYY-MM-DD[-n]` value).
+- REST API v1, **pinned with `Api-Version-Date: 2026-12-04-1`** (the version the OpenAPI document described on 2026-12-04). Without the header Whop serves the original `2025-01-01` shapes; an unknown date is a 400 listing the supported versions [P: W3]. An operator may override the pin with `connect.set_app_extras` `api_version` (a `YYYY-MM-DD[-n]` value).
 - Webhook envelope `api_version: v1` (Standard Webhooks). The legacy `v2` / `v5` webhook formats do not use Standard Webhooks signatures and **stop receiving events after 2026-12-06** [P: W2]. The provider profile pins the same version (`2026-12-04-1`, run 2).
 - Sandbox: `https://sandbox-api.whop.com/api/v1`, separate accounts, keys and webhooks, no real money [P: W1]. The adapter's base-URL override points at it.
 
@@ -69,7 +69,7 @@ No inventory and no fulfillment capability (digital goods; Whop's shipment API i
 ## 7. Webhooks (Standard Webhooks)
 
 - Headers `webhook-id`, `webhook-timestamp` (Unix seconds), `webhook-signature` (`v1,<base64>`, space separated when several) — contractually frozen across versions [P: W2].
-- Signature: HMAC-SHA256 over `"{webhook-id}.{webhook-timestamp}.{raw body}"`, key = the **`ws_…` secret as given** (a Standard Webhooks `whsec_…` secret is base64 key material and is also accepted), compared in constant time; reject timestamps more than 5 minutes off (connect's `webhook_replay_window_seconds`) [P: W2]. Secrets tried: the app's webhook secret, then the client secret (rotation).
+- Signature: HMAC-SHA256 over `"{webhook-id}.{webhook-timestamp}.{raw body}"`, key = the **`ws_…` secret as given** (a Standard Webhooks `whsec_…` secret is base64 key material and is also accepted), compared in constant time; reject timestamps more than 5 minutes off (connect's `webhook_replay_window_seconds`) [P: W2]. Secrets tried: the app's webhook secret (`OWLETLY_WHOP_WEBHOOK_SECRET`, D-1676), then the client secret (rotation); without the environment's app every delivery is refused 401 (`TestPlatformEnvWhopWebhookSecret`).
 - Envelope `{id, type, api_version, api_version_date, timestamp, account_id | company_id (older pins), data}`; routing by `account_id`. Deliveries are at least once (dedupe by `webhook-id`), retried ~3 days, unordered; endpoints failing 72 h are disabled [P: W2].
 
 | Whop event | normalised topic | object pulled |
@@ -95,7 +95,7 @@ No inventory and no fulfillment capability (digital goods; Whop's shipment API i
 1. Create the **Whop app** in the developer dashboard; add the redirect URI `<callback_base_url>/public/v1/connect/oauth/callback` (exact match) and the permissions of §3 with a justification each (required for the App Store listing) [P: W4].
 2. Test end to end in the **sandbox** (separate dashboard and keys).
 3. Create the webhook with `api_version: v1` and `api_version_date` pinned, URL `<public base>/hooks/connect/whop`, events of §7; store the `ws_…` secret (shown once) [P: W2].
-4. `connect.set_app_credentials` (platform `whop`): `client_id` = `app_…`, `webhook_secret` = `ws_…`, optional `api_version`.
+4. `OWLETLY_WHOP_CLIENT_ID` = `app_…`, `OWLETLY_WHOP_CLIENT_SECRET` and the `ws_…` webhook signing secret as `OWLETLY_WHOP_WEBHOOK_SECRET` in the server's `.env` (D-1676; `deploy/prod/.env.example` §5.7; the webhook secret is optional in the block, so the app polls until step 3 is done), optional `api_version` with `connect.set_app_extras`. `gen-secrets.sh --check` refuses a webhook secret that is neither `ws_…` nor `whsec_…`.
 5. If Owletly is listed in the Whop App Store: app review against the listing requirements — **founders' question F-6** (list publicly, or connect only Owletly's own merchants?). Then switch `connect.whop.enabled` on.
 
 ## 10. Sources (all read 2026-12-04)

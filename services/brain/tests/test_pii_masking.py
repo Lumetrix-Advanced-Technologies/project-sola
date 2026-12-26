@@ -10,7 +10,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from owletly_brain.reply import generate_reply, mask_personal_data
+from owletly_brain.prompting import mask_personal_data
+from owletly_brain.reply import generate_reply
 
 from .conftest import FakeLLM
 

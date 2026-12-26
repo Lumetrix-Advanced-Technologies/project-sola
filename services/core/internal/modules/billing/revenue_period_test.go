@@ -7,12 +7,14 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
-// BUG-0548: month rows are counted in each holder's time zone (patiHash: Asia/Dhaka, UTC+6; Lumetrix: Australia/Sydney,
-// UTC+11 in summer), so a period given as calendar dates is those days in each holder's zone too: an invoice issued at
+// BUG-0548: month rows are counted in each rail's filing time zone (Bangladesh rail: Asia/Dhaka, UTC+6; international rail: Australia/Sydney,
+// UTC+11 in summer), so a period given as calendar dates is those days in each rail's zone too: an invoice issued at
 // 01:00 on 1 December in Dhaka (30 November in UTC) belongs to December, and a December report never carries a
-// "2027-01" row. A period given as instants keeps instant semantics (the same bounds for every holder).
+// "2027-01" row. A period given as instants keeps instant semantics (the same bounds for every rail). The one holder
+// (Lumetrix, ADR-0028) has a row per currency, each counted in its rail's zone. The test keeps its BUG-0548 name.
 func TestRevenuePeriodFollowsEachHoldersDays(t *testing.T) {
 	cfg := revCfg(t)
 	cfg.Reporting.Currency = "BDT"
@@ -44,9 +46,7 @@ func TestRevenuePeriodFollowsEachHoldersDays(t *testing.T) {
 	report := func(q contracts.RevenueQuery) contracts.RevenueReport {
 		t.Helper()
 		q, err := normaliseRevenueQuery(q, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return buildRevenue(q, cfg, f, q.To)
 	}
 	plans := func(rep contracts.RevenueReport) map[string]string {
@@ -70,17 +70,17 @@ func TestRevenuePeriodFollowsEachHoldersDays(t *testing.T) {
 	}
 	got := plans(dec)
 	if got["dec-first"] != "2026-12" || got["au-dec-first"] != "2026-12" || got["dec-open"] != "2026-12" || len(got) != 3 {
-		t.Fatalf("December by each holder's days: %v", got)
+		t.Fatalf("December by each rail's days: %v", got)
 	}
-	pati, lum := holderRow(dec, contracts.HolderPatiHash, "BDT"), holderRow(dec, contracts.HolderLumetrix, "AUD")
+	bdt, aud := holderRow(dec, contracts.HolderLumetrix, "BDT"), holderRow(dec, contracts.HolderLumetrix, "AUD")
 	// Dhaka's December: the 1 Dec 01:00 invoice and the open one; the refund of 1 Dec 00:30; outstanding at Dhaka's 1 Jan
-	if pati.InvoicedMinor != 2*149_000 || pati.CollectedMinor != 149_000 || pati.OutstandingMinor != 149_000 || pati.RefundedMinor != 1000 ||
-		lum.InvoicedMinor != 5900 || lum.CollectedMinor != 5900 || !dec.Reconciliation.Balanced {
-		t.Fatalf("December figures: patiHash %+v Lumetrix %+v", pati.RevenueFigures, lum.RevenueFigures)
+	if bdt.InvoicedMinor != 2*149_000 || bdt.CollectedMinor != 149_000 || bdt.OutstandingMinor != 149_000 || bdt.RefundedMinor != 1000 ||
+		aud.InvoicedMinor != 5900 || aud.CollectedMinor != 5900 || !dec.Reconciliation.Balanced {
+		t.Fatalf("December figures: BDT %+v AUD %+v", bdt.RevenueFigures, aud.RevenueFigures)
 	}
 	nov := report(contracts.RevenueQuery{FromDate: "2026-11-01", ToDate: "2026-12-01"})
 	if got := plans(nov); got["nov-last"] != "2026-11" || len(got) != 1 {
-		t.Fatalf("November by each holder's days: %v", got)
+		t.Fatalf("November by each rail's days: %v", got)
 	}
 	for _, r := range nov.Rows {
 		if r.Month != "2026-11" {
@@ -88,8 +88,8 @@ func TestRevenuePeriodFollowsEachHoldersDays(t *testing.T) {
 		}
 	}
 
-	// instants keep instant semantics (the period is the same for every holder): UTC December holds the invoices issued
-	// on 31 December in UTC, labelled with the holders' January, and misses 1 December in Dhaka and Sydney
+	// instants keep instant semantics (the period is the same for every rail): UTC December holds the invoices issued
+	// on 31 December in UTC, labelled with the rails' January, and misses 1 December in Dhaka and Sydney
 	inst := report(contracts.RevenueQuery{From: utc(12, 1, 0), To: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)})
 	if got := plans(inst); got["jan-first"] != "2027-01" || got["au-jan-first"] != "2027-01" || got["dec-first"] != "" || inst.FromDate != "" {
 		t.Fatalf("instant period: %v", got)
@@ -117,7 +117,7 @@ func TestRevenuePeriodFollowsEachHoldersDays(t *testing.T) {
 		t.Error("tax summary without to_date accepted")
 	}
 
-	// each holder's bounds, and the envelope that loads them all
+	// each rail's bounds, and the envelope that loads them all
 	hs := holders(cfg)
 	dhaka, syd := hs.span("bkash", utc(12, 1, 0), utc(12, 2, 0), true), hs.span("stripe", utc(12, 1, 0), utc(12, 2, 0), true)
 	if !dhaka.from.Equal(utc(11, 30, 18)) || !syd.from.Equal(utc(11, 30, 13)) || !syd.to.Equal(utc(12, 1, 13)) {
@@ -146,9 +146,7 @@ func TestRevenuePeriodVoidAfterThePeriodEnd(t *testing.T) {
 	report := func(from, to string, inv revInvoice) contracts.RevenueFigures {
 		t.Helper()
 		q, err := normaliseRevenueQuery(contracts.RevenueQuery{FromDate: from, ToDate: to}, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rep := buildRevenue(q, cfg, revFacts{Invoices: []revInvoice{inv}}, q.To)
 		if !rep.Reconciliation.Balanced {
 			t.Fatalf("%s..%s unbalanced %v", from, to, rep.Reconciliation.Mismatches)
@@ -158,7 +156,7 @@ func TestRevenuePeriodVoidAfterThePeriodEnd(t *testing.T) {
 				t.Fatalf("%s..%s has a %s row", from, to, r.Month)
 			}
 		}
-		return holderRow(rep, contracts.HolderPatiHash, "BDT").RevenueFigures
+		return holderRow(rep, contracts.HolderLumetrix, "BDT").RevenueFigures
 	}
 	before, after := report("2026-11-01", "2026-11-25", open), report("2026-11-01", "2026-11-25", void)
 	if after != before || after.InvoicedMinor != 149_000 || after.InvoicedNetMinor != 129_565 || after.Invoices != 1 ||
@@ -186,9 +184,7 @@ func TestRevenuePeriodVoidAfterThePeriodEnd(t *testing.T) {
 func mustTaxQuery(t *testing.T, q contracts.TaxSummaryQuery) contracts.TaxSummaryQuery {
 	t.Helper()
 	q, err := normaliseTaxQuery(q)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return q
 }
 
@@ -273,10 +269,8 @@ func TestTaxSummaryVoidsReverseInTheMonthVoided(t *testing.T) {
 	// the revenue report agrees month by month
 	for _, m := range [][2]string{{"2026-11-01", "2026-12-01"}, {"2026-12-01", "2027-01-01"}} {
 		q, err := normaliseRevenueQuery(contracts.RevenueQuery{FromDate: m[0], ToDate: m[1]}, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fig := holderRow(buildRevenue(q, cfg, f, q.To), contracts.HolderPatiHash, "BDT").RevenueFigures
+		must.NoErr(t, err)
+		fig := holderRow(buildRevenue(q, cfg, f, q.To), contracts.HolderLumetrix, "BDT").RevenueFigures
 		sum := summary(m[0], m[1]).Rows[0]
 		if fig.InvoicedTaxMinor != sum.TaxMinor || fig.VoidedTaxMinor != sum.VoidedTaxMinor || fig.Voids != sum.Voids {
 			t.Fatalf("%s: revenue %+v, tax summary %+v", m[0], fig, sum)

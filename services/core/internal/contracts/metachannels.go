@@ -42,10 +42,13 @@ type MetaChannels interface {
 	SimulateMetaInbound(ctx context.Context, tenantID uuid.UUID, in MetaSimulatedInbound) (MetaSimulatedResult, error)
 }
 
+// MetaKind is one of the meta connect kinds below.
+type MetaKind = string
+
 // Meta connect kinds.
 const (
-	MetaKindFacebook = "facebook" // Pages + Instagram (Facebook Login for Business)
-	MetaKindWhatsApp = "whatsapp" // WhatsApp Embedded Signup v4
+	MetaKindFacebook MetaKind = "facebook" // Pages + Instagram (Facebook Login for Business)
+	MetaKindWhatsApp MetaKind = "whatsapp" // WhatsApp Embedded Signup v4
 )
 
 // MetaStartInput opens a consent session. ReturnURL is where the TEST consent page sends the owner back (the
@@ -60,10 +63,10 @@ type MetaStartInput struct {
 
 // MetaStart is what the console needs to run the consent step.
 type MetaStart struct {
-	Kind      string    `json:"kind"`
-	Mode      string    `json:"mode"` // simulator | live
-	State     string    `json:"state"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Kind      MetaKind        `json:"kind"`
+	Mode      IntegrationMode `json:"mode"` // simulator | live
+	State     string          `json:"state"`
+	ExpiresAt time.Time       `json:"expires_at"`
 	// Simulator: the TEST consent page.
 	ConsentURL string `json:"consent_url,omitempty"`
 	// Live: FB.init / FB.login parameters (Facebook Login for Business with config_id, response_type=code,
@@ -104,11 +107,11 @@ type MetaDisconnectInput struct {
 
 // MetaSimulatedInbound is a simulated customer message or comment.
 type MetaSimulatedInbound struct {
-	AssetID  uuid.UUID `json:"asset_id"`
-	Kind     string    `json:"kind"` // message (default) | comment
+	AssetID  uuid.UUID `json:"asset_id" ts:"!"`
+	Kind     string    `json:"kind" ts:"'comment' | 'message'"` // message (default) | comment
 	SenderID string    `json:"sender_id,omitempty"`
 	Name     string    `json:"sender_name,omitempty"`
-	Text     string    `json:"text"`
+	Text     string    `json:"text" ts:"!"`
 	AdID     string    `json:"ad_id,omitempty"` // a click-to-message ad referral
 }
 
@@ -124,20 +127,20 @@ type MetaSimulatedResult struct {
 
 // MetaLogin is one Meta login (a Facebook Login for Business grant or a WhatsApp business token).
 type MetaLogin struct {
-	ID            uuid.UUID  `json:"id"`
-	Kind          string     `json:"kind"`
-	ExternalID    string     `json:"external_id"` // Meta user / system user id, or the WABA id
-	Name          string     `json:"name"`
-	BusinessID    string     `json:"business_id,omitempty"`
-	Mode          string     `json:"mode"`
-	TokenType     string     `json:"token_type"`
-	TokenHint     string     `json:"token_hint"`
-	Scopes        []string   `json:"scopes"`
-	ExpiresAt     *time.Time `json:"expires_at,omitempty"` // nil = never expires
-	Status        string     `json:"status"`               // active | reauth_required | disconnected
-	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
-	LastError     string     `json:"last_error,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
+	ID            uuid.UUID       `json:"id"`
+	Kind          MetaKind        `json:"kind"`
+	ExternalID    string          `json:"external_id"` // Meta user / system user id, or the WABA id
+	Name          string          `json:"name"`
+	BusinessID    string          `json:"business_id,omitempty"`
+	Mode          IntegrationMode `json:"mode"`
+	TokenType     string          `json:"token_type"`
+	TokenHint     string          `json:"token_hint"`
+	Scopes        []string        `json:"scopes"`
+	ExpiresAt     *time.Time      `json:"expires_at,omitempty"`        // nil = never expires
+	Status        string          `json:"status" ts:"MetaStatusValue"` // active | reauth_required | disconnected
+	LastCheckedAt *time.Time      `json:"last_checked_at,omitempty"`
+	LastError     string          `json:"last_error,omitempty"`
+	CreatedAt     time.Time       `json:"created_at"`
 }
 
 // MetaAsset is a connected Page, Instagram account or WhatsApp number.
@@ -145,19 +148,19 @@ type MetaAsset struct {
 	ID                uuid.UUID         `json:"id"`
 	LoginID           uuid.UUID         `json:"login_id"`
 	ChannelAccountID  *uuid.UUID        `json:"channel_account_id,omitempty"`
-	Channel           string            `json:"channel"`    // messenger | instagram | whatsapp
-	AccountID         string            `json:"account_id"` // page id / Instagram account id / phone number id
+	Channel           string            `json:"channel" ts:"MetaChannel"` // messenger | instagram | whatsapp
+	AccountID         string            `json:"account_id"`               // page id / Instagram account id / phone number id
 	ParentID          string            `json:"parent_id,omitempty"`
 	Name              string            `json:"name"`
 	Info              map[string]string `json:"info,omitempty"` // username, display number, verified name, quality rating
-	Status            string            `json:"status"`
+	Status            string            `json:"status" ts:"MetaStatusValue"`
 	TokenHint         string            `json:"token_hint"`
 	TokenExpiresAt    *time.Time        `json:"token_expires_at,omitempty"`
 	TokenValid        bool              `json:"token_valid"`
 	TokenCheckedAt    *time.Time        `json:"token_checked_at,omitempty"`
 	SubscribedFields  []string          `json:"subscribed_fields"`
-	SubscriptionState string            `json:"subscription_state"` // unknown | subscribed | partial | failed | unsubscribed
-	RegistrationState string            `json:"registration_state"` // not_applicable | pending | registered | failed | expired
+	SubscriptionState string            `json:"subscription_state" ts:"MetaSubscriptionState"` // unknown | subscribed | partial | failed | unsubscribed
+	RegistrationState string            `json:"registration_state" ts:"MetaRegistrationState"` // not_applicable | pending | registered | failed | expired
 	RegisterBy        *time.Time        `json:"register_by,omitempty"`
 	LastError         string            `json:"last_error,omitempty"`
 	ReauthRequired    bool              `json:"reauth_required"`
@@ -166,7 +169,7 @@ type MetaAsset struct {
 // MetaCAPIStatus summarises Conversions API events (closer settings capi_mode, flag closer.capi).
 type MetaCAPIStatus struct {
 	Enabled bool   `json:"enabled"`
-	Mode    string `json:"mode"` // off | meta_sources | all_orders
+	Mode    string `json:"mode" ts:"CAPIMode"` // off | meta_sources | all_orders
 	Sent24h int    `json:"sent_24h"`
 	Failed  int    `json:"failed_24h"`
 	Pending int    `json:"pending"`
@@ -174,12 +177,15 @@ type MetaCAPIStatus struct {
 
 // MetaConnectStatus is the owner's view of Meta connect.
 type MetaConnectStatus struct {
-	Mode     string `json:"mode"`
-	Enabled  bool   `json:"enabled"`   // flag closer.meta_connect
-	AppReady bool   `json:"app_ready"` // live: owletly's Meta app is configured
-	// AppSource says where owletly's Meta app comes from (added 2026-12-04): "connect_app_credentials" (the operator's
-	// connect.set_app_credentials for meta_catalog), "closer_settings" (development fallback) or "" (none).
-	AppSource    string         `json:"app_source,omitempty"`
+	Mode     IntegrationMode `json:"mode"`
+	Enabled  bool            `json:"enabled"`   // flag closer.meta_connect
+	AppReady bool            `json:"app_ready"` // live: owletly's Meta app is configured
+	// AppSource says where owletly's Meta app comes from (added 2026-12-04): "platform_env" (the server environment's
+	// OWLETLY_META_APP_ID / _APP_SECRET / _VERIFY_TOKEN, D-1676; the one source of the app's id and secret since
+	// 2026-12-22, CRED-2), "closer_settings" (closer's meta_app_id setting: the public id alone, a development fallback
+	// that is never ready without the environment) or "" (none). The sealed connect row of the pre-D-1676 flow
+	// ("connect_app_credentials") is gone.
+	AppSource    string         `json:"app_source,omitempty" ts:"'closer_settings' | 'platform_env'"`
 	GraphVersion string         `json:"graph_version"` // pinned Graph API version
 	Logins       []MetaLogin    `json:"logins"`
 	Assets       []MetaAsset    `json:"assets"`

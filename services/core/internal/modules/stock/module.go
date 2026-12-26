@@ -1,9 +1,10 @@
-// Package stock is the "owletly stock" module: catalog (with seasonal / event pricing), warehouses and
+// Package stock is the "owletly stock" module: catalog (with seasonal / event pricing), branches, warehouses and
 // locations, Odoo-style double-entry stock moves, race-safe reservations, lots/serials, reorder rules and
-// purchase orders. It provides contracts.Catalog and contracts.Inventory.
+// purchase orders. It provides contracts.Catalog, contracts.Inventory, contracts.Branches and contracts.PurchaseOrders.
 //
 // Files: domain.go (types, validation) · pricing.go (pure pricing engine) · store*.go (SQL) ·
-// service.go (catalog + pricing use-cases) · service_inventory.go (warehouses, moves, reservations) ·
+// service.go (catalog + pricing use-cases) · service_branch.go (branches) · service_inventory.go (warehouses, moves, reservations) ·
+// transfers.go (branch transfers through transit) · branch_pricing.go (branch prices and branch promotions) ·
 // service_purchase.go (reorder rules, purchase orders) · search.go (hybrid search, embeddings) ·
 // jobs.go (TTL expiry, tenant tick chain, season alerts) · ports.go (contract adapters) ·
 // events.go (subscriptions) · http.go (REST API /v1/stock) · seed.go (demo tenant).
@@ -40,58 +41,8 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-func num(min, max float64, desc string) map[string]any {
-	return map[string]any{"type": "number", "minimum": min, "maximum": max, "description": desc}
-}
-
 func integer(min, max int, desc string) map[string]any {
 	return map[string]any{"type": "integer", "minimum": min, "maximum": max, "description": desc}
-}
-
-var settingsSchema = map[string]any{
-	"type":                 "object",
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"default_warehouse_code": map[string]any{"type": "string", "pattern": "^[A-Z0-9][A-Z0-9_-]{0,31}$",
-			"description": "Warehouse used when a reservation, PO or reorder rule names none (and created on tenant provisioning)."},
-		"reservation_ttl_minutes": integer(0, 10080,
-			"Hold time for reservations that ask for the default TTL (live-stream locks, carts). 0 = no expiry."),
-		"allow_negative_stock": map[string]any{"type": "boolean",
-			"description": "Allow moves and reservations beyond on-hand stock (quants may go negative)."},
-		"low_stock_threshold": num(0, 1000000,
-			"Available quantity under which products WITHOUT a reorder rule raise stock.reorder.triggered. 0 = off."),
-		"season_alert_days_before": integer(0, 120,
-			"Days before a seasonal product's season starts to publish stock.season.starting (re-engagement)."),
-		"pricing_timezone": map[string]any{"type": "string", "minLength": 1, "maxLength": 64,
-			"description": "IANA time zone for season months and business dates (unknown zones fall back to Asia/Dhaka)."},
-		"search_vector_weight":         num(0, 1, "Weight of embedding (cosine) similarity in hybrid search; trigram gets 1 − w."),
-		"search_min_similarity":        num(0, 1, "Minimum trigram score for a search hit."),
-		"search_vector_min_similarity": num(0, 1, "Minimum cosine similarity for a vector-only search hit."),
-		"event_price_rounding_minor": integer(1, 100000,
-			"Percent-off event prices are rounded (half away from zero) to this many minor units (100 = ৳1)."),
-		"tick_interval_minutes": integer(5, 1440,
-			"How often the per-tenant sweep runs (overdue reservations, reorder rules, season alerts)."),
-		"auto_return_on_refusal": map[string]any{"type": "boolean",
-			"description": "Book dispatched goods back into stock when an order is refused or returned."},
-		"restock_customer_returns": map[string]any{"type": "boolean",
-			"description": "Book customer returns (sales.return.received with restock) back into stock, up to what was shipped."},
-	},
-}
-
-var settingsDefaults = map[string]any{
-	"default_warehouse_code":       "MAIN",
-	"reservation_ttl_minutes":      30,
-	"allow_negative_stock":         false,
-	"low_stock_threshold":          5,
-	"season_alert_days_before":     14,
-	"pricing_timezone":             "Asia/Dhaka",
-	"search_vector_weight":         0.5,
-	"search_min_similarity":        0.15,
-	"search_vector_min_similarity": 0.3,
-	"event_price_rounding_minor":   100,
-	"tick_interval_minutes":        60,
-	"auto_return_on_refusal":       true,
-	"restock_customer_returns":     true,
 }
 
 func objSchema(props map[string]any) map[string]any {
@@ -112,15 +63,18 @@ func (m *Module) Manifest() module.Manifest {
 		Permissions: []module.Permission{
 			{Key: PermRead, Description: "View the catalog, prices, stock levels, moves, reservations and purchase orders"},
 			{Key: PermProductManage, Description: "Create and edit products, variants, live codes and categories; bulk import"},
-			{Key: PermPricingManage, Description: "Create and edit festival / flash / season price events"},
+			{Key: PermPricingManage, Description: "Create and edit festival / flash / season price events, and set the catalogue's workspace prices (list price, season rules, category)"},
 			{Key: PermMoveManage, Description: "Warehouses, locations, lots, transfers, adjustments, write-offs and reservations"},
 			{Key: PermPurchase, Description: "Reorder rules and purchase orders (create, send, receive, cancel)"},
+			{Key: PermBranchPrice, Description: "Set and remove a product's price at a branch, and the price events limited to branches (within the caller's branches)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagLotsSerials, Description: "Lot / serial number tracking (lot codes required on incoming stock of tracked products)", Default: false},
 			{Key: FlagPurchaseOrders, Description: "Purchase orders and automatic draft POs from reorder rules", Default: true},
 			{Key: FlagVectorSearch, Description: "Hybrid search: add embedding similarity (owletly-brain) to trigram search", Default: true},
+			{Key: FlagTransfers, Description: "Branch transfers through transit: request, dispatch, receive with a count (short counts written off)", Default: false},
+			{Key: FlagBranchPricing, Description: "Branch prices and promotions limited to branches (counter and branch orders; online channels keep the workspace's prices)", Default: false},
 		},
 		Actions: []module.ActionSpec{
 			{Key: ActionExpireReservations, Title: "Expire overdue reservations", Scope: module.ScopeTenant,
@@ -141,13 +95,14 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActionRunTick, Title: "Run the tenant sweep now", Scope: module.ScopeTenant,
 				Description: "Runs expiry, reorder and season sweeps now and restarts the tenant's periodic sweep if it stopped.",
 				InputSchema: objSchema(map[string]any{})},
-			{Key: ActionProvision, Title: "Provision default warehouse", Scope: module.ScopeTenant,
-				Description: "Creates the default warehouse and standard locations when the workspace has none (idempotent).",
+			{Key: ActionProvision, Title: "Provision default branch and warehouse", Scope: module.ScopeTenant,
+				Description: "Creates the default branch, its warehouse and the standard locations when the workspace has none (idempotent).",
 				InputSchema: objSchema(map[string]any{})},
 		},
 		Publishes: []string{EvtProductCreated, EvtProductUpdated, EvtProductArchived, EvtPriceRuleChanged,
 			EvtReservationCreated, EvtReservationCommit, EvtReservationRelease, EvtReservationExpired, EvtMoveCompleted,
-			EvtReorderTriggered, EvtPOCreated, EvtPOReceived, EvtSeasonStarting},
+			EvtReorderTriggered, EvtPOCreated, EvtPOReceived, EvtSeasonStarting, EvtBranchCreated, EvtBranchUpdated,
+			EvtTransferDispatched, EvtTransferReceived},
 		Consumes: []string{EvtIdentityTenantCreated, EvtOpsTenantCreated, EvtOrderCancelled, EvtOrderRefused, EvtOrderReturned,
 			EvtReturnReceived},
 		Integrations: []string{"brain.embed"},
@@ -169,7 +124,9 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobEmbedProduct, m.svc.jobEmbedProduct, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	ports.ProvideAs[contracts.Catalog](d.Ports, ModuleID, catalogPort{s: m.svc})
 	ports.ProvideAs[contracts.Inventory](d.Ports, ModuleID, inventoryPort{s: m.svc})
-	ports.ProvideAs[contracts.ProductTaxRates](d.Ports, ModuleID, taxRatePort{s: m.svc}) // books' tax-rate switch (P2-11)
+	ports.ProvideAs[contracts.ProductTaxRates](d.Ports, ModuleID, taxRatePort{s: m.svc})       // books' tax-rate switch (P2-11)
+	ports.ProvideAs[contracts.Branches](d.Ports, ModuleID, branchesPort{s: m.svc})             // the branch dimension (beta B1)
+	ports.ProvideAs[contracts.PurchaseOrders](d.Ports, ModuleID, purchaseOrdersPort{s: m.svc}) // pilot's reorder rule (beta C9)
 	return nil
 }
 
@@ -240,7 +197,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 func (m *Module) Health(ctx context.Context) module.Health {
 	d := m.deps
 	if d == nil || m.svc == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	details := map[string]any{
 		"catalog_port":   ports.Has[contracts.Catalog](d.Ports),
@@ -248,11 +205,9 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := d.DB.Ping(pctx); err != nil {
-		details["db"] = err.Error()
+	if !module.PingDB(pctx, d.DB, details) {
 		return module.Health{Status: module.HealthDown, Details: details}
 	}
-	details["db"] = "ok"
 	status := module.HealthOK
 	if d.Integr != nil && d.Integr.Brain() != nil {
 		if err := d.Integr.Brain().Health(pctx); err != nil {

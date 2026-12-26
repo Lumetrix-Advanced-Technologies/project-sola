@@ -41,7 +41,7 @@ type PublicPrize struct {
 	Index            int       `json:"index"` // position on the wheel; the client animates to the winner's index
 	Label            string    `json:"label"`
 	LabelBN          string    `json:"label_bn"`
-	Type             string    `json:"type"`
+	Type             PrizeType `json:"type"`
 	Value            int64     `json:"value"` // percent_off: basis points; amount_off: minor units
 	MinOrderMinor    int64     `json:"min_order_minor"`
 	MaxDiscountMinor *int64    `json:"max_discount_minor,omitempty"`
@@ -51,30 +51,30 @@ type PublicPrize struct {
 
 // PublicCampaign is the page's campaign header.
 type PublicCampaign struct {
-	ID       uuid.UUID  `json:"id"`
-	Kind     string     `json:"kind"`
-	Name     string     `json:"name"`
-	NameBN   string     `json:"name_bn"`
-	StartsAt *time.Time `json:"starts_at"`
-	EndsAt   *time.Time `json:"ends_at"`
-	Theme    Theme      `json:"theme"`
+	ID       uuid.UUID    `json:"id"`
+	Kind     CampaignKind `json:"kind"`
+	Name     string       `json:"name"`
+	NameBN   string       `json:"name_bn"`
+	StartsAt *time.Time   `json:"starts_at"`
+	EndsAt   *time.Time   `json:"ends_at"`
+	Theme    Theme        `json:"theme"`
 }
 
 // PublicVoucher is the customer's voucher. The code is a bearer secret shown to the link holder only.
 type PublicVoucher struct {
-	Code          string    `json:"code"`
-	DisplayCode   string    `json:"display_code"`
-	Type          string    `json:"type"`
-	Value         int64     `json:"value"`
-	MinOrderMinor int64     `json:"min_order_minor"`
-	Currency      string    `json:"currency"`
-	ExpiresAt     time.Time `json:"expires_at"`
+	Code          string                `json:"code"`
+	DisplayCode   string                `json:"display_code"`
+	Type          contracts.VoucherType `json:"type"`
+	Value         int64                 `json:"value"`
+	MinOrderMinor int64                 `json:"min_order_minor"`
+	Currency      string                `json:"currency"`
+	ExpiresAt     time.Time             `json:"expires_at"`
 }
 
 // PublicResult is the outcome of a play (and what a returning visitor sees again).
 type PublicResult struct {
 	PlayID       uuid.UUID      `json:"play_id"`
-	Outcome      string         `json:"outcome"`
+	Outcome      PlayOutcome    `json:"outcome"`
 	Prize        *PublicPrize   `json:"prize"`
 	SegmentIndex int            `json:"segment_index"` // index of the prize in the segments list, -1 when it is not shown any more
 	VoucherCode  *string        `json:"voucher_code,omitempty"`
@@ -87,10 +87,10 @@ type PublicResult struct {
 type PublicGame struct {
 	// Merchant is the seller header, the same one the shop's checkout pages show (name, colour and the "Powered by
 	// owletly" footer choice, BUG-0625); campaign.theme's brand_name, logo_url and primary override it on this page.
-	Merchant       contracts.PublicMerchant `json:"merchant"`
+	Merchant       contracts.PublicMerchant `json:"merchant" ts:"?"`
 	Campaign       PublicCampaign           `json:"campaign"`
 	Segments       []PublicPrize            `json:"segments"`
-	State          string                   `json:"state"`
+	State          string                   `json:"state" ts:"GameState"`
 	CanPlay        bool                     `json:"can_play"`
 	PlaysRemaining int                      `json:"plays_remaining"`
 	Result         *PublicResult            `json:"result,omitempty"`

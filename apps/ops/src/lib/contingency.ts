@@ -15,7 +15,7 @@ import type { Tone } from '@owletly/ui'
 export type Wallet = 'bkash' | 'nagad'
 export const WALLETS: readonly Wallet[] = ['bkash', 'nagad']
 
-export const FLAG = {
+const FLAG = {
   shopperKill: (w: Wallet | 'sslcommerz' | 'stripe') => `payments.provider.${w}.enabled`,
   subscriptionKill: (w: Wallet) => `billing.provider.${w}.enabled`,
   shopperCard: 'payments.bd_card_contingency',
@@ -33,8 +33,8 @@ export const SWITCH_TEXT: Record<string, { name: string; account?: string }> = {
   'payments.provider.sslcommerz.enabled': { name: 'SSLCommerz kill switch', account: 'Stops card payments, keeps every store’s setup' },
   'payments.provider.stripe.enabled': { name: 'Stripe Connect', account: 'International business owners only, never Bangladesh' },
   'payments.live_mode': { name: 'Live money, shopper side' },
-  'billing.provider.bkash.enabled': { name: 'bKash', account: 'patiHash’s bKash merchant account' },
-  'billing.provider.nagad.enabled': { name: 'Nagad', account: 'patiHash’s Nagad merchant account' },
+  'billing.provider.bkash.enabled': { name: 'bKash', account: 'Owletly’s bKash settlement account (Lumetrix)' },
+  'billing.provider.nagad.enabled': { name: 'Nagad', account: 'Owletly’s Nagad settlement account (Lumetrix)' },
   'billing.bd_card_contingency': { name: 'Card through Stripe', account: 'The team’s Stripe account, held by Lumetrix' },
   'billing.live_mode': { name: 'Live money, subscriptions' },
   'billing.suspend_on_nonpayment': { name: 'Suspend unpaid workspaces' },
@@ -54,7 +54,7 @@ export function overrideAt(sw: Pick<ContingencySwitch, 'global' | 'tenant'>, ten
   return tenant ? (sw.tenant ?? null) : sw.global
 }
 
-export interface SwitchLook {
+interface SwitchLook {
   word: string
   tone: Tone
   /** True for the states an operator put there on purpose (a killed wallet, an engaged contingency). */
@@ -132,7 +132,7 @@ export interface PlannedWrite {
   blocked?: string
 }
 
-export interface RejectionInput {
+interface RejectionInput {
   rejected: readonly Wallet[]
   /** Open card payments for shoppers (SSLCommerz on each owner's own store). */
   shopperCard: boolean
@@ -186,7 +186,7 @@ export function rejectionPlan(panel: Pick<ContingencyPanel, 'switches' | 'counse
 }
 
 /** The switches the stand-down procedure returns to their defaults (never the live-mode flags or Stripe Connect). */
-export const STAND_DOWN_KEYS: readonly string[] = [
+const STAND_DOWN_KEYS: readonly string[] = [
   FLAG.shopperCard,
   FLAG.subscriptionCard,
   FLAG.shopperKill('bkash'),
@@ -237,7 +237,7 @@ export function valueWord(v: boolean | null): string {
 }
 
 /** Counts of the panel's billing side worth showing (the platform accounts, the workspaces on the card rail). */
-export interface BillingSide {
+interface BillingSide {
   issuer?: string
   currency?: string
   holder?: string

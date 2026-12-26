@@ -17,6 +17,23 @@
 # profile's, so a file without a profile still fits an 8 GB server next to the AI slot's vps-8gb model (deploy.md §4).
 name: owletly
 
+# Point-in-time recovery (kb/runbooks/backups.md §6, beta E8): the database archives every WAL segment with pgBackRest
+# and the backup service takes the nightly full; both read these settings (deploy/prod/backup/pitr.sh turns them into
+# pgBackRest options). OWLETLY_PITR=off (the default: the alpha, a rehearsal) keeps archive_mode on but archives
+# nothing, so turning it on is a setting, not a database restart with a new configuration. The bucket is the restic
+# one (its key, its root password as the cipher passphrase); an empty endpoint means a repository on the local disk
+# under the backup directory (a rehearsal or a test, never a server).
+x-pitr-env: &pitr-env
+  OWLETLY_PITR: ${OWLETLY_PITR:-off}
+  OWLETLY_PITR_S3_ENDPOINT: ${OWLETLY_PITR_S3_ENDPOINT:-}
+  OWLETLY_PITR_S3_BUCKET: ${OWLETLY_PITR_S3_BUCKET:-}
+  OWLETLY_PITR_S3_REGION: ${OWLETLY_PITR_S3_REGION:-}
+  OWLETLY_PITR_KEEP_FULL: ${OWLETLY_PITR_KEEP_FULL:-7}
+  OWLETLY_PITR_QUEUE_MAX: ${OWLETLY_PITR_QUEUE_MAX:-4GiB}
+  OWLETLY_BACKUP_S3_ACCESS_KEY_ID: ${OWLETLY_BACKUP_S3_ACCESS_KEY_ID:-}
+  OWLETLY_BACKUP_S3_SECRET_ACCESS_KEY: ${OWLETLY_BACKUP_S3_SECRET_ACCESS_KEY:-}
+  RESTIC_PASSWORD: ${RESTIC_PASSWORD}
+
 x-core: &core
   image: ${OWLETLY_IMAGE_PREFIX:?run gen-secrets.sh}/owletly-core:${OWLETLY_VERSION:?set OWLETLY_VERSION}
   restart: unless-stopped
@@ -41,6 +58,8 @@ x-core: &core
     OWLETLY_JWT_SECRET: ${OWLETLY_JWT_SECRET}
     OWLETLY_PII_PEPPER: ${OWLETLY_PII_PEPPER}
     OWLETLY_LINK_SECRET: ${OWLETLY_LINK_SECRET}
+    # the training-data export's own pepper (beta D5): optional, empty = no export (.env.example §5.6)
+    OWLETLY_TRAINING_EXPORT_PEPPER: ${OWLETLY_TRAINING_EXPORT_PEPPER:-}
     # verify only, during a rotation (payments and billing links; kb/runbooks/payments.md §6)
     OWLETLY_LINK_SECRET_PREVIOUS: ${OWLETLY_LINK_SECRET_PREVIOUS:-}
     OWLETLY_VAULT_KEY: ${OWLETLY_VAULT_KEY}
@@ -54,12 +73,63 @@ x-core: &core
     OWLETLY_CORS_CREDENTIAL_ORIGINS: https://app.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}
     OWLETLY_OPERATOR_MFA: ${OWLETLY_OPERATOR_MFA:-required}
     OWLETLY_OPS_MAX_ADMINS: ${OWLETLY_OPS_MAX_ADMINS:-3}
+    # the same switch Caddy reads (below): core refuses `off` while OWLETLY_ALPHA is set (A-14; deploy.md §5)
+    OWLETLY_GATE_CONSOLE: ${OWLETLY_GATE_CONSOLE:-on}
     OWLETLY_LOG_LEVEL: ${OWLETLY_LOG_LEVEL:-info}
     OWLETLY_LOG_FORMAT: json
     OWLETLY_WORKER_CONCURRENCY: ${OWLETLY_WORKER_CONCURRENCY:-8}
     OWLETLY_SHUTDOWN_TIMEOUT: 25s
     # the commerce simulator keeps its simulated channels across restarts in the alpha only (ADR-0026 §1)
     OWLETLY_SIM_STATE_DIR: ${OWLETLY_SIM_STATE_DIR:-/var/lib/owletly/sim}
+    # Owletly's own credentials at external providers (.env.example §5.7, D-1676): every variable of
+    # config.CredentialEnvNames(), passed through empty when unset (owletly-core treats empty as unset). core-api and
+    # core-worker both read them (the worker runs the syncs and webhooks' follow-up pulls).
+    OWLETLY_META_APP_ID: ${OWLETLY_META_APP_ID:-}
+    OWLETLY_META_APP_SECRET: ${OWLETLY_META_APP_SECRET:-}
+    OWLETLY_META_VERIFY_TOKEN: ${OWLETLY_META_VERIFY_TOKEN:-}
+    OWLETLY_STRIPE_SECRET_KEY: ${OWLETLY_STRIPE_SECRET_KEY:-}
+    OWLETLY_STRIPE_PUBLISHABLE_KEY: ${OWLETLY_STRIPE_PUBLISHABLE_KEY:-}
+    OWLETLY_STRIPE_WEBHOOK_SECRET: ${OWLETLY_STRIPE_WEBHOOK_SECRET:-}
+    OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET: ${OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET:-}
+    OWLETLY_BKASH_APP_KEY: ${OWLETLY_BKASH_APP_KEY:-}
+    OWLETLY_BKASH_APP_SECRET: ${OWLETLY_BKASH_APP_SECRET:-}
+    OWLETLY_BKASH_USERNAME: ${OWLETLY_BKASH_USERNAME:-}
+    OWLETLY_BKASH_PASSWORD: ${OWLETLY_BKASH_PASSWORD:-}
+    OWLETLY_BKASH_API_VERSION: ${OWLETLY_BKASH_API_VERSION:-}
+    OWLETLY_NAGAD_MERCHANT_ID: ${OWLETLY_NAGAD_MERCHANT_ID:-}
+    OWLETLY_NAGAD_PRIVATE_KEY: ${OWLETLY_NAGAD_PRIVATE_KEY:-}
+    OWLETLY_NAGAD_PG_PUBLIC_KEY: ${OWLETLY_NAGAD_PG_PUBLIC_KEY:-}
+    OWLETLY_SSLCOMMERZ_STORE_ID: ${OWLETLY_SSLCOMMERZ_STORE_ID:-}
+    OWLETLY_SSLCOMMERZ_STORE_PASSWD: ${OWLETLY_SSLCOMMERZ_STORE_PASSWD:-}
+    OWLETLY_SHOPIFY_CLIENT_ID: ${OWLETLY_SHOPIFY_CLIENT_ID:-}
+    OWLETLY_SHOPIFY_CLIENT_SECRET: ${OWLETLY_SHOPIFY_CLIENT_SECRET:-}
+    OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET: ${OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET:-}
+    OWLETLY_DARAZ_APP_KEY: ${OWLETLY_DARAZ_APP_KEY:-}
+    OWLETLY_DARAZ_APP_SECRET: ${OWLETLY_DARAZ_APP_SECRET:-}
+    OWLETLY_AMAZON_APP_ID: ${OWLETLY_AMAZON_APP_ID:-}
+    OWLETLY_AMAZON_CLIENT_ID: ${OWLETLY_AMAZON_CLIENT_ID:-}
+    OWLETLY_AMAZON_CLIENT_SECRET: ${OWLETLY_AMAZON_CLIENT_SECRET:-}
+    OWLETLY_WHOP_CLIENT_ID: ${OWLETLY_WHOP_CLIENT_ID:-}
+    OWLETLY_WHOP_CLIENT_SECRET: ${OWLETLY_WHOP_CLIENT_SECRET:-}
+    OWLETLY_WHOP_WEBHOOK_SECRET: ${OWLETLY_WHOP_WEBHOOK_SECRET:-}
+    OWLETLY_GOOGLE_CLIENT_ID: ${OWLETLY_GOOGLE_CLIENT_ID:-}
+    OWLETLY_GOOGLE_CLIENT_SECRET: ${OWLETLY_GOOGLE_CLIENT_SECRET:-}
+    OWLETLY_ALIEXPRESS_APP_KEY: ${OWLETLY_ALIEXPRESS_APP_KEY:-}
+    OWLETLY_ALIEXPRESS_APP_SECRET: ${OWLETLY_ALIEXPRESS_APP_SECRET:-}
+    OWLETLY_SMS_SSLWIRELESS_API_TOKEN: ${OWLETLY_SMS_SSLWIRELESS_API_TOKEN:-}
+    OWLETLY_SMS_SSLWIRELESS_SID: ${OWLETLY_SMS_SSLWIRELESS_SID:-}
+    OWLETLY_SMS_ALPHASMS_API_KEY: ${OWLETLY_SMS_ALPHASMS_API_KEY:-}
+    OWLETLY_SMS_ALPHASMS_SENDER_ID: ${OWLETLY_SMS_ALPHASMS_SENDER_ID:-}
+    OWLETLY_SMS_TWILIO_ACCOUNT_SID: ${OWLETLY_SMS_TWILIO_ACCOUNT_SID:-}
+    OWLETLY_SMS_TWILIO_AUTH_TOKEN: ${OWLETLY_SMS_TWILIO_AUTH_TOKEN:-}
+    OWLETLY_SMS_TWILIO_FROM: ${OWLETLY_SMS_TWILIO_FROM:-}
+    OWLETLY_SIP_HOST: ${OWLETLY_SIP_HOST:-}
+    OWLETLY_SIP_USERNAME: ${OWLETLY_SIP_USERNAME:-}
+    OWLETLY_SIP_PASSWORD: ${OWLETLY_SIP_PASSWORD:-}
+    OWLETLY_VOICE_GATEWAY_URL: ${OWLETLY_VOICE_GATEWAY_URL:-}
+    OWLETLY_VOICE_GATEWAY_API_KEY: ${OWLETLY_VOICE_GATEWAY_API_KEY:-}
+    OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET: ${OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET:-}
+    OWLETLY_VOICE_GATEWAY_CALLER_ID: ${OWLETLY_VOICE_GATEWAY_CALLER_ID:-}
   stop_grace_period: 30s
 
 services:
@@ -87,6 +157,9 @@ services:
       OWLETLY_CADDY_GLOBAL: ${OWLETLY_CADDY_GLOBAL:-}
       # the MTA-STS policy mode served at mta-sts.<domain>: testing, then enforce (email-and-sms.md §3)
       OWLETLY_MTA_STS_MODE: ${OWLETLY_MTA_STS_MODE:-testing}
+      # on | off: app.<domain> behind the sign-in gate (the alpha, A-14) or served to everyone (the public beta; the
+      # graduation flips it, deploy.md §9). ops. and mon. stay gated either way. Any other value stops Caddy.
+      OWLETLY_GATE_CONSOLE: ${OWLETLY_GATE_CONSOLE:-on}
     volumes:
       - caddy_data:/data
       - caddy_config:/config
@@ -112,8 +185,11 @@ services:
     logging: *logging
 
   # the sign-in gate (A-13 admins with TOTP in front of ops. and mon.; A-14 allow-listed testers in front of app.)
+  # Third-party images (here, the slot files and the rehearsal file): an exact tag AND its digest, so a moved or
+  # re-pushed tag is never pulled; `deploy/prod/images.sh check` (CI) keeps each digest equal to what its tag resolves
+  # to, `images.sh bump` is the deliberate monthly bump (kb/runbooks/deploy.md §8, beta E14).
   gate:
-    image: authelia/authelia:4.39
+    image: authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
     restart: unless-stopped
     environment:
       X_AUTHELIA_CONFIG: /config/configuration.yml
@@ -163,7 +239,7 @@ services:
       postgres: { condition: service_healthy }
 
   db-grants:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     restart: "no"
     entrypoint: ["sh", "/grants.sh"]
     environment:
@@ -268,6 +344,9 @@ services:
       OWLETLY_BRAIN_API_KEY: ${OWLETLY_BRAIN_API_KEY}
       # the daily AI spend budget survives restarts (OWLETLY_BRAIN_LLM_BUDGET_*, kb/runbooks/ai-models.md)
       OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH: ${OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH:-/var/lib/owletly-brain/budget.json}
+      # the server's AI profile (deploy/ai/profiles; empty = no local model): reported in GET /v1/info → deployment
+      # with the committed model review for it, on ops' System page (beta D4)
+      OWLETLY_BRAIN_AI_PROFILE: ${OWLETLY_AI_PROFILE:-}
     # the AI settings (OWLETLY_BRAIN_LLM_CHAIN, the self-hosted model's URL http://llm:8080/v1, a capped API key) live in
     # deploy/prod/.env.brain (git-ignored, mode 600; deploy.md §3.4); without it the brain runs rules and templates only
     env_file:
@@ -280,11 +359,18 @@ services:
     logging: *logging
 
   # ───────────────────────────── data ─────────────────────────────
+  # The database runs the owletly-backup image (pgvector/pgvector 1.0.0-pg17, pinned by digest, plus pgBackRest; built, signed and verified
+  # like every owletly image; deploy/prod/backup/Dockerfile): its archive_command is that image's pgbackrest-archive-push.sh and
+  # the backup service restores from the same pgBackRest. It follows releases, so a deploy restarts the database for a
+  # few seconds; OWLETLY_PG_IMAGE_VERSION pins it to one release when that is unwanted (deploy.md §3.1).
   postgres:
-    image: pgvector/pgvector:pg17
+    image: ${OWLETLY_IMAGE_PREFIX}/owletly-backup:${OWLETLY_PG_IMAGE_VERSION:-${OWLETLY_VERSION}}
+    entrypoint: ["docker-entrypoint.sh"]
     restart: unless-stopped
     shm_size: 256m
     environment:
+      <<: *pitr-env
+      TZ: UTC
       POSTGRES_USER: postgres
       POSTGRES_DB: postgres
       POSTGRES_PASSWORD: ${OWLETLY_PG_SUPERUSER_PASSWORD}
@@ -297,6 +383,15 @@ services:
     # tuned by the server profile (profiles/*.env; the defaults are the small profile's, deploy.md §4)
     command:
       - postgres
+      # WAL archiving (backups.md §6): every segment to pgbackrest-archive-push.sh (nothing while OWLETLY_PITR=off), and a
+      # segment switch at least every 15 minutes while there is activity, so the archive and the warm standby are never
+      # more than 15 minutes behind
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=/usr/local/lib/owletly-backup/pgbackrest-archive-push.sh %p
+      - -c
+      - archive_timeout=${OWLETLY_PITR_ARCHIVE_TIMEOUT:-900}
       - -c
       - shared_buffers=${OWLETLY_PG_SHARED_BUFFERS:-512MB}
       - -c
@@ -340,6 +435,15 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      # the socket directory the backup service connects through for pgBackRest (as the database's own user), and the
+      # local archive repository of a rehearsal (a server's repository is the bucket; the volume stays empty)
+      - pg_socket:/var/run/postgresql
+      - pitr_local:/pitr
+    # pgBackRest's asynchronous archive spool: on the primary only the queue's status files (tiny; WAL stays in pg_wal),
+    # on the warm standby up to four prefetched segments (archive-get-queue-max 64 MiB, pitr.sh) plus their status
+    # files — the size leaves that queue 32 MB of room, since a full spool fails every fetch while the standby is behind
+    tmpfs:
+      - /var/spool/pgbackrest:uid=999,gid=999,mode=750,size=96m
     networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d owletly -h 127.0.0.1"]
@@ -352,7 +456,7 @@ services:
     logging: *logging
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     # cache, rate limits and gate sessions only: no persistence. The password stays out of the process arguments.
     entrypoint: ["sh", "-c"]
@@ -376,7 +480,7 @@ services:
     logging: *logging
 
   nats:
-    image: nats:2-alpine
+    image: nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
     restart: unless-stopped
     command: ["-c", "/etc/nats/nats.conf"]
     environment:
@@ -401,16 +505,19 @@ services:
       context: ./backup
     restart: unless-stopped
     environment: &backup-env
+      <<: *pitr-env
       TZ: Asia/Dhaka
       OWLETLY_SERVER_NAME: ${OWLETLY_SERVER_NAME:-core-sg1}
+      OWLETLY_VERSION: ${OWLETLY_VERSION}
       OWLETLY_BACKUP_AT: ${OWLETLY_BACKUP_AT:-02:30}
       OWLETLY_RESTORE_TEST_WEEKDAY: ${OWLETLY_RESTORE_TEST_WEEKDAY:-7}
       OWLETLY_BACKUP_KEEP_WITHIN: ${OWLETLY_BACKUP_KEEP_WITHIN:-14d}
+      # on: a warm standby reports through the off-site repository and its age is alerted (backups.md §7)
+      OWLETLY_STANDBY: ${OWLETLY_STANDBY:-off}
       PGHOST: postgres
       PGDATABASE: owletly
       PGUSER: owletly_backup
       PGPASSWORD: ${OWLETLY_DB_BACKUP_PASSWORD}
-      RESTIC_PASSWORD: ${RESTIC_PASSWORD}
       OWLETLY_BACKUP_LOCAL_REPO: /backups/restic
       OWLETLY_BACKUP_REMOTE_REPO: ${OWLETLY_BACKUP_REMOTE_REPO:-}
       AWS_ACCESS_KEY_ID: ${OWLETLY_BACKUP_S3_ACCESS_KEY_ID:-}
@@ -421,6 +528,10 @@ services:
       - gate_data:/files/gate:ro
       - caddy_data:/files/caddy:ro
       - sim_state:/files/sim:ro
+      # pgBackRest's full backup reads the data directory and talks to the database over its socket (backups.md §6)
+      - pg_data:/var/lib/postgresql/data:ro
+      - pg_socket:/var/run/postgresql
+      - pitr_local:/pitr
     networks: [data, monitoring, backend]
     depends_on:
       postgres: { condition: service_healthy }
@@ -440,7 +551,7 @@ services:
 
   # ───────────────────────────── monitoring (deploy/prod/monitoring, kb/runbooks/monitoring.md) ─────────────────────────────
   victoriametrics:
-    image: victoriametrics/victoria-metrics:v1.157.0
+    image: victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
     restart: unless-stopped
     environment:
       # %{VAR} placeholders in scrape.yml
@@ -467,7 +578,7 @@ services:
     logging: *logging
 
   vmalert:
-    image: victoriametrics/vmalert:v1.157.0
+    image: victoriametrics/vmalert:v1.157.0@sha256:c550cfc345a1f3e130a3c78b3f5a910122448c66b3008d9a29eaa0559e9a23dd
     restart: unless-stopped
     command:
       - -rule=/etc/vmalert/rules/*.yml
@@ -486,7 +597,7 @@ services:
     logging: *logging
 
   alertmanager:
-    image: prom/alertmanager:v0.35.1
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     restart: unless-stopped
     # the config is rendered at start from the template and the alert channel variables (never written to the repo)
     entrypoint: ["/bin/sh", "/etc/alertmanager/render.sh"]
@@ -500,6 +611,14 @@ services:
       OWLETLY_ALERT_SMTP_PASSWORD: ${OWLETLY_ALERT_SMTP_PASSWORD:-}
       # a private CA for the mail server's certificate (only a rehearsal needs one: Caddy's local CA)
       OWLETLY_ALERT_SMTP_CA_FILE: ${OWLETLY_ALERT_SMTP_CA_FILE:-}
+      # the escalation chain of a critical alert nobody acknowledged (beta E12, on-call.md §4): the backup after 15
+      # minutes, the founder sponsor after 30 (each by email, a Telegram chat with the same bot, or both)
+      OWLETLY_ALERT_BACKUP_EMAIL_TO: ${OWLETLY_ALERT_BACKUP_EMAIL_TO:-}
+      OWLETLY_ALERT_BACKUP_TELEGRAM_CHAT_ID: ${OWLETLY_ALERT_BACKUP_TELEGRAM_CHAT_ID:-}
+      OWLETLY_ALERT_SPONSOR_EMAIL_TO: ${OWLETLY_ALERT_SPONSOR_EMAIL_TO:-}
+      OWLETLY_ALERT_SPONSOR_TELEGRAM_CHAT_ID: ${OWLETLY_ALERT_SPONSOR_TELEGRAM_CHAT_ID:-}
+      OWLETLY_ALERT_ESCALATE_BACKUP_AFTER: ${OWLETLY_ALERT_ESCALATE_BACKUP_AFTER:-15m}
+      OWLETLY_ALERT_ESCALATE_SPONSOR_AFTER: ${OWLETLY_ALERT_ESCALATE_SPONSOR_AFTER:-30m}
       OWLETLY_HEARTBEAT_URL: ${OWLETLY_HEARTBEAT_URL:-}
       OWLETLY_MON_URL: https://mon.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}
     volumes:
@@ -511,7 +630,7 @@ services:
     logging: *logging
 
   victorialogs:
-    image: victoriametrics/victoria-logs:v1.55.0
+    image: victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1
     restart: unless-stopped
     command:
       - -storageDataPath=/vlogs
@@ -526,7 +645,7 @@ services:
 
   # ships every container's json-file log (docker's own rotation above) into VictoriaLogs; no Docker socket needed
   logship:
-    image: fluent/fluent-bit:5.2.1
+    image: fluent/fluent-bit:5.2.1@sha256:8db4e4fc1009fd6dabac7e6a3366ad006ca0c3a140ea938db79044d52964943d
     restart: unless-stopped
     command: ["-c", "/fluent-bit/etc/owletly.yaml"]
     environment:
@@ -542,7 +661,7 @@ services:
     logging: *logging
 
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     restart: unless-stopped
     environment:
       GF_SERVER_ROOT_URL: https://mon.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}/
@@ -586,7 +705,7 @@ services:
     logging: *logging
 
   blackbox:
-    image: prom/blackbox-exporter:v0.30.0
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     restart: unless-stopped
     command: ["--config.file=/etc/blackbox/blackbox.yml"]
     volumes:
@@ -596,7 +715,7 @@ services:
     logging: *logging
 
   node-exporter:
-    image: prom/node-exporter:v1.13.1
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     restart: unless-stopped
     command:
       - --path.rootfs=/host
@@ -609,7 +728,7 @@ services:
     logging: *logging
 
   postgres-exporter:
-    image: prometheuscommunity/postgres-exporter:v0.21.1
+    image: prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
     restart: unless-stopped
     command:
       - --extend.query-path=/etc/pgexp/queries.yml
@@ -633,7 +752,7 @@ services:
   # Caddy and Alertmanager holds the always-firing Watchdog (the alert pipeline works); when the pings stop (server,
   # network, edge, stack or alerting down) the outside service alerts the person on duty. Empty URL = idle.
   heartbeat:
-    image: alpine:3.24
+    image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/heartbeat.sh"]
     environment:
@@ -673,6 +792,8 @@ networks:
 volumes:
   brain_state:
   pg_data:
+  pg_socket:
+  pitr_local:
   nats_data:
   sim_state:
   caddy_data:

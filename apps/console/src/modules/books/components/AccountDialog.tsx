@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { books, type AccountType, type AccountView } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, useToast } from '@owletly/ui'
+import { Checkbox, Field, FormDialog, Input, Select, TextField, TextareaField, useToast } from '@owletly/ui'
 import { ACCOUNT_TYPE, ACCOUNT_TYPES, SUBTYPE_OPTIONS, subtypeLabel } from '../lib/labels'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { useBooksWritten } from '../lib/queries'
@@ -84,16 +84,14 @@ function AccountDialogBody({
 
   const subtypes = SUBTYPE_OPTIONS[type]
   const customSubtype = subtype !== '' && !subtypes.includes(subtype)
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (!save.isPending) save.mutate()
   }
   const err = save.error
   const canSave = name.trim() !== '' && (editing || code.trim() !== '')
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title={editing ? `Edit ${account?.code}` : 'New account'}
       description={
@@ -102,85 +100,72 @@ function AccountDialogBody({
           : 'Codes are numbers by convention: 1xxx assets, 2xxx liabilities, 3xxx equity, 4xxx income, 5–6xxx expenses.'
       }
       size="md"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="account-form" loading={save.isPending} disabled={!canSave}>
-            {editing ? 'Save account' : 'Add account'}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel={editing ? 'Save account' : 'Add account'}
+      pending={save.isPending}
+      submitDisabled={!canSave}
+      onSubmit={submit}
     >
-      <form id="account-form" onSubmit={submit} className="flex flex-col gap-4">
-        {err ? <ProblemNotice error={err} compact /> : null}
-        <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
-          <Field label="Code" required={!editing} error={fieldError(err, 'code')}>
-            <Input value={code} onChange={(e) => setCode(e.target.value)} disabled={editing} inputMode="numeric" autoComplete="off" placeholder="1112" />
-          </Field>
-          <Field label="Type" error={fieldError(err, 'type')}>
-            <Select
-              value={type}
-              disabled={editing}
-              onChange={(e) => {
-                setType(e.target.value as AccountType)
-                setSubtype('')
-                setParent('')
-              }}
-              options={ACCOUNT_TYPES.map((t) => ({
-                value: t,
-                label: `${ACCOUNT_TYPE[t].label} (${ACCOUNT_TYPE[t].normal} balance)`,
-              }))}
-            />
-          </Field>
-        </div>
-        <Field label="Name" required error={fieldError(err, 'name')}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Bank — Brac Bank current account" autoComplete="off" />
-        </Field>
-        <Field label="Name in Bengali" help="Shown to Bengali-speaking staff and on Bengali reports." error={fieldError(err, 'name_bn')}>
-          <Input
-            lang="bn"
-            value={nameBn}
-            onChange={(e) => setNameBn(e.target.value)}
-            placeholder="ব্যাংক — ব্র্যাক ব্যাংক চলতি হিসাব"
-            autoComplete="off"
-            className="text-[14px]"
+      {err ? <ProblemNotice error={err} compact /> : null}
+      <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
+        <TextField label="Code" required={!editing} error={fieldError(err, 'code')} value={code} onChange={(e) => setCode(e.target.value)} disabled={editing} inputMode="numeric" autoComplete="off" placeholder="1112" />
+        <Field label="Type" error={fieldError(err, 'type')}>
+          <Select
+            value={type}
+            disabled={editing}
+            onChange={(e) => {
+              setType(e.target.value as AccountType)
+              setSubtype('')
+              setParent('')
+            }}
+            options={ACCOUNT_TYPES.map((t) => ({
+              value: t,
+              label: `${ACCOUNT_TYPE[t].label} (${ACCOUNT_TYPE[t].normal} balance)`,
+            }))}
           />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Kind" help="Automation and the overview group accounts by kind." error={fieldError(err, 'subtype')}>
-            <Select value={customSubtype ? '__custom' : subtype} onChange={(e) => e.target.value !== '__custom' && setSubtype(e.target.value)}>
-              <option value="">None</option>
-              {subtypes.map((s) => (
-                <option key={s} value={s}>
-                  {subtypeLabel(s)}
-                </option>
-              ))}
-              {customSubtype ? <option value="__custom">{subtypeLabel(subtype)}</option> : null}
-            </Select>
-          </Field>
-          <Field label="Parent account" help="Optional. Groups it under another account of the same type." error={fieldError(err, 'parent_id')}>
-            <AccountSelect
-              accounts={accounts}
-              types={[type]}
-              filter={(a) => a.id !== account?.id}
-              value={parent}
-              onValueChange={(v) => setParent(v)}
-              placeholder="No parent"
-            />
-          </Field>
-        </div>
-        <Checkbox
-          checked={reconcilable}
-          onChange={(e) => setReconcilable(e.target.checked)}
-          label="Reconcilable"
-          description="Bank, wallet and receivable accounts whose lines are matched against statements."
+      </div>
+      <TextField label="Name" required error={fieldError(err, 'name')} value={name} onChange={(e) => setName(e.target.value)} placeholder="Bank — Brac Bank current account" autoComplete="off" />
+      <Field label="Name in Bengali" help="Shown to Bengali-speaking staff and on Bengali reports." error={fieldError(err, 'name_bn')}>
+        <Input
+          lang="bn"
+          value={nameBn}
+          onChange={(e) => setNameBn(e.target.value)}
+          placeholder="ব্যাংক — ব্র্যাক ব্যাংক চলতি হিসাব"
+          autoComplete="off"
+          className="text-[14px]"
         />
-        <Field label="Notes" error={fieldError(err, 'description')}>
-          <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Kind" help="Automation and the overview group accounts by kind." error={fieldError(err, 'subtype')}>
+          <Select value={customSubtype ? '__custom' : subtype} onChange={(e) => e.target.value !== '__custom' && setSubtype(e.target.value)}>
+            <option value="">None</option>
+            {subtypes.map((s) => (
+              <option key={s} value={s}>
+                {subtypeLabel(s)}
+              </option>
+            ))}
+            {customSubtype ? <option value="__custom">{subtypeLabel(subtype)}</option> : null}
+          </Select>
         </Field>
-      </form>
-    </Dialog>
+        <Field label="Parent account" help="Optional. Groups it under another account of the same type." error={fieldError(err, 'parent_id')}>
+          <AccountSelect
+            accounts={accounts}
+            types={[type]}
+            filter={(a) => a.id !== account?.id}
+            value={parent}
+            onValueChange={(v) => setParent(v)}
+            placeholder="No parent"
+          />
+        </Field>
+      </div>
+      <Checkbox
+        checked={reconcilable}
+        onChange={(e) => setReconcilable(e.target.checked)}
+        label="Reconcilable"
+        description="Bank, wallet and receivable accounts whose lines are matched against statements."
+      />
+      <TextareaField label="Notes" error={fieldError(err, 'description')} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+    </FormDialog>
   )
 }

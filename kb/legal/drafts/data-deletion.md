@@ -101,6 +101,34 @@ Platforms also send Owletly their own privacy requests, and we act on them:
 * **Daraz, WooCommerce, Google, Whop and AliExpress:** disconnect in Owletly, or revoke Owletly's access in the platform's
   own settings.
 
+## If you are a business owner: taking your data with you, or closing your workspace
+
+In the console, under **Settings → Privacy**, a workspace owner can:
+
+* **Export the workspace.** One archive a day: a spreadsheet (CSV) per table for every part of Owletly you use
+  (contacts, orders, stock, books, chats, …) with a description of each file. We email the owners when it is ready and
+  the download link works for 24 hours. Passwords, keys and other secrets are never part of it, nor are the copies of
+  the emails and text messages we sent you (they carry sign-in and confirmation links).
+* **Close the workspace.** You confirm from an email we send you; 30 days after you confirm, everything in the
+  workspace is deleted — contacts, orders, chats, books, members — and the people who belonged to no other workspace
+  lose their Owletly account. Until that day the workspace keeps working and any owner can cancel, from the same page
+  or by writing to privacy@owletly.com. We email the owners when the deletion is complete.
+
+What we keep after a workspace is closed, and why: the invoices Owletly issued to your business, their credits and
+refunds and the figures of our own tax returns, for the period the tax law requires; the record that your request was
+received and completed (dates and counts, no personal details); and our log of who did what, which names your
+workspace by its identifier only. Your own business records (your books, your customers' orders) are not kept by us
+after the deletion: export them first.
+
+<!-- NOTE (as built, E7 2026-12-23): identity export.go / close.go; the kept tables are billing.invoices, credit_notes,
+payment_refunds, invoice_sequences, revenue_months (+ subscriptions they reference), security.md §6.7. Change this
+section first if the kept list or the 30 days change. The numbers this page states (one export a day, the 24-hour
+link, the 30 days, the 7-day catalog review, Amazon's 30 days) are rows R15, R17, R18 and R19 of
+kb/architecture/data-protection/retention-schedule.md (E16), which TestRetentionScheduleMatchesTheCode holds equal
+to the code: when that test fails on one of them, this page changes too. The schedule's §2 lists the places where the
+KB and the stack still disagree on a number (server logs, backups, the job and inbox prune); none of them is repeated
+on this page, and the privacy policy draft §9 was corrected to the build on 2026-12-23. -->
+
 ## If you are a shopper
 
 If you bought from a shop that uses Owletly, the shop holds your order and chat details and decides how they are used.

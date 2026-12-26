@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // Settings is the decoded ops settings document (platform-wide: ops refuses
@@ -17,131 +18,38 @@ import (
 type Settings struct {
 	// Global maintenance mode (all /v1 and /public routes answer 503
 	// maintenance, except /ops/v1, health probes and exempt modules).
-	MaintenanceMode               bool     `json:"maintenance_mode"`
-	MaintenanceMessage            string   `json:"maintenance_message"`
-	MaintenanceUntil              string   `json:"maintenance_until"` // RFC 3339; "" = until switched off
-	MaintenanceRetryAfterSeconds  int      `json:"maintenance_retry_after_seconds"`
-	MaintenanceExemptModules      []string `json:"maintenance_exempt_modules"`
-	MaintenanceAllowPlatformAdmin bool     `json:"maintenance_allow_platform_admins"`
-	MaintenanceBlockHooks         bool     `json:"maintenance_block_hooks"`
-	MaintenanceAllowedTenantIDs   []string `json:"maintenance_allowed_tenant_ids"`
+	MaintenanceMode               bool     `json:"maintenance_mode" default:"false" doc:"Global maintenance mode: every /v1 and /public route answers 503 maintenance (except /ops/v1, /healthz, /readyz, /metrics and maintenance_exempt_modules)."`
+	MaintenanceMessage            string   `json:"maintenance_message" min:"1" max:"500" default:"Owletly is undergoing scheduled maintenance. Please try again in a few minutes." doc:"Message returned in the 503 maintenance problem (shown by the console and checkout pages)."`
+	MaintenanceUntil              string   `json:"maintenance_until" max:"40" pattern:"^$|^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$" default:"" doc:"Optional RFC 3339 end of the window (e.g. 2026-11-22T03:00:00+06:00); maintenance ends by itself afterwards. Empty = until switched off."` // RFC 3339; "" = until switched off
+	MaintenanceRetryAfterSeconds  int      `json:"maintenance_retry_after_seconds" min:"0" max:"86400" default:"300" doc:"Retry-After header (seconds) on 503 maintenance responses; 0 omits it."`
+	MaintenanceExemptModules      []string `json:"maintenance_exempt_modules" max:"20" unique:"true" elem.pattern:"^[a-z][a-z0-9]{1,30}$" default:"identity" doc:"Modules that keep serving during maintenance. Must include identity (operators sign in through it to end maintenance); ops is always exempt."`
+	MaintenanceAllowPlatformAdmin bool     `json:"maintenance_allow_platform_admins" default:"true" doc:"Platform admins' own /v1 requests pass during maintenance (post-maintenance smoke tests)."`
+	MaintenanceBlockHooks         bool     `json:"maintenance_block_hooks" default:"false" doc:"Also answer 503 on /hooks (providers retry later). Off: webhooks keep being verified and persisted (D-059)."`
+	MaintenanceAllowedTenantIDs   []string `json:"maintenance_allowed_tenant_ids" max:"50" unique:"true" elem.pattern:"^[0-9a-fA-F-]{36}$" elem.format:"uuid" default:"" doc:"Workspaces exempt from maintenance (e.g. an internal test tenant used to verify the release)."`
 
 	// Kill switches and incidents.
-	AutoIncidentOnKillSwitch     bool     `json:"auto_incident_on_kill_switch"`
-	AutoIncidentSeverity         string   `json:"auto_incident_severity"`
-	RequireIncidentForGlobalKill bool     `json:"require_incident_for_global_kill"`
-	KillSwitchProtectedModules   []string `json:"kill_switch_protected_modules"`
+	AutoIncidentOnKillSwitch     bool     `json:"auto_incident_on_kill_switch" default:"true" doc:"Engaging a kill switch without an incident code opens a DRAFT incident linked to the switch."`
+	AutoIncidentSeverity         string   `json:"auto_incident_severity" enum:"sev1,sev2,sev3,sev4" default:"sev3" doc:"Severity of auto-opened draft incidents."`
+	RequireIncidentForGlobalKill bool     `json:"require_incident_for_global_kill" default:"false" doc:"Global kill switches need an open incident code (incident_code or INC-NNNN in the reason) or approved_by naming a second operator (two-person rule, security.md §3.5)."`
+	KillSwitchProtectedModules   []string `json:"kill_switch_protected_modules" max:"20" unique:"true" elem.pattern:"^[a-z][a-z0-9]{1,30}$" default:"" doc:"Extra modules that can never be killed or disabled. identity and ops are always protected (D-064)."`
 
 	// Audit and privacy.
-	AuditRetentionDays           int  `json:"audit_retention_days"`
-	AuditTenantDataReads         bool `json:"audit_tenant_data_reads"`
-	TenantReadAuditWindowSeconds int  `json:"tenant_read_audit_window_seconds"`
-	SecretMaskVisibleChars       int  `json:"secret_mask_visible_chars"`
+	AuditRetentionDays           int  `json:"audit_retention_days" max:"3650" doc:"How long platform.audit_log rows are kept (daily ops.audit_retention job). At least 7 years (security.md §6.3): platform.prune_audit_log never deletes younger rows."`
+	AuditTenantDataReads         bool `json:"audit_tenant_data_reads" default:"true" doc:"Audit (ops.tenant_data.viewed) every operator read of one tenant's data through /ops/v1."`
+	TenantReadAuditWindowSeconds int  `json:"tenant_read_audit_window_seconds" min:"0" max:"86400" default:"300" doc:"De-duplicate tenant-data read audits per operator, tenant and resource within this window (0 = audit every read)."`
+	SecretMaskVisibleChars       int  `json:"secret_mask_visible_chars" min:"0" max:"4" default:"4" doc:"Trailing characters of a secret shown in masked values (only for secrets of 12+ characters)."`
 
 	// Operators listed here (email or user id) get read-only ops permissions.
-	ReadOnlyOperators []string `json:"read_only_operators"`
+	ReadOnlyOperators []string `json:"read_only_operators" max:"200" unique:"true" elem.min:"3" elem.max:"254" default:"" doc:"Platform admins (email or user id) restricted to read-only ops permissions (ops.*.read)."`
 
 	// Console behaviour.
-	OverviewCacheSeconds     int `json:"overview_cache_seconds"`
-	HealthTimeoutMillis      int `json:"health_timeout_ms"`
-	EventsRateWindowMinutes  int `json:"events_rate_window_minutes"`
-	KBIndexTTLSeconds        int `json:"kb_index_ttl_seconds"`
-	KBMaxFileBytes           int `json:"kb_max_file_bytes"`
-	KBMaxFiles               int `json:"kb_max_files"`
-	OwnerProvisioningTimeout int `json:"owner_provisioning_timeout_ms"`
-}
-
-// Defaults (manifest Settings.Defaults). They must satisfy settingsSchema —
-// the platform refuses to start otherwise (settings.Store.Register).
-var settingsDefaults = map[string]any{
-	"maintenance_mode":                  false,
-	"maintenance_message":               "Owletly is undergoing scheduled maintenance. Please try again in a few minutes.",
-	"maintenance_until":                 "",
-	"maintenance_retry_after_seconds":   300,
-	"maintenance_exempt_modules":        []any{"identity"},
-	"maintenance_allow_platform_admins": true,
-	"maintenance_block_hooks":           false,
-	"maintenance_allowed_tenant_ids":    []any{},
-
-	"auto_incident_on_kill_switch":     true,
-	"auto_incident_severity":           "sev3",
-	"require_incident_for_global_kill": false,
-	"kill_switch_protected_modules":    []any{},
-
-	"audit_retention_days":             AuditRetentionFloorDays,
-	"audit_tenant_data_reads":          true,
-	"tenant_read_audit_window_seconds": 300,
-	"secret_mask_visible_chars":        4,
-
-	"read_only_operators": []any{},
-
-	"overview_cache_seconds":        10,
-	"health_timeout_ms":             2000,
-	"events_rate_window_minutes":    5,
-	"kb_index_ttl_seconds":          60,
-	"kb_max_file_bytes":             2 << 20,
-	"kb_max_files":                  5000,
-	"owner_provisioning_timeout_ms": 10000,
-}
-
-var moduleIDPattern = "^[a-z][a-z0-9]{1,30}$"
-
-func boolS(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
-
-func intS(min, max int64, desc string) map[string]any {
-	return map[string]any{"type": "integer", "minimum": min, "maximum": max, "description": desc}
-}
-
-var settingsSchema = map[string]any{
-	"type":                 "object",
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"maintenance_mode": boolS("Global maintenance mode: every /v1 and /public route answers 503 maintenance " +
-			"(except /ops/v1, /healthz, /readyz, /metrics and maintenance_exempt_modules)."),
-		"maintenance_message": map[string]any{"type": "string", "minLength": 1, "maxLength": 500,
-			"description": "Message returned in the 503 maintenance problem (shown by the console and checkout pages)."},
-		"maintenance_until": map[string]any{"type": "string", "maxLength": 40,
-			"pattern":     `^$|^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`,
-			"description": "Optional RFC 3339 end of the window (e.g. 2026-11-22T03:00:00+06:00); maintenance ends by itself afterwards. Empty = until switched off."},
-		"maintenance_retry_after_seconds": intS(0, 86400, "Retry-After header (seconds) on 503 maintenance responses; 0 omits it."),
-		"maintenance_exempt_modules": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 20,
-			"items":       map[string]any{"type": "string", "pattern": moduleIDPattern},
-			"contains":    map[string]any{"const": identityModuleID},
-			"description": "Modules that keep serving during maintenance. Must include identity (operators sign in through it to end maintenance); ops is always exempt."},
-		"maintenance_allow_platform_admins": boolS("Platform admins' own /v1 requests pass during maintenance (post-maintenance smoke tests)."),
-		"maintenance_block_hooks":           boolS("Also answer 503 on /hooks (providers retry later). Off: webhooks keep being verified and persisted (D-059)."),
-		"maintenance_allowed_tenant_ids": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 50,
-			"items":       map[string]any{"type": "string", "format": "uuid", "pattern": "^[0-9a-fA-F-]{36}$"},
-			"description": "Workspaces exempt from maintenance (e.g. an internal test tenant used to verify the release)."},
-
-		"auto_incident_on_kill_switch": boolS("Engaging a kill switch without an incident code opens a DRAFT incident linked to the switch."),
-		"auto_incident_severity": map[string]any{"type": "string", "enum": []any{"sev1", "sev2", "sev3", "sev4"},
-			"description": "Severity of auto-opened draft incidents."},
-		"require_incident_for_global_kill": boolS("Global kill switches need an open incident code (incident_code or INC-NNNN in the reason) " +
-			"or approved_by naming a second operator (two-person rule, security.md §3.5)."),
-		"kill_switch_protected_modules": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 20,
-			"items":       map[string]any{"type": "string", "pattern": moduleIDPattern},
-			"description": "Extra modules that can never be killed or disabled. identity and ops are always protected (D-064)."},
-
-		"audit_retention_days": intS(AuditRetentionFloorDays, 3650, "How long platform.audit_log rows are kept (daily ops.audit_retention "+
-			"job). At least 7 years (security.md §6.3): platform.prune_audit_log never deletes younger rows."),
-		"audit_tenant_data_reads": boolS("Audit (ops.tenant_data.viewed) every operator read of one tenant's data through /ops/v1."),
-		"tenant_read_audit_window_seconds": intS(0, 86400,
-			"De-duplicate tenant-data read audits per operator, tenant and resource within this window (0 = audit every read)."),
-		"secret_mask_visible_chars": intS(0, 4, "Trailing characters of a secret shown in masked values (only for secrets of 12+ characters)."),
-
-		"read_only_operators": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 200,
-			"items":       map[string]any{"type": "string", "minLength": 3, "maxLength": 254},
-			"description": "Platform admins (email or user id) restricted to read-only ops permissions (ops.*.read)."},
-
-		"overview_cache_seconds":        intS(0, 300, "Cache GET /ops/v1/overview for this many seconds (0 = always live)."),
-		"health_timeout_ms":             intS(100, 30000, "Per-module timeout for Health() in the module list and overview."),
-		"events_rate_window_minutes":    intS(1, 60, "Window used for the overview's events/min rate."),
-		"kb_index_ttl_seconds":          intS(0, 3600, "How long the knowledge-base index is cached (ops.reindex_kb rebuilds it now)."),
-		"kb_max_file_bytes":             intS(1024, 16<<20, "Largest knowledge-base file served."),
-		"kb_max_files":                  intS(10, 100000, "Maximum knowledge-base entries indexed."),
-		"owner_provisioning_timeout_ms": intS(1000, 60000, "Timeout of the identity call that creates a new tenant's owner."),
-	},
+	OverviewCacheSeconds     int `json:"overview_cache_seconds" min:"0" max:"300" default:"10" doc:"Cache GET /ops/v1/overview for this many seconds (0 = always live)."`
+	HealthTimeoutMillis      int `json:"health_timeout_ms" min:"100" max:"30000" default:"2000" doc:"Per-module timeout for Health() in the module list and overview."`
+	EventsRateWindowMinutes  int `json:"events_rate_window_minutes" min:"1" max:"60" default:"5" doc:"Window used for the overview's events/min rate."`
+	KBIndexTTLSeconds        int `json:"kb_index_ttl_seconds" min:"0" max:"3600" default:"60" doc:"How long the knowledge-base index is cached (ops.reindex_kb rebuilds it now)."`
+	KBMaxFileBytes           int `json:"kb_max_file_bytes" min:"1024" max:"16777216" default:"2097152" doc:"Largest knowledge-base file served."`
+	KBMaxFiles               int `json:"kb_max_files" min:"10" max:"100000" default:"5000" doc:"Maximum knowledge-base entries indexed."`
+	OwnerProvisioningTimeout int `json:"owner_provisioning_timeout_ms" min:"1000" max:"60000" default:"10000" doc:"Timeout of the identity call that creates a new tenant's owner."`
 }
 
 // settings loads the effective ops settings (global layer only). A store
@@ -187,16 +95,16 @@ func (s *service) policySettings(ctx context.Context) (Settings, error) {
 	return st, nil
 }
 
-func defaultSettings() Settings {
-	return Settings{
-		MaintenanceMessage: settingsDefaults["maintenance_message"].(string), MaintenanceRetryAfterSeconds: 300,
-		MaintenanceExemptModules: []string{"identity"}, MaintenanceAllowPlatformAdmin: true,
-		AutoIncidentOnKillSwitch: true, AutoIncidentSeverity: "sev3", AuditRetentionDays: AuditRetentionFloorDays,
-		AuditTenantDataReads: true, TenantReadAuditWindowSeconds: 300, SecretMaskVisibleChars: 4,
-		OverviewCacheSeconds: 10, HealthTimeoutMillis: 2000, EventsRateWindowMinutes: 5, KBIndexTTLSeconds: 60,
-		KBMaxFileBytes: 2 << 20, KBMaxFiles: 5000, OwnerProvisioningTimeout: 10000,
-	}
+// settingsOptions add to the tags the audit floor of actions.go, and identity as a module that must stay exempt from
+// maintenance (operators sign in through it to end maintenance).
+var settingsOptions = []settings.Option{
+	settings.Merge("audit_retention_days", map[string]any{"minimum": AuditRetentionFloorDays}),
+	settings.Default("audit_retention_days", AuditRetentionFloorDays),
+	settings.Merge("maintenance_exempt_modules", map[string]any{"contains": map[string]any{"const": identityModuleID}}),
 }
+
+// defaultSettings is Settings with its defaults: a fresh value each time, since Decode reuses the arrays of its slices.
+func defaultSettings() Settings { return settings.DefaultsOf[Settings](settingsOptions...) }
 
 // normalized clamps values a stale stored layer might carry outside today's schema.
 func (st Settings) normalized() Settings {

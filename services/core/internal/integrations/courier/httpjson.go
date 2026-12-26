@@ -3,12 +3,11 @@
 package courier
 
 import (
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -22,54 +21,65 @@ import (
 // (?token=...); shield's hook handler copies it here so adapters can verify it.
 const HookTokenHeader = "X-Owletly-Hook-Token"
 
-// call performs a JSON request. 5xx / transport errors are ikit.ErrUnavailable (retryable);
-// 4xx are returned as apperr with the provider message (never the credentials).
+// call performs a JSON request. 5xx / transport errors, and a 2xx whose answer cannot be read, are
+// ikit.ErrUnavailable (retryable); 4xx are returned as apperr with the provider message (never the credentials). An
+// outage after the request may have reached the courier (a transport error once it was sent, a 5xx, a 2xx that cannot
+// be read) is marked reached: a booking it ends may have been made (BookingUnknown).
 func call(ctx context.Context, client *http.Client, provider, method, url string, hdr map[string]string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	req, err := ikit.NewRequest(ctx, ikit.Request{Method: method, URL: url, JSON: in, Accept: ikit.JSONType, Header: hdr})
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	for k, v := range hdr {
-		req.Header.Set(k, v)
-	}
-	if client == nil {
-		client = ikit.DefaultHTTPClient()
-	}
-	resp, err := client.Do(req)
+	resp, err := ikit.Do(client, req, 1<<20)
 	if err != nil {
-		return ikit.Unavailable(provider, err)
+		if ikit.NotSent(err) {
+			return ikit.Unavailable(provider, err)
+		}
+		return reached{ikit.Unavailable(provider, err)}
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.Status >= 500 {
+		return reached{ikit.Unavailable(provider, fmt.Errorf("HTTP %d", resp.Status))}
+	}
+	if err := ikit.Outage(provider, provider, resp.Status); err != nil { // 429: throttled before it was processed
+		return err
+	}
 	switch {
-	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests:
-		return ikit.Unavailable(provider, fmt.Errorf("HTTP %d", resp.StatusCode))
-	case resp.StatusCode == http.StatusNotFound:
+	case resp.Status == http.StatusNotFound:
 		return apperr.NotFound(provider+" resource", nil)
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ikit.NotConfigured(provider, fmt.Sprintf("credentials rejected (HTTP %d)", resp.StatusCode))
-	case resp.StatusCode >= 400:
-		return apperr.Unprocessable("courier_rejected", fmt.Sprintf("%s rejected the request (HTTP %d): %s", provider, resp.StatusCode, providerMessage(raw)))
+	case resp.Status >= 400:
+		return apperr.Unprocessable("courier_rejected", fmt.Sprintf("%s rejected the request (HTTP %d): %s", provider, resp.Status, providerMessage(resp.Body)))
 	}
-	if out == nil || len(raw) == 0 {
+	if out == nil {
 		return nil
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return ikit.Unavailable(provider, fmt.Errorf("unexpected response: %w", err))
+	// a 2xx we cannot read (cut off, empty) is an outage, never an empty answer: the courier may have booked the
+	// parcel, which an empty answer reads as refused ("no detail"), and a track as no status (compaction F5)
+	if err := resp.Unreadable(); err != nil {
+		return reached{ikit.Unavailable(provider, err)}
+	}
+	if err := json.Unmarshal(resp.Body, out); err != nil {
+		return reached{ikit.Unavailable(provider, fmt.Errorf("unexpected response: %w", err))}
 	}
 	return nil
+}
+
+// reached marks an outage (ikit.ErrUnavailable, still matched by errors.Is) after the request may have reached the
+// courier.
+type reached struct{ error }
+
+func (e reached) Unwrap() error { return e.error }
+
+// BookingUnknown reports whether a failed CreateParcel may have booked the parcel: its booking request may have reached
+// the courier, whose answer was lost (BUG-1565). Shield records such a booking as unknown and settles it with
+// FindParcel or by an operator, never by booking the order again under another ref.
+func BookingUnknown(err error) bool { return errors.As(err, new(reached)) }
+
+// notReached is err without the reached mark: a call made before the booking (Pathao's token grant) never books.
+func notReached(err error) error {
+	if r, ok := err.(reached); ok {
+		return r.error
+	}
+	return err
 }
 
 func providerMessage(raw []byte) string {
@@ -97,39 +107,12 @@ func tokenEqual(got, want string) bool {
 // taka renders minor units as a decimal amount ("1380.00" → 1380.0) for APIs that take taka.
 func taka(minor int64) float64 { return float64(minor) / 100 }
 
-// minorOf parses a provider amount (number or string, in taka) into minor units.
-func minorOf(v any) int64 {
-	switch x := v.(type) {
-	case float64:
-		return int64(x*100 + 0.5)
-	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
-		if err == nil {
-			return int64(f*100 + 0.5)
-		}
-	case json.Number:
-		f, _ := x.Float64()
-		return int64(f*100 + 0.5)
-	}
-	return 0
-}
-
 // parseTime accepts the timestamp formats Bangladeshi courier APIs use.
 func parseTime(s string, def time.Time) time.Time {
 	for _, f := range []string{time.RFC3339Nano, "2006-01-02 15:04:05", "2006-01-02T15:04:05.000000Z", "2006-01-02T15:04:05"} {
 		if t, err := time.Parse(f, strings.TrimSpace(s)); err == nil {
 			return t.UTC()
 		}
-	}
-	return def
-}
-
-func baseURL(cfg ikit.Config, def string) string {
-	if b := strings.TrimSpace(cfg.Credentials["base_url"]); b != "" {
-		return strings.TrimRight(b, "/")
-	}
-	if cfg.BaseURL != "" {
-		return strings.TrimRight(cfg.BaseURL, "/")
 	}
 	return def
 }

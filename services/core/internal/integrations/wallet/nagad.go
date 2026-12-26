@@ -47,7 +47,7 @@ var nagadCreated = struct {
 }{m: map[string]Payment{}}
 
 func init() {
-	Register("nagad", func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register("nagad", func(cfg ikit.Config) (Provider, error) {
 		mid, err := cfg.Cred("merchant_id")
 		if err != nil {
 			return nil, err
@@ -68,11 +68,8 @@ func init() {
 		if err != nil {
 			return nil, ikit.NotConfigured("nagad", "pg_public_key: "+err.Error())
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
-		return &nagad{cfg: cfg, base: baseURL(cfg.BaseURL, cfg.Credentials["base_url"], "https://api.mynagad.com"), clk: clk,
+		clk := cfg.ClockOrReal()
+		return &nagad{cfg: cfg, base: cfg.BaseOr("https://api.mynagad.com"), clk: clk,
 			merchantID: mid, priv: priv, pub: pub}, nil
 	})
 }
@@ -273,7 +270,7 @@ func (n *nagad) Verify(ctx context.Context, paymentID string) (Payment, error) {
 	if out.MerchantID != "" && out.MerchantID != n.merchantID {
 		return Payment{}, apperr.Unprocessable("wallet_rejected", "nagad: payment belongs to another merchant")
 	}
-	p := Payment{Provider: "nagad", ID: paymentID, MerchantRef: out.OrderID, Status: nagadStatus(out.Status), AmountMinor: parseMinor(out.Amount),
+	p := Payment{Provider: "nagad", ID: paymentID, MerchantRef: out.OrderID, Status: nagadStatus(out.Status), AmountMinor: ikit.TakaMinor(out.Amount),
 		Currency: "BDT", PayerPhone: out.ClientMobileNo, TrxID: out.IssuerPaymentRefNo, CreatedAt: n.clk.Now()}
 	if p.Status == StatusFailed {
 		p.FailureCode = orDefault(out.StatusCode, "failed")

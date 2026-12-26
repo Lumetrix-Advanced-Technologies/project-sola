@@ -1,0 +1,15 @@
+# TestMetaCatalogVariantLandingLink: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /v26.0/1230000000000001/check_batch_request_status?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e&handle=H1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   User-Agent: Go-http-client/1.1
+> POST /v26.0/1230000000000001/items_batch?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 1114
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [1114 bytes] {"allow_upsert":true,"item_type":"PRODUCT_ITEM","requests":[{"method":"UPDATE","data":{"additional_image_link":"https://cdn.owletly.test/h2.jpg","availability":"in stock","brand":"Dhaka Threads Ltd.","color":"Black","condition":"new","description":"Warm brushed fleece.","gtin":"8901234567890","id":"DT-HOOD-001-M-BLACK","image_link":"https://cdn.owletly.test/h1.jpg","item_group_id":"tmpl-hoodie","link":"https://api.owletly.test/public/v1/connect/l/abc?v=v1","price":"2200.00 BDT","quantity_to_sell_on_facebook":7,"sale_price":"1850.00 BDT","size":"M","status":"active","title":"Fleece Hoodie - M / Black"}},{"method":"UPDATE","data":{"additional_image_link":"https://cdn.owletly.test/h2.jpg","availability":"out of stock","brand":"Dhaka Threads Ltd.","color":"Black","condition":"new","description":"Warm brushed fleece.","id":"DT-HOOD-001-L-BLACK","image_link":"https://cdn.owletly.test/h1.jpg","item_group_id":"tmpl-hoodie","link":"https://pay.owletly.test/p/dhaka-threads/DT-HOOD-001","price":"1850.00 BDT","quantity_to_sell_on_facebook":0,"size":"L","status":"active","title":"Fleece Hoodie - L / Black"}}]}

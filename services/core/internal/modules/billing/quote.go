@@ -10,7 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
-	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Quotes and the catalogue view (P2b backend): the configurator in the console and the public pricing page price a
@@ -190,11 +190,11 @@ func (s *service) quoteForTenant(ctx context.Context, tenantID uuid.UUID, in Mod
 
 // PublicQuoteInput is GET|POST /public/v1/billing/quote.
 type PublicQuoteInput struct {
-	Modules   []string `json:"modules"`
+	Modules   []string `json:"modules" ts:"!"`
 	SwitchOff []string `json:"switch_off"`
 	Country   string   `json:"country"`  // ISO country (default from the currency: BDT → BD, AUD → AU, USD → US)
 	Currency  string   `json:"currency"` // optional; must be the country's billing currency
-	Interval  string   `json:"interval"`
+	Interval  string   `json:"interval" ts:"'month' | 'year'"`
 	// Consumer: price for a consumer instead of a business (the public page assumes a business by default).
 	Consumer bool `json:"consumer"`
 	// Tiers prices v2 product tiers instead of modules (ADR-0027); ExtraSeats and Outlets with them.
@@ -297,16 +297,16 @@ type CatalogModuleView struct {
 	Description   string           `json:"description,omitempty"`
 	DescriptionBN string           `json:"description_bn,omitempty"`
 	Suite         string           `json:"suite"`
-	Kind          string           `json:"kind"`
-	Availability  string           `json:"availability"`
+	Kind          ModuleKind       `json:"kind"`
+	Availability  string           `json:"availability" ts:"'available' | 'coming_soon'"`
 	Requires      []string         `json:"requires"`
 	Modules       []string         `json:"modules"`
 	MonthlyMinor  int64            `json:"monthly_minor"`
 	YearlyMinor   int64            `json:"yearly_minor"`
-	Limits        map[string]int64 `json:"limits,omitempty"`
+	Limits        map[string]int64 `json:"limits,omitempty" ts:"Partial<Record<LimitKey, number>>"`
 	// Current: the workspace has it (tenant view only); Status its item status (active | removing | scheduled).
-	Current bool   `json:"current,omitempty"`
-	Status  string `json:"status,omitempty"`
+	Current bool       `json:"current,omitempty"`
+	Status  ItemStatus `json:"status,omitempty"`
 }
 
 // BundleView is a bundle priced in one currency.
@@ -325,7 +325,7 @@ type BundleView struct {
 type CatalogView struct {
 	Currency     string              `json:"currency"`
 	Country      string              `json:"country"`
-	Status       string              `json:"status"` // proposal | approved
+	Status       string              `json:"status" ts:"'proposal' | 'approved'"` // proposal | approved
 	Note         string              `json:"note,omitempty"`
 	AnnualMonths int                 `json:"annual_months"`
 	TaxInclusive bool                `json:"tax_inclusive"`
@@ -338,13 +338,13 @@ type CatalogView struct {
 	Pilot       bool     `json:"pilot,omitempty"`
 	// v2 (ADR-0027): action tokens — products with their tiers, metered actions, token packs and bundles of plan tiers,
 	// priced in the view's currency (actions for its country). PricingStatus: approved since the founders' D-1130 (2026-12-11); proposal after an unapproved edit.
-	PricingStatus string            `json:"pricing_status,omitempty"`
-	Token         *TokenUnitView    `json:"token,omitempty"`
-	Actions       []TokenActionView `json:"actions,omitempty"`
-	Products      []ProductView     `json:"products,omitempty"`
-	Packs         []PackView        `json:"packs,omitempty"`
-	TierBundles   []TierBundleView  `json:"tier_bundles,omitempty"`
-	NeverMetered  []string          `json:"never_metered,omitempty"`
+	PricingStatus CatalogPricingStatus `json:"pricing_status,omitempty"`
+	Token         *TokenUnitView       `json:"token,omitempty"`
+	Actions       []TokenActionView    `json:"actions,omitempty"`
+	Products      []ProductView        `json:"products,omitempty"`
+	Packs         []PackView           `json:"packs,omitempty"`
+	TierBundles   []TierBundleView     `json:"tier_bundles,omitempty"`
+	NeverMetered  []string             `json:"never_metered,omitempty"`
 	// Tiers the workspace holds (tenant view only).
 	CurrentTiers []string `json:"current_tiers,omitempty"`
 }
@@ -358,8 +358,8 @@ type TokenUnitView struct {
 	AnnualMonths     int    `json:"annual_months"`
 	// The token rules the pricing page states (N-11): plan tokens carry over once (D-1131), an untouched pack is refundable
 	// within this many business days (D-1133; 0: never).
-	PlanRollover           PlanRollover `json:"plan_rollover"`
-	PackRefundBusinessDays int          `json:"pack_refund_business_days"`
+	PlanRollover           PlanRollover `json:"plan_rollover" ts:"?"`
+	PackRefundBusinessDays int          `json:"pack_refund_business_days" ts:"?"`
 }
 
 // withTokens adds the v2 catalogue to a catalogue view.
@@ -455,12 +455,10 @@ func (s *service) tenantCatalog(ctx context.Context, tenantID uuid.UUID) (Catalo
 	v.Issuer = cfg.issuer(sub.Rail).Name
 	v.SwitchedOff = append([]string{}, sub.optedOut()...)
 	v.Pilot = sub.pilotAt(s.now())
-	var items []Item
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		items, err = s.st.items(ctx, tx, tenantID)
-		return err
-	}); err != nil {
+	items, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Item, error) {
+		return s.st.items(ctx, tx, tenantID)
+	})
+	if err != nil {
 		return CatalogView{}, err
 	}
 	status := map[string]string{}
@@ -505,6 +503,3 @@ func (s *service) tenantCatalog(ctx context.Context, tenantID uuid.UUID) (Catalo
 	}
 	return v, nil
 }
-
-// percentLabel formats basis points for messages (5 %).
-func percentLabel(bps int) string { return taxpack.PercentLabel(bps) }

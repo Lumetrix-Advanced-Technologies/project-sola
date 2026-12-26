@@ -17,9 +17,11 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Run 4 (2026-12-05): in-place reconnect, locations, order-link filters and paging, dismissing failed imports,
@@ -34,8 +36,7 @@ func (w *world) reconnectRoundTrip(conn uuid.UUID, other bool) *url.URL {
 	if !start.Reconnect || start.ConnectionID == nil || *start.ConnectionID != conn {
 		w.t.Fatalf("reconnect start %+v", start)
 	}
-	page := w.env.Do(w.t, "GET", pathOf(w.t, start.AuthorizeURL), "", nil)
-	testkit.Status(w.t, page, 200)
+	page := w.env.Expect(w.t, "GET", pathOf(w.t, start.AuthorizeURL), "", nil, 200)
 	if !strings.Contains(page.Body.String(), "Reconnecting the simulated account") {
 		w.t.Fatalf("consent page %s", page.Body.String())
 	}
@@ -55,12 +56,7 @@ func (w *world) reconnectRoundTrip(conn uuid.UUID, other bool) *url.URL {
 
 func (w *world) tokenHint(conn uuid.UUID) string {
 	w.t.Helper()
-	var hint string
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT token_hint FROM connect.credentials WHERE connection_id=$1`, conn).Scan(&hint)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	hint := testkit.TenantScalar[string](w.t, w.env.DB, w.tid, `SELECT token_hint FROM connect.credentials WHERE connection_id=$1`, conn)
 	return hint
 }
 
@@ -80,13 +76,11 @@ func TestConnectInPlaceReconnect(t *testing.T) {
 		t.Fatal("order not imported")
 	}
 	// the platform stops accepting the token
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.connections SET status='error', last_error_code='reconnect_required',
 			last_error='the channel refused the credentials', consecutive_failures=3 WHERE id=$1`, conn)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	var cursorsBefore int
 	_ = w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.sync_cursors WHERE connection_id=$1`, conn).Scan(&cursorsBefore)
@@ -183,11 +177,9 @@ func TestConnectLocations(t *testing.T) {
 	if !res.Supported || len(res.Data) != 2 || !res.Data[0].Primary || res.Data[0].WarehouseID != nil {
 		t.Fatalf("locations %+v", res)
 	}
-	wh := testkit.JSON[struct {
-		Data []struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"data"`
-	}](t, w.call("GET", "/v1/stock/warehouses", nil, 200)).Data[0].ID
+	wh := testkit.Data[struct {
+		ID uuid.UUID `json:"id"`
+	}](t, w.call("GET", "/v1/stock/warehouses", nil, 200))[0].ID
 	w.call("PATCH", "/v1/connect/connections/"+conn.String(), map[string]any{"location_map": map[string]any{res.Data[1].ExternalID: wh}}, 200)
 	res = testkit.JSON[connect.LocationsResult](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/locations", nil, 200))
 	if res.Data[1].WarehouseID == nil || *res.Data[1].WarehouseID != wh || res.Data[0].WarehouseID != nil {
@@ -227,9 +219,7 @@ func TestConnectOrderLinksDismissAndRunErrors(t *testing.T) {
 		t.Fatalf("page 2 %+v", rest)
 	}
 	oid := *page.Data[0].OrderID
-	one := testkit.JSON[struct {
-		Data []connect.OrderLink `json:"data"`
-	}](t, w.call("GET", "/v1/connect/orders?order_id="+oid.String(), nil, 200)).Data
+	one := testkit.Data[connect.OrderLink](t, w.call("GET", "/v1/connect/orders?order_id="+oid.String(), nil, 200))
 	if len(one) != 1 || *one[0].OrderID != oid {
 		t.Fatalf("order_id filter %+v", one)
 	}
@@ -242,9 +232,7 @@ func TestConnectOrderLinksDismissAndRunErrors(t *testing.T) {
 	}
 	w.simulate(conn, map[string]any{"action": "order", "order": map[string]any{"lines": orderLine(unknown[0].ExternalVariantID, 1)}})
 	w.sync(conn, "orders")
-	runs := testkit.JSON[struct {
-		Data []connect.SyncRun `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/runs", nil, 200)).Data
+	runs := testkit.Data[connect.SyncRun](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/runs", nil, 200))
 	var failedRun *connect.SyncRun
 	for i := range runs {
 		if runs[i].Kind == "orders_pull" && runs[i].ItemsFailed > 0 {
@@ -255,9 +243,7 @@ func TestConnectOrderLinksDismissAndRunErrors(t *testing.T) {
 	if failedRun == nil || !strings.Contains(failedRun.Error, "unlinked_listing") || !strings.Contains(string(failedRun.Detail), "item_errors") {
 		t.Fatalf("failed run without error text %+v", failedRun)
 	}
-	failed := testkit.JSON[struct {
-		Data []connect.OrderLink `json:"data"`
-	}](t, w.call("GET", "/v1/connect/orders?state=failed&connection_id="+conn.String(), nil, 200)).Data
+	failed := testkit.Data[connect.OrderLink](t, w.call("GET", "/v1/connect/orders?state=failed&connection_id="+conn.String(), nil, 200))
 	if len(failed) != 1 {
 		t.Fatalf("failed imports %+v", failed)
 	}
@@ -276,9 +262,7 @@ func TestConnectOrderLinksDismissAndRunErrors(t *testing.T) {
 	}
 	opsRes, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionDismissImport, TenantID: &w.tid,
 		Input: []byte(`{"order_link_id":"` + failed[0].ID.String() + `","reason":"test order from the TEST tools"}`), Actor: audit.System("ops-test")}, w.env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	d := opsRes.(map[string]any)["order_link"].(connect.OrderLink)
 	if d.State != "skipped" || d.SkipReason != connect.SkipDismissed || d.DismissedReason != "test order from the TEST tools" || d.DismissedAt == nil || d.DismissedBy == "" {
 		t.Fatalf("dismissed %+v", d)
@@ -303,17 +287,13 @@ func TestConnectOrderLinksDismissAndRunErrors(t *testing.T) {
 	// ops can dismiss too (action), and a replayed order webhook whose import fails says so
 	w.simulate(conn, map[string]any{"action": "order", "order": map[string]any{"lines": orderLine(unknown[0].ExternalVariantID, 1)}})
 	w.sync(conn, "orders")
-	failed = testkit.JSON[struct {
-		Data []connect.OrderLink `json:"data"`
-	}](t, w.call("GET", "/v1/connect/orders?state=failed&connection_id="+conn.String(), nil, 200)).Data
+	failed = testkit.Data[connect.OrderLink](t, w.call("GET", "/v1/connect/orders?state=failed&connection_id="+conn.String(), nil, 200))
 	if len(failed) != 1 {
 		t.Fatalf("second failed import %+v", failed)
 	}
 	res, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionDismissImport, TenantID: &w.tid,
 		Input: []byte(`{"order_link_id":"` + failed[0].ID.String() + `","reason":"ops: duplicate of a manual order"}`), Actor: audit.System("ops-test")}, w.env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if l := res.(map[string]any)["order_link"].(connect.OrderLink); l.State != "skipped" || l.DismissedBy == "" {
 		t.Fatalf("ops dismiss %+v", l)
 	}
@@ -384,9 +364,8 @@ func TestConnectMetaCatalogPrivacyReview(t *testing.T) {
 		return w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionResolveReview, TenantID: &w.tid, Confirm: true,
 			Input: []byte(input), Actor: audit.System("ops-test")}, w.env.Deps.Audit)
 	}
-	if _, err := run(`{"connection_id":"` + conn.String() + `","decision":"keep","reason":"the shop reconnected with another admin"}`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = run(`{"connection_id":"` + conn.String() + `","decision":"keep","reason":"the shop reconnected with another admin"}`)
+	must.NoErr(t, err)
 	if c := w.conn(conn); c.PrivacyReview != nil || c.Status != connect.StatusActive {
 		t.Fatalf("kept %+v", c)
 	}
@@ -394,9 +373,8 @@ func TestConnectMetaCatalogPrivacyReview(t *testing.T) {
 		t.Fatal("resolving an unflagged connection")
 	}
 	_, _ = rv.FlagMetaCatalogUser(w.ctx, want, "ABCDEFGHIJKLMNOPQRST")
-	if _, err := run(`{"connection_id":"` + conn.String() + `","decision":"disconnect","reason":"privacy ticket 42"}`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = run(`{"connection_id":"` + conn.String() + `","decision":"disconnect","reason":"privacy ticket 42"}`)
+	must.NoErr(t, err)
 	c = w.conn(conn)
 	_ = w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(w.ctx, `SELECT meta_user_hash FROM connect.connections WHERE id=$1`, conn).Scan(&stored)
@@ -419,21 +397,18 @@ func TestConnectOpsReadPort(t *testing.T) {
 	conn := w.connectPlatform(commerce.PlatformShopify)
 	gone := w.connectPlatform(commerce.PlatformDaraz)
 	w.call("DELETE", "/v1/connect/connections/"+gone.String(), nil, 200)
-	t.Setenv("OWLETLY_CONNECT_SHOPIFY_SECRET", "shopify-app-secret-value-9876")
-	t.Setenv("OWLETLY_CONNECT_META_VERIFY", "meta-verify-token-value-5555")
-	for _, in := range []string{`{"platform":"shopify","client_id":"shop-app-1","client_secret_env":"OWLETLY_CONNECT_SHOPIFY_SECRET","extra":{"scopes_note":"public-value-abcd"}}`,
-		`{"platform":"meta_catalog","client_id":"1234567890","extra":{"config_id":"9988776655"},"extra_secret_env":{"verify_token":"OWLETLY_CONNECT_META_VERIFY"}}`} {
-		if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true, Input: []byte(in),
-			Actor: audit.System("test")}, w.env.Deps.Audit); err != nil {
-			t.Fatal(err)
-		}
+	// Owletly's apps: Shopify's and the Meta app from the server environment (D-1676), public extras from the action
+	w.env.Deps.Integr.SetPlatformCredentials(config.PlatformCredentials{Shopify: config.OAuthApp{ClientID: "shop-app-1", ClientSecret: "shopify-app-secret-value-9876"},
+		Meta: config.MetaApp{AppID: "1234567890", AppSecret: "meta-app-secret-value-0001", VerifyToken: "meta-verify-token-value-5555"}})
+	for _, in := range []string{`{"platform":"shopify","extra":{"scopes_note":"public-value-abcd"}}`, `{"platform":"meta_catalog","extra":{"config_id":"9988776655"}}`} {
+		_, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true, Input: []byte(in),
+			Actor: audit.System("test")}, w.env.Deps.Audit)
+		must.NoErr(t, err)
 	}
 	raw, err := ops.OpsAppCredentials(w.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	body := string(raw)
-	for _, secret := range []string{"shopify-app-secret-value-9876", "meta-verify-token-value-5555", "public-value-abcd", "9988776655"} {
+	for _, secret := range []string{"shopify-app-secret-value-9876", "meta-app-secret-value-0001", "meta-verify-token-value-5555", "public-value-abcd", "9988776655"} {
 		if strings.Contains(body, secret) {
 			t.Fatalf("a secret or extra value is shown: %s", secret)
 		}
@@ -446,33 +421,22 @@ func TestConnectOpsReadPort(t *testing.T) {
 		byPlatform[c.Platform] = c
 	}
 	sh := byPlatform["shopify"]
-	if !sh.Configured || sh.ClientID != "shop-app-1" || sh.ClientSecret.Hint != "••••9876" || sh.ClientSecret.Source != "env" ||
-		sh.ClientSecret.Env != "OWLETLY_CONNECT_SHOPIFY_SECRET" || sh.ClientSecret.EnvMatches == nil || !*sh.ClientSecret.EnvMatches ||
-		sh.WebhookSecret.Set || sh.Extras["scopes_note"].Hint != "••••abcd" || sh.Source != "db" {
+	if !sh.Configured || sh.ClientID != "shop-app-1" || sh.ClientSecret.Hint != "••••9876" || sh.ClientSecret.Source != "platform_env" ||
+		sh.ClientSecret.Env != "OWLETLY_SHOPIFY_CLIENT_SECRET" || sh.WebhookSecret.Set || sh.Extras["scopes_note"].Hint != "••••abcd" ||
+		sh.Extras["scopes_note"].Source != "db" || sh.Source != "platform_env" || sh.Env == nil || !sh.Env.Configured {
 		t.Fatalf("shopify app %+v", sh)
 	}
 	mc := byPlatform["meta_catalog"]
-	if !mc.MetaApp || mc.Extras["verify_token"].Hint != "••••5555" || mc.Extras["verify_token"].Env != "OWLETLY_CONNECT_META_VERIFY" || !mc.Extras["config_id"].Set {
+	if !mc.MetaApp || !mc.Configured || mc.ClientID != "1234567890" || mc.ClientSecret.Env != "OWLETLY_META_APP_SECRET" ||
+		mc.Extras["verify_token"].Hint != "••••5555" || mc.Extras["verify_token"].Env != "OWLETLY_META_VERIFY_TOKEN" || !mc.Extras["config_id"].Set {
 		t.Fatalf("meta app %+v", mc)
 	}
 	if byPlatform["amazon"].Configured || byPlatform["amazon"].Source != "none" {
 		t.Fatal("amazon configured?")
 	}
-	// the variable changed since: drift is visible
-	t.Setenv("OWLETLY_CONNECT_SHOPIFY_SECRET", "rotated-elsewhere-0000")
-	raw, _ = ops.OpsAppCredentials(w.ctx)
-	for _, c := range testkitJSON[struct {
-		Data []connect.OpsAppCredentialView `json:"data"`
-	}](t, raw).Data {
-		if c.Platform == "shopify" && (c.ClientSecret.EnvMatches == nil || *c.ClientSecret.EnvMatches) {
-			t.Fatalf("drift not shown %+v", c.ClientSecret)
-		}
-	}
 
 	raw, err = ops.OpsPlatforms(w.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	plats := testkitJSON[struct {
 		Data []connect.OpsPlatformView `json:"data"`
 	}](t, raw).Data
@@ -489,9 +453,7 @@ func TestConnectOpsReadPort(t *testing.T) {
 	}
 
 	raw, err = ops.OpsConnections(w.ctx, w.tid, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if list := testkitJSON[struct {
 		Data []connect.Connection `json:"data"`
 	}](t, raw).Data; len(list) != 2 {
@@ -504,9 +466,7 @@ func TestConnectOpsReadPort(t *testing.T) {
 		t.Fatalf("live only %+v", list)
 	}
 	raw, err = ops.OpsConnection(w.ctx, w.tid, gone)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	det := testkitJSON[struct {
 		Connection connect.Connection          `json:"connection"`
 		Counts     connect.OpsConnectionCounts `json:"counts"`
@@ -522,9 +482,7 @@ func TestConnectOpsReadPort(t *testing.T) {
 	w.sync(conn, "orders")
 	w.sync(conn, "orders")
 	raw, err = ops.OpsSyncRuns(w.ctx, w.tid, conn, contracts.ConnectOpsQuery{Limit: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	runs := testkitJSON[struct {
 		Data       []connect.SyncRun `json:"data"`
 		NextCursor *string           `json:"next_cursor"`
@@ -545,9 +503,7 @@ func TestConnectOpsReadPort(t *testing.T) {
 	w.simulate(conn, map[string]any{"action": "order", "order": map[string]any{"lines": orderLine(links[0].ExternalVariantID, 1)}})
 	w.settle()
 	raw, err = ops.OpsWebhooks(w.ctx, w.tid, conn, contracts.ConnectOpsQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hooks := testkitJSON[struct {
 		Data []connect.OpsWebhookView `json:"data"`
 	}](t, raw).Data
@@ -570,12 +526,10 @@ func TestOpenPlatformIPLimitIsGlobalOnly(t *testing.T) {
 	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, connect.ModuleID, map[string]any{"open_platform": map[string]any{"mcp_ip_rate_per_minute": 5}}, "test"); err == nil {
 		t.Fatal("a workspace set mcp_ip_rate_per_minute")
 	}
-	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, connect.ModuleID, map[string]any{"open_platform": map[string]any{"mcp_rate_per_minute": 30}}, "test"); err != nil {
-		t.Fatalf("workspace per-key limit: %v", err)
-	}
-	if _, err := w.env.Deps.Settings.Set(w.ctx, nil, connect.ModuleID, map[string]any{"open_platform": map[string]any{"mcp_ip_rate_per_minute": 50}}, "test"); err != nil {
-		t.Fatalf("global: %v", err)
-	}
+	_, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, connect.ModuleID, map[string]any{"open_platform": map[string]any{"mcp_rate_per_minute": 30}}, "test")
+	must.NoErr(t, err, "workspace per-key limit")
+	_, err = w.env.Deps.Settings.Set(w.ctx, nil, connect.ModuleID, map[string]any{"open_platform": map[string]any{"mcp_ip_rate_per_minute": 50}}, "test")
+	must.NoErr(t, err, "global")
 	rec := w.call("GET", "/v1/connect/mcp/tools", nil, 200)
 	if !strings.Contains(rec.Body.String(), `"endpoint":"http://localhost:`) && !strings.Contains(rec.Body.String(), `"endpoint":"http`) {
 		t.Fatalf("MCP endpoint is not absolute: %s", rec.Body.String()[:200])
@@ -617,10 +571,8 @@ func TestListingDraftAttributes(t *testing.T) {
 	w.receive(pid, 5)
 	conn := w.connectPlatform(commerce.PlatformDaraz)
 	w.settle()
-	drafts := testkit.JSON[struct {
-		Data []connect.ListingDraft `json:"data"`
-	}](t, w.call("POST", "/v1/connect/listing-drafts/generate", map[string]any{"product_ids": []uuid.UUID{pid},
-		"connection_ids": []uuid.UUID{conn}, "languages": []string{"en"}}, 201)).Data
+	drafts := testkit.Data[connect.ListingDraft](t, w.call("POST", "/v1/connect/listing-drafts/generate", map[string]any{"product_ids": []uuid.UUID{pid},
+		"connection_ids": []uuid.UUID{conn}, "languages": []string{"en"}}, 201))
 	if len(drafts) != 1 {
 		t.Fatalf("drafts %+v", drafts)
 	}

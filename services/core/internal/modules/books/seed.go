@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (`owletly seed`). Idempotent: every document and entry carries a
@@ -36,13 +37,9 @@ import (
 // COD social-commerce revenue (courier receivables, COGS, RTO losses, advances) arrives through the events sales,
 // stock and shield seed (sales.order.*, stock.*, shield.*), which books consumes like any other event.
 
-// crmSeedNamespace is crm's documented UUIDv5 namespace for demo ids (kb/architecture/modules/crm.md §4.1):
-// contact NN = uuid.NewSHA1(ns, "<tenant_id>:contact:NN"). Copied (not imported) — modules never import each other.
-var crmSeedNamespace = uuid.MustParse("6f0c7f4e-2c1b-5a7d-9e1f-63726d736565")
-
-// seedContactID returns crm's deterministic id of demo contact n (1–40).
+// seedContactID returns crm's deterministic id of demo contact n (1–40; seed.ContactID, crm.md §4.1).
 func seedContactID(tid uuid.UUID, n int) *uuid.UUID {
-	id := uuid.NewSHA1(crmSeedNamespace, []byte(fmt.Sprintf("%s:contact:%02d", tid, n)))
+	id := seed.ContactID(tid, n)
 	return &id
 }
 
@@ -82,18 +79,14 @@ func (s *service) seed(ctx context.Context, tid uuid.UUID) error {
 			name = t.Name
 		}
 	}
-	if _, err := s.Provision(ctx, tid, name); err != nil {
+	if _, err := s.provisionBooks(ctx, tid, name, true); err != nil {
 		return fmt.Errorf("books seed: provision: %w", err)
 	}
 	if err := s.seedTaxRegistration(ctx, tid, name); err != nil {
 		return fmt.Errorf("books seed: tax registration: %w", err)
 	}
 	sd := &seeder{s: s, tid: tid, today: s.today()}
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		sd.c = c
 		sd.open, _ = FiscalYearRange(FiscalYear(sd.today.AddDays(-140), c.FiscalYearStartMonth), c.FiscalYearStartMonth)
 		for fy := FiscalYear(sd.open, c.FiscalYearStartMonth); fy <= FiscalYear(sd.today, c.FiscalYearStartMonth); fy++ {

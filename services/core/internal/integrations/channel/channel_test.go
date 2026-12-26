@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestVerifyMetaSignature(t *testing.T) {
@@ -59,9 +60,7 @@ func TestParseMessengerWithAdReferralAndAttachments(t *testing.T) {
 	 {"sender":{"id":"PSID2"},"recipient":{"id":"PAGE1"},"timestamp":1700000005000,"referral":{"ref":"cmp:winter","source":"ADS","type":"OPEN_THREAD","ad_id":"AD-1"}}
 	]}]}`
 	in, err := ParseMetaWebhook([]byte(body))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(in) != 5 {
 		t.Fatalf("items = %d, want 5 (echo skipped): %+v", len(in), in)
 	}
@@ -97,9 +96,7 @@ func TestParseWhatsAppMediaReferralStatuses(t *testing.T) {
 	  {"id":"wamid.out3","status":"sent","timestamp":"1700000012","recipient_id":"8801711500001"}
 	 ]}}]}]}`
 	in, err := ParseMetaWebhook([]byte(body))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(in) != 6 {
 		t.Fatalf("items = %d, want 6", len(in))
 	}
@@ -131,9 +128,7 @@ func TestParseCommentsAndRejects(t *testing.T) {
 	 {"field":"feed","value":{"item":"comment","verb":"add","comment_id":"C2","post_id":"P1","message":"thanks","from":{"id":"PAGE1","name":"Shop"}}}
 	]}]}`
 	in, err := ParseMetaWebhook([]byte(body))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(in) != 1 || in[0].Kind != KindComment || in[0].CommentID != "C1" || in[0].MessageID != "comment:C1" {
 		t.Fatalf("comments: %+v", in)
 	}
@@ -155,9 +150,7 @@ func TestSimulatorRoundTripWebhook(t *testing.T) {
 			in := Inbound{Kind: KindMessage, AccountID: "ACC", SenderID: "8801711500002", SenderName: "Rakib", MessageID: "mid-1",
 				Text: "dam koto", Referral: &Referral{AdID: "AD-1", Source: "ADS"}, Timestamp: time.Unix(1700000000, 0)}
 			body, h := sim.InboundWebhook(in, "sec")
-			if err := sim.VerifySignature(body, h, "sec"); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, sim.VerifySignature(body, h, "sec"))
 			got, err := sim.ParseWebhook(body)
 			if err != nil || len(got) != 1 {
 				t.Fatalf("parse: %v %+v", err, got)
@@ -214,7 +207,7 @@ func graphServer(t *testing.T, handle func(r recorded) (int, string)) (*httptest
 
 func liveAdapter(t *testing.T, name, base string, extra map[string]string) Provider {
 	t.Helper()
-	f, ok := Lookup(name)
+	f, ok := Adapters.Lookup(name)
 	if !ok {
 		t.Fatalf("no live adapter %s", name)
 	}
@@ -223,9 +216,7 @@ func liveAdapter(t *testing.T, name, base string, extra map[string]string) Provi
 		creds[k] = v
 	}
 	p, err := f(ikit.Config{Name: name, Credentials: creds, HTTP: &http.Client{Timeout: 5 * time.Second}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p
 }
 
@@ -239,9 +230,8 @@ func TestMessengerLiveSendAndPrivateReply(t *testing.T) {
 	if err != nil || res.MessageID != "m_abc" {
 		t.Fatalf("send: %v %+v", err, res)
 	}
-	if _, err := p.PrivateReply(context.Background(), "C1", OutboundMessage{Text: "Inbox e details dilam"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = p.PrivateReply(context.Background(), "C1", OutboundMessage{Text: "Inbox e details dilam"})
+	must.NoErr(t, err)
 	c := (*calls)[0]
 	if c.Path != "/v21.0/me/messages" || c.Auth != "Bearer EAAtoken-secret" || !strings.Contains(c.Query, "appsecret_proof=") {
 		t.Fatalf("request: %+v", c)
@@ -268,15 +258,12 @@ func TestWhatsAppLivePayloads(t *testing.T) {
 	})
 	p := liveAdapter(t, WhatsApp, srv.URL, map[string]string{CredPhoneNumberID: "PN1"})
 	ctx := context.Background()
-	if _, err := p.Send(ctx, OutboundMessage{RecipientID: "+8801711500001", Text: "Confirm?", QuickReplies: []QuickReply{{Title: "Yes", Payload: "yes"}, {Title: "No", Payload: "no"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Send(ctx, OutboundMessage{RecipientID: "8801711500001", TemplateName: "order_update", TemplateLanguage: "bn", TemplateParams: []string{"SO-1"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Send(ctx, OutboundMessage{RecipientID: "8801711500001", Text: "see https://x.test"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := p.Send(ctx, OutboundMessage{RecipientID: "+8801711500001", Text: "Confirm?", QuickReplies: []QuickReply{{Title: "Yes", Payload: "yes"}, {Title: "No", Payload: "no"}}})
+	must.NoErr(t, err)
+	_, err = p.Send(ctx, OutboundMessage{RecipientID: "8801711500001", TemplateName: "order_update", TemplateLanguage: "bn", TemplateParams: []string{"SO-1"}})
+	must.NoErr(t, err)
+	_, err = p.Send(ctx, OutboundMessage{RecipientID: "8801711500001", Text: "see https://x.test"})
+	must.NoErr(t, err)
 	if _, err := p.PrivateReply(ctx, "C1", OutboundMessage{Text: "x"}); err == nil {
 		t.Fatal("whatsapp private reply accepted")
 	}
@@ -355,11 +342,11 @@ func TestWhatsAppFetchMediaTwoStep(t *testing.T) {
 }
 
 func TestLiveFactoryValidation(t *testing.T) {
-	f, _ := Lookup(WhatsApp)
+	f, _ := Adapters.Lookup(WhatsApp)
 	if _, err := f(ikit.Config{Name: WhatsApp, Credentials: map[string]string{CredAccessToken: "t"}}); err == nil {
 		t.Fatal("whatsapp without phone_number_id accepted")
 	}
-	f, _ = Lookup(Messenger)
+	f, _ = Adapters.Lookup(Messenger)
 	if _, err := f(ikit.Config{Name: Messenger, Credentials: map[string]string{}}); err == nil {
 		t.Fatal("missing token accepted")
 	}
@@ -368,11 +355,6 @@ func TestLiveFactoryValidation(t *testing.T) {
 	}
 	if _, err := f(ikit.Config{Name: Messenger, Credentials: map[string]string{CredAccessToken: "t", CredGraphVersion: "21"}}); err == nil {
 		t.Fatal("bad version accepted")
-	}
-	for v, ok := range map[string]bool{"v21.0": true, "v9.0": true, "21.0": false, "v21": false, "": false} {
-		if ValidGraphVersion(v) != ok {
-			t.Errorf("ValidGraphVersion(%q) != %v", v, ok)
-		}
 	}
 	if campaignFromRef("utm_campaign=eid") != "eid" || campaignFromRef("cmp:x") != "x" || campaignFromRef("plain") != "" {
 		t.Fatal("campaignFromRef")

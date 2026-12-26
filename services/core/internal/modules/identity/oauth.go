@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
@@ -64,33 +65,13 @@ const (
 
 // OAuthSettings is identity's settings object "oauth" (global only).
 type OAuthSettings struct {
-	AccessTokenMinutes      int    `json:"access_token_minutes"`
-	RefreshTokenDays        int    `json:"refresh_token_days"`
-	DynamicRegistration     bool   `json:"dynamic_registration"`
-	ClientMetadataDocuments bool   `json:"client_metadata_documents"`
-	ConsentURL              string `json:"consent_url"`
-	RegistrationsPerHour    int    `json:"registrations_per_ip_per_hour"`
+	AccessTokenMinutes      int    `json:"access_token_minutes" min:"5" max:"1440" default:"60" doc:"Lifetime of an assistant's access token; it renews itself with its refresh token."`
+	RefreshTokenDays        int    `json:"refresh_token_days" min:"1" max:"365" default:"30" doc:"A refresh token not used for this long expires; the owner then connects the assistant again."`
+	DynamicRegistration     bool   `json:"dynamic_registration" default:"true" doc:"Accept RFC 7591 dynamic client registration (POST /oauth/register), which Claude.ai and ChatGPT connectors use."`
+	ClientMetadataDocuments bool   `json:"client_metadata_documents" default:"true" doc:"Accept https client ids that point to a client metadata document (fetched through the SSRF guard)."`
+	ConsentURL              string `json:"consent_url" max:"200" pattern:"^(https?://[^/?#\\s]+)?$" default:"" doc:"Origin of the merchant console that shows the consent screen (empty = derived: app.<domain>, or the dev console)."`
+	RegistrationsPerHour    int    `json:"registrations_per_ip_per_hour" min:"1" max:"1000" default:"20" doc:"Dynamic client registrations per client address per hour."`
 }
-
-var oauthSettingsSchema = map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-	"description": "AI-assistant sign-in: Owletly as the OAuth 2.1 authorization server of its MCP server (NEW-27; open-platform.md §4.4).",
-	"properties": map[string]any{
-		"access_token_minutes": map[string]any{"type": "integer", "minimum": 5, "maximum": 1440,
-			"description": "Lifetime of an assistant's access token; it renews itself with its refresh token."},
-		"refresh_token_days": map[string]any{"type": "integer", "minimum": 1, "maximum": 365,
-			"description": "A refresh token not used for this long expires; the owner then connects the assistant again."},
-		"dynamic_registration": map[string]any{"type": "boolean",
-			"description": "Accept RFC 7591 dynamic client registration (POST /oauth/register), which Claude.ai and ChatGPT connectors use."},
-		"client_metadata_documents": map[string]any{"type": "boolean",
-			"description": "Accept https client ids that point to a client metadata document (fetched through the SSRF guard)."},
-		"consent_url": map[string]any{"type": "string", "maxLength": 200, "pattern": `^(https?://[^/?#\s]+)?$`,
-			"description": "Origin of the merchant console that shows the consent screen (empty = derived: app.<domain>, or the dev console)."},
-		"registrations_per_ip_per_hour": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000,
-			"description": "Dynamic client registrations per client address per hour."},
-	}}
-
-var oauthSettingsDefaults = map[string]any{"access_token_minutes": 60, "refresh_token_days": 30, "dynamic_registration": true,
-	"client_metadata_documents": true, "consent_url": "", "registrations_per_ip_per_hour": 20}
 
 func (s *service) oauthSettings(ctx context.Context) OAuthSettings {
 	o := s.settings(ctx, uuid.Nil).OAuth
@@ -320,27 +301,16 @@ type oauthClientView struct {
 
 // OAuthClients lists registered clients with their active grants (ops action identity.oauth_clients).
 func (s *service) OAuthClients(ctx context.Context) ([]oauthClientView, error) {
-	out := []oauthClientView{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT c.client_id, c.kind, c.client_name, c.client_uri, c.redirect_uris, c.token_endpoint_auth_method,
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]oauthClientView, error) {
+		return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (v oauthClientView, err error) {
+			err = row.Scan(&v.ClientID, &v.Kind, &v.Name, &v.ClientURI, &v.RedirectURIs, &v.AuthMethod, &v.CreatedAt, &v.LastUsedAt, &v.BlockedAt,
+				&v.Reason, &v.ActiveGrants)
+			return v, err
+		}, `SELECT c.client_id, c.kind, c.client_name, c.client_uri, c.redirect_uris, c.token_endpoint_auth_method,
 				c.created_at, c.last_used_at, c.blocked_at, c.blocked_reason,
 				(SELECT count(*) FROM identity.api_keys k WHERE k.oauth_client_id = c.client_id AND k.revoked_at IS NULL)
 			FROM identity.oauth_clients c ORDER BY c.created_at DESC LIMIT 500`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var v oauthClientView
-			if err := rows.Scan(&v.ClientID, &v.Kind, &v.Name, &v.ClientURI, &v.RedirectURIs, &v.AuthMethod, &v.CreatedAt, &v.LastUsedAt,
-				&v.BlockedAt, &v.Reason, &v.ActiveGrants); err != nil {
-				return err
-			}
-			out = append(out, v)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // BlockOAuthClient blocks (or unblocks) a client: no new authorizations, and its tokens stop working at once

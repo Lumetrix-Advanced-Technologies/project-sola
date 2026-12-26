@@ -3,11 +3,9 @@ package shield
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,14 +13,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations/brain"
-	"github.com/patihash/owletly/core/internal/integrations/courier"
-	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 type metrics struct {
@@ -63,11 +60,7 @@ func newService(d *module.Deps) *service {
 
 func (s *service) now() time.Time { return s.d.Clock.Now().UTC() }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 // --- ports (resolved at call time) -----------------------------------------------------------
 
@@ -124,7 +117,8 @@ type assessRequest struct {
 	Prepaid       bool
 	PlacedAt      time.Time
 	Trigger       string
-	Origin        string // where the order was taken (networkOrigin; P2v)
+	Origin        string     // where the order was taken (networkOrigin; P2v)
+	BranchID      *uuid.UUID // the order's branch (orderBranch; nil: no order, BUG-1460)
 }
 
 func requestFromOrder(o contracts.OrderSnapshot, trigger string) assessRequest {
@@ -139,7 +133,24 @@ func requestFromOrder(o contracts.OrderSnapshot, trigger string) assessRequest {
 	return assessRequest{OrderID: o.ID, Number: o.Number, ContactID: o.ContactID, Phone: o.Customer.Phone,
 		AmountMinor: o.Totals.Due.Minor, DueKnown: true, TotalMinor: o.Totals.Total.Minor, DeliveryMinor: o.Totals.Delivery.Minor, Currency: cur,
 		Channel: o.Channel, Address: o.ShippingAddress, Note: o.Notes, Prepaid: o.IsPrepaid(), PlacedAt: placed, Trigger: trigger,
-		Origin: networkOrigin(o)}
+		Origin: networkOrigin(o), BranchID: orderBranch(o)}
+}
+
+// orderBranch is the branch an order's shield rows are listed under (BUG-1460): the order's; uuid.Nil (a snapshot
+// that names none, an event older than branches) is written as the workspace's default branch (rowBranch), as pulse
+// does.
+func orderBranch(o contracts.OrderSnapshot) *uuid.UUID {
+	b := o.BranchID
+	return &b
+}
+
+// rowBranch is the branch_id a row is written with: nil stays nil (no order), uuid.Nil is the default branch.
+func rowBranch(tenantID uuid.UUID, b *uuid.UUID) *uuid.UUID {
+	if b == nil || *b != uuid.Nil {
+		return b
+	}
+	d := contracts.DefaultBranchID(tenantID)
+	return &d
 }
 
 func requestFromInput(in contracts.AssessInput, trigger string, at time.Time) assessRequest {
@@ -159,6 +170,9 @@ type evidenceOverride struct {
 	B     *int     `json:"b,omitempty"`
 	V     *int     `json:"v,omitempty"`
 	Q     *float64 `json:"q,omitempty"`
+	// DevicePhones: the order's device placed orders with this many other phone numbers (srs-2.1, DEVICE_REUSE); a
+	// what-if with it scores DEVICE_REUSE even where shield.device_reuse is off.
+	DevicePhones *int `json:"device_phones,omitempty"`
 }
 
 // validate checks what-if evidence: counts are non-negative, weighted outcomes too, and the address quality q
@@ -179,7 +193,7 @@ func (o *evidenceOverride) validate() error {
 	for _, f := range []struct {
 		name string
 		v    *int
-	}{{"dc", o.Dc}, {"rc", o.Rc}, {"dl", o.Dl}, {"rl", o.Rl}, {"b", o.B}, {"v", o.V}} {
+	}{{"dc", o.Dc}, {"rc", o.Rc}, {"dl", o.Dl}, {"rl", o.Rl}, {"b", o.B}, {"v", o.V}, {"device_phones", o.DevicePhones}} {
 		if f.v != nil && *f.v < 0 {
 			fes = append(fes, apperr.Field("evidence."+f.name, "out_of_range", "must be ≥ 0"))
 		}
@@ -244,6 +258,9 @@ func (o *evidenceOverride) apply(in *ScoreInputs) {
 	if o.Q != nil {
 		in.Q = *o.Q
 	}
+	if o.DevicePhones != nil {
+		in.DeviceReuse, in.DevicePhones = true, *o.DevicePhones
+	}
 }
 
 // evaluation is a scored but not yet persisted assessment.
@@ -253,8 +270,10 @@ type evaluation struct {
 	Participation bool
 	PhoneHMAC     string
 	FeeMode       string
-	// Origin and Network (P2v): where the order was taken and whether its placement may reach the network.
+	// Origin and Network (P2v): where the order was taken and whether its placement may reach the network; Notice
+	// (D-1686): the shopper fraud-check notice version it was taken under ("" none: never shared).
 	Origin  string
+	Notice  string
 	Network bool
 }
 
@@ -275,7 +294,25 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	if ev.Origin == "" {
 		ev.Origin = originOfInput(req.Channel)
 	}
-	ev.Network = networkEligible(ev.Origin, cfg)
+	// DEVICE_REUSE (srs-2.1, device.go): the device code was collected under the order's notice, so a re-assessment
+	// reads the notice too
+	devOn := s.d.Flags.Enabled(ctx, tenantID, FlagDeviceReuse) || (ov != nil && ov.DevicePhones != nil)
+	if req.OrderID != uuid.Nil && (req.Trigger == "order" || req.Trigger == "port" || devOn && ev.Origin == OriginOwletly) {
+		n, err := s.noticeOf(ctx, tenantID, req.OrderID, ev.Origin, cfg)
+		if err != nil {
+			return evaluation{}, err
+		}
+		ev.Notice = n
+	}
+	ev.Network = networkEligible(ev.Origin, ev.Notice, cfg)
+	dev := deviceSignals{Enabled: devOn, WindowHours: cfg.DeviceReuseWindowHours}
+	if devOn && (ov == nil || ov.DevicePhones == nil) {
+		k, at, err := s.deviceKeyOf(ctx, tenantID, req.OrderID, ev.Origin, ev.Notice)
+		if err != nil {
+			return evaluation{}, err // retried: checkout will be back
+		}
+		dev.key, dev.since, dev.Recorded = k, at, k != ""
+	}
 
 	e164, perr := contracts.NormalizePhone(req.Phone)
 	phoneHMAC := ""
@@ -318,6 +355,10 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 			firstOrder = !earlier
 			net, err = s.st.netSignals(ctx, tx, signalQuery{PhoneHMAC: phoneHMAC, Requester: contributorKey(s.d.Config.PIIPepper, tenantID),
 				AsOf: asOf, ExcludeOrder: orderKey(s.d.Config.PIIPepper, req.OrderID), Participation: part}, cfg)
+			if err != nil {
+				return err
+			}
+			dev, err = s.deviceSignalsTx(ctx, tx, tenantID, cfg, dev, phoneHMAC, req.OrderID, asOf, part)
 			return err
 		})
 		if err != nil {
@@ -325,13 +366,14 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 		}
 	}
 	in.DnetW, in.RnetW, in.B, in.V = net.DnetW, net.RnetW, net.BTotal, ownV+net.VOther
+	in.DeviceReuse, in.DevicePhones = devOn, dev.Phones
 	ov.apply(&in)
 
 	res := Score(in, cfg)
-	a := Assessment{ID: ids.New(), OrderID: req.OrderID, ContactID: req.ContactID, Trigger: req.Trigger, ModelVersion: ModelVersion,
+	a := Assessment{ID: ids.New(), OrderID: req.OrderID, ContactID: req.ContactID, Trigger: req.Trigger, ModelVersion: modelVersion(in.DeviceReuse),
 		Score: res.Score, Decision: res.Decision, DecisionBasis: res.DecisionBasis, Probability: res.Probability,
 		Confidence: res.Confidence, Reasons: res.Reasons, AmountMinor: req.AmountMinor, Currency: cur, SettingsHash: cfg.Hash(),
-		CreatedAt: asOf, phoneHMAC: phoneHMAC, placedAt: req.PlacedAt}
+		CreatedAt: asOf, phoneHMAC: phoneHMAC, placedAt: req.PlacedAt, branchID: req.BranchID, deviceHMAC: dev.key, deviceSince: dev.since}
 	if a.placedAt.IsZero() {
 		a.placedAt = asOf
 	}
@@ -346,6 +388,7 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 		"blacklist_reports": in.B,
 		"velocity_24h":      in.V,
 		"velocity":          map[string]any{"own": ownV, "network": net.VOther, "window_hours": cfg.VelocityWindowHours},
+		"device":            dev, // counts only, never the pseudonym (srs-2.1)
 		"order": map[string]any{"amount_minor": req.AmountMinor, "currency": cur, "prepaid": req.Prepaid, "first_order": firstOrder,
 			"address_quality": aq.Q, "address_parser": aq.Parser, "address": aq, "channel": req.Channel,
 			"total_minor": req.TotalMinor, "delivery_charge_minor": req.DeliveryMinor},
@@ -384,136 +427,6 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	return ev, nil
 }
 
-func orEmpty(m map[string]any) map[string]any {
-	if m == nil {
-		return map[string]any{}
-	}
-	return m
-}
-
-// brainDistrict asks owletly-brain (heuristic fallback when unconfigured) for the district of an address.
-func (s *service) brainDistrict(ctx context.Context, a contracts.Address) string {
-	if s.d.Integr == nil {
-		return ""
-	}
-	bctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	defer cancel()
-	u, err := s.d.Integr.Brain().Understand(bctx, brain.UnderstandRequest{Text: a.String(), Context: map[string]any{"purpose": "address_district"}})
-	if err != nil {
-		return ""
-	}
-	return u.Entities.District
-}
-
-type historyResult struct {
-	provider string
-	h        courier.History
-	err      error
-}
-
-// courierHistory implements fraud-scoring §3.2: cached per tenant + phone_hmac,
-// parallel lookups with a timeout; a failure contributes 0 and TELEMETRY_DEGRADED.
-func (s *service) courierHistory(ctx context.Context, tenantID uuid.UUID, cfg Settings, e164, phoneHMAC string) (int, int, map[string]any, []DegradedProvider) {
-	providers := cfg.HistoryProviders()
-	snap := map[string]any{}
-	if len(providers) == 0 {
-		return 0, 0, snap, nil
-	}
-	var cached map[string]cachedHistory
-	_ = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		cached, err = s.st.cachedHistories(ctx, tx, phoneHMAC)
-		return err
-	})
-	now := s.now()
-	ttl := time.Duration(cfg.CourierHistoryCacheTTLHours) * time.Hour
-	dc, rc := 0, 0
-	var todo []string
-	for _, p := range providers {
-		if h, ok := cached[p]; ok && ttl > 0 && now.Sub(h.FetchedAt) < ttl {
-			dc += h.Delivered
-			rc += h.Returned
-			snap[p] = map[string]any{"delivered": h.Delivered, "returned": h.Returned, "cached": true}
-			continue
-		}
-		todo = append(todo, p)
-	}
-	results := make([]historyResult, len(todo))
-	var wg sync.WaitGroup
-	timeout := time.Duration(cfg.CourierHistoryTimeoutMS) * time.Millisecond
-	for i, p := range todo {
-		wg.Add(1)
-		go func(i int, name string) {
-			defer wg.Done()
-			results[i].provider = name
-			prov, err := s.d.Integr.Courier(name, cfg.Credentials.Provider(name))
-			if err != nil {
-				results[i].err = err
-				return
-			}
-			cctx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			type out struct {
-				h   courier.History
-				err error
-			}
-			ch := make(chan out, 1)
-			go func() {
-				h, err := prov.CustomerHistory(cctx, e164)
-				ch <- out{h, err}
-			}()
-			select {
-			case o := <-ch:
-				results[i].h, results[i].err = o.h, o.err
-			case <-cctx.Done():
-				results[i].err = context.DeadlineExceeded
-			}
-		}(i, p)
-	}
-	wg.Wait()
-	var degraded []DegradedProvider
-	var fresh []cachedHistory
-	for _, r := range results {
-		switch {
-		case r.err == nil:
-			dc += r.h.Delivered
-			rc += r.h.Returned
-			snap[r.provider] = map[string]any{"delivered": r.h.Delivered, "returned": r.h.Returned, "cached": false}
-			fresh = append(fresh, cachedHistory{Provider: r.provider, Delivered: r.h.Delivered, Returned: r.h.Returned,
-				Cancelled: r.h.Cancelled, FetchedAt: now})
-		case errors.Is(r.err, courier.ErrUnsupported):
-			snap[r.provider] = map[string]any{"unsupported": true}
-		case apperr.HasCode(r.err, "integration_not_configured"):
-			snap[r.provider] = map[string]any{"not_configured": true} // not "configured for the tenant" (§3.2)
-		default:
-			detail := "unavailable"
-			if errors.Is(r.err, context.DeadlineExceeded) {
-				detail = "timeout"
-			} else if errors.Is(r.err, ikit.ErrUnavailable) {
-				detail = "provider error"
-			}
-			degraded = append(degraded, DegradedProvider{Provider: r.provider, Detail: detail})
-			snap[r.provider] = map[string]any{"error": detail}
-			inc(s.met.historyErr, r.provider)
-			s.d.Log.Warn("shield: courier history lookup failed", "provider", r.provider, "err", r.err)
-		}
-	}
-	if len(fresh) > 0 && ttl > 0 {
-		err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-			for _, h := range fresh {
-				if err := s.st.putHistory(ctx, tx, tenantID, ids.New(), phoneHMAC, h); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			s.d.Log.Warn("shield: courier history cache write failed", "err", err)
-		}
-	}
-	return dc, rc, snap, degraded
-}
-
 // assessmentEvent is the shield.assessment.completed payload (event-catalog §3.8, + additive fields).
 type assessmentEvent struct {
 	AssessmentID    uuid.UUID          `json:"assessment_id"`
@@ -547,7 +460,7 @@ func (s *service) persist(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev
 	}
 	if ev.PhoneHMAC != "" && (a.Trigger == "order" || a.Trigger == "port") && ev.Origin != "" {
 		// P2v: the order's provenance; a platform channel's order never reaches the network ledger (D-746)
-		eligible, err := s.st.putOrigin(ctx, tx, tenantID, a.OrderID, ev.Origin, ev.Network, "assessment", s.now())
+		eligible, err := s.st.putOrigin(ctx, tx, tenantID, a.OrderID, ev.Origin, ev.Notice, ev.Network, "assessment", s.now())
 		if err != nil {
 			return err
 		}
@@ -558,20 +471,15 @@ func (s *service) persist(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev
 			contributorKey(s.d.Config.PIIPepper, tenantID), a.placedAt); err != nil {
 			return err
 		}
+		// DEVICE_REUSE (srs-2.1): the device sighting goes where the placement goes, under the same gate (device.go)
+		if a.deviceHMAC != "" {
+			if _, err := s.st.netRecordDevice(ctx, tx, ids.New(), orderKey(s.d.Config.PIIPepper, a.OrderID), a.deviceHMAC, ev.PhoneHMAC,
+				contributorKey(s.d.Config.PIIPepper, tenantID), a.placedAt, a.deviceSince); err != nil {
+				return err
+			}
+		}
 	}
-	rc := make([]reasonCode, len(a.Reasons))
-	for i, r := range a.Reasons {
-		rc[i] = reasonCode{Code: r.Code, Points: r.Points}
-	}
-	evt, err := events.New(tenantID, EvAssessmentCompleted, a.OrderID.String(), assessmentEvent{AssessmentID: a.ID, OrderID: a.OrderID,
-		ContactID: a.ContactID, ModelVersion: a.ModelVersion, Score: a.Score, Decision: a.Decision, DecisionBasis: a.DecisionBasis,
-		Probability: a.Probability, Confidence: a.Confidence, Reasons: rc, SettingsHash: a.SettingsHash, Trigger: a.Trigger,
-		AdvanceFeeMinor: a.AdvanceFeeMinor, Currency: a.Currency})
-	if err != nil {
-		return err
-	}
-	evt.OccurredAt = a.CreatedAt
-	if err := s.d.Bus.PublishTx(ctx, tx, evt); err != nil {
+	if err := s.publishAssessment(ctx, tx, tenantID, a); err != nil {
 		return err
 	}
 	inc(s.met.assessments, string(a.Decision), a.DecisionBasis)
@@ -604,7 +512,9 @@ func (s *service) Assess(ctx context.Context, tenantID uuid.UUID, in contracts.A
 	if err != nil {
 		return contracts.Assessment{}, err
 	}
-	ev, err := s.evaluate(ctx, tenantID, cfg, requestFromInput(in, "port", s.now()), nil)
+	req := requestFromInput(in, "port", s.now())
+	req.BranchID = s.portBranch(ctx, tenantID, in.OrderID)
+	ev, err := s.evaluate(ctx, tenantID, cfg, req, nil)
 	if err != nil {
 		return contracts.Assessment{}, err
 	}
@@ -613,6 +523,18 @@ func (s *service) Assess(ctx context.Context, tenantID uuid.UUID, in contracts.A
 		return contracts.Assessment{}, err
 	}
 	return ev.Assessment.Contract(), nil
+}
+
+// portBranch is the branch a "port" assessment is written with (BUG-1460 review): its order's, read through sales as
+// the caller, so a branch-scoped reader sees it at once rather than after the next hourly labelling pass. Best effort:
+// an order sales cannot hand over yet (not committed, not found, outside the caller's scope, sales absent) leaves it
+// nil, for the labelling pass (branch.go) to label from the order later.
+func (s *service) portBranch(ctx context.Context, tenantID, orderID uuid.UUID) *uuid.UUID {
+	o, err := s.orderOf(ctx, tenantID, orderID)
+	if err != nil {
+		return nil
+	}
+	return orderBranch(o)
 }
 
 // Simulate is the what-if assessment (nothing persisted except the courier cache).
@@ -630,109 +552,11 @@ func (s *service) Simulate(ctx context.Context, tenantID uuid.UUID, in contracts
 
 // LatestAssessment implements contracts.Risk.
 func (s *service) LatestAssessment(ctx context.Context, tenantID, orderID uuid.UUID) (contracts.Assessment, error) {
-	var a Assessment
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		a, err = s.st.latestAssessment(ctx, tx, orderID)
-		return err
-	})
+	a, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Assessment, error) { return s.st.latestAssessment(ctx, tx, orderID) })
 	if err != nil {
 		return contracts.Assessment{}, err
 	}
 	return a.Contract(), nil
-}
-
-// simulateRequest is the body of POST /v1/shield/simulate and the shield.simulate_score action.
-type simulateRequest struct {
-	Phone       string             `json:"phone"`
-	AmountMinor int64              `json:"amount_minor"`
-	TotalMinor  int64              `json:"total_minor"`
-	DeliveryFee int64              `json:"delivery_charge_minor"`
-	Currency    string             `json:"currency"`
-	District    string             `json:"district"`
-	Address     *contracts.Address `json:"address"`
-	Note        string             `json:"note"`
-	Prepaid     bool               `json:"prepaid"`
-	Channel     contracts.Channel  `json:"channel"`
-	Evidence    *evidenceOverride  `json:"evidence"`
-	Settings    map[string]any     `json:"settings"`
-}
-
-// simulation is the what-if response: the full assessment plus the inputs used.
-type simulation struct {
-	Assessment    contracts.Assessment  `json:"assessment"`
-	Derived       ScoreResult           `json:"derived"`
-	AdvanceFee    *contracts.AdvanceFee `json:"advance_fee"`
-	Persisted     bool                  `json:"persisted"`
-	SettingsDelta map[string]any        `json:"settings_overrides,omitempty"`
-}
-
-func (s *service) simulate(ctx context.Context, tenantID uuid.UUID, in simulateRequest) (simulation, error) {
-	if in.AmountMinor < 0 {
-		return simulation{}, apperr.Invalid("invalid input", apperr.Field("amount_minor", "invalid", "must be ≥ 0"))
-	}
-	if err := in.Evidence.validate(); err != nil {
-		return simulation{}, err
-	}
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return simulation{}, err
-	}
-	if len(in.Settings) > 0 {
-		eff, err := s.d.Settings.Effective(ctx, tenantID, ModuleID)
-		if err != nil {
-			return simulation{}, err
-		}
-		for k, v := range in.Settings {
-			if k == "credentials" {
-				return simulation{}, apperr.Invalid("invalid settings", apperr.Field("settings.credentials", "not_allowed", "credentials cannot be simulated"))
-			}
-			eff[k] = v
-		}
-		tid := tenantID
-		if err := s.d.Settings.Validate(ctx, &tid, ModuleID, eff); err != nil {
-			return simulation{}, nestFields(err, "settings")
-		}
-		b, _ := json.Marshal(eff)
-		var c2 Settings
-		if err := json.Unmarshal(b, &c2); err != nil {
-			return simulation{}, apperr.Invalid("invalid settings: " + err.Error())
-		}
-		if err := c2.Validate(); err != nil {
-			return simulation{}, nestFields(err, "settings")
-		}
-		// What-if settings may narrow network access, never widen it: a workspace that does not
-		// share with the network must not read it through a simulation (give-to-get, §3.1/§12).
-		c2.NetworkParticipation = c2.NetworkParticipation && cfg.NetworkParticipation
-		cfg = c2
-	}
-	addr := contracts.Address{District: in.District, Country: "BD"}
-	if in.Address != nil {
-		addr = *in.Address
-		if addr.District == "" {
-			addr.District = in.District
-		}
-	}
-	total := in.TotalMinor
-	if total == 0 {
-		total = in.AmountMinor
-	}
-	phone := in.Phone
-	if phone != "" {
-		if _, err := contracts.NormalizePhone(phone); err != nil {
-			return simulation{}, err
-		}
-	}
-	req := assessRequest{OrderID: ids.New(), Phone: phone, AmountMinor: in.AmountMinor, TotalMinor: total, DeliveryMinor: in.DeliveryFee,
-		Currency: in.Currency, Channel: in.Channel, Address: addr, Note: in.Note, Prepaid: in.Prepaid, PlacedAt: s.now(), Trigger: "port"}
-	ev, err := s.evaluate(ctx, tenantID, cfg, req, in.Evidence)
-	if err != nil {
-		return simulation{}, err
-	}
-	out := simulation{Assessment: ev.Assessment.Contract(), Derived: ev.Result, SettingsDelta: in.Settings}
-	out.Assessment.OrderID = uuid.Nil
-	out.AdvanceFee = out.Assessment.AdvanceFee
-	return out, nil
 }
 
 // orderOf loads an order through the Orders port.

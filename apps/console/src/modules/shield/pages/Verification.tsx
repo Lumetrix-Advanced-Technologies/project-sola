@@ -4,7 +4,16 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, PenLine, PhoneCall, RotateCw } from 'lucide-react'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import type { Order } from '@owletly/sdk/modules/sales'
-import { shield, shieldKeys, type AdvancePayment, type AdvanceStatus, type CallStatus, type Verification, type VoiceCall } from '@owletly/sdk/modules/shield'
+import {
+  shield,
+  shieldKeys,
+  type AdvancePayment,
+  type AdvanceStatus,
+  type CallStatus,
+  type Verification,
+  type VerificationWithCall,
+  type VoiceCall,
+} from '@owletly/sdk/modules/shield'
 import {
   Button,
   CopyButton,
@@ -23,16 +32,18 @@ import {
   useToast,
   type Column,
 } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { ShieldPage } from '../components/ShieldPage'
 import { DecisionBadge, FilterBar, Gate, LabelPill, OrderCell } from '../components/bits'
 import { AdvanceCard, CallAttempt, advanceWallet, refundOverdue, refundOwed } from '../components/Panels'
 import { OverrideDialog, allowedOverrides } from '../components/OverrideDialog'
+import { CallLink, ManualCallDrawer, awaitsCall } from '../components/ManualCall'
 import { ProblemNotice, problemMessage } from '../lib/problem'
 import { ADVANCE_MODE, ADVANCE_STATUS, CALL_STATUS, VERIFICATION_STATE, VOICE_OUTCOME, VOICE_STATES } from '../lib/labels'
 import { duration } from '../lib/format'
-import { useCursorList, useOrderLookup, useShieldSettings } from '../lib/queries'
-import { useNow } from '../lib/time'
+import { useOrderLookup, useShieldSettings } from '../lib/queries'
 import { NO_PERMISSION, PERM, usePermissions } from '../lib/permissions'
+import { useNow } from '../../../lib/hooks'
 
 type Tab = 'voice' | 'advance' | 'review'
 
@@ -42,8 +53,9 @@ export function Component() {
   const [params, setParams] = useSearchParams()
   const tab = (['voice', 'advance', 'review'].includes(params.get('tab') ?? '') ? params.get('tab') : 'voice') as Tab
   const open = useOwletlyQuery(
-    shieldKeys.verifications([...OPEN_STATES]),
-    (c, { signal }) => shield.listVerifications(c, { state: [...OPEN_STATES], limit: 200 }, { signal }),
+    [...shieldKeys.verifications([...OPEN_STATES]), 'call'],
+    // include=call: review rows carry the customer's number normalised on the server (the manual call queue, D-1683)
+    (c, { signal }) => shield.listVerifications(c, { state: [...OPEN_STATES], limit: 200, include: 'call' }, { signal }),
     { refetchInterval: 30_000 },
   )
   const counts = useMemo(() => {
@@ -110,7 +122,7 @@ function VoiceTab({ open, loading }: { open: Verification[] | undefined; loading
   const settings = useShieldSettings()
   const max = settings.data?.settings.voice_max_attempts
   const inProgress = (open ?? []).filter((v) => (VOICE_STATES as string[]).includes(v.state))
-  const calls = useCursorList<VoiceCall>(shieldKeys.voiceCalls({ status }), (c, cursor, signal) =>
+  const calls = usePagedRows<VoiceCall>(shieldKeys.voiceCalls({ status }), (c, cursor, signal) =>
     shield.listVoiceCalls(c, { status: status || undefined, cursor, limit: 50 }, { signal }),
   )
   const orders = useOrderLookup([...inProgress.map((v) => v.order_id), ...(calls.rows?.map((c) => c.order_id) ?? [])])
@@ -242,9 +254,7 @@ function VoiceTab({ open, loading }: { open: Verification[] | undefined; loading
           getRowId={(c) => c.id}
           onRowClick={setSelected}
           selectedId={selected?.id}
-          hasMore={calls.hasNextPage}
-          onLoadMore={() => void calls.fetchNextPage()}
-          loadingMore={calls.isFetchingNextPage}
+          {...pagingProps(calls)}
           empty={
             <EmptyState
               size="sm"
@@ -334,13 +344,13 @@ function AdvanceTab() {
   const [status, setStatus] = useState<AdvanceStatus | ''>('')
   const [picked, setSelected] = useState<AdvancePayment | null>(null)
   const perms = usePermissions()
-  const list = useCursorList<AdvancePayment>(shieldKeys.advancePayments({ status }), (c, cursor, signal) =>
+  const list = usePagedRows<AdvancePayment>(shieldKeys.advancePayments({ status }), (c, cursor, signal) =>
     shield.listAdvancePayments(c, { status: status || undefined, cursor, limit: 50 }, { signal }),
   )
   // the drawer follows the list: after a refund or a payment the refetched row replaces the snapshot
   const selected = picked ? (list.rows?.find((r) => r.id === picked.id) ?? picked) : null
   const orders = useOrderLookup(list.rows?.map((p) => p.order_id) ?? [])
-  const now = useNow()
+  const now = useNow(60_000)
   const columns: Column<AdvancePayment>[] = [
     { id: 'order', header: 'Order', cell: (p) => <OrderCell orderId={p.order_id} order={orders.get(p.order_id)} loading={orders.loading} link={false} /> },
     {
@@ -443,9 +453,7 @@ function AdvanceTab() {
         getRowId={(p) => p.id}
         onRowClick={setSelected}
         selectedId={selected?.id}
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           <EmptyState
             size="sm"
@@ -502,11 +510,14 @@ function AdvanceTab() {
 
 // ── manual review ────────────────────────────────────────────────────────────────────────────
 
-function ReviewTab({ rows, loading }: { rows: Verification[] | undefined; loading: boolean }) {
+function ReviewTab({ rows, loading }: { rows: VerificationWithCall[] | undefined; loading: boolean }) {
   const orders = useOrderLookup(rows?.map((v) => v.order_id) ?? [])
   const perms = usePermissions()
   const [deciding, setDeciding] = useState<Verification | null>(null)
+  const [calling, setCalling] = useState<Verification | null>(null)
   const o = deciding ? orders.get(deciding.order_id) : undefined
+  // the drawer follows the list: after a refetch (a refused mark reloads it) it marks the attempt the server expects
+  const liveCalling = calling ? (rows?.find((r) => r.order_id === calling.order_id) ?? calling) : null
   if (loading) return <Skeleton className="h-24 w-full" />
   if (!rows?.length)
     return (
@@ -514,7 +525,7 @@ function ReviewTab({ rows, loading }: { rows: Verification[] | undefined; loadin
         <EmptyState
           size="sm"
           title="Nothing needs your review"
-          description="Orders land here when calls go unanswered, an advance link expires, or voice and advance fees are turned off. You decide what happens next."
+          description="Orders land here when calls go unanswered, an advance link expires, or voice and advance fees are turned off. Call the customer and mark the result, or decide what happens next."
         />
       </div>
     )
@@ -535,12 +546,31 @@ function ReviewTab({ rows, loading }: { rows: Verification[] | undefined; loadin
                   {v.review_reason ?? 'Waiting for your decision.'} Shield suggested <DecisionBadge decision={v.decision} className="align-middle" />, waiting
                   since <DateTime value={v.updated_at} format="relative" />
                 </p>
+                {order && !order.pii_erased_at ? (
+                  <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <CallLink call={v.call} />
+                    {v.voice_attempts ? (
+                      <span className="text-xs text-fg-subtle">
+                        {v.voice_attempts} {v.voice_attempts === 1 ? 'call' : 'calls'} so far
+                      </span>
+                    ) : null}
+                  </p>
+                ) : null}
               </div>
-              <Gate allowed={perms.can(PERM.override)} reason={NO_PERMISSION}>
-                <Button variant="primary" icon={<PenLine />} disabled={!perms.can(PERM.override) || !allowed} onClick={() => setDeciding(v)}>
-                  Decide
-                </Button>
-              </Gate>
+              <div className="flex flex-wrap gap-2 sm:justify-end">
+                {awaitsCall(order) ? (
+                  <Gate allowed={perms.can(PERM.verification)} reason={NO_PERMISSION}>
+                    <Button variant="secondary" icon={<PhoneCall />} disabled={!perms.can(PERM.verification)} onClick={() => setCalling(v)}>
+                      Call and mark
+                    </Button>
+                  </Gate>
+                ) : null}
+                <Gate allowed={perms.can(PERM.override)} reason={NO_PERMISSION}>
+                  <Button variant="primary" icon={<PenLine />} disabled={!perms.can(PERM.override) || !allowed} onClick={() => setDeciding(v)}>
+                    Decide
+                  </Button>
+                </Gate>
+              </div>
             </li>
           )
         })}
@@ -556,6 +586,7 @@ function ReviewTab({ rows, loading }: { rows: Verification[] | undefined; loadin
           currency={o?.currency}
         />
       ) : null}
+      <ManualCallDrawer verification={liveCalling} order={liveCalling ? orders.get(liveCalling.order_id) : undefined} onClose={() => setCalling(null)} />
     </>
   )
 }

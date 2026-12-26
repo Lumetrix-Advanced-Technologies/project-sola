@@ -31,6 +31,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -65,7 +66,7 @@ func (m *Module) Manifest() module.Manifest {
 		Tier:        module.TierPlatform,
 		DependsOn:   []string{"identity"},
 		Permissions: permissions,
-		Settings:    module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
+		Settings:    module.SettingsOf[Settings](settingsOptions...),
 		Flags: []module.FlagSpec{
 			{Key: FlagTenantDataViewEvents, Description: "Publish ops.tenant_data.viewed for audited operator reads of tenant data (the audit row is always written while audit_tenant_data_reads is on)", Default: true},
 			{Key: FlagIncidentTimelineSync, Description: "Append kill-switch engage/release notes to the linked incident's timeline", Default: true},
@@ -102,6 +103,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	guard := &Guard{inner: d.Platform.Tenancy, svc: m.svc}
 	m.svc.guard = guard
 	ports.ProvideAs[httpx.ModuleChecker](d.Ports, ModuleID, guard)
+	ports.ProvideAs[contracts.Incidents](d.Ports, ModuleID, incidentsPort{s: m.svc}) // modules open incidents (pilot's anomaly stop, C7)
 	if err := ports.Decorate(d.Ports, ModuleID, func(inner httpx.Authenticator) httpx.Authenticator {
 		return maintenanceAuthenticator{inner: inner, guard: guard}
 	}); err != nil {

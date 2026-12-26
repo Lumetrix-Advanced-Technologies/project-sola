@@ -33,7 +33,11 @@
 1.1 **Owletly** is a trading name of **[TODO: Lumetrix legal name]** (ABN [TODO]), an Australian business ("**Owletly**",
 "**we**", "**us**"). We make Owletly, software that businesses use to run their shops: orders, stock, accounts, customer
 chats, sales channels, fraud checks and lessons, at owletly.com and its subdomains (app.owletly.com, api.owletly.com,
-pay.owletly.com). In Bangladesh, Owletly is operated by a local operations partner under licence from us.
+pay.owletly.com). We sell and run Owletly ourselves in every country, Bangladesh included.
+
+<!-- NOTE (D-1675, 2026-12-22; review 2026-12-23): Lumetrix is the sole owner and operator; the "local operations
+partner under licence" of the first draft does not exist in the build. A Bangladesh-registered collection agent for
+bKash or Nagad payments, if one is ever appointed (ADR-0028), is a payment recipient (section 5.2), not an operator. -->
 
 1.2 This policy explains what personal information we handle, why, who we share it with, where it goes, how long we keep
 it and how you can see, correct or delete it.
@@ -73,7 +77,7 @@ section 5.4. For the network, we decide how the information is handled.
 |---|---|---|
 | **Business owners and staff** | Name, email address, phone number, role, password (stored only as a one-way hash), language; the business's name, address, country, registration and tax numbers (for example trade licence, BIN, ABN); invoices, payment references (such as a wallet transaction ID, and for cards only the brand, last four digits and expiry from Stripe, never the full card number); sign-ins and a record of changes made; support messages and feedback; owlEDU lesson progress and quiz results | From you, your business and our payment providers; logs from your use of Owletly |
 | **People who connect Facebook, Instagram or WhatsApp** | Facebook name and app-scoped user ID, access tokens (stored encrypted), the Pages, Instagram accounts, WhatsApp number and catalog you chose, and a WhatsApp PIN | From Meta when you connect |
-| **Shoppers** (handled for the business) | Name, phone number, delivery address and district; orders, prices and payment status; transaction references (never wallet PINs or card numbers); messages with the shop on Messenger, Instagram and WhatsApp, and comments in the shop's live sessions; the result of an order-confirmation call (and a recording, only if the shop turns recording on); the internet address and browser type used to submit an order on a shop's page (kept as a record in case of dispute); delivery results (delivered, refused, returned); game and voucher results | From the shopper, the shop, the platforms the shop connects, its payment provider, its courier and its telephone provider |
+| **Shoppers** (handled for the business) | Name, phone number, delivery address and district; orders, prices and payment status; transaction references (never wallet PINs or card numbers); messages with the shop on Messenger, Instagram and WhatsApp, and comments in the shop's live sessions; the result of an order-confirmation call, a transcript of what was said and any corrected address (we do not store recordings of calls); the internet address and browser type used to submit an order on a shop's page (kept as a record in case of dispute); delivery results (delivered, refused, returned); game and voucher results | From the shopper, the shop, the platforms the shop connects, its payment provider, its courier and its telephone provider |
 | **Shoppers in the Owletly network** | A pseudonym of the phone number (a keyed hash that cannot be turned back into the number without a secret key we keep outside the database), delivery results and dates, reports of fake orders, and which business contributed them. **No names or addresses** | From businesses that take part in the network |
 | **Buyers on connected platforms** | What the platform shares with the shop through its official API: often only a name and a masked or partial address (for example Amazon and Daraz), sometimes a phone number and address so the shop can deliver | From Shopify, WooCommerce, Daraz, Amazon, Whop, Meta, Google or AliExpress, at the shop's request |
 | **Alpha testers** | Name, email address, the business you test for, your feedback | From you; see also the tester agreement's notice |
@@ -114,12 +118,12 @@ workspace.
 
 | Provider type | Who and where | What they get |
 |---|---|---|
-| Hosting and backups | [TODO: server provider], Singapore; encrypted backups in [TODO: object-storage provider and country]; an off-site copy and uptime monitoring on a second server at [TODO: provider and country] | Everything stored in Owletly, encrypted in transit; backups encrypted |
+| Hosting and backups | OVHcloud, Singapore; encrypted backups in [TODO: object-storage provider and country]; an off-site copy and uptime monitoring on a second server at [TODO: provider and country] | Everything stored in Owletly, encrypted in transit; backups encrypted |
 | Email | Our own email server [TODO: or the relay provider and its country] | Email addresses and message content |
 | Text messages (SMS) | [TODO: a licensed Bangladeshi SMS provider], Bangladesh | Phone numbers and message content |
 | Telephone calls | [TODO: a licensed Bangladeshi telephone provider], Bangladesh | Phone numbers, call audio |
 | AI | Our own models on our servers; and only where a business turns it on, [TODO: third-party AI provider and country, for example Anthropic, United States] | Message text with names, phone numbers and exact addresses removed unless the task needs them |
-| Our operations partner in Bangladesh | Operates Owletly in Bangladesh under licence from us: support, onboarding, billing | What their work needs; viewing sensitive areas requires a recorded reason and is logged |
+| Payment collection in Bangladesh (only if we appoint one) | A Bangladesh-registered business that collects subscription payments for us through its bKash or Nagad merchant account; it is named, with its registration number, on the invoices it collects | Your business's name and the invoice it collects; nothing about your shoppers |
 
 <!-- NOTE (P2-12, Q-8): the founders want self-managed email and SMS. Email can be self-hosted (with a relay if the
 server provider blocks outgoing mail); SMS and phone calls in Bangladesh must go through providers licensed by the BTRC,
@@ -132,9 +136,16 @@ the Meta catalog), Shopify, WooCommerce shops, Daraz, Amazon, Google Merchant Ce
 (bKash, Stripe, SSLCommerz); couriers (for example Steadfast, Pathao, RedX). Each uses the information under its own
 privacy policy. In particular:
 
-* **Meta Conversions API:** only if the business switches it on, Owletly tells Meta when an order that came from a Meta
-  ad, post or chat is confirmed, so Meta can measure its ads. The shopper's contact details are converted to one-way
-  hashes before they are sent. Orders from other channels are never sent.
+* **Meta Conversions API:** unless the business switches it off, Owletly tells Meta when an order that came from a Meta
+  ad, post or chat is placed (or confirmed, as the business sets), when a checkout link is sent in a Meta chat, and when
+  an ad starts a conversation, so Meta can measure the business's ads. The shopper's contact details are converted to
+  one-way hashes before they are sent and are not stored in that form. Orders from other channels and marketplaces are
+  never sent.
+
+<!-- NOTE (BUG-1139, review 2026-12-23): closer's Conversions API is on by default (`capi_mode` meta_sources, flag
+`closer.capi`), with Purchase on `capi_purchase_on` (placed or confirmed), InitiateCheckout and LeadSubmitted
+(closer/capi.go). The first draft said "only if the business switches it on". The shop's own privacy template
+(checkout) names the advertising platform as a recipient for the same reason. -->
 * **Couriers:** the business's own courier account receives the delivery details needed to deliver the order.
 
 5.4 **The Owletly network (fraud checks).** Businesses that take part share delivery results for cash-on-delivery orders
@@ -195,7 +206,7 @@ write to [TODO: support email].
 7.2 Depending on the features a business uses, information may also go to providers in: **Bangladesh** (bKash,
 SSLCommerz, Daraz, couriers, SMS and telephone providers); the **United States** (Meta, Google, Amazon, Whop, Stripe and
 [TODO: AI provider, if used]); **Ireland** (Meta's European operations); **Canada** (Shopify); **Singapore** (Daraz's
-regional operator, AliExpress and [TODO: hosting provider]); **China** (AliExpress); and the country where a WooCommerce
+regional operator, AliExpress and OVHcloud, our hosting provider); **China** (AliExpress); and the country where a WooCommerce
 shop is hosted. [TODO: check each platform's own privacy policy for its processing countries before publishing; keep this
 list in step with the providers actually switched on.]
 
@@ -225,19 +236,26 @@ whose rules require it within their deadlines.
 
 | Information | How long |
 |---|---|
-| Account and workspace data | While the business's subscription is active; then [TODO: 90] days so it can return or export, then deleted |
+| Account and workspace data | While the workspace exists. We do not delete a workspace for non-payment (it is suspended until paid). An owner can export the workspace at any time and can close it: everything is deleted 30 days after the owner confirms, except the records in the next two rows (see our [data deletion page](data-deletion.md)) |
 | Our invoices and payment records | As tax law requires: 12 years for Bangladeshi records, 5 years for Australian records |
 | Record of changes and privileged actions (audit log) | 7 years |
-| Server logs (with phone numbers masked) | 30 days, then archived for up to 1 year |
-| Backups | Overwritten within [TODO: 14] days |
+| Server logs (with phone numbers masked) | Up to 30 days; not archived |
+| Backups | Overwritten within 30 days |
 | Shop chats and voice notes | As the shop sets; by default 2 years after the last message |
-| Confirmation-call recordings (only if the shop turns recording on) | 90 days |
+| Confirmation calls | The result, the transcript and any corrected address stay with the order's records; we do not store recordings |
 | Owletly network results / fake-order reports | 2 years / 1 year |
 | Amazon buyers' names, contacts and addresses | Erased 30 days after the order closes (90 days after it was placed if it never closes) |
 | Buyer details from a channel the shop disconnects | Erased shortly after the disconnection, unless the buyer is also the shop's own customer |
 | Data a platform asks us to erase (for example Shopify's privacy requests, Meta's data deletion requests) | Erased when the request arrives |
 | Alpha testing data | Deleted when the alpha ends, before Owletly goes live; alpha backups deleted within [TODO: 30] days after that |
 | Shoppers' data held for a business | As the business decides, within the limits above; deleted when the business's workspace is deleted |
+
+<!-- NOTE (review 2026-12-23, beta E15 / E16; kb/architecture/data-protection/retention-schedule.md §2): the first
+draft's rows that the build did not match were corrected to what it does: no deletion 90 days after a lapsed
+subscription (none exists; the owner's closure flow of E7 deletes 30 days after confirmation), logs are kept 7 to 30
+days depending on the stack's setting and never archived, backups 14 or 30 days (`OWLETLY_BACKUP_KEEP_WITHIN`), and
+call recordings are not stored at all (shield.voice_calls keeps the transcript and the corrected address). Keep the
+numbers here as upper bounds of what the stack is configured to; the schedule's test holds the code side. -->
 
 ## 10. Your choices and rights
 

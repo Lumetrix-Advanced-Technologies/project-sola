@@ -7,6 +7,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/play"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The whole customer journey: staff creates and activates a campaign, issues a link to a contact, the
@@ -48,9 +49,7 @@ func TestPlayFlowEndToEnd(t *testing.T) {
 		} `json:"campaign"`
 		Result any `json:"result"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &game); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &game))
 	if game.State != "ready" || !game.CanPlay || game.PlaysRemaining != 1 || len(game.Segments) != 4 || game.Result != nil || game.Campaign.Kind != "spin_wheel" {
 		t.Fatalf("game: %+v", game)
 	}
@@ -82,9 +81,7 @@ func TestPlayFlowEndToEnd(t *testing.T) {
 		CanPlay bool       `json:"can_play"`
 		Result  playResult `json:"result"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &again); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &again))
 	if again.State != "already_played" || again.CanPlay || again.Result.PlayID != res.PlayID || str(again.Result.VoucherCode) != str(res.VoucherCode) {
 		t.Fatalf("revisit: %+v want play %s", again, res.PlayID)
 	}

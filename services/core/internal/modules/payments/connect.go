@@ -35,7 +35,7 @@ type ConnectResult struct {
 	ExpiresAt     time.Time       `json:"expires_at"`
 	Test          bool            `json:"test"`
 	// Relationship: the merchant's own full Stripe account, the merchant is the seller, Owletly takes no cut (D-587).
-	Relationship Relationship `json:"relationship"`
+	Relationship Relationship `json:"relationship" ts:"?"`
 	// Replaced is the previous connected account when a new one was created in its place: it was not merchant-owned
 	// (added 2026-12-03), or it was recorded in the other environment (simulated vs Stripe; 2026-12-13, BUG-0493).
 	Replaced string `json:"replaced_account_id,omitempty"`
@@ -348,9 +348,10 @@ func otherEnvironment(recorded, now string) bool {
 }
 
 // stripeModeSwitch reports whether a Stripe account was recorded in Stripe's other mode than the platform keys use now
-// (test vs live, after ops switched stripe.mode and the keys). An account Connect Stripe created through the API with a
-// test key exists only in test mode (and a live one only in live mode), while an OAuth-linked Standard account has one
-// id in both; nothing on the row tells them apart, so Stripe's answer decides (stripeAccountGone): ConnectStripe
+// (test vs live, after OWLETLY_STRIPE_SECRET_KEY changed from a test to a live key or back: the mode follows the key,
+// D-1676). An account Connect Stripe created through the API with a test key exists only in test mode (and a live one
+// only in live mode), while an OAuth-linked Standard account has one id in both; nothing on the row tells them apart,
+// so Stripe's answer decides (stripeAccountGone): ConnectStripe
 // replaces an account this mode does not know, and its status pull is refused as one of the other environment
 // (BUG-1005: a test-mode account answered not_found every hour after the switch to live and could never be onboarded).
 func stripeModeSwitch(recorded, now string) bool {

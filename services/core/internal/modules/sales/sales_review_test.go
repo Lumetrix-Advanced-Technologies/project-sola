@@ -17,17 +17,18 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/sales"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (h *harness) get(t *testing.T, id uuid.UUID) sales.Order {
 	t.Helper()
 	rec := h.do(t, "GET", "/orders/"+id.String(), "viewer", nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[sales.Order](t, rec)
+	return testkit.StatusJSON[sales.Order](t, rec, 200)
 }
 
 func submitted(body map[string]any) map[string]any {
@@ -141,8 +142,7 @@ func TestContactErasureAnonymisesOrders(t *testing.T) {
 	}
 	// …and is anonymised when it reaches a final status; that event carries no phone key any more
 	rec := h.do(t, "POST", "/orders/"+inflight.ID.String()+"/cancel", "sales", map[string]any{"reason": "customer asked to erase"})
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[sales.Order](t, rec); got.PIIErasedAt == nil || got.Customer.Phone != "" || got.ShippingAddress.Line1 != "" {
+	if got := testkit.StatusJSON[sales.Order](t, rec, 200); got.PIIErasedAt == nil || got.Customer.Phone != "" || got.ShippingAddress.Line1 != "" {
 		t.Fatalf("pending erasure not applied at the terminal transition: %+v", got.Customer)
 	}
 	evs := h.events(t, inflight.ID.String())
@@ -177,9 +177,7 @@ func TestAutoCancelRechecksUnderLock(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{})
 	res, err := h.env.Deps.Platform.Registry.Invoke(context.Background(),
 		module.ActionCall{Key: sales.ActionCancelStale, TenantID: &tid, Input: raw}, h.env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r := res.(sales.SweepResult)
 	if len(r.Cancelled) != 1 || r.Cancelled[0] != stillStale.Number || len(r.Failed) != 0 {
 		t.Fatalf("sweep cancelled %v (failed %v); want only %s", r.Cancelled, r.Failed, stillStale.Number)
@@ -223,8 +221,7 @@ func TestReturnRefundsCannotExceedOrderTotal(t *testing.T) {
 	line := o.Lines[0].ID
 	rec := h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID, "reason": "too big",
 		"lines": []any{map[string]any{"order_line_id": line, "qty": "1"}}, "refund_minor": 450000})
-	testkit.Status(t, rec, 201)
-	first := testkit.JSON[sales.Return](t, rec)
+	first := testkit.StatusJSON[sales.Return](t, rec, 201)
 	// only 57000 is left to refund on this order
 	rec = h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID, "reason": "too big",
 		"lines": []any{map[string]any{"order_line_id": line, "qty": "1"}}, "refund_minor": 450000})
@@ -233,8 +230,7 @@ func TestReturnRefundsCannotExceedOrderTotal(t *testing.T) {
 	}
 	rec = h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID, "reason": "too big",
 		"lines": []any{map[string]any{"order_line_id": line, "qty": "1"}}})
-	testkit.Status(t, rec, 201)
-	second := testkit.JSON[sales.Return](t, rec)
+	second := testkit.StatusJSON[sales.Return](t, rec, 201)
 	if second.RefundMinor != 57000 {
 		t.Fatalf("default refund of the second return = %d, want what is left (57000)", second.RefundMinor)
 	}
@@ -263,10 +259,9 @@ func TestForcedTerminalStatusSettlesReservation(t *testing.T) {
 	}
 	tid := h.env.Tenant
 	raw, _ := json.Marshal(map[string]any{"order_id": o.ID, "to": "delivered", "reason": "courier portal says delivered"})
-	if _, err := h.env.Deps.Platform.Registry.Invoke(context.Background(),
-		module.ActionCall{Key: sales.ActionForceTransition, TenantID: &tid, Input: raw, Confirm: true}, h.env.Deps.Audit); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Platform.Registry.Invoke(context.Background(),
+		module.ActionCall{Key: sales.ActionForceTransition, TenantID: &tid, Input: raw, Confirm: true}, h.env.Deps.Audit)
+	must.NoErr(t, err)
 	got := h.get(t, o.ID)
 	if got.Status != contracts.StatusDelivered || got.ReservationStatus != "committed" || h.inv.status(ref) != contracts.ReservationCommitted {
 		t.Fatalf("forced delivered: status %s reservation %s / stock %s", got.Status, got.ReservationStatus, h.inv.status(ref))
@@ -279,12 +274,11 @@ func TestUnitCostSnapshotAtConfirm(t *testing.T) {
 	h := setup(t)
 	h.setSettings(t, map[string]any{"verification_mode": "manual", "reprice_on_confirm": false})
 	o := h.create(t, orderBody(ln(h.panjabi.ID, "1")))
-	h.cat.mu.Lock()
+	h.cat.Mu.Lock()
 	h.cat.cost[h.panjabi.ID] = 150000 // moving-average cost changed after a new receipt
-	h.cat.mu.Unlock()
+	h.cat.Mu.Unlock()
 	rec := h.do(t, "POST", "/orders/"+o.ID.String()+"/confirm", "sales", nil)
-	testkit.Status(t, rec, 200)
-	got := testkit.JSON[sales.Order](t, rec)
+	got := testkit.StatusJSON[sales.Order](t, rec, 200)
 	if c := got.Lines[0].UnitCostMinor; c == nil || *c != 150000 || got.Lines[0].UnitPriceMinor != 250000 {
 		t.Fatalf("unit cost at confirm = %v (want 150000), price %d", c, got.Lines[0].UnitPriceMinor)
 	}
@@ -312,8 +306,7 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDispatched, nil), 200)
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDelivered, nil), 200)
 	rec := h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID, "refund_minor": 1000})
-	testkit.Status(t, rec, 201)
-	ret := testkit.JSON[sales.Return](t, rec)
+	ret := testkit.StatusJSON[sales.Return](t, rec, 201)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/receive", "sales", map[string]any{}), 200)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/refund", "sales", map[string]any{}), 200)
 	h.env.RunJobs(t, sales.JobRefundOnline) // sales.online_refunds
@@ -323,32 +316,23 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 	h.env.Drain(t)
 
 	type tbl struct {
-		name           string
-		rls, forced    bool
-		policies, rows int
+		name        string
+		rls, forced bool
+		policies    int
 	}
 	var tables []tbl
 	err := h.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+		var err error
+		tables, err = db.All(ctx, tx, func(row pgx.Row) (x tbl, err error) {
+			err = row.Scan(&x.name, &x.rls, &x.forced, &x.policies)
+			return x, err
+		}, `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
 			(SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'sales' AND p.tablename = c.relname)::int
 			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 			WHERE n.nspname = 'sales' AND c.relkind IN ('r','p') ORDER BY c.relname`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var x tbl
-			if err := rows.Scan(&x.name, &x.rls, &x.forced, &x.policies); err != nil {
-				return err
-			}
-			tables = append(tables, x)
-		}
-		return rows.Err()
+		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(tables) < 8 {
 		t.Fatalf("expected at least 8 sales tables, found %d", len(tables))
 	}
@@ -360,12 +344,8 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 		}
 		var mine, theirs int
 		q := `SELECT count(*) FROM sales.` + pgx.Identifier{x.name}.Sanitize() // name from pg_class, not user input
-		if err := h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&mine) }); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.env.DB.InTenantReadTx(ctx, other, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&theirs) }); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&mine) }))
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, other, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&theirs) }))
 		if mine == 0 {
 			t.Errorf("sales.%s: fixture wrote no rows for the tenant", x.name)
 		}

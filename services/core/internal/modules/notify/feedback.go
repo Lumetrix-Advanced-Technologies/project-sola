@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -34,11 +35,11 @@ import (
 
 // FeedbackInput is POST /v1/notify/feedback.
 type FeedbackInput struct {
-	Text       string                 `json:"text"`
-	Kind       string                 `json:"kind"`
-	Severity   string                 `json:"severity"`
+	Text       string                 `json:"text" ts:"!"`
+	Kind       string                 `json:"kind" ts:"'bug' | 'idea' | 'other' | 'praise' | 'question'"`
+	Severity   string                 `json:"severity" ts:"'blocker' | 'high' | 'low' | 'normal'"`
 	PageURL    string                 `json:"page_url"`
-	App        string                 `json:"app"`
+	App        string                 `json:"app" ts:"! FeedbackApp"`
 	AppVersion string                 `json:"app_version"`
 	Locale     string                 `json:"locale"`
 	Context    *FeedbackClientContext `json:"context,omitempty"`
@@ -53,7 +54,7 @@ type FeedbackClientContext struct {
 // ClientError is one failed call (kind api) or uncaught script error (kind script) in the app.
 type ClientError struct {
 	At        string `json:"at,omitempty"`
-	Kind      string `json:"kind"`
+	Kind      string `json:"kind" ts:"'api' | 'script'"`
 	Status    int    `json:"status,omitempty"`
 	Code      string `json:"code,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
@@ -395,7 +396,18 @@ func (s *service) runForwardFeedback(ctx context.Context, j jobs.Job) error {
 	return s.inScope(ctx, f.TenantID, func(tx pgx.Tx) error { return s.st.markForwarded(ctx, tx, f.ID, s.now()) })
 }
 
-// runDigest emails the day's digest once a day, at digest_hour_dhaka: the clusters that appeared since the last
+// feedbackDigestCatchUpHours is how long after digest_hour_dhaka a run still sends the day's digest: jobs.Every
+// schedules the next run an hour after the last one finished, so run times creep and the exact hour can be skipped
+// (as pilot's BUG-1427). The per-date dedupe keys send it once.
+const feedbackDigestCatchUpHours = 3
+
+// inDigestWindow reports whether a local hour is the digest hour or one of the catch-up hours after it. The window
+// never wraps past midnight: the dedupe key is the Dhaka date, so a wrapped run would send the next day's digest early.
+func inDigestWindow(hour, digestHour int) bool {
+	return hour >= digestHour && hour < digestHour+feedbackDigestCatchUpHours
+}
+
+// runDigest emails the day's digest once a day, at digest_hour_dhaka or within the catch-up hours after it: the clusters that appeared since the last
 // digest (D-1127: no person sorts reports, so the teams read what is new), to each team's queue (feedback.teams.<team>
 // .queue_to, that team's clusters) and to feedback.digest_to (all of them, by team), with the open counts.
 func (s *service) runDigest(ctx context.Context, _ jobs.Job) error {
@@ -410,7 +422,7 @@ func (s *service) runDigest(ctx context.Context, _ jobs.Job) error {
 		return nil
 	}
 	now := s.now()
-	if clock.InDhaka(now).Hour() != cfg.Feedback.DigestHourDhaka {
+	if !inDigestWindow(clock.InDhaka(now).Hour(), cfg.Feedback.DigestHourDhaka) {
 		return nil
 	}
 	ctx = audit.WithActor(ctx, audit.System(JobDigest))
@@ -522,10 +534,8 @@ func (d desk) ListFeedback(ctx context.Context, q contracts.FeedbackQuery) (cont
 		return contracts.FeedbackPage{}, err
 	}
 	var out []contracts.FeedbackItem
-	err = d.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		out, err = d.s.st.listFeedback(ctx, tx, q, nil, before, beforeID)
-		return err
+	out, err = db.PlatformRead(ctx, d.s.d.DB, func(tx pgx.Tx) ([]contracts.FeedbackItem, error) {
+		return d.s.st.listFeedback(ctx, tx, q, nil, before, beforeID)
 	})
 	if err != nil {
 		return contracts.FeedbackPage{}, err
@@ -535,24 +545,12 @@ func (d desk) ListFeedback(ctx context.Context, q contracts.FeedbackQuery) (cont
 
 // GetFeedback implements contracts.FeedbackDesk.
 func (d desk) GetFeedback(ctx context.Context, id uuid.UUID) (contracts.FeedbackItem, error) {
-	var f contracts.FeedbackItem
-	err := d.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		f, err = d.s.st.feedback(ctx, tx, id, false)
-		return err
-	})
-	return f, err
+	return db.PlatformRead(ctx, d.s.d.DB, func(tx pgx.Tx) (contracts.FeedbackItem, error) { return d.s.st.feedback(ctx, tx, id, false) })
 }
 
 // FeedbackScreenshot implements contracts.FeedbackDesk.
 func (d desk) FeedbackScreenshot(ctx context.Context, id uuid.UUID) (contracts.FeedbackScreenshot, error) {
-	var sh contracts.FeedbackScreenshot
-	err := d.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		sh, err = d.s.st.screenshot(ctx, tx, id)
-		return err
-	})
-	return sh, err
+	return db.PlatformRead(ctx, d.s.d.DB, func(tx pgx.Tx) (contracts.FeedbackScreenshot, error) { return d.s.st.screenshot(ctx, tx, id) })
 }
 
 // TriageFeedback implements contracts.FeedbackDesk: a person's triage of one report (audited). Kind, severity, area

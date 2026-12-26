@@ -6,14 +6,15 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
@@ -212,7 +213,7 @@ func (s *service) postTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, in PostI
 	e := Entry{ID: ids.New(), CompanyID: c.ID, JournalID: j.ID, JournalCode: j.Code, Number: FormatNumber(j.Code, fy, n, st.SequencePadding),
 		Date: date, Ref: truncate(in.Ref, 200), Memo: truncate(memo, 2000), SourceModule: in.SourceModule, SourceType: truncate(sourceType, 40),
 		SourceID: in.SourceID, State: "posted", ReversalOf: in.ReversalOf, Currency: cur, FXRate: rate, TotalMinor: total,
-		CreatedBy: truncate(orDefault(in.CreatedBy, actorName(ctx)), 200), PostedAt: s.now()}
+		CreatedBy: truncate(orDefault(in.CreatedBy, actorName(ctx)), 200), PostedAt: s.now(), BranchID: branchOr(in.BranchID, tid)}
 	var ref *string
 	if in.SourceRef != "" {
 		ref = &in.SourceRef
@@ -235,6 +236,15 @@ func (s *service) postTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, in PostI
 	s.bumpReportEpoch(ctx, tid)
 	markPosted(ctx)
 	return PostResult{Entry: e}, nil
+}
+
+// branchOr is the branch an entry is reported under: the one the source names, else the workspace's default branch
+// (contracts.DefaultBranchID: the id stock creates it under, and the id history was backfilled to).
+func branchOr(id *uuid.UUID, tid uuid.UUID) uuid.UUID {
+	if id != nil && *id != uuid.Nil {
+		return *id
+	}
+	return contracts.DefaultBranchID(tid)
 }
 
 // resolveDate returns the accounting date to post on: date itself when open; for automated postings under
@@ -415,6 +425,9 @@ func (s *service) reverseTx(ctx context.Context, tx pgx.Tx, tid, entryID uuid.UU
 	if err != nil {
 		return Entry{}, err
 	}
+	if err := httpx.BranchScopeFrom(ctx).Check(orig.BranchID); err != nil { // B2: the reversal lands in the origin's branch
+		return Entry{}, err
+	}
 	if orig.State == "reversed" {
 		return Entry{}, ErrAlreadyReversed.WithMessage("entry %s is already reversed", orig.Number)
 	}
@@ -469,7 +482,7 @@ func (s *service) reverseTx(ctx context.Context, tx pgx.Tx, tid, entryID uuid.UU
 	}
 	res, err := s.postTx(ctx, tx, tid, PostInput{CompanyID: orig.CompanyID, JournalCode: orig.JournalCode, Date: date, Ref: orig.Number,
 		Memo: memo, SourceModule: sourceBooks, SourceType: "reversal", SourceID: &orig.ID, SourceRef: ref, Currency: orig.Currency,
-		FXRate: orig.FXRate, ReversalOf: &orig.ID, Lines: pls, Automated: automated, exactBase: true})
+		FXRate: orig.FXRate, ReversalOf: &orig.ID, Lines: pls, Automated: automated, exactBase: true, BranchID: &orig.BranchID})
 	if err != nil {
 		return Entry{}, err
 	}
@@ -511,7 +524,8 @@ type ManualEntryInput struct {
 	Memo        string            `json:"memo"`
 	Currency    string            `json:"currency"`
 	FXRate      Rate              `json:"fx_rate"`
-	Lines       []ManualEntryLine `json:"lines"`
+	BranchID    *uuid.UUID        `json:"branch_id"` // the branch to report the entry under (default: the default branch)
+	Lines       []ManualEntryLine `json:"lines" ts:"!"`
 }
 
 // ManualEntryLine is one line of a manual entry.
@@ -520,16 +534,20 @@ type ManualEntryLine struct {
 	AccountCode string     `json:"account_code"`
 	DebitMinor  int64      `json:"debit_minor"`
 	CreditMinor int64      `json:"credit_minor"`
-	ContactID   *uuid.UUID `json:"contact_id"`
+	ContactID   *uuid.UUID `json:"contact_id" ts:"null"`
 	PartnerName string     `json:"partner_name"`
 	TaxCode     string     `json:"tax_code"`
 	Description string     `json:"description"`
 }
 
-// PostManual posts a manual entry (books.journal.post).
+// PostManual posts a manual entry (books.journal.post). The entry's branch — the one named, else the workspace's
+// default — must be within the caller's branches (httpx.BranchScope.Check, public beta B2) before anything is written.
 func (s *service) PostManual(ctx context.Context, tid uuid.UUID, in ManualEntryInput, idemKey string) (Entry, error) {
+	if err := httpx.BranchScopeFrom(ctx).Check(branchOr(in.BranchID, tid)); err != nil {
+		return Entry{}, err
+	}
 	pi := PostInput{JournalCode: strings.ToUpper(strings.TrimSpace(in.JournalCode)), Date: in.Date, Ref: in.Ref, Memo: in.Memo,
-		Currency: in.Currency, FXRate: in.FXRate, SourceModule: sourceBooks, SourceType: "manual"}
+		Currency: in.Currency, FXRate: in.FXRate, SourceModule: sourceBooks, SourceType: "manual", BranchID: in.BranchID}
 	if in.CompanyID != nil {
 		pi.CompanyID = *in.CompanyID
 	}
@@ -576,6 +594,9 @@ func (s *service) GetEntry(ctx context.Context, tid, id uuid.UUID) (Entry, error
 		if e, err = entryByID(ctx, tx, id, false); err != nil {
 			return err
 		}
+		if err := httpx.BranchScopeFrom(ctx).Check(e.BranchID); err != nil { // B2
+			return err
+		}
 		lines, err := entryLines(ctx, tx, id)
 		e.Lines = lines[id]
 		return err
@@ -585,534 +606,12 @@ func (s *service) GetEntry(ctx context.Context, tid, id uuid.UUID) (Entry, error
 
 // ListEntries lists entries (keyset pagination on (date, id) descending).
 func (s *service) ListEntries(ctx context.Context, tid uuid.UUID, f EntryFilter) ([]Entry, error) {
-	var out []Entry
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, f.CompanyID)
-		if err != nil {
-			return err
-		}
-		f.CompanyID = c.ID
-		out, err = listEntries(ctx, tx, f)
-		return err
-	})
-	return out, err
-}
-
-// --- periods --------------------------------------------------------------------------------------------------
-
-// LockResult reports a period lock.
-type LockResult struct {
-	CompanyID     uuid.UUID      `json:"company_id"`
-	ThroughDate   Date           `json:"through_date"`
-	LockedPeriods []FiscalPeriod `json:"locked_periods"`
-}
-
-// LockPeriod hard-locks the books through a date: every period ending on or before it is locked and the
-// company lock date moves forward (never backward — use ReopenPeriod).
-func (s *service) LockPeriod(ctx context.Context, tid uuid.UUID, companyID uuid.UUID, through Date) (LockResult, error) {
-	var res LockResult
-	if through.IsZero() {
-		return res, apperr.Invalid("invalid lock", apperr.Field("through_date", "required", "through_date is required"))
-	}
-	if through.After(s.today()) {
-		return res, apperr.Unprocessable("lock_in_future", "cannot lock a date in the future")
-	}
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, companyID)
-		if err != nil {
-			return err
-		}
-		res.CompanyID, res.ThroughDate = c.ID, through
-		if !c.LockDate.IsZero() && !through.After(c.LockDate) {
-			return apperr.Conflict("already_locked", fmt.Sprintf("books are already locked through %s", c.LockDate))
-		}
-		for fy := FiscalYear(through, c.FiscalYearStartMonth) - 1; fy <= FiscalYear(through, c.FiscalYearStartMonth); fy++ {
-			if err := ensurePeriods(ctx, tx, tid, c, fy, s.now()); err != nil {
-				return err
-			}
-		}
-		who := actorName(ctx)
-		rows, err := tx.Query(ctx, `UPDATE books.fiscal_periods SET locked_at=$2, locked_by=$3, updated_at=$2
-			WHERE company_id=$1 AND locked_at IS NULL AND ends_on <= $4
-			RETURNING id, fiscal_year, name, starts_on, ends_on, locked_at, locked_by`, c.ID, s.now(), who, through)
-		if err != nil {
-			return err
-		}
-		res.LockedPeriods, err = collect(rows, func(r pgx.Row) (FiscalPeriod, error) {
-			var p FiscalPeriod
-			err := r.Scan(&p.ID, &p.FiscalYear, &p.Name, &p.StartsOn, &p.EndsOn, &p.LockedAt, &p.LockedBy)
-			p.Locked = true
-			return p, err
-		})
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE books.companies SET lock_date=$2, updated_at=$3 WHERE id=$1`, c.ID, through, s.now()); err != nil {
-			return err
-		}
-		for _, p := range res.LockedPeriods {
-			if err := s.publish(ctx, tx, tid, EventPeriodClosed, p.ID.String(), map[string]any{"company_id": c.ID, "period_id": p.ID,
-				"name": p.Name, "starts_on": p.StartsOn.String(), "ends_on": p.EndsOn.String(), "by": who}); err != nil {
-				return err
-			}
-		}
-		if len(res.LockedPeriods) == 0 { // lock date inside a period: still announce the lock
-			if err := s.publish(ctx, tx, tid, EventPeriodClosed, c.ID.String(), map[string]any{"company_id": c.ID, "period_id": nil,
-				"name": "lock_date", "starts_on": nil, "ends_on": through.String(), "by": who}); err != nil {
-				return err
-			}
-		}
-		return s.audit(ctx, tx, "books.period.locked", "books.company", c.ID.String(),
-			map[string]any{"lock_date": c.LockDate}, map[string]any{"lock_date": through, "periods": len(res.LockedPeriods)})
-	})
-	if err == nil {
-		s.bumpReportEpoch(ctx, tid)
-	}
-	return res, err
-}
-
-// ReopenPeriod unlocks every period from a date on and moves the company lock date back before it.
-func (s *service) ReopenPeriod(ctx context.Context, tid, companyID uuid.UUID, from Date, reason string) (LockResult, error) {
-	var res LockResult
-	if from.IsZero() || strings.TrimSpace(reason) == "" {
-		return res, apperr.Invalid("invalid reopen", apperr.Field("from_date", "required", "from_date and reason are required"))
-	}
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, companyID)
-		if err != nil {
-			return err
-		}
-		who := actorName(ctx)
-		rows, err := tx.Query(ctx, `UPDATE books.fiscal_periods SET locked_at=NULL, locked_by='', updated_at=$2
-			WHERE company_id=$1 AND locked_at IS NOT NULL AND ends_on >= $3
-			RETURNING id, fiscal_year, name, starts_on, ends_on, locked_at, locked_by`, c.ID, s.now(), from)
-		if err != nil {
-			return err
-		}
-		res.LockedPeriods, err = collect(rows, func(r pgx.Row) (FiscalPeriod, error) {
-			var p FiscalPeriod
-			return p, r.Scan(&p.ID, &p.FiscalYear, &p.Name, &p.StartsOn, &p.EndsOn, &p.LockedAt, &p.LockedBy)
-		})
-		if err != nil {
-			return err
-		}
-		newLock := from.AddDays(-1)
-		res.CompanyID, res.ThroughDate = c.ID, newLock
-		if !c.LockDate.IsZero() && !c.LockDate.Before(from) {
-			if _, err := tx.Exec(ctx, `UPDATE books.companies SET lock_date=$2, updated_at=$3 WHERE id=$1`, c.ID, newLock, s.now()); err != nil {
-				return err
-			}
-		}
-		for _, p := range res.LockedPeriods {
-			if err := s.publish(ctx, tx, tid, EventPeriodReopened, p.ID.String(), map[string]any{"company_id": c.ID, "period_id": p.ID,
-				"name": p.Name, "starts_on": p.StartsOn.String(), "ends_on": p.EndsOn.String(), "by": who, "reason": reason}); err != nil {
-				return err
-			}
-		}
-		return s.audit(ctx, tx, "books.period.reopened", "books.company", c.ID.String(),
-			map[string]any{"lock_date": c.LockDate}, map[string]any{"from": from, "reason": reason, "periods": len(res.LockedPeriods)})
-	})
-	return res, err
-}
-
-// Periods lists fiscal periods (ensuring the current fiscal year exists).
-func (s *service) Periods(ctx context.Context, tid uuid.UUID, fy *int) ([]FiscalPeriod, error) {
-	var out []FiscalPeriod
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
-		cur := FiscalYear(s.today(), c.FiscalYearStartMonth)
-		if fy != nil {
-			cur = *fy
-		}
-		if err := ensurePeriods(ctx, tx, tid, c, cur, s.now()); err != nil {
-			return err
-		}
-		out, err = listPeriods(ctx, tx, c.ID, fy)
-		return err
-	})
-	return out, err
-}
-
-// --- fx rates ---------------------------------------------------------------------------------------------------
-
-// FXRateInput stores a rate.
-type FXRateInput struct {
-	Date         Date   `json:"date"`
-	FromCurrency string `json:"from_currency"`
-	ToCurrency   string `json:"to_currency"`
-	Rate         Rate   `json:"rate"`
-	Source       string `json:"source"`
-}
-
-// SetFXRate upserts a rate for a date and publishes books.fx_rate.updated.
-func (s *service) SetFXRate(ctx context.Context, tid uuid.UUID, in FXRateInput) (FXRate, error) {
-	in.FromCurrency = strings.ToUpper(strings.TrimSpace(in.FromCurrency))
-	in.ToCurrency = strings.ToUpper(strings.TrimSpace(in.ToCurrency))
-	var fes []apperr.FieldError
-	if len(in.FromCurrency) != 3 || len(in.ToCurrency) != 3 || in.FromCurrency == in.ToCurrency {
-		fes = append(fes, apperr.Field("from_currency", "invalid", "two different ISO 4217 codes are required"))
-	}
-	if in.Rate <= 0 {
-		fes = append(fes, apperr.Field("rate", "invalid", "rate must be positive"))
-	}
-	if in.Date.IsZero() {
-		in.Date = s.today()
-	}
-	if len(fes) > 0 {
-		return FXRate{}, apperr.Invalid("invalid rate", fes...)
-	}
-	out := FXRate{ID: ids.New(), Date: in.Date, FromCurrency: in.FromCurrency, ToCurrency: in.ToCurrency, Rate: in.Rate,
-		Source: orDefault(in.Source, "manual"), CreatedAt: s.now()}
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `INSERT INTO books.fx_rates (id, tenant_id, rate_date, from_currency, to_currency, rate, source, created_by, created_at)
-			VALUES ($1,$2,$3,$4,$5,$6::text::numeric,$7,$8,$9)
-			ON CONFLICT (tenant_id, from_currency, to_currency, rate_date) DO UPDATE SET rate = EXCLUDED.rate, source = EXCLUDED.source,
-			  created_by = EXCLUDED.created_by, created_at = EXCLUDED.created_at
-			RETURNING id`, out.ID, tid, out.Date, out.FromCurrency, out.ToCurrency, out.Rate.String(), out.Source, actorName(ctx), out.CreatedAt).
-			Scan(&out.ID); err != nil {
-			return err
-		}
-		return s.publish(ctx, tx, tid, EventFXRateUpdated, out.ID.String(), map[string]any{"base": out.FromCurrency, "quote": out.ToCurrency,
-			"rate": out.Rate.String(), "as_of": out.Date.String()})
-	})
-	return out, err
-}
-
-// --- accounts ---------------------------------------------------------------------------------------------------
-
-// AccountInput creates an account.
-type AccountInput struct {
-	Code         string     `json:"code"`
-	Name         string     `json:"name"`
-	NameBn       string     `json:"name_bn"`
-	Type         string     `json:"type"`
-	Subtype      string     `json:"subtype"`
-	ParentID     *uuid.UUID `json:"parent_id"`
-	Reconcilable bool       `json:"reconcilable"`
-	Currency     *string    `json:"currency"`
-	Description  string     `json:"description"`
-}
-
-// AccountPatch edits an account (code and type are fixed once created).
-type AccountPatch struct {
-	Name         *string    `json:"name"`
-	NameBn       *string    `json:"name_bn"`
-	Subtype      *string    `json:"subtype"`
-	ParentID     *uuid.UUID `json:"parent_id"`
-	Reconcilable *bool      `json:"reconcilable"`
-	Description  *string    `json:"description"`
-}
-
-func validateAccount(a AccountInput) error {
-	var fes []apperr.FieldError
-	if !accountCodeRe.MatchString(a.Code) {
-		fes = append(fes, apperr.Field("code", "invalid", "1–20 letters, digits, '.', '_' or '-'"))
-	}
-	if n := len(strings.TrimSpace(a.Name)); n == 0 || n > 200 {
-		fes = append(fes, apperr.Field("name", "invalid", "name is required (max 200 chars)"))
-	}
-	if !ValidAccountType(a.Type) {
-		fes = append(fes, apperr.Field("type", "invalid", "asset, liability, equity, income or expense"))
-	}
-	if a.Subtype != "" && !subtypeRe.MatchString(a.Subtype) {
-		fes = append(fes, apperr.Field("subtype", "invalid", "snake_case, max 40 chars"))
-	}
-	if a.Currency != nil && *a.Currency != "" && !currencyRe.MatchString(*a.Currency) {
-		fes = append(fes, apperr.Field("currency", "invalid", "ISO 4217 code"))
-	}
-	if len(fes) > 0 {
-		return apperr.Invalid("invalid account", fes...)
-	}
-	return nil
-}
-
-// CreateAccount adds an account to the chart.
-func (s *service) CreateAccount(ctx context.Context, tid uuid.UUID, in AccountInput) (Account, error) {
-	in.Code = strings.TrimSpace(in.Code)
-	in.Name = strings.TrimSpace(in.Name)
-	if in.Currency != nil {
-		up := strings.ToUpper(strings.TrimSpace(*in.Currency))
-		in.Currency = &up
-		if up == "" {
-			in.Currency = nil
-		}
-	}
-	if err := validateAccount(in); err != nil {
-		return Account{}, err
-	}
-	var out Account
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
-		if in.ParentID != nil {
-			p, err := accountByID(ctx, tx, *in.ParentID)
-			if err != nil {
-				return err
-			}
-			if p.Type != in.Type || p.CompanyID != c.ID {
-				return apperr.Invalid("invalid parent", apperr.Field("parent_id", "type_mismatch", "parent must be an account of the same company and type"))
-			}
-		}
-		a := Account{ID: ids.New(), CompanyID: c.ID, Code: in.Code, Name: in.Name, NameBn: strings.TrimSpace(in.NameBn), Type: in.Type,
-			Subtype: orDefault(in.Subtype, "other"), ParentID: in.ParentID, Reconcilable: in.Reconcilable, Currency: in.Currency,
-			Description: strings.TrimSpace(in.Description)}
-		if err := insertAccount(ctx, tx, tid, a, s.now()); err != nil {
-			return err
-		}
-		out, err = accountByID(ctx, tx, a.ID)
-		if err != nil {
-			return err
-		}
-		return s.audit(ctx, tx, "books.account.created", "books.account", a.ID.String(), nil, out)
-	})
-	return out, err
-}
-
-// UpdateAccount edits an account.
-func (s *service) UpdateAccount(ctx context.Context, tid, id uuid.UUID, p AccountPatch) (Account, error) {
-	var out Account
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		a, err := accountByID(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		before := a
-		if p.Name != nil {
-			a.Name = strings.TrimSpace(*p.Name)
-		}
-		if p.NameBn != nil {
-			a.NameBn = strings.TrimSpace(*p.NameBn)
-		}
-		if p.Subtype != nil {
-			a.Subtype = strings.TrimSpace(*p.Subtype)
-		}
-		if p.Reconcilable != nil {
-			a.Reconcilable = *p.Reconcilable
-		}
-		if p.Description != nil {
-			a.Description = strings.TrimSpace(*p.Description)
-		}
-		if p.ParentID != nil {
-			if *p.ParentID == a.ID {
-				return apperr.Invalid("invalid parent", apperr.Field("parent_id", "self", "an account cannot be its own parent"))
-			}
-			par, err := accountByID(ctx, tx, *p.ParentID)
-			if err != nil {
-				return err
-			}
-			if par.Type != a.Type || par.CompanyID != a.CompanyID {
-				return apperr.Invalid("invalid parent", apperr.Field("parent_id", "type_mismatch", "parent must be an account of the same company and type"))
-			}
-			// the new parent must not descend from the account (6901 → 6903 → 6902 → 6901 would loop the chart)
-			var cycle bool
-			if err := tx.QueryRow(ctx, `WITH RECURSIVE up(id, parent_id, depth) AS (
-					SELECT id, parent_id, 0 FROM books.accounts WHERE id = $1
-					UNION ALL
-					SELECT x.id, x.parent_id, up.depth + 1 FROM books.accounts x JOIN up ON x.id = up.parent_id WHERE up.depth < 100)
-				SELECT EXISTS (SELECT 1 FROM up WHERE id = $2)`, par.ID, a.ID).Scan(&cycle); err != nil {
-				return err
-			}
-			if cycle {
-				return apperr.Invalid("invalid parent", apperr.Field("parent_id", "cycle",
-					fmt.Sprintf("account %s is an ancestor of %s; the chart would loop", a.Code, par.Code)))
-			}
-			a.ParentID = p.ParentID
-		}
-		if err := validateAccount(AccountInput{Code: a.Code, Name: a.Name, Type: a.Type, Subtype: a.Subtype}); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE books.accounts SET name=$2, name_bn=$3, subtype=$4, parent_id=$5, reconcilable=$6,
-			description=$7, updated_at=$8 WHERE id=$1`, a.ID, a.Name, a.NameBn, a.Subtype, a.ParentID, a.Reconcilable, a.Description, s.now()); err != nil {
-			return err
-		}
-		out, err = accountByID(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		return s.audit(ctx, tx, "books.account.updated", "books.account", id.String(), before, out)
-	})
-	return out, err
-}
-
-// ArchiveAccount archives (archive=true) or restores an account. System accounts and accounts with a balance
-// cannot be archived.
-func (s *service) ArchiveAccount(ctx context.Context, tid, id uuid.UUID, archive bool) (Account, error) {
-	var out Account
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		a, err := accountByID(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if archive {
-			if a.IsSystem {
-				return apperr.Conflict("system_account", fmt.Sprintf("account %s is used by automation and cannot be archived", a.Code))
-			}
-			var bal int64
-			if err := tx.QueryRow(ctx, `SELECT coalesce(sum(debit_minor - credit_minor), 0) FROM books.account_balances WHERE account_id=$1`, id).Scan(&bal); err != nil {
-				return err
-			}
-			if bal != 0 {
-				return apperr.Conflict("account_has_balance", fmt.Sprintf("account %s has a balance of %d; move it first", a.Code, bal))
-			}
-			_, err = tx.Exec(ctx, `UPDATE books.accounts SET archived_at=$2, updated_at=$2 WHERE id=$1`, id, s.now())
-		} else {
-			_, err = tx.Exec(ctx, `UPDATE books.accounts SET archived_at=NULL, updated_at=$2 WHERE id=$1`, id, s.now())
-		}
-		if err != nil {
-			return err
-		}
-		out, err = accountByID(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		action := "books.account.archived"
-		if !archive {
-			action = "books.account.restored"
-		}
-		return s.audit(ctx, tx, action, "books.account", id.String(), nil, map[string]any{"code": a.Code})
-	})
-	return out, err
-}
-
-// --- integrity ----------------------------------------------------------------------------------------------------
-
-// Anomaly is one integrity finding.
-type Anomaly struct {
-	Kind    string     `json:"kind"`
-	EntryID *uuid.UUID `json:"entry_id,omitempty"`
-	Number  string     `json:"number,omitempty"`
-	Detail  string     `json:"detail"`
-}
-
-// IntegrityReport is the result of books.verify_ledger_integrity.
-type IntegrityReport struct {
-	CheckedAt     time.Time `json:"checked_at"`
-	Entries       int       `json:"entries"`
-	Lines         int       `json:"lines"`
-	DebitMinor    int64     `json:"debit_minor"`
-	CreditMinor   int64     `json:"credit_minor"`
-	TrialBalanced bool      `json:"trial_balanced"`
-	Anomalies     []Anomaly `json:"anomalies"`
-	OK            bool      `json:"ok"`
-}
-
-// VerifyIntegrity recomputes Σ debit = Σ credit per entry and overall, checks line counts, stored totals,
-// reversal links, the balance cache and invoice totals, and reports anomalies (never fixes the ledger).
-func (s *service) VerifyIntegrity(ctx context.Context, tid uuid.UUID, from, to Date) (IntegrityReport, error) {
-	rep := IntegrityReport{CheckedAt: s.now(), Anomalies: []Anomaly{}}
-	var fromP, toP *Date
-	if !from.IsZero() {
-		fromP = &from
-	}
-	if !to.IsZero() {
-		toP = &to
-	}
-	err := s.readTx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(DISTINCT entry_id), count(*), coalesce(sum(debit_minor),0), coalesce(sum(credit_minor),0)
-			FROM books.journal_lines WHERE ($1::date IS NULL OR entry_date >= $1) AND ($2::date IS NULL OR entry_date <= $2)`, fromP, toP).
-			Scan(&rep.Entries, &rep.Lines, &rep.DebitMinor, &rep.CreditMinor); err != nil {
-			return err
-		}
-		rep.TrialBalanced = rep.DebitMinor == rep.CreditMinor
-		if !rep.TrialBalanced {
-			rep.Anomalies = append(rep.Anomalies, Anomaly{Kind: "trial_balance", Detail: fmt.Sprintf("Σ debit %d ≠ Σ credit %d", rep.DebitMinor, rep.CreditMinor)})
-		}
-		add := func(kind, q string, args ...any) error {
-			rows, err := tx.Query(ctx, q, args...)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id *uuid.UUID
-				var num, detail string
-				if err := rows.Scan(&id, &num, &detail); err != nil {
-					return err
-				}
-				rep.Anomalies = append(rep.Anomalies, Anomaly{Kind: kind, EntryID: id, Number: num, Detail: detail})
-				if len(rep.Anomalies) > 500 {
-					break
-				}
-			}
-			return rows.Err()
-		}
-		if err := add("unbalanced_entry", `SELECT e.id, e.number, format('debit %s credit %s lines %s total %s', coalesce(sum(l.debit_minor),0),
-				coalesce(sum(l.credit_minor),0), count(l.id), e.total_minor)
-			FROM books.journal_entries e LEFT JOIN books.journal_lines l ON l.entry_id = e.id
-			WHERE ($1::date IS NULL OR e.entry_date >= $1) AND ($2::date IS NULL OR e.entry_date <= $2)
-			GROUP BY e.id, e.number, e.total_minor
-			HAVING coalesce(sum(l.debit_minor),0) <> coalesce(sum(l.credit_minor),0) OR count(l.id) < 2
-			    OR coalesce(sum(l.debit_minor),0) <> e.total_minor
-			LIMIT 200`, fromP, toP); err != nil {
-			return err
-		}
-		if err := add("reversal_link", `SELECT e.id, e.number, 'reversed entry without a matching reversal'
-			FROM books.journal_entries e WHERE e.state = 'reversed'
-			  AND NOT EXISTS (SELECT 1 FROM books.journal_entries r WHERE r.id = e.reversed_by AND r.reversal_of = e.id) LIMIT 100`); err != nil {
-			return err
-		}
-		if err := add("balance_cache", `WITH l AS (SELECT account_id, entry_date, sum(debit_minor) d, sum(credit_minor) c
-				FROM books.journal_lines GROUP BY account_id, entry_date)
-			SELECT NULL::uuid, coalesce(a.code, ''), format('%s on %s: lines %s/%s, cache %s/%s', coalesce(a.code,'?'), coalesce(l.entry_date, b.balance_date),
-			       coalesce(l.d,0), coalesce(l.c,0), coalesce(b.debit_minor,0), coalesce(b.credit_minor,0))
-			FROM l FULL JOIN books.account_balances b ON b.account_id = l.account_id AND b.balance_date = l.entry_date
-			LEFT JOIN books.accounts a ON a.id = coalesce(l.account_id, b.account_id)
-			WHERE coalesce(l.d,0) <> coalesce(b.debit_minor,0) OR coalesce(l.c,0) <> coalesce(b.credit_minor,0) LIMIT 100`); err != nil {
-			return err
-		}
-		if err := add("invoice_totals", `SELECT i.entry_id, coalesce(i.number, i.id::text), format('invoice total %s, lines %s', i.total_minor, coalesce(sum(l.total_minor),0))
-			FROM books.invoices i LEFT JOIN books.invoice_lines l ON l.invoice_id = i.id
-			WHERE i.state <> 'draft' GROUP BY i.id HAVING i.total_minor <> coalesce(sum(l.total_minor),0) LIMIT 100`); err != nil {
-			return err
-		}
-		return add("invoice_paid", `SELECT i.entry_id, coalesce(i.number, i.id::text), format('amount_paid %s, active allocations %s', i.amount_paid_minor, coalesce(sum(a.amount_minor),0))
-			FROM books.invoices i LEFT JOIN books.payment_allocations a ON (a.invoice_id = i.id OR a.credit_note_id = i.id) AND a.reversed_at IS NULL
-			WHERE i.state <> 'draft' GROUP BY i.id HAVING i.amount_paid_minor <> coalesce(sum(a.amount_minor),0) LIMIT 100`)
-	})
-	rep.OK = err == nil && len(rep.Anomalies) == 0
-	if err == nil {
-		s.mu.Lock()
-		s.integrity[tid] = integritySummary{At: rep.CheckedAt, Anomalies: len(rep.Anomalies)}
-		s.mu.Unlock()
-		if s.anomalies != nil {
-			s.anomalies.WithLabelValues(tid.String()).Set(float64(len(rep.Anomalies)))
-		}
-		if len(rep.Anomalies) > 0 && s.d.Log != nil {
-			s.d.Log.Error("books: LEDGER INTEGRITY ANOMALIES (SEV1 if unbalanced, incidents/README §3)", "tenant", tid,
-				"anomalies", len(rep.Anomalies), "first", rep.Anomalies[0].Kind)
-		}
-	}
-	return rep, err
-}
-
-// RebuildReportCache recomputes books.account_balances from journal_lines and invalidates cached reports.
-func (s *service) RebuildReportCache(ctx context.Context, tid uuid.UUID) (map[string]any, error) {
-	var before, after int64
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		// serialise with concurrent postings of this tenant for the rebuild
-		if _, err := tx.Exec(ctx, `LOCK TABLE books.account_balances IN SHARE ROW EXCLUSIVE MODE`); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM books.account_balances`).Scan(&before); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM books.account_balances`); err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, `INSERT INTO books.account_balances (tenant_id, company_id, account_id, balance_date, debit_minor, credit_minor)
-			SELECT tenant_id, company_id, account_id, entry_date, sum(debit_minor), sum(credit_minor)
-			  FROM books.journal_lines GROUP BY tenant_id, company_id, account_id, entry_date`)
-		after = tag.RowsAffected()
-		return err
-	})
-	if err != nil {
+	var err error
+	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(nil); err != nil { // B2: the caller's branches
 		return nil, err
 	}
-	s.bumpReportEpoch(ctx, tid)
-	return map[string]any{"rows_before": before, "rows_after": after, "rebuilt_at": s.now()}, nil
+	return companyList(ctx, s, tid, f.CompanyID, func(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]Entry, error) {
+		f.CompanyID = id
+		return listEntries(ctx, tx, f)
+	})
 }

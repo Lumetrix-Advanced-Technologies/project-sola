@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Ban, Check, Link2, UserRound, X } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import type { Contact } from '@owletly/sdk/modules/crm'
 import type { Product } from '@owletly/sdk/modules/stock'
 import { tryOn, type CreateShareLinkInput, type LinkChannel, type ShareLink, type TryMeta } from '@owletly/sdk/modules/try'
-import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Dialog, Field, Input, Select, Skeleton, Textarea, cn, formatDateTime, useToast } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Dialog, Field, FormDialog, Input, SelectField, Skeleton, TextareaField, cn, formatDateTime, useToast } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../../pulse/lib/problem'
 import { LINK_CHANNELS, LINK_STATE, hoursLabel, linkChannelLabel } from '../lib/labels'
 import { useContactName, useContactSearch, useInvalidateTry } from '../lib/queries'
@@ -59,8 +59,7 @@ export function IssueLinkDialog({
     },
   })
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (!picked) return
     create.mutate({
       product_id: picked.id,
@@ -109,108 +108,99 @@ export function IssueLinkDialog({
   }
 
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={onClose}
       size="md"
       title="Issue a try-on link"
       description="A private link for one customer: the product in 3D or AR, its live price, and an order button."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" form="try-link-form" loading={create.isPending} disabled={!picked}>
-            Issue link
-          </Button>
-        </>
-      }
+      tone="secondary"
+      lockCancel={false}
+      noValidate
+      submitLabel="Issue link"
+      pending={create.isPending}
+      submitDisabled={!picked}
+      onSubmit={submit}
     >
-      <form id="try-link-form" onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        {create.error ? <ProblemNotice error={create.error} compact /> : null}
-        {picked ? (
-          <div className="flex items-center gap-3 rounded-md border border-line px-3 py-2">
-            <ProductThumb product={picked} size={36} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-fg">{picked.name}</span>
-              <span className="block text-xs text-fg-subtle">{picked.sku}</span>
-            </span>
-            {!product ? (
-              <Button size="sm" variant="ghost" onClick={() => setPicked(null)}>
-                Change
-              </Button>
-            ) : null}
-          </div>
-        ) : (
-          <Field label="Product" required error={fieldError(create.error, 'product_id')}>
-            <ProductPicker products={products ?? []} loading={productsLoading} onPick={setPicked} />
-          </Field>
-        )}
+      {create.error ? <ProblemNotice error={create.error} compact /> : null}
+      {picked ? (
+        <div className="flex items-center gap-3 rounded-md border border-line px-3 py-2">
+          <ProductThumb product={picked} size={36} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-fg">{picked.name}</span>
+            <span className="block text-xs text-fg-subtle">{picked.sku}</span>
+          </span>
+          {!product ? (
+            <Button size="sm" variant="ghost" onClick={() => setPicked(null)}>
+              Change
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <Field label="Product" required error={fieldError(create.error, 'product_id')}>
+          <ProductPicker products={products ?? []} loading={productsLoading} onPick={setPicked} />
+        </Field>
+      )}
 
-        {picked ? (
-          <>
-            <Field label="Customer" help="Optional. Linking a customer lets their visits and orders show on their CRM record." error={fieldError(create.error, 'contact_id')}>
-              {contact ? (
-                <div className="flex items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
-                  <UserRound className="size-4 text-fg-subtle" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="font-medium text-fg">{contact.name || 'No name'}</span>
-                    {contact.phone ? <span className="ml-2 text-fg-subtle">{contact.phone}</span> : null}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setContact(null)}
-                    aria-label="Remove the customer"
-                    className="inline-flex size-6 items-center justify-center rounded-sm text-fg-subtle outline-none hover:bg-surface-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--area-ink)]"
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  <Input value={contactQ} onChange={(e) => setContactQ(e.target.value)} placeholder="Phone digits or name" autoComplete="off" />
-                  {contactQ.trim().length >= 2 ? (
-                    contacts.isPending ? (
-                      <Skeleton className="h-9" />
-                    ) : contacts.isError ? (
-                      <ProblemNotice error={contacts.error} compact />
-                    ) : (contacts.data?.data.length ?? 0) === 0 ? (
-                      <p className="px-1 text-xs text-fg-subtle">No customer matches. You can issue the link without one.</p>
-                    ) : (
-                      <ul className="overflow-hidden rounded-md border border-line" aria-label="Matching customers">
-                        {contacts.data!.data.map((ct) => (
-                          <li key={ct.id} className="border-b border-line last:border-0">
-                            <button
-                              type="button"
-                              onClick={() => setContact(ct)}
-                              className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-surface-2 focus-visible:bg-surface-2"
-                            >
-                              <span className="truncate font-medium text-fg">{ct.name || 'No name'}</span>
-                              <span className="shrink-0 text-xs text-fg-subtle">{ct.phone || ct.email || ct.district || 'no phone saved'}</span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )
-                  ) : null}
-                </div>
-              )}
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Sent on" error={fieldError(create.error, 'channel')}>
-                <Select value={channel} onChange={(e) => setChannel(e.target.value as LinkChannel)} options={LINK_CHANNELS.map((c) => ({ value: c.value, label: c.label }))} />
-              </Field>
-              <Field label="Works for" error={fieldError(create.error, 'ttl_hours')}>
-                <Select value={ttl} onChange={(e) => setTtl(e.target.value)} options={ttlOptions(meta)} />
-              </Field>
-            </div>
-            <Field label="Label" help="Optional, for your team (e.g. the chat or the campaign)." error={fieldError(create.error, 'label')}>
-              <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} placeholder="Eid live follow-up" />
-            </Field>
-          </>
-        ) : null}
-      </form>
-    </Dialog>
+      {picked ? (
+        <>
+          <Field label="Customer" help="Optional. Linking a customer lets their visits and orders show on their CRM record." error={fieldError(create.error, 'contact_id')}>
+            {contact ? (
+              <div className="flex items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
+                <UserRound className="size-4 text-fg-subtle" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-medium text-fg">{contact.name || 'No name'}</span>
+                  {contact.phone ? <span className="ml-2 text-fg-subtle">{contact.phone}</span> : null}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setContact(null)}
+                  aria-label="Remove the customer"
+                  className="inline-flex size-6 items-center justify-center rounded-sm text-fg-subtle outline-none hover:bg-surface-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--area-ink)]"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <Input value={contactQ} onChange={(e) => setContactQ(e.target.value)} placeholder="Phone digits or name" autoComplete="off" />
+                {contactQ.trim().length >= 2 ? (
+                  contacts.isPending ? (
+                    <Skeleton className="h-9" />
+                  ) : contacts.isError ? (
+                    <ProblemNotice error={contacts.error} compact />
+                  ) : (contacts.data?.data.length ?? 0) === 0 ? (
+                    <p className="px-1 text-xs text-fg-subtle">No customer matches. You can issue the link without one.</p>
+                  ) : (
+                    <ul className="overflow-hidden rounded-md border border-line" aria-label="Matching customers">
+                      {contacts.data!.data.map((ct) => (
+                        <li key={ct.id} className="border-b border-line last:border-0">
+                          <button
+                            type="button"
+                            onClick={() => setContact(ct)}
+                            className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-surface-2 focus-visible:bg-surface-2"
+                          >
+                            <span className="truncate font-medium text-fg">{ct.name || 'No name'}</span>
+                            <span className="shrink-0 text-xs text-fg-subtle">{ct.phone || ct.email || ct.district || 'no phone saved'}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                ) : null}
+              </div>
+            )}
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SelectField label="Sent on" error={fieldError(create.error, 'channel')} value={channel} onChange={(e) => setChannel(e.target.value as LinkChannel)} options={LINK_CHANNELS.map((c) => ({ value: c.value, label: c.label }))} />
+            <SelectField label="Works for" error={fieldError(create.error, 'ttl_hours')} value={ttl} onChange={(e) => setTtl(e.target.value)} options={ttlOptions(meta)} />
+          </div>
+          <Field label="Label" help="Optional, for your team (e.g. the chat or the campaign)." error={fieldError(create.error, 'label')}>
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} placeholder="Eid live follow-up" />
+          </Field>
+        </>
+      ) : null}
+    </FormDialog>
   )
 }
 
@@ -237,9 +227,7 @@ export function RevokeLinkDialog({ link, onClose }: { link: ShareLink | null; on
         if (link) await revoke.mutateAsync(link.id)
       }}
     >
-      <Field label="Reason" help="Optional, kept in the audit log.">
-        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={200} />
-      </Field>
+      <TextareaField label="Reason" help="Optional, kept in the audit log." value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={200} />
     </ConfirmDialog>
   )
 }

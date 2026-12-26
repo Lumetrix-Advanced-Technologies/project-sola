@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, MapPin, MoreHorizontal, Pencil, Plus, Star, Warehouse as WarehouseIcon } from 'lucide-react'
+import { Plus, Warehouse as WarehouseIcon } from 'lucide-react'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type Address, type Location, type LocationInput, type LocationKind, type Warehouse, type WarehouseInput, type WarehousePatch } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Skeleton, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, Checkbox, ConfirmDialog, EmptyState, Field, FormDialog, Input, Select, SelectField, Skeleton, TextField, useToast } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Gate } from '../components/bits'
+import { PlaceActions, PlaceBadges, PlaceCardHeader, PlaceSkeletons, placeOrder } from '../components/PlaceCard'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { PERM, usePermissions } from '../lib/permissions'
 import { useLocations, useWarehouses } from '../lib/queries'
@@ -14,11 +15,6 @@ import { LOCATION_KIND } from '../lib/labels'
 import { formatQty, sumQty } from '../lib/qty'
 
 const DIVISIONS = ['Dhaka', 'Chattogram', 'Khulna', 'Rajshahi', 'Barishal', 'Sylhet', 'Rangpur', 'Mymensingh']
-
-function addressLine(a: Address | undefined): string {
-  if (!a) return ''
-  return [a.line1, a.area, a.district, a.post_code].filter(Boolean).join(', ')
-}
 
 function WarehouseDialog({ warehouse, onClose }: { warehouse?: Warehouse; onClose: () => void }) {
   const toast = useToast()
@@ -51,67 +47,40 @@ function WarehouseDialog({ warehouse, onClose }: { warehouse?: Warehouse; onClos
   const err = (f: string) => local[f] ?? fieldError(save.error, f)
   const set = (k: keyof Address, v: string) => setAddr((a) => ({ ...a, [k]: v }))
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       title={warehouse ? `Edit ${warehouse.code}` : 'New warehouse'}
       description={warehouse ? undefined : 'A godown, shop back room or hub. It gets a main stock shelf; add more locations after.'}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} onClick={submit}>
-            {warehouse ? 'Save warehouse' : 'Create warehouse'}
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={warehouse ? 'Save warehouse' : 'Create warehouse'}
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form
-        noValidate
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        {save.error ? <ProblemNotice error={save.error} compact handledFields={['code', 'name', 'address']} /> : null}
-        <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
-          <Field label="Code" required={!warehouse} error={err('code')} help={warehouse ? 'Fixed.' : undefined}>
-            <Input value={code} disabled={Boolean(warehouse)} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s/g, ''))} className="font-mono" placeholder="SYL" />
-          </Field>
-          <Field label="Name" required error={err('name')}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Sylhet Zindabazar store" />
-          </Field>
-        </div>
-        <Field label="Address" error={err('address.line1') ?? err('address')}>
-          <Input value={addr.line1} onChange={(e) => set('line1', e.target.value)} placeholder="House, road, block" />
+      {save.error ? <ProblemNotice error={save.error} compact handledFields={['code', 'name', 'address']} /> : null}
+      <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
+        <Field label="Code" required={!warehouse} error={err('code')} help={warehouse ? 'Fixed.' : undefined}>
+          <Input value={code} disabled={Boolean(warehouse)} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s/g, ''))} className="font-mono" placeholder="SYL" />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Area" error={err('address.area')}>
-            <Input value={addr.area ?? ''} onChange={(e) => set('area', e.target.value)} placeholder="Zindabazar" />
-          </Field>
-          <Field label="Upazila or thana" error={err('address.upazila')}>
-            <Input value={addr.upazila ?? ''} onChange={(e) => set('upazila', e.target.value)} />
-          </Field>
-          <Field label="District" error={err('address.district')}>
-            <Input value={addr.district ?? ''} onChange={(e) => set('district', e.target.value)} placeholder="Sylhet" />
-          </Field>
-          <Field label="Division" error={err('address.division')}>
-            <Select value={addr.division ?? ''} onChange={(e) => set('division', e.target.value)} placeholder="Pick a division" options={DIVISIONS.map((d) => ({ value: d, label: d }))} />
-          </Field>
-          <Field label="Post code" error={err('address.post_code')}>
-            <Input value={addr.post_code ?? ''} onChange={(e) => set('post_code', e.target.value)} inputMode="numeric" />
-          </Field>
-        </div>
-        <Checkbox
-          checked={isDefault}
-          onChange={(e) => setIsDefault(e.target.checked)}
-          label="Default warehouse"
-          description="Used for holds, purchase orders and reorder rules that do not name one. The stock setting default_warehouse_code still wins while that warehouse exists."
-        />
-      </form>
-    </Dialog>
+        <TextField label="Name" required error={err('name')} value={name} onChange={(e) => setName(e.target.value)} placeholder="Sylhet Zindabazar store" />
+      </div>
+      <TextField label="Address" error={err('address.line1') ?? err('address')} value={addr.line1} onChange={(e) => set('line1', e.target.value)} placeholder="House, road, block" />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField label="Area" error={err('address.area')} value={addr.area ?? ''} onChange={(e) => set('area', e.target.value)} placeholder="Zindabazar" />
+        <TextField label="Upazila or thana" error={err('address.upazila')} value={addr.upazila ?? ''} onChange={(e) => set('upazila', e.target.value)} />
+        <TextField label="District" error={err('address.district')} value={addr.district ?? ''} onChange={(e) => set('district', e.target.value)} placeholder="Sylhet" />
+        <SelectField label="Division" error={err('address.division')} value={addr.division ?? ''} onChange={(e) => set('division', e.target.value)} placeholder="Pick a division" options={DIVISIONS.map((d) => ({ value: d, label: d }))} />
+        <TextField label="Post code" error={err('address.post_code')} value={addr.post_code ?? ''} onChange={(e) => set('post_code', e.target.value)} inputMode="numeric" />
+      </div>
+      <Checkbox
+        checked={isDefault}
+        onChange={(e) => setIsDefault(e.target.checked)}
+        label="Default warehouse"
+        description="Used for holds, purchase orders and reorder rules that do not name one. The stock setting default_warehouse_code still wins while that warehouse exists."
+      />
+    </FormDialog>
   )
 }
 
@@ -129,49 +98,32 @@ function LocationDialog({ warehouse, onClose }: { warehouse: Warehouse; onClose:
     },
   })
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       size="sm"
       title={`Add a location to ${warehouse.code}`}
       description="A shelf, rack or zone that holds stock, or a transit area for goods on the way."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ warehouse_id: warehouse.id, code: code.trim(), name: name.trim() || code.trim(), kind })}>
-            Add location
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel="Add location"
+      pending={save.isPending}
+      onSubmit={() => save.mutate({ warehouse_id: warehouse.id, code: code.trim(), name: name.trim() || code.trim(), kind })}
     >
-      <form
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save.mutate({ warehouse_id: warehouse.id, code: code.trim(), name: name.trim() || code.trim(), kind })
-        }}
-      >
-        {save.error ? <ProblemNotice error={save.error} compact handledFields={['code', 'name', 'kind']} /> : null}
-        <Field label="Code" required error={fieldError(save.error, 'code')}>
-          <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono" placeholder={`${warehouse.code}/RACK-A`} />
-        </Field>
-        <Field label="Name" error={fieldError(save.error, 'name')}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Rack A, winter stock" />
-        </Field>
-        <Field label="Kind" error={fieldError(save.error, 'kind')}>
-          <Select
-            value={kind}
-            onChange={(e) => setKind(e.target.value as LocationKind)}
-            options={[
-              { value: 'internal', label: 'Stock (holds sellable units)' },
-              { value: 'transit', label: 'In transit' },
-            ]}
-          />
-        </Field>
-      </form>
-    </Dialog>
+      {save.error ? <ProblemNotice error={save.error} compact handledFields={['code', 'name', 'kind']} /> : null}
+      <TextField label="Code" required error={fieldError(save.error, 'code')} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono" placeholder={`${warehouse.code}/RACK-A`} />
+      <TextField label="Name" error={fieldError(save.error, 'name')} value={name} onChange={(e) => setName(e.target.value)} placeholder="Rack A, winter stock" />
+      <Field label="Kind" error={fieldError(save.error, 'kind')}>
+        <Select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as LocationKind)}
+          options={[
+            { value: 'internal', label: 'Stock (holds sellable units)' },
+            { value: 'transit', label: 'In transit' },
+          ]}
+        />
+      </Field>
+    </FormDialog>
   )
 }
 
@@ -200,54 +152,10 @@ function WarehouseCard({
 }) {
   return (
     <Card className={w.archived_at ? 'opacity-70' : undefined}>
-      <CardHeader
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm text-fg-muted">{w.code}</span>
-            {w.name}
-          </span>
-        }
-        description={
-          addressLine(w.address) ? (
-            <span className="flex items-start gap-1">
-              <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              {addressLine(w.address)}
-            </span>
-          ) : (
-            'No address yet'
-          )
-        }
-        actions={
-          canEdit ? (
-            <Menu
-              align="end"
-              width={200}
-              items={[
-                { id: 'edit', label: 'Edit details', icon: <Pencil />, onSelect: onEdit },
-                { id: 'loc', label: 'Add a location', icon: <Plus />, onSelect: onAddLocation, disabled: Boolean(w.archived_at) },
-                { type: 'separator', id: 's' },
-                w.archived_at
-                  ? { id: 'restore', label: 'Restore', icon: <ArchiveRestore />, onSelect: onRestore }
-                  : { id: 'archive', label: 'Archive', icon: <Archive />, danger: true, onSelect: onArchive, disabled: w.is_default },
-              ]}
-              trigger={(p) => (
-                <IconButton {...p} aria-label={`Actions for ${w.name}`} size="sm">
-                  <MoreHorizontal />
-                </IconButton>
-              )}
-            />
-          ) : null
-        }
-      />
+      <PlaceCardHeader place={w} canEdit={canEdit} onEdit={onEdit} onArchive={onArchive} onRestore={onRestore}
+        more={[{ id: 'loc', label: 'Add a location', icon: <Plus />, onSelect: onAddLocation, disabled: Boolean(w.archived_at) }]} />
       <CardBody className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {w.is_default ? (
-            <Badge tone="product" icon={<Star aria-hidden="true" />}>
-              Default
-            </Badge>
-          ) : null}
-          {w.archived_at ? <Badge icon={<Archive aria-hidden="true" />}>Archived</Badge> : null}
-        </div>
+        <PlaceBadges place={w} />
         <div className="grid grid-cols-2 gap-2">
           <Link to={`/stock/inventory?warehouse=${w.id}`} className="rounded-md bg-surface-2/60 px-3 py-2 outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-[var(--stock-ink)]">
             {stockLoading ? <Skeleton className="h-6 w-12" /> : <span className="block text-lg font-semibold tabular-nums text-fg">{formatQty(units)}</span>}
@@ -323,31 +231,12 @@ export function Component() {
     <StockPage
       title="Warehouses"
       description="Where stock lives: godowns, shop back rooms and courier hubs, each with its own shelves and locations."
-      actions={
-        <>
-          <Button size="sm" variant={showArchived ? 'secondary' : 'ghost'} aria-pressed={showArchived} icon={<Archive />} onClick={() => setShowArchived((v) => !v)}>
-            Archived
-          </Button>
-          <Gate allowed={canEdit} loading={perms.loading}>
-            <Button variant="primary" icon={<Plus />} onClick={() => setEditing('new')}>
-              New warehouse
-            </Button>
-          </Gate>
-        </>
-      }
+      actions={<PlaceActions showArchived={showArchived} onToggle={() => setShowArchived((v) => !v)} canEdit={canEdit} loading={perms.loading} onNew={() => setEditing('new')} newLabel="New warehouse" />}
     >
       {warehouses.error ? <ProblemNotice error={warehouses.error} onRetry={() => void warehouses.refetch()} /> : null}
       {archive.error ? <ProblemNotice error={archive.error} /> : null}
       {warehouses.isPending ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {[0, 1].map((i) => (
-            <Card key={i} className="p-5">
-              <Skeleton className="mb-3 h-5 w-48" />
-              <Skeleton className="mb-5 h-4 w-64" />
-              <Skeleton className="h-24 w-full" />
-            </Card>
-          ))}
-        </div>
+        <PlaceSkeletons />
       ) : list.length === 0 ? (
         <Card>
           <EmptyState
@@ -366,7 +255,7 @@ export function Component() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {[...list]
-            .sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(Boolean(a.archived_at)) - Number(Boolean(b.archived_at)) || a.code.localeCompare(b.code))
+            .sort(placeOrder)
             .map((w) => (
               <WarehouseCard
                 key={w.id}

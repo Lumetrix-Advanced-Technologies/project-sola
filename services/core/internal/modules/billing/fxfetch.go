@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
@@ -33,8 +34,8 @@ import (
 //   - Nothing reaches the revenue report until a person approves the month's proposals after the month has ended
 //     (action billing.review_fx_rates): approved rates enter billing.fx_rates dated as published, audited with the
 //     reviewer; rejected ones are refetched or entered by hand (billing.set_fx_rate).
-//   - Action billing.close_month freezes a month once its rates are approved: the AUD total per holder and the rates used
-//     are stored (billing.revenue_months). Voided invoices reverse in the month they are voided (revenue.go).
+//   - Action billing.close_month freezes a month once its rates are approved: the AUD totals (per settlement account,
+//     the one holder and overall) and the rates used are stored (billing.revenue_months). Voided invoices reverse in the month they are voided (revenue.go).
 //   - In simulator integration mode (dev, test) the sources are a simulator with fixed rates; nothing is fetched.
 
 // FX sources.
@@ -74,12 +75,12 @@ const (
 // FXSettings configure the automatic month-end rates (setting fx).
 type FXSettings struct {
 	// AutoFetch: job billing.fx_fetch proposes rates (a person still approves them). Off: rates are entered by hand.
-	AutoFetch bool `json:"auto_fetch"`
+	AutoFetch bool `json:"auto_fetch" default:"true" doc:"Propose the month's rates automatically (job billing.fx_fetch). A person approves them with billing.review_fx_rates."`
 	// Source: published (the RBA and Bangladesh Bank pages) | simulator (fixed rates). Simulator integration mode
 	// always uses the simulator.
-	Source            string `json:"source"`
-	RBAURL            string `json:"rba_url"`
-	BangladeshBankURL string `json:"bangladesh_bank_url"`
+	Source            string `json:"source" enum:"published,simulator" default:"published" doc:"published (RBA and Bangladesh Bank) or simulator (fixed rates); simulator integration mode always uses the simulator."`
+	RBAURL            string `json:"rba_url" max:"300" pattern:"^https://[^\\s]+$" default:"https://www.rba.gov.au/statistics/tables/csv/f11.1-data.csv"`
+	BangladeshBankURL string `json:"bangladesh_bank_url" max:"300" pattern:"^https://[^\\s]+$" default:"https://www.bb.org.bd/en/index.php/econdata/exchangerate"`
 }
 
 func (f FXSettings) validate() []apperr.FieldError {
@@ -88,24 +89,6 @@ func (f FXSettings) validate() []apperr.FieldError {
 		fes = append(fes, apperr.Field("fx.source", "invalid", "published | simulator"))
 	}
 	return fes
-}
-
-func fxSchema() map[string]any {
-	url := map[string]any{"type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 300}
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Month-end exchange rates for the AUD revenue total: fetched from the Reserve Bank of Australia and Bangladesh Bank, approved by a person (P2-08).",
-		"properties": map[string]any{
-			"auto_fetch":          map[string]any{"type": "boolean", "description": "Propose the month's rates automatically (job billing.fx_fetch). A person approves them with billing.review_fx_rates."},
-			"source":              map[string]any{"type": "string", "enum": []any{FXSourcePublished, FXSourceSimulator}, "description": "published (RBA and Bangladesh Bank) or simulator (fixed rates); simulator integration mode always uses the simulator."},
-			"rba_url":             url,
-			"bangladesh_bank_url": url,
-		}}
-}
-
-func fxDefaults() map[string]any {
-	return map[string]any{"auto_fetch": true, "source": FXSourcePublished,
-		"rba_url":             "https://www.rba.gov.au/statistics/tables/csv/f11.1-data.csv",
-		"bangladesh_bank_url": "https://www.bb.org.bd/en/index.php/econdata/exchangerate"}
 }
 
 // publishedRate is one rate as a source published it.
@@ -302,13 +285,14 @@ func scanFXP(row pgx.Row) (FXProposal, error) {
 	return p, nil
 }
 
-// reportLocation is the time zone months are counted in for the AUD report (the international issuer's: Lumetrix).
+// reportLocation is the time zone months are counted in for the AUD report: the international rail's filing zone
+// (issuer_intl.timezone, Lumetrix's own calendar; ADR-0028).
 func (s Settings) reportLocation() *time.Location { return s.IssuerIntl.location() }
 
 // monthEndedAt is when the month starting at start (its first day, in any zone) has ended everywhere it is reported: in
-// every holder's time zone (each holder's figures cover its own month, BUG-0548) and in UTC. Both holders are ahead of
-// UTC (Dhaka, Sydney), so that is 00:00 UTC on the next month's first day. Its rates are approved and it is closed from
-// then; the ops Month-end panel uses the same instant (apps/ops monthEnded).
+// every rail's filing time zone (each rail's figures cover its own month, BUG-0548, ADR-0028) and in UTC. Both rails'
+// zones are ahead of UTC (Dhaka, Sydney), so that is 00:00 UTC on the next month's first day. Its rates are approved and
+// it is closed from then; the ops Month-end panel uses the same instant (apps/ops monthEnded).
 func (s Settings) monthEndedAt(start time.Time) time.Time {
 	day1 := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC)
 	return holders(s).envelope(day1, day1.AddDate(0, 1, 0), true).to
@@ -453,24 +437,10 @@ func (s *service) runFXFetchJob(ctx context.Context, _ jobs.Job) error {
 
 // listFXProposals is action billing.list_fx_proposals.
 func (s *service) listFXProposals(ctx context.Context, month string) ([]FXProposal, error) {
-	out := []FXProposal{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+fxpCols+` FROM billing.fx_proposals WHERE $1 = '' OR month = $1
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]FXProposal, error) {
+		return db.AllOrEmpty(ctx, tx, scanFXP, `SELECT `+fxpCols+` FROM billing.fx_proposals WHERE $1 = '' OR month = $1
 			ORDER BY month DESC, fetched_at DESC, from_currency, to_currency LIMIT 200`, strings.TrimSpace(month))
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			p, err := scanFXP(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, p)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // FXReview is action billing.review_fx_rates.
@@ -577,9 +547,9 @@ type CloseMonthInput struct {
 }
 
 // closeMonth freezes a month's revenue in the reporting currency: refused while the month runs, while any of its rates
-// waits for review, or while a currency has no approved rate (the total would be incomplete). Each holder's figures
-// cover its own month, in its time zone (the zone its month rows are counted in, BUG-0548), so the month closes once it
-// has ended for every holder (monthEndedAt).
+// waits for review, or while a currency has no approved rate (the total would be incomplete). Each rail's figures
+// cover its own month, in its filing time zone (the zone its month rows are counted in, BUG-0548), so the month closes
+// once it has ended on every rail (monthEndedAt).
 func (s *service) closeMonth(ctx context.Context, in CloseMonthInput) (RevenueMonth, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
@@ -592,7 +562,7 @@ func (s *service) closeMonth(ctx context.Context, in CloseMonthInput) (RevenueMo
 	}
 	month := start.Format("2006-01")
 	q := contracts.RevenueQuery{FromDate: start.Format(time.DateOnly), ToDate: next.Format(time.DateOnly)}
-	if s.now().Before(cfg.monthEndedAt(start)) { // ended in every holder's zone and in UTC
+	if s.now().Before(cfg.monthEndedAt(start)) { // ended in every rail's zone and in UTC
 		return RevenueMonth{}, apperr.Unprocessable("month_not_ended", month+" has not ended")
 	}
 	var pending int

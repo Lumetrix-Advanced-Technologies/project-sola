@@ -6,7 +6,7 @@ import { MODULE_PRODUCT, PRODUCTS, isFamilyProduct, type ProductInfo } from '@ow
  */
 export type FamilyGroupId = 'platform' | 'erp' | 'keeper' | 'live' | 'edu' | 'xr'
 
-export const FAMILY_ORDER: readonly FamilyGroupId[] = ['platform', 'erp', 'keeper', 'live', 'edu', 'xr']
+const FAMILY_ORDER: readonly FamilyGroupId[] = ['platform', 'erp', 'keeper', 'live', 'edu', 'xr']
 
 export interface FamilyGroup<T> {
   id: FamilyGroupId

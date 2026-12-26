@@ -25,10 +25,10 @@ import (
 
 // TaxProfile is billing.tax_profiles.
 type TaxProfile struct {
-	LegalName      string `json:"legal_name"`
-	Address        string `json:"address"`
-	TaxID          string `json:"tax_id"`
-	BusinessStatus string `json:"business_status"` // unknown | business | consumer
+	LegalName      string         `json:"legal_name"`
+	Address        string         `json:"address"`
+	TaxID          string         `json:"tax_id"`
+	BusinessStatus BusinessStatus `json:"business_status"` // unknown | business | consumer
 	// WithholdingEntity (Bangladesh): the workspace deducts VAT at source (VDS) — any limited company, or turnover of
 	// Tk 10 crore or more (VAT & SD Act 2012 s.2(21)). It then pays invoices net of VAT plus a Mushak-6.6 certificate.
 	WithholdingEntity bool `json:"withholding_entity"`
@@ -37,25 +37,25 @@ type TaxProfile struct {
 	AustralianEstablishment bool       `json:"australian_establishment"`
 	DeclaredAt              *time.Time `json:"declared_at,omitempty"`
 	OperatorReviewedAt      *time.Time `json:"operator_reviewed_at,omitempty"`
-	OperatorReviewedBy      string     `json:"operator_reviewed_by,omitempty"`
+	OperatorReviewedBy      string     `json:"operator_reviewed_by,omitempty" ts:"-"`
 	OperatorNote            string     `json:"operator_note,omitempty"`
 	UpdatedAt               *time.Time `json:"updated_at,omitempty"`
 	// WithholdingReview is the operator's review of the withholding declaration (withholding.go, P2-07): "" (waiting),
 	// approved (invoices net of VAT) or rejected. Cleared when the declaration or the BIN changes.
-	WithholdingReview     string     `json:"withholding_review"`
-	WithholdingReviewedAt *time.Time `json:"withholding_reviewed_at,omitempty"`
-	WithholdingReviewedBy string     `json:"withholding_reviewed_by,omitempty"`
-	WithholdingReviewNote string     `json:"withholding_review_note,omitempty"`
+	WithholdingReview     string     `json:"withholding_review" ts:"-"`
+	WithholdingReviewedAt *time.Time `json:"withholding_reviewed_at,omitempty" ts:"-"`
+	WithholdingReviewedBy string     `json:"withholding_reviewed_by,omitempty" ts:"-"`
+	WithholdingReviewNote string     `json:"withholding_review_note,omitempty" ts:"-"`
 }
 
 // TaxProfileInput is PUT /v1/billing/tax-profile (and the checkout's optional tax_profile).
 type TaxProfileInput struct {
-	LegalName               *string `json:"legal_name"`
-	Address                 *string `json:"address"`
-	TaxID                   *string `json:"tax_id"`
-	BusinessStatus          *string `json:"business_status"`
-	WithholdingEntity       *bool   `json:"withholding_entity"`
-	AustralianEstablishment *bool   `json:"australian_establishment"`
+	LegalName               *string         `json:"legal_name"`
+	Address                 *string         `json:"address"`
+	TaxID                   *string         `json:"tax_id"`
+	BusinessStatus          *BusinessStatus `json:"business_status"`
+	WithholdingEntity       *bool           `json:"withholding_entity"`
+	AustralianEstablishment *bool           `json:"australian_establishment"`
 }
 
 func (in TaxProfileInput) empty() bool {

@@ -6,7 +6,7 @@ import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type Connection } from '@owletly/sdk/modules/connect'
 import { developer } from '@owletly/sdk/modules/developer'
 import type { Product } from '@owletly/sdk/modules/stock'
-import { Button, Dialog, Field, IconButton, Input, SkeletonText, SuccessBurst, cn } from '@owletly/ui'
+import { Button, Dialog, IconButton, SkeletonText, SuccessBurst, TextField, cn } from '@owletly/ui'
 import { infoOf } from '../lib/platforms'
 import { problemMessage, ProblemNotice } from '../lib/problem'
 import { ProductMultiPicker } from './ProductPicker'
@@ -26,7 +26,7 @@ interface PublishOutcome {
 }
 
 /** Platforms that need a category (and its attributes) before they create a product (Daraz: D-784). */
-export const NEEDS_CATEGORY: ReadonlySet<string> = new Set(['daraz'])
+const NEEDS_CATEGORY: ReadonlySet<string> = new Set(['daraz'])
 
 /** Where the category and attribute names come from, per platform (keys are the channel's own names). */
 const CATEGORY_HELP: Record<string, string> = {
@@ -299,19 +299,13 @@ function DetailsForm({
   const catHelp = required ? 'Needed before this channel can create a product it does not have yet. Products already on it update without one.' : undefined
   return (
     <div className="mt-2 flex flex-col gap-3 pb-1">
-      <Field label="Category" help={catHelp}>
-        <Input value={category} onChange={(e) => setCategory(e.target.value)} spellCheck={false} />
-      </Field>
+      <TextField label="Category" help={catHelp} value={category} onChange={(e) => setCategory(e.target.value)} spellCheck={false} />
       <div className="flex flex-col gap-2">
         <p className="text-sm font-medium text-fg">Attributes</p>
         {rows.map((r, i) => (
           <div key={i} className="flex items-end gap-2">
-            <Field label="Name" className="flex-1">
-              <Input value={r.k} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, k: e.target.value } : x)))} spellCheck={false} />
-            </Field>
-            <Field label="Value" className="flex-1">
-              <Input value={r.v} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, v: e.target.value } : x)))} />
-            </Field>
+            <TextField label="Name" fieldClassName="flex-1" value={r.k} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, k: e.target.value } : x)))} spellCheck={false} />
+            <TextField label="Value" fieldClassName="flex-1" value={r.v} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, v: e.target.value } : x)))} />
             <IconButton aria-label={`Remove attribute ${r.k || i + 1}`} variant="ghost" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
               <Trash2 />
             </IconButton>

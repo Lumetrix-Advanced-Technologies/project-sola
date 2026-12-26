@@ -18,6 +18,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -35,9 +36,6 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-var sessionIDInput = map[string]any{"type": "object", "additionalProperties": false, "required": []any{"session_id"},
-	"properties": map[string]any{"session_id": map[string]any{"type": "string", "format": "uuid"}}}
-
 // Manifest implements module.Module.
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
@@ -53,7 +51,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "View live sessions, comments, claims, stats and the live console stream"},
 			{Key: PermSessionManage, Description: "Create, start and end live sessions, feature products, claim or release stock locks, simulate comments"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagAutoClaim, Description: "Lock stock automatically from claim comments (off: comments are classified and staff claim them by hand)", Default: true},
 			{Key: FlagPublicReplies, Description: "Allow public replies under claim comments (also needs the reply_publicly setting)", Default: false},
@@ -181,12 +179,10 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}()
 	details["public_replies_supported"] = public
 
-	var h healthCounts
-	if err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		var err error
-		h, err = s.st.healthCounts(ctx, tx, s.now().Add(-10*time.Minute))
-		return err
-	}); err != nil {
+	h, err := db.TenantRead(ctx, s.d.DB, routingScope, func(tx pgx.Tx) (healthCounts, error) {
+		return s.st.healthCounts(ctx, tx, s.now().Add(-10*time.Minute))
+	})
+	if err != nil {
 		details["db_error"] = apperr.From(err).Code
 		return module.Health{Status: module.HealthDown, Details: details}
 	}

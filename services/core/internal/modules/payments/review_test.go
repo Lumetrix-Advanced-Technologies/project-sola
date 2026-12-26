@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review (payments phase). The webhook ingress persists the provider event id BEFORE processing and
@@ -28,27 +29,17 @@ import (
 // connectedAU onboards an AU workspace on the fake Stripe and opens a card attempt.
 func connectedAU(t *testing.T, h *harness) (uuid.UUID, contracts.PaymentAttempt, time.Time) {
 	t.Helper()
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
+	au, tok := h.stripeTenant(t)
 	now := h.env.Clock.Now()
-	h.enable(t, au, "stripe")
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
-	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
-		"type": "standard", "controller": standardController()}
-	body := stripeEvent(t, "evt_acct_rv", "account.updated", "acct_test1", acct, now)
-	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	h.connectStripe(t, tok, "evt_acct_rv", now)
+	a := h.pay(t, au, 5000, "AUD", "")
 	return au, a, now
 }
 
 // recordWebhook stores a webhook row as an earlier delivery left it.
 func recordWebhook(t *testing.T, h *harness, tenant uuid.UUID, eventID, status string, receivedAt time.Time) {
 	t.Helper()
-	if err := h.env.DB.InTenantTx(h.ctx, tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `INSERT INTO payments.webhook_events (id, tenant_id, provider, event_id, type, provider_type, verified,
 			account, payload_digest, status, error, received_at, processed_at, process_count)
 			VALUES ($1, $2, 'stripe', $3, 'checkout.completed', 'checkout.session.completed', true, 'acct_test1', 'x', $4::text,
@@ -56,9 +47,7 @@ func recordWebhook(t *testing.T, h *harness, tenant uuid.UUID, eventID, status s
 			        CASE WHEN $4::text = 'failed' THEN $5::timestamptz END, CASE WHEN $4::text = 'failed' THEN 1 ELSE 0 END)`,
 			uuid.New(), tenant, eventID, status, receivedAt)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 func TestReviewRedeliveryOfAFailedWebhookIsProcessed(t *testing.T) {
@@ -167,13 +156,11 @@ func TestReviewOnlyPaidPayoutsAreSettlements(t *testing.T) {
 	pf := &payoutFake{inner: fake}
 	srv := httptest.NewServer(pf)
 	t.Cleanup(srv.Close)
-	h.setGlobal(t, map[string]any{"stripe": map[string]any{"secret_key": "sk_test_platform_0123456789abcdef", "connect_webhook_secret": whsec,
-		"base_url": srv.URL, "mode": "test", "publishable_key": "pk_test_abc"}})
+	h.setGlobal(t, map[string]any{"stripe": map[string]any{"base_url": srv.URL}})
 	sync := func() {
 		t.Helper()
-		if _, err := h.mod.RunAction(h.ctx, module.ActionCall{Key: payments.ActionSyncSettlements, TenantID: &au, Input: []byte(`{}`), Confirm: true}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.mod.RunAction(h.ctx, module.ActionCall{Key: payments.ActionSyncSettlements, TenantID: &au, Input: []byte(`{}`), Confirm: true})
+		must.NoErr(t, err)
 	}
 	recorded := func() []map[string]any { return h.events(t, au, contracts.EventSettlementRecorded) }
 

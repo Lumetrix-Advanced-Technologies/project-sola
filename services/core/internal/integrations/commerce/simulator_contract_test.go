@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The contract additions of 2026-12-04 (run 2): history policy, setting specs, tax mode, channel fees, and the
@@ -94,14 +95,10 @@ func TestSimulatorRun2Behaviours(t *testing.T) {
 
 	// history: the first scan reads 30 days back; older orders are not listed
 	old, err := ctl.SimulateOrder(ctx, SimOrderSpec{PlacedDaysAgo: 45})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	recent, _ := ctl.SimulateOrder(ctx, SimOrderSpec{PlacedDaysAgo: 3, Status: OrderDelivered})
 	pg, err := p.ListOrders(ctx, OrderQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	seen := map[string]bool{}
 	for _, o := range pg.Items {
 		seen[o.ExternalID] = true
@@ -195,9 +192,7 @@ func TestSimulatorRun2Behaviours(t *testing.T) {
 
 	// API keys for the paste flow (Whop only)
 	key, acct, err := s.APIKey(PlatformWhop, "Biz", "usd")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	kp, _ := s.Provider(PlatformWhop, Config{Grant: Grant{AccessToken: key}, Settings: map[string]string{"x": "y"}, Region: "US"})
 	if a, err := kp.Account(ctx); err != nil || a.ExternalID != acct {
 		t.Fatalf("api key account %+v %v", a, err)

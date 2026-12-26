@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
@@ -201,12 +202,10 @@ func (s *service) RefreshNow(ctx context.Context, tid, connID uuid.UUID) error {
 	if c.Status == StatusDisconnected {
 		return errSkip
 	}
-	var cr credRow
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		cr, err = getCred(ctx, tx, c.ID)
-		return err
-	}); err != nil {
+	cr, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (credRow, error) {
+		return getCred(ctx, tx, c.ID)
+	})
+	if err != nil {
 		return errSkip
 	}
 	g, err := s.openGrant(tid, c, cr)

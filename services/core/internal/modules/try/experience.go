@@ -12,27 +12,35 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
+// ExperienceState is one of the experience states: what the page should render below.
+type ExperienceState = string
+
 // Experience states: what the page should render.
 const (
-	StateReady       = "ready"       // at least one asset to show
-	StateNoAssets    = "no_assets"   // the product is sellable but nothing viewable is published (yet)
-	StateUnavailable = "unavailable" // the product left the catalog or is archived
+	StateReady       ExperienceState = "ready"       // at least one asset to show
+	StateNoAssets    ExperienceState = "no_assets"   // the product is sellable but nothing viewable is published (yet)
+	StateUnavailable ExperienceState = "unavailable" // the product left the catalog or is archived
 )
+
+// ViewerMode is one of the viewer modes the page can offer, in default-preference order below.
+type ViewerMode = string
 
 // Viewer modes the page can offer, in default-preference order.
 const (
-	Mode3D        = "3d"
-	Mode360       = "360"
-	ModeAR        = "ar"
-	ModeFaceTryOn = "face_tryon"
-	ModeEarTryOn  = "ear_tryon"
-	ModeWristTry  = "wrist_tryon"
+	Mode3D        ViewerMode = "3d"
+	Mode360       ViewerMode = "360"
+	ModeAR        ViewerMode = "ar"
+	ModeFaceTryOn ViewerMode = "face_tryon"
+	ModeEarTryOn  ViewerMode = "ear_tryon"
+	ModeWristTry  ViewerMode = "wrist_tryon"
 )
 
 // prefetchReuse is how long a prefetched cart link (cta_prefetch) is shared by the viewers of one share link:
@@ -51,7 +59,7 @@ type clientMeta struct {
 // PublicAsset is an asset as the customer's page sees it: ready, enabled and flag-allowed assets only.
 type PublicAsset struct {
 	ID          uuid.UUID     `json:"id"`
-	Kind        string        `json:"kind"`
+	Kind        AssetKind     `json:"kind"`
 	Name        string        `json:"name"`
 	URL         string        `json:"url"`
 	PosterURL   *string       `json:"poster_url"`
@@ -105,10 +113,10 @@ type ARSupport struct {
 
 // Viewer is the configuration of the page.
 type Viewer struct {
-	Theme       ViewerTheme `json:"theme"`
-	Modes       []string    `json:"modes"`
-	DefaultMode string      `json:"default_mode"`
-	AR          ARSupport   `json:"ar"`
+	Theme       ViewerTheme  `json:"theme"`
+	Modes       []ViewerMode `json:"modes"`
+	DefaultMode string       `json:"default_mode" ts:"'' | '360' | '3d' | 'ar' | 'ear_tryon' | 'face_tryon' | 'wrist_tryon'"`
+	AR          ARSupport    `json:"ar"`
 }
 
 // CheckoutCTA describes the order button. With cta_prefetch off, URL is null and the page calls
@@ -118,16 +126,16 @@ type CheckoutCTA struct {
 	Label     string  `json:"label,omitempty"`
 	LabelBN   string  `json:"label_bn,omitempty"`
 	URL       *string `json:"url"`
-	Reason    string  `json:"reason,omitempty"` // why it is unavailable: disabled | links_unavailable | not_sellable
+	Reason    string  `json:"reason,omitempty" ts:"'disabled' | 'links_unavailable' | 'not_sellable'"` // why it is unavailable: disabled | links_unavailable | not_sellable
 }
 
 // Experience is GET /public/v1/try/experiences/{token}.
 type Experience struct {
-	State string         `json:"state"`
-	Link  ExperienceLink `json:"link"`
+	State ExperienceState `json:"state"`
+	Link  ExperienceLink  `json:"link"`
 	// Merchant is the seller header, the same one the shop's checkout pages show (name, colour and the "Powered by
 	// owletly" footer choice, BUG-0625); viewer.theme's brand_name, logo_url and primary override it on this page.
-	Merchant contracts.PublicMerchant `json:"merchant"`
+	Merchant contracts.PublicMerchant `json:"merchant" ts:"?"`
 	Product  *PublicProduct           `json:"product"`
 	Assets   []PublicAsset            `json:"assets"`
 	Viewer   Viewer                   `json:"viewer"`
@@ -156,32 +164,32 @@ type CheckoutResult struct {
 // ---- token / link resolution -------------------------------------------------------------------------------
 
 // verifyToken checks signature and expiry and maps failures to the public 404 codes.
-func (s *service) verifyToken(token string) (parsedToken, error) {
+func (s *service) verifyToken(token string) (linktoken.Parsed, error) {
 	tp, err := s.sign.Verify(token, s.now())
 	switch {
 	case err == nil:
 		return tp, nil
-	case err == errTokenExpired:
-		return parsedToken{}, errLinkExpired
+	case err == linktoken.ErrExpired:
+		return linktoken.Parsed{}, errLinkExpired
 	}
-	return parsedToken{}, errLinkNotFound
+	return linktoken.Parsed{}, errLinkNotFound
 }
 
 // enter verifies a token and the module guard for the tenant it carries (enablement, suspension, kill switch).
-func (s *service) enter(ctx context.Context, token string) (parsedToken, error) {
+func (s *service) enter(ctx context.Context, token string) (linktoken.Parsed, error) {
 	tp, err := s.verifyToken(token)
 	if err != nil {
-		return parsedToken{}, err
+		return linktoken.Parsed{}, err
 	}
 	if err := httpx.CheckModuleFor(ctx, tp.TenantID); err != nil {
-		return parsedToken{}, err
+		return linktoken.Parsed{}, err
 	}
 	return tp, nil
 }
 
 // loadActiveLink loads the link behind a verified token and requires it to be unrevoked, unexpired and the
 // very link the token was minted for (hash check on top of the MAC).
-func (s *service) loadActiveLink(ctx context.Context, tx pgx.Tx, tp parsedToken, token string, now time.Time) (ShareLink, error) {
+func (s *service) loadActiveLink(ctx context.Context, tx pgx.Tx, tp linktoken.Parsed, token string, now time.Time) (ShareLink, error) {
 	l, err := s.st.getLink(ctx, tx, tp.LinkID, false)
 	if err != nil {
 		if apperr.IsNotFound(err) {
@@ -190,7 +198,7 @@ func (s *service) loadActiveLink(ctx context.Context, tx pgx.Tx, tp parsedToken,
 		return ShareLink{}, err
 	}
 	// the token issued, or the same link re-derived under a listed secret (shown again after a rotation, BUG-1001)
-	if !tokenMatches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt.Truncate(time.Second)) {
+	if !linktoken.Matches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt.Truncate(time.Second)) {
 		return ShareLink{}, errLinkNotFound
 	}
 	switch {
@@ -363,22 +371,9 @@ func (s *service) Experience(ctx context.Context, token string) (Experience, err
 // same "Powered by owletly" choice as the checkout the order button leads to. Without checkout (or when it fails) the
 // workspace's name with the footer shown: only a paid plan's explicit choice hides it (B-08), never a missing answer.
 func (s *service) merchant(ctx context.Context, tenantID uuid.UUID) contracts.PublicMerchant {
-	if lp, err := ports.Get[contracts.Links](s.d.Ports); err == nil {
-		if mb, ok := lp.(contracts.MerchantBrand); ok {
-			m, err := mb.PublicMerchant(ctx, tenantID)
-			if err == nil {
-				return m
-			}
-			s.d.Log.Warn("try: checkout's merchant header unavailable; using the workspace name", "err", err)
-		}
-	}
-	name := ""
-	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
-		if p, err := ws.Profile(ctx, tenantID); err == nil {
-			name = p.Name
-		}
-	}
-	return contracts.FallbackMerchant(name)
+	return contracts.MerchantOf(ctx, s.d.Ports, tenantID, func(err error) {
+		s.d.Log.Warn("try: checkout's merchant header unavailable; using the workspace name", "err", err)
+	})
 }
 
 // checkoutCTA decides whether the order button works and, with cta_prefetch, issues its cart link.
@@ -481,7 +476,7 @@ func (s *service) RecordEvent(ctx context.Context, token string, in EventInput, 
 }
 
 // recordVisit finds or starts the session and applies the event inside one transaction.
-func (s *service) recordVisit(ctx context.Context, tp parsedToken, token, typ string, durationMS *int64, sessionID *uuid.UUID,
+func (s *service) recordVisit(ctx context.Context, tp linktoken.Parsed, token, typ string, durationMS *int64, sessionID *uuid.UUID,
 	meta clientMeta, cfg Settings) (EventResult, ShareLink, error) {
 	device, os := ClassifyUserAgent(meta.UserAgent)
 	now := s.now()
@@ -563,12 +558,10 @@ func (s *service) Checkout(ctx context.Context, token string, in CheckoutInput, 
 	}
 	// the product must still be sellable: do not hand out a cart link for something the shop stopped selling
 	now := s.now()
-	var link ShareLink
-	if err := s.d.DB.InTenantReadTx(ctx, tp.TenantID, func(tx pgx.Tx) error {
-		var err error
-		link, err = s.loadActiveLink(ctx, tx, tp, token, now)
-		return err
-	}); err != nil {
+	link, err := db.TenantRead(ctx, s.d.DB, tp.TenantID, func(tx pgx.Tx) (ShareLink, error) {
+		return s.loadActiveLink(ctx, tx, tp, token, now)
+	})
+	if err != nil {
 		return CheckoutResult{}, err
 	}
 	p, err := s.productView(ctx, tp.TenantID, link.ProductID, cfg, now)

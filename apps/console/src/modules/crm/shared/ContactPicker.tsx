@@ -3,11 +3,11 @@ import { Search, UserPlus, X } from 'lucide-react'
 import { crm, crmKeys, type Contact } from '@owletly/sdk/modules/crm'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Avatar, IconButton, Spinner, cn, useFieldControl } from '@owletly/ui'
-import { useDebounced } from './hooks'
+import { useDebounced } from '../../../lib/hooks'
 import { formatPhone } from './format'
 import { Bn, LifecycleBadge, RiskBadge } from './ui'
 
-export interface ContactPickerProps {
+interface ContactPickerProps {
   value: Contact | null
   onChange: (contact: Contact | null) => void
   /** Offer "New contact" with the typed text (name or phone). */

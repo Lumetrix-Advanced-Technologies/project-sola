@@ -11,10 +11,6 @@ export function useConnectionsForProduct(enabled = true) {
   return useOwletlyQuery(connectKeys.connections(false), (c, { signal }) => connect.listConnections(c, undefined, { signal }), { staleTime: 15_000, enabled })
 }
 
-export function usePlatformList(enabled = true) {
-  return useOwletlyQuery(connectKeys.platforms(), (c, { signal }) => connect.listPlatforms(c, { signal }), { staleTime: 60_000, enabled })
-}
-
 /**
  * This product's listings on every catalog channel. The API lists links per connection (up to 500 each), so one
  * request per catalog connection is made and filtered to the product and its variants (shared with Apps & channels).

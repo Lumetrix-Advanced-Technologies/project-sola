@@ -1,0 +1,45 @@
+# TestOAuth2Helper: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2lkOmNzZWNyZXQ=
+>   Content-Length: 80
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [80 bytes] code=good&grant_type=authorization_code&redirect_uri=https%3A%2F%2Fapp.test%2Fcb
+> POST /
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 168
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [168 bytes] client_id=cid&client_secret=csecret&code=boom&<masked>&grant_type=authorization_code&redirect_uri=
+> POST /
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 168
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [168 bytes] client_id=cid&client_secret=csecret&code=slow&<masked>&grant_type=authorization_code&redirect_uri=
+> POST /
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 194
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [194 bytes] client_id=cid&client_secret=csecret&code=bad&<masked>&grant_type=authorization_code&redirect_uri=https%3A%2F%2Fapp.test%2Fcb
+> POST /
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 195
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [195 bytes] client_id=cid&client_secret=csecret&code=good&<masked>&grant_type=authorization_code&redirect_uri=https%3A%2F%2Fapp.test%2Fcb
+> POST /
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 79
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [79 bytes] client_id=cid&client_secret=csecret&grant_type=refresh_token&refresh_token=rt_1

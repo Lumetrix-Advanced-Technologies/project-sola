@@ -2,19 +2,12 @@ package payment
 
 import (
 	"context"
-	"crypto/md5" //nolint:gosec // SSLCommerz's IPN verify_sign scheme is MD5; it is a cheap filter, never proof (D-057)
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base32"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -75,6 +68,7 @@ import (
 // multi_card_name (set by payments from the merchant's channel choice: "" = every channel the store has), ipn_url
 // (set by payments from its operator-only return_base_url).
 type sslcommerzProvider struct {
+	oneOff
 	base        *url.URL
 	storeID     string
 	storePasswd string
@@ -139,35 +133,22 @@ func sslcommerzCapabilities() Capabilities {
 		HostedCheckout: true, Methods: []string{"card"}, Currencies: []string{"BDT"}}
 }
 
-func init() { Register(NameSSLCommerz, newSSLCommerz) }
+func init() { Adapters.Register(NameSSLCommerz, newSSLCommerz) }
 
 func newSSLCommerz(cfg ikit.Config) (Provider, error) {
 	get := func(k string) string { return strings.TrimSpace(cfg.Credentials[k]) }
 	c := ParseCredentials(cfg.Credentials)
-	mode := ModeTest
-	switch c.Mode {
-	case "", ModeTest, "sandbox":
-	case ModeLive:
-		mode = ModeLive
-	default:
-		return nil, ikit.NotConfigured("payment.sslcommerz", "mode must be test or live")
+	mode, err := railMode("payment.sslcommerz", c)
+	if err != nil {
+		return nil, err
 	}
-	if mode == ModeLive && !c.LiveEnabled {
-		return nil, ErrLiveGated
-	}
+	raw := railBase(c, cfg, mode, SSLCommerzSandboxURL, SSLCommerzLiveURL)
 	storeID, passwd := get(CredStoreID), get(CredStorePasswd)
 	if storeID == "" || passwd == "" {
 		return nil, ikit.NotConfigured("payment.sslcommerz", "store_id and store_passwd are required")
 	}
 	if len(storeID) > 30 || len(passwd) > 30 {
 		return nil, ikit.NotConfigured("payment.sslcommerz", "store_id and store_passwd are at most 30 characters")
-	}
-	raw := orStr(c.BaseURL, strings.TrimRight(cfg.BaseURL, "/"))
-	if raw == "" {
-		raw = SSLCommerzSandboxURL
-		if mode == ModeLive {
-			raw = SSLCommerzLiveURL
-		}
 	}
 	base, err := url.Parse(raw)
 	if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") || base.RawQuery != "" {
@@ -195,15 +176,12 @@ func newSSLCommerz(cfg ikit.Config) (Provider, error) {
 			return nil, ikit.NotConfigured("payment.sslcommerz", "ipn_url must be an absolute http(s) URL of at most 255 characters")
 		}
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
+	clk := cfg.ClockOrReal()
 	hc := cfg.HTTP
 	if hc == nil {
 		hc = ikit.DefaultHTTPClient()
 	}
-	return &sslcommerzProvider{base: base, storeID: storeID, storePasswd: passwd, mode: mode, multiCard: get(CredMultiCardName),
+	return &sslcommerzProvider{oneOff: NameSSLCommerz, base: base, storeID: storeID, storePasswd: passwd, mode: mode, multiCard: get(CredMultiCardName),
 		ipnURL: ipn, clk: clk, http: hc}, nil
 }
 
@@ -227,160 +205,6 @@ func validMultiCard(s string) bool {
 func (p *sslcommerzProvider) Name() string               { return NameSSLCommerz }
 func (p *sslcommerzProvider) Mode() string               { return p.mode }
 func (p *sslcommerzProvider) Capabilities() Capabilities { return sslcommerzCapabilities() }
-
-// --- identifiers -------------------------------------------------------------------------------------------------
-
-// crockford is Crockford's base32 alphabet (no I, L, O, U), unpadded.
-var crockford = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
-
-// SSLCommerzTranID is the tran_id of a Owletly attempt: "S" + the attempt UUID in Crockford base32 (27 characters;
-// SSLCommerz allows 30). Reversible with ParseSSLCommerzTranID.
-func SSLCommerzTranID(attempt uuid.UUID) string { return "S" + crockford.EncodeToString(attempt[:]) }
-
-// ParseSSLCommerzTranID returns the attempt UUID of a tran_id built by SSLCommerzTranID.
-func ParseSSLCommerzTranID(tranID string) (uuid.UUID, bool) {
-	if len(tranID) != 27 || tranID[0] != 'S' {
-		return uuid.Nil, false
-	}
-	b, err := crockford.DecodeString(tranID[1:])
-	if err != nil || len(b) != 16 {
-		return uuid.Nil, false
-	}
-	id, err := uuid.FromBytes(b)
-	if err != nil || SSLCommerzTranID(id) != tranID {
-		return uuid.Nil, false
-	}
-	return id, true
-}
-
-// sslRefundTransID derives the refund_trans_id from the refund's idempotency key: the same refund retried sends the
-// same id (SSLCommerz answers "processing — initiated already"), a different refund never collides.
-func sslRefundTransID(idemKey string) string {
-	sum := sha256.Sum256([]byte("owletly/sslcommerz/refund/v1|" + idemKey))
-	return "R" + crockford.EncodeToString(sum[:16])
-}
-
-// --- amounts -----------------------------------------------------------------------------------------------------
-
-// formatBDT renders paisa as SSLCommerz's decimal (10,2).
-func formatBDT(minor int64) string { return fmt.Sprintf("%d.%02d", minor/100, minor%100) }
-
-// parseBDT parses an SSLCommerz decimal ("100", "98.88", "103.00", "5.5") into paisa exactly (never floats). Digits
-// beyond the second decimal must be zeros.
-func parseBDT(s string) (int64, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0, errors.New("empty amount")
-	}
-	whole, frac, _ := strings.Cut(s, ".")
-	if whole == "" || len(whole) > 12 || strings.Trim(whole, "0123456789") != "" || strings.Trim(frac, "0123456789") != "" {
-		return 0, fmt.Errorf("invalid amount %q", s)
-	}
-	if len(frac) > 2 {
-		if strings.Trim(frac[2:], "0") != "" {
-			return 0, fmt.Errorf("amount %q has more than two decimals", s)
-		}
-		frac = frac[:2]
-	}
-	for len(frac) < 2 {
-		frac += "0"
-	}
-	w, err := strconv.ParseInt(whole, 10, 64)
-	if err != nil {
-		return 0, err
-	}
-	f, _ := strconv.ParseInt(frac, 10, 64)
-	return w*100 + f, nil
-}
-
-// --- transport -----------------------------------------------------------------------------------------------------
-
-// errSSLMismatch: the validation answer does not belong to this attempt (another tran_id, a non-BDT currency, an
-// initiation amount other than the settled amount). Nothing is applied.
-var errSSLMismatch = apperr.Unprocessable("amount_mismatch", "sslcommerz: the validated transaction does not match the attempt")
-
-// redactTransport strips the request URL (it carries store_passwd in the query string) from a transport error.
-func redactTransport(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		msg := ue.Op + " request failed"
-		if ue.Timeout() {
-			msg += ": timeout"
-		} else if ue.Err != nil {
-			msg += ": " + strings.ReplaceAll(ue.Err.Error(), ue.URL, "<url>")
-		}
-		return errors.New(msg)
-	}
-	return errors.New("request failed")
-}
-
-func (p *sslcommerzProvider) endpoint(path string) string {
-	u := *p.base
-	u.Path = p.base.Path + path
-	return u.String()
-}
-
-// call performs one request: GET with q as the query string, or POST with q form-encoded. out is decoded from JSON.
-func (p *sslcommerzProvider) call(ctx context.Context, method, path string, q url.Values, out any) error {
-	q.Set("store_id", p.storeID)
-	q.Set("store_passwd", p.storePasswd)
-	u := p.endpoint(path)
-	var body io.Reader
-	if method == http.MethodGet {
-		u += "?" + q.Encode()
-	} else {
-		body = strings.NewReader(q.Encode())
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return ikit.Unavailable("sslcommerz", errors.New("cannot build the request"))
-	}
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return ikit.Unavailable("sslcommerz", redactTransport(err))
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	switch {
-	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
-		return ikit.Unavailable("sslcommerz", fmt.Errorf("HTTP %d", resp.StatusCode))
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ikit.NotConfigured("payment.sslcommerz", fmt.Sprintf("credentials or IP rejected (HTTP %d)", resp.StatusCode))
-	case resp.StatusCode != http.StatusOK:
-		return ErrRejected.WithMessage("sslcommerz: HTTP %d", resp.StatusCode)
-	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return ikit.Unavailable("sslcommerz", errors.New("unexpected response (not JSON)"))
-	}
-	return nil
-}
-
-// apiConnect maps the APIConnect field of the query, refund and refund-status answers (§5.6): DONE is the only
-// success; FAILED / INACTIVE are configuration problems (credentials, inactive store), INVALID_REQUEST is ours.
-func apiConnect(v string) error {
-	switch strings.ToUpper(strings.TrimSpace(v)) {
-	case "DONE":
-		return nil
-	case "FAILED":
-		return ikit.NotConfigured("payment.sslcommerz", "store authentication failed (APIConnect FAILED)")
-	case "INACTIVE":
-		return ikit.NotConfigured("payment.sslcommerz", "the store or its API user is inactive (APIConnect INACTIVE)")
-	case "":
-		return ikit.Unavailable("sslcommerz", errors.New("answer without APIConnect"))
-	}
-	return ErrRejected.WithMessage("sslcommerz: request refused (APIConnect %s)", truncateStr(v, 40))
-}
-
-func truncateStr(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}
 
 // --- payments --------------------------------------------------------------------------------------------------------
 
@@ -779,14 +603,22 @@ func (p *sslcommerzProvider) Refund(ctx context.Context, req RefundRequest) (Ref
 		q.Set("refe_id", truncateStr(ref, 50))
 	}
 	var ra sslRefundAnswer
-	if err := p.call(ctx, http.MethodGet, sslQueryPath, q, &ra); err != nil {
+	err = p.call(ctx, http.MethodGet, sslQueryPath, q, &ra)
+	r := Refund{ID: truncateStr(ra.RefundRefID, 50), PaymentID: req.PaymentID, Amount: money.New(req.Amount.Minor, "BDT"),
+		Reason: req.Reason, CreatedAt: p.clk.Now().UTC()}
+	if errors.As(err, new(answerLost)) {
+		// SSLCommerz answered the refund but its answer was lost: it may have initiated it, and a retry answers without
+		// the reference the status query needs. Pending, never sent again: payments hands it to the merchant, as it
+		// does bKash's (BUG-1567)
+		r.ID, r.Status, r.FailureCode = "", RefundPending, RefundOutcomeUnknown
+		return r, nil
+	}
+	if err != nil {
 		return Refund{}, err
 	}
 	if err := apiConnect(ra.APIConnect); err != nil {
 		return Refund{}, err
 	}
-	r := Refund{ID: truncateStr(ra.RefundRefID, 50), PaymentID: req.PaymentID, Amount: money.New(req.Amount.Minor, "BDT"),
-		Reason: req.Reason, CreatedAt: p.clk.Now().UTC()}
 	switch strings.ToLower(strings.TrimSpace(ra.Status)) {
 	case "success", "processing":
 		r.Status = RefundPending
@@ -848,121 +680,4 @@ func (p *sslcommerzProvider) RefundStatus(ctx context.Context, refundID string) 
 		r.Status = RefundPending
 	}
 	return r, nil
-}
-
-// --- notifications -------------------------------------------------------------------------------------------------
-
-// sslVerifySign computes SSLCommerz's verify_sign over the fields listed in verify_key (§5.4.1, from the official
-// library): every listed key PRESENT in the post with its posted value (the library skips a listed key the post does
-// not carry; review 2026-12-03 — signing it as "key=" refused genuine IPNs), plus store_passwd = md5(store password),
-// sorted by key, joined as key=value with "&" (values not URL-encoded), MD5 hex.
-func sslVerifySign(form url.Values, storePasswd string) string {
-	keys := map[string]string{}
-	for _, k := range strings.Split(form.Get("verify_key"), ",") {
-		if k = strings.TrimSpace(k); k != "" && k != "store_passwd" && form.Has(k) {
-			keys[k] = form.Get(k)
-		}
-	}
-	pw := md5.Sum([]byte(storePasswd)) //nolint:gosec // SSLCommerz's scheme
-	keys["store_passwd"] = hex.EncodeToString(pw[:])
-	names := make([]string, 0, len(keys))
-	for k := range keys {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	parts := make([]string, len(names))
-	for i, k := range names {
-		parts[i] = k + "=" + keys[k]
-	}
-	sum := md5.Sum([]byte(strings.Join(parts, "&"))) //nolint:gosec // SSLCommerz's scheme
-	return hex.EncodeToString(sum[:])
-}
-
-// SSLCommerzIPNTranID reads the tran_id of an IPN body (routing only; nothing else in it is trusted).
-func SSLCommerzIPNTranID(body []byte) string {
-	q, err := url.ParseQuery(string(body))
-	if err != nil {
-		return ""
-	}
-	t := strings.TrimSpace(q.Get("tran_id"))
-	if _, ok := ParseSSLCommerzTranID(t); !ok {
-		return ""
-	}
-	return t
-}
-
-// ParseWebhook implements Provider for the IPN (a form POST, §5.4). The verify_sign is checked BEFORE anything is
-// used (a missing or wrong signature, or another store's store_id → 401) — and even then the event is only a hint:
-// Verified false, NextStep retrieve (the owner pulls Retrieve, D-057).
-func (p *sslcommerzProvider) ParseWebhook(in WebhookInput) (Event, error) {
-	form, err := url.ParseQuery(string(in.Body))
-	if err != nil || len(in.Body) == 0 {
-		return Event{}, apperr.BadRequest("invalid_payload", "sslcommerz: the IPN must be a form-encoded body")
-	}
-	sig := strings.ToLower(strings.TrimSpace(form.Get("verify_sign")))
-	if sig == "" || strings.TrimSpace(form.Get("verify_key")) == "" {
-		return Event{}, ErrInvalidSignature.WithMessage("sslcommerz: unsigned IPN")
-	}
-	if subtle.ConstantTimeCompare([]byte(sig), []byte(sslVerifySign(form, p.storePasswd))) != 1 {
-		return Event{}, ErrInvalidSignature.WithMessage("sslcommerz: IPN signature mismatch")
-	}
-	if sid := strings.TrimSpace(form.Get("store_id")); sid != "" && sid != p.storeID {
-		return Event{}, ErrInvalidSignature.WithMessage("sslcommerz: IPN for another store")
-	}
-	return sslcommerzHint(p.mode, form, p.clk.Now())
-}
-
-// sslcommerzHint turns IPN fields into an unverified hint for tran_id (the simulator reuses it).
-func sslcommerzHint(mode string, form url.Values, now time.Time) (Event, error) {
-	tranID := strings.TrimSpace(form.Get("tran_id"))
-	if _, ok := ParseSSLCommerzTranID(tranID); !ok {
-		return Event{}, apperr.BadRequest("invalid_payload", "sslcommerz: tran_id is missing or not an Owletly transaction")
-	}
-	st := strings.ToUpper(strings.TrimSpace(form.Get("status")))
-	ev := Event{Type: EventPaymentFailed, ProviderType: "ipn." + truncateStr(strings.ToLower(st), 20), Provider: NameSSLCommerz, Mode: mode,
-		Verified: false, NextStep: NextStepRetrieve, CreatedAt: now, AttemptID: tranID, PaymentID: tranID,
-		Reference: truncateStr(form.Get("value_a"), 100), Status: StatusFailed}
-	switch st {
-	case "VALID", "VALIDATED":
-		ev.Type, ev.Status = EventPaymentSucceeded, StatusCaptured
-	case "CANCELLED":
-		ev.FailureCode = "customer_cancelled"
-	case "EXPIRED", "UNATTEMPTED":
-		ev.Type, ev.Status = EventPaymentExpired, StatusExpired
-	case "FAILED":
-		ev.FailureCode = "declined"
-	default:
-		ev.Type, ev.Status = EventPaymentAuthorised, StatusRequiresAction
-	}
-	return ev, nil
-}
-
-// ListSettlements implements Provider: no settlement API (merchant panel "Accounting"; books reconciles the bank).
-func (p *sslcommerzProvider) ListSettlements(context.Context, SettlementQuery) ([]Settlement, error) {
-	return nil, notSupported(NameSSLCommerz, "settlement reports")
-}
-
-// CreateCustomer implements Provider (not supported: Flow B only).
-func (p *sslcommerzProvider) CreateCustomer(context.Context, CustomerRequest) (Customer, error) {
-	return Customer{}, notSupported(NameSSLCommerz, "customers")
-}
-
-// CreateSubscriptionCheckout implements Provider (not supported: Owletly's subscriptions never use a merchant's store).
-func (p *sslcommerzProvider) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
-	return Attempt{}, notSupported(NameSSLCommerz, "subscriptions")
-}
-
-// RetrieveSubscription implements Provider (not supported).
-func (p *sslcommerzProvider) RetrieveSubscription(context.Context, string) (Subscription, error) {
-	return Subscription{}, notSupported(NameSSLCommerz, "subscriptions")
-}
-
-// CancelSubscription implements Provider (not supported).
-func (p *sslcommerzProvider) CancelSubscription(context.Context, CancelSubscriptionRequest) (Subscription, error) {
-	return Subscription{}, notSupported(NameSSLCommerz, "subscriptions")
-}
-
-// CustomerPortal implements Provider (not supported).
-func (p *sslcommerzProvider) CustomerPortal(context.Context, PortalRequest) (PortalSession, error) {
-	return PortalSession{}, notSupported(NameSSLCommerz, "customer portal")
 }

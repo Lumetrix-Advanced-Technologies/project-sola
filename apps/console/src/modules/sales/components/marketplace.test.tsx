@@ -3,13 +3,11 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { OrderLink, SourcingOrder } from '@owletly/sdk/modules/connect'
 import type { Order } from '@owletly/sdk/modules/sales'
-import { fakeApi, me, renderAt, type Handler } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { conn } from '../../connect/test/fixtures'
 import { resetRtsQueueForTests } from '../../connect/lib/rtsQueue'
 import { Component as OrderDetail } from '../pages/OrderDetail'
 import { Component as Orders } from '../pages/Orders'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 function order(over: Partial<Order> = {}, marketplace: Record<string, unknown> | null = {}): Order {
   return {

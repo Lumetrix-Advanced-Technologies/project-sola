@@ -7,7 +7,9 @@ capped per profile, and each profile must fit its model file, the cache and the 
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -85,3 +87,67 @@ def test_eval_script_is_executable_and_never_publishes_beyond_loopback() -> None
     assert script.stat().st_mode & 0o111
     text = script.read_text(encoding="utf-8")
     assert "127.0.0.1:${port}:8080" in text and "trap " in text and "down --remove-orphans" in text
+
+
+# ----------------------------------------------------------------------- Owletly's own model (beta D5) -----
+OWN_LINE = (
+    "owletly-own-1-q4km|lumetrix-owletly/owletly-own-1|"
+    + "c" * 40
+    + "|owletly-own-1-Q4_K_M.gguf|3000000000|"
+    + "d" * 64
+    + "|Apache-2.0"
+)
+
+
+def _fetch(*args: str, catalog: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    base = {k: v for k, v in os.environ.items() if k not in ("OWLETLY_HUGGINGFACE_TOKEN", "HF_TOKEN")}
+    return subprocess.run(
+        ["bash", str(AI / "fetch-model.sh"), *args],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**base, "OWLETLY_OWN_MODELS_CATALOG": str(catalog), **(env or {})},
+    )
+
+
+def test_the_own_models_catalog_is_committed_without_a_release_yet() -> None:
+    text = (AI / "own-models.catalog").read_text(encoding="utf-8")
+    assert [line for line in text.splitlines() if line.strip() and not line.startswith("#")] == []
+    assert "No release yet" in text
+
+
+def test_an_own_release_is_listed_and_needs_the_read_only_token(tmp_path: Path) -> None:
+    catalog = tmp_path / "own.catalog"
+    catalog.write_text("# comment\n\n" + OWN_LINE + "\n", encoding="utf-8")
+    res = _fetch("--list", catalog=catalog)
+    assert res.returncode == 0, res.stderr
+    assert "owletly-own-1-q4km" in res.stdout and "(own, private)" in res.stdout
+    assert "gemma-4-e2b-q4" in res.stdout, "the pinned open-weight catalog stays listed"
+    res = _fetch("owletly-own-1-q4km", str(tmp_path / "models"), "--yes", catalog=catalog)
+    assert res.returncode == 1 and "OWLETLY_HUGGINGFACE_TOKEN" in res.stderr
+    assert not (tmp_path / "models").exists(), "nothing is downloaded without the token"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        OWN_LINE.replace("d" * 64, "d" * 63),  # SHA-256 not pinned
+        OWN_LINE.replace("c" * 40, "main"),  # a branch, not a commit
+        OWN_LINE.replace(".gguf", ".bin"),
+        OWN_LINE + "|extra",
+    ],
+)
+def test_a_malformed_own_release_is_refused(tmp_path: Path, line: str) -> None:
+    catalog = tmp_path / "own.catalog"
+    catalog.write_text(line + "\n", encoding="utf-8")
+    res = _fetch("--list", catalog=catalog)
+    assert res.returncode == 2 and "bad catalog line" in res.stderr
+
+
+def test_the_own_model_server_is_a_separate_profile_on_the_pinned_image() -> None:
+    text = (AI / "compose.ai.yml").read_text(encoding="utf-8")
+    images = re.findall(r"^\s*image:\s*(ghcr\.io/ggml-org/llama\.cpp\S+)", text, re.M)
+    assert len(images) == 2 and len(set(images)) == 1, "llm-own runs the same pinned llama.cpp release"
+    own = text.split("  llm-own:", 1)[1].split("\n  llm-fake:", 1)[0]
+    assert "profiles: [own]" in own and "LLAMA_ARG_ALIAS: owletly-own" in own
+    assert "OWLETLY_LLM_OWN_MODEL_FILE" in own and "<<: *llama-env" in own

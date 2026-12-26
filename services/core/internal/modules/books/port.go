@@ -62,7 +62,7 @@ func (p *portImpl) Post(ctx context.Context, tid uuid.UUID, in contracts.Journal
 	}
 	cur := strings.ToUpper(strings.TrimSpace(in.Currency))
 	pi := PostInput{Date: DateOf(orNow(in.Date, s.now())), Memo: in.Memo, Ref: truncate(in.SourceRef, 200), SourceModule: src,
-		SourceType: src, SourceRef: in.SourceRef, Currency: cur, Automated: true, JournalCode: defaultJournalMisc}
+		SourceType: src, SourceRef: in.SourceRef, Currency: cur, Automated: true, JournalCode: defaultJournalMisc, BranchID: in.BranchID}
 	for _, l := range in.Lines {
 		pi.Lines = append(pi.Lines, PostLine{AccountCode: strings.TrimSpace(l.AccountCode), Debit: l.Debit.Minor, Credit: l.Credit.Minor,
 			ContactID: l.PartnerID, Description: l.Memo, TaxCode: strings.ToUpper(strings.TrimSpace(l.TaxCode))})
@@ -84,11 +84,7 @@ func orNow(t, now time.Time) time.Time {
 // AccountByCode implements contracts.Ledger.
 func (p *portImpl) AccountByCode(ctx context.Context, tid uuid.UUID, code string) (contracts.Account, error) {
 	var out contracts.Account
-	err := p.s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := p.s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := p.s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		a, err := portAccount(ctx, tx, c.ID, code)
 		if err != nil {
 			return err
@@ -150,11 +146,7 @@ func (p *portImpl) EntryBySource(ctx context.Context, tid uuid.UUID, sourceModul
 func (p *portImpl) BalanceOf(ctx context.Context, tid uuid.UUID, code string, asOf time.Time) (contracts.AccountBalance, error) {
 	var out contracts.AccountBalance
 	day := DateOf(orNow(asOf, p.s.now()))
-	err := p.s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := p.s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := p.s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		a, err := portAccount(ctx, tx, c.ID, code)
 		if err != nil {
 			return err
@@ -222,7 +214,7 @@ func (p *portImpl) RecordPayment(ctx context.Context, tid uuid.UUID, in contract
 		return contracts.PaymentRef{}, err
 	}
 	pi := PaymentInput{Method: in.Method, AmountMinor: in.Amount.Minor, Currency: in.Amount.Currency, ContactID: in.ContactID,
-		OrderID: in.OrderID, InvoiceID: in.InvoiceID, Ref: in.Reference, Memo: in.Memo, automated: true}
+		OrderID: in.OrderID, InvoiceID: in.InvoiceID, Ref: in.Reference, Memo: in.Memo, StatementRef: in.StatementRef, automated: true}
 	if code := strings.TrimSpace(in.AccountCode); code != "" {
 		if err := p.checkMoneyAccount(ctx, tid, code); err != nil {
 			return contracts.PaymentRef{}, err

@@ -44,7 +44,7 @@ const SHORT: Record<OrderStatus, string> = {
 
 export const NEEDS_ACTION_KEY = 'needs_action'
 
-export interface LifecycleFilterProps {
+interface LifecycleFilterProps {
   /** Orders currently in each status (stats.open_by_status). Undefined while loading. */
   counts: Partial<Record<OrderStatus, number>> | undefined
   /** "" = all, a status, or `needs_action`. */

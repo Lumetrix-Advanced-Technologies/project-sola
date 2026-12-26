@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Persistence of one-click Meta connect (migration 0004_meta_connect.sql). Sealed values never leave this file
@@ -166,33 +167,12 @@ func (store) metaLoginByRef(ctx context.Context, tx pgx.Tx, kind, externalID str
 	return l, err == nil, err
 }
 
-func (store) metaLogin(ctx context.Context, tx pgx.Tx, id uuid.UUID) (metaLogin, error) {
-	l, err := scanMetaLogin(tx.QueryRow(ctx, `SELECT `+metaLoginCols+` FROM closer.meta_logins WHERE id = $1`, id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return l, apperr.NotFound("meta_login", id)
-	}
-	return l, err
-}
-
 func (store) metaLogins(ctx context.Context, tx pgx.Tx, includeDisconnected bool) ([]metaLogin, error) {
 	q := `SELECT ` + metaLoginCols + ` FROM closer.meta_logins`
 	if !includeDisconnected {
 		q += ` WHERE status <> 'disconnected'`
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY created_at, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []metaLogin
-	for rows.Next() {
-		l, err := scanMetaLogin(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanMetaLogin, q+` ORDER BY created_at, id`)
 }
 
 // upsertMetaLogin inserts or refreshes a login (unique per tenant, kind and external id).
@@ -267,40 +247,14 @@ func (store) metaAssets(ctx context.Context, tx pgx.Tx, includeDisconnected bool
 	if !includeDisconnected {
 		q += ` WHERE status <> 'disconnected'`
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY channel, name, account_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []metaAsset
-	for rows.Next() {
-		a, err := scanMetaAsset(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanMetaAsset, q+` ORDER BY channel, name, account_id`)
 }
 
 // activeAssetsOfChannel lists the active, token-valid assets of a channel (provider fallback for threads that
 // carry no page id, e.g. comment replies started by another module).
 func (store) activeAssetsOfChannel(ctx context.Context, tx pgx.Tx, ch string) ([]metaAsset, error) {
-	rows, err := tx.Query(ctx, `SELECT `+metaAssetCols+` FROM closer.meta_assets WHERE channel = $1 AND status = 'active' AND token_valid
+	return db.All(ctx, tx, scanMetaAsset, `SELECT `+metaAssetCols+` FROM closer.meta_assets WHERE channel = $1 AND status = 'active' AND token_valid
 		ORDER BY created_at LIMIT 2`, ch)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []metaAsset
-	for rows.Next() {
-		a, err := scanMetaAsset(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 // upsertMetaAsset inserts or refreshes an asset (unique per tenant, channel and account id).
@@ -428,20 +382,7 @@ func (store) capiEvents(ctx context.Context, tx pgx.Tx, orderID *uuid.UUID, sinc
 		q += ` AND order_id = $2`
 		args = append(args, *orderID)
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY event_time DESC LIMIT `+strconv.Itoa(limit), args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []capiEvent
-	for rows.Next() {
-		e, err := scanCAPI(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanCAPI, q+` ORDER BY event_time DESC LIMIT `+strconv.Itoa(limit), args...)
 }
 
 func (store) capiCounts(ctx context.Context, tx pgx.Tx, since time.Time) (sent, failed, pending int, err error) {

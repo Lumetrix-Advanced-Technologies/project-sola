@@ -3,92 +3,37 @@ package books
 import (
 	"context"
 	"io/fs"
-	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/owletly/core/internal/platform/db"
-	"github.com/patihash/owletly/core/internal/platform/migrate"
-	"github.com/patihash/owletly/core/internal/platform/migrations"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Migration 0005 backfills tax countries from the workspace country, aligns the company country, archives the BD VAT
 // codes that were seeded into non-Bangladeshi workspaces before the lock, snapshots the regime on invoices and adds
 // the database lock. Built on a database migrated to 0004 with pre-lock data.
 func TestTaxCountryMigrationBackfill(t *testing.T) {
-	admin := testkit.AdminURL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	name := "owletly_t_taxmig_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
-	exec := func(sql string) {
-		ctx := context.Background() // also runs in t.Cleanup, after ctx is cancelled
-		conn, err := pgx.Connect(ctx, admin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer conn.Close(ctx)
-		if _, err := conn.Exec(ctx, sql); err != nil {
-			t.Fatalf("%s: %v", sql, err)
-		}
-	}
-	exec(`CREATE DATABASE ` + pgx.Identifier{name}.Sanitize() + ` TEMPLATE template1`)
-	t.Cleanup(func() {
-		if os.Getenv(testkit.EnvKeepDB) != "1" {
-			exec(`DROP DATABASE IF EXISTS ` + pgx.Identifier{name}.Sanitize() + ` WITH (FORCE)`)
-		}
-	})
-	u, err := url.Parse(admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.Path = "/" + name
-	owner, err := db.Open(ctx, u.String(), db.Options{Admin: true, MaxConns: 2, AppName: "books-taxmig"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
-
+	owner := testkit.EmptyDB(t)
 	full := New().Migrations()
-	partial := fstest.MapFS{}
-	entries, err := fs.ReadDir(full, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, en := range entries {
-		if en.Name() >= "0005" {
-			continue
-		}
-		b, err := fs.ReadFile(full, "migrations/"+en.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		partial["migrations/"+en.Name()] = &fstest.MapFile{Data: b}
-	}
-	run := func(books fs.FS) {
-		t.Helper()
-		if _, err := migrate.New(owner.Pool(), testkit.Logger()).Up(ctx, []migrate.Source{
-			{Module: migrate.PlatformModule, FS: migrations.FS}, {Module: ModuleID, FS: books}}); err != nil {
-			t.Fatalf("migrate: %v", err)
-		}
-	}
-	run(partial)
+	run := func(books fs.FS) { t.Helper(); testkit.MigrateModule(t, owner, ModuleID, books) }
+	run(testkit.MigrationsBefore(t, full, "0005"))
 
 	// pre-lock world: a BD workspace (with a legacy custom code), an AU workspace whose books company was provisioned
 	// as BD with BD VAT codes, and an AU workspace with an AU company that also got BD VAT codes.
 	tBD, tAU1, tAU2 := uuid.New(), uuid.New(), uuid.New()
 	cBD, cAU1, cAU2 := uuid.New(), uuid.New(), uuid.New()
 	taxIDs := map[string]uuid.UUID{}
-	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	err := owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		for _, x := range []struct {
 			tid, cid            uuid.UUID
 			tenantCC, companyCC string
@@ -130,18 +75,14 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("pre-lock data: %v", err)
-	}
+	must.NoErr(t, err, "pre-lock data")
 
 	run(full) // applies 0005
 
 	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		companyCC := func(id uuid.UUID) string {
 			var cc string
-			if err := tx.QueryRow(ctx, `SELECT country FROM books.companies WHERE id = $1`, id).Scan(&cc); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tx.QueryRow(ctx, `SELECT country FROM books.companies WHERE id = $1`, id).Scan(&cc))
 			return cc
 		}
 		if companyCC(cAU1) != "AU" || companyCC(cBD) != "BD" || companyCC(cAU2) != "AU" {
@@ -150,10 +91,8 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 		check := func(tid uuid.UUID, code, wantCC string, wantArchived bool) {
 			var cc string
 			var archived bool
-			if err := tx.QueryRow(ctx, `SELECT country, archived_at IS NOT NULL FROM books.taxes WHERE id = $1`,
-				taxIDs[tid.String()+code]).Scan(&cc, &archived); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tx.QueryRow(ctx, `SELECT country, archived_at IS NOT NULL FROM books.taxes WHERE id = $1`,
+				taxIDs[tid.String()+code]).Scan(&cc, &archived))
 			if cc != wantCC || archived != wantArchived {
 				t.Errorf("%s %s: country %s archived %v; want %s %v", tid, code, cc, archived, wantCC, wantArchived)
 			}
@@ -167,18 +106,14 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 		// invoices keep the regime they were issued under (the AU1 company was still BD when it issued its invoice)
 		for tid, want := range map[uuid.UUID]string{tBD: "BD_VAT", tAU1: "BD_VAT", tAU2: "AU_GST"} {
 			var regime string
-			if err := tx.QueryRow(ctx, `SELECT tax_regime FROM books.invoices WHERE tenant_id = $1`, tid).Scan(&regime); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tx.QueryRow(ctx, `SELECT tax_regime FROM books.invoices WHERE tenant_id = $1`, tid).Scan(&regime))
 			if regime != want {
 				t.Errorf("invoice snapshot of %s: %s, want %s", tid, regime, want)
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// the database lock: a line of the AU workspace cannot reference its archived BD code (BK006)
 	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		var inv, acc uuid.UUID
@@ -203,9 +138,7 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 // The regime code lists the migration hard-codes (backfill + CHECK taxes_regime_code_country) must be taxpack's.
 func TestMigrationCodeListsMatchTaxpack(t *testing.T) {
 	b, err := fs.ReadFile(New().Migrations(), "migrations/0005_tax_country_lock.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sql := string(b)
 	for _, cc := range taxpack.Builtin().Countries() {
 		codes := taxpack.For(cc).Codes()

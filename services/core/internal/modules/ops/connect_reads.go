@@ -28,6 +28,7 @@ package ops
 //	GET /tenants/{tid}/api-keys                the workspace's API keys (prefix, scopes, created, last used, revoked)
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -44,6 +45,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
+//nolint:dupl // a route table: alike to the other route tables in shape only
 func (m *Module) connectRoutes(r chi.Router) {
 	h, req := httpx.H, httpx.Require
 	r.With(req(PermIntegrationRead)).Get("/connect/platforms", h(m.connectPlatforms))
@@ -169,10 +171,7 @@ func (m *Module) connectPrivacyReviews(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	list, err := c.OpsPrivacyReviews(r.Context(), r.URL.Query().Get("ref"), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": list})
+	return httpx.Reply(w, httpx.ListOf(list), err)
 }
 
 // connectAllConnections lists connections across workspaces (ids and states only: not audited as a workspace read).
@@ -197,27 +196,7 @@ func (m *Module) connectAllConnections(w http.ResponseWriter, r *http.Request) e
 
 // connectTenantOrderLinks pages a connection's order links (failed imports by default; audited).
 func (m *Module) connectTenantOrderLinks(w http.ResponseWriter, r *http.Request) error {
-	c, err := m.connectOps()
-	if err != nil {
-		return err
-	}
-	cid, err := connectionParam(r)
-	if err != nil {
-		return err
-	}
-	q, err := opsQuery(r, "kind")
-	if err != nil {
-		return err
-	}
-	tid, err := m.tenantRead(r, "connect.order_links", cid.String())
-	if err != nil {
-		return err
-	}
-	raw, err := c.OpsOrderLinks(r.Context(), tid, cid, q)
-	if err != nil {
-		return err
-	}
-	return rawOK(w, raw)
+	return m.connectPage(w, r, "kind", "connect.order_links", contracts.ConnectOps.OpsOrderLinks)
 }
 
 func (m *Module) connectTenantConnections(w http.ResponseWriter, r *http.Request) error {
@@ -259,6 +238,33 @@ func (m *Module) connectTenantConnection(w http.ResponseWriter, r *http.Request)
 	return rawOK(w, raw)
 }
 
+// connectPage answers one page of a connection's records (read): the connect module, the {cid}, the page (its kind
+// filter read from kindParam) and the audited break-glass read of resource, in that order.
+func (m *Module) connectPage(w http.ResponseWriter, r *http.Request, kindParam, resource string,
+	read func(c contracts.ConnectOps, ctx context.Context, tid, cid uuid.UUID, q contracts.ConnectOpsQuery) (json.RawMessage, error)) error {
+	c, err := m.connectOps()
+	if err != nil {
+		return err
+	}
+	cid, err := connectionParam(r)
+	if err != nil {
+		return err
+	}
+	q, err := opsQuery(r, kindParam)
+	if err != nil {
+		return err
+	}
+	tid, err := m.tenantRead(r, resource, cid.String())
+	if err != nil {
+		return err
+	}
+	raw, err := read(c, r.Context(), tid, cid, q)
+	if err != nil {
+		return err
+	}
+	return rawOK(w, raw)
+}
+
 func opsQuery(r *http.Request, kindParam string) (contracts.ConnectOpsQuery, error) {
 	q := r.URL.Query()
 	limit, err := httpx.QueryInt(r, "limit", 50)
@@ -270,51 +276,11 @@ func opsQuery(r *http.Request, kindParam string) (contracts.ConnectOpsQuery, err
 }
 
 func (m *Module) connectTenantRuns(w http.ResponseWriter, r *http.Request) error {
-	c, err := m.connectOps()
-	if err != nil {
-		return err
-	}
-	cid, err := connectionParam(r)
-	if err != nil {
-		return err
-	}
-	q, err := opsQuery(r, "kind")
-	if err != nil {
-		return err
-	}
-	tid, err := m.tenantRead(r, "connect.sync_runs", cid.String())
-	if err != nil {
-		return err
-	}
-	raw, err := c.OpsSyncRuns(r.Context(), tid, cid, q)
-	if err != nil {
-		return err
-	}
-	return rawOK(w, raw)
+	return m.connectPage(w, r, "kind", "connect.sync_runs", contracts.ConnectOps.OpsSyncRuns)
 }
 
 func (m *Module) connectTenantWebhooks(w http.ResponseWriter, r *http.Request) error {
-	c, err := m.connectOps()
-	if err != nil {
-		return err
-	}
-	cid, err := connectionParam(r)
-	if err != nil {
-		return err
-	}
-	q, err := opsQuery(r, "topic")
-	if err != nil {
-		return err
-	}
-	tid, err := m.tenantRead(r, "connect.webhook_inbox", cid.String())
-	if err != nil {
-		return err
-	}
-	raw, err := c.OpsWebhooks(r.Context(), tid, cid, q)
-	if err != nil {
-		return err
-	}
-	return rawOK(w, raw)
+	return m.connectPage(w, r, "topic", "connect.webhook_inbox", contracts.ConnectOps.OpsWebhooks)
 }
 
 // DeadLetters are what a connection gave up on: dead webhooks (8 attempts) and dead connect jobs.
@@ -431,8 +397,5 @@ func (m *Module) tenantAPIKeys(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	keys, err := d.WorkspaceAPIKeys(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": keys})
+	return httpx.Reply(w, httpx.ListOf(keys), err)
 }

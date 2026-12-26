@@ -14,149 +14,18 @@
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, List, Page, Timestamp } from '../types'
+import type { PosDay } from './pos'
+import type { CalibrationView } from './shield'
+import type { ActionResult, ActionRun, ActionSpec, AuditEntry, ConsumerInfo, ContingencyPanel, CreateIncidentInput, CreateTenantInput, CreatedTenant, DeadLetter, EventRecord, FXRateUsed, FlagOverride, FlagState, Incident, IncidentSeverity, IncidentStatus, IntegrationsView, Job, JobKind, JobKindStats, JobStats, KbDocument, KbEntry, KbHit, KillSwitch, KillSwitchInput, MRRRow, MaintenanceInput, MaintenanceView, MaskedSecret, MetricsSummary, Migration, ModuleEventStats, ModuleMetrics, ModuleSummary, NetworkCalibration, OpsConnectConnectionRow, OpsTenant, OutboxError, Overview, PatchIncidentInput, PlatformCredentialsView, PutFlagInput, ReleaseResult, ReplayInput, ReplayResult, ResolveIncidentInput, RevenueFigures, RevenueReconciliation, RevenueTaxRow, RunActionInput, SetModuleResult, SettingsView, SystemStatus, TaxSummary, TenantInvoice, TenantModule, TenantUsage, TimelineInput, TrainingExport, TrainingManifest, UpdateTenantInput } from '../generated/ops.generated'
+export type * from '../generated/ops.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
-
-// ───────────────────────────── manifests (platform/module) ─────────────────────────────
-
-export type Tier = 'platform' | 'core' | 'suite' | 'extension'
 export type HealthStatus = 'ok' | 'degraded' | 'down'
 
 /** Minimal JSON Schema object as sent by the API (rendered by @owletly/ui SchemaForm). */
 export type JsonSchema = Record<string, unknown>
 
-export interface Permission {
-  key: string
-  description: string
-}
-export interface SettingsSpec {
-  schema: JsonSchema
-  /** Secret defaults are masked. */
-  defaults: Record<string, unknown>
-}
-export interface FlagSpec {
-  key: string
-  description: string
-  default: boolean
-}
-export interface ActionSpec {
-  key: string
-  title: string
-  description: string
-  input_schema?: JsonSchema
-  dangerous: boolean
-  scope: 'tenant' | 'global'
-}
-
-export interface Manifest {
-  id: string
-  product: string
-  name: string
-  tagline: string
-  color: string
-  version: string
-  tier: Tier
-  depends_on: string[]
-  permissions: Permission[]
-  settings: SettingsSpec
-  flags: FlagSpec[]
-  actions: ActionSpec[]
-  publishes: string[]
-  consumes: string[]
-  integrations: string[]
-  metrics: string[]
-}
-
-export interface Health {
-  status: HealthStatus
-  details?: Record<string, unknown>
-}
-
-export interface Capabilities {
-  router: boolean
-  public_router: boolean
-  hook_router: boolean
-  subscriber: boolean
-  action_runner: boolean
-  health_checker: boolean
-  starter: boolean
-  seeder: boolean
-  migrations: boolean
-}
-
 export type KillSwitchScope = 'global' | 'tenant'
-
-export interface KillSwitch {
-  id: ID
-  module_id: string
-  /** null = global (all tenants) */
-  tenant_id: ID | null
-  reason: string
-  engaged_by: string
-  engaged_at: Timestamp
-  scope?: KillSwitchScope
-  /** Incident the switch belongs to (auto-opened draft or the one named in the request). */
-  incident_code?: string
-  incident_id?: ID
-  /** true when engaging auto-opened a DRAFT incident (setting auto_incident_on_kill_switch). */
-  incident_created?: boolean
-}
-
-export interface Enablement {
-  enabled: number
-  disabled: number
-}
-
-export interface ConsumerInfo {
-  name: string
-  module: string
-  types: string[]
-  max_attempts: number
-}
-
-export interface ModuleSummary {
-  manifest: Manifest
-  health: Health
-  enablement: Enablement
-  kill_switches: KillSwitch[]
-  capabilities?: Capabilities
-  /** Tenants with a settings override for this module. */
-  settings_overrides?: number
-  consumers?: ConsumerInfo[]
-  /** Ports (contracts) this module provides. */
-  ports?: string[]
-  /** Platform-tier / protected: cannot be killed or disabled. */
-  protected?: boolean
-}
-
-export interface Migration {
-  version: number
-  name?: string
-  applied_at: Timestamp | null
-  duration_ms?: number
-}
-
-export interface JobKind {
-  kind: string
-  /** nanoseconds (Go time.Duration) for periodic kinds */
-  every?: number
-  timeout: number
-  max_attempts: number
-}
-
-export interface ModuleEventStats {
-  published_24h_by_type: Record<string, number>
-  outbox_pending: number
-  /** consumer → processed|dead → count (last 24 h; dead letters always) */
-  consumers_24h: Record<string, Record<string, number>>
-  dead_letters: number
-}
-
-export interface ActionRun {
-  at: Timestamp
-  actor: string
-  ok: boolean
-}
 
 export interface ActionView extends ActionSpec {
   runnable: boolean
@@ -171,123 +40,6 @@ export interface ModuleDetail extends ModuleSummary {
   event_stats?: ModuleEventStats
   /** job status → count for kinds "<module>.*" */
   jobs?: Record<string, number>
-}
-
-export interface MetricSample {
-  name: string
-  labels?: Record<string, string>
-  value: number
-}
-
-export interface ModuleMetrics {
-  module_id: string
-  declared: string[]
-  /** This API replica's Prometheus samples "<module>_*" since process start. */
-  process: MetricSample[]
-  /** http_requests_total{module=<id>} on this replica. */
-  http: MetricSample[]
-  /** Database-derived, cluster-wide. */
-  events: ModuleEventStats
-  jobs: Record<string, number>
-  generated_at: Timestamp
-  note: string
-}
-
-// ───────────────────────────── settings & flags ─────────────────────────────
-
-export interface LayerMeta {
-  exists: boolean
-  version: number
-  updated_by?: string
-  updated_at?: Timestamp
-}
-
-export interface SecretField {
-  /** dotted path, e.g. "credentials.steadfast.api_key" */
-  path: string
-  configured: boolean
-}
-
-export interface SettingsView {
-  module_id: string
-  tenant_id: ID | null
-  schema: JsonSchema
-  defaults: Record<string, unknown>
-  /** Global override layer (null when unset). */
-  global: Record<string, unknown> | null
-  /** Tenant override layer (only when tenant_id was asked). */
-  tenant: Record<string, unknown> | null
-  /** defaults ⊕ global ⊕ tenant */
-  effective: Record<string, unknown>
-  global_meta: LayerMeta
-  tenant_meta?: LayerMeta
-  /** Concrete secret locations in `effective` and whether each is set. */
-  secrets: SecretField[]
-  /** Schema paths of secrets ("*" = any key, "[]" = any element). */
-  secret_paths: string[]
-  tenant_overrides: number
-  /** true for ops itself (no tenant layer). */
-  global_only: boolean
-  /**
-   * Settings only the platform-wide layer may set (schema "x-global-only"): a workspace value is refused with 422
-   * settings_invalid / global_only; `null` in a workspace layer clears a value stored before the path became
-   * platform-wide (the null itself is not stored). Added 2026-12-05.
-   */
-  global_only_paths?: string[]
-}
-
-/** A connection in the cross-workspace list (GET /ops/v1/connect/connections): ids and states only. */
-export interface OpsConnectConnectionRow {
-  tenant_id: ID
-  connection_id: ID
-  platform: string
-  status: 'active' | 'paused' | 'error' | 'disconnected'
-  mode: string
-  connected_at: Timestamp
-  disconnected_at?: Timestamp
-  last_error_code?: string
-  ops_killed: boolean
-  failed_imports: number
-}
-
-/**
- * A settlement reconciliation item across workspaces (action connect.list_reconciliation_items {status?}, open by
- * default; 2026-12-08): ids, reason, amounts (minor units), times; never the report's text.
- */
-export interface OpsReconciliationRow {
-  id: ID
-  tenant_id: ID
-  connection_id: ID
-  platform: string
-  import_id: ID
-  external_order_id?: string
-  reason: 'no_order' | 'amount_mismatch' | 'already_settled' | 'currency_mismatch' | 'refund_unrecorded' | 'not_collected' | 'unknown_line'
-  gross_minor: number
-  fee_minor: number
-  refund_minor: number
-  expected_minor?: number
-  currency: string
-  status: 'open' | 'accepted' | 'ignored' | 'resolved'
-  attempts: number
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
-/**
- * An owner's open request to dismiss a failed import the channel may have paid out (NEW-33), across workspaces
- * (action connect.list_dismiss_requests; decide with connect.dismiss_import; 2026-12-08).
- */
-export interface OpsDismissRequest {
-  link_id: ID
-  tenant_id: ID
-  connection_id: ID
-  platform: string
-  external_order_id: string
-  external_number?: string
-  platform_collected: boolean
-  requested_at: Timestamp
-  requested_by: string
-  reason: string
 }
 
 /** An order link as ops sees it (never buyer data); the connect module's OrderLink. */
@@ -327,54 +79,8 @@ export interface PutSettingsInput {
   expected_version?: number
 }
 
-export interface FlagState {
-  key: string
-  module: string
-  description: string
-  default: boolean
-  global: boolean | null
-  tenant: boolean | null
-  effective: boolean
-}
-
-export interface FlagOverride {
-  tenant_id: ID | null
-  slug?: string
-  enabled: boolean
-  updated_by: string
-  updated_at: Timestamp
-}
-
 export interface FlagDetail extends FlagState {
   overrides: FlagOverride[]
-}
-
-export interface PutFlagInput {
-  key: string
-  /** null removes the override at that layer. */
-  value: boolean | null
-  tenant_id?: ID | null
-  reason?: string
-}
-
-// ───────────────────────────── actions & kill switch ─────────────────────────────
-
-export interface RunActionInput {
-  input?: unknown
-  tenant_id?: ID | null
-  /** Required (true) for dangerous actions; the server rejects without it. */
-  confirm?: boolean
-  reason?: string
-}
-
-export interface ActionResult {
-  action: string
-  module_id: string
-  ok: boolean
-  result?: unknown
-  tenant_id: ID | null
-  dangerous: boolean
-  duration_ms: number
 }
 
 /**
@@ -390,20 +96,16 @@ export interface ConnectActionResults {
   'connect.resolve_privacy_review': { connection_id: ID; status: string; decision: 'disconnect' | 'keep' }
   'connect.kill_connection': { connection_id: ID; ops_killed: boolean }
   'connect.ensure_webhooks': { connection_id: ID; webhooks_url?: string; webhooks_error?: string; skipped?: string }
-  'connect.set_app_credentials': {
+  /** The public extras and api_version override stored for a platform's app (D-1676: the app itself is in the server environment). */
+  'connect.set_app_extras': {
     platform: string
-    client_id: string
-    /** The masked secret hint, never the secret. */
-    client_secret: string
-    webhook_secret_set: boolean
-    key_id: string
-    extra?: Record<string, string>
-    secret_extras_set: string[]
+    api_version: string
+    extra: Record<string, string>
   }
   'connect.rewrap_secrets': {
     rewrapped: number
     key_id: string
-    /** Other modules' sealed secrets (closer's Meta tokens, payments' credentials). */
+    /** Other modules' sealed secrets (closer's Meta tokens, merchants' payment credentials). */
     modules: { module: string; installed: boolean; rewrapped?: number; error?: string }[]
   }
   /** closer's Meta actions answer the workspace's Meta status; `warnings` says what did not work. */
@@ -418,71 +120,15 @@ export function actionResultOf<K extends keyof ConnectActionResults>(_key: K, re
   return r && typeof r === 'object' ? (r as ConnectActionResults[K]) : undefined
 }
 
-export interface KillSwitchInput {
-  reason: string
-  tenant_id?: ID | null
-  /** Link to an existing incident (INC-NNNN in the reason works too). */
-  incident_code?: string
-  /** Second operator approving a global switch (setting require_incident_for_global_kill). */
-  approved_by?: string
-}
-
-export interface ReleaseResult {
-  released: boolean
-  kill_switch: KillSwitch | null
-  incident_codes: string[]
-}
-
 // ───────────────────────────── tenants ─────────────────────────────
 
 export type TenantStatus = 'active' | 'suspended' | 'archived'
-
-export interface OpsTenant {
-  id: ID
-  slug: string
-  name: string
-  status: TenantStatus | (string & {})
-  country: string
-  currency: string
-  timezone: string
-  locale: string
-  plan: string
-  metadata?: Record<string, unknown>
-  created_at: Timestamp
-  updated_at: Timestamp
-}
 
 /** A row of GET /ops/v1/tenants. */
 export interface TenantRow extends OpsTenant {
   disabled_modules: number
   /** engaged tenant-scoped kill switches */
   kill_switches: number
-}
-
-export interface TenantModule {
-  module_id: string
-  name: string
-  tier: Tier
-  enabled: boolean
-  killed: boolean
-  killed_scope?: KillSwitchScope
-  depends_on: string[]
-}
-
-export interface TenantUsage {
-  orders_today: number
-  orders_7d: number
-  /** currency → minor units (paisa) */
-  order_value_today_minor: Record<string, number>
-  events_24h: number
-  events_by_source_24h: Record<string, number>
-  jobs: Record<string, number>
-  dead_letters: number
-  audit_entries_30d: number
-  last_activity_at: Timestamp | null
-  settings_overrides: string[]
-  flag_overrides: Record<string, boolean>
-  open_incidents: number
 }
 
 export interface TenantDetail extends OpsTenant {
@@ -493,135 +139,13 @@ export interface TenantDetail extends OpsTenant {
   usage: TenantUsage
 }
 
-export interface OwnerInput {
-  email: string
-  name?: string
-  /** Optional; identity generates a temporary password otherwise (returned once). */
-  password?: string
-}
-
-export interface CreateTenantInput {
-  slug: string
-  name: string
-  country?: string
-  currency?: string
-  timezone?: string
-  locale?: string
-  plan?: 'trial' | 'demo' | 'starter' | 'growth' | 'scale' | 'enterprise' | 'internal'
-  metadata?: Record<string, unknown>
-  /** Initial enablement (default: every module on). */
-  modules?: Record<string, boolean>
-  owner?: OwnerInput
-  reason?: string
-}
-
-export interface OwnerResult {
-  user_id: ID
-  email: string
-  name: string
-  /** false = an existing account was added as owner */
-  created: boolean
-  /** Shown once. */
-  temporary_password?: string
-}
-
-export interface CreatedTenant {
-  tenant: OpsTenant
-  modules: Record<string, boolean>
-  owner: OwnerResult | null
-}
-
-export interface UpdateTenantInput {
-  name?: string
-  /** suspended → every /v1 request of the tenant answers 403 tenant_suspended */
-  status?: TenantStatus
-  plan?: string
-  timezone?: string
-  locale?: string
-  /** Merged into the stored metadata (null removes a key). */
-  metadata?: Record<string, unknown>
-  reason?: string
-}
-
-export interface SetModuleInput {
-  enabled: boolean
-  /** Disable even though enabled modules depend on it. */
-  force?: boolean
-  reason?: string
-}
-
-export interface SetModuleResult {
-  tenant_id: ID
-  module_id: string
-  enabled: boolean
-  changed: boolean
-}
-
 // ───────────────────────────── jobs, outbox, events ─────────────────────────────
 
 export type JobStatus = 'pending' | 'running' | 'done' | 'failed' | 'dead'
 
-export interface Job {
-  id: ID
-  kind: string
-  tenant_id: ID | null
-  status: JobStatus | (string & {})
-  attempts: number
-  max_attempts: number
-  run_at: Timestamp
-  unique_key?: string
-  last_error?: string | null
-  payload?: unknown
-  every?: number
-  locked_by?: string
-  created_at: Timestamp
-  updated_at: Timestamp
-  finished_at?: Timestamp | null
-}
-
-export interface JobKindStats {
-  kind: string
-  pending: number
-  running: number
-  failed: number
-  dead: number
-  done: number
-}
-
-export interface JobStats {
-  by_status: Record<string, number>
-  by_kind: JobKindStats[]
-  /** How long the oldest due job (pending or failed, its time passed) of any kind has waited, in seconds. */
-  oldest_due_seconds: number
-  /**
-   * The same for the kinds this owletly-core's workers run (`registered_kinds`): a row of a kind no worker runs is never
-   * claimed and does not count. 0 when none is due. Added 2026-12-18 (BUG-1041); older servers omit it.
-   */
-  oldest_due_registered_seconds?: number
-  registered_kinds: JobKind[]
-}
-
 export interface ModuleJobs extends Page<Job> {
   stats: JobKindStats[]
   kinds: JobKind[]
-}
-
-export interface OutboxError {
-  id: ID
-  type: string
-  attempts: number
-  last_error: string
-  next_attempt_at: Timestamp
-}
-
-export interface DeadLetter {
-  consumer: string
-  event_id: ID
-  tenant_id: ID | null
-  event_type: string
-  attempts: number
-  last_error: string
-  at: Timestamp
 }
 
 export interface OutboxStatus {
@@ -641,276 +165,12 @@ export interface OutboxStatus {
   consumers: ConsumerInfo[]
 }
 
-export interface ReplayInput {
-  consumer?: string
-  event_id?: ID
-  ids?: ID[]
-  /** Replay every dead letter (of `consumer`, if set). */
-  all?: boolean
-  /** Make failing outbox rows due now (optionally only `type` prefix). */
-  retry_failing?: boolean
-  type?: string
-  reason?: string
-}
-
-export interface ReplayResult {
-  replayed: number
-  missing: ID[]
-  retried_now: number
-  consumer_scope: string
-}
-
-export interface EventRecord {
-  id: ID
-  type: string
-  tenant_id: ID | null
-  source: string
-  subject: string
-  version: number
-  correlation_id: string
-  causation_id: string
-  data: unknown
-  occurred_at: Timestamp
-  created_at: Timestamp
-  published_at?: Timestamp | null
-  attempts: number
-  last_error?: string
-  /** Consumed-event views (GET modules/{id}/events?kind=consumed). */
-  consumer?: string
-  consume_status?: 'processed' | 'dead'
-  consumed_at?: Timestamp
-}
-
 // ───────────────────────────── audit, incidents, kb, system ─────────────────────────────
 
-export interface AuditEntry {
-  id: ID
-  at: Timestamp
-  actor: { type: 'user' | 'api_key' | 'system' | 'platform_admin' | (string & {}); id: string; name: string }
-  tenant_id: ID | null
-  action: string
-  resource: string
-  resource_id: string
-  before?: unknown
-  after?: unknown
-  ip?: string
-  request_id?: string
-}
+export type AuditActorType = 'user' | 'api_key' | 'agent' | 'system' | 'platform_admin'
 
-export type IncidentSeverity = 'sev1' | 'sev2' | 'sev3' | 'sev4'
-export type IncidentStatus = 'investigating' | 'identified' | 'monitoring' | 'resolved'
-
-export interface IncidentTimelineEntry {
-  at: Timestamp
-  author: string
-  status?: IncidentStatus
-  note: string
-}
-
-export interface Incident {
-  id: ID
-  tenant_id: ID | null
-  code: string
-  title: string
-  severity: IncidentSeverity
-  status: IncidentStatus
-  module_id: string
-  summary: string
-  timeline: IncidentTimelineEntry[]
-  root_cause?: string
-  opened_by: string
-  opened_at: Timestamp
-  resolved_at: Timestamp | null
-  updated_at: Timestamp
-  /** Auto-opened by a kill switch and not confirmed yet. */
-  draft: boolean
-  source: 'manual' | 'kill_switch' | 'seed' | (string & {})
-}
-
-export interface CreateIncidentInput {
-  title: string
-  severity: IncidentSeverity
-  module_id?: string
-  tenant_id?: ID | null
-  summary?: string
-}
-
-export interface PatchIncidentInput {
-  title?: string
-  status?: IncidentStatus
-  severity?: IncidentSeverity
-  module_id?: string
-  note?: string
-  root_cause?: string
-  summary?: string
-  /** false confirms an auto-opened draft. */
-  draft?: false
-}
-
-export interface TimelineInput {
-  note: string
-  status?: IncidentStatus
-}
-
-export interface ResolveIncidentInput {
-  root_cause?: string
-  note?: string
-}
-
-export interface KbEntry {
-  path: string
-  title: string
-  kind: 'file' | 'dir'
-  size?: number
-  media_type?: string
-  updated_at?: Timestamp
-}
-
-export interface KbDocument {
-  path: string
-  title: string
-  markdown: string
-  size?: number
-  updated_at?: Timestamp
-}
-
-export interface KbHit {
-  path: string
-  title: string
-  snippet: string
-  score: number
-}
-
-export interface SystemComponent {
-  status: HealthStatus | 'disabled'
-  critical: boolean
-  latency_ms: number
-  error?: string
-}
-
-export interface MaintenanceView {
-  /** the setting */
-  enabled: boolean
-  /** enabled and not past `until` */
-  active: boolean
-  message: string
-  until: string
-  retry_after_seconds: number
-  /** Always contains identity (ops and identity are never blocked). */
-  exempt_modules: string[]
-  allow_platform_admins: boolean
-  block_hooks: boolean
-  allowed_tenant_ids: ID[]
-  /** true once the platform router calls the ops guard (covers /public and /hooks too). */
-  guard_wired: boolean
-}
-
-export interface MaintenanceInput {
-  enabled: boolean
-  message?: string
-  /** RFC 3339 end of the window ("" = until switched off). */
-  until?: string
-  retry_after_seconds?: number
-  reason?: string
-}
-
-export interface PortInfo {
-  port: string
-  provider: string
-}
-
-export interface SystemStatus {
-  status: HealthStatus
-  info: { service: string; version: string; go_version: string; env: string; role: string; started_at: Timestamp }
-  uptime_seconds: number
-  components: Record<string, SystemComponent>
-  relay_mode?: string
-  integrations_mode?: string
-  modules?: string[]
-  ports?: PortInfo[]
-  job_kinds?: JobKind[]
-  consumers?: ConsumerInfo[]
-  maintenance?: MaintenanceView
-  kb_available?: boolean
-}
-
-export interface MetricsSummary {
-  generated_at: Timestamp
-  samples: MetricSample[]
-  /** metric name → sum over label sets */
-  totals: Record<string, number>
-}
-
-// ───────────────────────────── overview & integrations ─────────────────────────────
-
-export interface IntegrationKind {
-  kind: string
-  owner: string
-  adapters: string[]
-}
-
-export interface IntegrationModes {
-  mode: 'simulator' | 'live' | (string & {})
-  simulated: boolean
-  brain_configured: boolean
-  kinds: IntegrationKind[]
-}
-
-export interface ModuleHealthRow {
-  id: string
-  name: string
-  product: string
-  tier: Tier
-  color: string
-  status: HealthStatus
-  details?: Record<string, unknown>
-  enabled_tenants: number
-  disabled_tenants: number
-  killed_global: boolean
-  killed_tenants: number
-  dead_letters: number
-  jobs_failed: number
-  jobs_dead: number
-  jobs_pending: number
-  maintenance_exempt: boolean
-}
-
-export interface Overview {
-  generated_at: Timestamp
-  /** status → count, plus "total" */
-  tenants: Record<string, number>
-  orders_today: {
-    count: number
-    /** currency → minor units */
-    value_minor: Record<string, number>
-    by_tenant: { tenant_id: ID; slug: string; name: string; count: number }[]
-    source: string
-  }
-  events: { per_minute: number; window_minutes: number; in_window: number; last_24h: number }
-  outbox: { mode: string; pending: number; failed: number; dead_letters: number; oldest_pending_seconds: number; published_last_hour: number }
-  jobs: { pending: number; running: number; failed: number; dead: number; oldest_due_seconds: number }
-  modules: ModuleHealthRow[]
-  integrations: IntegrationModes
-  maintenance: MaintenanceView
-  kill_switches: number
-  /** severity → count, plus "total" */
-  open_incidents: Record<string, number>
-  system: SystemStatus
-  /** Platform billing (ADR-0021 Flow A); absent without the billing module. */
-  billing?: BillingOverview
-}
-
-/** Subscriptions by status and monthly recurring revenue per currency (paid-up and dunning subscriptions; yearly / 12). */
-export interface BillingOverview {
-  /** status → count: active, trialing, past_due, grace, suspended, cancelled, none */
-  subscriptions: Record<string, number>
-  /** currency → minor units per month */
-  mrr_minor: Record<string, number>
-  /** `port_stats` (billing's own statistics) | `per_tenant` (scanned through the port, at most 2,000 workspaces) */
-  source: string
-  tenants_scanned?: number
-  complete: boolean
-}
+/** Every actor type, for the audit page's filter. */
+export const AUDIT_ACTOR_TYPES: readonly AuditActorType[] = ['user', 'api_key', 'agent', 'system', 'platform_admin']
 
 /** GET /ops/v1/tenants/{id}/billing. */
 export interface TenantBilling {
@@ -947,119 +207,69 @@ export interface TenantBilling {
   invoices_more?: boolean
 }
 
-/** One of a workspace's Owletly invoices in GET /ops/v1/tenants/{id}/billing (contracts.InvoiceSummary). */
-export interface TenantInvoice {
-  id: ID
-  number: string
-  /** subscribe | renewal | upgrade | provider | tokens … */
-  kind: string
-  plan: string
-  rail: string
-  /** open | paid | void (a mirrored card invoice may be uncollectible) */
-  status: string
-  currency: string
-  amount_minor: number
-  /** amount_minor less VAT withheld at source */
-  amount_due_minor: number
-  /** settlement account: bkash | nagad | stripe */
-  account: string
-  period_start: Timestamp
-  period_end: Timestamp
-  due_at: Timestamp
-  paid_at?: Timestamp
-  payment_ref?: string
-  voided_at?: Timestamp
-  /** why it was voided */
-  reason?: string
-  issued_at: Timestamp
-  updated_at: Timestamp
-}
-
 // ── Owletly's own revenue and the tax on it (permission ops.billing.read; contracts.Billing) ────────────────────────
 
 /**
  * @deprecated 2026-12-02: report rows' `holder` is now the holder ENTITY (`RevenueHolder`) and the account is in
- * `account` (`SettlementAccount`, which adds Nagad). Kept so existing code compiles; the server still reads a
- * `holder` filter given as an account id as the `account` filter.
+ * `account`. Kept so existing code compiles; the server still reads a `holder` filter given as any settlement
+ * account id (`bkash` | `nagad` | `stripe`, `contracts.HolderOfAccount`) as the `account` filter.
  */
-export type HolderAccount = 'bkash' | 'stripe'
+export type HolderAccount = SettlementAccount
 
 /**
- * Settlement accounts Owletly's own subscription money lands in (founders, 2026-12-02): bKash · patiHash,
- * Nagad · patiHash, Stripe · Lumetrix.
+ * Settlement accounts Owletly's own subscription money lands in (founders, 2026-12-02): bKash, Nagad (the Bangladesh
+ * rail) and Stripe (the international rail), every one held by Lumetrix (ADR-0028).
  */
 export type SettlementAccount = 'bkash' | 'nagad' | 'stripe'
-/** Holder entities: patiHash (bKash + Nagad, Bangladesh) and Lumetrix (Stripe, Australia). */
-export type RevenueHolder = 'patihash' | 'lumetrix'
+/**
+ * The holder entity: Lumetrix, Owletly's sole owner, seller of record and invoice issuer in every market (ADR-0028,
+ * D-1675). A second holder (bKash + Nagad) existed until 2026-12-22; servers since then answer any other `?holder`
+ * with 400 `validation_failed`.
+ */
+export type RevenueHolder = 'lumetrix'
 /**
  * A report row's `holder` as typed: a `RevenueHolder` from 2026-12-02 servers; an account id (`HolderAccount`) from
  * older ones. Narrow with `isRevenueHolder`.
  */
 export type ReportHolder = RevenueHolder | HolderAccount
 export function isRevenueHolder(h: string): h is RevenueHolder {
-  return h === 'patihash' || h === 'lumetrix'
+  return h === 'lumetrix'
 }
-/** The accounts of each holder (fixed display order). */
-export const HOLDER_ACCOUNTS: Record<RevenueHolder, SettlementAccount[]> = { patihash: ['bkash', 'nagad'], lumetrix: ['stripe'] }
+/** The accounts of the holder (fixed display order). */
+export const HOLDER_ACCOUNTS: Record<RevenueHolder, SettlementAccount[]> = { lumetrix: ['bkash', 'nagad', 'stripe'] }
+/** The settlement accounts of each rail (the rail is the tax-and-numbering profile, ADR-0028): bKash and Nagad settle the Bangladesh rail, Stripe the international one. */
+export const RAIL_ACCOUNTS: Record<'bkash' | 'stripe', SettlementAccount[]> = { bkash: ['bkash', 'nagad'], stripe: ['stripe'] }
 
 /**
- * Period: `from` / `to` as YYYY-MM-DD (each holder's own days) or RFC 3339; `to` exclusive. Default: the current calendar
+ * Period: `from` / `to` as YYYY-MM-DD (each rail's own days) or RFC 3339; `to` exclusive. Default: the current calendar
  * month (the month of now in UTC), as dates.
  */
 export interface RevenueParams {
   /**
-   * YYYY-MM-DD: calendar days in each holder entity's time zone (patiHash: Bangladesh, Lumetrix: Australia; the zone
-   * its months are counted in, BUG-0548); an RFC 3339 time: the same instant for every holder. `to` is exclusive.
+   * YYYY-MM-DD: calendar days in each rail's filing time zone (Bangladesh rail: Asia/Dhaka, international rail:
+   * Australia; the zone its months are counted in, BUG-0548, ADR-0028); an RFC 3339 time: the same instant on every
+   * rail. `to` is exclusive.
    */
   from?: string
   to?: string
   /** Currency of the converted total (default: billing setting reporting.currency, USD). */
   reporting_currency?: string
-  /** One holder entity (patihash | lumetrix). A legacy account id here is read as `account`. */
+  /** The holder: `lumetrix` or nothing (any other id is a 400 since ADR-0028). A legacy account id here is read as `account`. */
   holder?: RevenueHolder | HolderAccount
-  /** One settlement account (bkash | nagad | stripe); holder-level MRR then covers its holder. */
+  /** One settlement account (bkash | nagad | stripe); holder-level MRR then covers the account's rail. */
   account?: SettlementAccount
   currency?: string
 }
 
-/** Money figures of one group in its currency (minor units). collected + vat_withheld = paid invoice totals. */
-export interface RevenueFigures {
-  /**
-   * Invoices issued in the period. One voided in its own month never counts; one voided in a later month counts here
-   * and is reversed in its void month (`voided_*`), so a closed month never changes (P2-08). A period ending inside a
-   * month is reported as at its end: an invoice voided after it counts here and is reversed where the void falls (BUG-0548).
-   */
-  invoiced_minor: number
-  invoiced_net_minor: number
-  invoiced_tax_minor: number
-  /** Invoices of earlier months (or periods) voided in the period (the reversal); invoiced − voided = the period's net invoicing. */
-  voided_minor?: number
-  voided_net_minor?: number
-  voided_tax_minor?: number
-  collected_minor: number
-  /** VAT withheld at source by Bangladeshi customers (Mushak-6.6): paid VAT, never a receivable. */
-  vat_withheld_minor: number
-  tax_collected_minor: number
-  refunded_minor: number
-  refunded_tax_minor: number
-  outstanding_minor: number
-  /** Excluding VAT / GST: paid nets − refund nets. */
-  net_revenue_minor: number
-  invoices: number
-  paid_invoices: number
-  refunds: number
-  /** Reversals counted in voided_* (servers before 2026-12-08 omit them). */
-  voids?: number
-}
-
 /**
  * A detail row (account × currency × plan × month), an account row (`by_account`), a holder row (`by_holder`: the
- * sum of its accounts, `account` absent) or a currency row (`by_currency`: `holder` "").
+ * sum of the accounts in one currency, `account` absent; one per currency since ADR-0028) or a currency row
+ * (`by_currency`: `holder` "").
  */
 export interface RevenueRow extends RevenueFigures {
   /** The holder ENTITY (since 2026-12-02; it was the account id before). */
   holder: ReportHolder | ''
-  /** The holder's internal legal entity (billing issuer setting `entity`); never shown to workspaces. */
+  /** The holder's legal name (billing setting `issuer.legal_name`, ADR-0028); never shown to workspaces. */
   holder_entity: string
   holder_country: string
   /** Detail and account rows only. */
@@ -1068,42 +278,8 @@ export interface RevenueRow extends RevenueFigures {
   account_label?: string
   currency: string
   plan?: string
-  /** YYYY-MM in the holder's time zone. */
+  /** YYYY-MM in the rail's filing time zone (ADR-0028). */
   month?: string
-}
-
-/** Tax is the holder entity's liability, whichever of its accounts collected the money (never split by account). */
-export interface RevenueTaxRow {
-  holder: ReportHolder
-  country: string
-  /** BD_VAT | AU_GST | UNCONFIGURED | LEGACY */
-  regime: string
-  currency: string
-  tax_collected_minor: number
-  vat_withheld_minor: number
-  refunded_tax_minor: number
-}
-
-/** MRR is holder-level: a Bangladeshi payer chooses bKash or Nagad at every payment. */
-export interface MRRRow {
-  holder: ReportHolder
-  holder_entity: string
-  currency: string
-  subscriptions: number
-  mrr_minor: number
-  mrr_net_minor: number
-  arr_minor: number
-  arr_net_minor: number
-}
-
-export interface FXRateUsed {
-  from: string
-  to: string
-  rate: string
-  as_of: string
-  source: string
-  /** Derived from the reverse pair (1 / rate). */
-  inverted: boolean
 }
 
 /** The converted total: a MANAGEMENT VIEW (holders are different legal entities). Never mixes currencies silently. */
@@ -1142,13 +318,6 @@ export interface ConvertedRow extends RevenueFigures {
   arr_net_minor: number
 }
 
-/** Proof that the levels add up; `balanced: false` is a defect to report, never to "fix" by hand. */
-export interface RevenueReconciliation {
-  balanced: boolean
-  checked: number
-  mismatches: string[]
-}
-
 /** GET /ops/v1/billing/revenue. */
 export interface RevenueReport {
   from: Timestamp
@@ -1158,7 +327,7 @@ export interface RevenueReport {
   to_date?: string
   reporting_currency: string
   generated_at: Timestamp
-  /** Settlement account × currency (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix). From 2026-12-02. */
+  /** Settlement account × currency (bKash, Nagad and Stripe, every one Lumetrix's since ADR-0028). From 2026-12-02. */
   by_account?: RevenueRow[]
   /** Holder entity × currency: the sum of its accounts. */
   by_holder: RevenueRow[]
@@ -1174,123 +343,13 @@ export interface RevenueReport {
 }
 
 export interface TaxSummaryParams {
-  /** As RevenueParams: YYYY-MM-DD is a calendar day in each issuing entity's time zone (BUG-0548); RFC 3339 an instant. */
+  /** As RevenueParams: YYYY-MM-DD is a calendar day in each rail's filing time zone (BUG-0548, ADR-0028); RFC 3339 an instant. */
   from?: string
   to?: string
-  /** One holder entity (a legacy account id is read as its holder). */
-  holder?: RevenueHolder | HolderAccount | 'nagad'
+  /** The holder: `lumetrix` or nothing (any other id is a 400 since ADR-0028). A legacy account id here is read as `account`. */
+  holder?: RevenueHolder | HolderAccount
   /** Regime country (BD, AU). */
   country?: string
-}
-
-/** One holder × regime × code × currency × month (filing support, not a return). */
-export interface TaxSummaryRow {
-  holder: ReportHolder
-  holder_entity: string
-  country: string
-  regime: string
-  tax_name: string
-  code: string
-  rate_bps: number
-  currency: string
-  period: string
-  invoices: number
-  taxable_minor: number
-  tax_minor: number
-  tax_paid_minor: number
-  vat_withheld_minor: number
-  certificates_pending: number
-  credit_notes: number
-  credit_note_tax_minor: number
-  /**
-   * Voids in the period of invoices counted in an earlier one: a decreasing adjustment, like the revenue report's
-   * voided figures (an invoice voided after its month stays in that month; BUG-0990, 2026-12-18). Older servers omit them.
-   */
-  voids?: number
-  voided_taxable_minor?: number
-  voided_tax_minor?: number
-  /** tax_minor − credit_note_tax_minor − voided_tax_minor. */
-  net_tax_minor: number
-  verified_by_adviser: boolean
-}
-
-/** GET /ops/v1/billing/tax-summary. */
-export interface TaxSummary {
-  from: Timestamp
-  to: Timestamp
-  /** A calendar-date period (each issuing entity's own days). From 2026-12-12. */
-  from_date?: string
-  to_date?: string
-  generated_at: Timestamp
-  rows: TaxSummaryRow[]
-  legacy_invoices: number
-  notes: string[]
-}
-
-/**
- * GET /ops/v1/payments/contingency (ops.flag.read; from 2026-12-03): ONE panel for the Bangladesh contingency
- * (D-585 / D-586) — every switch involved globally and, with `tenant_id`, for one workspace; the counsel gate; billing's
- * side; the workspace's subscription and Flow B providers. It changes nothing: switch with `putFlag` (audited).
- * Engaging `billing.bd_card_contingency` in live mode answers 422 `counsel_not_cleared` until billing's setting
- * `bd_card_contingency_counsel_cleared` is true (set with a reason); turning anything off is never blocked.
- */
-export interface ContingencyPanel {
-  generated_at: Timestamp
-  engaged: ContingencyEngaged
-  switches: ContingencySwitch[]
-  counsel: ContingencyCounsel
-  /** Billing's side: card currency, issuer, holder, account, platform credential readiness, workspaces on the card rail. */
-  billing: Record<string, unknown> | null
-  tenant?: ContingencyTenant
-  /** The operator procedure (kb path). */
-  runbook: string
-}
-
-export type ContingencySide = 'shopper' | 'subscription'
-export type ContingencySwitchKind = 'kill' | 'contingency' | 'live_mode' | 'dunning'
-
-export interface ContingencySwitch {
-  key: string
-  module: string
-  side: ContingencySide
-  provider?: 'bkash' | 'nagad' | 'sslcommerz' | 'stripe'
-  kind: ContingencySwitchKind
-  purpose: string
-  /** Declared by a deployed module (false: that module is not registered). */
-  registered: boolean
-  default: boolean
-  global: boolean | null
-  global_effective: boolean
-  /** With tenant_id only. */
-  tenant?: boolean | null
-  tenant_effective?: boolean
-  /** Per-workspace overrides (pilots). */
-  overrides: FlagOverride[]
-}
-
-export interface ContingencyEngaged {
-  /** payments.bd_card_contingency, globally. */
-  shopper: boolean
-  /** billing.bd_card_contingency, globally. */
-  subscription: boolean
-  /** Kill flags switched off globally. */
-  killed_global: string[]
-  shopper_tenants: number
-  subscription_tenants: number
-}
-
-export interface ContingencyCounsel {
-  /** Billing offers the gate. */
-  available: boolean
-  /** Billing takes real money now (live integrations, settings mode live, flag billing.live_mode). */
-  live: boolean
-  counsel_cleared: boolean
-  /** Live and not cleared: engaging the subscription contingency is refused. */
-  blocked: boolean
-  /** "billing.bd_card_contingency_counsel_cleared" */
-  setting: string
-  /** Show it next to the switch, always. */
-  warning?: string
 }
 
 export interface ContingencyTenant {
@@ -1319,53 +378,6 @@ export interface OpsPaymentProvider {
   /** The merchant's own credentials are stored (values never returned; masked below). */
   credentials_configured: boolean
   credentials: MaskedSecret[]
-}
-
-export interface MaskedSecret {
-  path: string
-  configured: boolean
-  masked?: string
-}
-
-export interface ProviderStatus {
-  /** "courier.steadfast" */
-  key: string
-  kind: string
-  name: string
-  mode: 'simulator' | 'live' | 'not_configured' | 'local' | (string & {})
-  configured: boolean
-  credentials: MaskedSecret[]
-}
-
-export interface IntegrationsView extends IntegrationModes {
-  tenant_id: ID | null
-  modules: { module_id: string; providers: ProviderStatus[]; other_credentials: MaskedSecret[] }[]
-  /** Without tenant_id: a page of tenants with key → mode, and payment provider → "ready (<mode>)" | the reason it cannot take payments. */
-  tenants?: { tenant_id: ID; slug: string; name: string; status: string; providers: Record<string, string>; payments?: Record<string, string> }[]
-  next_cursor?: string | null
-  /** With tenant_id: the tenant's payment providers. */
-  payment_providers?: OpsPaymentProvider[]
-  /** With tenant_id: the operator's override of those providers (absent without the payments module). From 2026-12-18. */
-  payment_provider_override?: OpsPaymentProviderOverride
-}
-
-/**
- * An operator's override of a tenant's payment providers (ADR-0021 §3; founders' default of 2026-12-18, BUG-0481). It
- * only ever narrows the country pack: `allowed` are the providers an override may keep now (the pack's own, a dormant
- * contingency's only while its switch is on); `providers` are the ones it keeps, `withheld` the pack's providers it
- * takes away now (reason `operator_override`). Set it with `PAYMENT_OVERRIDE_ACTIONS.set` (input `{ providers, reason }`)
- * and clear it with `PAYMENT_OVERRIDE_ACTIONS.clear` (input `{ reason }`); both are audited and the reason is shown to
- * the workspace's owners.
- */
-export interface OpsPaymentProviderOverride {
-  allowed: string[]
-  active: boolean
-  providers: string[]
-  withheld: string[]
-  reason?: string
-  /** The operator (audit actor) who set it; never shown to the merchant. */
-  set_by?: string
-  set_at?: Timestamp
 }
 
 /** payments' ops actions for the provider override (tenant-scoped; a reason of 3 to 500 characters each). */
@@ -1480,6 +492,26 @@ export const ops = {
     return c.get<TenantBilling>(`/ops/v1/tenants/${enc(id)}/billing`, { ...rest, query: { reason } })
   },
   /**
+   * The workspace's POS day through pos (contracts.POSDays, B5): the sessions opened on `date` (default today in the
+   * workspace's zone), per branch, whether till cash + recorded receipts = sales, and the receipts awaiting the
+   * merchant's statement. Audited read; the reason is required (400 without one); 503 `pos_unavailable` without pos.
+   */
+  tenantPOSDay: (c: OwletlyClient, id: ID, params?: { date?: string; branch_id?: ID }, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<PosDay>(`/ops/v1/tenants/${enc(id)}/pos/day`, { ...rest, query: { ...params, reason } })
+  },
+  /**
+   * shield's calibration across the network (beta D6, fraud-scoring §9): every workspace's latest snapshot added up and
+   * the workspaces counted by verdict, from three workspaces with labelled orders (suppressed below; aggregates only,
+   * no workspace named). 503 `shield_unavailable` without shield.
+   */
+  shieldCalibration: (c: OwletlyClient, opts?: Opts) => c.get<NetworkCalibration>('/ops/v1/shield/calibration', opts),
+  /** One workspace's calibration (its latest snapshot and 30 days). Audited read; the reason is required. */
+  tenantShieldCalibration: (c: OwletlyClient, id: ID, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<CalibrationView>(`/ops/v1/tenants/${enc(id)}/shield/calibration`, { ...rest, query: { reason } })
+  },
+  /**
    * Owletly's own revenue per settlement account and holder entity, currency, plan and month, with a reporting-currency
    * total and a reconciliation of the levels (ops.billing.read).
    */
@@ -1552,7 +584,7 @@ export const ops = {
   // audit
   listAudit: (
     c: OwletlyClient,
-    params?: Paged & { module?: string; action?: string; tenant_id?: ID; actor?: string; resource?: string; resource_id?: string; from?: Timestamp; to?: Timestamp } & ReadReason,
+    params?: Paged & { module?: string; action?: string; tenant_id?: ID; actor?: string; actor_type?: AuditActorType; resource?: string; resource_id?: string; from?: Timestamp; to?: Timestamp } & ReadReason,
     opts?: Opts,
   ) => c.page<AuditEntry>('/ops/v1/audit', params, opts),
 
@@ -1586,6 +618,18 @@ export const ops = {
     c.get<MetricsSummary>('/ops/v1/metrics/summary', { ...opts, query: { prefix: prefixes } }),
   integrations: (c: OwletlyClient, params?: Paged & { tenant_id?: ID } & ReadReason, opts?: Opts) =>
     c.get<IntegrationsView>('/ops/v1/integrations', { ...opts, query: params }),
+  platformCredentials: (c: OwletlyClient, opts?: Opts) => c.get<PlatformCredentialsView>('/ops/v1/credentials', opts),
+
+  // the training-data export (beta D5; ops.training_export.run, never a read-only operator)
+  /**
+   * Runs the de-identified export (reason required; default the last 30 days). 429 `rate_limited` after three attempts
+   * in 24 hours (refused ones count), 422 `export_too_large` above 50 000 records, 503 `training_export_unconfigured`
+   * without the pepper.
+   */
+  exportTraining: (c: OwletlyClient, input: { reason: string; since?: Timestamp; until?: Timestamp }, opts?: Opts) =>
+    c.post<TrainingExport>('/ops/v1/training/exports', input, opts),
+  /** The ledger: the manifests of earlier export attempts, newest first, with their outcome (ops.audit.read). */
+  trainingExports: (c: OwletlyClient, opts?: Opts) => c.get<{ data: TrainingManifest[] }>('/ops/v1/training/exports', opts),
 }
 
 export type OpsApi = typeof ops
@@ -1620,7 +664,12 @@ export const opsKeys = {
   system: () => ['ops', 'system'] as const,
   metrics: (prefixes?: string[]) => ['ops', 'metrics', prefixes ?? []] as const,
   integrations: (tenantId?: ID | null) => ['ops', 'integrations', tenantId ?? 'all'] as const,
+  platformCredentials: () => ['ops', 'platform-credentials'] as const,
+  trainingExports: () => ['ops', 'training-exports'] as const,
   billingRevenue: (params?: object) => ['ops', 'billing', 'revenue', params ?? {}] as const,
   billingTaxSummary: (params?: object) => ['ops', 'billing', 'tax-summary', params ?? {}] as const,
   paymentsContingency: (tenantId?: ID | null) => ['ops', 'payments', 'contingency', tenantId ?? 'all'] as const,
+  tenantPOSDay: (tenantId: ID, date?: string) => ['ops', 'tenants', 'detail', tenantId, 'pos-day', date ?? 'today'] as const,
+  shieldCalibration: () => ['ops', 'shield', 'calibration'] as const,
+  tenantShieldCalibration: (tenantId: ID) => ['ops', 'tenants', 'detail', tenantId, 'shield-calibration'] as const,
 }

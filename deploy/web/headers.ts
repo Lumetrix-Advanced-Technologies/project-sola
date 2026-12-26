@@ -51,7 +51,7 @@ export type Directives = [name: string, sources: string[]][]
 /** Directives a `<meta http-equiv>` policy ignores: only the header can carry them. */
 export const HEADER_ONLY_DIRECTIVES = ['frame-ancestors'] as const
 
-export type Coop = 'same-origin' | 'same-origin-allow-popups'
+type Coop = 'same-origin' | 'same-origin-allow-popups'
 
 interface AppPolicy {
   /** The CSP every response carries: the meta tag and the header (header-only directives are added separately). */
@@ -140,13 +140,16 @@ function siteDirectives(): Directives {
   ]
 }
 
-export const POLICIES: Record<WebApp, AppPolicy> = {
+const POLICIES: Record<WebApp, AppPolicy> = {
   console: {
     csp: (apiOrigin, { meta = true } = {}) => consoleDirectives({ apiOrigin, meta }),
     frameAncestors: ["'none'"],
     coop: 'same-origin-allow-popups',
     referrer: 'strict-origin-when-cross-origin',
-    permissions: { ...DENY, 'xr-spatial-tracking': '()' },
+    // for this origin only, the POS app's devices (track B4, D-1680): the camera scans barcodes (BarcodeDetector or
+    // zxing), WebUSB reaches the till's ESC/POS receipt printer and its cash drawer (Web Bluetooth needs no entry: its
+    // default is this origin). The keyboard-wedge scanner needs nothing. Every other powerful feature stays off.
+    permissions: { ...DENY, camera: '(self)', usb: '(self)', 'xr-spatial-tracking': '()' },
   },
   ops: {
     csp: opsDirectives,
@@ -210,7 +213,7 @@ export function headerDirectives(app: WebApp, opts: HeaderOptions = {}): Directi
   return d
 }
 
-export const permissionsPolicy = (app: WebApp): string =>
+const permissionsPolicy = (app: WebApp): string =>
   Object.entries(POLICIES[app].permissions)
     .map(([feature, allow]) => `${feature}=${allow}`)
     .join(', ')

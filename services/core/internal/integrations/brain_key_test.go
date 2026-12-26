@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // G1 (kb/runbooks/accounts-and-secrets.md §7): owletly-core sends OWLETLY_BRAIN_API_KEY to owletly-brain on every call, so
@@ -28,9 +29,8 @@ func TestHubSendsTheBrainAPIKey(t *testing.T) {
 	cfg := config.Default()
 	cfg.BrainURL, cfg.BrainAPIKey = srv.URL, "k3y-of-the-brain"
 	h := FromConfig(cfg, clock.Real{}, nil)
-	if _, err := h.Brain().Understand(context.Background(), brain.UnderstandRequest{Text: "hello"}); err != nil {
-		t.Fatalf("understand: %v", err)
-	}
+	_, err := h.Brain().Understand(context.Background(), brain.UnderstandRequest{Text: "hello"})
+	must.NoErr(t, err, "understand")
 	mu.Lock()
 	defer mu.Unlock()
 	if len(got) != 1 || got[0] != "Bearer k3y-of-the-brain" {

@@ -14,10 +14,22 @@
     "@owletly/sdk": "*",
     "@owletly/ui": "*",
     "@tanstack/react-query": "^5.107.2",
+    "@zxing/library": "^0.23.0",
     "lucide-react": "^1.74.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^7.18.5",
-    "recharts": "^3.10.1"
+    "react-router": "^7.18.5"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.0",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "peerDependencies": {
+    "@owletly/demo": "*"
+  },
+  "peerDependenciesMeta": {
+    "@owletly/demo": {
+      "optional": true
+    }
   }
 }

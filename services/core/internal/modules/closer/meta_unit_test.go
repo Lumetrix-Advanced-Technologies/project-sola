@@ -6,17 +6,14 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestPrivateReplyRule(t *testing.T) {
 	now := time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC)
 	recent, old := now.Add(-6*24*time.Hour), now.Add(-7*24*time.Hour-time.Minute)
-	if err := PrivateReplyRule(false, &recent, now); err != nil {
-		t.Fatal(err)
-	}
-	if err := PrivateReplyRule(false, nil, now); err != nil {
-		t.Fatalf("unknown comment time: %v", err)
-	}
+	must.NoErr(t, PrivateReplyRule(false, &recent, now))
+	must.NoErr(t, PrivateReplyRule(false, nil, now), "unknown comment time")
 	if err := PrivateReplyRule(true, &recent, now); !apperr.HasCode(err, CodePrivateReplyUsed) {
 		t.Fatalf("second reply: %v", err)
 	}

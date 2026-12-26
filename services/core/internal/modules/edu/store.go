@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds the SQL. Content queries work in both transaction kinds: inside InTenantTx RLS limits them to
@@ -33,20 +34,7 @@ func scanCourse(row pgx.Row) (contracts.AcademyCourse, error) {
 }
 
 func (store) listCourses(ctx context.Context, tx pgx.Tx) ([]contracts.AcademyCourse, error) {
-	rows, err := tx.Query(ctx, `SELECT `+courseCols+` FROM edu.courses c ORDER BY c.position, c.created_at, c.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []contracts.AcademyCourse{}
-	for rows.Next() {
-		c, err := scanCourse(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanCourse, `SELECT `+courseCols+` FROM edu.courses c ORDER BY c.position, c.created_at, c.id`)
 }
 
 // course returns a course by id (ref parses as a uuid) or slug.
@@ -89,39 +77,13 @@ func scanLesson(row pgx.Row) (contracts.AcademyLesson, error) {
 }
 
 func (store) lessonsOfCourse(ctx context.Context, tx pgx.Tx, courseID uuid.UUID) ([]contracts.AcademyLesson, error) {
-	rows, err := tx.Query(ctx, `SELECT `+lessonCols+` FROM edu.lessons l WHERE l.course_id = $1 ORDER BY l.position, l.created_at, l.id`, courseID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []contracts.AcademyLesson{}
-	for rows.Next() {
-		l, err := scanLesson(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanLesson, `SELECT `+lessonCols+` FROM edu.lessons l WHERE l.course_id = $1 ORDER BY l.position, l.created_at, l.id`, courseID)
 }
 
 // allLessons returns every visible lesson (published only inside a workspace transaction), in course order.
 func (store) allLessons(ctx context.Context, tx pgx.Tx) ([]contracts.AcademyLesson, error) {
-	rows, err := tx.Query(ctx, `SELECT `+lessonCols+` FROM edu.lessons l JOIN edu.courses c ON c.id = l.course_id
+	return db.AllOrEmpty(ctx, tx, scanLesson, `SELECT `+lessonCols+` FROM edu.lessons l JOIN edu.courses c ON c.id = l.course_id
 		ORDER BY c.position, c.created_at, c.id, l.position, l.created_at, l.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []contracts.AcademyLesson{}
-	for rows.Next() {
-		l, err := scanLesson(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }
 
 // lesson returns a lesson by id or slug.
@@ -349,6 +311,16 @@ func (store) markCourseCompleted(ctx context.Context, tx pgx.Tx, tenantID, userI
 	return tag.RowsAffected() == 1, err
 }
 
+// progressAndCompletions is the member's lesson progress (userProgress) and course completions.
+func (st store) progressAndCompletions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (map[uuid.UUID]Progress, map[uuid.UUID]time.Time, error) {
+	prog, _, err := st.userProgress(ctx, tx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	done, err := st.courseCompletions(ctx, tx, userID)
+	return prog, done, err
+}
+
 func (store) courseCompletions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (map[uuid.UUID]time.Time, error) {
 	rows, err := tx.Query(ctx, `SELECT course_id, completed_at FROM edu.course_completions WHERE user_id = $1`, userID)
 	if err != nil {
@@ -375,20 +347,7 @@ func (store) touchDay(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID
 }
 
 func (store) activityDays(ctx context.Context, tx pgx.Tx, userID uuid.UUID) ([]time.Time, error) {
-	rows, err := tx.Query(ctx, `SELECT day FROM edu.activity_days WHERE user_id = $1 ORDER BY day`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []time.Time
-	for rows.Next() {
-		var d time.Time
-		if err := rows.Scan(&d); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, db.Column[time.Time], `SELECT day FROM edu.activity_days WHERE user_id = $1 ORDER BY day`, userID)
 }
 
 func (store) dismiss(ctx context.Context, tx pgx.Tx, tenantID, userID, lessonID uuid.UUID, now time.Time) error {

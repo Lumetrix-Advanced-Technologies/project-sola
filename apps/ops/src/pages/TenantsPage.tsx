@@ -5,7 +5,7 @@ import { Plus, Search } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type CreateTenantInput, type CreatedTenant, type TenantRow, type TenantStatus } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Badge, Button, CopyButton, DataTable, DateTime, Dialog, Field, Input, PageContainer, PageHeader, Select, Textarea, Tooltip, type Column } from '@owletly/ui'
+import { Badge, Button, CopyButton, DataTable, DateTime, Dialog, Field, Input, PageContainer, PageHeader, Select, SelectField, TextField, TextareaField, Tooltip, type Column } from '@owletly/ui'
 import { ProblemNotice } from '../components/QueryState'
 import { NO_PERMISSION, useCan } from '../lib/access'
 import { count } from '../lib/format'
@@ -237,30 +237,16 @@ function CreateTenantDialog({ open, onClose, onCreated }: { open: boolean; onClo
               }}
             />
           </Field>
-          <Field label="Plan" error={fe.plan}>
-            <Select value={form.plan} onChange={(e) => set({ plan: e.target.value as CreateTenantInput['plan'] })} options={PLANS.map((p) => ({ value: p, label: p[0]?.toUpperCase() + p.slice(1) }))} />
-          </Field>
-          <Field label="Locale" help="BCP 47, e.g. bn-BD or en-BD." error={fe.locale}>
-            <Input value={form.locale} onChange={(e) => set({ locale: e.target.value })} />
-          </Field>
-          <Field label="Country" error={fe.country}>
-            <Input value={form.country} maxLength={2} onChange={(e) => set({ country: e.target.value.toUpperCase() })} />
-          </Field>
-          <Field label="Currency" error={fe.currency}>
-            <Input value={form.currency} maxLength={3} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} />
-          </Field>
-          <Field label="Time zone" help="IANA name." error={fe.timezone} className="sm:col-span-2">
-            <Input value={form.timezone} onChange={(e) => set({ timezone: e.target.value })} />
-          </Field>
+          <SelectField label="Plan" error={fe.plan} value={form.plan} onChange={(e) => set({ plan: e.target.value as CreateTenantInput['plan'] })} options={PLANS.map((p) => ({ value: p, label: p[0]?.toUpperCase() + p.slice(1) }))} />
+          <TextField label="Locale" help="BCP 47, e.g. bn-BD or en-BD." error={fe.locale} value={form.locale} onChange={(e) => set({ locale: e.target.value })} />
+          <TextField label="Country" error={fe.country} value={form.country} maxLength={2} onChange={(e) => set({ country: e.target.value.toUpperCase() })} />
+          <TextField label="Currency" error={fe.currency} value={form.currency} maxLength={3} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} />
+          <TextField label="Time zone" help="IANA name." error={fe.timezone} fieldClassName="sm:col-span-2" value={form.timezone} onChange={(e) => set({ timezone: e.target.value })} />
           <Field label="Owner email" help="Optional. Gets owner access; a new account receives a temporary password." error={fe['owner.email']}>
             <Input type="email" value={owner.email} onChange={(e) => setOwner((o) => ({ ...o, email: e.target.value }))} autoComplete="off" />
           </Field>
-          <Field label="Owner name" error={fe['owner.name']}>
-            <Input value={owner.name} onChange={(e) => setOwner((o) => ({ ...o, name: e.target.value }))} autoComplete="off" />
-          </Field>
-          <Field label="Reason" help="Recorded in the audit log." className="sm:col-span-2">
-            <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-          </Field>
+          <TextField label="Owner name" error={fe['owner.name']} value={owner.name} onChange={(e) => setOwner((o) => ({ ...o, name: e.target.value }))} autoComplete="off" />
+          <TextareaField label="Reason" help="Recorded in the audit log." fieldClassName="sm:col-span-2" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
           {create.error ? (
             <ProblemNotice error={create.error} compact className="sm:col-span-2" shownOnFields={['name', 'slug', 'plan', 'locale', 'country', 'currency', 'timezone', 'owner.email', 'owner.name']} />
           ) : null}

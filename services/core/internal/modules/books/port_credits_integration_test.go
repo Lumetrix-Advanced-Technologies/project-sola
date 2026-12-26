@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // contracts.OrderCredits and partial PaymentRefunds (connect, 2026-12-05 review): a channel paid part of an invoiced
@@ -23,9 +24,8 @@ func TestCreditOrderAfterAPartialChannelRefund(t *testing.T) {
 		{Code: PlatformClearingCode, Name: "Marketplace & platform clearing", Type: contracts.AccountAsset, Subtype: "platform_clearing", Reconcilable: true},
 		{Code: "1158.0010", Name: "Daraz clearing", Type: contracts.AccountAsset, Subtype: "platform_clearing", ParentCode: PlatformClearingCode, Reconcilable: true},
 	} {
-		if _, err := p.EnsureAccount(e.ctx, e.Tenant, spec); err != nil {
-			t.Fatal(err)
-		}
+		_, err := p.EnsureAccount(e.ctx, e.Tenant, spec)
+		must.NoErr(t, err)
 	}
 	order, contact := uuid.New(), uuid.New()
 	if _, err := p.RecordPayment(e.ctx, e.Tenant, contracts.PaymentInput{OrderID: &order, Amount: money.BDT(257000), Method: contracts.PayPlatform,

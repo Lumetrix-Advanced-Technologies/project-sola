@@ -36,6 +36,12 @@ export interface AuthStore {
   setToken: (token: string) => Session | null
   clear: () => void
   subscribe: (listener: () => void) => () => void
+  /**
+   * When this store stops counting the session as signed in: its expiry less the skew (null without an exp). From then
+   * on getSession() drops it, so a session that ends at or after this moment ran out rather than being cleared.
+   * Optional for stores other than createAuthStore's; callers fall back to `expiresAt`.
+   */
+  endsAt?: (s: Session) => number | null
 }
 
 export interface AuthStoreOptions {
@@ -105,7 +111,11 @@ export function createAuthStore(opts: AuthStoreOptions = {}): AuthStore {
     if (!claims) return null
     return { token, claims, expiresAt: typeof claims.exp === 'number' ? claims.exp * 1000 : null }
   }
-  const expired = (s: Session) => s.expiresAt !== null && s.expiresAt - skew <= now()
+  const endsAt = (s: Session) => (s.expiresAt === null ? null : s.expiresAt - skew)
+  const expired = (s: Session) => {
+    const end = endsAt(s)
+    return end !== null && end <= now()
+  }
   const emit = () => listeners.forEach((l) => l())
 
   if (persist) {
@@ -155,6 +165,7 @@ export function createAuthStore(opts: AuthStoreOptions = {}): AuthStore {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    endsAt,
   }
   return store
 }

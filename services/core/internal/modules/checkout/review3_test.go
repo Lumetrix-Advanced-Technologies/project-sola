@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // R17. shield.advance_fee.paid carries `unallocated: true` when shield keeps the money without applying it to the
@@ -43,7 +44,7 @@ func TestReview3UnallocatedAdvancePaymentLeavesTheLinkPayable(t *testing.T) {
 	if d := h.detail(t, curID); d.State != "open" {
 		t.Errorf("current attempt after an unallocated payment = %s, want open", d.State)
 	}
-	if v := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+cur, nil), 200); v.Advance == nil || v.Advance.Paid {
+	if v := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+cur, nil), 200); v.Advance == nil || v.Advance.Paid {
 		t.Errorf("advance page after an unallocated payment = %+v, want payable", v.Advance)
 	}
 	if n := count(h.events(t, "checkout.link.completed"), "checkout.link.completed"); n != 0 {
@@ -71,14 +72,14 @@ func TestReview3AdvanceFeePageOffersWalletsOnACODOnlyStore(t *testing.T) {
 	oid := uuid.New()
 	fee := money.BDT(10000)
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkAdvanceFee, OrderID: &oid, Amount: &fee})
-	v := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	v := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if v.Advance == nil || !slices.Contains(v.Advance.Methods, checkout.PayBkash) || slices.Contains(v.Advance.Methods, checkout.PayNagad) {
 		t.Errorf("advance page of a COD-only store = %+v, want the bkash wallet (Nagad: subscriptions only)", v.Advance)
 	}
 
 	// the order form of the same store still offers cash on delivery only
 	_, ctok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+ctok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+ctok, nil), 200)
 	if page.Payment == nil || len(page.Payment.Options) != 1 || page.Payment.Options[0].Method != checkout.PayCOD {
 		t.Errorf("order payment options of a COD-only store = %+v", page.Payment)
 	}
@@ -91,9 +92,7 @@ func (h *harness) pubFrom(t *testing.T, ip, method, path string, body any) *http
 	var rd *bytes.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rd = bytes.NewReader(b)
 	} else {
 		rd = bytes.NewReader(nil)
@@ -153,18 +152,18 @@ func TestReview3DraftLinkPaymentIsTheDrafts(t *testing.T) {
 	h.ord.orders[draft.ID].PaymentMethod = "cod"
 	h.ord.mu.Unlock()
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkCheckout, OrderID: &draft.ID})
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if view.Payment != nil {
 		t.Errorf("a draft-order link offers a payment choice it cannot honour: %+v", view.Payment)
 	}
-	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"payment_method": "bkash"}), 200)
+	q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"payment_method": "bkash"}), 200)
 	if q.PaymentMethod != "cod" {
 		t.Errorf("draft quote payment method = %q, want the draft's", q.PaymentMethod)
 	}
 
 	h.set(t, map[string]any{"payment_methods": []any{"bkash"}}) // a choice the draft does not use is not validated
 	body := with(goodSubmit(), map[string]any{"phone": "01811223344", "payment_method": "nagad"})
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", body), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", body), 201)
 	if res.Outcome != "order_updated" {
 		t.Fatalf("confirm = %+v", res)
 	}
@@ -194,13 +193,10 @@ func TestReview3SweepNeverPurgesAnUnannouncedExpiry(t *testing.T) {
 			FROM generate_series(1, $4) g`, h.tenant, `[{"product_id":"`+h.hoodie.ID.String()+`","qty":"1"}]`, old, n)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sweep := func() {
-		if _, err := h.env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: checkout.JobExpire, TenantID: &h.tenant}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: checkout.JobExpire, TenantID: &h.tenant})
+		must.NoErr(t, err)
 		h.env.RunJobs(t, checkout.JobExpire)
 		h.env.Drain(t)
 	}

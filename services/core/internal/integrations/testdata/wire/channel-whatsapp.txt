@@ -1,0 +1,256 @@
+# channel-whatsapp: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## Send text with quick replies
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 200 {"recipient_id":"24680","message_id":"m_1","messaging_product":"whatsapp","messages":[{"id":"wamid.HBgM"}]}
+= {"message_id":"wamid.HBgM","recipient_id":"24680","sent_at":"2026-12-20T09:30:00Z"}
+
+## Send template
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [238 bytes, length 238] {"messaging_product":"whatsapp","recipient_type":"individual","template":{"components":[{"parameters":[{"text":"SO-42","type":"text"}],"type":"body"}],"language":{"code":"en"},"name":"order_update"},"to":"8801712345678","type":"template"}
+< 200 {"recipient_id":"24680","message_id":"m_1","messaging_product":"whatsapp","messages":[{"id":"wamid.HBgM"}]}
+= {"message_id":"wamid.HBgM","recipient_id":"+8801712345678","sent_at":"2026-12-20T09:30:00Z"}
+
+## Send attachment
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [166 bytes, length 166] {"document":{"caption":"invoice","link":"https://cdn.owletly.test/i.pdf"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"document"}
+< 200 {"recipient_id":"24680","message_id":"m_1","messaging_product":"whatsapp","messages":[{"id":"wamid.HBgM"}]}
+= {"message_id":"wamid.HBgM","recipient_id":"24680","sent_at":"2026-12-20T09:30:00Z"}
+
+## Send nothing
+! validation_failed: invalid message
+!   problem 400 validation_failed "invalid message" meta null
+
+## Send without an id back
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 200 {"messages":[]}
+! channel_send_failed: whatsapp: response carried no message id
+!   problem 422 channel_send_failed "whatsapp: response carried no message id" meta null
+
+## PrivateReply
+! unsupported: whatsapp has no comments
+!   problem 422 unsupported "whatsapp has no comments" meta null
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 400 {"error":{"message":"Invalid OAuth access token.","type":"OAuthException","code":190,"error_subcode":463,"fbtrace_id":"AbC"}}
+! channel_auth_failed: whatsapp: Invalid OAuth access token. (code 190/463, trace AbC)
+!   problem 422 channel_auth_failed "whatsapp: Invalid OAuth access token. (code 190/463, trace AbC)" meta {"graph_code":190}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 400 {"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"fbtrace_id":"AbD"}}
+! channel_rejected: whatsapp: (#100) Invalid parameter (code 100, trace AbD)
+!   problem 422 channel_rejected "whatsapp: (#100) Invalid parameter (code 100, trace AbD)" meta {"graph_code":100}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 400 {"error":{"message":"(#10) Permission denied","code":10,"error_subcode":2018278}}
+! outside_messaging_window: whatsapp: (#10) Permission denied (code 10/2018278)
+!   problem 422 outside_messaging_window "whatsapp: (#10) Permission denied (code 10/2018278)" meta {"graph_code":10}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 400 {"error":{"message":"(#131047) Re-engagement message","code":131047}}
+! outside_messaging_window: whatsapp: (#131047) Re-engagement message (code 131047)
+!   problem 422 outside_messaging_window "whatsapp: (#131047) Re-engagement message (code 131047)" meta {"graph_code":131047}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 400 {"error":{"message":"User request limit reached","code":17}}
+! whatsapp: integration unavailable: whatsapp: User request limit reached (code 17)
+!   unavailable (retryable)
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 400 {"error":{"message":"(#200) Requires ads_read","code":200}}
+! channel_auth_failed: whatsapp: (#200) Requires ads_read (code 200)
+!   problem 422 channel_auth_failed "whatsapp: (#200) Requires ads_read (code 200)" meta {"graph_code":200}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 400 {"error":{"code":80004}}
+! channel_rejected: whatsapp: Bad Request (code 80004)
+!   problem 422 channel_rejected "whatsapp: Bad Request (code 80004)" meta {"graph_code":80004}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 400 {"error":{"message":"Unknown","code":999}}
+! channel_rejected: whatsapp: Unknown (code 999)
+!   problem 422 channel_rejected "whatsapp: Unknown (code 999)" meta {"graph_code":999}
+
+## POST answered HTTP 401
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 401 
+! channel_auth_failed: whatsapp: Unauthorized (code 0)
+!   problem 422 channel_auth_failed "whatsapp: Unauthorized (code 0)" meta {"graph_code":0}
+
+## POST answered HTTP 403
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 403 
+! channel_send_failed: whatsapp: Forbidden (code 0)
+!   problem 422 channel_send_failed "whatsapp: Forbidden (code 0)" meta {"graph_code":0}
+
+## POST answered HTTP 429
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 429 
+! whatsapp: integration unavailable: whatsapp: Too Many Requests (code 0)
+!   unavailable (retryable)
+
+## POST answered HTTP 500
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 500 
+! whatsapp: integration unavailable: whatsapp: Internal Server Error (code 0)
+!   unavailable (retryable)
+
+## POST answered unreadable JSON
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+< 200 not json
+! whatsapp: decode response: invalid character 'o' in literal null (expecting 'u')
+
+## POST transport error
+> POST https://graph.facebook.com/v26.0/106540352242922/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [390 bytes, length 390] {"interactive":{"action":{"buttons":[{"reply":{"id":"YES","title":"হ্যাঁ"},"type":"reply"},{"reply":{"id":"NO","title":"না"},"type":"reply"}]},"body":{"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"type":"button"},"messaging_product":"whatsapp","recipient_type":"individual","to":"24680","type":"interactive"}
+<   transport error: connection reset by peer
+! whatsapp: integration unavailable: Post request failed: connection reset by peer
+!   unavailable (retryable)
+
+## FetchMedia
+> GET https://graph.facebook.com/v26.0/1065403522429220?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1","mime_type":"audio/ogg"}
+> GET https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1
+>   Authorization: Bearer EAAB-page-token
+< 200 OggS-voice-bytes
+= {"content_type":"audio/ogg"}
+
+## FetchMedia gone
+> GET https://graph.facebook.com/v26.0/1065403522429220?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1","mime_type":"audio/ogg"}
+> GET https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1
+>   Authorization: Bearer EAAB-page-token
+< 404 {"error":{"message":"gone","code":100}}
+! channel_rejected: whatsapp: gone (code 100)
+!   problem 422 channel_rejected "whatsapp: gone (code 100)" meta {"graph_code":100}
+
+## FetchMedia insecure URL
+! validation_failed: invalid media
+!   problem 400 validation_failed "invalid media" meta null
+
+## FetchMedia transport error
+> GET https://graph.facebook.com/v26.0/1065403522429220?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1","mime_type":"audio/ogg"}
+> GET https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1
+>   Authorization: Bearer EAAB-page-token
+<   transport error: connection reset by peer
+! whatsapp: integration unavailable: Get request failed: connection reset by peer
+!   unavailable (retryable)
+
+## FetchMedia cut off
+> GET https://graph.facebook.com/v26.0/1065403522429220?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1","mime_type":"audio/ogg"}
+> GET https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1
+>   Authorization: Bearer EAAB-page-token
+< 200 JPEG-by …(the connection drops)
+! whatsapp: integration unavailable: unexpected EOF
+!   unavailable (retryable)
+
+## FetchMedia error cut off
+> GET https://graph.facebook.com/v26.0/1065403522429220?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1","mime_type":"audio/ogg"}
+> GET https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1
+>   Authorization: Bearer EAAB-page-token
+< 500 {"error":{"message":"busy","code":2}} …(the connection drops)
+! whatsapp: integration unavailable: whatsapp: busy (code 2)
+!   unavailable (retryable)
+
+## FetchMedia error past 64 KiB
+> GET https://graph.facebook.com/v26.0/1065403522429220?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1","mime_type":"audio/ogg"}
+> GET https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1
+>   Authorization: Bearer EAAB-page-token
+< 403 [71714 bytes] {"error":{"message":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…
+! channel_send_failed: whatsapp: Forbidden (code 0)
+!   problem 422 channel_send_failed "whatsapp: Forbidden (code 0)" meta {"graph_code":0}
+
+## FetchMedia too large
+> GET https://graph.facebook.com/v26.0/1065403522429220?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1","mime_type":"audio/ogg"}
+> GET https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1
+>   Authorization: Bearer EAAB-page-token
+< 200 [16777217 bytes] JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ…
+! media_too_large: whatsapp: media exceeds 16 MB
+!   problem 422 media_too_large "whatsapp: media exceeds 16 MB" meta null
+
+## FetchMedia at the limit
+> GET https://graph.facebook.com/v26.0/1065403522429220?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"url":"https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1","mime_type":"audio/ogg"}
+> GET https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1
+>   Authorization: Bearer EAAB-page-token
+< 200 [16777216 bytes] JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ…
+= 16777216
+
+## Check
+> GET https://graph.facebook.com/v26.0/106540352242922?fields=id,display_phone_number,verified_name,quality_rating&appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"id":"106540352242922","display_phone_number":"+880 1711-111111","verified_name":"Dhaka Threads","quality_rating":"GREEN"}
+= {"adapter":"whatsapp","display_phone_number":"+880 1711-111111","graph_version":"v26.0","id":"106540352242922",<masked>,"quality_rating":"GREEN","verified_name":"Dhaka Threads"}

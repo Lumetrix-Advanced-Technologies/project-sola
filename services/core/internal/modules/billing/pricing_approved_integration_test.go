@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Integration tests of the founders' answers of 2026-12-11 (D-1130 to D-1136): plan tokens roll over once (capped,
@@ -37,23 +38,18 @@ func (h *harness) planBuckets(tid uuid.UUID) (rollover, plan []Bucket) {
 
 func (h *harness) setTiers(tid uuid.UUID, tiers ...string) {
 	h.t.Helper()
-	if _, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": tiers, "reason": "test tiers"}); err != nil {
-		h.t.Fatal(err)
-	}
+	_, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": tiers, "reason": "test tiers"})
+	must.NoErr(h.t, err)
 }
 
 func (h *harness) expireJob() {
 	h.t.Helper()
-	if err := h.s.runTokensExpireJob(h.ctx, jobs.Job{}); err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, h.s.runTokensExpireJob(h.ctx, jobs.Job{}))
 }
 
 func (h *harness) grantJob() {
 	h.t.Helper()
-	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 }
 
 // D-1131: unused plan tokens carry over ONCE, at most one month's allowance of the plan held, spent first; a plan that
@@ -167,15 +163,12 @@ func TestTokensUntouchedPackRefundWithinThreeBusinessDays(t *testing.T) {
 	buy := func(code string) (Invoice, Bucket) {
 		t.Helper()
 		rec := h.do("POST", "/v1/billing/tokens/packs/"+code+"/checkout", h.token(tid), map[string]any{"provider": "bkash"})
-		testkit.Status(t, rec, 200)
-		co := testkit.JSON[PackCheckoutResult](t, rec)
+		co := testkit.StatusJSON[PackCheckoutResult](t, rec, 200)
 		h.complete(payment.NameBkash, co.NextAction.URL, payment.OutcomeApprove)
 		for _, b := range h.bucketsOf(tid) {
 			if b.InvoiceID != nil && *b.InvoiceID == co.Invoice.ID {
 				inv, err := h.s.readInvoice(h.ctx, tid, co.Invoice.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				return inv, b
 			}
 		}
@@ -200,8 +193,7 @@ func TestTokensUntouchedPackRefundWithinThreeBusinessDays(t *testing.T) {
 	// Monday 23, 23:00 Dhaka: still in time
 	h.env.Clock.Set(time.Date(2026, 11, 23, 23, 0, 0, 0, dhaka))
 	rec := h.do("POST", path, h.token(tid), map[string]any{"reason": "bought by mistake"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[PackRefundResult](t, rec)
+	res := testkit.StatusJSON[PackRefundResult](t, rec, 200)
 	if res.Refund.Reason != RefundPackUnused || res.Refund.AmountMinor != inv.AmountMinor || res.Bucket.State != BucketRefunded ||
 		res.Bucket.TokensLeft != 0 || !res.Deadline.Equal(deadline) {
 		t.Fatalf("refund %+v", res)
@@ -217,13 +209,11 @@ func TestTokensUntouchedPackRefundWithinThreeBusinessDays(t *testing.T) {
 		t.Fatalf("refunds %+v", refs)
 	}
 	var cn []CreditNote
-	if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
 		var err error
 		cn, err = h.s.st.creditNotes(h.ctx, tx, tid, inv.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if len(cn) != 1 || cn[0].AmountMinor != inv.AmountMinor {
 		t.Fatalf("credit note %+v", cn)
 	}
@@ -375,9 +365,8 @@ func TestTiersOnSaleOnTheBangladeshRail(t *testing.T) {
 
 	// the alpha is managed by Owletly: it charges nothing and never buys
 	alpha := h.tenant("BD", "BDT")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &alpha, `{"plan_code":"alpha"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &alpha, `{"plan_code":"alpha"}`))
+	must.NoErr(t, err)
 	rec = h.do("POST", "/v1/billing/subscription/modules", h.token(alpha), map[string]any{"tiers": []string{"keeper"}})
 	if rec.Code != 409 || testkit.ProblemCode(rec) != "plan_managed_by_owletly" {
 		t.Fatalf("alpha: %d %s", rec.Code, rec.Body.String())
@@ -389,9 +378,7 @@ func TestTiersOnSaleOnTheBangladeshRail(t *testing.T) {
 func TestTiersOnTheCardRail(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	res := testkit.JSON[ModulesResult](t, h.do("POST", "/v1/billing/subscription/modules", h.token(au),
 		map[string]any{"tiers": []string{"keeper", "erp"}, "extra_seats": 3}))
 	if res.Change.Kind != ChangePurchase || res.NextAction.Type != NextRedirect || res.Quote.Tax.Code != "GST10" || res.Quote.TotalMinor != 10_500+5_900+3*600 {
@@ -422,9 +409,7 @@ func TestTokensRolloverOfAPaidPlanCarriesItsValue(t *testing.T) {
 	res := h.buyModules(tid, map[string]any{"tiers": []string{"keeper"}})
 	line := res.Invoice.Lines[0]
 	inv, err := h.s.readInvoice(h.ctx, tid, res.Invoice.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.mustCharge(tid, contracts.ActionAIChat, "c1", 100) // 1,500 of the plan's 16,500
 	h.env.Clock.Set(start.AddDate(0, 1, 0).Add(time.Minute))
 	h.expireJob()
@@ -506,23 +491,19 @@ func TestStoredPricingOverridesAreSuperseded(t *testing.T) {
 		t.Fatalf("stored proposal: %s", got)
 	}
 	var n int
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT billing.supersede_pricing_overrides()`).Scan(&n)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	h.env.Deps.Settings.Invalidate(ModuleID)
 	cfg := h.mustSettings()
 	if n != 1 || cfg.Pricing.Status != CatalogApproved || cfg.Tokens.Mode != contracts.TokenModeShadow {
 		t.Fatalf("superseded %d: pricing %s, tokens %s", n, cfg.Pricing.Status, cfg.Tokens.Mode)
 	}
 	var audits int
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT count(*) FROM platform.audit_log WHERE action = 'billing.settings.pricing_superseded'
 			AND before -> 'pricing' ->> 'status' = 'proposal'`).Scan(&audits)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if audits != 1 {
 		t.Fatalf("the removed value is in the audit log: %d", audits)
 	}
@@ -533,8 +514,7 @@ func TestStoredPricingOverridesAreSuperseded(t *testing.T) {
 func TestPublicQuoteOfApprovedInternationalPrices(t *testing.T) {
 	h := newHarness(t)
 	rec := h.do("GET", "/public/v1/billing/quote?country=US&tiers=keeper&extra_seats=2", "", nil)
-	testkit.Status(t, rec, 200)
-	q := testkit.JSON[TaxedQuote](t, rec)
+	q := testkit.StatusJSON[TaxedQuote](t, rec, 200)
 	if q.Currency != "USD" || q.TotalMinor != 6_900+2*400 || q.Tiers == nil || q.Tiers.Seats != 5 || !q.Tiers.Purchasable || q.CatalogStatus != CatalogApproved {
 		t.Fatalf("US quote %+v %+v", q, q.Tiers)
 	}
@@ -548,8 +528,7 @@ func TestPublicCatalogueCarriesTokenRules(t *testing.T) {
 	h := newHarness(t)
 	for _, cur := range []string{"BDT", "USD", "AUD"} {
 		rec := h.do("GET", "/public/v1/billing/catalog?currency="+cur, "", nil)
-		testkit.Status(t, rec, 200)
-		cv := testkit.JSON[CatalogView](t, rec)
+		cv := testkit.StatusJSON[CatalogView](t, rec, 200)
 		if cv.Currency != cur || cv.Token == nil {
 			t.Fatalf("%s: catalogue %+v", cur, cv)
 		}

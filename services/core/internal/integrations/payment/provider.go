@@ -46,12 +46,9 @@ package payment
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -68,11 +65,14 @@ const (
 	NameStripe = "stripe"
 )
 
+// ProviderMode is one of the constants below.
+type ProviderMode = string
+
 // Modes (Provider.Mode).
 const (
-	ModeSimulator = "simulator"
-	ModeTest      = "test" // provider sandbox / test mode
-	ModeLive      = "live" // real money (gated)
+	ModeSimulator ProviderMode = "simulator"
+	ModeTest      ProviderMode = "test" // provider sandbox / test mode
+	ModeLive      ProviderMode = "live" // real money (gated)
 )
 
 // Purposes: the <purpose> segment of idempotency keys and the owletly_purpose metadata.
@@ -85,11 +85,14 @@ const (
 	PurposeAccount         = "account"          // Flow B: connected-account onboarding (Stripe Connect)
 )
 
+// Owner is one of the constants below.
+type Owner = string
+
 // Owners: the module that receives a session's simulator webhooks (POST /hooks/<owner>/simulator) and whose
 // id is stored in owletly_owner metadata.
 const (
-	OwnerPayments = "payments"
-	OwnerBilling  = "billing"
+	OwnerPayments Owner = "payments"
+	OwnerBilling  Owner = "billing"
 )
 
 // Attempt statuses: the ADR-0021 state machine (same strings as contracts.Payment*).
@@ -162,23 +165,23 @@ type Capabilities struct {
 	// ManualRefunds: the provider has no refund API in this adapter — refunds are made by the merchant in the
 	// provider's own merchant panel and recorded in Owletly (payments' manual refund record), never sent through Refund
 	// (which answers ErrNotSupported). Nagad (2026-12-02). Zero value = refunds through the API.
-	ManualRefunds bool `json:"manual_refunds"`
+	ManualRefunds bool `json:"manual_refunds" ts:"-"`
 	// RefundIdempotent: a refund sent again with the same RefundRequest.IdempotencyKey never refunds twice (Stripe's
 	// Idempotency-Key, SSLCommerz's refund_trans_id, the simulator's keys), so a refund call whose answer was never
 	// recorded (a crash, a failed write) may simply be sent again. Zero value = not idempotent (bKash takes no key and
 	// allows up to 10 partial refunds per payment): such a refund goes to a person, who looks in the provider's panel,
 	// instead of being sent again (payments and billing, BUG-1002).
-	RefundIdempotent bool `json:"refund_idempotent"`
+	RefundIdempotent bool `json:"refund_idempotent" ts:"-"`
 	Settlements      bool `json:"settlements"`        // ListSettlements returns payout reports with fees
 	SignedWebhooks   bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
 	Connect          bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
 	HostedCheckout   bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
 	// Methods are the payer methods the provider serves (countrypack.MethodCard, MethodBkash).
-	Methods []string `json:"methods"`
+	Methods []string `json:"methods" ts:"CheckoutMethod[]"`
 	// Currencies the provider accepts (ISO 4217); empty = any.
-	Currencies []string `json:"currencies"`
+	Currencies []string `json:"currencies" ts:"null"`
 	// Exponents overrides ISO 4217 minor-unit exponents where the provider differs (empty = money.Exponent).
-	Exponents map[string]int `json:"exponents,omitempty"`
+	Exponents map[string]int `json:"exponents,omitempty" ts:"-"`
 }
 
 // CapabilitiesOf returns the static capabilities of a registered adapter by name (bkash, nagad, stripe, sslcommerz) without
@@ -251,7 +254,7 @@ type PaymentRequest struct {
 
 // NextAction tells the caller what the payer must do.
 type NextAction struct {
-	Type string `json:"type"` // NextActionRedirect | NextActionNone
+	Type string `json:"type" ts:"'redirect' | 'none'"` // NextActionRedirect | NextActionNone
 	URL  string `json:"url,omitempty"`
 }
 
@@ -355,13 +358,16 @@ type SettlementQuery struct {
 	Limit    int       // 0 = 100
 }
 
+// LineType is one of the settlement line types below.
+type LineType = string
+
 // Settlement line types.
 const (
-	LineCharge     = "charge"
-	LineRefund     = "refund"
-	LineDispute    = "dispute"
-	LineFee        = "fee"
-	LineAdjustment = "adjustment"
+	LineCharge     LineType = "charge"
+	LineRefund     LineType = "refund"
+	LineDispute    LineType = "dispute"
+	LineFee        LineType = "fee"
+	LineAdjustment LineType = "adjustment"
 )
 
 // SettlementLine is one balance movement inside a payout.
@@ -395,6 +401,20 @@ type CustomerRequest struct {
 	Email          string            `json:"email,omitempty"`
 	Phone          string            `json:"phone,omitempty"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
+	// InvoiceFooter is printed at the foot of every invoice the provider issues to this customer (Stripe:
+	// invoice_settings.footer): the seller's legal line, "Owletly is a business name of <legal name>, ABN …"
+	// (billing's legalFooter; beta E15). "" leaves the provider's default.
+	InvoiceFooter string `json:"invoice_footer,omitempty"`
+}
+
+// UpdateCustomerRequest changes what the provider keeps about a customer after CreateCustomer: today only the invoice
+// footer, the one field that changes after the customer exists (an operator records the ABN or the full legal name
+// in ops; beta E15). The update is idempotent by content, so it carries no idempotency key.
+type UpdateCustomerRequest struct {
+	CustomerID string `json:"customer_id"` // required
+	// InvoiceFooter replaces the footer printed on every invoice the provider issues to this customer from now on
+	// (Stripe: invoice_settings.footer; invoices already finalised keep theirs). "" clears it.
+	InvoiceFooter string `json:"invoice_footer"`
 }
 
 // Customer is a provider-held customer.
@@ -403,6 +423,9 @@ type Customer struct {
 	Name      string    `json:"name,omitempty"`
 	Email     string    `json:"email,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// InvoiceFooter is the footer the provider holds for this customer's invoices (CustomerRequest.InvoiceFooter as
+	// created, UpdateCustomerRequest.InvoiceFooter after an update); "" when the provider keeps none.
+	InvoiceFooter string `json:"invoice_footer,omitempty"`
 }
 
 // Price is a plan price.
@@ -410,9 +433,9 @@ type Price struct {
 	Code            string       `json:"code"` // Owletly plan code
 	Name            string       `json:"name"`
 	Amount          money.Amount `json:"amount"`
-	Interval        string       `json:"interval"`       // IntervalMonth | IntervalYear
-	IntervalCount   int          `json:"interval_count"` // 0 = 1
-	ProviderPriceID string       `json:"provider_price_id,omitempty"`
+	Interval        string       `json:"interval" ts:"'month' | 'year'"` // IntervalMonth | IntervalYear
+	IntervalCount   int          `json:"interval_count"`                 // 0 = 1
+	ProviderPriceID string       `json:"provider_price_id,omitempty" ts:"-"`
 }
 
 // SubscriptionCheckoutRequest starts a hosted subscription checkout (Flow A, Capabilities.Recurring).
@@ -575,153 +598,12 @@ type Provider interface {
 
 	// Flow A (Capabilities.Recurring).
 	CreateCustomer(ctx context.Context, req CustomerRequest) (Customer, error)
+	// UpdateCustomer changes a customer's invoice footer (the seller's legal line) for every invoice issued from now on.
+	UpdateCustomer(ctx context.Context, req UpdateCustomerRequest) (Customer, error)
 	CreateSubscriptionCheckout(ctx context.Context, req SubscriptionCheckoutRequest) (Attempt, error)
 	RetrieveSubscription(ctx context.Context, id string) (Subscription, error)
 	CancelSubscription(ctx context.Context, req CancelSubscriptionRequest) (Subscription, error)
 	CustomerPortal(ctx context.Context, req PortalRequest) (PortalSession, error)
-}
-
-// AccountRequest creates a connected account for a merchant: the merchant's OWN full Stripe account (Standard
-// equivalent, D-587; see MerchantOwnedController).
-type AccountRequest struct {
-	IdempotencyKey string            `json:"idempotency_key"`
-	TenantID       uuid.UUID         `json:"tenant_id"`
-	Reference      string            `json:"reference"`
-	Country        string            `json:"country"` // ISO 3166-1 alpha-2
-	Email          string            `json:"email,omitempty"`
-	BusinessName   string            `json:"business_name,omitempty"`
-	Metadata       map[string]string `json:"metadata,omitempty"`
-}
-
-// AccountController is who carries what for a connected account (Stripe's Accounts v1 controller properties).
-type AccountController struct {
-	// LossesPayments: "stripe" = Stripe bears what the account cannot pay back (negative balances, fraud and dispute
-	// losses); "application" = the platform (the team's Stripe account, held by Lumetrix) does.
-	LossesPayments string `json:"losses_payments,omitempty"`
-	// FeesPayer: "account" = the merchant pays Stripe's fees itself; "application…" = the platform does.
-	FeesPayer string `json:"fees_payer,omitempty"`
-	// RequirementCollection: "stripe" = Stripe collects and verifies the merchant's KYC (Owletly never sees it).
-	RequirementCollection string `json:"requirement_collection,omitempty"`
-	// DashboardType: "full" = the merchant logs into its own full Stripe Dashboard; "express" | "none" otherwise.
-	DashboardType string `json:"dashboard_type,omitempty"`
-}
-
-// MerchantOwnedController is the only configuration Owletly creates or charges on (founders' rule D-587, BUG-0565):
-// the Standard mapping — the merchant holds its own full Stripe account, pays Stripe's fees, is the seller and
-// bears refunds and disputes from its own balance, and Stripe (never the platform) bears what that balance cannot
-// cover.
-var MerchantOwnedController = AccountController{LossesPayments: "stripe", FeesPayer: "account", RequirementCollection: "stripe", DashboardType: "full"}
-
-// Account is a connected account's onboarding state.
-type Account struct {
-	ID               string   `json:"id"`
-	Country          string   `json:"country,omitempty"`
-	Email            string   `json:"email,omitempty"`
-	DefaultCurrency  string   `json:"default_currency,omitempty"`
-	ChargesEnabled   bool     `json:"charges_enabled"`
-	PayoutsEnabled   bool     `json:"payouts_enabled"`
-	DetailsSubmitted bool     `json:"details_submitted"`
-	CurrentlyDue     []string `json:"currently_due,omitempty"`
-	// Type is Stripe's derived account type: "standard" (created with the Standard controller values, or a merchant's
-	// existing account connected by OAuth), "express", "custom" or "none" (a configuration matching no legacy type).
-	Type string `json:"type,omitempty"`
-	// Controller is nil when the provider did not report it (an account the platform does not control reports none).
-	Controller *AccountController `json:"controller,omitempty"`
-}
-
-// MerchantOwned reports whether the account is the merchant's own full Stripe account with no platform liability
-// (D-587): the Standard controller values, or Stripe's type "standard". Anything else — Express or Custom, a
-// configuration where the platform carries losses or fees, or an account whose configuration is unknown — is
-// refused for charges (fail closed).
-func (a Account) MerchantOwned() bool {
-	if a.Controller != nil && (a.Controller.LossesPayments != "" || a.Controller.DashboardType != "") {
-		return *a.Controller == MerchantOwnedController
-	}
-	return a.Type == "standard"
-}
-
-// Ready reports whether the account can take charges: charges enabled at the provider and merchant-owned.
-func (a Account) Ready() bool { return a.ChargesEnabled && a.MerchantOwned() }
-
-// AccountLinkRequest asks for a hosted onboarding link.
-type AccountLinkRequest struct {
-	AccountID  string `json:"account_id"`
-	RefreshURL string `json:"refresh_url"`
-	ReturnURL  string `json:"return_url"`
-}
-
-// AccountLink is a short-lived onboarding URL.
-type AccountLink struct {
-	URL       string    `json:"url"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// Accounts is implemented by providers with connected accounts (Capabilities.Connect): merchant onboarding for
-// Flow B. Calls are made with the PLATFORM credentials (no connected account set).
-type Accounts interface {
-	CreateAccount(ctx context.Context, req AccountRequest) (Account, error)
-	AccountLink(ctx context.Context, req AccountLinkRequest) (AccountLink, error)
-	RetrieveAccount(ctx context.Context, id string) (Account, error)
-}
-
-// ProviderInvoice is a provider-managed subscription invoice as the provider reports it (Flow A; pulled to verify a
-// webhook, D-057).
-type ProviderInvoice struct {
-	ID             string        `json:"id"`
-	CustomerID     string        `json:"customer_id,omitempty"`
-	SubscriptionID string        `json:"subscription_id,omitempty"`
-	Status         string        `json:"status"` // draft | open | paid | void | uncollectible
-	AmountDue      *money.Amount `json:"amount_due,omitempty"`
-	// HostedURL is the provider's hosted invoice page: the customer pays there and, when the issuer asks for it,
-	// confirms the payment (3-D Secure). Never card data.
-	HostedURL string `json:"hosted_url,omitempty"`
-	// ActionRequired: the invoice's payment waits for the customer (Stripe: its PaymentIntent is requires_action).
-	ActionRequired bool              `json:"action_required"`
-	Metadata       map[string]string `json:"metadata,omitempty"`
-}
-
-// InvoiceRetriever is implemented by providers that manage subscription invoices themselves (Stripe Billing and
-// its simulator): billing pulls an invoice before acting on an invoice event that carries a link (D-057).
-type InvoiceRetriever interface {
-	RetrieveInvoice(ctx context.Context, id string) (ProviderInvoice, error)
-}
-
-// AsInvoiceRetriever returns p's invoice retrieval when it has it (Recurring providers only).
-func AsInvoiceRetriever(p Provider) (InvoiceRetriever, bool) {
-	r, ok := p.(InvoiceRetriever)
-	return r, ok && p.Capabilities().Recurring
-}
-
-// WebhookSubscriber is implemented by providers whose notifications must be subscribed to once (bKash's IPN over AWS
-// SNS): ConfirmWebhookSubscription confirms the subscription an EventWebhookSubscription event (from this provider's
-// ParseWebhook, so verified) asks for. Added 2026-12-18 (BUG-0501).
-type WebhookSubscriber interface {
-	ConfirmWebhookSubscription(ctx context.Context, ev Event) error
-}
-
-// HeldSubscription is a signed subscription confirmation for a topic the owner does not trust yet (bKash's IPN: bKash's
-// support sets IPN up, which sends the confirmation, often before the merchant has the topic ARN to enter). The owner
-// keeps it and confirms it (ConfirmWebhookSubscription with ConfirmURL) once the merchant saves that topic, within
-// SNSConfirmTTL of SentAt. Added 2026-12-19 (BUG-0501).
-type HeldSubscription struct {
-	Topic      string    // the topic it subscribes the listener to
-	ConfirmURL string    // the provider's confirmation URL (checked: an SNS host, for Topic)
-	MessageID  string    // the provider's message id
-	SentAt     time.Time // the provider's timestamp
-}
-
-// SubscriptionHolder is implemented by WebhookSubscribers whose subscription confirmation can be verified before its
-// topic is trusted (bKash). HoldSubscription checks its signature, age and confirmation URL WITHOUT the topic pin and
-// returns it; it confirms nothing and trusts nothing else. Anything but a subscription confirmation is
-// ErrInvalidSignature. Added 2026-12-19 (BUG-0501).
-type SubscriptionHolder interface {
-	HoldSubscription(ctx context.Context, in WebhookInput) (HeldSubscription, error)
-}
-
-// AsAccounts returns p's connected-account operations when it has them.
-func AsAccounts(p Provider) (Accounts, bool) {
-	a, ok := p.(Accounts)
-	return a, ok && p.Capabilities().Connect
 }
 
 // --- errors ------------------------------------------------------------------------------------------------
@@ -746,117 +628,62 @@ func notSupported(provider, op string) error {
 	return ErrNotSupported.WithMessage("%s does not support %s", provider, op)
 }
 
-// --- idempotency keys ----------------------------------------------------------------------------------------
+// oneOff is the Flow A side and the settlement reports of a rail that takes one-off payments only (bKash, Nagad,
+// SSLCommerz): embedded in the adapter, each method answers ErrNotSupported naming the provider.
+type oneOff string
 
-var (
-	idemPurposeRe = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
-	idemRefRe     = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,100}$`)
-	idemOpRe      = regexp.MustCompile(`^[a-z0-9_\-]{1,40}$`)
-)
-
-// MaxIdempotencyKeyLen is Stripe's limit (255).
-const MaxIdempotencyKeyLen = 255
-
-// IdempotencyKey builds "owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]". attempt is 1-based (a retry after a
-// failed attempt is a new attempt); op names a follow-up operation on the same attempt ("capture", "void",
-// "refund-2").
-func IdempotencyKey(tenant uuid.UUID, purpose, ref string, attempt int, op string) (string, error) {
-	k := IdemKey{Tenant: tenant, Purpose: purpose, Ref: ref, Attempt: attempt, Op: op}
-	if err := k.validate(); err != nil {
-		return "", err
-	}
-	return k.String(), nil
+func (p oneOff) ListSettlements(context.Context, SettlementQuery) ([]Settlement, error) {
+	return nil, notSupported(string(p), "settlement reports")
+}
+func (p oneOff) CreateCustomer(context.Context, CustomerRequest) (Customer, error) {
+	return Customer{}, notSupported(string(p), "customers")
+}
+func (p oneOff) UpdateCustomer(context.Context, UpdateCustomerRequest) (Customer, error) {
+	return Customer{}, notSupported(string(p), "customers")
+}
+func (p oneOff) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
+	return Attempt{}, notSupported(string(p), "subscriptions")
+}
+func (p oneOff) RetrieveSubscription(context.Context, string) (Subscription, error) {
+	return Subscription{}, notSupported(string(p), "subscriptions")
+}
+func (p oneOff) CancelSubscription(context.Context, CancelSubscriptionRequest) (Subscription, error) {
+	return Subscription{}, notSupported(string(p), "subscriptions")
+}
+func (p oneOff) CustomerPortal(context.Context, PortalRequest) (PortalSession, error) {
+	return PortalSession{}, notSupported(string(p), "customer portal")
 }
 
-// IdemKey is a parsed idempotency key.
-type IdemKey struct {
-	Tenant  uuid.UUID
-	Purpose string
-	Ref     string
-	Attempt int
-	Op      string
-}
-
-func (k IdemKey) String() string {
-	s := fmt.Sprintf("owletly:%s:%s:%s:%d", k.Tenant, k.Purpose, k.Ref, k.Attempt)
-	if k.Op != "" {
-		s += ":" + k.Op
-	}
-	return s
-}
-
-func (k IdemKey) validate() error {
-	bad := func(msg string) error {
-		return apperr.Invalid("invalid idempotency key", apperr.Field("idempotency_key", "invalid", msg))
-	}
-	switch {
-	case k.Tenant == uuid.Nil:
-		return bad("tenant is required")
-	case !idemPurposeRe.MatchString(k.Purpose):
-		return bad("purpose must be lowercase letters, digits or _")
-	case !idemRefRe.MatchString(k.Ref):
-		return bad("ref must be 1-100 letters, digits, _ . or -")
-	case k.Attempt < 1 || k.Attempt > 9999:
-		return bad("attempt must be 1..9999")
-	case k.Op != "" && !idemOpRe.MatchString(k.Op):
-		return bad("op must be lowercase letters, digits, _ or -")
-	}
-	return nil
-}
-
-// ParseIdempotencyKey parses and validates a key built by IdempotencyKey.
-func ParseIdempotencyKey(s string) (IdemKey, error) {
-	invalid := apperr.Invalid("invalid idempotency key", apperr.Field("idempotency_key", "invalid",
-		"expected owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]"))
-	if len(s) > MaxIdempotencyKeyLen {
-		return IdemKey{}, invalid
-	}
-	parts := strings.Split(s, ":")
-	if (len(parts) != 5 && len(parts) != 6) || parts[0] != "owletly" {
-		return IdemKey{}, invalid
-	}
-	tenant, err := uuid.Parse(parts[1])
-	if err != nil {
-		return IdemKey{}, invalid
-	}
-	n, err := strconv.Atoi(parts[4])
-	if err != nil || strconv.Itoa(n) != parts[4] {
-		return IdemKey{}, invalid
-	}
-	k := IdemKey{Tenant: tenant, Purpose: parts[2], Ref: parts[3], Attempt: n}
-	if len(parts) == 6 {
-		k.Op = parts[5]
-		if k.Op == "" {
-			return IdemKey{}, invalid
+// railMode is a rail's mode from its credentials: test (the default; "sandbox" too) or live, which needs
+// live_enabled (ErrLiveGated, ADR-0021).
+func railMode(provider string, c Credentials) (string, error) {
+	switch c.Mode {
+	case "", ModeTest, "sandbox":
+		return ModeTest, nil
+	case ModeLive:
+		if !c.LiveEnabled {
+			return "", ErrLiveGated
 		}
+		return ModeLive, nil
 	}
-	if err := k.validate(); err != nil {
-		return IdemKey{}, err
-	}
-	return k, nil
+	return "", ikit.NotConfigured(provider, "mode must be test or live")
 }
 
-func requireKey(key string) error {
-	_, err := ParseIdempotencyKey(key)
-	return err
+// railBase is a rail's endpoint: base_url, else the Config's override, else its sandbox or production URL by mode.
+func railBase(c Credentials, cfg ikit.Config, mode, sandbox, production string) string {
+	if base := orStr(c.BaseURL, strings.TrimRight(cfg.BaseURL, "/")); base != "" {
+		return base
+	}
+	if mode == ModeLive {
+		return production
+	}
+	return sandbox
 }
 
 // --- registry ------------------------------------------------------------------------------------------------
 
 // Factory builds an adapter.
-type Factory func(cfg ikit.Config) (Provider, error)
+type Factory = ikit.Factory[Provider]
 
-var registry ikit.Registry[Factory]
-
-// Register adds an adapter factory (live adapters call it in init()).
-func Register(name string, f Factory) { registry.Register(name, f) }
-
-// Lookup finds an adapter factory.
-func Lookup(name string) (Factory, bool) { return registry.Lookup(name) }
-
-// Names lists registered adapters.
-func Names() []string { return registry.Names() }
-
-func init() {
-	Register(ikit.SimulatorName, func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg, SimOptions{}), nil })
-}
+// Adapters are the kind's adapter factories by name (ikit.NewRegistry).
+var Adapters = ikit.NewRegistry[Factory](func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg, SimOptions{}), nil })

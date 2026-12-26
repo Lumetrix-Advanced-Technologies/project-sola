@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react'
 import { Badge, cn } from '@owletly/ui'
 import type { CampaignPhase, PrizeType, VoucherStatus } from '@owletly/sdk/modules/play'
 import { PHASE, PRIZE_TYPE, VOUCHER_STATUS, type StateMeta } from '../lib/labels'
-import { hasBengali } from '../lib/format'
 
-export function StateBadge({ meta, className }: { meta: StateMeta; className?: string }) {
+export { Bn } from '../../../lib/bengali'
+
+function StateBadge({ meta, className }: { meta: StateMeta; className?: string }) {
   const Icon = meta.icon
   return (
     <Badge tone={meta.tone} icon={<Icon aria-hidden="true" />} className={className} title={meta.hint}>
@@ -50,27 +50,6 @@ export function PrizeTypeLabel({ type, className }: { type: PrizeType; className
 /** A swatch for a prize's segment colour (decorative: the label always carries the identity). */
 export function Swatch({ color, className }: { color: string; className?: string }) {
   return <span aria-hidden="true" className={cn('inline-block size-3 shrink-0 rounded-full ring-1 ring-fg/15', className)} style={{ background: color || 'var(--color-fg-faint)' }} />
-}
-
-/** Bengali-aware text: lang="bn" (Hind Siliguri), ≥ 14 px, line height 1.6, no tracking. */
-export function Bn({ children, className, as: As = 'span' }: { children: string | null | undefined; className?: string; as?: 'span' | 'p' | 'div' }) {
-  if (!children) return null
-  const bn = hasBengali(children)
-  return (
-    <As lang={bn ? 'bn' : undefined} className={cn(bn && 'text-[14px] leading-[1.6] tracking-normal', className)}>
-      {children}
-    </As>
-  )
-}
-
-/** Small "label / value" pair for dense headers. */
-export function Fact({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <div className={cn('flex min-w-0 flex-col', className)}>
-      <span className="text-xs text-fg-subtle">{label}</span>
-      <span className="truncate text-sm text-fg">{children}</span>
-    </div>
-  )
 }
 
 /** A thin meter (0..1) in text-safe gold, with an optional marker (e.g. the configured share). */

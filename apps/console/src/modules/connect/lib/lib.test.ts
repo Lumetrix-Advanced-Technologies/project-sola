@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { ProblemError } from '@owletly/sdk'
 import type { Alert, Link, PlatformView, SyncRun } from '@owletly/sdk/modules/connect'
 import type { MetaAsset } from '@owletly/sdk/modules/connectMeta'
-import { hasPermission } from './access'
 import { canReplay, channelHealth, formatDuration, reconnectWhy, replayStream } from './health'
 import { capabilityWords, gateLine, gateText, infoOf, metaGateLine, moneyLine, remittedTaxNote, shopifyShop, validateShop } from './platforms'
 import { PROBLEM_TEXT, problemMessage } from './problem'
@@ -97,7 +96,7 @@ describe('platforms: words and gates', () => {
   })
 
   it('reads a Shopify store the way the API does: name, myshopify.com address or admin link, never another host', () => {
-    // the cases of connect's TestShopifyShopForms (service.go shopifyShop), plus a few more
+    // the cases of connect's TestShopifyShopForms (connect_flow.go shopifyShop), plus a few more
     const good: Record<string, string> = {
       'my-store': 'my-store.myshopify.com',
       '  My-Store ': 'my-store.myshopify.com',
@@ -192,13 +191,6 @@ describe('health', () => {
 })
 
 describe('access and problems', () => {
-  it('reads permissions like the API', () => {
-    expect(hasPermission(['*'], 'connect.manage')).toBe(true)
-    expect(hasPermission(['connect.read'], 'connect.manage')).toBe(false)
-    expect(hasPermission(['*.read'], 'connect.read')).toBe(true)
-    expect(hasPermission(['connect.*'], 'connect.manage')).toBe(true)
-  })
-
   it('turns consent return codes and problems into sentences', () => {
     expect(problemMessage('access_denied')).toBe('You chose not to allow access, so nothing was connected.')
     expect(problemMessage('weird_code')).toBe('The connection did not complete (weird_code). Start again.')

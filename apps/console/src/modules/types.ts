@@ -5,6 +5,7 @@ import type { RouteObject } from 'react-router'
 export type ConsoleModuleId =
   | 'books'
   | 'stock'
+  | 'pos'
   | 'closer'
   | 'crm'
   | 'sales'
@@ -19,6 +20,7 @@ export type ConsoleModuleId =
   | 'billing'
   | 'connect'
   | 'developer'
+  | 'pilot'
 
 export interface ConsoleNavItem {
   /** Absolute path, e.g. "/books" or "/books/journals". */

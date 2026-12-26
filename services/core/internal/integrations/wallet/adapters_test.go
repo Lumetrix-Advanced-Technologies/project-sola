@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,11 +19,12 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func build(t *testing.T, name string, creds map[string]string) Provider {
 	t.Helper()
-	f, ok := Lookup(name)
+	f, ok := Adapters.Lookup(name)
 	if !ok {
 		t.Fatalf("%s not registered", name)
 	}
@@ -155,14 +157,10 @@ func TestNagadAdapter(t *testing.T) {
 	open := func(sens, sig string) map[string]string {
 		enc, _ := base64.StdEncoding.DecodeString(sens)
 		plain, err := rsa.DecryptPKCS1v15(rand.Reader, pgKey, enc)
-		if err != nil {
-			t.Fatalf("nagad cannot decrypt: %v", err)
-		}
+		must.NoErr(t, err, "nagad cannot decrypt")
 		s, _ := base64.StdEncoding.DecodeString(sig)
 		sum := sha256.Sum256(plain)
-		if err := rsa.VerifyPKCS1v15(&merchantKey.PublicKey, crypto.SHA256, sum[:], s); err != nil {
-			t.Fatalf("bad merchant signature: %v", err)
-		}
+		must.NoErr(t, rsa.VerifyPKCS1v15(&merchantKey.PublicKey, crypto.SHA256, sum[:], s), "bad merchant signature")
 		var m map[string]string
 		_ = json.Unmarshal(plain, &m)
 		return m
@@ -221,7 +219,7 @@ func TestNagadAdapter(t *testing.T) {
 	if err != nil || ev.PaymentID != "MTEyMDE0MDYxMjQ" || ev.Status != StatusCompleted {
 		t.Fatalf("webhook %+v %v", ev, err)
 	}
-	f, _ := Lookup("nagad")
+	f, _ := Adapters.Lookup("nagad")
 	if _, err := f(ikit.Config{Name: "nagad", Credentials: map[string]string{"merchant_id": "1", "merchant_private_key": "bad", "pg_public_key": "bad"}}); !apperr.HasCode(err, "integration_not_configured") {
 		t.Fatalf("bad keys: %v", err)
 	}
@@ -246,5 +244,34 @@ func TestWalletSimulator(t *testing.T) {
 		if v, _ := other.ExecutePayment(ctx, p.ID); v.Status != want || v.AmountMinor != 12000 {
 			t.Errorf("adopted %s → %+v", phone, v)
 		}
+	}
+}
+
+// TestWalletSimulatorLosesTheRefundAnswer (BUG-1092 / BUG-1108): LoseAnswer("refund") makes the simulator what a live
+// wallet is when the connection drops after the refund request was sent — the refund is made, the caller learns only
+// ErrRefundOutcomeUnknown — so shield's one-refund rule for that answer can be tested.
+func TestWalletSimulatorLosesTheRefundAnswer(t *testing.T) {
+	clk := clock.NewFixed(time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC))
+	s := NewSimulator(ikit.Config{Name: "bkash", Clock: clk, WebhookSecret: "sec"})
+	ctx := context.Background()
+	p, err := s.CreatePayment(ctx, PaymentRequest{IdempotencyKey: "k1", AmountMinor: 12000, PayerPhone: "+8801711000003", CallbackURL: "https://x/cb"})
+	must.NoErr(t, err)
+	if _, err := s.ExecutePayment(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.LoseAnswer("refund", true)
+	_, err = s.Refund(ctx, RefundRequest{PaymentID: p.ID, AmountMinor: 12000, Reason: "lost"})
+	if !errors.Is(err, ErrRefundOutcomeUnknown) || !apperr.HasCode(err, "refund_outcome_unknown") {
+		t.Fatalf("lost answer: %v", err)
+	}
+	if rf := s.Refunds(); len(rf) != 1 || rf[0].PaymentID != p.ID || rf[0].Status != StatusCompleted {
+		t.Fatalf("the refund was made on the wallet's side: %+v", rf)
+	}
+	if v, _ := s.Verify(ctx, p.ID); v.Status != StatusRefunded {
+		t.Fatalf("payment after the lost refund: %s", v.Status)
+	}
+	s.LoseAnswer("refund", false)
+	if _, err := s.Refund(ctx, RefundRequest{PaymentID: p.ID, AmountMinor: 12000, Reason: "again"}); !apperr.HasCode(err, "payment_not_refundable") {
+		t.Fatalf("a second refund of a refunded payment: %v", err)
 	}
 }

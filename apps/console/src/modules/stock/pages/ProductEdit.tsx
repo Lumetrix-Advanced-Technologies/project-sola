@@ -9,7 +9,6 @@ import {
   Badge,
   Button,
   Card,
-  CardBody,
   CardHeader,
   Checkbox,
   ConfirmDialog,
@@ -17,15 +16,16 @@ import {
   DateTime,
   Dialog,
   Field,
-  Input,
   KeyValue,
   Money,
+  SectionCard,
   Skeleton,
   SkeletonText,
   TabList,
   TabPanel,
   Tabs,
   TagInput,
+  TextField,
   useToast,
   useToastClearance,
   type Column,
@@ -36,11 +36,12 @@ import { CONNECT_STYLE } from '../../connect/components/bits'
 import { Bn, CodeChips, Gate, ProductThumb } from '../components/bits'
 import { AttributeRows, ProductForm } from '../components/ProductForm'
 import { PricePreview, eventsForProduct } from '../components/PricePreview'
+import { BranchPricesCard } from '../components/BranchPricesCard'
 import { StockBar, StockLegend } from '../components/meters'
 import { ProblemNotice, fieldError, isNotFound } from '../lib/problem'
-import { PERM, usePermissions } from '../lib/permissions'
+import { PERM, useCatalogPricing, usePermissions } from '../lib/permissions'
 import { useCategories, attributeText } from '../lib/queries'
-import { LOW_STOCK_DEFAULT, totalsOf } from '../lib/hooks'
+import { LOW_STOCK_DEFAULT, totalsOf, useWorkspaceCountry } from '../lib/hooks'
 import { PRODUCT_TYPE } from '../lib/labels'
 import { formatQty } from '../lib/qty'
 import { dhakaDate, monthStart } from '../lib/dates'
@@ -101,65 +102,61 @@ function StockCard({ product }: { product: ProductDetail }) {
   const max = Math.max(1, ...levels.map((l) => Number(l.on_hand)))
   if (product.type === 'service')
     return (
-      <Card>
-        <CardHeader title="Stock" />
-        <CardBody>
-          <p className="text-sm text-fg-muted">Services hold no stock.</p>
-        </CardBody>
-      </Card>
+      <SectionCard title="Stock">
+        <p className="text-sm text-fg-muted">Services hold no stock.</p>
+      </SectionCard>
     )
   return (
-    <Card>
-      <CardHeader
-        title="Stock"
-        description={product.variant_count ? `Summed over ${product.variant_count} variants.` : undefined}
-        actions={
-          <Link to={`/stock/inventory?q=${encodeURIComponent(product.sku)}`} className="text-xs text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg">
-            Inventory
-          </Link>
-        }
-      />
-      <CardBody className="flex flex-col gap-4">
-        <div className="grid grid-cols-3 gap-2 text-center">
-          {[
-            ['Available', t.available],
-            ['Reserved', t.reserved],
-            ['Incoming', t.incoming],
-          ].map(([label, v]) => (
-            <div key={label as string} className="rounded-md bg-surface-2/60 px-2 py-2">
-              <div className="text-lg font-semibold tabular-nums text-fg">{formatQty(v as number)}</div>
-              <div className="text-2xs text-fg-subtle">{label}</div>
-            </div>
-          ))}
-        </div>
-        {levels.length === 0 ? (
-          <p className="text-sm text-fg-muted">No stock yet. Receive a purchase order or add a receipt on Moves.</p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {levels.map((l) => {
-              const low = Number(l.available) < LOW_STOCK_DEFAULT
-              return (
-                <li key={l.warehouse_id} className="flex flex-col gap-1.5">
-                  <div className="flex items-baseline justify-between gap-2 text-sm">
-                    <span className="font-medium text-fg">{l.warehouse_code}</span>
-                    <span className="tabular-nums text-fg-muted">
-                      <span className={low ? 'font-medium text-degraded' : 'text-fg'}>{formatQty(l.available)}</span> of {formatQty(l.on_hand)}
-                      {Number(l.incoming) > 0 ? <span className="text-fg-subtle"> (+{formatQty(l.incoming)} coming)</span> : null}
-                    </span>
-                  </div>
-                  <StockBar available={Number(l.available)} reserved={Number(l.reserved)} max={max} />
-                </li>
-              )
-            })}
-          </ul>
-        )}
-        {levels.length ? <StockLegend /> : null}
-      </CardBody>
-    </Card>
+    <SectionCard
+      title="Stock"
+      description={product.variant_count ? `Summed over ${product.variant_count} variants.` : undefined}
+      actions={
+        <Link to={`/stock/inventory?q=${encodeURIComponent(product.sku)}`} className="text-xs text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg">
+          Inventory
+        </Link>
+      }
+      bodyClassName="flex flex-col gap-4"
+    >
+      <div className="grid grid-cols-3 gap-2 text-center">
+        {[
+          ['Available', t.available],
+          ['Reserved', t.reserved],
+          ['Incoming', t.incoming],
+        ].map(([label, v]) => (
+          <div key={label as string} className="rounded-md bg-surface-2/60 px-2 py-2">
+            <div className="text-lg font-semibold tabular-nums text-fg">{formatQty(v as number)}</div>
+            <div className="text-2xs text-fg-subtle">{label}</div>
+          </div>
+        ))}
+      </div>
+      {levels.length === 0 ? (
+        <p className="text-sm text-fg-muted">No stock yet. Receive a purchase order or add a receipt on Moves.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {levels.map((l) => {
+            const low = Number(l.available) < LOW_STOCK_DEFAULT
+            return (
+              <li key={l.warehouse_id} className="flex flex-col gap-1.5">
+                <div className="flex items-baseline justify-between gap-2 text-sm">
+                  <span className="font-medium text-fg">{l.warehouse_code}</span>
+                  <span className="tabular-nums text-fg-muted">
+                    <span className={low ? 'font-medium text-degraded' : 'text-fg'}>{formatQty(l.available)}</span> of {formatQty(l.on_hand)}
+                    {Number(l.incoming) > 0 ? <span className="text-fg-subtle"> (+{formatQty(l.incoming)} coming)</span> : null}
+                  </span>
+                </div>
+                <StockBar available={Number(l.available)} reserved={Number(l.reserved)} max={max} />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {levels.length ? <StockLegend /> : null}
+    </SectionCard>
   )
 }
 
 function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; open: boolean; onClose: () => void }) {
+  const pricing = useCatalogPricing() // without it the variant takes the product's price (B7 review fix)
   const toast = useToast()
   const qc = useQueryClient()
   const [attrs, setAttrs] = useState<Array<[string, string]>>([
@@ -180,7 +177,7 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
         attributes,
         sku: sku.trim() || undefined,
         codes: codes.length ? codes : undefined,
-        list_price_minor: priceMinor ?? undefined,
+        list_price_minor: pricing.allowed ? (priceMinor ?? undefined) : undefined,
       })
     },
     {
@@ -220,11 +217,13 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
           <AttributeRows value={attrs} onChange={setAttrs} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="SKU" help="Empty: derived from the product." error={fieldError(add.error, 'sku')}>
-            <Input value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} className="font-mono" placeholder={`${product.sku}-…`} />
-          </Field>
-          <Field label="List price" help="Empty: same as the product." error={(priceInvalid ? `Enter an amount, ${amountExample(product.currency)}.` : undefined) ?? fieldError(add.error, 'list_price_minor')}>
-            <MoneyInput currency={product.currency} value={price} onChange={(e) => setPrice(e.target.value)} />
+          <TextField label="SKU" help="Empty: derived from the product." error={fieldError(add.error, 'sku')} value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} className="font-mono" placeholder={`${product.sku}-…`} />
+          <Field
+            label="List price"
+            help={pricing.allowed ? 'Empty: same as the product.' : 'Same as the product. An owner or admin sets catalogue prices.'}
+            error={(priceInvalid ? `Enter an amount, ${amountExample(product.currency)}.` : undefined) ?? fieldError(add.error, 'list_price_minor')}
+          >
+            <MoneyInput currency={product.currency} value={pricing.allowed ? price : ''} onChange={(e) => setPrice(e.target.value)} disabled={!pricing.allowed} />
           </Field>
         </div>
         <Field label="Live codes" error={fieldError(add.error, 'codes')}>
@@ -301,9 +300,13 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
   const qc = useQueryClient()
   const perms = usePermissions()
   const canEdit = perms.can(PERM.product)
+  // the list price, category and season are every branch's and online's (B7 review fix): a branch manager edits the rest
+  const pricing = useCatalogPricing()
+  const canCreate = canEdit && pricing.allowed // a new product's list price is required
   const categories = useCategories()
   // the product's currency; a new product's is the workspace's, the one the server gives it (BUG-0490, BUG-1024)
   const currency = useMoneyCurrency(product?.currency)
+  const country = useWorkspaceCountry() // names the tax field (BUG-1067)
   const initial = useMemo(() => (product ? draftFromProduct(product) : emptyDraft()), [product])
   const [draft, setDraft] = useState<ProductDraft>(initial)
   const [showErrors, setShowErrors] = useState(false)
@@ -460,6 +463,8 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
     >
       {!canEdit && !perms.loading ? (
         <p className="rounded-lg border border-line bg-surface-2/60 px-4 py-2.5 text-sm text-fg-muted">You can view this product. Editing needs the product manager permission.</p>
+      ) : mode === 'create' && !canCreate && !pricing.loading ? (
+        <p className="rounded-lg border border-line bg-surface-2/60 px-4 py-2.5 text-sm text-fg-muted">A new product sets a price for every branch and the online shop, so an owner or admin adds it.</p>
       ) : null}
       {archive.error ? <ProblemNotice error={archive.error} /> : null}
       {restore.error ? <ProblemNotice error={restore.error} /> : null}
@@ -498,38 +503,35 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
                 product={product}
                 categories={categories.list}
                 currency={currency}
-                disabled={!canEdit || Boolean(product?.archived_at)}
+                country={country}
+                disabled={!(mode === 'create' ? canCreate : canEdit) || Boolean(product?.archived_at)}
+                pricesLocked={!pricing.allowed}
               />
               {template ? <VariantsCard product={template} canEdit={canEdit} permsLoading={perms.loading} /> : null}
             </div>
             <aside className="flex flex-col gap-5 xl:sticky xl:top-[calc(var(--topbar-h)+16px)]">
               {product ? <StockCard product={product} /> : null}
+              {product ? <BranchPricesCard product={product} /> : null}
               {product ? (
-                <Card>
-                  <CardHeader title="Record" />
-                  <CardBody>
-                    <KeyValue
-                      items={[
-                        { label: 'Created', value: <DateTime value={product.created_at} /> },
-                        { label: 'Last change', value: <DateTime value={product.updated_at} format="relative" /> },
-                        { label: 'Version', value: product.version },
-                        { label: 'Barcode', value: product.barcode, mono: true, copy: product.barcode ?? undefined },
-                        { label: 'Product id', value: product.id.slice(0, 8), mono: true, copy: product.id },
-                      ]}
-                    />
-                  </CardBody>
-                </Card>
+                <SectionCard title="Record">
+                  <KeyValue
+                    items={[
+                      { label: 'Created', value: <DateTime value={product.created_at} /> },
+                      { label: 'Last change', value: <DateTime value={product.updated_at} format="relative" /> },
+                      { label: 'Version', value: product.version },
+                      { label: 'Barcode', value: product.barcode, mono: true, copy: product.barcode ?? undefined },
+                      { label: 'Product id', value: product.id.slice(0, 8), mono: true, copy: product.id },
+                    ]}
+                  />
+                </SectionCard>
               ) : (
-                <Card>
-                  <CardHeader title="Before you save" />
-                  <CardBody>
-                    <ul className="list-disc space-y-1.5 pl-4 text-sm text-fg-muted">
-                      <li>The SKU and live codes must be unique in the workspace.</li>
-                      <li>Stock starts at zero. Receive a purchase order or record a receipt on Moves.</li>
-                      <li>After saving you can preview the price on any day of the year.</li>
-                    </ul>
-                  </CardBody>
-                </Card>
+                <SectionCard title="Before you save">
+                  <ul className="list-disc space-y-1.5 pl-4 text-sm text-fg-muted">
+                    <li>The SKU and live codes must be unique in the workspace.</li>
+                    <li>Stock starts at zero. Receive a purchase order or record a receipt on Moves.</li>
+                    <li>After saving you can preview the price on any day of the year.</li>
+                  </ul>
+                </SectionCard>
               )}
             </aside>
 

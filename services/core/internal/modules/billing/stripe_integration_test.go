@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestStripeRailThroughTheSimulator(t *testing.T) {
@@ -31,8 +32,7 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 
 	// a trialing workspace buys growth: Stripe-hosted subscription checkout keeping the rest of the Owletly trial
 	rec := h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "growth"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice != nil {
 		t.Fatalf("checkout %+v", res)
 	}
@@ -62,9 +62,8 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 
 	// the provider renews: invoice.paid is mirrored as a Owletly invoice on the international sequence
 	stripeSim := h.sim(payment.NameStripe)
-	if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if s := h.sub(au); s.Status != StatusActive {
 		t.Fatalf("after renewal %+v", s)
 	}
@@ -72,9 +71,8 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 		t.Fatalf("invoices %+v", invs)
 	}
 	// a failed renewal: past_due now, the same grace / suspension clock as the bKash rail
-	if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewFailed); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewFailed)
+	must.NoErr(t, err)
 	failedAt := h.env.Clock.Now()
 	if s := h.sub(au); s.Status != StatusPastDue || s.PastDueSince == nil || !s.PastDueSince.Equal(failedAt) {
 		t.Fatalf("after failure %+v", s)
@@ -90,9 +88,8 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 		t.Fatalf("provider-managed suspension %+v", s)
 	}
 	// the card is fixed in the portal; the provider's retry succeeds: reactivated
-	if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if s := h.sub(au); s.Status != StatusActive || h.tenantRow(au).Status != tenancy.StatusActive {
 		t.Fatalf("after recovery %+v", s)
 	}
@@ -101,8 +98,7 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 	// change plan: a new checkout whose trial runs to the end of the paid period; the old subscription is cancelled
 	old := h.sub(au)
 	rec = h.do("POST", "/v1/billing/subscription/change-plan", owner, map[string]any{"plan_code": "scale"})
-	testkit.Status(t, rec, 200)
-	ch := testkit.JSON[CheckoutResult](t, rec)
+	ch := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	ss = h.complete(payment.NameStripe, ch.NextAction.URL, payment.OutcomeApprove)
 	if ss.TrialDays != remainingDays(h.env.Clock.Now(), old.CurrentPeriodEnd) {
 		t.Fatalf("replacement trial %d", ss.TrialDays)
@@ -130,8 +126,7 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 	// portal (the TEST page's single-segment route, BUG-0492: it only leads back to the console), cancel at period end
 	// (mirrored), resume in place (BUG-0440: no portal), cancel again, then the period ends → cancelled
 	rec = h.do("POST", "/v1/billing/portal", owner, nil)
-	testkit.Status(t, rec, 200)
-	u := testkit.JSON[map[string]NextAction](t, rec)["next_action"]
+	u := testkit.StatusJSON[map[string]NextAction](t, rec, 200)["next_action"]
 	i := strings.Index(u.URL, payment.SimPagePath)
 	if i < 0 || strings.ContainsAny(u.URL[i+len(payment.SimPagePath):], "/?") {
 		t.Fatalf("portal %+v", u)
@@ -145,8 +140,7 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 		t.Fatal("cancel_at_period_end not mirrored")
 	}
 	rec = h.do("POST", "/v1/billing/subscription/resume", owner, nil)
-	testkit.Status(t, rec, 200)
-	if r := testkit.JSON[CheckoutResult](t, rec); r.NextAction.Type != NextNone || r.Subscription.CancelAtPeriodEnd {
+	if r := testkit.StatusJSON[CheckoutResult](t, rec, 200); r.NextAction.Type != NextNone || r.Subscription.CancelAtPeriodEnd {
 		t.Fatalf("resume %+v", r)
 	}
 	if s := h.sub(au); s.CancelAtPeriodEnd || s.Status != StatusTrialing { // the replacement trials to the paid period's end
@@ -163,9 +157,8 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 	if !h.sub(au).CancelAtPeriodEnd {
 		t.Fatal("second cancellation not applied")
 	}
-	if _, err := stripeSim.Renew(h.ctx, cur.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripeSim.Renew(h.ctx, cur.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if s := h.sub(au); s.Status != StatusCancelled || s.PlanCode != "free" || h.tenantRow(au).Plan != "free" {
 		t.Fatalf("after cancellation %+v", s)
 	}
@@ -187,6 +180,20 @@ type fakeReq struct {
 	Method, Path, Idem, Auth, Version string
 	Account                           string // Stripe-Account header (Connect); "" = the team's own account
 	Form                              url.Values
+}
+
+// useFakeStripe has billing reach Stripe at fs (the live adapter on fs's server, every other provider as the hub has
+// it) with the platform's test keys.
+func (h *harness) useFakeStripe(fs *fakeStripe) {
+	hub := h.s.resolve
+	h.s.resolve = func(name string, creds map[string]string) (payment.Provider, error) {
+		if name != payment.NameStripe {
+			return hub(name, creds)
+		}
+		f, _ := payment.Adapters.Lookup(payment.NameStripe)
+		return f(ikit.Config{Name: name, Credentials: creds, Clock: h.env.Clock, HTTP: fs.srv.Client()})
+	}
+	h.setSettings(map[string]any{"stripe": map[string]any{"secret_key": "sk_test_billing", "webhook_secret": whsec, "base_url": fs.srv.URL}})
 }
 
 func newFakeStripe(t *testing.T) *fakeStripe {
@@ -313,15 +320,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	h := newHarness(t)
 	fs := newFakeStripe(t)
 	au := h.tenant("AU", "AUD")
-	hub := h.s.resolve
-	h.s.resolve = func(name string, creds map[string]string) (payment.Provider, error) {
-		if name != payment.NameStripe {
-			return hub(name, creds)
-		}
-		f, _ := payment.Lookup(payment.NameStripe)
-		return f(ikit.Config{Name: name, Credentials: creds, Clock: h.env.Clock, HTTP: fs.srv.Client()})
-	}
-	h.setSettings(map[string]any{"stripe": map[string]any{"secret_key": "sk_test_billing", "webhook_secret": whsec, "base_url": fs.srv.URL}})
+	h.useFakeStripe(fs)
 	now := h.env.Clock.Now()
 	periodEnd := now.AddDate(0, 1, 0)
 	meta := func() map[string]any {
@@ -334,8 +333,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 
 	owner := h.token(au)
 	rec := h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "growth"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	if res.NextAction.URL != "https://checkout.stripe.test/c/pay/cs_test_1" || res.Subscription.ProviderMode != payment.ModeTest {
 		t.Fatalf("checkout %+v", res)
 	}
@@ -494,8 +492,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	// BUG-0440: resume clears it at Stripe in place (no portal), and a second cancellation carries a key of its own
 	// (Stripe would replay the first one's stored response for 24 h without cancelling)
 	rec = h.do("POST", "/v1/billing/subscription/resume", owner, nil)
-	testkit.Status(t, rec, 200)
-	if r := testkit.JSON[CheckoutResult](t, rec); r.NextAction.Type != NextNone || h.sub(au).CancelAtPeriodEnd {
+	if r := testkit.StatusJSON[CheckoutResult](t, rec, 200); r.NextAction.Type != NextNone || h.sub(au).CancelAtPeriodEnd {
 		t.Fatalf("resume %+v", r)
 	}
 	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
@@ -521,9 +518,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	}
 	// the ops sync action pulls the same state again: no change
 	out, err := h.mod.RunAction(h.ctx, actionCall(ActionSyncFromStripe, &au, `{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := out.(map[string]any); m["outcome"] != "unchanged" && m["outcome"] != "mirrored" {
 		t.Fatalf("sync %+v", m)
 	}

@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
-// Credentials stored in plaintext before 2026-12-04 (or written by the ops settings editor) are sealed by the sweep
-// (worker start, periodic job, ops action); the module keeps working with them and the sweep is idempotent.
+// Merchant credentials stored in plaintext before 2026-12-04 (or written by the ops settings editor) are sealed by the
+// sweep (worker start, periodic job); the module keeps working with them and the sweep is idempotent. The platform
+// Stripe keys are no part of it: they live in the server environment only (D-1676).
 func TestStoredCredentialsAreSealedBySweep(t *testing.T) {
 	h := newHarness(t)
 	bd := h.tenant(t, "BD")
@@ -22,17 +22,15 @@ func TestStoredCredentialsAreSealedBySweep(t *testing.T) {
 		"nagad": map[string]any{"merchant_id": "683002007104225", "merchant_number": "01711000000", "merchant_private_key": nagadKey, "pg_public_key": "pub"}}}, "legacy"); err != nil {
 		t.Fatal(err)
 	}
-	h.setGlobal(t, map[string]any{"stripe": map[string]any{"secret_key": "sk_test_legacy0123456789", "connect_webhook_secret": "whsec_legacy0123456789", "mode": "test"}})
+	h.setPlatformStripe(t, "sk_test_legacy0123456789", "whsec_legacy0123456789", "")
 	// plaintext still works before the sweep
 	v := testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", h.owner(t, bd), nil))
 	if v.Credentials["bkash"].(map[string]any)["complete"] != true || !v.Platform.StripeConfigured {
 		t.Fatalf("before the sweep %+v %+v", v.Credentials["bkash"], v.Platform)
 	}
-	res, err := h.env.Deps.Platform.Registry.Invoke(h.ctx, module.ActionCall{Key: payments.ActionSealCredentials, Actor: audit.System("test")}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := res.(payments.SealResult); r.Layers != 2 || r.Values != 6 {
+	r, err := h.mod.SealStoredCredentialsForTest(h.ctx)
+	must.NoErr(t, err)
+	if r.Layers != 1 || r.Values != 4 {
 		t.Fatalf("sweep %+v", r)
 	}
 	layer, _ := h.env.Deps.Settings.Get(h.ctx, &bd, payments.ModuleID)
@@ -41,8 +39,9 @@ func TestStoredCredentialsAreSealedBySweep(t *testing.T) {
 		!strings.HasPrefix(layer["credentials"].(map[string]any)["nagad"].(map[string]any)["merchant_private_key"].(string), "owv1.") {
 		t.Fatalf("tenant layer %+v", layer)
 	}
+	// the global layer holds no platform key: the hub does (the sweep had nothing to seal there)
 	global, _ := h.env.Deps.Settings.Get(h.ctx, nil, payments.ModuleID)
-	if sk := global["stripe"].(map[string]any)["secret_key"].(string); !strings.HasPrefix(sk, "owv1.") || strings.Contains(sk, "legacy") {
+	if st, _ := global["stripe"].(map[string]any); st["secret_key"] != nil || st["connect_webhook_secret"] != nil {
 		t.Fatalf("global layer %+v", global["stripe"])
 	}
 	// sealed values are opened where they are used: the view is unchanged
@@ -52,15 +51,13 @@ func TestStoredCredentialsAreSealedBySweep(t *testing.T) {
 		t.Fatalf("after the sweep %+v %+v", v.Credentials["bkash"], v.Platform)
 	}
 	// idempotent
-	res, err = h.env.Deps.Platform.Registry.Invoke(h.ctx, module.ActionCall{Key: payments.ActionSealCredentials, Actor: audit.System("test")}, nil)
-	if err != nil || res.(payments.SealResult).Values != 0 {
-		t.Fatalf("second sweep %+v %v", res, err)
+	if r, err = h.mod.SealStoredCredentialsForTest(h.ctx); err != nil || r.Values != 0 {
+		t.Fatalf("second sweep %+v %v", r, err)
 	}
 	// a ciphertext moved to another workspace does not open there (bound to the workspace)
 	other := h.tenant(t, "BD")
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &other, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": bk}}, "attacker"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, &other, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": bk}}, "attacker")
+	must.NoErr(t, err)
 	v = testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", h.owner(t, other), nil))
 	if v.Credentials["bkash"].(map[string]any)["complete"] == true {
 		t.Fatal("a sealed credential copied to another workspace must not open")
@@ -102,20 +99,16 @@ func TestLongSecretsAndSweepPastFailures(t *testing.T) {
 	// the sweep: a good workspace written first, a bad one (over the plaintext limit, written by the ops editor) last,
 	// so the bad one comes first (layers are swept newest first)
 	good, bad := h.tenant(t, "BD"), h.tenant(t, "BD")
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &good, payments.ModuleID, map[string]any{"credentials": map[string]any{
-		"bkash": map[string]any{"app_secret": "legacy-bkash-secret-0123456789"}}}, "legacy"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, &good, payments.ModuleID, map[string]any{"credentials": map[string]any{
+		"bkash": map[string]any{"app_secret": "legacy-bkash-secret-0123456789"}}}, "legacy")
+	must.NoErr(t, err)
 	h.env.Clock.Advance(time.Second)
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &bad, payments.ModuleID, map[string]any{"credentials": map[string]any{
-		"nagad": map[string]any{"merchant_private_key": strings.Repeat("k", 5000)}}}, "ops editor"); err != nil {
-		t.Fatal(err)
-	}
-	res, err := h.env.Deps.Platform.Registry.Invoke(h.ctx, module.ActionCall{Key: payments.ActionSealCredentials, Actor: audit.System("test")}, nil)
-	if err == nil || !strings.Contains(err.Error(), bad.String()) {
+	_, err = h.env.Deps.Settings.Set(h.ctx, &bad, payments.ModuleID, map[string]any{"credentials": map[string]any{
+		"nagad": map[string]any{"merchant_private_key": strings.Repeat("k", 5000)}}}, "ops editor")
+	must.NoErr(t, err)
+	if _, err := h.mod.SealStoredCredentialsForTest(h.ctx); err == nil || !strings.Contains(err.Error(), bad.String()) {
 		t.Fatalf("the failing workspace is not reported: %v", err)
 	}
-	_ = res
 	gl, _ := h.env.Deps.Settings.Get(h.ctx, &good, payments.ModuleID)
 	if v := gl["credentials"].(map[string]any)["bkash"].(map[string]any)["app_secret"].(string); !strings.HasPrefix(v, "owv1.") {
 		t.Fatal("the sweep stopped at the failing workspace: the next one was not sealed")

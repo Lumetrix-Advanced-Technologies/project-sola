@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review (payments phase): the real bKash adapter reports an approved-but-not-executed payment as
@@ -48,9 +49,7 @@ func TestReviewApprovedBkashInvoiceIsExecutedOnTheCallbackHint(t *testing.T) {
 	h.complete(payment.NameBkash, res.NextAction.URL, payment.OutcomeApprove)
 
 	inv, err := h.s.readInvoice(h.ctx, h.env.Tenant, res.Invoice.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if inv.Status != InvoicePaid {
 		t.Fatalf("an approved bKash payment must be executed and the invoice paid; invoice is %s", inv.Status)
 	}
@@ -110,9 +109,7 @@ func TestReviewForgedSuccessOnAnUnapprovedBkashPaymentChangesNothing(t *testing.
 func (s *service) mustSettings(t *testing.T) Settings {
 	t.Helper()
 	cfg, err := s.settings(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return cfg
 }
 
@@ -156,9 +153,7 @@ func TestReviewACaptureForAVoidedInvoiceIsRecordedNotDropped(t *testing.T) {
 	h.complete(payment.NameBkash, res.NextAction.URL, payment.OutcomeApprove)
 
 	inv, err := h.s.readInvoice(h.ctx, h.env.Tenant, res.Invoice.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if inv.Status != InvoiceVoid || !strings.HasPrefix(inv.PaymentRef, "simch") {
 		t.Fatalf("the captured payment of a voided invoice must be recorded on it: status %s payment_ref %q", inv.Status, inv.PaymentRef)
 	}

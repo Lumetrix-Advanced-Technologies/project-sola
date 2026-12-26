@@ -15,6 +15,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Fakes embed the port interface and override only what pulse calls (README: providers may add methods).
@@ -128,9 +130,7 @@ func (h *harness) assertProfitInvariant() {
 
 func TestSeedBuildsALiveDemo(t *testing.T) {
 	h, orders := seededHarness(t)
-	if err := h.seed(); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	must.NoErr(t, h.seed(), "seed")
 	// ads: 2 campaigns × 3 ads … 6 ads, 60 days
 	if n := h.sqlInt(`SELECT count(*) FROM pulse.campaigns`); n != 2 {
 		t.Fatalf("%d campaigns, want 2", n)
@@ -173,7 +173,7 @@ func TestSeedBuildsALiveDemo(t *testing.T) {
 		t.Fatalf("no ad cost allocated")
 	}
 	// funnel top and carts
-	fn := decode[struct {
+	fn := testkit.StatusJSON[struct {
 		Steps []struct {
 			Key   string `json:"key"`
 			Count int    `json:"count"`
@@ -199,7 +199,7 @@ func TestSeedBuildsALiveDemo(t *testing.T) {
 	}
 	// UI review 2026-12-01: channels report the range's ad spend and the part no order carries, so the
 	// channel profits reconcile with the overview
-	chv := decode[struct {
+	chv := testkit.StatusJSON[struct {
 		AdSpendMinor            int64 `json:"ad_spend_minor"`
 		UnallocatedAdSpendMinor int64 `json:"unallocated_ad_spend_minor"`
 	}](t, h.get("/channels?from="+h.day(89)+"&to="+h.day(0)), 200)
@@ -214,9 +214,7 @@ func TestSeedBuildsALiveDemo(t *testing.T) {
 // Running the seeder twice changes nothing (ids are deterministic, every write is an upsert).
 func TestSeedIsIdempotent(t *testing.T) {
 	h, _ := seededHarness(t)
-	if err := h.seed(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.seed())
 	snap := func() [10]int64 {
 		h.overview(h.day(120), h.day(0))
 		return [10]int64{
@@ -228,9 +226,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 			h.sqlInt(`SELECT count(*) FROM pulse.ad_accounts`), h.sqlInt(`SELECT count(*) FROM pulse.sync_runs`)}
 	}
 	first := snap()
-	if err := h.seed(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.seed())
 	if second := snap(); second != first {
 		t.Fatalf("second seed changed the data\n first  %v\n second %v", first, second)
 	}
@@ -239,9 +235,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 // Without crm/sales ports the seeder still seeds ads and the funnel top and says so instead of failing.
 func TestSeedWithoutOtherModules(t *testing.T) {
 	h := newHarness(t)
-	if err := h.seed(); err != nil {
-		t.Fatalf("seed without ports: %v", err)
-	}
+	must.NoErr(t, h.seed(), "seed without ports")
 	if n := h.sqlInt(`SELECT count(*) FROM pulse.ad_spend_daily`); n != 360 {
 		t.Fatalf("%d spend rows", n)
 	}
@@ -253,17 +247,13 @@ func TestSeedWithoutOtherModules(t *testing.T) {
 // The real events of a seeded order override the estimates the seeder made.
 func TestRealEventsOverrideSeededEstimates(t *testing.T) {
 	h, _ := seededHarness(t)
-	if err := h.seed(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.seed())
 	var id uuid.UUID
 	var created time.Time
 	err := h.env.Deps.DB.InTenantReadTx(context.Background(), h.tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT order_id, created_at FROM pulse.order_economics WHERE status = 'delivered' ORDER BY created_at LIMIT 1`).Scan(&id, &created)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	o := &order{ID: id, Number: "REAL-1", Total: 172500, Tax: 22500, Delivery: 6000, Cost: 52000, CreatedAt: created, Version: 0}
 	conf := created.Add(5 * time.Minute)
 	o.ConfirmedAt = &conf

@@ -25,7 +25,7 @@ const (
 
 // NextAction tells the console what to do after a billing call.
 type NextAction struct {
-	Type string `json:"type"`
+	Type string `json:"type" ts:"'redirect' | 'none'"`
 	URL  string `json:"url,omitempty"`
 }
 
@@ -91,6 +91,7 @@ func (s *service) decorate(cfg Settings, invs ...Invoice) []Invoice {
 				invs[i].PayURLs[n] = invs[i].PayURL + "?provider=" + url.QueryEscape(n)
 			}
 		}
+		s.documentURLs(cfg, &invs[i]) // the Mushak-6.3 PDF links of a Bangladesh invoice (mushak.go)
 	}
 	return invs
 }
@@ -139,7 +140,11 @@ func (t *txn) issueLines(sub Subscription, kind, planCode string, lines []Invoic
 	if err := t.s.st.insertInvoice(t.ctx, t.tx, inv); err != nil {
 		return Invoice{}, err
 	}
+	t.s.documentURLs(t.cfg, &inv) // the Mushak-6.3 PDF links of a Bangladesh invoice ride on the issued event (mushak.go)
 	if err := t.event(EventInvoiceIssued, inv.ID.String(), invEvent(inv, kind)); err != nil {
+		return Invoice{}, err
+	}
+	if err := t.queueDocument(inv); err != nil {
 		return Invoice{}, err
 	}
 	inc(t.s.met.issued, inv.Rail, kind)

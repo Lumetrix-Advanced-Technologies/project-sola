@@ -19,9 +19,12 @@ import {
   Money,
   PageContainer,
   PageHeader,
+  SectionCard,
   Select,
+  SelectField,
   Skeleton,
   Spinner,
+  TextField,
   Textarea,
   buttonClass,
   cn,
@@ -32,8 +35,10 @@ import { productStyle } from '../../../shell/productStyle'
 import { AddressFields, EMPTY_ADDRESS, addressLine, cleanAddress, type AddressValue } from '../../crm/shared/AddressFields'
 import { ContactPicker } from '../../crm/shared/ContactPicker'
 import { formatPhone, isInsideDhaka } from '../../crm/shared/format'
-import { useDebounced } from '../../crm/shared/hooks'
+import { useDebounced } from '../../../lib/hooks'
 import { CHANNELS, channelLabel } from '../../crm/shared/labels'
+import { branchLabel } from '../../stock/components/BranchSelect'
+import { useBranches } from '../../stock/lib/queries'
 import { NO_PERMISSION, PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice, fieldError, problemMessage } from '../../crm/shared/problem'
 import { Bn } from '../../crm/shared/ui'
@@ -95,6 +100,10 @@ export function Component() {
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState<AddressValue>(EMPTY_ADDRESS)
   const [channel, setChannel] = useState<SalesChannel>('manual')
+  // the branch the order is taken for (public beta, track B1): the picker shows once the workspace has a second
+  // outlet; '' = the default branch, so single-shop orders are unchanged
+  const branches = useBranches()
+  const [branchId, setBranchId] = useState('')
   const [lines, setLines] = useState<DraftLine[]>([])
   const [voucherText, setVoucherText] = useState('')
   const [voucher, setVoucher] = useState('')
@@ -147,6 +156,7 @@ export function Component() {
       ...(Object.keys(cust).length ? { customer: cust } : {}),
       ...(!pickup && (addr.line1 || addr.district || addr.city) ? { shipping_address: addr } : {}),
       ...(intl ? { delivery_method: delivery } : {}),
+      ...(branchId ? { branch_id: branchId } : {}),
       lines: lines.map((l) => {
         const d = parseAmount(l.discount, currency)
         return { product_id: l.product_id, qty: String(l.qty), ...(d ? { discount_minor: d } : {}) }
@@ -158,7 +168,7 @@ export function Component() {
       ...(pay === 'advance' && advanceMinor ? { prepaid_minor: advanceMinor } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     }
-  }, [channel, contact, name, phone, address, lines, currency, discountMinor, overrideMinor, overrideCharge, voucher, pay, provider, advanceMinor, notes, intl, delivery, pickup])
+  }, [channel, branchId, contact, name, phone, address, lines, currency, discountMinor, overrideMinor, overrideCharge, voucher, pay, provider, advanceMinor, notes, intl, delivery, pickup])
 
   // Live quote: the same pricing as create, nothing saved. Debounced so typing does not flood it.
   const quoteInput = useDebounced(input, 350)
@@ -263,293 +273,284 @@ export function Component() {
           }}
         >
           <div className="flex min-w-0 flex-col gap-5">
-            <Card>
-              <CardHeader title="Customer" description="Search CRM by phone or name. A new phone number creates the contact when you save." />
-              <CardBody className="flex flex-col gap-4 pt-0">
-                {preId && pre.isPending ? (
-                  <Skeleton className="h-12" />
-                ) : (
-                  <ContactPicker
-                    value={contact}
-                    onChange={(c) => applyContact(c)}
-                    onCreate={(text) => {
-                      const digits = text.replace(/[\s-]/g, '')
-                      if (/^\+?\d+$/.test(digits)) setPhone(text)
-                      else setName(text)
-                    }}
-                    placeholder="Find a customer by phone or name"
-                  />
-                )}
-                {contact?.lifecycle === 'blocked' ? (
-                  <p className="rounded-md border border-down/25 bg-down/6 px-3 py-2 text-sm text-fg">This contact is blocked in CRM. Check with the team before shipping to them.</p>
-                ) : null}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Name on the parcel" error={fieldError(err, 'customer.name')}>
-                    <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" lang="bn" placeholder="Farhana Akter" />
-                  </Field>
-                  <Field
-                    label={intl ? 'Phone (optional)' : 'Mobile number'}
-                    required={!intl}
-                    error={
-                      fieldError(err, 'customer.phone') ??
-                      (phone && !phoneOk(phone) ? (intl ? 'Enter a phone number, like +61 412 345 678' : 'Enter a Bangladesh mobile number like 01712345678') : undefined)
-                    }
-                  >
-                    <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" className="tabular-nums" placeholder={intl ? '+61 412 345 678' : '01712-345678'} />
-                  </Field>
-                </div>
-              </CardBody>
-            </Card>
+            <SectionCard title="Customer" description="Search CRM by phone or name. A new phone number creates the contact when you save." bodyClassName="flex flex-col gap-4 pt-0">
+              {preId && pre.isPending ? (
+                <Skeleton className="h-12" />
+              ) : (
+                <ContactPicker
+                  value={contact}
+                  onChange={(c) => applyContact(c)}
+                  onCreate={(text) => {
+                    const digits = text.replace(/[\s-]/g, '')
+                    if (/^\+?\d+$/.test(digits)) setPhone(text)
+                    else setName(text)
+                  }}
+                  placeholder="Find a customer by phone or name"
+                />
+              )}
+              {contact?.lifecycle === 'blocked' ? (
+                <p className="rounded-md border border-down/25 bg-down/6 px-3 py-2 text-sm text-fg">This contact is blocked in CRM. Check with the team before shipping to them.</p>
+              ) : null}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Name on the parcel" error={fieldError(err, 'customer.name')} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" lang="bn" placeholder="Farhana Akter" />
+                <Field
+                  label={intl ? 'Phone (optional)' : 'Mobile number'}
+                  required={!intl}
+                  error={
+                    fieldError(err, 'customer.phone') ??
+                    (phone && !phoneOk(phone) ? (intl ? 'Enter a phone number, like +61 412 345 678' : 'Enter a Bangladesh mobile number like 01712345678') : undefined)
+                  }
+                >
+                  <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" className="tabular-nums" placeholder={intl ? '+61 412 345 678' : '01712-345678'} />
+                </Field>
+              </div>
+            </SectionCard>
 
-            <Card>
-              <CardHeader
-                title={intl ? 'Delivery' : 'Delivery address'}
-                description={
-                  s && intl ? (
-                    s.shipping_flat_rate_minor ? (
-                      <span>
-                        Your shipping: <Money fraction="auto" minor={s.shipping_flat_rate_minor} currency={currency} /> per order
-                        {s.free_delivery_over_minor ? (
-                          <>
-                            , free over <Money fraction="auto" minor={s.free_delivery_over_minor} currency={currency} />
-                          </>
-                        ) : null}
-                        . Set it under Checkout links.
-                      </span>
-                    ) : (
-                      'Shipping is free. Set a rate under Checkout links.'
-                    )
-                  ) : s ? (
+            <SectionCard
+              title={intl ? 'Delivery' : 'Delivery address'}
+              description={
+                s && intl ? (
+                  s.shipping_flat_rate_minor ? (
                     <span>
-                      The district sets the charge: <Money fraction="auto" minor={s.delivery_charge_inside_dhaka_minor} currency={currency} /> inside Dhaka,{' '}
-                      <Money fraction="auto" minor={s.delivery_charge_outside_dhaka_minor} currency={currency} /> outside.
+                      Your shipping: <Money fraction="auto" minor={s.shipping_flat_rate_minor} currency={currency} /> per order
+                      {s.free_delivery_over_minor ? (
+                        <>
+                          , free over <Money fraction="auto" minor={s.free_delivery_over_minor} currency={currency} />
+                        </>
+                      ) : null}
+                      . Set it under Checkout links.
                     </span>
-                  ) : undefined
-                }
-              />
-              <CardBody className="flex flex-col gap-4 pt-0">
-                {intl && (s?.pickup_enabled || delivery === 'pickup') ? (
-                  <Field label="How it reaches the customer" error={fieldError(err, 'delivery_method')} className="max-w-sm">
-                    <Select
-                      value={delivery}
-                      onChange={(e) => setDelivery(e.target.value as OrderDeliveryMethod)}
-                      options={[
-                        { value: 'ship', label: 'Ship to the address' },
-                        { value: 'pickup', label: 'Customer picks it up (free)' },
-                      ]}
-                    />
-                  </Field>
-                ) : null}
-                {contact && contact.addresses.length > 1 ? (
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Saved addresses">
-                    {contact.addresses.map((a, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setAddress({ line1: a.line1, area: a.area ?? '', upazila: a.upazila ?? '', district: a.district ?? '', division: a.division ?? '', post_code: a.post_code ?? '' })}
-                        className="max-w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-xs text-fg-muted outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-                      >
-                        <span className="font-medium text-fg">{a.label || (a.is_default ? 'Default' : `Address ${i + 1}`)}</span>
-                        <Bn className="block truncate">{addressLine(a)}</Bn>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                {pickup ? null : intl ? (
-                  <IntlAddressFields value={address} onChange={setAddress} settings={s} error={err} errorPrefix="shipping_address" required />
-                ) : (
-                  <AddressFields
-                    value={address}
-                    onChange={setAddress}
-                    error={err}
-                    errorPrefix="shipping_address"
-                    required
-                    rates={s ? { insideDistricts: s.inside_dhaka_districts, insideMinor: s.delivery_charge_inside_dhaka_minor, outsideMinor: s.delivery_charge_outside_dhaka_minor, currency } : undefined}
+                  ) : (
+                    'Shipping is free. Set a rate under Checkout links.'
+                  )
+                ) : s ? (
+                  <span>
+                    The district sets the charge: <Money fraction="auto" minor={s.delivery_charge_inside_dhaka_minor} currency={currency} /> inside Dhaka,{' '}
+                    <Money fraction="auto" minor={s.delivery_charge_outside_dhaka_minor} currency={currency} /> outside.
+                  </span>
+                ) : undefined
+              }
+              bodyClassName="flex flex-col gap-4 pt-0"
+            >
+              {intl && (s?.pickup_enabled || delivery === 'pickup') ? (
+                <Field label="How it reaches the customer" error={fieldError(err, 'delivery_method')} className="max-w-sm">
+                  <Select
+                    value={delivery}
+                    onChange={(e) => setDelivery(e.target.value as OrderDeliveryMethod)}
+                    options={[
+                      { value: 'ship', label: 'Ship to the address' },
+                      { value: 'pickup', label: 'Customer picks it up (free)' },
+                    ]}
                   />
-                )}
-              </CardBody>
-            </Card>
+                </Field>
+              ) : null}
+              {contact && contact.addresses.length > 1 ? (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Saved addresses">
+                  {contact.addresses.map((a, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setAddress({ line1: a.line1, area: a.area ?? '', upazila: a.upazila ?? '', district: a.district ?? '', division: a.division ?? '', post_code: a.post_code ?? '' })}
+                      className="max-w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-xs text-fg-muted outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+                    >
+                      <span className="font-medium text-fg">{a.label || (a.is_default ? 'Default' : `Address ${i + 1}`)}</span>
+                      <Bn className="block truncate">{addressLine(a)}</Bn>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {pickup ? null : intl ? (
+                <IntlAddressFields value={address} onChange={setAddress} settings={s} error={err} errorPrefix="shipping_address" required />
+              ) : (
+                <AddressFields
+                  value={address}
+                  onChange={setAddress}
+                  error={err}
+                  errorPrefix="shipping_address"
+                  required
+                  rates={s ? { insideDistricts: s.inside_dhaka_districts, insideMinor: s.delivery_charge_inside_dhaka_minor, outsideMinor: s.delivery_charge_outside_dhaka_minor, currency } : undefined}
+                />
+              )}
+            </SectionCard>
 
-            <Card>
-              <CardHeader title="Items" description="Search the catalog. Sizes and colours are picked per variant." />
-              <CardBody className="flex flex-col gap-3 pt-0">
-                <ProductPicker onPick={addLine} />
-                {lines.length === 0 ? (
-                  <p className="rounded-md border border-dashed border-line-strong px-4 py-6 text-center text-sm text-fg-subtle">No items yet. Search above to add the first one.</p>
-                ) : (
-                  <ul className="flex flex-col divide-y divide-line rounded-md border border-line" aria-label="Order lines">
-                    {lines.map((l, i) => {
-                      const ql = quotedLines[i]
-                      const problem = badLine && badLine.line === i ? badLine.message : null
-                      const rule = ql ? priceRuleLabel(ql.price_rule) : null
-                      return (
-                        <li key={l.key} className={cn('flex flex-col gap-2 px-3 py-2.5', problem && 'bg-down/5')}>
-                          <div className="flex items-start gap-3">
-                            <div className="min-w-0 flex-1">
-                              <Bn className="block text-sm font-medium text-fg">{l.name}</Bn>
-                              <span className="flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
-                                <span className="font-mono">{l.sku}</span>
-                                {rule ? <Badge tone={ql!.price_rule.startsWith('event:') ? 'accent' : 'neutral'}>{rule}</Badge> : null}
-                                {ql?.pre_order ? <Badge tone="info">Pre-order, not reserved</Badge> : null}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1" role="group" aria-label={`Quantity of ${l.name}`}>
-                              <IconButton size="sm" variant="secondary" aria-label="One fewer" disabled={l.qty <= 1} onClick={() => setLine(l.key, { qty: l.qty - 1 })}>
-                                <Minus />
-                              </IconButton>
-                              <input
-                                aria-label="Quantity"
-                                inputMode="numeric"
-                                value={l.qty}
-                                onChange={(e) => {
-                                  const n = Math.floor(Number(e.target.value.replace(/\D/g, '')))
-                                  setLine(l.key, { qty: Math.max(1, Math.min(1000, n || 1)) })
-                                }}
-                                className="h-7 w-10 rounded-md border border-line-strong bg-surface text-center text-sm tabular-nums text-fg outline-none focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus/20"
-                              />
-                              <IconButton size="sm" variant="secondary" aria-label="One more" onClick={() => setLine(l.key, { qty: l.qty + 1 })}>
-                                <Plus />
-                              </IconButton>
-                            </div>
-                            <div className="w-24 shrink-0 text-right">
-                              {ql ? <Money fraction="auto" minor={ql.amount_minor} currency={ql.currency} className="text-sm font-medium text-fg" /> : quote.isFetching ? <Skeleton className="ml-auto h-4 w-16" /> : <Money fraction="auto" minor={l.price_minor * l.qty} currency={l.currency} className="text-sm text-fg-muted" />}
-                              <span className="block text-xs tabular-nums text-fg-subtle">
-                                {l.qty} × <Money fraction="auto" minor={ql?.unit_price_minor ?? l.price_minor} currency={l.currency} />
-                              </span>
-                            </div>
-                            <IconButton size="sm" aria-label={`Remove ${l.name}`} onClick={() => removeLine(l.key)}>
-                              <Trash2 />
+            <SectionCard title="Items" description="Search the catalog. Sizes and colours are picked per variant." bodyClassName="flex flex-col gap-3 pt-0">
+              <ProductPicker onPick={addLine} />
+              {lines.length === 0 ? (
+                <p className="rounded-md border border-dashed border-line-strong px-4 py-6 text-center text-sm text-fg-subtle">No items yet. Search above to add the first one.</p>
+              ) : (
+                <ul className="flex flex-col divide-y divide-line rounded-md border border-line" aria-label="Order lines">
+                  {lines.map((l, i) => {
+                    const ql = quotedLines[i]
+                    const problem = badLine && badLine.line === i ? badLine.message : null
+                    const rule = ql ? priceRuleLabel(ql.price_rule) : null
+                    return (
+                      <li key={l.key} className={cn('flex flex-col gap-2 px-3 py-2.5', problem && 'bg-down/5')}>
+                        <div className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">
+                            <Bn className="block text-sm font-medium text-fg">{l.name}</Bn>
+                            <span className="flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
+                              <span className="font-mono">{l.sku}</span>
+                              {rule ? <Badge tone={ql!.price_rule.startsWith('event:') ? 'accent' : 'neutral'}>{rule}</Badge> : null}
+                              {ql?.pre_order ? <Badge tone="info">Pre-order, not reserved</Badge> : null}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1" role="group" aria-label={`Quantity of ${l.name}`}>
+                            <IconButton size="sm" variant="secondary" aria-label="One fewer" disabled={l.qty <= 1} onClick={() => setLine(l.key, { qty: l.qty - 1 })}>
+                              <Minus />
+                            </IconButton>
+                            <input
+                              aria-label="Quantity"
+                              inputMode="numeric"
+                              value={l.qty}
+                              onChange={(e) => {
+                                const n = Math.floor(Number(e.target.value.replace(/\D/g, '')))
+                                setLine(l.key, { qty: Math.max(1, Math.min(1000, n || 1)) })
+                              }}
+                              className="h-7 w-10 rounded-md border border-line-strong bg-surface text-center text-sm tabular-nums text-fg outline-none focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus/20"
+                            />
+                            <IconButton size="sm" variant="secondary" aria-label="One more" onClick={() => setLine(l.key, { qty: l.qty + 1 })}>
+                              <Plus />
                             </IconButton>
                           </div>
-                          {s?.allow_manual_discounts ? (
-                            <div className="flex items-center gap-2 pl-0 text-xs text-fg-subtle">
-                              <label htmlFor={`disc-${l.key}`}>Line discount ({mark})</label>
-                              <input
-                                id={`disc-${l.key}`}
-                                inputMode="decimal"
-                                value={l.discount}
-                                onChange={(e) => setLine(l.key, { discount: e.target.value })}
-                                placeholder="0"
-                                aria-invalid={l.discount !== '' && parseAmount(l.discount, currency) === null ? true : undefined}
-                                className="h-7 w-20 rounded-md border border-line bg-surface px-2 text-right text-sm tabular-nums text-fg outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 aria-invalid:border-down aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down"
-                              />
-                            </div>
-                          ) : null}
-                          {problem ? (
-                            <p className="text-xs font-medium text-down" role="alert">
-                              {problem}
-                            </p>
-                          ) : null}
-                        </li>
-                      )
-                    })}
-                    {gift ? (
-                      <li className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
-                        <span className="flex items-center gap-2 text-fg">
-                          <Ticket className="size-4 text-fg-subtle" aria-hidden="true" />
-                          <Bn>{gift.name}</Bn>
-                          <Badge tone="accent">Voucher gift</Badge>
-                        </span>
-                        <span className="text-fg-muted">Free</span>
+                          <div className="w-24 shrink-0 text-right">
+                            {ql ? <Money fraction="auto" minor={ql.amount_minor} currency={ql.currency} className="text-sm font-medium text-fg" /> : quote.isFetching ? <Skeleton className="ml-auto h-4 w-16" /> : <Money fraction="auto" minor={l.price_minor * l.qty} currency={l.currency} className="text-sm text-fg-muted" />}
+                            <span className="block text-xs tabular-nums text-fg-subtle">
+                              {l.qty} × <Money fraction="auto" minor={ql?.unit_price_minor ?? l.price_minor} currency={l.currency} />
+                            </span>
+                          </div>
+                          <IconButton size="sm" aria-label={`Remove ${l.name}`} onClick={() => removeLine(l.key)}>
+                            <Trash2 />
+                          </IconButton>
+                        </div>
+                        {s?.allow_manual_discounts ? (
+                          <div className="flex items-center gap-2 pl-0 text-xs text-fg-subtle">
+                            <label htmlFor={`disc-${l.key}`}>Line discount ({mark})</label>
+                            <input
+                              id={`disc-${l.key}`}
+                              inputMode="decimal"
+                              value={l.discount}
+                              onChange={(e) => setLine(l.key, { discount: e.target.value })}
+                              placeholder="0"
+                              aria-invalid={l.discount !== '' && parseAmount(l.discount, currency) === null ? true : undefined}
+                              className="h-7 w-20 rounded-md border border-line bg-surface px-2 text-right text-sm tabular-nums text-fg outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 aria-invalid:border-down aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down"
+                            />
+                          </div>
+                        ) : null}
+                        {problem ? (
+                          <p className="text-xs font-medium text-down" role="alert">
+                            {problem}
+                          </p>
+                        ) : null}
                       </li>
-                    ) : null}
-                  </ul>
-                )}
-              </CardBody>
-            </Card>
+                    )
+                  })}
+                  {gift ? (
+                    <li className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+                      <span className="flex items-center gap-2 text-fg">
+                        <Ticket className="size-4 text-fg-subtle" aria-hidden="true" />
+                        <Bn>{gift.name}</Bn>
+                        <Badge tone="accent">Voucher gift</Badge>
+                      </span>
+                      <span className="text-fg-muted">Free</span>
+                    </li>
+                  ) : null}
+                </ul>
+              )}
+            </SectionCard>
 
-            <Card>
-              <CardHeader title="Payment, voucher and notes" />
-              <CardBody className="flex flex-col gap-5 pt-0">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Where the order came from">
-                    <Select value={channel} onChange={(e) => setChannel(e.target.value as SalesChannel)} options={CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))} />
-                  </Field>
-                  <Field label="Payment">
+            <SectionCard title="Payment, voucher and notes" bodyClassName="flex flex-col gap-5 pt-0">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <SelectField label="Where the order came from" value={channel} onChange={(e) => setChannel(e.target.value as SalesChannel)} options={CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))} />
+                {branches.multi ? (
+                  <Field label="Branch" help="Its stock ships the order." error={fieldError(err, 'branch_id')}>
                     <Select
-                      value={pay}
-                      onChange={(e) => setPay(e.target.value as PayMode)}
-                      options={[
-                        { value: 'cod', label: 'Cash on delivery' },
-                        { value: 'advance', label: 'Advance paid, rest on delivery' },
-                        { value: 'full', label: 'Paid in full' },
-                      ]}
+                      value={branchId}
+                      onChange={(e) => setBranchId(e.target.value)}
+                      options={branches.live.map((b) => ({ value: b.is_default ? '' : b.id, label: branchLabel(b) + (b.is_default ? ' (default)' : '') }))}
                     />
                   </Field>
-                  {pay !== 'cod' ? (
-                    <Field label="Paid with">
-                      <Select value={provider} onChange={(e) => setProvider(e.target.value)} options={PROVIDERS} />
-                    </Field>
-                  ) : null}
-                  {pay === 'advance' ? (
-                    <Field
-                      label={`Advance received (${mark})`}
-                      error={fieldError(err, 'prepaid_minor') ?? (advance && advanceMinor === null ? `Enter an amount, ${amountExample(currency, 130)}` : undefined)}
-                      help={s ? `Usually the delivery charge: ${formatMoney(usualDelivery, { currency, fraction: 'auto' })}.` : undefined}
-                    >
-                      <Input value={advance} onChange={(e) => setAdvance(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="130" />
-                    </Field>
-                  ) : null}
-                </div>
-
-                {meta.data?.features.vouchers !== false ? (
-                  <Field label="Voucher code" error={voucherError ?? undefined} help={voucher && !voucherError ? `Applied: ${voucher}` : 'Codes from Games prize draws and campaigns.'}>
-                    <div className="flex gap-2">
-                      <Input
-                        value={voucherText}
-                        onChange={(e) => {
-                          setVoucherText(e.target.value.toUpperCase())
-                          setVoucherError(null)
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            setVoucher(voucherText.replace(/[\s-]/g, ''))
-                          }
-                        }}
-                        className="font-mono uppercase"
-                        placeholder="ABCD-1234"
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                      {voucher ? (
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            setVoucher('')
-                            setVoucherText('')
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      ) : (
-                        <Button variant="secondary" disabled={!voucherText.trim()} onClick={() => setVoucher(voucherText.replace(/[\s-]/g, ''))}>
-                          Apply
-                        </Button>
-                      )}
-                    </div>
+                ) : null}
+                <SelectField
+                  label="Payment"
+                  value={pay}
+                  onChange={(e) => setPay(e.target.value as PayMode)}
+                  options={[
+                    { value: 'cod', label: 'Cash on delivery' },
+                    { value: 'advance', label: 'Advance paid, rest on delivery' },
+                    { value: 'full', label: 'Paid in full' },
+                  ]}
+                />
+                {pay !== 'cod' ? (
+                  <SelectField label="Paid with" value={provider} onChange={(e) => setProvider(e.target.value)} options={PROVIDERS} />
+                ) : null}
+                {pay === 'advance' ? (
+                  <Field
+                    label={`Advance received (${mark})`}
+                    error={fieldError(err, 'prepaid_minor') ?? (advance && advanceMinor === null ? `Enter an amount, ${amountExample(currency, 130)}` : undefined)}
+                    help={s ? `Usually the delivery charge: ${formatMoney(usualDelivery, { currency, fraction: 'auto' })}.` : undefined}
+                  >
+                    <Input value={advance} onChange={(e) => setAdvance(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="130" />
                   </Field>
                 ) : null}
+              </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {s?.allow_manual_discounts ? (
-                    <Field label={`Order discount (${mark})`} error={fieldError(err, 'discount_minor') ?? (discount && discountMinor === null ? `Enter an amount, ${amountExample(currency, 100)}` : undefined)}>
-                      <Input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="0" />
-                    </Field>
-                  ) : null}
-                  <Field
-                    label={`Delivery charge by hand (${mark})`}
-                    help={intl ? 'Leave empty for your shipping rate.' : 'Leave empty for the zone charge.'}
-                    error={fieldError(err, 'delivery_charge_override_minor') ?? (overrideCharge && overrideMinor === null ? `Enter an amount, ${amountExample(currency, 70)}` : undefined)}
-                  >
-                    <Input value={overrideCharge} onChange={(e) => setOverrideCharge(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder={s ? amountText(usualDelivery, currency) : ''} />
-                  </Field>
-                </div>
-                <Field label="Order note" help="For your team and the packing slip." error={fieldError(err, 'notes')}>
-                  <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} lang="bn" placeholder="Gift wrap, call before delivery" />
+              {meta.data?.features.vouchers !== false ? (
+                <Field label="Voucher code" error={voucherError ?? undefined} help={voucher && !voucherError ? `Applied: ${voucher}` : 'Codes from Games prize draws and campaigns.'}>
+                  <div className="flex gap-2">
+                    <Input
+                      value={voucherText}
+                      onChange={(e) => {
+                        setVoucherText(e.target.value.toUpperCase())
+                        setVoucherError(null)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          setVoucher(voucherText.replace(/[\s-]/g, ''))
+                        }
+                      }}
+                      className="font-mono uppercase"
+                      placeholder="ABCD-1234"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    {voucher ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setVoucher('')
+                          setVoucherText('')
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    ) : (
+                      <Button variant="secondary" disabled={!voucherText.trim()} onClick={() => setVoucher(voucherText.replace(/[\s-]/g, ''))}>
+                        Apply
+                      </Button>
+                    )}
+                  </div>
                 </Field>
-              </CardBody>
-            </Card>
+              ) : null}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {s?.allow_manual_discounts ? (
+                  <Field label={`Order discount (${mark})`} error={fieldError(err, 'discount_minor') ?? (discount && discountMinor === null ? `Enter an amount, ${amountExample(currency, 100)}` : undefined)}>
+                    <Input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="0" />
+                  </Field>
+                ) : null}
+                <Field
+                  label={`Delivery charge by hand (${mark})`}
+                  help={intl ? 'Leave empty for your shipping rate.' : 'Leave empty for the zone charge.'}
+                  error={fieldError(err, 'delivery_charge_override_minor') ?? (overrideCharge && overrideMinor === null ? `Enter an amount, ${amountExample(currency, 70)}` : undefined)}
+                >
+                  <Input value={overrideCharge} onChange={(e) => setOverrideCharge(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder={s ? amountText(usualDelivery, currency) : ''} />
+                </Field>
+              </div>
+              <Field label="Order note" help="For your team and the packing slip." error={fieldError(err, 'notes')}>
+                <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} lang="bn" placeholder="Gift wrap, call before delivery" />
+              </Field>
+            </SectionCard>
           </div>
 
           <aside className="flex flex-col gap-4 xl:sticky xl:top-20" aria-label="Order summary">

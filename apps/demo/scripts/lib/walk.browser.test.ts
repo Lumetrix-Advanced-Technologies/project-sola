@@ -4,7 +4,8 @@ import type { AddressInfo } from 'node:net'
 import { chromium, type Browser } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fixtureKey, writeKey } from '../../src/fixtures.ts'
-import { Capture, crawl, outsideBlocker } from './crawl.ts'
+import { crawl } from './crawl.ts'
+import { Capture, outsideBlocker } from './capture'
 
 // The walk's guard and blocker in a real Chromium (Playwright's own, when it is installed: `npx playwright install
 // chromium`): a held write never reaches the server and is never recorded, a quote goes through and is kept under its

@@ -16,8 +16,10 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var t0 = time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC)
@@ -77,14 +79,15 @@ func TestGenerateCodeUsesOnlyUnambiguousSymbolsUniformly(t *testing.T) {
 			counts[code[j]]++
 		}
 	}
-	// chi-square against uniform over 30 symbols (29 dof): 60 is far beyond p = 0.0005
+	// chi-square against uniform over 30 symbols (29 dof): 85 is beyond p = 1e-6, so a fair generator fails about once
+	// in a million runs (60, p ≈ 0.0005, failed a full-suite run now and then); a byte%30 modulo bias gives chi² ≈ 110
 	exp := float64(n*length) / float64(len(codeAlphabet))
 	var chi float64
 	for i := 0; i < len(codeAlphabet); i++ {
 		d := float64(counts[codeAlphabet[i]]) - exp
 		chi += d * d / exp
 	}
-	if chi > 60 {
+	if chi > 85 {
 		t.Fatalf("symbol distribution is not uniform: chi² = %.1f", chi)
 	}
 	for _, bad := range []int{0, 5, 17, -1} {
@@ -272,9 +275,7 @@ func TestDrawPrizeMatchesWeightsStatistically(t *testing.T) {
 	counts := make([]int, len(weights))
 	for i := 0; i < n; i++ {
 		d, err := DrawPrize(cands, CryptoIntn)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		counts[d.Index]++
 	}
 	for i, w := range weights {
@@ -465,9 +466,7 @@ func TestCampaignInputValidation(t *testing.T) {
 		return CampaignInput{Kind: KindSpinWheel, Name: "  Winter Spin ", Prizes: []PrizeInput{{Label: "x", Type: "nothing", Weight: 1}}}
 	}
 	in := good()
-	if err := in.Normalise(now); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Normalise(now))
 	if in.Name != "Winter Spin" || in.Currency != "BDT" || *in.MaxPlaysPerContact != 1 || in.Eligibility == nil || in.Theme == nil {
 		t.Fatalf("defaults not applied: %+v", in)
 	}
@@ -506,9 +505,7 @@ func TestCampaignInputValidation(t *testing.T) {
 
 func TestOptDistinguishesAbsentNullAndValue(t *testing.T) {
 	var p CampaignPatch
-	if err := json.Unmarshal([]byte(`{"budget_minor": null, "ends_at": "2026-12-01T00:00:00Z", "name": "x"}`), &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(`{"budget_minor": null, "ends_at": "2026-12-01T00:00:00Z", "name": "x"}`), &p))
 	if !p.BudgetMinor.Set || !p.BudgetMinor.Null || p.BudgetMinor.Ptr() != nil {
 		t.Errorf("null budget: %+v", p.BudgetMinor)
 	}
@@ -541,7 +538,7 @@ func TestLinkTokensVerifyWithPreviousSecret(t *testing.T) {
 	if cur != newSigner(newSecret).Token(link, tenant, exp) {
 		t.Fatal("new links must be signed with the current secret")
 	}
-	if _, err := newSigner(newSecret).Verify(old, t0); !errors.Is(err, errBadToken) {
+	if _, err := newSigner(newSecret).Verify(old, t0); !errors.Is(err, linktoken.ErrBad) {
 		t.Fatalf("the old secret dropped: %v", err)
 	}
 	if !rotated.Derives(old, link, tenant, exp) || !rotated.Derives(cur, link, tenant, exp) || rotated.Derives(cur, link, ids.New(), exp) {
@@ -554,7 +551,7 @@ func TestLinkTokens(t *testing.T) {
 	link, tenant := ids.New(), ids.New()
 	exp := t0.Add(72 * time.Hour).Truncate(time.Second)
 	tok := s.Token(link, tenant, exp)
-	if len(tok) != tokenEncedLen || strings.ContainsAny(tok, "+/=") {
+	if len(tok) != linktoken.EncodedLen || strings.ContainsAny(tok, "+/=") {
 		t.Fatalf("token shape: %q", tok)
 	}
 	if strings.Contains(tok, tenant.String()) || strings.Contains(tok, link.String()) {
@@ -564,7 +561,7 @@ func TestLinkTokens(t *testing.T) {
 	if err != nil || p.LinkID != link || p.TenantID != tenant || !p.ExpiresAt.Equal(exp) {
 		t.Fatalf("verify: %+v %v", p, err)
 	}
-	if p, err := s.Verify(tok, exp.Add(2*time.Second)); !errors.Is(err, errTokenExpired) || p.TenantID != tenant {
+	if p, err := s.Verify(tok, exp.Add(2*time.Second)); !errors.Is(err, linktoken.ErrExpired) || p.TenantID != tenant {
 		t.Fatalf("expired: %+v %v", p, err)
 	}
 	// forgery: flip each position; wrong secret; a checkout-domain token must not verify
@@ -579,15 +576,15 @@ func TestLinkTokens(t *testing.T) {
 			t.Fatalf("tampered token accepted (position %d)", i)
 		}
 	}
-	if _, err := newSigner("another-secret-of-sufficient-length-1").Verify(tok, t0); !errors.Is(err, errBadToken) {
+	if _, err := newSigner("another-secret-of-sufficient-length-1").Verify(tok, t0); !errors.Is(err, linktoken.ErrBad) {
 		t.Fatalf("wrong secret: %v", err)
 	}
-	for _, bad := range []string{"", "abc", strings.Repeat("A", tokenEncedLen), strings.Repeat("!", tokenEncedLen)} {
-		if _, err := s.Verify(bad, t0); !errors.Is(err, errBadToken) {
+	for _, bad := range []string{"", "abc", strings.Repeat("A", linktoken.EncodedLen), strings.Repeat("!", linktoken.EncodedLen)} {
+		if _, err := s.Verify(bad, t0); !errors.Is(err, linktoken.ErrBad) {
 			t.Errorf("garbage %q: %v", bad, err)
 		}
 	}
-	if !tokenMatches(tok, hashToken(tok)) || tokenMatches(tok+"x", hashToken(tok)) {
+	if !linktoken.Matches(tok, linktoken.Hash(tok)) || linktoken.Matches(tok+"x", linktoken.Hash(tok)) {
 		t.Error("token hash comparison")
 	}
 }
@@ -596,21 +593,13 @@ func TestLinkTokens(t *testing.T) {
 
 func TestManifestIsValidAndSettingsDefaultsPassTheirSchema(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(m))
 	sch, err := jsonschemax.Compile("play/settings", m.Settings.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults violate the schema: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, sch.Validate(m.Settings.Defaults), "defaults violate the schema")
 	var cfg Settings
 	raw, _ := json.Marshal(m.Settings.Defaults)
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &cfg))
 	if cfg.DefaultVoucherValidityDays != 14 || cfg.VoucherCodeLength != 8 || cfg.AllowAnonymousPlay || cfg.MaxDailyBudgetMinor != 0 {
 		t.Errorf("spec defaults: %+v", cfg)
 	}
@@ -659,9 +648,7 @@ func TestSimulationMatchesConfiguredWeights(t *testing.T) {
 	c := Campaign{ID: ids.New(), Currency: "BDT"}
 	ps := simPrizes()
 	res, err := runSimulation(context.Background(), c, ps, CostModel{250000, 12000}, 0, 0, 100000, false, CryptoIntn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !res.Fair || res.NoPrize != 0 || len(res.Rows) != 4 || res.DegreesFree != 3 {
 		t.Fatalf("simulation: %+v", res)
 	}
@@ -693,9 +680,7 @@ func TestSimulationDetectsABiasedGenerator(t *testing.T) {
 		return v, nil
 	}
 	res, err := runSimulation(context.Background(), c, simPrizes(), CostModel{}, 0, 0, 50000, false, biased)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res.Fair {
 		t.Fatalf("a biased generator passed the fairness check: %+v", res)
 	}
@@ -707,9 +692,7 @@ func TestSimulationRespectsLimits(t *testing.T) {
 	budget := int64(1_000_000) // ৳10 000
 	c := Campaign{ID: ids.New(), Currency: "BDT", BudgetMinor: &budget}
 	res, err := runSimulation(context.Background(), c, ps, CostModel{250000, 12000}, 0, 0, 5000, true, seeded(7))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wins := map[string]int{}
 	for _, r := range res.Rows {
 		wins[r.Label] = r.Wins

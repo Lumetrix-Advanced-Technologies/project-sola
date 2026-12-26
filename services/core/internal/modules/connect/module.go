@@ -33,6 +33,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/flags"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 //go:embed migrations/*.sql
@@ -56,7 +57,7 @@ func publishedEvents() []string {
 		contracts.EventConnectResumed, contracts.EventConnectErrored, contracts.EventConnectOrderImport, contracts.EventConnectListingLink,
 		contracts.EventConnectListingPause, contracts.EventConnectListingResum, contracts.EventConnectOversell,
 		contracts.EventConnectSyncFailed, contracts.EventConnectPayout, contracts.EventConnectPayoutReversed, contracts.EventConnectPushFailed,
-		contracts.EventConnectPrivacy, contracts.EventConnectSourcing, contracts.EventConnectShipmentReady}
+		contracts.EventConnectPrivacy, contracts.EventConnectSourcing, contracts.EventConnectShipmentReady, contracts.EventConnectListingDraftApproved}
 }
 
 func platformFlags(liveDefault bool) []module.FlagSpec {
@@ -88,7 +89,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "See connected channels, listing links, sync runs, imported orders, payouts and oversell alerts"},
 			{Key: PermManage, Description: "Connect and disconnect channels, change their settings, link and publish listings, sync now, source products"},
 		}, m.openPlatformPermissions()...),
-		Settings:     openPlatformSettings(module.SettingsSpec{Schema: settingsSchema(), Defaults: settingsDefaults()}),
+		Settings:     module.SettingsOf[Settings](settings.Include[openSettings]()),
 		Flags:        append(append(platformFlags(true), openPlatformFlags()...), phase2Flags()...),
 		Actions:      append(append(actionSpecs(), openPlatformActions()...), phase2ActionSpecs()...),
 		Publishes:    append(publishedEvents(), openPlatformEvents()...),
@@ -113,6 +114,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.MetaApp](d.Ports, ModuleID, metaAppPort{s: m.svc})
 	ports.ProvideAs[contracts.MetaCatalogReview](d.Ports, ModuleID, metaCatalogReviewPort{s: m.svc})
 	ports.ProvideAs[contracts.ConnectOps](d.Ports, ModuleID, opsPort{s: m.svc})
+	ports.ProvideAs[contracts.ListingTrainingSource](d.Ports, ModuleID, trainingPort{s: m.svc}) // ops: the training export (beta D5)
 	ports.ProvideAs[contracts.ConnectPolicies](d.Ports, ModuleID, policiesPort{s: m.svc})
 	m.svc.registerJobs()
 	m.openPlatformInit(d)

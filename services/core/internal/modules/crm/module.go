@@ -39,44 +39,6 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-// settingsSchema is the JSON Schema of crm's settings (ops-editable).
-var settingsSchema = map[string]any{
-	"type":                 "object",
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"default_pipeline": map[string]any{"type": "string", "minLength": 1, "maxLength": 100,
-			"description": "Name (case-insensitive) or id of the pipeline new deals go to. Created with the default stages when missing."},
-		"dedupe_by_phone": map[string]any{"type": "boolean",
-			"description": "Link a chat identity to the existing contact with the same phone (and fold a chat-only contact into it) instead of keeping duplicates."},
-		"auto_create_deal_from_conversation": map[string]any{"type": "boolean",
-			"description": "Open a deal in the default pipeline when a new conversation starts (needs flag crm.deal_automation). Idempotent per conversation."},
-		"stale_deal_days": map[string]any{"type": "integer", "minimum": 1, "maximum": 365,
-			"description": "An open deal without a stage move or activity for this many days is stale; with crm.deal_automation a follow-up task is created for its owner."},
-		"risk_tagging": map[string]any{"type": "boolean",
-			"description": "Tag contacts \"risk:high\" from the latest owlERP Shield assessment."},
-		"risk_tag_min_score": map[string]any{"type": "integer", "minimum": 0, "maximum": 100,
-			"description": "Shield score (0–100, higher = riskier) at or above which a contact is tagged risk:high; a later lower score removes the tag."},
-		"require_lost_reason": map[string]any{"type": "boolean",
-			"description": "Moving a deal to a lost stage requires a lost reason."},
-		"default_currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$",
-			"description": "ISO 4217 currency for new deals and lifetime value."},
-		"max_merge_batch": map[string]any{"type": "integer", "minimum": 1, "maximum": 100,
-			"description": "Most duplicates folded into one contact per merge request."},
-	},
-}
-
-var settingsDefaults = map[string]any{
-	"default_pipeline":                   defaultSettings.DefaultPipeline,
-	"dedupe_by_phone":                    defaultSettings.DedupeByPhone,
-	"auto_create_deal_from_conversation": defaultSettings.AutoCreateDealFromConversation,
-	"stale_deal_days":                    defaultSettings.StaleDealDays,
-	"risk_tagging":                       defaultSettings.RiskTagging,
-	"risk_tag_min_score":                 defaultSettings.RiskTagMinScore,
-	"require_lost_reason":                defaultSettings.RequireLostReason,
-	"default_currency":                   defaultSettings.DefaultCurrency,
-	"max_merge_batch":                    defaultSettings.MaxMergeBatch,
-}
-
 var uuidSchema = map[string]any{"type": "string", "format": "uuid",
 	"pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}
 
@@ -98,7 +60,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermActivityManage, Description: "Log calls, notes and messages; create and complete tasks and meetings"},
 			{Key: PermSegmentManage, Description: "Create, edit and delete segments"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagSegments, Description: "Rule-based contact segments (list, preview, members)", Default: true},
 			{Key: FlagDealAutomation, Description: "Automations: stale-deal follow-up tasks, hand-off tasks, deals from conversations (with the setting)", Default: true},
@@ -121,6 +83,10 @@ func (m *Module) Manifest() module.Manifest {
 				Dangerous:   true, Scope: module.ScopeTenant,
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"contact_id"},
 					"properties": map[string]any{"contact_id": uuidSchema}}},
+			{Key: ActionRewrapPepper, Title: "Rewrap phone pseudonyms with the current pepper",
+				Description: "After a pepper rotation (OWLETLY_PII_PEPPER with a new first version): re-derives phone_hmac of every contact that still carries an older pepper_version, all workspaces, in batches. The hourly job does the same; this runs it now and reports what is left. Safe to repeat.",
+				Scope:       module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
 			{Key: ActionEnsureDefaultPipeline, Title: "Provision the default pipeline",
 				Description: "Creates the default pipeline (New → Qualified → Quoted → Negotiation → Won / Lost) when the workspace has none. Safe to repeat.",
 				Scope:       module.ScopeTenant,
@@ -130,7 +96,8 @@ func (m *Module) Manifest() module.Manifest {
 			EventDealCreated, EventDealStageChanged, EventDealWon, EventDealLost},
 		Consumes: []string{EvSalesOrderAll, EvSalesReturnAll, EvSalesQuoteAll, EvShieldAssessment, EvConversationStarted, EvConversationHandedOff,
 			EvIdentityTenantCreated, EvOpsTenantCreated},
-		Metrics: []string{"crm_contacts_created_total", "crm_contacts_merged_total", "crm_deal_stage_moves_total", "crm_events_consumed_total"},
+		Metrics: []string{"crm_contacts_created_total", "crm_contacts_merged_total", "crm_deal_stage_moves_total", "crm_events_consumed_total",
+			"crm_pepper_rewrapped_total"},
 	}
 }
 
@@ -143,6 +110,10 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
 	d.Jobs.Register(jobStaleDeal, m.svc.staleCheck, jobs.WithMaxAttempts(5), jobs.WithTimeout(time.Minute))
+	// the pepper rewrap (ADR-0010 §4): at every worker start, then hourly, it moves contacts to the current pepper
+	// version; idle when every row already carries it (pepper.go)
+	d.Jobs.Register(jobPepperRewrap, m.svc.pepperRewrapJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(pepperRewrapBudget+time.Minute))
+	d.Jobs.Every(jobPepperRewrap, time.Hour)
 	ports.ProvideAs[contracts.Contacts](d.Ports, ModuleID, contactsPort{s: m.svc})
 	ports.ProvideAs[contracts.ChannelContactErasure](d.Ports, ModuleID, erasurePort{s: m.svc})
 	return nil
@@ -164,6 +135,9 @@ type actionInput struct {
 // RunAction implements module.ActionRunner (inputs already schema-validated,
 // confirmation enforced and the call audited by the platform).
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
+	if call.Key == ActionRewrapPepper { // global: every workspace's contacts
+		return m.svc.RewrapPepper(ctx)
+	}
 	if call.TenantID == nil || *call.TenantID == uuid.Nil {
 		return nil, apperr.BadRequest("tenant_required", "crm actions are tenant-scoped")
 	}

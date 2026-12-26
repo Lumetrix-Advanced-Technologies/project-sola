@@ -29,8 +29,10 @@ import (
 // There is no separate cancel URL (CancelURL is unused). On v1.2.0-beta there is no authorise-then-capture: execute
 // must follow the payer's approval promptly.
 //
-// API versions (credential api_version, BUG-0501): v1.2.0-beta (the default, the only one run against bKash's sandbox)
-// or v2, written from bKash's public v2 documentation (wallet/bkash_v2.go) and selected by the platform setting
+// API versions (credential api_version, BUG-0501): v1.2.0-beta (the default) or v2 (wallet/bkash_v2.go). BOTH were
+// built from bKash's public documentation; neither has a recorded run against bKash's sandbox yet — the sandbox run is
+// open (kb/logbook/sandbox-runs.md records the runs; beta plan A9, payments.md §9) and v2 also carries UNCONFIRMED
+// constants (accounts-and-secrets §4.9.1). v2 is selected by the platform setting
 // payments' credentials.bkash.api_version only (operator-only, global or per workspace; billing stays on v1.2.0-beta). It
 // picks the API of new payments: owners operate each payment through the API that made it (payments records it per
 // attempt; BkashBaseURLFor maps an endpoint override between the two). v2 adds Auth & Capture: CaptureManual
@@ -53,6 +55,7 @@ import (
 // bkash setting collection_mode): Recurring stays false and billing sends one pay link (CreatePayment, purpose
 // invoice) per cycle (owletly_managed). Pinned by TestCapabilities (provider_test.go).
 type bkashProvider struct {
+	oneOff
 	w       wallet.Provider
 	mode    string
 	version string // BkashAPIV1 | BkashAPIV2
@@ -131,20 +134,13 @@ func BkashCapabilities(version string) Capabilities {
 	return bkashCapabilities()
 }
 
-func init() { Register(NameBkash, newBkash) }
+func init() { Adapters.Register(NameBkash, newBkash) }
 
 func newBkash(cfg ikit.Config) (Provider, error) {
 	c := ParseCredentials(cfg.Credentials)
-	mode := ModeTest
-	switch c.Mode {
-	case "", ModeTest, "sandbox":
-	case ModeLive:
-		mode = ModeLive
-	default:
-		return nil, ikit.NotConfigured("payment.bkash", "mode must be test or live")
-	}
-	if mode == ModeLive && !c.LiveEnabled {
-		return nil, ErrLiveGated
+	mode, err := railMode("payment.bkash", c)
+	if err != nil {
+		return nil, err
 	}
 	version := BkashAPIV1
 	switch v := strings.TrimSpace(c.APIVersion); v {
@@ -157,16 +153,9 @@ func newBkash(cfg ikit.Config) (Provider, error) {
 	if c.IPNTopicARN != "" && !ValidSNSTopicARN(c.IPNTopicARN) {
 		return nil, ikit.NotConfigured("payment.bkash", "ipn_topic_arn must be an AWS SNS topic ARN (arn:aws:sns:<region>:<account>:<topic>)")
 	}
-	sandbox, production := BkashSandboxURL, BkashProductionURL
+	base := railBase(c, cfg, mode, BkashSandboxURL, BkashProductionURL)
 	if version == BkashAPIV2 {
-		sandbox, production = BkashV2SandboxURL, BkashV2ProductionURL
-	}
-	base := orStr(c.BaseURL, strings.TrimRight(cfg.BaseURL, "/"))
-	if base == "" {
-		base = sandbox
-		if mode == ModeLive {
-			base = production
-		}
+		base = railBase(c, cfg, mode, BkashV2SandboxURL, BkashV2ProductionURL)
 	}
 	if mode == ModeTest && (base == BkashProductionURL || base == BkashV2ProductionURL) {
 		return nil, ikit.NotConfigured("payment.bkash", "the production endpoint needs mode live")
@@ -174,7 +163,7 @@ func newBkash(cfg ikit.Config) (Provider, error) {
 	if (version == BkashAPIV2 && strings.Contains(base, "/"+BkashAPIV1)) || (version == BkashAPIV1 && strings.Contains(base, "/v2/")) {
 		return nil, ikit.NotConfigured("payment.bkash", "base_url is for another bKash API version than api_version "+version)
 	}
-	f, ok := wallet.Lookup(NameBkash)
+	f, ok := wallet.Adapters.Lookup(NameBkash)
 	if !ok {
 		return nil, ikit.NotConfigured("payment.bkash", "wallet bkash client is not registered")
 	}
@@ -189,11 +178,8 @@ func newBkash(cfg ikit.Config) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	return &bkashProvider{w: w, mode: mode, version: version, clk: clk, http: cfg.HTTP, topic: c.IPNTopicARN}, nil
+	clk := cfg.ClockOrReal()
+	return &bkashProvider{oneOff: NameBkash, w: w, mode: mode, version: version, clk: clk, http: cfg.HTTP, topic: c.IPNTopicARN}, nil
 }
 
 // bkashErr maps the wallet client's rejections onto the payment kind's typed errors (outages, credential and
@@ -215,10 +201,12 @@ func (b *bkashProvider) Capabilities() Capabilities { return BkashCapabilities(b
 // APIVersion is the bKash API the adapter speaks (BkashAPIV1 | BkashAPIV2).
 func (b *bkashProvider) APIVersion() string { return b.version }
 
-// fromWallet maps a wallet payment onto an attempt.
-func (b *bkashProvider) fromWallet(p wallet.Payment) Attempt {
+// fromWallet maps a wallet payment (bKash's, Nagad's) onto an attempt: its currency, the amounts in it and the
+// payer's last four digits, and its status. A Nagad payment is captured when Nagad reports Success (there is no
+// separate execute); holds (Authorized, Voided) are bKash v2's.
+func fromWallet(provider, mode string, p wallet.Payment) Attempt {
 	cur := strings.ToUpper(orStr(p.Currency, "BDT"))
-	a := Attempt{Provider: NameBkash, Mode: b.mode, ID: p.ID, PaymentID: p.ID, ChargeID: p.TrxID, Reference: p.MerchantRef,
+	a := Attempt{Provider: provider, Mode: mode, ID: p.ID, PaymentID: p.ID, ChargeID: p.TrxID, Reference: p.MerchantRef,
 		Amount: money.New(p.AmountMinor, cur), AmountCaptured: money.Zero(cur), AmountRefunded: money.Zero(cur),
 		NextAction: NextAction{Type: NextActionNone}, CreatedAt: p.CreatedAt, CapturedAt: p.CompletedAt}
 	if p.PayerPhone != "" {
@@ -226,7 +214,7 @@ func (b *bkashProvider) fromWallet(p wallet.Payment) Attempt {
 		if len(last) > 4 {
 			last = last[len(last)-4:]
 		}
-		a.PaymentMethod = &PaymentMethod{Type: "bkash", Last4: last}
+		a.PaymentMethod = &PaymentMethod{Type: provider, Last4: last}
 	}
 	switch p.Status {
 	case wallet.StatusInitiated:
@@ -235,13 +223,13 @@ func (b *bkashProvider) fromWallet(p wallet.Payment) Attempt {
 			a.NextAction = NextAction{Type: NextActionRedirect, URL: p.RedirectURL}
 		}
 	case wallet.StatusCompleted:
-		a.Status, a.AmountCaptured = StatusCaptured, b.captured(p, cur)
+		a.Status, a.AmountCaptured = StatusCaptured, captured(p, cur)
 	case wallet.StatusAuthorized: // v2: an executed authorisation, held until Capture or Void
 		a.Status = StatusAuthorised
 	case wallet.StatusVoided:
 		a.Status = StatusVoided
 	case wallet.StatusRefunded:
-		a.Status, a.AmountCaptured = StatusRefunded, b.captured(p, cur)
+		a.Status, a.AmountCaptured = StatusRefunded, captured(p, cur)
 		a.AmountRefunded = a.AmountCaptured
 	case wallet.StatusExpired:
 		a.Status = StatusExpired
@@ -253,12 +241,14 @@ func (b *bkashProvider) fromWallet(p wallet.Payment) Attempt {
 	return a
 }
 
+func (b *bkashProvider) fromWallet(p wallet.Payment) Attempt { return fromWallet(NameBkash, b.mode, p) }
+
 // captured is what a completed payment took: a sale its amount; a captured authorisation (v2) what bKash reports as
 // captured (less than the amount after a partial capture: the rest went back to the payer). When bKash does not say
 // (capturedAmount UNCONFIRMED), an authorisation reports nothing captured (zero) rather than its full amount: the owner
 // keeps what the capture call recorded (payments never raises a capture from a zero), and a payment it has no capture
 // for takes the amount (BUG-0501 review).
-func (b *bkashProvider) captured(p wallet.Payment, cur string) money.Amount {
+func captured(p wallet.Payment, cur string) money.Amount {
 	switch {
 	case p.CapturedMinor > 0 && p.CapturedMinor <= p.AmountMinor:
 		return money.New(p.CapturedMinor, cur)
@@ -525,7 +515,8 @@ func (b *bkashProvider) lostRefund(ctx context.Context, lister wallet.RefundList
 
 // RefundOutcomeUnknown is the FailureCode of a PENDING refund whose call failed after it may have reached the provider
 // (a timeout or a connection dropped after it was sent, a 5xx, an unreadable answer), on a provider whose refund call
-// takes no idempotency key (bKash: up to 10 partial refunds per payment). Sending it again could refund the shopper
+// takes no idempotency key (bKash: up to 10 partial refunds per payment), or whose answer, once lost, no later call
+// gives back (SSLCommerz: a 2xx refund answer cut off or empty, BUG-1567). Sending it again could refund the shopper
 // twice, and only the merchant's panel tells whether it was made, so payments hands it to the merchant as a manual
 // refund (confirm with the provider's refund reference, or withdraw it when the panel shows none) instead of re-sending
 // it from the reconcile job. Added 2026-12-18 (BUG-1002).
@@ -649,34 +640,4 @@ func (b *bkashProvider) HoldSubscription(ctx context.Context, in WebhookInput) (
 	}
 	at, _ := time.Parse(time.RFC3339Nano, m.Timestamp) // checked by the verifier
 	return HeldSubscription{Topic: m.TopicArn, ConfirmURL: m.SubscribeURL, MessageID: m.MessageID, SentAt: at}, nil
-}
-
-// ListSettlements implements Provider: tokenized checkout has no settlement API (merchant portal reports).
-func (b *bkashProvider) ListSettlements(context.Context, SettlementQuery) ([]Settlement, error) {
-	return nil, notSupported(NameBkash, "settlement reports")
-}
-
-// CreateCustomer implements Provider (not supported: see the recurring TODO).
-func (b *bkashProvider) CreateCustomer(context.Context, CustomerRequest) (Customer, error) {
-	return Customer{}, notSupported(NameBkash, "customers")
-}
-
-// CreateSubscriptionCheckout implements Provider (not supported: billing sends a pay link per cycle).
-func (b *bkashProvider) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
-	return Attempt{}, notSupported(NameBkash, "subscriptions")
-}
-
-// RetrieveSubscription implements Provider (not supported).
-func (b *bkashProvider) RetrieveSubscription(context.Context, string) (Subscription, error) {
-	return Subscription{}, notSupported(NameBkash, "subscriptions")
-}
-
-// CancelSubscription implements Provider (not supported).
-func (b *bkashProvider) CancelSubscription(context.Context, CancelSubscriptionRequest) (Subscription, error) {
-	return Subscription{}, notSupported(NameBkash, "subscriptions")
-}
-
-// CustomerPortal implements Provider (not supported).
-func (b *bkashProvider) CustomerPortal(context.Context, PortalRequest) (PortalSession, error) {
-	return PortalSession{}, notSupported(NameBkash, "customer portal")
 }

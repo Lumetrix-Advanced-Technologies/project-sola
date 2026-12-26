@@ -171,7 +171,7 @@ failure answers 422 with the code so WooCommerce shows it), `GET|POST /simulator
 Hooks: `POST /hooks/connect/{platform}` (live) and `POST /hooks/connect/simulator` (simulator mode). The verifier gets
 Owletly's app secrets **and the app client id** (`WebhookRequest.ClientID`; Daraz signs app_key + body).
 
-Ports: `contracts.Connect` (`ListConnections`, `ListingsForProduct`) was **removed** on 2026-12-05 (minor fixes): no other module called it. owlKEEPER's agent quotes Owletly's own stock and price whatever channel the buyer writes on (one stock pool) and sends buyers to Owletly's checkout, so "where else is this listed" is not a fact its facts-only guardrail should offer (it would send a chat buyer to a marketplace that charges the shop a commission, and connect keeps the channels' listing ids, not buyer-facing URLs); where a product is listed stays with the owner (Apps & channels, the product editor's Channels tab) and the owner's own assistant (MCP tool `list_product_listings`), both inside connect. A future caller asks for a port shaped to its need. connect provides, since 2026-12-04, **`contracts.MetaApp`** (Owletly's one Meta app from the `meta_catalog` app credentials — app id, secret, `config_id`, `whatsapp_config_id`, `verify_token` extras — and the public origin; cached 30 s, dropped on `connect.set_app_credentials`; closer reads it, [meta.md](../integrations/meta.md) §10);
+Ports: `contracts.Connect` (`ListConnections`, `ListingsForProduct`) was **removed** on 2026-12-05 (minor fixes): no other module called it. owlKEEPER's agent quotes Owletly's own stock and price whatever channel the buyer writes on (one stock pool) and sends buyers to Owletly's checkout, so "where else is this listed" is not a fact its facts-only guardrail should offer (it would send a chat buyer to a marketplace that charges the shop a commission, and connect keeps the channels' listing ids, not buyer-facing URLs); where a product is listed stays with the owner (Apps & channels, the product editor's Channels tab) and the owner's own assistant (MCP tool `list_product_listings`), both inside connect. A future caller asks for a port shaped to its need. connect provides, since 2026-12-04, **`contracts.MetaApp`** (Owletly's one Meta app: app id, secret and verify token from the server environment `OWLETLY_META_*` through the integrations hub (D-1676), the public `config_id` / `whatsapp_config_id` extras and `api_version` from the `meta_catalog` row of `connect.set_app_extras`, and the public origin; cached 30 s, dropped on `connect.set_app_extras`; closer reads it, [meta.md](../integrations/meta.md) §10);
 uses `Orders.ImportOrder / RecordPayment / Transition / AttachTracking / GetOrder`, `OrderRedaction.RedactOrders`,
 `ChannelContactErasure.EraseChannelContacts`, `Inventory.AvailableMany / GetReservation`, `Catalog.*`,
 `Links.IssueOrderLink`, `Ledger.EnsureAccount / Post / ReverseEntry / BalanceOf`, `Invoicing.RecordPayment`, `PaymentRefunds.RefundRecordedPayment`,
@@ -183,7 +183,9 @@ Published (payloads in `internal/contracts/connect.go`; never tokens or buyer PI
 [event-catalog.md §3.17](../event-catalog.md)): `connect.connection.connected | disconnected | paused | resumed | errored`,
 `connect.order.imported`, `connect.listing.linked | paused | resumed | push_failed`, `connect.oversell.detected`,
 `connect.sync.failed`, `connect.payout.recorded | reversed`, `connect.privacy.completed`,
-`connect.sourcing.order_updated`, `connect.order.ready_to_ship`.
+`connect.sourcing.order_updated`, `connect.order.ready_to_ship`, and `connect.listing_draft.approved` (a person
+approved an AI listing draft: ids and the language only, never its text; the autopilot's rule `publish_approved_draft`
+reads it, public beta track C4, [pilot.md](pilot.md) §7).
 
 Consumed: `stock.reservation.created | released | expired`, `stock.move.completed` (→ dirty links, debounced push;
 channel-held links never become dirty), `stock.product.updated` (→ re-publish), `sales.order.dispatched`,
@@ -206,11 +208,17 @@ row's state AFTER the replay: `processed`, `ignored` with its reason (e.g. "the 
 imported: <code>: <message>"), **`connect.dismiss_import`** {order_link_id, reason} (run 4), **`connect.resolve_privacy_review`**
 {connection_id, decision disconnect | keep, reason} (run 4, dangerous: the operator's one action on a flagged Meta catalog
 connection), `connect.rebuild_inventory_push`,
-`connect.disconnect_connection` (dangerous), `connect.kill_connection`, `connect.set_app_credentials` (global,
-dangerous; run 2: `extra` {name → value} for public platform extras such as Amazon `application_id` / `version` /
-`pii_role`, Meta `config_id`, and `extra_secret_env` {name → `OWLETLY_CONNECT_*` variable} for secret extras, sealed;
-`""` removes an extra; secrets never pass through ops or the audit log), `connect.rewrap_secrets` (global; now also
-the sealed extras; **since 2026-12-04 the one platform-wide rewrap**: connect's credentials, app secrets and extras, webhook-endpoint secrets, closer's Meta login / asset tokens and WhatsApp PINs, payments' provider credentials; the answer lists each module (`modules: [{module, installed, rewrapped, error?}]`) and the action fails if any value cannot be opened, so the old key is kept until it succeeds), **`connect.ensure_webhooks`** {connection_id} (run 2: register the platform's webhooks again).
+`connect.disconnect_connection` (dangerous), `connect.kill_connection`, `connect.set_app_extras` (global, dangerous;
+**since D-1676 (2026-12-22) Owletly's app itself — id and secrets — lives in the server environment as
+`OWLETLY_<PLATFORM>_*`, read by `appCreds` through the integrations hub (`applyPlatformApp`, `platformProvider`), and
+this action keeps only what is not a credential**: `extra` {name → value} for public extras such as Amazon `version` /
+`pii_role`, Meta `config_id` / `whatsapp_config_id`, Google `token_url` (`""` removes one; they merge into the stored
+ones) and the `api_version` override; its schema has no `client_id`, `client_secret_env`, `webhook_secret_env` or
+`extra_secret_env` (400 `validation_failed`). It replaced `connect.set_app_credentials` on 2026-12-22 (CRED-2), whose
+sealing flow read `OWLETLY_CONNECT_*` variables into the row; migration 0053 dropped the `client_id`,
+`sealed_client_secret`, `sealed_webhook_secret`, `client_secret_hint`, `sealed_extra` and `secret_envs` columns, so
+nothing of the app is in the database), `connect.rewrap_secrets` (global; **since 2026-12-04 the one platform-wide
+rewrap**: connect's connection credentials, webhook-endpoint secrets, closer's Meta login / asset tokens and WhatsApp PINs, merchants' payment credentials; the answer lists each module (`modules: [{module, installed, rewrapped, error?}]`) and the action fails if any value cannot be opened, so the old key is kept until it succeeds), **`connect.ensure_webhooks`** {connection_id} (run 2: register the platform's webhooks again).
 
 Global-only settings: `open_platform.mcp_ip_rate_per_minute` carries `"x-global-only": true` in the schema; since run 4
 the settings store refuses it on a workspace layer (422 `settings_invalid`, field code `global_only`) and ops' settings
@@ -232,7 +240,7 @@ connections (BUG-0701).
 | Route | Permission | Answer |
 |---|---|---|
 | `GET /connect/platforms` | `ops.integration.read` | every profile (pinned `api_version`, `live_gate`, `docs`, capabilities, `rate_limit` notes, scopes, settings specs), `live_adapter` (a live adapter is registered), `app_configured`, `api_version_override`, the platform flag (`key`, `default`, `global`, `effective`), live `connections` and `errors` across workspaces |
-| `GET /connect/app-credentials` | `ops.integration.read` | per platform: `configured`, `client_id`, `api_version`, `client_secret` / `webhook_secret` `{set, hint ••••last4, key_id, source env \| db, env, env_present, env_matches}` (env_matches false = the variable changed since; run `connect.set_app_credentials` again), `extras` (public and secret, all masked), `source` db \| none, `updated_at` / `updated_by`, `meta_app` for Owletly's one Meta app |
+| `GET /connect/app-credentials` | `ops.integration.read` | per platform: `configured` (the environment holds the app), `client_id`, `api_version` (the override), `client_secret` / `webhook_secret` `{set, hint ••••last4, source platform_env, env}` (`env` = the `OWLETLY_<PLATFORM>_*` variable, D-1676; nothing is sealed since CRED-2), `extras` (the row's public extras `source: db` and the environment's `application_id` / `verify_token` `source: platform_env`, all masked), `source` platform_env \| none, `env` `{provider, configured, variables, set}` (the environment's section, names only; a half-set section shows which variable is missing), `updated_at` / `updated_by` of the extras row, `meta_app` for Owletly's one Meta app |
 | `GET /connect/meta/data-deletions?status=&code=&before=&limit=` | `ops.integration.read` | Meta data deletion requests (closer, `contracts.MetaPrivacy`): code, kind, status, workspace ids, counters, `catalog_flagged`, attempts, last error, and the `catalog_reviews` (connections flagged for that code); `next_before` pages |
 | `GET /connect/privacy-reviews?ref=` | `ops.integration.read` | connections waiting for a privacy review across workspaces (ids, platform, status, reason, reference) |
 | `GET /tenants/{tid}/connect/connections[?include_disconnected=false]` | `ops.tenant.read` (audited) | the workspace's connections with health — **disconnected ones included by default** |
@@ -442,14 +450,15 @@ carry counts only. Platform data serves the merchant only and is never used to t
    `PrivacyDecoder` when the platform sends privacy requests; report `Variant.ChannelHeld` /
    `InventoryResult.ChannelHeld`, `Listing.Issues`, `ExternalOrder.Tax` and `ChannelFee` where the platform has them.
 3. Contract tests `<platform>_test.go` against official request / response shapes (httptest only).
-4. Live gate: register the app, `connect.set_app_credentials` (with `extra` where needed), register
-   `<callback_base_url>/public/v1/connect/oauth/callback`, switch the flag on.
+4. Live gate: register the app, set `OWLETLY_<PLATFORM>_*` in the server's `.env` (D-1676; `connect.set_app_extras`
+   only for public `extra`s where needed), register `<callback_base_url>/public/v1/connect/oauth/callback`, switch the
+   flag on.
 
 ## 12. Testing
 
 `connect`: `TestConnect`, `TestConnectRLSIsolation`, `TestConnectAuthz`, `TestConnectWebhookSecurity`,
 `TestConnectCallbackSafety`, `TestConnectKillSwitchesAndPause`, `TestConnectRefreshThrottleAndRevocation`,
-`TestConnectCatalogMatching`, `TestConnectAppCredentialsAndRewrap`, `TestConnectSeedDemoIsIdempotent`; run 2:
+`TestConnectCatalogMatching`, `TestConnectAppExtrasAndRewrap` (`TestConnectAppCredentialsAndRewrap` went with the sealing flow, D-1676), `TestConnectSeedDemoIsIdempotent`; run 2:
 `TestConnectPayoutLifecycle`, `TestConnectChannelTaxAndFees`, `TestConnectChannelHeldAndFailedPush`,
 `TestConnectHistoryPolicy`, `TestConnectPlatformSettingsAndShopIDs`, `TestConnectAPIKeyPaste`,
 `TestConnectWebhookRegistration`, `TestConnectReadyToShip`, `TestConnectSourcingOrders`, `TestConnectPrivacyRequests`,
@@ -532,6 +541,29 @@ Last leftovers (2026-12-05, `leftovers_integration_test.go`): `TestSimulatedOrde
 
 ## 14. Change history
 
+- 2026-12-25 — Public beta D5 part 1 (D-746, D-1685, CF-06): `connect.listing_drafts.provenance`
+  (`contracts.ListingDraftProvenance`: the platform a draft's product facts were imported from — a product created from
+  a channel listing, one of a connection whose catalog the channel leads, a supplier offer's product with the attribute
+  `source` — else `model:<writer>` when a model Owletly does not run wrote it, else `owletly`) and `training_consent`
+  (CHECK: consent only on `owletly` rows), written once with the draft (consent from closer's `contracts.TrainingPolicy`
+  as it is written; `training.go`), migration 0054 (backfill: platform → never, and no historic draft `owletly`); `contracts.ListingTrainingSource`
+  offers the consented first-party drafts (not rejected or superseded, the copy de-identified) to ops' export
+  ([closer.md](closer.md) §15). Test: `TestListingDraftTrainingProvenance`.
+- 2026-12-25 — Beta D5a review (CF-06): `PATCH /listing-drafts/{id}` by anything but a person signed in as themselves
+  (an API key, an OAuth or MCP client, an agent) turns a first-party draft into `model:api` with consent `never`
+  (`contracts.EditedProvenance`), so a rewritten draft leaves the training source; a person's edit keeps the draft's
+  provenance and consent, and a platform's draft keeps its platform. The 0054 backfill now fails closed: a historic
+  draft is labelled with the platform of a link on its product itself, else `model:<writer>`, else `unknown`. It is
+  never `owletly`, because the links on the product's variants and the supplier attribute live in stock's schema,
+  which a connect migration does not read. Tests `TestListingDraftEditedByAnOutsideClient`,
+  `TestListingDraftBackfillFailsClosed` (runs the migration's statement).
+- 2026-12-25 — Public beta D1 (D-1686): the Owletly shopper notice a WooCommerce checkout showed reaches the order.
+  Owletly's snippet (shield `GET /v1/shield/network-notice`) writes order meta `_owletly_network_notice_version`; the
+  WooCommerce adapter reads it into `ExternalOrder.NoticeVersion` (the simulator's `notice_version` order lever, WooCommerce
+  only), and the import puts it on `contracts.MarketplaceRef.NoticeVersion` (the sales order's
+  `source.marketplace.notice_version`, which keeps only a version the shopper pages have shown), where shield decides
+  per order whether the shop's order may reach the network. Tests `TestWooOrderCarriesItsShopperNotice` (a malformed
+  meta value included), commerce `TestWooOrderCarriesTheShopperNotice`.
 - 2026-12-18 — BUG-0490 (international checkout, founders' default under D-1097): a channel order shipped outside
   Bangladesh is imported with its international address (`line2`, `city`, `region`, the channel's country) instead of
   a district and division made from its city and state (`toAddress`), and a dropshipped order of a workspace outside
@@ -805,5 +837,15 @@ The merchant's side of §15.1-§15.8 in Apps & channels (`apps/console/src/modul
 | Connection → Orders | A dismissal answered 202 (the channel may have paid it out): "sent to Owletly's team", and the row says the dismissal was asked, by whom and why, until ops decides | `components/DismissImportDialog.tsx`, `pages/detail/Orders.tsx` |
 
 Tests: `pages/phase2.test.tsx` (words, last unit, safety buffer, reconciliation, settlement import, home queues and
-assist requests, P2i notice, account move, channel-held stock, trusted suppliers), `pages/pages.test.tsx` (202
-dismissal, unmapped locations, the WooCommerce shop code and "Assist me"), `lib/lib.test.ts` (settings patch). Browser walk at 1280 and 375 px (2026-12-08).
+assist requests, P2i notice, account move, channel-held stock, trusted suppliers), `pages/pages.test.tsx` and
+`pages/channels.test.tsx` (202 dismissal, unmapped locations, the WooCommerce shop code and "Assist me"), `lib/lib.test.ts` (settings patch). Browser walk at 1280 and 375 px (2026-12-08).
+- 2026-12-22 — D-1676 (platform credentials in the server environment): `appCreds` applies the hub's
+  `OWLETLY_<PLATFORM>_*` app over the sealed row — with no row at all the environment alone configures the platform
+  (`TestPlatformEnvConfiguresWithoutSealedRow`: the MetaApp port, `GET /v1/connect/meta` `app_source: platform_env`,
+  the platforms list, the ops read views); `OWLETLY_META_APP_ID` is required with the secret (the environment holds
+  the whole app); since CRED-2 (2026-12-22) `connect.set_app_extras` keeps public extras and `api_version` only for
+  every platform (no credential field exists: `TestSetAppExtrasHasNoCredentialFields`, `TestConnectAppExtrasAndRewrap`;
+  migration 0053 dropped the credential columns: `TestAppCredentialsMigrationDropsSecrets`); `GET /ops/v1/connect/app-credentials` reports `source: platform_env`
+  with variable names and hints and an `env` section per platform. Whop's webhook secret (`ws_…`) is
+  `OWLETLY_WHOP_WEBHOOK_SECRET` (optional in the `whop` block; `TestPlatformEnvWhopWebhookSecret`), closed with the
+  review of the same day.

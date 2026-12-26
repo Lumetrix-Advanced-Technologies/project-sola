@@ -23,6 +23,7 @@ import (
 type orderFacts struct {
 	OrderID           uuid.UUID
 	Number            string
+	BranchID          *uuid.UUID // the order's branch (nil on events older than branches: the default branch)
 	ContactID         *uuid.UUID
 	Currency          string
 	VATInclusive      bool
@@ -100,6 +101,7 @@ func parseTaxCode(code string) int {
 type salesOrderPayload struct {
 	OrderID             uuid.UUID  `json:"order_id"`
 	Number              string     `json:"number"`
+	BranchID            *uuid.UUID `json:"branch_id"` // the order's branch (beta B1); absent on events older than it
 	ContactID           *uuid.UUID `json:"contact_id"`
 	Currency            string     `json:"currency"`
 	VATInclusive        bool       `json:"vat_inclusive"`
@@ -154,7 +156,7 @@ func firstNonEmpty(ps ...*string) string {
 
 // facts converts the payload; at is the event's occurred_at fallback for the business date.
 func (p salesOrderPayload) facts(at time.Time) orderFacts {
-	f := orderFacts{OrderID: p.OrderID, Number: p.Number, ContactID: p.ContactID, Currency: strings.ToUpper(p.Currency),
+	f := orderFacts{OrderID: p.OrderID, Number: p.Number, BranchID: p.BranchID, ContactID: p.ContactID, Currency: strings.ToUpper(p.Currency),
 		VATInclusive: p.VATInclusive, PaymentMethod: p.PaymentMethod, Courier: firstNonEmpty(p.Courier),
 		TrackingID: firstNonEmpty(p.TrackingID), LinesTruncated: p.LinesTruncated, DeliveryMinor: p.DeliveryChargeMinor,
 		TaxMinor: p.TaxMinor, TotalMinor: p.TotalMinor, CODCollectedMinor: p.CODCollectedMinor,
@@ -196,6 +198,10 @@ func factsFromSnapshot(o contracts.OrderSnapshot, at time.Time) orderFacts {
 	f := orderFacts{OrderID: o.ID, Number: o.Number, ContactID: o.ContactID, Currency: strings.ToUpper(o.Currency),
 		PaymentMethod: o.PaymentMethod, Courier: o.Courier, TrackingID: o.TrackingID, DeliveryMinor: o.Totals.Delivery.Minor,
 		TaxMinor: o.Totals.Tax.Minor, TotalMinor: o.Totals.Total.Minor, Date: DateOf(at)}
+	if o.BranchID != uuid.Nil {
+		id := o.BranchID
+		f.BranchID = &id
+	}
 	weights := make([]int64, len(o.Lines))
 	for i, l := range o.Lines {
 		weights[i] = l.LineTotal.Minor
@@ -399,7 +405,7 @@ func (s *service) invoiceOrderTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, 
 	inc := f.VATInclusive
 	inv, _, err := s.createInvoiceTx(ctx, tx, tid, InvoiceInput{Kind: KindOutInvoice, ContactID: f.ContactID, PartnerName: partner,
 		OrderID: &f.OrderID, OrderNumber: f.Number, IssueDate: f.Date, Currency: f.Currency, TaxInclusive: &inc, Ref: f.Number,
-		Lines: lines, Post: true, sourceModule: "sales", sourceRef: refInvoice(f.OrderID), automated: true})
+		Lines: lines, Post: true, BranchID: f.BranchID, sourceModule: "sales", sourceRef: refInvoice(f.OrderID), automated: true})
 	if err != nil {
 		return inv, false, err
 	}
@@ -454,18 +460,25 @@ func (s *service) postOrderCOGS(ctx context.Context, tx pgx.Tx, tid uuid.UUID, s
 	if !complete {
 		memo += " (lines without unit cost excluded)"
 	}
-	return s.postSimple(ctx, tx, tid, companyID, "MISC", f.Date, f.Number, memo, "cogs", &f.OrderID, refCOGS(f.OrderID),
-		st.Accounts.COGS, st.Accounts.Inventory, cost, nil)
+	return s.postSimpleIn(ctx, tx, tid, companyID, "MISC", f.Date, f.Number, memo, "cogs", &f.OrderID, refCOGS(f.OrderID),
+		st.Accounts.COGS, st.Accounts.Inventory, cost, nil, f.BranchID)
 }
 
-// postSimple posts a two-line automated entry Dr debitCode / Cr creditCode.
+// postSimple posts a two-line automated entry Dr debitCode / Cr creditCode under the workspace's default branch.
 func (s *service) postSimple(ctx context.Context, tx pgx.Tx, tid, companyID uuid.UUID, journal string, date Date, ref, memo, sourceType string,
 	sourceID *uuid.UUID, sourceRef, debitCode, creditCode string, amount int64, contact *uuid.UUID) error {
+	return s.postSimpleIn(ctx, tx, tid, companyID, journal, date, ref, memo, sourceType, sourceID, sourceRef, debitCode, creditCode, amount, contact, nil)
+}
+
+// postSimpleIn is postSimple reported under branch (nil = the default branch): the order's branch for order
+// postings, the operation's for stock moves (beta B1).
+func (s *service) postSimpleIn(ctx context.Context, tx pgx.Tx, tid, companyID uuid.UUID, journal string, date Date, ref, memo, sourceType string,
+	sourceID *uuid.UUID, sourceRef, debitCode, creditCode string, amount int64, contact, branch *uuid.UUID) error {
 	if amount <= 0 {
 		return nil
 	}
 	_, err := s.postTx(ctx, tx, tid, PostInput{CompanyID: companyID, JournalCode: journal, Date: date, Ref: ref, Memo: memo,
-		SourceModule: sourceBooks, SourceType: sourceType, SourceID: sourceID, SourceRef: sourceRef, Automated: true,
+		SourceModule: sourceBooks, SourceType: sourceType, SourceID: sourceID, SourceRef: sourceRef, Automated: true, BranchID: branch,
 		Lines: []PostLine{{AccountCode: debitCode, Debit: amount, ContactID: contact}, {AccountCode: creditCode, Credit: amount, ContactID: contact}}})
 	return err
 }
@@ -603,7 +616,7 @@ func (s *service) orderClosed(ctx context.Context, tx pgx.Tx, tid uuid.UUID, f o
 		}
 	}
 	if f.ReturnFeeMinor > 0 {
-		if err := s.bookReturnFee(ctx, tx, tid, st, f.OrderID, f.Number, f.Courier, f.ReturnFeeMinor, f.Date); err != nil {
+		if err := s.bookReturnFee(ctx, tx, tid, st, f.OrderID, f.Number, f.Courier, f.ReturnFeeMinor, f.Date, f.BranchID); err != nil {
 			return err
 		}
 	}
@@ -617,7 +630,7 @@ func (s *service) orderClosed(ctx context.Context, tx pgx.Tx, tid uuid.UUID, f o
 // bookReturnFee posts the courier return charge: Dr RTO losses / Cr courier receivable (netted from the next
 // payout) or courier payable (setting return_fee_credit). Shared key with shield.parcel.returned.
 func (s *service) bookReturnFee(ctx context.Context, tx pgx.Tx, tid uuid.UUID, st Settings, orderID uuid.UUID, number, courier string,
-	amount int64, date Date) error {
+	amount int64, date Date, branch *uuid.UUID) error {
 	c, err := s.company(ctx, tx, tid, uuid.Nil)
 	if err != nil {
 		return err
@@ -626,8 +639,8 @@ func (s *service) bookReturnFee(ctx context.Context, tx pgx.Tx, tid uuid.UUID, s
 	if st.ReturnFeeCredit == ReturnFeeCourierPayable {
 		credit = st.Accounts.CourierPayable
 	}
-	return s.postSimple(ctx, tx, tid, c.ID, "COD", date, number, "Courier return charge for order "+number, "return_fee", &orderID,
-		refReturnFee(orderID), st.Accounts.RTOLoss, credit, amount, nil)
+	return s.postSimpleIn(ctx, tx, tid, c.ID, "COD", date, number, "Courier return charge for order "+number, "return_fee", &orderID,
+		refReturnFee(orderID), st.Accounts.RTOLoss, credit, amount, nil, branch)
 }
 
 // applyAdvancePolicy forfeits (retain) the unapplied customer advances of an order, or keeps them as a

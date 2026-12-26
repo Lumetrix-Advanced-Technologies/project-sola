@@ -61,6 +61,10 @@ func (m *Module) routes(r chi.Router) {
 	r.With(settings).Post("/channel-accounts", httpx.H(m.connectAccount))
 	r.With(settings).Delete("/channel-accounts/{id}", httpx.H(m.disconnectAccount))
 
+	// the owner's training-data opt-in (beta D5; owner-only inside, audited)
+	r.With(read).Get("/training-consent", httpx.H(m.getTrainingConsent))
+	r.Put("/training-consent", httpx.H(m.putTrainingConsent))
+
 	r.With(manage).Post("/sandbox/messages", httpx.H(m.sandboxMessage))
 	r.With(manage).Post("/sandbox/reset", httpx.H(m.sandboxReset))
 }
@@ -71,25 +75,11 @@ type cursorPos struct {
 }
 
 func pageCursor(r *http.Request) (int, *time.Time, uuid.UUID, error) {
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return 0, nil, uuid.Nil, err
-	}
-	var c cursorPos
-	has, err := httpx.DecodeCursor(cursor, &c)
-	if err != nil || !has {
+	limit, c, err := httpx.PageAfter[cursorPos](r)
+	if err != nil || c == nil {
 		return limit, nil, uuid.Nil, err
 	}
 	return limit, &c.At, c.ID, nil
-}
-
-func userIDPtr(r *http.Request) *uuid.UUID {
-	p, ok := httpx.PrincipalFrom(r.Context())
-	if !ok || p.UserID == uuid.Nil {
-		return nil
-	}
-	id := p.UserID
-	return &id
 }
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
@@ -106,15 +96,7 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	o, err := m.svc.Overview(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.Call(w, r, m.svc.Overview)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -147,7 +129,7 @@ func (m *Module) listConversations(w http.ResponseWriter, r *http.Request) error
 	switch a := q.Get("assignee"); a {
 	case "":
 	case "me":
-		f.AssigneeID = userIDPtr(r)
+		f.AssigneeID = httpx.CallerUserID(r)
 		if f.AssigneeID == nil {
 			return apperr.Invalid("invalid filter", apperr.Field("assignee", "invalid", "assignee=me needs a user credential"))
 		}
@@ -174,41 +156,21 @@ func (m *Module) listConversations(w http.ResponseWriter, r *http.Request) error
 		f.Sandbox = &sb
 	}
 	rows, err := m.svc.ListConversations(r.Context(), tid, f, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(c Conversation) any {
+	return httpx.ReplyPage(w, rows, limit, err, func(c Conversation) any {
 		at := c.CreatedAt
 		if c.LastMessageAt != nil {
 			at = *c.LastMessageAt
 		}
 		return cursorPos{At: at, ID: c.ID}
-	}))
-}
-
-func (m *Module) convParams(r *http.Request) (uuid.UUID, uuid.UUID, error) {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return uuid.Nil, uuid.Nil, err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	return tid, id, err
+	})
 }
 
 func (m *Module) getConversation(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.GetConversation(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, m.svc.GetConversation)
 }
 
 func (m *Module) listMessages(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -217,16 +179,13 @@ func (m *Module) listMessages(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.ListMessages(r.Context(), tid, id, at, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(x Message) any { return cursorPos{At: x.CreatedAt, ID: x.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(x Message) any { return cursorPos{At: x.CreatedAt, ID: x.ID} })
 }
 
 // messageAttachment serves a message's photo from the channel provider (media.go, BUG-1044): the bytes with their
 // sniffed image type, cacheable by this browser only, never sniffed or run as a document.
 func (m *Module) messageAttachment(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -251,18 +210,15 @@ func (m *Module) messageAttachment(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) sendMessage(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
 	var in SendInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.IdempotencyKey == "" {
 		in.IdempotencyKey = r.Header.Get("Idempotency-Key")
 	}
-	msg, err := m.svc.SendHuman(r.Context(), tid, id, userIDPtr(r), in)
+	msg, err := m.svc.SendHuman(r.Context(), tid, id, httpx.CallerUserID(r), in)
 	if err != nil {
 		if contracts.IsTokensExhausted(err) { // action tokens (usage.go): 422, the paused template stays failed in the thread
 			return err
@@ -277,120 +233,72 @@ func (m *Module) sendMessage(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) markRead(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.MarkRead(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, m.svc.MarkRead)
 }
 
 func (m *Module) assign(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		UserID *uuid.UUID `json:"user_id"`
 		Me     bool       `json:"me"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.Me {
-		in.UserID = userIDPtr(r)
+		in.UserID = httpx.CallerUserID(r)
 	}
 	c, err := m.svc.Assign(r.Context(), tid, id, in.UserID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) autopilot(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.Enabled == nil {
 		return apperr.Invalid("invalid request", apperr.Field("enabled", "required", "enabled is required"))
 	}
 	c, err := m.svc.SetAutopilot(r.Context(), tid, id, *in.Enabled)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) takeover(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.TakeOver(r.Context(), tid, id, userIDPtr(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Conversation, error) {
+		return m.svc.TakeOver(ctx, tid, id, httpx.CallerUserID(r))
+	})
 }
 
 func (m *Module) setStatus(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Status string `json:"status"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	c, err := m.svc.SetStatus(r.Context(), tid, id, in.Status)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) closeConversation(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Outcome string `json:"outcome"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	c, err := m.svc.Close(r.Context(), tid, id, in.Outcome)
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, c)
+	c, err := m.svc.Close(r.Context(), tid, id, in.Outcome)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) reopen(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.Reopen(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, m.svc.Reopen)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -409,50 +317,19 @@ func (m *Module) listQuickReplies(w http.ResponseWriter, r *http.Request) error 
 	if out == nil {
 		out = []QuickReply{}
 	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.OK(w, httpx.ListOf(out))
 }
 
 func (m *Module) createQuickReply(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in QuickReplyInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	q, err := m.svc.CreateQuickReply(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, q)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateQuickReply)
 }
 
 func (m *Module) updateQuickReply(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	var in QuickReplyInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	q, err := m.svc.UpdateQuickReply(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, q)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateQuickReply)
 }
 
 func (m *Module) deleteQuickReply(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteQuickReply(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeleteQuickReply)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -469,35 +346,17 @@ func (m *Module) listBroadcasts(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.ListBroadcasts(r.Context(), tid, r.URL.Query().Get("status"), at, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(b Broadcast) any { return cursorPos{At: b.CreatedAt, ID: b.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(b Broadcast) any { return cursorPos{At: b.CreatedAt, ID: b.ID} })
 }
 
 func (m *Module) createBroadcast(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in BroadcastInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	b, err := m.svc.CreateBroadcast(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, b)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateBroadcast)
 }
 
 func (m *Module) previewAudience(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var a Audience
-	if err := httpx.Decode(r, &a); err != nil {
+	tid, err := httpx.TenantAndBody(r, &a)
+	if err != nil {
 		return err
 	}
 	ids, err := m.svc.ResolveAudience(r.Context(), tid, a)
@@ -515,78 +374,35 @@ func (m *Module) previewAudience(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) getBroadcast(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	b, err := m.svc.GetBroadcast(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, b)
+	return httpx.CallID(w, r, m.svc.GetBroadcast)
 }
 
 func (m *Module) updateBroadcast(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	var in BroadcastInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	b, err := m.svc.UpdateBroadcast(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, b)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateBroadcast)
 }
 
 func (m *Module) deleteBroadcast(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteBroadcast(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeleteBroadcast)
 }
 
 func (m *Module) sendBroadcast(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		ScheduledAt *time.Time `json:"scheduled_at"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	b, err := m.svc.SendBroadcast(r.Context(), tid, id, in.ScheduledAt)
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusAccepted, b)
+	b, err := m.svc.SendBroadcast(r.Context(), tid, id, in.ScheduledAt)
+	return httpx.ReplyStatus(w, http.StatusAccepted, b, err)
 }
 
 func (m *Module) cancelBroadcast(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	b, err := m.svc.CancelBroadcast(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, b)
+	return httpx.CallID(w, r, m.svc.CancelBroadcast)
 }
 
 func (m *Module) listRecipients(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -595,10 +411,7 @@ func (m *Module) listRecipients(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.ListRecipients(r.Context(), tid, id, r.URL.Query().Get("status"), at, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(x Recipient) any { return cursorPos{At: x.CreatedAt, ID: x.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(x Recipient) any { return cursorPos{At: x.CreatedAt, ID: x.ID} })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -606,43 +419,15 @@ func (m *Module) listRecipients(w http.ResponseWriter, r *http.Request) error {
 // ---------------------------------------------------------------------------------------------
 
 func (m *Module) listAccounts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.ListAccounts(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.CallList(w, r, m.svc.ListAccounts)
 }
 
 func (m *Module) connectAccount(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ConnectInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	a, err := m.svc.ConnectAccount(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, a)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.ConnectAccount)
 }
 
 func (m *Module) disconnectAccount(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := m.convParams(r)
-	if err != nil {
-		return err
-	}
-	a, err := m.svc.DisconnectAccount(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.CallID(w, r, m.svc.DisconnectAccount)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -651,10 +436,10 @@ func (m *Module) disconnectAccount(w http.ResponseWriter, r *http.Request) error
 
 // SandboxInput is a synthetic inbound message.
 type SandboxInput struct {
-	Channel        string `json:"channel"`
-	ExternalUserID string `json:"external_user_id"`
+	Channel        string `json:"channel" ts:"! CloserChannel"`
+	ExternalUserID string `json:"external_user_id" ts:"!"`
 	Name           string `json:"name"`
-	Text           string `json:"text"`
+	Text           string `json:"text" ts:"!"`
 	Payload        string `json:"payload"`
 	Referral       *struct {
 		AdID       string `json:"ad_id"`
@@ -664,7 +449,7 @@ type SandboxInput struct {
 		Headline   string `json:"headline"`
 	} `json:"referral"`
 	Attachments []struct {
-		Type string `json:"type"`
+		Type string `json:"type" ts:"! 'audio' | 'file' | 'image' | 'sticker' | 'video'"`
 		URL  string `json:"url"`
 	} `json:"attachments"`
 }
@@ -700,22 +485,12 @@ func (in SandboxInput) validate() error {
 }
 
 func (m *Module) sandboxMessage(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in SandboxInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	if err := in.validate(); err != nil {
-		return err
-	}
-	res, err := m.svc.Sandbox(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Apply(w, r, http.StatusOK, func(ctx context.Context, tid uuid.UUID, in SandboxInput) (TurnResult, error) {
+		if err := in.validate(); err != nil {
+			return TurnResult{}, err
+		}
+		return m.svc.Sandbox(ctx, tid, in)
+	})
 }
 
 // Sandbox injects a synthetic inbound exactly like a webhook (simulator channel) and runs the turn synchronously.
@@ -756,15 +531,12 @@ func (s *service) Sandbox(ctx context.Context, tid uuid.UUID, in SandboxInput) (
 }
 
 func (m *Module) sandboxReset(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Channel        string `json:"channel"`
 		ExternalUserID string `json:"external_user_id"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	cfg, err := m.svc.settings(r.Context(), tid)
@@ -773,7 +545,7 @@ func (m *Module) sandboxReset(w http.ResponseWriter, r *http.Request) error {
 	}
 	var out Conversation
 	err = m.deps.DB.InTenantTx(r.Context(), tid, func(tx pgx.Tx) error {
-		c, ok, err := m.svc.st.findConversation(r.Context(), tx, in.Channel, sandboxAccount, strings.TrimSpace(in.ExternalUserID), true)
+		c, ok, err := m.svc.st.findConversation(r.Context(), tx, in.Channel, sandboxAccountFor(r.Context()), strings.TrimSpace(in.ExternalUserID), true)
 		if err != nil {
 			return err
 		}
@@ -788,8 +560,5 @@ func (m *Module) sandboxReset(w http.ResponseWriter, r *http.Request) error {
 		out = c
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }

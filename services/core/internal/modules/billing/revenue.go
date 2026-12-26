@@ -11,31 +11,30 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
 // Revenue reporting (Owletly's own subscription revenue, founders' requests of 2026-12-02; kb/legal C-REV-1/2, R1) on
 // two levels that always reconcile:
 //
-//   - per SETTLEMENT ACCOUNT, the provider account the money landed in: bKash · patiHash, Nagad · patiHash,
-//     Stripe · Lumetrix (an invoice's account is the provider that collected it; an unpaid invoice is shown under
-//     the account it was last offered on, else its rail's default — it may move to the holder's other account when
-//     paid, its holder never changes);
-//   - per HOLDER entity, the legal entity holding the accounts (the rail's issuer): patiHash (bKash + Nagad),
-//     Lumetrix (Stripe) — the sum of its accounts;
+//   - per SETTLEMENT ACCOUNT, the provider account the money landed in: bKash, Nagad, Stripe (an invoice's account is
+//     the provider that collected it; an unpaid invoice is shown under the account it was last offered on, else its
+//     rail's default — a Bangladesh invoice may move to the other wallet account when paid);
+//   - per HOLDER entity, the legal entity holding the accounts: since D-1675 (ADR-0028) the ONE holder, Lumetrix,
+//     Owletly's sole owner and issuer on every rail — the sum of every account, so one row per currency;
 //
 // each per currency, plan and month, net of VAT / GST (output tax is the holder's liability, not revenue; VAT
 // withheld at source by a Bangladeshi customer is paid VAT, never a receivable), with a total converted into one
-// reporting currency at the dated FX table — labelled a management view, because the holders are different legal
-// entities. Conversions are made per account × currency and summed upwards, so converted accounts add up to their
-// holder and holders to the total exactly. The aggregation is a pure function over facts loaded in one platform
-// read transaction; Reconciliation re-checks every level.
+// reporting currency at the dated FX table — labelled a management view, because currencies are mixed at
+// operator-approved rates. Conversions are made per account × currency and summed upwards, so converted accounts add
+// up to the holder and the holder to the total exactly. Month rows are counted in each RAIL's filing time zone (the
+// Bangladesh rail's Asia/Dhaka, the international rail's). The aggregation is a pure function over facts loaded in one
+// platform read transaction; Reconciliation re-checks every level.
 
 // maxReportDays bounds a report's period (one query loads the whole period).
 const maxReportDays = 400
 
 // managementLabel is printed on every converted total (counsel item Q13 decides the final wording).
-const managementLabel = "Management view (not statutory): the settlement accounts belong to different legal entities of the Owletly team (patiHash: bKash and Nagad; Lumetrix: Stripe); amounts converted at the operator-entered FX rates listed."
+const managementLabel = "Management view (not statutory): Lumetrix's settlement accounts (bKash, Nagad, Stripe) in several currencies, converted at the operator-approved FX rates listed."
 
 // revInvoice is one invoice as the report sees it.
 type revInvoice struct {
@@ -78,21 +77,21 @@ type revFacts struct {
 	FX       fxTable
 }
 
-// holderInfo describes a holder entity (a rail's issuer) from billing's settings.
+// holderInfo describes a rail's holder (the one holder, Lumetrix: ADR-0028) and the rail's filing time zone, from
+// billing's settings (issuer.legal_name; issuer_bd / issuer_intl timezone).
 type holderInfo struct {
 	ID, Entity, Country string
-	Loc                 *time.Location
+	Loc                 *time.Location // the RAIL's zone: month rows and calendar-date periods of its invoices
 }
 
-// holderMap maps a rail to its holder.
+// holderMap maps a rail to its holder and zone.
 type holderMap map[string]holderInfo
 
-// holders maps each rail to its holder (the rail's legal issuer).
+// holders maps each rail to the holder (the same entity for every rail) and its own filing time zone.
 func holders(cfg Settings) holderMap {
 	out := holderMap{}
-	for _, rail := range []string{countrypack.RailBkash, countrypack.RailStripe} {
-		is := cfg.issuer(rail)
-		out[rail] = holderInfo{ID: holderOf(rail), Entity: orStr(is.Entity, is.Name), Country: is.Country, Loc: is.location()}
+	for _, rail := range rails {
+		out[rail] = holderInfo{ID: holderOf(rail), Entity: cfg.holderEntity(), Country: holderCountry, Loc: cfg.issuer(rail).location()}
 	}
 	return out
 }
@@ -104,13 +103,13 @@ func (h holderMap) get(rail string) holderInfo {
 	return holderInfo{ID: holderOf(rail), Entity: rail, Loc: time.UTC}
 }
 
-// Report periods (BUG-0548). Month rows are counted in each holder's time zone, so a period given as calendar dates
-// (RevenueQuery.FromDate / ToDate, normalised to those dates at 00:00 UTC in From / To) is those days in each holder's
+// Report periods (BUG-0548). Month rows are counted in each rail's filing time zone, so a period given as calendar dates
+// (RevenueQuery.FromDate / ToDate, normalised to those dates at 00:00 UTC in From / To) is those days in each rail's
 // zone too: every invoiced, collected, refunded or voided figure then falls in a month inside the period, and a month
-// report (and a closed month) covers each holder's own month. An outstanding balance stays under its invoice's month of
-// issue, which can be earlier than the period (BUG-0992). A period given as instants is the same for every holder.
+// report (and a closed month) covers each rail's own month. An outstanding balance stays under its invoice's month of
+// issue, which can be earlier than the period (BUG-0992). A period given as instants is the same for every rail.
 
-// reportSpan is a report period's bounds for one holder, [from, to).
+// reportSpan is a report period's bounds for one rail, [from, to).
 type reportSpan struct{ from, to time.Time }
 
 func (p reportSpan) has(t time.Time) bool { return within(t, p.from, p.to) }
@@ -127,21 +126,21 @@ func periodSpan(from, to time.Time, local bool, loc *time.Location) reportSpan {
 	return reportSpan{at(from), at(to)}
 }
 
-// span is a rail's holder's bounds of the period.
+// span is a rail's bounds of the period.
 func (h holderMap) span(rail string, from, to time.Time, local bool) reportSpan {
 	return periodSpan(from, to, local, h.get(rail).Loc)
 }
 
-// byHolder maps each holder entity id to its bounds of the period.
-func (h holderMap) byHolder(from, to time.Time, local bool) map[string]reportSpan {
+// byRail maps each rail to its bounds of the period.
+func (h holderMap) byRail(from, to time.Time, local bool) map[string]reportSpan {
 	out := map[string]reportSpan{}
-	for _, x := range h {
-		out[x.ID] = periodSpan(from, to, local, x.Loc)
+	for rail, x := range h {
+		out[rail] = periodSpan(from, to, local, x.Loc)
 	}
 	return out
 }
 
-// envelope covers every holder's bounds (and the UTC ones): the facts a report loads.
+// envelope covers every rail's bounds (and the UTC ones): the facts a report loads.
 func (h holderMap) envelope(from, to time.Time, local bool) reportSpan {
 	e := periodSpan(from, to, local, time.UTC)
 	for _, x := range h {
@@ -181,7 +180,7 @@ func periodDates(fromDate, toDate *string, from, to *time.Time) []apperr.FieldEr
 
 // Fixed display order of holders and accounts (never by size).
 var (
-	holderOrder  = []string{contracts.HolderPatiHash, contracts.HolderLumetrix}
+	holderOrder  = contracts.Holders
 	accountOrder = []string{contracts.AccountBkash, contracts.AccountNagad, contracts.AccountStripe}
 )
 
@@ -318,10 +317,11 @@ func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.T
 		return (q.Holder == "" || q.Holder == holderOf(rail)) && (q.Account == "" || q.Account == account) &&
 			(q.Currency == "" || q.Currency == cur)
 	}
-	// holder-level facts (MRR) under an account filter cover the account's holder
+	// holder-level facts (MRR) under an account filter cover the account's RAIL: a Bangladeshi payer chooses bKash or Nagad at
+	// every payment, so the wallets' future revenue is the Bangladesh rail's (one holder since ADR-0028: the holder alone
+	// would cover every rail)
 	keepHolder := func(rail, cur string) bool {
-		h := holderOf(rail)
-		return (q.Holder == "" || q.Holder == h) && (q.Account == "" || contracts.HolderOfAccount(q.Account) == h) &&
+		return (q.Holder == "" || q.Holder == holderOf(rail)) && (q.Account == "" || railOf(q.Account) == rail) &&
 			(q.Currency == "" || q.Currency == cur)
 	}
 	row := func(rail, account, cur, plan string, at time.Time) *contracts.RevenueRow {
@@ -494,19 +494,19 @@ func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.T
 	rep.Total = convertTotal(q.ReportingCurrency, rep.ByAccount, rep.MRR, f.FX)
 	rep.Reconciliation = reconcile(rep)
 	rep.Notes = []string{
-		"Two levels that reconcile: settlement accounts (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) add up to their holder entity (patiHash, Lumetrix), holders to the currency totals, and the converted accounts to the converted holders and the reporting total.",
-		"An invoice's account is the provider that collected it; an unpaid invoice is shown under the account it was last offered on (else the rail's default) and may move to its holder's other account when paid. Its holder never changes.",
-		"Revenue is net of VAT / GST: output tax is the holder entity's liability whichever of its accounts collected the money (kb/legal/tax-per-market.md C-REV-1).",
+		"Two levels that reconcile: settlement accounts (bKash, Nagad, Stripe) add up to their holder entity (Lumetrix, Owletly's sole owner and issuer: ADR-0028), the holder to the currency totals, and the converted accounts to the converted holder and the reporting total.",
+		"An invoice's account is the provider that collected it; an unpaid Bangladesh invoice is shown under the wallet account it was last offered on (else bKash) and may move to the other wallet account when paid.",
+		"Revenue is net of VAT / GST: output tax is Lumetrix's liability whichever account collected the money (kb/legal/tax-per-market.md C-REV-1); the regime follows the rail (BD VAT on the Bangladesh rail, AU GST on the international rail).",
 		"VAT withheld at source by Bangladeshi customers (VDS) is paid VAT settled by a Mushak-6.6 certificate, not a receivable.",
 		"Invoiced figures follow the issue date, collected the payment date, refunds the credit-note date (a refund leaves the account that collected the invoice); outstanding is measured at the end of the period and shown under the month of issue.",
 		"MRR is a holder-level figure: Bangladeshi payers choose bKash or Nagad at every payment.",
-		"Months are in each holder's time zone (the issuer setting); tax figures are never netted across regimes.",
+		"Months are in each rail's filing time zone (the issuer_bd / issuer_intl setting); tax figures are never netted across regimes.",
 		"Not tax or legal advice; rates and treatments are unverified by an adviser until marked otherwise.",
 	}
 	if local {
-		rep.Notes = append(rep.Notes, "The period is calendar days in each holder's time zone (patiHash: Bangladesh; Lumetrix: Australia), the zone its months are counted in: each holder's figures start and end at its own midnight.")
+		rep.Notes = append(rep.Notes, "The period is calendar days in each rail's filing time zone (Bangladesh rail: Asia/Dhaka; international rail: Australia), the zone its months are counted in: each rail's figures start and end at its own midnight.")
 	} else {
-		rep.Notes = append(rep.Notes, "The period is the same instants for every holder: a month row near its edges may be a neighbouring month in the holder's time zone (ask for calendar dates to follow each holder's days).")
+		rep.Notes = append(rep.Notes, "The period is the same instants for every rail: a month row near its edges may be a neighbouring month in the rail's time zone (ask for calendar dates to follow each rail's days).")
 	}
 	return rep
 }
@@ -755,7 +755,7 @@ func (s *service) revenue(ctx context.Context, q contracts.RevenueQuery) (contra
 		return contracts.RevenueReport{}, err
 	}
 	rep := buildRevenue(q, cfg, f, s.now())
-	if rep.Tokens, err = s.tokenRevenue(ctx, q, hs.byHolder(q.From, q.To, local), env); err != nil {
+	if rep.Tokens, err = s.tokenRevenue(ctx, q, hs.byRail(q.From, q.To, local), env); err != nil {
 		return contracts.RevenueReport{}, err
 	}
 	return rep, nil

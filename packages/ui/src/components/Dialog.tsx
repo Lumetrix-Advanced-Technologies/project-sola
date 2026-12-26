@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
 import { TriangleAlert, X } from 'lucide-react'
 import { cn } from '../lib/cn'
-import { Button, IconButton } from './Button'
+import { Button, IconButton, type ButtonVariant } from './Button'
 import { Field, Input } from './form'
 
 /** A native close this soon after a cancel event is that cancel's own close (the browser ignored preventDefault). */
@@ -188,6 +188,98 @@ export function Drawer({ open, onClose, title, description, children, footer, si
   )
 }
 
+export interface FormDialogProps extends Omit<DialogProps, 'footer' | 'open'> {
+  /** Default true: most form dialogs are mounted only while open. */
+  open?: boolean
+  /** The submit button's label. It submits the form, as Enter in one of its fields does. */
+  submitLabel: ReactNode
+  /** Runs on submit (the form's default is already prevented). */
+  onSubmit: () => void
+  /** The submit button's spinner; Cancel is disabled meanwhile (unless `lockCancel={false}`). */
+  pending?: boolean
+  /** The submit button disabled (Enter does nothing either). */
+  submitDisabled?: boolean
+  tone?: ButtonVariant
+  submitIcon?: ReactNode
+  cancelLabel?: ReactNode
+  cancelTone?: ButtonVariant
+  /** Cancel's own action when it is not `onClose` (a dialog that steps back first). */
+  onCancel?: () => void
+  lockCancel?: boolean
+  /**
+   * false: the body is a plain element and only the button submits, never Enter (a dialog whose fields are not a
+   * form, a picker list, or a body with forms of its own). "detached": the body is a form but the button is not its
+   * submit button, so Enter submits only where the browser lets a form without one (a single field).
+   */
+  form?: boolean | 'detached'
+  noValidate?: boolean
+  autoComplete?: string
+  /** The form's (or the body's) classes. Default "flex flex-col gap-4". */
+  bodyClassName?: string
+}
+
+/**
+ * The create, edit and confirm dialog (compaction R3): the body in a form, Cancel and the submit button in the footer.
+ * The button is the form's own submit button (`form={id}`), so Enter in a field submits exactly when the button would.
+ */
+export function FormDialog({
+  open = true,
+  submitLabel,
+  onSubmit,
+  pending = false,
+  submitDisabled,
+  tone = 'primary',
+  submitIcon,
+  cancelLabel = 'Cancel',
+  cancelTone = 'ghost',
+  onCancel,
+  lockCancel = true,
+  form = true,
+  noValidate,
+  autoComplete,
+  bodyClassName = 'flex flex-col gap-4',
+  onClose,
+  children,
+  ...dialog
+}: FormDialogProps) {
+  const formId = useId()
+  const submit = form === true ? { type: 'submit' as const, form: formId } : { onClick: () => onSubmit() }
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      {...dialog}
+      footer={
+        <>
+          <Button variant={cancelTone} onClick={onCancel ?? onClose} disabled={lockCancel && pending}>
+            {cancelLabel}
+          </Button>
+          <Button variant={tone} {...submit} loading={pending} disabled={submitDisabled} icon={submitIcon}>
+            {submitLabel}
+          </Button>
+        </>
+      }
+    >
+      {form ? (
+        <form
+          id={formId}
+          noValidate={noValidate}
+          autoComplete={autoComplete}
+          className={bodyClassName}
+          onSubmit={(e) => {
+            e.preventDefault()
+            onSubmit()
+          }}
+        >
+          {children}
+        </form>
+      ) : (
+        <div className={bodyClassName}>{children}</div>
+      )}
+    </Dialog>
+  )
+}
+
 export interface ConfirmDialogProps {
   open: boolean
   onClose: () => void
@@ -247,9 +339,9 @@ function ConfirmDialogBody({
     }
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !pending && onClose()}
+      onCancel={onClose}
       title={
         <span className="flex items-center gap-2">
           {tone === 'danger' ? <TriangleAlert className="size-5 text-down" aria-hidden="true" /> : null}
@@ -258,42 +350,32 @@ function ConfirmDialogBody({
       }
       description={description}
       size={size}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={pending}>
-            {cancelLabel}
-          </Button>
-          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={confirm} loading={pending} disabled={!matches}>
-            {confirmLabel}
-          </Button>
-        </>
-      }
+      cancelLabel={cancelLabel}
+      tone={tone === 'danger' ? 'danger' : 'primary'}
+      submitLabel={confirmLabel}
+      pending={pending}
+      submitDisabled={!matches}
+      onSubmit={() => void confirm()}
+      form="detached"
+      bodyClassName="flex flex-col gap-4 pb-2"
     >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void confirm()
-        }}
-        className="flex flex-col gap-4 pb-2"
-      >
-        {children}
-        {requireText ? (
-          <Field
-            label={
-              <>
-                Type <code className="rounded-xs bg-fg/6 px-1 py-0.5 font-mono text-xs">{requireText}</code> to confirm
-              </>
-            }
-          >
-            <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
-          </Field>
-        ) : null}
-        {error ? (
-          <p role="alert" className="rounded-md bg-down/10 px-3 py-2 text-sm text-down">
-            {error}
-          </p>
-        ) : null}
-      </form>
-    </Dialog>
+      {children}
+      {requireText ? (
+        <Field
+          label={
+            <>
+              Type <code className="rounded-xs bg-fg/6 px-1 py-0.5 font-mono text-xs">{requireText}</code> to confirm
+            </>
+          }
+        >
+          <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
+        </Field>
+      ) : null}
+      {error ? (
+        <p role="alert" className="rounded-md bg-down/10 px-3 py-2 text-sm text-down">
+          {error}
+        </p>
+      ) : null}
+    </FormDialog>
   )
 }

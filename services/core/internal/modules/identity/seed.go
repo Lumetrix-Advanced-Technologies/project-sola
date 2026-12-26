@@ -77,7 +77,7 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 				return uuid.Nil, err
 			}
 			u = userRow{ID: ids.New(), Email: email, Name: name, PasswordHash: hash, IsPlatformAdmin: admin, CreatedAt: now,
-				PasswordChangeRequired: alpha}
+				PasswordChangeRequired: alpha, EmailVerifiedAt: &now} // the team's own accounts: no link to open
 			return u.ID, m.svc.st.insertUser(ctx, tx, u)
 		}
 		if !alpha { // production operators are created by name (`owletly admin create`), never by a seed

@@ -6,8 +6,8 @@
   "proposed_on": "2026-12-11",
   "approved_by": "Founders (answers in chat, 2026-12-11: D-1130 to D-1136; pricing fixes in chat, 2026-12-12)",
   "approved_on": "2026-12-12",
-  "note": "APPROVED by the founders on 2026-12-11 (Q-T1 to Q-T7, D-1130 to D-1136) and fixed by them on 2026-12-12 (v2.2): a customer conversation is an auto-reply (rules and templates, no AI model: 3 tokens) or an AI chat (an AI model replied: 15 tokens), charged at the highest type used in it, never both; SMS 8 tokens in Bangladesh (Tk 0.80; Owletly pays Tk 0.31-0.64 an SMS, so 5 tokens could lose money); no per-reply price is quoted. 2026-12-11: BDT as proposed; USD and AUD moved closer to foreign tools (D-1135, researched 2026-12-11); plan tokens roll over once (D-1131); packs valid 365 days (D-1132); an untouched pack is refundable within 3 business days (D-1133); extra seats Tk 190 / US$4 / A$6 from the highest tier (D-1134); pilot 50 % off the plan fee for 6 months, packs at list price (D-1136). Nothing is charged while billing is in alpha or pilot mode (the alpha plan, catalog.pilot.charging off, test mode). Design: kb/adr/0027-action-tokens.md. Reasoning and sources: kb/product/pricing.md (v2.2). All prices are monthly unless stated, tax-inclusive, in minor units (paisa, cents).",
-  "decisions": ["D-587", "D-746", "D-1049", "D-1058", "D-1059", "D-1060", "D-1084", "D-1086", "D-1104", "D-1120", "D-1121", "D-1123", "D-1124", "D-1125", "D-1130", "D-1131", "D-1132", "D-1133", "D-1134", "D-1135", "D-1136"],
+  "note": "APPROVED by the founders on 2026-12-11 (Q-T1 to Q-T7, D-1130 to D-1136) and fixed by them on 2026-12-12 (v2.2): a customer conversation is an auto-reply (rules and templates, no AI model: 3 tokens) or an AI chat (an AI model replied: 15 tokens), charged at the highest type used in it, never both; SMS 8 tokens in Bangladesh (Tk 0.80; Owletly pays Tk 0.31-0.64 an SMS, so 5 tokens could lose money); no per-reply price is quoted. 2026-12-11: BDT as proposed; USD and AUD moved closer to foreign tools (D-1135, researched 2026-12-11); plan tokens roll over once (D-1131); packs valid 365 days (D-1132); an untouched pack is refundable within 3 business days (D-1133); extra seats Tk 190 / US$4 / A$6 from the highest tier (D-1134); pilot 50 % off the plan fee for 6 months, packs at list price (D-1136). Nothing is charged while billing is in alpha or pilot mode (the alpha plan, catalog.pilot.charging off, test mode). Design: kb/adr/0027-action-tokens.md. Reasoning and sources: kb/product/pricing.md (v2.2). All prices are monthly unless stated, tax-inclusive, in minor units (paisa, cents). 2026-12-25 (D-1681, decision 5 of the public beta plan; no price changed): the owner-controlled autopilot adds no token of its own (see autopilot), its approvals inbox is on every plan and acting on its own comes with the ERP and ERP Pro plans (feature autopilot_act, which replaces ERP Pro's former line 'approvals').",
+  "decisions": ["D-587", "D-746", "D-1049", "D-1058", "D-1059", "D-1060", "D-1084", "D-1086", "D-1104", "D-1120", "D-1121", "D-1123", "D-1124", "D-1125", "D-1130", "D-1131", "D-1132", "D-1133", "D-1134", "D-1135", "D-1136", "D-1681"],
 
   "currencies": {
     "BDT": {"minor_per_major": 100, "tax_included": "VAT 5 % (IT-enabled services; P1-03 / D-1049, not adviser-verified: CF-01, CF-04)", "rails": ["bkash", "nagad"]},
@@ -86,8 +86,18 @@
     "API and MCP actions by the merchant's own tools and AI assistants (rate limits apply)",
     "email to shoppers and staff (self-hosted, fair use)",
     "Owletly's own messages to the merchant (sign-in codes, billing and low-balance notices)",
-    "owlEDU, try-on and 3D views, reports, books and stock work"
+    "owlEDU, try-on and 3D views, reports, books and stock work",
+    "the autopilot's own work: its proposals, the approvals inbox, the dry run and the daily digest; an action it takes costs only what the same action costs when a person takes it"
   ],
+
+  "autopilot": {
+    "decision": "D-1681",
+    "tokens_per_action": 0,
+    "approvals_inbox": "every_plan",
+    "act_feature": "autopilot_act",
+    "act_tiers": ["erp", "erp_pro"],
+    "rule": "D-1681 (decision 5 of the public beta plan; ADR-0030 section 8): no token per autopilot action. A command the autopilot runs keeps its own channel cost (an SMS, a WhatsApp update or a confirmation call costs what it costs when a person sends it, ADR-0027 section 2), and the autopilot adds nothing. The approvals inbox, dry run, suggestions and digest are on every plan; acting on its own (mode act) needs the ERP or ERP Pro plan (alone or in a bundle), which list autopilot_act. Every action ships off, needs seven dry-run days before act, and money out above Tk 5,000 always waits for a two-step approval."
+  },
 
   "buckets": {
     "consumption_order": ["free_start", "grant", "plan", "pack"],
@@ -151,7 +161,7 @@
     },
     {
       "code": "erp", "name": "owlERP", "suite": "owlERP",
-      "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
+      "summary": "Run the shop: orders, stock, customers, books, profit, COD risk, branches and warehouses, and counter sales with owlERP POS.",
       "tiers": [
         {"code": "erp_free", "kind": "free", "name": "Free start", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
          "free_start_tokens": 500, "free_start_equivalent": "62 SMS or 50 full Shield checks, once",
@@ -168,12 +178,12 @@
          "tokens_per_period": 2000, "equivalent": "250 SMS (full Shield checks are included, not metered)",
          "seats": 3,
          "entitlements": ["base", "shield", "pulse"],
-         "features": ["orders", "stock", "customers", "books", "online_payments_to_own_accounts", "basic_fraud_check", "full_shield", "profit", "vat_reports", "suppliers_and_purchases"],
+         "features": ["orders", "stock", "customers", "books", "online_payments_to_own_accounts", "basic_fraud_check", "full_shield", "profit", "vat_reports", "suppliers_and_purchases", "autopilot_act"],
          "limits": {"locations": 1}},
         {"code": "erp_pro", "kind": "plan", "name": "ERP Pro", "prices": {"BDT": 249000, "USD": 9900, "AUD": 14900},
          "tokens_per_period": 5000, "seats": 10,
          "entitlements": ["base", "shield", "pulse", "pos"],
-         "features": ["orders", "stock", "customers", "books", "online_payments_to_own_accounts", "basic_fraud_check", "full_shield", "profit", "vat_reports", "suppliers_and_purchases", "branches_and_warehouses", "approvals", "pos_one_outlet_when_available", "priority_support"],
+         "features": ["orders", "stock", "customers", "books", "online_payments_to_own_accounts", "basic_fraud_check", "full_shield", "profit", "vat_reports", "suppliers_and_purchases", "branches_and_warehouses", "autopilot_act", "pos_one_outlet_when_available", "priority_support"],
          "limits": {"locations": 3, "pos_outlets_included": 1}}
       ]
     },
@@ -236,12 +246,12 @@
       ]
     },
     {
-      "code": "pos", "name": "owlERP POS", "suite": "owlERP", "availability": "coming_soon",
-      "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
+      "code": "pos", "name": "owlERP POS outlets", "suite": "owlERP", "availability": "coming_soon",
+      "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets are coming soon.",
       "tiers": [
         {"code": "pos_outlet", "kind": "add_on", "name": "POS outlet", "per": "outlet", "prices": {"BDT": 69000, "USD": 3900, "AUD": 5900},
          "tokens_per_period": 0, "seats": 0, "entitlements": ["pos"], "requires_tier": ["erp", "erp_pro"],
-         "features": ["pos", "offline_sales", "cash_sessions"], "limits": {"pos_outlets": 1}}
+         "features": ["pos", "cash_sessions"], "limits": {"pos_outlets": 1}}
       ]
     }
   ],

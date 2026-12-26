@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (`owletly seed`).
@@ -46,7 +47,7 @@ type seedMeta struct {
 var seedNamespace = uuid.MustParse("6f1b3c9e-4d0a-5b7e-9c21-5a1e5d0c7a11")
 
 func seedOrderID(tenantID uuid.UUID, i int) uuid.UUID {
-	return uuid.NewSHA1(seedNamespace, []byte(fmt.Sprintf("%s:sales-order:%d", tenantID, i)))
+	return seed.ID(seedNamespace, tenantID, "sales-order", i)
 }
 
 type seedCustomer struct {
@@ -54,15 +55,6 @@ type seedCustomer struct {
 	Name, Line1, Area, Upazila, District, Division string
 	Risky                                          bool
 	Phone                                          string // derived from CRM (see seedPhone)
-}
-
-// seedPhone is crm's coordination key for demo contact n (crm.md §4.1):
-// "+880" + operator (cycling 17, 18, 19, 15, 16, 13) + "115000" + NN.
-// Using crm's phones makes Contacts.UpsertByPhone return crm's seeded
-// contact (name, history, risk tags) instead of creating a duplicate.
-func seedPhone(n int) string {
-	ops := []string{"17", "18", "19", "15", "16", "13"}
-	return fmt.Sprintf("+880%s115000%02d", ops[(n-1)%len(ops)], n)
 }
 
 // seedCustomers are crm's demo customers that have a phone (documented in
@@ -98,7 +90,7 @@ var seedCustomers = func() []seedCustomer {
 		{CRM: 34, Name: "Saiful Islam", Line1: "Bashail Road 4", Area: "Sadar", Upazila: "Narsingdi Sadar", District: "Narsingdi", Division: "Dhaka", Risky: true},
 	}
 	for i := range cs {
-		cs[i].Phone = seedPhone(cs[i].CRM)
+		cs[i].Phone = seed.Phone(cs[i].CRM)
 	}
 	return cs
 }()
@@ -349,7 +341,7 @@ func (s *service) seedReturns(ctx context.Context, tenantID uuid.UUID, plan []se
 		if slices.ContainsFunc(existing, func(r Return) bool { return r.Origin == ReturnOriginCustomer }) {
 			continue
 		}
-		r, err := s.createReturn(ctx, tenantID, createReturnInput{OrderID: id, Reason: reasons[k],
+		r, err := s.createReturn(ctx, tenantID, CreateReturnInput{OrderID: id, Reason: reasons[k],
 			Lines: []returnLineRequest{{OrderLineID: o.Lines[0].ID, Qty: qty.Int(1)}}})
 		if err != nil {
 			return created, err
@@ -458,6 +450,37 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, i int, it s
 	return result, nil
 }
 
+// seedBranch is the demo's second outlet (stock seeds "CTG", Chattogram Agrabad; public beta, track B1) when the
+// workspace has one: every fourth demo order is taken there, so the branch filters, the branch P&L and the
+// outlet's own stock moves have something to show. Nil when stock's port or the outlet is absent.
+func (s *service) seedBranch(ctx context.Context, tenantID uuid.UUID) *contracts.Branch {
+	br, ok := s.branches()
+	if !ok {
+		return nil
+	}
+	bs, err := br.ListBranches(ctx, tenantID)
+	if err != nil {
+		return nil
+	}
+	for _, b := range bs {
+		if b.Code == "CTG" && !b.IsDefault && b.DefaultWarehouseID != nil {
+			return &b
+		}
+	}
+	return nil
+}
+
+// seedInStock reports whether the outlet's warehouse can serve q of the product right now (the seed reserves and
+// ships at seed time, whatever the backdated order date).
+func (s *service) seedInStock(ctx context.Context, tenantID uuid.UUID, b *contracts.Branch, productID uuid.UUID, q int64) bool {
+	inv, err := s.inventory()
+	if err != nil {
+		return false
+	}
+	have, err := inv.Available(ctx, tenantID, productID, b.DefaultWarehouseID)
+	return err == nil && have >= qty.Int(q)
+}
+
 // seedCreate creates the draft of a demo order, trying other products when a
 // product was not sellable at the (backdated) order time.
 func (s *service) seedCreate(ctx context.Context, tenantID uuid.UUID, i int, it seedPlanItem, products []contracts.Product,
@@ -468,6 +491,10 @@ func (s *service) seedCreate(ctx context.Context, tenantID uuid.UUID, i int, it 
 	if err != nil {
 		return Order{}, err
 	}
+	var branch *contracts.Branch
+	if i%4 == 1 {
+		branch = s.seedBranch(ctx, tenantID)
+	}
 	for attempt := 0; attempt < 6; attempt++ {
 		n := 1 + r.IntN(3)
 		if n > len(products) {
@@ -475,7 +502,7 @@ func (s *service) seedCreate(ctx context.Context, tenantID uuid.UUID, i int, it 
 		}
 		picked := map[int]bool{}
 		var lines []lineRequest
-		for len(lines) < n {
+		for tries := 0; len(lines) < n && tries < 4*len(products); tries++ {
 			k := r.IntN(len(products))
 			if picked[k] {
 				continue
@@ -485,13 +512,24 @@ func (s *service) seedCreate(ctx context.Context, tenantID uuid.UUID, i int, it 
 			if r.IntN(4) == 0 {
 				q = 2
 			}
+			if branch != nil && !s.seedInStock(ctx, tenantID, branch, products[k].ID, q) {
+				continue // the outlet's own shelves must hold it: its lines ship from its warehouse
+			}
 			lines = append(lines, lineRequest{ProductID: products[k].ID, Qty: qty.Int(q)})
+		}
+		if len(lines) == 0 { // the outlet has nothing left to sell: a main-branch order instead
+			branch = nil
+			continue
 		}
 		in := createInput{Channel: it.Channel, Customer: contracts.Customer{Name: c.Name, Phone: c.Phone},
 			ShippingAddress: contracts.Address{Line1: c.Line1, Area: c.Area, Upazila: c.Upazila, District: c.District,
 				Division: c.Division, Country: "BD"},
 			Lines: lines, Currency: "BDT", Notes: seedNotes[i%len(seedNotes)],
 			seed: &seedMeta{ID: seedOrderID(tenantID, i), CreatedAt: createdAt, EmitEvents: it.Final == contracts.StatusDraft}}
+		if branch != nil {
+			id := branch.ID
+			in.BranchID = &id
+		}
 		if it.Channel == contracts.ChannelMessenger && i%3 == 0 {
 			in.Source = Source{AdID: fmt.Sprintf("dt-ad-%02d", i%5+1), CampaignID: "dt-winter-collection"}
 		}

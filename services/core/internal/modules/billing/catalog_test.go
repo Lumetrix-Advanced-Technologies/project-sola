@@ -1,7 +1,6 @@
 package billing
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -9,24 +8,11 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
-// defaultSettings decodes the defaults the way the settings store would.
-func defaultSettings(t *testing.T) Settings {
-	t.Helper()
-	raw, err := json.Marshal(settingsDefaults())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg Settings
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	return cfg
-}
-
 func TestDefaultCatalogIsValidAndAProposal(t *testing.T) {
-	cfg := defaultSettings(t)
+	cfg := decodeDefaults(t)
 	if err := cfg.validate(); err != nil {
 		t.Fatalf("defaults invalid: %v %v", err, apperr.From(err).Meta)
 	}
@@ -54,8 +40,8 @@ func TestDefaultCatalogIsValidAndAProposal(t *testing.T) {
 		t.Fatalf("connect is a billable module (P2-14): %+v", connect)
 	}
 	pos, ok := c.module("pos")
-	if !ok || pos.Availability != ModuleComingSoon {
-		t.Fatalf("future suites are listed as their own modules (NEW-7): %+v", pos)
+	if !ok || pos.Availability != ModuleAvailable || !slices.Equal(pos.Modules, []string{"pos"}) {
+		t.Fatalf("owlERP POS is its own module (NEW-7), on sale since the public beta's track B3: %+v", pos)
 	}
 	for _, m := range c.Modules {
 		if m.Kind == ModuleFree {
@@ -90,7 +76,7 @@ func TestDefaultCatalogIsValidAndAProposal(t *testing.T) {
 }
 
 func TestCatalogValidationRules(t *testing.T) {
-	base := defaultSettings(t)
+	base := decodeDefaults(t)
 	cases := map[string]func(c *Settings){
 		"duplicate code": func(c *Settings) { c.Catalog.Modules = append(c.Catalog.Modules, c.Catalog.Modules[1]) },
 		"no core":        func(c *Settings) { c.Catalog.Modules[0].Kind = ModulePaid },
@@ -122,7 +108,7 @@ func TestCatalogValidationRules(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			cfg := defaultSettings(t)
+			cfg := decodeDefaults(t)
 			mutate(&cfg)
 			if err := cfg.validate(); err == nil || apperr.From(err).Code != "billing_settings_invalid" {
 				t.Fatalf("want billing_settings_invalid, got %v", err)
@@ -142,11 +128,9 @@ func findModule(c *Settings, code string) (CatalogModule, int) {
 }
 
 func TestQuoteAddsCoreRequirementsAndFreeModules(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	q, err := c.quote(QuoteInput{Modules: []string{"closer"}, Currency: "BDT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	codes := []string{}
 	for _, l := range q.Lines {
 		codes = append(codes, l.Code+":"+l.Reason)
@@ -174,18 +158,26 @@ func TestQuoteAddsCoreRequirementsAndFreeModules(t *testing.T) {
 }
 
 func TestQuoteSwitchOffFreeModuleOnly(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	q, err := c.quote(QuoteInput{SwitchOff: []string{"edu"}, Currency: "USD"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(q.Lines) != 1 || q.Lines[0].Code != "base" || slices.Contains(q.Entitled, "edu") || !slices.Equal(q.SwitchedOff, []string{"edu"}) {
 		t.Fatalf("a one-person shop without owlEDU: %+v", q)
 	}
 	if _, err := c.quote(QuoteInput{SwitchOff: []string{"base"}, Currency: "USD"}); apperr.From(err).Code != "module_not_optional" {
 		t.Fatalf("core switched off: %v", err)
 	}
-	if _, err := c.quote(QuoteInput{Modules: []string{"pos"}, Currency: "USD"}); apperr.From(err).Code != "module_not_available" {
+	if q, err := c.quote(QuoteInput{Modules: []string{"pos"}, Currency: "USD"}); err != nil || !slices.Contains(q.Entitled, "pos") {
+		t.Fatalf("owlERP POS bought (B3): %+v %v", q, err)
+	}
+	soon := c
+	soon.Modules = slices.Clone(c.Modules)
+	for i := range soon.Modules {
+		if soon.Modules[i].Code == "pos" {
+			soon.Modules[i].Availability = ModuleComingSoon // the rule for a module still to come
+		}
+	}
+	if _, err := soon.quote(QuoteInput{Modules: []string{"pos"}, Currency: "USD"}); apperr.From(err).Code != "module_not_available" {
 		t.Fatalf("coming soon bought: %v", err)
 	}
 	if _, err := c.quote(QuoteInput{Modules: []string{"nope"}, Currency: "USD"}); apperr.From(err).Kind != apperr.KindInvalid {
@@ -200,12 +192,10 @@ func TestQuoteSwitchOffFreeModuleOnly(t *testing.T) {
 }
 
 func TestQuoteBestBundleAndExactAllocation(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	all := []string{"checkout", "closer", "shield", "connect", "pulse", "live", "play", "try"}
 	q, err := c.quote(QuoteInput{Modules: all, Currency: "BDT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q.Bundle == nil || q.Bundle.Code != "suite" {
 		t.Fatalf("the suite saves most: %+v", q.Bundle)
 	}
@@ -224,36 +214,28 @@ func TestQuoteBestBundleAndExactAllocation(t *testing.T) {
 	}
 	// a smaller bundle: social seller
 	q2, err := c.quote(QuoteInput{Modules: []string{"closer", "shield"}, Currency: "AUD"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q2.Bundle == nil || q2.Bundle.Code != "social_seller" || q2.PriceMinor != 2_900+8_900 {
 		t.Fatalf("social seller %+v price %d", q2.Bundle, q2.PriceMinor)
 	}
 	// yearly: annual_months (10) months
 	q3, err := c.quote(QuoteInput{Modules: []string{"shield"}, Currency: "USD", Interval: IntervalYear})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q3.PriceMinor != (1_900+2_500)*10 {
 		t.Fatalf("yearly %d", q3.PriceMinor)
 	}
 }
 
 func TestQuotePilotFreeUntilChargingThenDiscounted(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	q, err := c.quote(QuoteInput{Modules: []string{"shield"}, Currency: "BDT", Pilot: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q.PriceMinor != 0 || q.PilotDiscountMinor != 149_000+199_000 {
 		t.Fatalf("pilot before CF-24 must be free: %+v", q)
 	}
 	c.Pilot.Charging = true
 	q, err = c.quote(QuoteInput{Modules: []string{"shield"}, Currency: "BDT", Pilot: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q.PriceMinor != (149_000+199_000)/2 || q.PilotDiscountMinor != (149_000+199_000)/2 {
 		t.Fatalf("pilot at 50 %%: %+v", q)
 	}
@@ -287,7 +269,7 @@ func TestAllocateAndProrate(t *testing.T) {
 }
 
 func TestEntitledByIsFailSafe(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	mods, limits := c.entitledBy([]string{"closer", "removed_by_ops"}, []string{"edu"})
 	for _, want := range []string{"books", "stock", "crm", "sales", "payments", "closer", "checkout", "removed_by_ops"} {
 		if !slices.Contains(mods, want) {
@@ -303,7 +285,7 @@ func TestEntitledByIsFailSafe(t *testing.T) {
 }
 
 func TestLegacyPlansMapToModules(t *testing.T) {
-	cfg := defaultSettings(t)
+	cfg := decodeDefaults(t)
 	growth, _ := cfg.plan("growth")
 	got := cfg.legacyCodes(growth)
 	want := []string{"checkout", "closer", "shield", "pulse", "live", "play", "try"}
@@ -317,19 +299,13 @@ func TestLegacyPlansMapToModules(t *testing.T) {
 }
 
 func TestQuoteTaxBDVAT5InclusivePerLine(t *testing.T) {
-	cfg := defaultSettings(t)
+	cfg := decodeDefaults(t)
 	q, err := cfg.Catalog.quote(QuoteInput{Modules: []string{"shield"}, Currency: "BDT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	dec, err := decideTax(cfg, taxpack.Builtin(), taxInput{Rail: "bkash", CustomerCountry: "BD", Currency: "BDT", On: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tq, err := taxQuote(q, dec, "BD", cfg.IssuerBD.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// inclusive: the total is the price; VAT 5 % carved out per line (1,490 → 70.95; 1,990 → 94.76)
 	if tq.TotalMinor != q.PriceMinor || tq.Tax.Code != "VAT5" || !tq.Tax.Inclusive || tq.TaxMinor != 7_095+9_476 {
 		t.Fatalf("taxed quote %+v", tq)

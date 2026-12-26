@@ -14,13 +14,12 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValid(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(m))
 	if m.Product != "owletly" || m.Name != "Owletly connect" || !strings.Contains(m.Tagline, "Apps & channels") {
 		t.Fatalf("brand %+v", m)
 	}
@@ -37,7 +36,7 @@ func TestManifestIsValid(t *testing.T) {
 	for _, a := range m.Actions {
 		keys[a.Key] = true
 	}
-	for _, k := range []string{ActionResync, ActionReplayWebhook, ActionRebuildPush, ActionDisconnect, ActionKillConnection, ActionSetAppCreds, ActionRewrapSecrets} {
+	for _, k := range []string{ActionResync, ActionReplayWebhook, ActionRebuildPush, ActionDisconnect, ActionKillConnection, ActionSetAppExtras, ActionRewrapSecrets} {
 		if !keys[k] {
 			t.Errorf("action %s missing", k)
 		}
@@ -143,9 +142,7 @@ func TestPayoutEntryBalances(t *testing.T) {
 	}
 	// refunds larger than the sales (refunds taken back after earlier payouts): clearing is debited
 	neg := payoutEntry(c, Payout{ExternalPayoutID: "p6", Currency: "BDT", GrossMinor: 0, RefundsMinor: 3000, NetMinor: -3000}, "1158.abc", cfg, 0, 1)
-	if err := neg.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, neg.Validate())
 	for _, l := range neg.Lines {
 		if l.AccountCode == "1158.abc" && l.Debit.Minor != 3000 {
 			t.Fatalf("refund-only payout %+v", neg.Lines)
@@ -155,9 +152,7 @@ func TestPayoutEntryBalances(t *testing.T) {
 	// version gets its own source ref
 	p := Payout{ExternalPayoutID: "p5", Currency: "BDT", GrossMinor: 100000, FeesMinor: 3000, NetMinor: 97000}
 	in := payoutEntry(c, p, "1158.abc", cfg, 2900, 2)
-	if err := in.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Validate())
 	for _, l := range in.Lines {
 		if (l.AccountCode == "1158.abc" && l.Credit.Minor != 97100) || (l.AccountCode == "6330" && l.Debit.Minor != 100) {
 			t.Fatalf("netted %+v", in.Lines)

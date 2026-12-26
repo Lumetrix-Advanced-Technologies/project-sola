@@ -6,7 +6,7 @@ import { ProblemError } from '@owletly/sdk'
 import { checkout, checkoutKeys, POLICY_KINDS, type PolicyKind, type ShopPolicy, type ShopView } from '@owletly/sdk/modules/checkout'
 import { shield, shieldKeys } from '@owletly/sdk/modules/shield'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, DateTime, Field, Input, PageContainer, PageHeader, Select, Skeleton, Textarea, buttonClass, cn } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, DateTime, Field, PageContainer, PageHeader, SectionCard, SelectField, Skeleton, TextField, Textarea, buttonClass, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 import { PERM, usePermissions } from '../../closer/lib/permissions'
@@ -78,30 +78,27 @@ function detailsKey(v: ShopView): string {
 function Checklist({ view }: { view: ShopView }) {
   const { done, total } = checklistSummary(view)
   return (
-    <Card>
-      <CardHeader
-        title="Setup checklist"
-        description={
-          view.complete
-            ? 'Everything is on your checkout pages.'
-            : view.card_needs_complete
-              ? 'Card payments through SSLCommerz are offered on your checkout pages only once every item is done (SSLCommerz’s website review asks for all of them).'
-              : 'Add what is missing so shoppers know who they buy from.'
-        }
-        actions={<Badge tone={view.complete ? 'ok' : 'degraded'}>{`${done} of ${total} done`}</Badge>}
-      />
-      <CardBody>
-        <ul className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-          {view.checklist.map((c) => (
-            <li key={c.key} className="flex items-center gap-2">
-              {c.done ? <CircleCheck className="size-4 shrink-0 text-ok" aria-hidden="true" /> : <CircleDashed className="size-4 shrink-0 text-fg-subtle" aria-hidden="true" />}
-              <span className={c.done ? 'text-fg' : 'text-fg-muted'}>{CHECKLIST_LABEL[c.key] ?? c.key}</span>
-              <span className="sr-only">{c.done ? '(done)' : '(missing)'}</span>
-            </li>
-          ))}
-        </ul>
-      </CardBody>
-    </Card>
+    <SectionCard
+      title="Setup checklist"
+      description={
+        view.complete
+          ? 'Everything is on your checkout pages.'
+          : view.card_needs_complete
+            ? 'Card payments through SSLCommerz are offered on your checkout pages only once every item is done (SSLCommerz’s website review asks for all of them).'
+            : 'Add what is missing so shoppers know who they buy from.'
+      }
+      actions={<Badge tone={view.complete ? 'ok' : 'degraded'}>{`${done} of ${total} done`}</Badge>}
+    >
+      <ul className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+        {view.checklist.map((c) => (
+          <li key={c.key} className="flex items-center gap-2">
+            {c.done ? <CircleCheck className="size-4 shrink-0 text-ok" aria-hidden="true" /> : <CircleDashed className="size-4 shrink-0 text-fg-subtle" aria-hidden="true" />}
+            <span className={c.done ? 'text-fg' : 'text-fg-muted'}>{CHECKLIST_LABEL[c.key] ?? c.key}</span>
+            <span className="sr-only">{c.done ? '(done)' : '(missing)'}</span>
+          </li>
+        ))}
+      </ul>
+    </SectionCard>
   )
 }
 
@@ -129,38 +126,29 @@ function DetailsCard({ view, canChange }: { view: ShopView; canChange: boolean }
     save.mutate(d)
   }
   return (
-    <Card>
-      <CardHeader title="Who sells" description={`Your pages show “${view.seller_name || 'your shop'}” at the top; these details sit at the foot, exactly as you write them.`} />
-      <CardBody>
-        <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Legal name of the business" error={errs.legal_name}>
-              <Input value={d.legal_name} onChange={(e) => set('legal_name', e.target.value)} maxLength={200} disabled={!canChange} />
-            </Field>
-            <Field label="Phone number for shoppers" error={errs.phone}>
-              <Input type="tel" value={d.phone} onChange={(e) => set('phone', e.target.value)} maxLength={40} disabled={!canChange} />
-            </Field>
-            <Field label="E-mail address for shoppers" error={errs.email}>
-              <Input type="email" value={d.email} onChange={(e) => set('email', e.target.value)} maxLength={254} disabled={!canChange} />
-            </Field>
-            <Field label="Business address" help={inBangladesh(view) ? 'As on your trade licence.' : 'Where your business is registered.'} error={errs.address}>
-              <Textarea rows={2} value={d.address} onChange={(e) => set('address', e.target.value)} maxLength={400} disabled={!canChange} />
-            </Field>
-          </div>
-          {save.error && !Object.keys(errs).length ? <ProblemNotice compact error={save.error} title="Could not save your details" /> : null}
-          <div className="flex items-center gap-3">
-            <Button type="submit" variant="primary" loading={save.isPending} disabled={!canChange}>
-              Save details
-            </Button>
-            {save.isSuccess && !save.isPending ? (
-              <span role="status" className="text-sm text-fg-muted">
-                Saved.
-              </span>
-            ) : null}
-          </div>
-        </form>
-      </CardBody>
-    </Card>
+    <SectionCard title="Who sells" description={`Your pages show “${view.seller_name || 'your shop'}” at the top; these details sit at the foot, exactly as you write them.`}>
+      <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField label="Legal name of the business" error={errs.legal_name} value={d.legal_name} onChange={(e) => set('legal_name', e.target.value)} maxLength={200} disabled={!canChange} />
+          <TextField label="Phone number for shoppers" error={errs.phone} type="tel" value={d.phone} onChange={(e) => set('phone', e.target.value)} maxLength={40} disabled={!canChange} />
+          <TextField label="E-mail address for shoppers" error={errs.email} type="email" value={d.email} onChange={(e) => set('email', e.target.value)} maxLength={254} disabled={!canChange} />
+          <Field label="Business address" help={inBangladesh(view) ? 'As on your trade licence.' : 'Where your business is registered.'} error={errs.address}>
+            <Textarea rows={2} value={d.address} onChange={(e) => set('address', e.target.value)} maxLength={400} disabled={!canChange} />
+          </Field>
+        </div>
+        {save.error && !Object.keys(errs).length ? <ProblemNotice compact error={save.error} title="Could not save your details" /> : null}
+        <div className="flex items-center gap-3">
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={!canChange}>
+            Save details
+          </Button>
+          {save.isSuccess && !save.isPending ? (
+            <span role="status" className="text-sm text-fg-muted">
+              Saved.
+            </span>
+          ) : null}
+        </div>
+      </form>
+    </SectionCard>
   )
 }
 
@@ -180,38 +168,31 @@ function IdentityCard({ view, canChange }: { view: ShopView; canChange: boolean 
   )
   const errs = fieldErrors(save.error)
   return (
-    <Card>
-      <CardHeader
-        title="Registration number"
-        description="Bangladeshi online sellers show one: a trade licence, TIN, BIN, UBID, DBID or PRA number. The same number appears on your advance payment page."
-      />
-      <CardBody>
-        <form
-          noValidate
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            save.mutate({ merchant_identity_type: number.trim() ? type : '', merchant_identity_number: number.trim() })
-          }}
-        >
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-            <Field label="Kind of number">
-              <Select value={type} onChange={(e) => setType(e.target.value)} options={[...IDENTITY_TYPES]} disabled={!canChange} />
-            </Field>
-            <Field label="Number" error={errs.merchant_identity_number}>
-              <Input value={number} onChange={(e) => setNumber(e.target.value)} maxLength={40} disabled={!canChange} />
-            </Field>
-          </div>
-          {save.error && !Object.keys(errs).length ? <ProblemNotice compact error={save.error} title="Could not save the number" /> : null}
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" variant="primary" loading={save.isPending} disabled={!canChange}>
-              Save number
-            </Button>
-            {!canChange ? <span className="text-xs text-fg-subtle">Only the owner and admins can change it.</span> : null}
-          </div>
-        </form>
-      </CardBody>
-    </Card>
+    <SectionCard
+      title="Registration number"
+      description="Bangladeshi online sellers show one: a trade licence, TIN, BIN, UBID, DBID or PRA number. The same number appears on your advance payment page."
+    >
+      <form
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate({ merchant_identity_type: number.trim() ? type : '', merchant_identity_number: number.trim() })
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+          <SelectField label="Kind of number" value={type} onChange={(e) => setType(e.target.value)} options={[...IDENTITY_TYPES]} disabled={!canChange} />
+          <TextField label="Number" error={errs.merchant_identity_number} value={number} onChange={(e) => setNumber(e.target.value)} maxLength={40} disabled={!canChange} />
+        </div>
+        {save.error && !Object.keys(errs).length ? <ProblemNotice compact error={save.error} title="Could not save the number" /> : null}
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={!canChange}>
+            Save number
+          </Button>
+          {!canChange ? <span className="text-xs text-fg-subtle">Only the owner and admins can change it.</span> : null}
+        </div>
+      </form>
+    </SectionCard>
   )
 }
 

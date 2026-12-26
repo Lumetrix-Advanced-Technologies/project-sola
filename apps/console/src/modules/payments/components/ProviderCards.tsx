@@ -23,7 +23,7 @@ export function providerReasonText(p: Pick<PaymentProvider, 'name' | 'reason'>):
 }
 
 /** "Ready to take payments" or the reason it is not, as a line with an icon (never colour alone). */
-export function Readiness({ p }: { p: PaymentProvider }) {
+function Readiness({ p }: { p: PaymentProvider }) {
   const ok = p.enabled && p.ready && !p.killed
   // a provider owletly's operators paused (kill switch, e.g. the Bangladesh contingency) is reported disabled too: say who paused it
   const why = p.killed
@@ -410,7 +410,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** "individual.verification.document" → "Individual verification document". */
-export function requirementText(r: string): string {
+function requirementText(r: string): string {
   return humanize(r.replace(/\./g, ' '))
 }
 

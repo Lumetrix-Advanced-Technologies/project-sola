@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func ip(v int) *int { return &v }
@@ -332,9 +333,7 @@ func TestOverrides(t *testing.T) {
 	ov := Overrides{"BD": {"VAT15": {RateBps: ip(1600), EffectiveFrom: "2027-07-01", SourceURL: "https://nbr.gov.bd/example",
 		VerifiedAt: "2027-06-01", Confidence: ConfidenceHigh}, "VAT5": {Note: "adviser reviewed", VerifiedByAdviser: bp(true)}}}
 	reg, err := NewRegistry(ov)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bd := reg.For("BD")
 	vat15, _ := bd.Rate("VAT15")
 	if vat15.RateBps != 1600 || vat15.PreviousRateBps == nil || *vat15.PreviousRateBps != 1500 || !vat15.Overridden || vat15.VerifiedByAdviser {
@@ -367,9 +366,7 @@ func TestOverrides(t *testing.T) {
 	}
 	// an immediate change keeps no previous rate
 	reg2, err := NewRegistry(Overrides{"AU": {"GST10": {RateBps: ip(1100), SourceRef: "hypothetical"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if g, _ := reg2.For("AU").Rate("GST10"); g.RateBps != 1100 || g.PreviousRateBps != nil || g.BpsOn("2000-01-01") != 1100 {
 		t.Fatalf("immediate override %+v", g)
 	}
@@ -411,14 +408,10 @@ func TestOverrides(t *testing.T) {
 // The settings schema refuses the same overrides (an ops write is validated against it).
 func TestOverridesSchema(t *testing.T) {
 	sch, err := jsonschemax.Compile("tax_rate_overrides", OverridesSchema())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	decode := func(s string) any {
 		var v any
-		if err := json.Unmarshal([]byte(s), &v); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(s), &v))
 		return v
 	}
 	ok := []string{
@@ -526,9 +519,7 @@ func TestParityWithResearchJSON(t *testing.T) {
 			} `json:"merchant_defaults"`
 		} `json:"regimes"`
 	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &doc))
 	if len(doc.Regimes) != len(Builtin().Countries()) {
 		t.Fatalf("research has %d regimes, Go %d", len(doc.Regimes), len(Builtin().Countries()))
 	}

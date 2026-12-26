@@ -6,6 +6,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/stock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // changedFieldsOf reads changed_fields of a stock.product.* payload.
@@ -78,9 +79,7 @@ func TestProductUpdatedAndReservationReleasedArePublished(t *testing.T) {
 	h.receive(t, m.ID, 3, 60000, nil)
 	inv := h.inventory(t)
 	r, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:ev-424", Lines: []contracts.ReserveLine{{ProductID: m.ID, Qty: q(2)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	call[stock.Reservation](t, h, "POST", "/v1/stock/reservations/"+r.ID.String()+"/release", h.owner,
 		map[string]any{"reason": "customer cancelled on the phone"}, 200)
 	rel := h.outbox(t, stock.EvtReservationRelease)
@@ -88,9 +87,7 @@ func TestProductUpdatedAndReservationReleasedArePublished(t *testing.T) {
 		t.Fatalf("reservation.released: %v", rel)
 	}
 	// a second release is a no-op and publishes nothing
-	if err := inv.Release(ctx, h.env.Tenant, "order:ev-424"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, inv.Release(ctx, h.env.Tenant, "order:ev-424"))
 	if n := len(h.outbox(t, stock.EvtReservationRelease)); n != 1 {
 		t.Fatalf("second release published again (%d events)", n)
 	}

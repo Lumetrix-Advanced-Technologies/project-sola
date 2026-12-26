@@ -22,8 +22,8 @@ import (
 
 // StatementLineInput is one imported transaction (+ money in, − money out).
 type StatementLineInput struct {
-	Date        Date   `json:"date"`
-	AmountMinor int64  `json:"amount_minor"`
+	Date        Date   `json:"date" ts:"!"`
+	AmountMinor int64  `json:"amount_minor" ts:"!"`
 	Ref         string `json:"ref"`
 	Description string `json:"description"`
 	PartnerName string `json:"partner_name"`
@@ -33,7 +33,7 @@ type StatementLineInput struct {
 // StatementImport is POST /bank-statements. Lines come as a JSON array (lines) or as JSON lines (jsonl: one
 // StatementLineInput object per line, the format bank/wallet exports are converted to).
 type StatementImport struct {
-	AccountCode          string               `json:"account_code"`
+	AccountCode          string               `json:"account_code" ts:"!"`
 	Name                 string               `json:"name"`
 	StatementDate        Date                 `json:"statement_date"`
 	StartingBalanceMinor *int64               `json:"starting_balance_minor"`
@@ -147,11 +147,7 @@ func (s *service) ImportStatement(ctx context.Context, tid uuid.UUID, in Stateme
 	if in.StatementDate.IsZero() {
 		in.StatementDate = last
 	}
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		code := strings.TrimSpace(in.AccountCode)
 		accs, err := accountsFor(ctx, tx, c.ID, code)
 		if err != nil {
@@ -337,7 +333,8 @@ func (s *service) candidates(ctx context.Context, tx pgx.Tx, st Settings, accoun
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT jl.id, e.id, e.number, jl.entry_date, x.amount, e.ref, e.memo, jl.partner_name, p.id
+	rows, err := tx.Query(ctx, `SELECT jl.id, e.id, e.number, jl.entry_date, x.amount, e.ref, e.memo, jl.partner_name, p.id,
+		coalesce(p.statement_ref, '')
 		FROM books.journal_lines jl JOIN books.journal_entries e ON e.id = jl.entry_id
 		CROSS JOIN LATERAL (SELECT CASE WHEN $7 THEN jl.amount_currency_minor ELSE jl.debit_minor - jl.credit_minor END AS amount) x
 		LEFT JOIN books.payments p ON p.entry_id = e.id
@@ -352,7 +349,8 @@ func (s *service) candidates(ctx context.Context, tx pgx.Tx, st Settings, accoun
 	}
 	list, err := collect(rows, func(r pgx.Row) (MatchCandidate, error) {
 		var c MatchCandidate
-		return c, r.Scan(&c.JournalLineID, &c.EntryID, &c.EntryNumber, &c.Date, &c.AmountMinor, &c.Ref, &c.Memo, &c.PartnerName, &c.PaymentID)
+		return c, r.Scan(&c.JournalLineID, &c.EntryID, &c.EntryNumber, &c.Date, &c.AmountMinor, &c.Ref, &c.Memo, &c.PartnerName, &c.PaymentID,
+			&c.StatementRef)
 	})
 	if err != nil {
 		return nil, err
@@ -406,7 +404,7 @@ func (s *service) Suggestions(ctx context.Context, tid, lineID uuid.UUID) ([]Mat
 type ReconcileInput struct {
 	JournalLineID          *uuid.UUID `json:"journal_line_id"`
 	CounterpartAccountCode string     `json:"counterpart_account_code"`
-	ContactID              *uuid.UUID `json:"contact_id"`
+	ContactID              *uuid.UUID `json:"contact_id" ts:"null"`
 	Description            string     `json:"description"`
 }
 

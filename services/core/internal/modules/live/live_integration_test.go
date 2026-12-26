@@ -15,11 +15,10 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations/channel"
-	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/modules/live"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -27,6 +26,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type harness struct {
@@ -56,6 +56,13 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
+// setMetaApp puts Owletly's Meta app in the integrations hub, as the server environment does (OWLETLY_META_APP_ID,
+// _APP_SECRET, _VERIFY_TOKEN; D-1676): the one place live reads the secret and the verify token from.
+func (h *harness) setMetaApp(t *testing.T, appSecret, verifyToken string) {
+	t.Helper()
+	h.env.Deps.Integr.SetPlatformCredentials(config.PlatformCredentials{Meta: config.MetaApp{AppID: "1234567890", AppSecret: appSecret, VerifyToken: verifyToken}})
+}
+
 func (h *harness) do(t *testing.T, method, path string, body any, token ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	tok := h.owner
@@ -68,51 +75,21 @@ func (h *harness) do(t *testing.T, method, path string, body any, token ...strin
 func (h *harness) createLive(t *testing.T, body map[string]any) live.Session {
 	t.Helper()
 	rec := h.do(t, "POST", "/sessions", body)
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[live.Session](t, rec)
+	s := testkit.StatusJSON[live.Session](t, rec, 201)
 	rec = h.do(t, "POST", "/sessions/"+s.ID.String()+"/start", nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[live.Session](t, rec)
+	return testkit.StatusJSON[live.Session](t, rec, 200)
 }
 
 func (h *harness) comment(t *testing.T, sessionID uuid.UUID, author, text string) live.ProcessResult {
 	t.Helper()
 	rec := h.do(t, "POST", "/sessions/"+sessionID.String()+"/simulate-comment", map[string]any{"text": text, "author_id": author,
 		"author_name": "Nusrat " + author})
-	testkit.Status(t, rec, 201)
-	return testkit.JSON[live.ProcessResult](t, rec)
+	return testkit.StatusJSON[live.ProcessResult](t, rec, 201)
 }
 
-type outboxRow struct {
-	Type string
-	Data map[string]any
-}
-
-func outbox(t *testing.T, env *testkit.Env, typ string) []outboxRow {
+func outbox(t *testing.T, env *testkit.Env, typ string) []testkit.OutboxEvent {
 	t.Helper()
-	var out []outboxRow
-	err := env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(context.Background(), `SELECT type, data FROM platform.outbox WHERE tenant_id = $1 AND type = $2
-			ORDER BY occurred_at, id`, env.Tenant, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r outboxRow
-			var b []byte
-			if err := rows.Scan(&r.Type, &b); err != nil {
-				return err
-			}
-			_ = json.Unmarshal(b, &r.Data)
-			out = append(out, r)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return testkit.OutboxWhere(t, env.DB, `WHERE tenant_id = $1 AND type = $2 ORDER BY occurred_at, id`, env.Tenant, typ)
 }
 
 // publish injects another module's event (as if sales / stock had published it) and delivers it.
@@ -125,9 +102,7 @@ func publish(t *testing.T, env *testkit.Env, typ string, data any) {
 		}
 		return env.Deps.Bus.PublishTx(context.Background(), tx, e)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	env.Drain(t)
 }
 
@@ -276,17 +251,14 @@ func TestClaimFlow(t *testing.T) {
 	})
 
 	t.Run("auto-claim flag off: classified, not locked; staff claims by hand", func(t *testing.T) {
-		if err := env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagAutoClaim, false, "test"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagAutoClaim, false, "test"))
 		defer func() { _ = env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagAutoClaim, true, "test") }()
 		res := h.comment(t, sess.ID, "psid-7", "A2 XL")
 		if res.Comment.Action != live.ActionIgnored || res.Comment.ActionReason != "auto_claim_off" {
 			t.Fatalf("flag: %+v", res.Comment)
 		}
 		rec := h.do(t, "POST", "/comments/"+res.Comment.ID.String()+"/claim", map[string]any{"size": "XL", "qty": 1})
-		testkit.Status(t, rec, 201)
-		got := testkit.JSON[live.ProcessResult](t, rec)
+		got := testkit.StatusJSON[live.ProcessResult](t, rec, 201)
 		if got.Comment.Action != live.ActionClaimed || got.Claim.ProductID != sizes["XL"].ID {
 			t.Fatalf("manual: %+v", got.Comment)
 		}
@@ -298,8 +270,7 @@ func TestClaimFlow(t *testing.T) {
 			t.Fatalf("viewer simulated: %d", rec.Code)
 		}
 		rec := h.do(t, "GET", "/sessions/"+sess.ID.String()+"/claims", nil, viewer)
-		testkit.Status(t, rec, 200)
-		page := testkit.JSON[httpx.Page[live.Claim]](t, rec)
+		page := testkit.StatusJSON[httpx.Page[live.Claim]](t, rec, 200)
 		if len(page.Data) == 0 {
 			t.Fatal("no claims")
 		}
@@ -459,8 +430,7 @@ func TestExpiryConversionAndRelease(t *testing.T) {
 		res := h.comment(t, sess.ID, "v5", "A5")
 		cl := res.Claim
 		rec := h.do(t, "POST", "/claims/"+cl.ID.String()+"/release", map[string]any{"reason": "customer cancelled in chat"})
-		testkit.Status(t, rec, 200)
-		got := testkit.JSON[live.Claim](t, rec)
+		got := testkit.StatusJSON[live.Claim](t, rec, 200)
 		if got.Status != live.ClaimReleased || got.ReleaseReason != "customer cancelled in chat" {
 			t.Fatalf("release %+v", got)
 		}
@@ -492,8 +462,7 @@ func TestExpiryConversionAndRelease(t *testing.T) {
 	t.Run("end session releases the rest and freezes stats", func(t *testing.T) {
 		res := h.comment(t, sess.ID, "v7", "A5")
 		rec := h.do(t, "POST", "/sessions/"+sess.ID.String()+"/end", map[string]any{"release_locked": true})
-		testkit.Status(t, rec, 200)
-		er := testkit.JSON[live.EndResult](t, rec)
+		er := testkit.StatusJSON[live.EndResult](t, rec, 200)
 		if er.Session.Status != live.SessionEnded || len(er.Released) != 1 || er.Released[0] != res.Claim.ID || er.Session.Stats["claims"] == nil {
 			t.Fatalf("end %+v", er)
 		}
@@ -515,8 +484,7 @@ func TestSimulateOnEndedSessionAndLifecycleRules(t *testing.T) {
 	h := newHarness(t)
 	h.stock.add("A1", "DT-WTS-001", "Thermal Inner Set", 1200, 5)
 	rec := h.do(t, "POST", "/sessions", map[string]any{"title": "Draft", "featured": []map[string]any{{"code": "A1"}}})
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[live.Session](t, rec)
+	s := testkit.StatusJSON[live.Session](t, rec, 201)
 	// invalid input
 	if rec := h.do(t, "POST", "/sessions", map[string]any{"title": "", "platform": "tiktok", "code_pattern": "("}); rec.Code != 400 {
 		t.Fatalf("validation: %d", rec.Code)
@@ -529,8 +497,7 @@ func TestSimulateOnEndedSessionAndLifecycleRules(t *testing.T) {
 		t.Fatalf("version: %d", rec.Code)
 	}
 	rec = h.do(t, "PATCH", "/sessions/"+s.ID.String(), map[string]any{"version": s.Version, "lock_ttl_minutes": 5, "code_pattern": `(?i)\b(p)\s*(\d{2})\b`})
-	testkit.Status(t, rec, 200)
-	s = testkit.JSON[live.Session](t, rec)
+	s = testkit.StatusJSON[live.Session](t, rec, 200)
 	if s.EffectiveLockTTLMinutes != 5 {
 		t.Fatalf("ttl override %d", s.EffectiveLockTTLMinutes)
 	}
@@ -552,8 +519,7 @@ func TestSimulateOnEndedSessionAndLifecycleRules(t *testing.T) {
 	}
 	// parser preview with a custom pattern
 	rec = h.do(t, "POST", "/parse", map[string]any{"text": "p 12 dui ta", "code_pattern": `(?i)(p)\s*(\d{2})`})
-	testkit.Status(t, rec, 200)
-	pv := testkit.JSON[map[string]live.Parsed](t, rec)
+	pv := testkit.StatusJSON[map[string]live.Parsed](t, rec, 200)
 	if pv["parsed"].Code != "P12" || pv["parsed"].Qty != 2 {
 		t.Fatalf("preview %+v", pv)
 	}
@@ -572,183 +538,6 @@ func TestSimulateOnEndedSessionAndLifecycleRules(t *testing.T) {
 	// a scheduled session without comments can be deleted
 	last := page.Data[0]
 	testkit.Status(t, h.do(t, "DELETE", "/sessions/"+last.ID.String(), nil), 204)
-}
-
-func TestWebhook(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration")
-	}
-	h := newHarness(t)
-	env := h.env
-	h.stock.add("A3", "DT-JKT-001", "Puffer Jacket", 3200, 4)
-	const secret = "test-app-secret"
-	if _, err := env.Deps.Settings.Set(context.Background(), &env.Tenant, live.ModuleID, map[string]any{"meta_app_secret": secret}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.Deps.Settings.Set(context.Background(), nil, live.ModuleID, map[string]any{"meta_verify_token": "vt-123"}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	rec := h.do(t, "POST", "/sessions", map[string]any{"title": "Jacket live", "external_video_id": "1029384756_5550001",
-		"featured": []map[string]any{{"code": "A3"}}})
-	testkit.Status(t, rec, 201)
-	sess := testkit.JSON[live.Session](t, rec)
-	// another tenant cannot take the same video
-	other := testkit.NewTenant(t, env.DB)
-	if rec := env.Do(t, "POST", "/v1/live/sessions", env.TokenFor(t, other, ids.New(), "owner"),
-		map[string]any{"title": "thief", "external_video_id": "1029384756_5550001"}); rec.Code != 409 {
-		t.Fatalf("video taken twice: %d", rec.Code)
-	}
-
-	// handshake
-	if rec := env.Do(t, "GET", "/hooks/live/meta?hub.mode=subscribe&hub.verify_token=vt-123&hub.challenge=42", "", nil); rec.Code != 200 || rec.Body.String() != "42" {
-		t.Fatalf("handshake: %d %s", rec.Code, rec.Body.String())
-	}
-	if rec := env.Do(t, "GET", "/hooks/live/meta?hub.mode=subscribe&hub.verify_token=nope&hub.challenge=42", "", nil); rec.Code != 403 {
-		t.Fatalf("bad token: %d", rec.Code)
-	}
-
-	sim := channel.NewSimulator(ikit.Config{Name: channel.Messenger, Clock: env.Clock})
-	post := func(in channel.Inbound, secret string) *httptest.ResponseRecorder {
-		body, hdr := sim.InboundWebhook(in, secret)
-		req := httptest.NewRequest("POST", "/hooks/live/meta", strings.NewReader(string(body)))
-		for k, v := range hdr {
-			req.Header[k] = v
-		}
-		w := httptest.NewRecorder()
-		env.Handler.ServeHTTP(w, req)
-		return w
-	}
-	in := channel.Inbound{Kind: channel.KindComment, Channel: channel.Messenger, AccountID: "1029384756", SenderID: "psid-777",
-		SenderName: "Tania Akter", CommentID: "5550001_9001", PostID: "1029384756_5550001", Text: "A3 2ta", Timestamp: env.Clock.Now()}
-	if rec := post(in, "wrong-secret"); rec.Code != 401 {
-		t.Fatalf("bad signature: %d", rec.Code)
-	}
-	rec = post(in, secret)
-	testkit.Status(t, rec, 200)
-	hr := testkit.JSON[live.HookResult](t, rec)
-	if hr.Stored != 1 {
-		t.Fatalf("hook %+v", hr)
-	}
-	if hr := testkit.JSON[live.HookResult](t, post(in, secret)); hr.Duplicates != 1 {
-		t.Fatalf("redelivery %+v", hr)
-	}
-	unknown := in
-	unknown.PostID, unknown.CommentID = "999_888", "888_1"
-	if hr := testkit.JSON[live.HookResult](t, post(unknown, secret)); hr.Status != "ignored" {
-		t.Fatalf("unrouted %+v", hr)
-	}
-	// the comment arrived on a scheduled session: auto_start_on_comment starts it, the worker claims
-	env.RunJobs(t)
-	s := testkit.JSON[live.Session](t, h.do(t, "GET", "/sessions/"+sess.ID.String(), nil))
-	if s.Status != live.SessionLive {
-		t.Fatalf("not auto-started: %s", s.Status)
-	}
-	page := testkit.JSON[httpx.Page[live.Comment]](t, h.do(t, "GET", "/sessions/"+sess.ID.String()+"/comments", nil))
-	if len(page.Data) != 1 || page.Data[0].Action != live.ActionClaimed || page.Data[0].Source != live.SourceWebhook {
-		t.Fatalf("comments %+v", page.Data)
-	}
-	env.RunJobs(t)
-	rs := h.msg.replies()
-	if len(rs) != 1 || rs[0].CommentID != "5550001_9001" {
-		t.Fatalf("private reply %+v", rs)
-	}
-	if started := outbox(t, env, live.EvSessionStarted); len(started) != 1 || started[0].Data["video_id"] != "1029384756_5550001" {
-		t.Fatalf("session.started %+v", started)
-	}
-}
-
-func TestStreamFeedAndPublicReplies(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration")
-	}
-	h := newHarness(t)
-	env := h.env
-	ports.Replace[contracts.Messenger](env.Deps.Ports, publicMessenger{h.msg})
-	h.stock.add("A4", "DT-SHWL-001", "Kashmiri Shawl", 2800, 9)
-	if _, err := env.Deps.Settings.Set(context.Background(), &env.Tenant, live.ModuleID, map[string]any{"reply_publicly": true}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagPublicReplies, true, "test"); err != nil {
-		t.Fatal(err)
-	}
-	sess := h.createLive(t, map[string]any{"title": "Shawl live", "featured": []map[string]any{{"code": "A4"}}})
-	h.comment(t, sess.ID, "s1", "A4")
-	env.RunJobs(t)
-	var public int
-	for _, r := range h.msg.replies() {
-		if r.Kind == "public" {
-			public++
-		}
-	}
-	if public != 1 {
-		t.Fatalf("public replies %d", public)
-	}
-
-	// SSE snapshot
-	req := httptest.NewRequest("GET", "/v1/live/sessions/"+sess.ID.String()+"/stream?snapshot_only=true", nil)
-	req.Header.Set("Authorization", "Bearer "+env.Token(t, "viewer"))
-	w := httptest.NewRecorder()
-	env.Handler.ServeHTTP(w, req)
-	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/event-stream") {
-		t.Fatalf("stream %d %s", w.Code, w.Body.String())
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, "event: snapshot") || !strings.Contains(body, `"stats"`) || strings.Contains(body, "pay.test") {
-		t.Fatalf("snapshot body %s", body)
-	}
-
-	// live stream: a change made while connected arrives as events
-	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
-	defer cancel()
-	req = httptest.NewRequest("GET", "/v1/live/sessions/"+sess.ID.String()+"/stream", nil).WithContext(ctx)
-	req.Header.Set("Authorization", "Bearer "+h.owner)
-	sw := &syncRecorder{ResponseRecorder: httptest.NewRecorder()}
-	done := make(chan struct{})
-	go func() { env.Handler.ServeHTTP(sw, req); close(done) }()
-	time.Sleep(300 * time.Millisecond)
-	h.comment(t, sess.ID, "s2", "A4 2ta")
-	<-done
-	streamed := sw.String()
-	if strings.Count(streamed, "event: comment") < 2 || !strings.Contains(streamed, "event: claim") || !strings.Contains(streamed, "s2") {
-		t.Fatalf("stream did not push the new claim:\n%s", streamed)
-	}
-
-	// JSON feed with a cursor returns only newer changes
-	f := testkit.JSON[live.Feed](t, h.do(t, "GET", "/sessions/"+sess.ID.String()+"/feed", nil))
-	if len(f.Comments) != 2 || f.Cursor == "" || f.Stats == nil {
-		t.Fatalf("feed %+v", f)
-	}
-	time.Sleep(3100 * time.Millisecond) // the old rows fall out of the cursor's overlap window
-	h.comment(t, sess.ID, "s3", "A4")
-	f2 := testkit.JSON[live.Feed](t, h.do(t, "GET", "/sessions/"+sess.ID.String()+"/feed?cursor="+f.Cursor, nil))
-	// rows inside the cursor's overlap window may repeat (same id + rev: clients dedupe); everything new is there
-	seen := map[string]bool{}
-	for _, c := range f.Comments {
-		seen[fmt.Sprintf("%s/%d", c.ID, c.Rev)] = true
-	}
-	for _, c := range f.Claims {
-		seen[fmt.Sprintf("%s/%d", c.ID, c.Rev)] = true
-	}
-	newComments, newClaims := 0, 0
-	for _, c := range f2.Comments {
-		if !seen[fmt.Sprintf("%s/%d", c.ID, c.Rev)] {
-			newComments++
-			if c.AuthorExternalID != "s3" {
-				t.Fatalf("unexpected new comment %+v", c)
-			}
-		}
-	}
-	for _, c := range f2.Claims {
-		if !seen[fmt.Sprintf("%s/%d", c.ID, c.Rev)] {
-			newClaims++
-		}
-	}
-	if newComments != 1 || newClaims != 1 || f2.Cursor <= f.Cursor {
-		t.Fatalf("feed after cursor: %d new comments, %d new claims, cursor %s → %s", newComments, newClaims, f.Cursor, f2.Cursor)
-	}
-	if rec := h.do(t, "GET", "/sessions/"+sess.ID.String()+"/feed?cursor=bogus", nil); rec.Code != 400 {
-		t.Fatalf("bad cursor: %d", rec.Code)
-	}
 }
 
 func TestActionsAndHealth(t *testing.T) {
@@ -778,9 +567,7 @@ func TestActionsAndHealth(t *testing.T) {
 	tid := env.Tenant
 	out, err := runner.RunAction(context.Background(), module.ActionCall{Key: live.ActionReplayComments, TenantID: &tid,
 		Input: json.RawMessage(fmt.Sprintf(`{"session_id":%q}`, sess.ID)), Actor: audit.System("test")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rr := out.(live.ReplayResult); rr.Claimed != 1 || rr.Processed != 1 {
 		t.Fatalf("replay %+v", rr)
 	}
@@ -796,18 +583,14 @@ func TestActionsAndHealth(t *testing.T) {
 		t.Fatalf("follow-up dm %d %+v", dm, h.msg.replies())
 	}
 	// release_expired_claims after the expiry job was lost
-	if err := env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
 		_, err := tx.Exec(context.Background(), `DELETE FROM platform.jobs WHERE kind = 'live.expire_claim'`)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	env.Clock.Advance(20 * time.Minute)
 	out, err = runner.RunAction(context.Background(), module.ActionCall{Key: live.ActionReleaseExpiredClaim, TenantID: &tid,
 		Input: json.RawMessage(`{}`), Actor: audit.System("test")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sr := out.(live.SweepResult); sr.Expired != 1 {
 		t.Fatalf("sweep %+v", sr)
 	}
@@ -817,9 +600,7 @@ func TestActionsAndHealth(t *testing.T) {
 	}
 	out, err = runner.RunAction(context.Background(), module.ActionCall{Key: live.ActionEndSession, TenantID: &tid,
 		Input: json.RawMessage(fmt.Sprintf(`{"session_id":%q}`, sess.ID)), Actor: audit.System("test"), Confirm: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if er := out.(live.EndResult); er.Session.Status != live.SessionEnded {
 		t.Fatalf("end action %+v", er)
 	}
@@ -849,9 +630,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 		Lines: []contracts.OrderLine{{Line: contracts.Line{ProductID: hood.ID, Qty: mustQty(t, "2"), UnitPrice: money.New(185000, "BDT")}}}})
 	seeder := h.mod.(module.Seeder)
 	for range 2 {
-		if err := seeder.Seed(context.Background(), env.Deps, env.Tenant); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, seeder.Seed(context.Background(), env.Deps, env.Tenant))
 	}
 	page := testkit.JSON[httpx.Page[live.Session]](t, h.do(t, "GET", "/sessions", nil))
 	if len(page.Data) != 2 {
@@ -911,10 +690,8 @@ func TestUIReviewLiveRegressions(t *testing.T) {
 		t.Fatalf("list featured = %+v", list.Data)
 	}
 
-	// settings: readable by viewers, secrets masked
-	if _, err := env.Deps.Settings.Set(context.Background(), &env.Tenant, live.ModuleID, map[string]any{"meta_app_secret": "s3cret"}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	// settings: readable by viewers; Owletly's Meta app secret is reported as present, never shown
+	h.setMetaApp(t, "s3cret", "")
 	rec := h.do(t, "GET", "/settings", nil, env.Token(t, "viewer"))
 	testkit.Status(t, rec, 200)
 	if body := rec.Body.String(); strings.Contains(body, "s3cret") || !strings.Contains(body, `"meta_app_secret_set":true`) ||
@@ -945,8 +722,7 @@ func TestUIReviewLiveRegressions(t *testing.T) {
 		t.Fatalf("snapshot without effective ttl:\n%s", sw.String())
 	}
 	rec = h.do(t, "POST", "/sessions/"+sess.ID.String()+"/end", map[string]any{"release_locked": true})
-	testkit.Status(t, rec, 200)
-	if er := testkit.JSON[live.EndResult](t, rec); len(er.Released) != 2 {
+	if er := testkit.StatusJSON[live.EndResult](t, rec, 200); len(er.Released) != 2 {
 		t.Fatalf("released %+v", er.Released)
 	}
 	select {
@@ -962,52 +738,5 @@ func TestUIReviewLiveRegressions(t *testing.T) {
 	got := testkit.JSON[live.Session](t, h.do(t, "GET", "/sessions/"+sess.ID.String(), nil))
 	if fmt.Sprint(got.Stats["locked"]) != "0" || fmt.Sprint(got.Stats["released"]) != "2" {
 		t.Fatalf("frozen stats not refreshed: %+v", got.Stats)
-	}
-}
-
-// Regression (UI review 2026-12-01): the server's WriteTimeout cut every stream after a minute; each SSE
-// write now extends the connection's write deadline.
-func TestStreamOutlivesServerWriteTimeout(t *testing.T) {
-	if testing.Short() {
-		t.Skip("integration")
-	}
-	h := newHarness(t)
-	h.stock.add("A4", "DT-SHWL-001", "Kashmiri Shawl", 2800, 9)
-	sess := h.createLive(t, map[string]any{"title": "Long live", "featured": []map[string]any{{"code": "A4"}}})
-	srv := httptest.NewUnstartedServer(h.env.Handler)
-	srv.Config.WriteTimeout = 700 * time.Millisecond
-	srv.Start()
-	defer srv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/v1/live/sessions/"+sess.ID.String()+"/stream", nil)
-	req.Header.Set("Authorization", "Bearer "+h.owner)
-	res, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	got := make(chan string, 1)
-	go func() {
-		var sb strings.Builder
-		buf := make([]byte, 4096)
-		for {
-			n, err := res.Body.Read(buf)
-			sb.Write(buf[:n])
-			if strings.Contains(sb.String(), `"author_external_id":"late"`) || err != nil {
-				got <- sb.String()
-				return
-			}
-		}
-	}()
-	time.Sleep(1500 * time.Millisecond) // past the server's WriteTimeout
-	h.comment(t, sess.ID, "late", "A4")
-	select {
-	case body := <-got:
-		if !strings.Contains(body, `"author_external_id":"late"`) {
-			t.Fatalf("stream cut before the late comment:\n%s", body)
-		}
-	case <-ctx.Done():
-		t.Fatal("no late comment on the stream")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review 2026-12-02 (revenue: tax excluded from net revenue). A subscription's amount is its price per
@@ -29,9 +30,7 @@ func TestReviewSubscriptionAmountIsThePriceNotTheTaxedTotal(t *testing.T) {
 	}
 	now := h.env.Clock.Now()
 	rep, err := h.s.revenue(h.ctx, contracts.RevenueQuery{From: now.Add(-24 * time.Hour), To: now.Add(24 * time.Hour), ReportingCurrency: "BDT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var mrr *contracts.MRRRow
 	for i := range rep.MRR {
 		if rep.MRR[i].Currency == "BDT" {

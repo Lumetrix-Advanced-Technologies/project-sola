@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Consent binding (2026-12-05 review, run 5): a connect round trip completes at once only in the browser that started
@@ -33,12 +34,7 @@ func (w *world) approve(start connect.StartResult) string {
 
 func (w *world) connectionCount() int {
 	w.t.Helper()
-	var n int
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.connections`).Scan(&n)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	n := testkit.TenantScalar[int](w.t, w.env.DB, w.tid, `SELECT count(*) FROM connect.connections`)
 	return n
 }
 
@@ -78,12 +74,8 @@ func TestConsentBindingRefusesAnotherBrowser(t *testing.T) {
 	}
 
 	// the shop owner's own workspace cannot use the token (RLS: another workspace's request is not found)
-	other := w.env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Victim Ltd.", "slug": "victim-ltd",
+	_, victim := w.env.SignUp(t, map[string]string{"tenant_name": "Victim Ltd.", "slug": "victim-ltd",
 		"email": "owner@victim.test", "password": "long-enough-pass", "name": "Victim", "country": "BD"})
-	testkit.Status(t, other, 201)
-	victim := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, other).AccessToken
 	if rec := w.env.Do(t, "POST", "/v1/connect/consent/confirm", victim, map[string]any{"confirm": token}); rec.Code != http.StatusNotFound {
 		t.Fatalf("another workspace confirmed: %d %s", rec.Code, rec.Body)
 	}
@@ -186,16 +178,12 @@ func TestConsentBindingKeyGrantReturn(t *testing.T) {
 		cb := w.approve(start) // the simulator hands a code; exchange it the way the key POST would deliver the keys
 		u, _ := url.Parse(cb)
 		au, err := w.env.Deps.Integr.CommerceAuthorizer("woocommerce", commerce.Config{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		g, err := au.Exchange(w.ctx, commerce.Callback{Code: u.Query().Get("code"), State: u.Query().Get("state"), RedirectURI: u.Query().Get("redirect_uri"), Query: u.Query()})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		state := u.Query().Get("state")
 		var id uuid.UUID
-		if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+		must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 			if err := tx.QueryRow(w.ctx, `SELECT id FROM connect.oauth_states ORDER BY created_at DESC, id DESC LIMIT 1`).Scan(&id); err != nil {
 				return err
 			}
@@ -207,9 +195,7 @@ func TestConsentBindingKeyGrantReturn(t *testing.T) {
 			_, err = tx.Exec(w.ctx, `UPDATE connect.oauth_states SET used_at=$2, sealed_pending=$3, pending_account='Woo shop', pending_at=$2 WHERE id=$1`,
 				id, w.env.Clock.Now(), sealed)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return connect.CallbackPath + "?state=" + url.QueryEscape(state) + "&success=1&user_id=" + url.QueryEscape(state), cookie
 	}
 	// the starting browser returns: connected

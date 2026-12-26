@@ -37,6 +37,7 @@ const (
 	PermEduManage = "ops.edu.manage"
 )
 
+//nolint:dupl // a route table: alike to the other route tables in shape only
 func (m *Module) eduRoutes(r chi.Router) {
 	h, req := httpx.H, httpx.Require
 	r.With(req(PermEduRead)).Get("/edu/courses", h(m.eduListCourses))
@@ -62,6 +63,16 @@ func (m *Module) academy() (contracts.Academy, error) {
 	return a, nil
 }
 
+// academyAnd is the academy, then the uuid path parameter name (the order the handlers read them in).
+func (m *Module) academyAnd(r *http.Request, name string) (contracts.Academy, uuid.UUID, error) {
+	a, err := m.academy()
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	id, err := uuidParam(r, name)
+	return a, id, err
+}
+
 func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
 	id, err := uuid.Parse(chi.URLParam(r, name))
 	if err != nil {
@@ -76,10 +87,7 @@ func (m *Module) eduListCourses(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	cs, err := a.ListCourses(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": cs})
+	return httpx.Reply(w, httpx.ListOf(cs), err)
 }
 
 func (m *Module) eduCreateCourse(w http.ResponseWriter, r *http.Request) error {
@@ -92,18 +100,11 @@ func (m *Module) eduCreateCourse(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := a.CreateCourse(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, c)
+	return httpx.ReplyStatus(w, http.StatusCreated, c, err)
 }
 
 func (m *Module) eduGetCourse(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -115,11 +116,7 @@ func (m *Module) eduGetCourse(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) eduUpdateCourse(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -128,25 +125,15 @@ func (m *Module) eduUpdateCourse(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := a.UpdateCourse(r.Context(), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) eduDeleteCourse(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
-	id, err := uuidParam(r, "cid")
-	if err != nil {
-		return err
-	}
-	if err := a.DeleteCourse(r.Context(), id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, a.DeleteCourse(r.Context(), id))
 }
 
 func (m *Module) eduReorderCourses(w http.ResponseWriter, r *http.Request) error {
@@ -164,18 +151,11 @@ func (m *Module) eduReorderCourses(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	cs, err := a.ListCourses(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": cs})
+	return httpx.Reply(w, httpx.ListOf(cs), err)
 }
 
 func (m *Module) eduCreateLesson(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -184,18 +164,11 @@ func (m *Module) eduCreateLesson(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	l, err := a.CreateLesson(r.Context(), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, l)
+	return httpx.ReplyStatus(w, http.StatusCreated, l, err)
 }
 
 func (m *Module) eduReorderLessons(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -216,27 +189,16 @@ func (m *Module) eduReorderLessons(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) eduGetLesson(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "lid")
+	a, id, err := m.academyAnd(r, "lid")
 	if err != nil {
 		return err
 	}
 	l, err := a.GetLesson(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.Reply(w, l, err)
 }
 
 func (m *Module) eduUpdateLesson(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "lid")
+	a, id, err := m.academyAnd(r, "lid")
 	if err != nil {
 		return err
 	}
@@ -245,25 +207,15 @@ func (m *Module) eduUpdateLesson(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	l, err := a.UpdateLesson(r.Context(), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.Reply(w, l, err)
 }
 
 func (m *Module) eduDeleteLesson(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
+	a, id, err := m.academyAnd(r, "lid")
 	if err != nil {
 		return err
 	}
-	id, err := uuidParam(r, "lid")
-	if err != nil {
-		return err
-	}
-	if err := a.DeleteLesson(r.Context(), id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, a.DeleteLesson(r.Context(), id))
 }
 
 func (m *Module) eduStats(w http.ResponseWriter, r *http.Request) error {
@@ -272,10 +224,7 @@ func (m *Module) eduStats(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	st, err := a.Stats(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 func (m *Module) eduStarter(w http.ResponseWriter, r *http.Request) error {
@@ -292,8 +241,5 @@ func (m *Module) eduStarter(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	res, err := a.InstallStarter(r.Context(), in.Overwrite)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }

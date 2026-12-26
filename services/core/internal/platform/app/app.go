@@ -16,6 +16,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/platform/alpha"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/config"
@@ -102,6 +103,14 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	a.closers = append(a.closers, a.DB.Close)
 	if err := CheckDatabaseRole(ctx, cfg, a.DB, a.Log); err != nil {
 		return nil, err
+	}
+	// the epoch marker (ADR-0026 §1): in prod never live on a database that ran the simulators, never the simulators on
+	// live data. The CLI is exempt: `owletly alpha status` and `alpha graduate` run the live configuration against the
+	// alpha's database on purpose (kb/runbooks/alpha.md §10)
+	if opts.Role != RoleCLI {
+		if err := alpha.CheckDatabaseEpoch(ctx, cfg, a.DB, a.Log); err != nil {
+			return nil, err
+		}
 	}
 
 	if cfg.NATSURL != "" && opts.Role != RoleCLI {
@@ -209,13 +218,9 @@ func (a *App) addProbes() {
 // SchemaAhead lists the applied migrations this binary does not embed (migrate.Unknown): non-empty when a newer
 // release has migrated the database (BUG-0657).
 func (a *App) SchemaAhead(ctx context.Context) ([]string, error) {
-	var out []string
-	err := a.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		out, err = migrate.Unknown(ctx, tx, migrate.Sources(a.Registry.Modules()))
-		return err
+	return db.PlatformRead(ctx, a.DB, func(tx pgx.Tx) ([]string, error) {
+		return migrate.Unknown(ctx, tx, migrate.Sources(a.Registry.Modules()))
 	})
-	return out, err
 }
 
 func errSchemaAhead(ahead []string) error {
@@ -313,9 +318,6 @@ func moduleRootRoutes(d *module.Deps, r chi.Router, self func() http.Handler) {
 		}
 	}
 }
-
-// Handler returns the HTTP handler (after Init).
-func (a *App) Handler() http.Handler { return a.handler }
 
 // Root registers /healthz (liveness), /readyz (dependencies) and /metrics.
 func (a *App) Root(r chi.Router) {

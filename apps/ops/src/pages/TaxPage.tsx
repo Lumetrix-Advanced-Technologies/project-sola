@@ -4,25 +4,20 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   BadgeCheck,
   CircleAlert,
-  Download,
   ExternalLink,
   Lock,
   Scale,
 } from "lucide-react";
 import { ops, opsKeys, type SettingsView } from "@owletly/sdk/modules/ops";
-import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from "@owletly/sdk/react";
+import { useOwletlyMutation, useOwletlyQuery } from "@owletly/sdk/react";
 import {
   Badge,
   Button,
   Card,
-  CardBody,
-  CardHeader,
   EmptyState,
-  Field,
-  Money,
   PageContainer,
   PageHeader,
-  Select,
+  SectionCard,
   Skeleton,
   TabList,
   TabPanel,
@@ -35,21 +30,14 @@ import {
 import {
   PageSkeleton,
   ProblemNotice,
-  SectionTitle,
+  TitledSection,
 } from "../components/QueryState";
 import { TaxRateSchedule } from "../components/TaxRateSchedule";
 import { NO_PERMISSION, useCan } from "../lib/access";
-import { count, plural } from "../lib/format";
+import { plural } from "../lib/format";
 import {
-  PERIOD_OPTIONS,
   accountTitle,
-  csvFilename,
-  downloadText,
   holderTitle,
-  inclusiveEnd,
-  monthLabel,
-  presetPeriod,
-  type PeriodPreset,
 } from "../lib/revenue";
 import {
   CONFIDENCE_LABEL,
@@ -59,14 +47,13 @@ import {
   issuersFromBilling,
   overridesSchema,
   regimesFromSettings,
-  taxByCountryPeriod,
-  taxTotals,
   type IssuerTax,
   type RegimeRateRow,
   type RegimeView,
 } from "../lib/taxRegimes";
 import { patchFromChanges } from "./module/SettingsTab";
 import { SettingsPanel } from "../panels/SettingsPanel";
+import { TaxCollected } from "./tax/TaxCollected";
 
 const RESEARCH_DOC = "/kb/legal/tax-per-market.md";
 
@@ -121,21 +108,19 @@ export function TaxPage() {
         }
       />
       <div className="flex flex-col gap-10">
-        <section aria-labelledby="issuers-h">
-          <SectionTitle
-            id="issuers-h"
-            description="Who issues Owletly’s own subscription invoices and which regime applies to them. Edited in billing settings."
-            aside={
-              <Link
-                to="/modules/billing?tab=settings"
-                className={buttonClass({ variant: "link", size: "sm" })}
-              >
-                Billing settings
-              </Link>
-            }
-          >
-            Owletly’s invoicing entities
-          </SectionTitle>
+        <TitledSection
+          id="issuers-h"
+          title="Owletly’s invoicing entities"
+          description="Who issues Owletly’s own subscription invoices and which regime applies to them. Edited in billing settings."
+          aside={
+            <Link
+              to="/modules/billing?tab=settings"
+              className={buttonClass({ variant: "link", size: "sm" })}
+            >
+              Billing settings
+            </Link>
+          }
+        >
           {billing.isPending ? (
             <Skeleton className="h-40 rounded-lg" />
           ) : billing.isError ? (
@@ -148,22 +133,20 @@ export function TaxPage() {
             <div className="grid gap-4 lg:grid-cols-2">
               {issuers.map((i) => (
                 <IssuerCard
-                  key={i.holder}
+                  key={i.rail}
                   issuer={i}
                   regime={regimes.find((r) => r.country === i.country)}
                 />
               ))}
             </div>
           )}
-        </section>
+        </TitledSection>
 
-        <section aria-labelledby="regimes-h">
-          <SectionTitle
-            id="regimes-h"
-            description="The codes each country’s workspaces may use. Merchants pick among them; only operators change a rate, here, with a source."
-          >
-            Regimes
-          </SectionTitle>
+        <TitledSection
+          id="regimes-h"
+          title="Regimes"
+          description="The codes each country’s workspaces may use. Merchants pick among them; only operators change a rate, here, with a source."
+        >
           {books.isPending ? (
             <PageSkeleton tiles={0} />
           ) : books.isError ? (
@@ -207,7 +190,7 @@ export function TaxPage() {
               </TabPanel>
             </Tabs>
           )}
-        </section>
+        </TitledSection>
 
         {books.data ? <OverridesSection view={books.data} /> : null}
 
@@ -232,99 +215,97 @@ function IssuerCard({
     i.country === "BD" ? "BIN" : i.country === "AU" ? "ABN" : "Tax ID";
   const rule = i.rule;
   return (
-    <Card>
-      <CardHeader
-        title={holderTitle(i.holder, i.name)}
-        description={`Holds ${i.accounts.map((a) => accountTitle(a, i.name)).join(", ")}. Issues the tax invoices for every payment into them.`}
-        actions={<CountryLock country={i.country} />}
-      />
-      <CardBody className="flex flex-col gap-4">
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-          <div>
-            <dt className="text-xs text-fg-subtle">Regime</dt>
-            <dd className="mt-0.5 text-fg">
-              {regime
-                ? `${regime.code}, ${countryName(i.country)}`
-                : i.country
-                  ? `None for ${i.country}: no tax`
-                  : "—"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-subtle">{idLabel}</dt>
-            <dd className="mt-0.5">
-              {i.registrationId ? (
-                <span className="font-mono text-[13px] text-fg">
-                  {i.registrationId}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-degraded">
-                  <CircleAlert className="size-3.5" aria-hidden="true" />
-                  Not entered
-                </span>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-subtle">Registered for tax</dt>
-            <dd className="mt-0.5 text-fg">
-              {i.taxRegistered
-                ? "Yes: invoices carry tax"
-                : "No: plain invoices, no tax"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-subtle">Customers at home</dt>
-            <dd className="mt-0.5 font-mono text-[13px] text-fg">
-              {rule?.domestic_code || "—"}
-            </dd>
-          </div>
-          {i.country === "BD" ? (
-            <div className="col-span-2">
-              <dt className="text-xs text-fg-subtle">Customers abroad</dt>
-              <dd className="mt-0.5 text-fg">
-                Refused: patiHash bills Bangladeshi workspaces only (bKash or
-                Nagad, the payer’s choice).
-              </dd>
-            </div>
-          ) : (
-            <div className="col-span-2">
-              <dt className="text-xs text-fg-subtle">Customers abroad</dt>
-              <dd className="mt-0.5 text-fg">
-                <span className="font-mono text-[13px]">
-                  {rule?.foreign_code || "—"}
-                </span>{" "}
-                for a declared business with no local establishment, otherwise{" "}
-                <span className="font-mono text-[13px]">
-                  {rule?.foreign_fallback_code || "—"}
-                </span>
-                . Bangladeshi workspaces are refused.
-              </dd>
-            </div>
-          )}
-          {rule?.withholding_at_source ? (
-            <div className="col-span-2">
-              <dt className="text-xs text-fg-subtle">VAT deducted at source</dt>
-              <dd className="mt-0.5 text-fg">
-                Withholding customers pay net of VAT and send a Mushak-6.6
-                certificate.
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-        <div className="flex flex-wrap items-center gap-2">
-          <AdviserBadge verified={Boolean(rule?.verified_by_adviser)} />
-          {rule?.decision_required ? (
-            <Badge tone="degraded">Founders’ decision pending</Badge>
-          ) : null}
+    <SectionCard
+      title={`${holderTitle(i.holder, i.name)} · ${i.country === "BD" ? "Bangladesh rail" : "International rail"}`}
+      description={`Settled by ${i.accounts.map((a) => accountTitle(a, i.name)).join(", ")}. Lumetrix issues the tax invoices for every payment into them (ADR-0028).`}
+      actions={<CountryLock country={i.country} />}
+      bodyClassName="flex flex-col gap-4"
+    >
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+        <div>
+          <dt className="text-xs text-fg-subtle">Regime</dt>
+          <dd className="mt-0.5 text-fg">
+            {regime
+              ? `${regime.code}, ${countryName(i.country)}`
+              : i.country
+                ? `None for ${i.country}: no tax`
+                : "—"}
+          </dd>
         </div>
-        {rule?.note ? (
-          <p className="max-w-[80ch] text-xs leading-5 text-fg-muted">
-            {rule.note}
-          </p>
+        <div>
+          <dt className="text-xs text-fg-subtle">{idLabel}</dt>
+          <dd className="mt-0.5">
+            {i.registrationId ? (
+              <span className="font-mono text-[13px] text-fg">
+                {i.registrationId}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-degraded">
+                <CircleAlert className="size-3.5" aria-hidden="true" />
+                Not entered
+              </span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-fg-subtle">Registered for tax</dt>
+          <dd className="mt-0.5 text-fg">
+            {i.taxRegistered
+              ? "Yes: invoices carry tax"
+              : "No: plain invoices, no tax"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-fg-subtle">Customers at home</dt>
+          <dd className="mt-0.5 font-mono text-[13px] text-fg">
+            {rule?.domestic_code || "—"}
+          </dd>
+        </div>
+        {i.country === "BD" ? (
+          <div className="col-span-2">
+            <dt className="text-xs text-fg-subtle">Customers abroad</dt>
+            <dd className="mt-0.5 text-fg">
+              Refused: the Bangladesh rail bills Bangladeshi workspaces only
+              (bKash or Nagad, the payer’s choice).
+            </dd>
+          </div>
+        ) : (
+          <div className="col-span-2">
+            <dt className="text-xs text-fg-subtle">Customers abroad</dt>
+            <dd className="mt-0.5 text-fg">
+              <span className="font-mono text-[13px]">
+                {rule?.foreign_code || "—"}
+              </span>{" "}
+              for a declared business with no local establishment, otherwise{" "}
+              <span className="font-mono text-[13px]">
+                {rule?.foreign_fallback_code || "—"}
+              </span>
+              . Bangladeshi workspaces are refused.
+            </dd>
+          </div>
+        )}
+        {rule?.withholding_at_source ? (
+          <div className="col-span-2">
+            <dt className="text-xs text-fg-subtle">VAT deducted at source</dt>
+            <dd className="mt-0.5 text-fg">
+              Withholding customers pay net of VAT and send a Mushak-6.6
+              certificate.
+            </dd>
+          </div>
         ) : null}
-      </CardBody>
-    </Card>
+      </dl>
+      <div className="flex flex-wrap items-center gap-2">
+        <AdviserBadge verified={Boolean(rule?.verified_by_adviser)} />
+        {rule?.decision_required ? (
+          <Badge tone="degraded">Founders’ decision pending</Badge>
+        ) : null}
+      </div>
+      {rule?.note ? (
+        <p className="max-w-[80ch] text-xs leading-5 text-fg-muted">
+          {rule.note}
+        </p>
+      ) : null}
+    </SectionCard>
   );
 }
 
@@ -583,21 +564,19 @@ function OverridesSection({ view }: { view: SettingsView }) {
     Object.keys(codes ?? {}).map((code) => `${cc} ${code}`),
   );
   return (
-    <section aria-labelledby="overrides-h">
-      <SectionTitle
-        id="overrides-h"
-        description="A rate change needs a source URL or reference and an effective date (today for an immediate correction); it applies to new documents from that date. A country only lists its own codes; 0 % codes stay 0. Workspaces' stored codes and products move to the new rate on that date (books.tax_rate_switch, hourly)."
-        aside={
-          <Link
-            to="/modules/books?tab=settings"
-            className={buttonClass({ variant: "link", size: "sm" })}
-          >
-            All books settings
-          </Link>
-        }
-      >
-        Operator overrides
-      </SectionTitle>
+    <TitledSection
+      id="overrides-h"
+      title="Operator overrides"
+      description="A rate change needs a source URL or reference and an effective date (today for an immediate correction); it applies to new documents from that date. A country only lists its own codes; 0 % codes stay 0. Workspaces' stored codes and products move to the new rate on that date (books.tax_rate_switch, hourly)."
+      aside={
+        <Link
+          to="/modules/books?tab=settings"
+          className={buttonClass({ variant: "link", size: "sm" })}
+        >
+          All books settings
+        </Link>
+      }
+    >
       {!open ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-5 py-4">
           <p className="text-sm text-fg-muted">
@@ -662,312 +641,6 @@ function OverridesSection({ view }: { view: SettingsView }) {
           />
         </div>
       )}
-    </section>
-  );
-}
-
-// ── tax collected ────────────────────────────────────────────────────────────────────────────
-
-function TaxCollected() {
-  const client = useOwletlyClient();
-  const { toast } = useToast();
-  const [preset, setPreset] =
-    useState<Exclude<PeriodPreset, "custom">>("last_12");
-  const [country, setCountry] = useState("");
-  const period = useMemo(() => presetPeriod(preset), [preset]);
-  const params = {
-    from: period.from,
-    to: period.to,
-    country: country || undefined,
-  };
-  const q = useOwletlyQuery(
-    opsKeys.billingTaxSummary(params),
-    (c, { signal }) => ops.billingTaxSummary(c, params, { signal }),
-    {
-      staleTime: 30_000,
-      placeholderData: (p) => p,
-    },
-  );
-  const rows = useMemo(() => taxByCountryPeriod(q.data?.rows ?? []), [q.data]);
-  const totals = useMemo(() => taxTotals(rows), [rows]);
-  const [exporting, setExporting] = useState(false);
-
-  async function exportCsv() {
-    setExporting(true);
-    try {
-      const text = await ops.billingTaxSummaryCSV(client, params);
-      downloadText(
-        typeof text === "string" ? text : String(text ?? ""),
-        csvFilename("tax-summary", period),
-      );
-    } catch (e) {
-      toast({
-        tone: "down",
-        title: "Export failed",
-        description:
-          e instanceof Error ? e.message : "The CSV could not be built.",
-      });
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  return (
-    <section aria-labelledby="collected-h">
-      <SectionTitle
-        id="collected-h"
-        description="VAT and GST on Owletly’s own invoices, per country and month. Filing support for the adviser, not a return."
-        aside={
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Download />}
-            loading={exporting}
-            onClick={() => void exportCsv()}
-          >
-            Export CSV
-          </Button>
-        }
-      >
-        Tax collected
-      </SectionTitle>
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <Field label="Period" className="w-44">
-          <Select
-            size="sm"
-            value={preset}
-            onChange={(e) =>
-              setPreset(e.target.value as Exclude<PeriodPreset, "custom">)
-            }
-            options={PERIOD_OPTIONS.filter((o) => o.value !== "custom")}
-          />
-        </Field>
-        <Field label="Country" className="w-40">
-          <Select
-            size="sm"
-            value={country}
-            onChange={(e) => setCountry(e.target.value)}
-            options={[
-              { value: "", label: "All" },
-              { value: "BD", label: "Bangladesh" },
-              { value: "AU", label: "Australia" },
-            ]}
-          />
-        </Field>
-        <p className="pb-1.5 text-xs text-fg-subtle tabular-nums">
-          {period.from} to {inclusiveEnd(period.to)}
-        </p>
-      </div>
-      {q.isPending ? (
-        <Skeleton className="h-48 rounded-lg" />
-      ) : q.isError && !q.data ? (
-        <ProblemNotice
-          error={q.error}
-          onRetry={() => void q.refetch()}
-          retrying={q.isFetching}
-        />
-      ) : q.data ? (
-        <div
-          className={cn(
-            "flex flex-col gap-4 transition-opacity",
-            q.isPlaceholderData && "opacity-60",
-          )}
-        >
-          {totals.length ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {totals.map((t) => (
-                <div
-                  key={`${t.country}-${t.currency}`}
-                  className="rounded-lg border border-line bg-surface p-4"
-                >
-                  <p className="text-sm text-fg-muted">
-                    {t.taxName || "Tax"} in {countryName(t.country)}
-                  </p>
-                  <p className="mt-1 text-2xl font-semibold tracking-[-0.01em] text-fg">
-                    <Money
-                      minor={t.net_tax_minor}
-                      currency={t.currency}
-                      tabular={false}
-                    />
-                  </p>
-                  <p className="mt-1 text-xs text-fg-subtle">
-                    net of credit notes and voids; output tax{" "}
-                    <Money minor={t.tax_minor} currency={t.currency} />
-                    {t.vat_withheld_minor ? (
-                      <>
-                        , withheld at source{" "}
-                        <Money
-                          minor={t.vat_withheld_minor}
-                          currency={t.currency}
-                        />
-                      </>
-                    ) : null}
-                    {t.certificates_pending
-                      ? `, ${plural(t.certificates_pending, "certificate")} pending`
-                      : ""}
-                  </p>
-                </div>
-              ))}
-            </div>
-          ) : null}
-          {rows.length ? (
-            <TaxRowsTable rows={rows} />
-          ) : (
-            <Card>
-              <EmptyState
-                size="sm"
-                title="No taxed invoices in this period"
-                description={
-                  q.data.legacy_invoices
-                    ? `${plural(q.data.legacy_invoices, "invoice")} in the period ${q.data.legacy_invoices === 1 ? "was" : "were"} issued before tax was computed and carry no tax.`
-                    : "Invoices issued from now on carry VAT or GST of the issuing entity’s country."
-                }
-              />
-            </Card>
-          )}
-          {rows.length && q.data.legacy_invoices ? (
-            <p className="text-xs text-fg-subtle">
-              Also {plural(q.data.legacy_invoices, "legacy invoice")} without
-              tax (issued before tax was computed).
-            </p>
-          ) : null}
-          {q.data.notes.length ? (
-            <ul className="flex max-w-[90ch] list-disc flex-col gap-1 pl-5 text-xs text-fg-muted marker:text-fg-faint">
-              {q.data.notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function TaxRowsTable({
-  rows,
-}: {
-  rows: ReturnType<typeof taxByCountryPeriod>;
-}) {
-  return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-      <table className="w-full min-w-[1020px] text-sm">
-        <caption className="sr-only">Tax per country and month</caption>
-        <thead className="bg-surface-2 text-xs text-fg-subtle">
-          <tr>
-            <th scope="col" className="px-4 py-2 text-left font-medium">
-              Month
-            </th>
-            <th scope="col" className="px-4 py-2 text-left font-medium">
-              Country
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              Invoices
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              Taxable value
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              Output tax
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              On paid invoices
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              Withheld
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              Credit notes
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              Voids
-            </th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">
-              Net tax
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr
-              key={`${r.period}-${r.country}-${r.regime}-${r.currency}`}
-              className="border-t border-line align-top"
-            >
-              <th
-                scope="row"
-                className="whitespace-nowrap px-4 py-2 text-left font-normal text-fg"
-              >
-                {monthLabel(r.period)}
-              </th>
-              <td className="px-4 py-2">
-                <span className="text-fg">
-                  {countryName(r.country)} {r.taxName}
-                </span>
-                <span className="block text-xs text-fg-subtle">
-                  {r.codes.join(", ")};{" "}
-                  {r.holders.map((h) => holderTitle(h)).join(", ")}
-                </span>
-                {!r.verified ? (
-                  <span className="block text-xs text-degraded">
-                    Not verified by an adviser
-                  </span>
-                ) : null}
-              </td>
-              <td className="px-4 py-2 text-right tabular-nums">
-                {count(r.invoices)}
-              </td>
-              <td className="px-4 py-2 text-right">
-                <Money minor={r.taxable_minor} currency={r.currency} />
-              </td>
-              <td className="px-4 py-2 text-right">
-                <Money minor={r.tax_minor} currency={r.currency} />
-              </td>
-              <td className="px-4 py-2 text-right">
-                <Money minor={r.tax_paid_minor} currency={r.currency} />
-              </td>
-              <td className="px-4 py-2 text-right">
-                <Money minor={r.vat_withheld_minor} currency={r.currency} />
-                {r.certificates_pending ? (
-                  <span className="block text-xs text-degraded">
-                    {plural(r.certificates_pending, "certificate")} pending
-                  </span>
-                ) : null}
-              </td>
-              <td className="px-4 py-2 text-right">
-                {r.credit_notes ? (
-                  <>
-                    <Money
-                      minor={-r.credit_note_tax_minor}
-                      currency={r.currency}
-                    />
-                    <span className="block text-xs text-fg-subtle">
-                      {plural(r.credit_notes, "note")}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-fg-faint">—</span>
-                )}
-              </td>
-              <td className="px-4 py-2 text-right">
-                {r.voids ? (
-                  <>
-                    {/* an invoice counted in an earlier month and voided in this one (BUG-0990) */}
-                    <Money minor={-r.voided_tax_minor} currency={r.currency} />
-                    <span className="block text-xs text-fg-subtle">
-                      {plural(r.voids, "void")} of earlier invoices
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-fg-faint">—</span>
-                )}
-              </td>
-              <td className="px-4 py-2 text-right font-medium">
-                <Money minor={r.net_tax_minor} currency={r.currency} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    </TitledSection>
   );
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/try"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // brandedLinks is checkout's Links port with its MerchantBrand extension: the shop's own seller header.
@@ -45,7 +46,7 @@ func TestExperienceCarriesMerchant(t *testing.T) {
 	ports.Replace[contracts.Links](h.env.Deps.Ports, bl)
 
 	rec := h.experience(t, l.Token)
-	if e := jsonOf[try.Experience](t, rec, 200); e.Merchant != shop {
+	if e := testkit.StatusJSON[try.Experience](t, rec, 200); e.Merchant != shop {
 		t.Fatalf("merchant = %+v, want checkout's %+v", e.Merchant, shop)
 	}
 	if want := `"merchant":{"name":"Dhaka Threads","initials":"DT","logo_color":"#F26B0F","show_powered_by":true}`; !strings.Contains(rec.Body.String(), want) {
@@ -54,13 +55,13 @@ func TestExperienceCarriesMerchant(t *testing.T) {
 
 	// a paid plan hid the footer in checkout: hidden here too
 	bl.merchant.ShowPoweredBy = false
-	if e := jsonOf[try.Experience](t, h.experience(t, l.Token), 200); e.Merchant.ShowPoweredBy {
+	if e := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200); e.Merchant.ShowPoweredBy {
 		t.Fatalf("footer shown although the shop hid it: %+v", e.Merchant)
 	}
 
 	// a product that left the catalog still names the seller
 	h.cat.archive(h.hoodie.ID)
-	if e := jsonOf[try.Experience](t, h.experience(t, l.Token), 200); e.State != try.StateUnavailable || e.Merchant.Name != "Dhaka Threads" {
+	if e := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200); e.State != try.StateUnavailable || e.Merchant.Name != "Dhaka Threads" {
 		t.Fatalf("unavailable page: state %s merchant %+v", e.State, e.Merchant)
 	}
 
@@ -68,12 +69,12 @@ func TestExperienceCarriesMerchant(t *testing.T) {
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, fakeWorkspace{name: " Dhaka Threads Ltd "})
 	bl.err = errors.New("checkout settings unavailable")
 	fallback := contracts.PublicMerchant{Name: "Dhaka Threads Ltd", Initials: "DT", ShowPoweredBy: true}
-	if e := jsonOf[try.Experience](t, h.experience(t, l.Token), 200); e.Merchant != fallback {
+	if e := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200); e.Merchant != fallback {
 		t.Fatalf("checkout failing: merchant = %+v, want %+v", e.Merchant, fallback)
 	}
 	// a Links provider without the extension: the same fallback
 	ports.Replace[contracts.Links](h.env.Deps.Ports, h.links)
-	if e := jsonOf[try.Experience](t, h.experience(t, l.Token), 200); e.Merchant != fallback {
+	if e := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200); e.Merchant != fallback {
 		t.Fatalf("no MerchantBrand: merchant = %+v, want %+v", e.Merchant, fallback)
 	}
 }
@@ -83,7 +84,7 @@ func TestExperienceCarriesMerchant(t *testing.T) {
 func TestExperienceMerchantWithoutCheckout(t *testing.T) {
 	h := setup(t)
 	l := h.shareLink(t, h.hoodie.ID, nil)
-	if e := jsonOf[try.Experience](t, h.experience(t, l.Token), 200); e.Merchant != (contracts.PublicMerchant{ShowPoweredBy: true}) {
+	if e := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200); e.Merchant != (contracts.PublicMerchant{ShowPoweredBy: true}) {
 		t.Fatalf("merchant = %+v", e.Merchant)
 	}
 }

@@ -2,6 +2,7 @@ package billing
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
@@ -56,6 +58,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Post("/portal", httpx.H(m.postPortal))
 	r.With(read).Get("/invoices", httpx.H(m.listInvoices))
 	r.With(read).Get("/invoices/{id}", httpx.H(m.getInvoice))
+	r.With(read).Get("/invoices/{id}/document", httpx.H(m.getInvoiceDocument)) // the Mushak-6.3 PDF (mushak.go)
 	r.With(manage).Post("/invoices/{id}/pay", httpx.H(m.postPay))
 	r.With(read).Get("/notifications", httpx.H(m.listNotifications))
 	r.With(read).Post("/notifications/{id}/dismiss", httpx.H(m.dismissNotification))
@@ -75,148 +78,60 @@ func (m *Module) routes(r chi.Router) {
 }
 
 func (m *Module) getCatalog(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.tenantCatalog(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.tenantCatalog)
 }
 
 func (m *Module) postQuote(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ModulesInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.quoteForTenant(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Apply(w, r, http.StatusOK, m.svc.quoteForTenant)
 }
 
 func (m *Module) postModules(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ModulesInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	if in.TaxProfile != nil && !in.TaxProfile.empty() {
-		if _, err := m.svc.putTaxProfile(r.Context(), tid, *in.TaxProfile); err != nil {
-			return err
+	return httpx.Apply(w, r, http.StatusOK, func(ctx context.Context, tid uuid.UUID, in ModulesInput) (ModulesResult, error) {
+		if in.TaxProfile != nil && !in.TaxProfile.empty() {
+			if _, err := m.svc.putTaxProfile(ctx, tid, *in.TaxProfile); err != nil {
+				return ModulesResult{}, err
+			}
 		}
-	}
-	out, err := m.svc.configureModules(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+		return m.svc.configureModules(ctx, tid, in)
+	})
 }
 
 func (m *Module) getRefunds(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.workspaceRefunds(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.CallList(w, r, m.svc.workspaceRefunds)
 }
 
 func (m *Module) getTaxProfile(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.getTaxProfile(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.getTaxProfile)
 }
 
 func (m *Module) putTaxProfile(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in TaxProfileInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.putTaxProfile(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Apply(w, r, http.StatusOK, m.svc.putTaxProfile)
 }
 
 func (m *Module) postVDSCertificate(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	var in VDSCertificateInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	in.InvoiceID = id
-	inv, err := m.svc.recordVDSCertificate(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, m.svc.decorate(cfg, inv)[0])
+	return httpx.ApplyID(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in VDSCertificateInput) (Invoice, error) {
+		in.InvoiceID = id
+		inv, err := m.svc.recordVDSCertificate(ctx, tid, in)
+		if err != nil {
+			return Invoice{}, err
+		}
+		cfg, err := m.svc.settings(ctx)
+		if err != nil {
+			return Invoice{}, err
+		}
+		return m.svc.decorate(cfg, inv)[0], nil
+	})
 }
 
 func (m *Module) getSubscription(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.view(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.view)
 }
 
 func (m *Module) getPlans(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	plans, err := m.svc.plans(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": plans})
+	return httpx.CallList(w, r, m.svc.plans)
 }
 
 func (m *Module) postChoosePlan(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		PlanCode string `json:"plan_code"`
 		// TaxProfile optionally saves the buyer details / declarations first (the checkout form asks for them).
@@ -225,7 +140,8 @@ func (m *Module) postChoosePlan(w http.ResponseWriter, r *http.Request) error {
 		// rail's first usable provider). Ignored where the provider collects its own subscriptions (Stripe).
 		Provider string `json:"provider"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.PlanCode == "" {
@@ -237,34 +153,15 @@ func (m *Module) postChoosePlan(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	res, err := m.svc.choosePlan(r.Context(), tid, in.PlanCode, in.Provider)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 func (m *Module) postCancel(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.cancel(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Call(w, r, m.svc.cancel)
 }
 
 func (m *Module) postResume(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.resume(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Call(w, r, m.svc.resume)
 }
 
 func (m *Module) postPortal(w http.ResponseWriter, r *http.Request) error {
@@ -273,97 +170,70 @@ func (m *Module) postPortal(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	next, err := m.svc.portal(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"next_action": next})
+	return httpx.Reply(w, map[string]any{"next_action": next}, err)
+}
+
+// invoiceCursor is the keyset position of the invoice list (newest issued first).
+type invoiceCursor struct {
+	At time.Time `json:"a"`
+	ID uuid.UUID `json:"i"`
 }
 
 func (m *Module) listInvoices(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after struct {
-		At time.Time `json:"a"`
-		ID uuid.UUID `json:"i"`
-	}
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context())
-	if err != nil {
-		return err
-	}
-	var rows []Invoice
-	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		rows, err = m.svc.st.listInvoices(r.Context(), tx, tid, has, after.At, after.ID, limit+1)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(m.svc.decorate(cfg, rows...), limit, func(i Invoice) any {
-		return map[string]any{"a": i.IssuedAt, "i": i.ID}
-	}))
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *invoiceCursor, n int) ([]Invoice, error) {
+		cfg, err := m.svc.settings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var at invoiceCursor
+		if after != nil {
+			at = *after
+		}
+		var rows []Invoice
+		rows, err = db.TenantRead(ctx, m.svc.d.DB, tid, func(tx pgx.Tx) ([]Invoice, error) {
+			return m.svc.st.listInvoices(ctx, tx, tid, after != nil, at.At, at.ID, n)
+		})
+		if err != nil {
+			return nil, err
+		}
+		return m.svc.decorate(cfg, rows...), nil
+	}, func(i Invoice) invoiceCursor { return invoiceCursor{At: i.IssuedAt, ID: i.ID} })
 }
 
 func (m *Module) getInvoice(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context())
-	if err != nil {
-		return err
-	}
-	var inv Invoice
-	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		if inv, err = m.svc.st.invoice(r.Context(), tx, tid, id, false); err != nil {
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Invoice, error) {
+		cfg, err := m.svc.settings(ctx)
+		if err != nil {
+			return Invoice{}, err
+		}
+		var inv Invoice
+		err = m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+			var err error
+			if inv, err = m.svc.st.invoice(ctx, tx, tid, id, false); err != nil {
+				return err
+			}
+			inv.CreditNotes, err = m.svc.st.creditNotes(ctx, tx, tid, id)
+			for i := range inv.CreditNotes {
+				inv.RefundedMinor += inv.CreditNotes[i].AmountMinor
+				inv.CreditNotes[i].Account = accountOf(inv) // a refund leaves the account that collected the invoice
+			}
 			return err
+		})
+		if err != nil {
+			return Invoice{}, err
 		}
-		inv.CreditNotes, err = m.svc.st.creditNotes(r.Context(), tx, tid, id)
-		for i := range inv.CreditNotes {
-			inv.RefundedMinor += inv.CreditNotes[i].AmountMinor
-			inv.CreditNotes[i].Account = accountOf(inv) // a refund leaves the account that collected the invoice
-		}
-		return err
+		return m.svc.decorate(cfg, inv)[0], nil
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, m.svc.decorate(cfg, inv)[0])
 }
 
 func (m *Module) postPay(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	provider, err := payProviderParam(r)
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.payInvoice(r.Context(), tid, id, provider)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (PayResult, error) {
+		provider, err := payProviderParam(r)
+		if err != nil {
+			return PayResult{}, err
+		}
+		return m.svc.payInvoice(ctx, tid, id, provider)
+	})
 }
 
 // payProviderParam reads the payer's provider choice of POST invoices/{id}/pay: the optional JSON body
@@ -391,59 +261,31 @@ func payProviderParam(r *http.Request) (string, error) {
 }
 
 func (m *Module) listNotifications(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	all, err := httpx.QueryBool(r, "all", false)
-	if err != nil {
-		return err
-	}
-	var out []Notification
-	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = m.svc.st.notifications(r.Context(), tx, tid, all, 100)
-		return err
+	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) ([]Notification, error) {
+		all, err := httpx.QueryBool(r, "all", false)
+		if err != nil {
+			return nil, err
+		}
+		return db.TenantRead(ctx, m.svc.d.DB, tid, func(tx pgx.Tx) ([]Notification, error) {
+			return m.svc.st.notifications(ctx, tx, tid, all, 100)
+		})
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
 }
 
 func (m *Module) dismissNotification(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	err = m.svc.d.DB.InTenantTx(r.Context(), tid, func(tx pgx.Tx) error {
-		return m.svc.st.dismissNotification(r.Context(), tx, tid, id, m.svc.now())
+	return httpx.DoID(w, r, func(ctx context.Context, tid, id uuid.UUID) error {
+		return m.svc.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+			return m.svc.st.dismissNotification(ctx, tx, tid, id, m.svc.now())
+		})
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
 }
 
 func (m *Module) listDunning(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var out []DunningEvent
-	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = m.svc.st.dunningEvents(r.Context(), tx, tid, 100)
-		return err
+	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) ([]DunningEvent, error) {
+		return db.TenantRead(ctx, m.svc.d.DB, tid, func(tx pgx.Tx) ([]DunningEvent, error) {
+			return m.svc.st.dunningEvents(ctx, tx, tid, 100)
+		})
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
 }
 
 // --- public links ----------------------------------------------------------------------------------------------------
@@ -451,6 +293,7 @@ func (m *Module) listDunning(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) publicRoutes(r chi.Router) {
 	r.Get("/pay/{token}", httpx.H(m.publicPay))
 	r.Get("/return/{token}", httpx.H(m.publicReturn))
+	r.Get("/document/{token}", httpx.H(m.publicDocument)) // the e-mailed PDF link (mushak.go)
 	// the site's pricing page (read-only, rate limited per IP by the platform)
 	r.Get("/catalog", httpx.H(m.publicCatalog))
 	r.Get("/quote", httpx.H(m.publicQuote))
@@ -545,16 +388,18 @@ func readHookBody(r *http.Request) ([]byte, error) {
 	return body, nil
 }
 
+// received acknowledges a hook with what it did to the payment ("outcome").
+func received(w http.ResponseWriter, outcome string, err error) error {
+	return httpx.Reply(w, map[string]any{"received": true, "outcome": outcome}, err)
+}
+
 func (m *Module) hookStripe(w http.ResponseWriter, r *http.Request) error {
 	body, err := readHookBody(r)
 	if err != nil {
 		return err
 	}
 	out, err := m.svc.webhook(r.Context(), payment.NameStripe, payment.WebhookInput{Body: body, Header: r.Header.Clone(), Query: r.URL.Query()})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"received": true, "outcome": out})
+	return received(w, out, err)
 }
 
 func (m *Module) hookSimulator(w http.ResponseWriter, r *http.Request) error {
@@ -564,27 +409,18 @@ func (m *Module) hookSimulator(w http.ResponseWriter, r *http.Request) error {
 	}
 	name := r.Header.Get(payment.SimProviderHeader)
 	out, err := m.svc.simulatorWebhook(r.Context(), name, payment.WebhookInput{Body: body, Header: r.Header.Clone(), Query: r.URL.Query()})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"received": true, "outcome": out})
+	return received(w, out, err)
 }
 
 func (m *Module) hookBkash(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	out, err := m.svc.bkashHint(r.Context(), q.Get("t"), q)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"received": true, "outcome": out})
+	return received(w, out, err)
 }
 
 // hookNagad is Nagad's unsigned callback (?t=<return token>&payment_ref_id=&status=): only a hint to pull.
 func (m *Module) hookNagad(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	out, err := m.svc.nagadHint(r.Context(), q.Get("t"), q)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"received": true, "outcome": out})
+	return received(w, out, err)
 }

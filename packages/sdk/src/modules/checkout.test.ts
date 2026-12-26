@@ -68,4 +68,16 @@ describe('checkout shop site', () => {
     expect(JSON.parse(String(m.calls[1]!.init.body))).toEqual({ accept_terms: true, accepted_policies: [{ kind: 'terms', version: 3 }] })
     for (const call of m.calls) expect(new Headers(call.init.headers).get('authorization')).toBeNull()
   })
+
+  // D-1686: the shopper fraud-check notice the page shows goes with the consent; the option never reaches the request
+  it('sends the notice version with the advance consent', async () => {
+    const m = mockFetch(() => json({ recorded: true, policies: [] }))
+    const c = createClient({ baseUrl: 'https://api.test', fetch: m.fetch })
+    await checkout.consent(c, 'tok_1', [{ kind: 'terms', version: 3 }], { networkNoticeVersion: '2026-12-07' })
+    expect(JSON.parse(String(m.calls[0]!.init.body))).toEqual({
+      accept_terms: true,
+      accepted_policies: [{ kind: 'terms', version: 3 }],
+      network_notice_version: '2026-12-07',
+    })
+  })
 })

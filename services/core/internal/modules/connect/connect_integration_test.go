@@ -27,6 +27,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type world struct {
@@ -48,11 +49,7 @@ func (w *world) call(method, path string, body any, want int) *httptest.Response
 
 func (w *world) settle() {
 	w.t.Helper()
-	for i := 0; i < 20; i++ {
-		if w.env.Drain(w.t)+w.env.RunJobs(w.t) == 0 {
-			return
-		}
-	}
+	w.env.Settle(w.t, 20)
 }
 
 // advance moves the clock past the inventory debounce and settles.
@@ -87,19 +84,11 @@ func newWorldOpts(t *testing.T, opts []testkit.Option, conn module.Module, extra
 		}
 		return nil
 	})
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Connect Test Ltd.", "slug": "connect-test",
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Connect Test Ltd.", "slug": "connect-test",
 		"email": "owner@connect.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	w := &world{t: t, env: env, tid: sess.Tenant.ID, owner: sess.AccessToken, ctx: context.Background()}
-	if _, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	w := &world{t: t, env: env, tid: tid, owner: owner, ctx: context.Background()}
+	_, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	return w
 }
 
@@ -122,18 +111,14 @@ func (w *world) product(sku string, priceMinor int64, stockQty int) uuid.UUID {
 func (w *world) available(pid uuid.UUID) qty.Qty {
 	w.t.Helper()
 	q, err := ports.MustGet[contracts.Inventory](w.env.Deps.Ports).Available(w.ctx, w.tid, pid, nil)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	return q
 }
 
 func pathOf(t *testing.T, raw string) string {
 	t.Helper()
 	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return u.RequestURI()
 }
 
@@ -172,8 +157,7 @@ func (w *world) connectPlatform(platform string) uuid.UUID {
 	if start.Mode != "simulator" || !strings.Contains(start.AuthorizeURL, commerce.ConsentPath) {
 		w.t.Fatalf("start %+v", start)
 	}
-	page := w.env.Do(w.t, "GET", pathOf(w.t, start.AuthorizeURL), "", nil)
-	testkit.Status(w.t, page, 200)
+	page := w.env.Expect(w.t, "GET", pathOf(w.t, start.AuthorizeURL), "", nil, 200)
 	if !strings.Contains(page.Body.String(), "TEST MODE") || page.Header().Get("Content-Security-Policy") == "" {
 		w.t.Fatalf("consent page %s", page.Body.String())
 	}
@@ -198,9 +182,7 @@ func (w *world) connectPlatform(platform string) uuid.UUID {
 		w.t.Fatalf("callback replay %d %s", again.Code, again.Header().Get("Location"))
 	}
 	id, err := uuid.Parse(back.Query().Get("connection"))
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	return id
 }
 
@@ -225,9 +207,7 @@ func (w *world) simulate(conn uuid.UUID, body map[string]any) map[string]any {
 
 func (w *world) links(conn uuid.UUID, status string) []connect.Link {
 	w.t.Helper()
-	return testkit.JSON[struct {
-		Data []connect.Link `json:"data"`
-	}](w.t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/links?status="+status, nil, 200)).Data
+	return testkit.Data[connect.Link](w.t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/links?status="+status, nil, 200))
 }
 
 func (w *world) simCtl(conn uuid.UUID) commerce.SimControl {
@@ -235,20 +215,11 @@ func (w *world) simCtl(conn uuid.UUID) commerce.SimControl {
 	var c connect.Connection
 	c = testkit.JSON[connect.Connection](w.t, w.call("GET", "/v1/connect/connections/"+conn.String(), nil, 200))
 	// rebuild the provider from the sealed token the way the module does (white-box through the hub)
-	var access string
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT sealed_access FROM connect.credentials WHERE connection_id=$1`, conn).Scan(&access)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	access := testkit.TenantScalar[string](w.t, w.env.DB, w.tid, `SELECT sealed_access FROM connect.credentials WHERE connection_id=$1`, conn)
 	tok, err := w.env.Deps.Vault.OpenString(w.tid, "connect:"+conn.String()+":access", access)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	p, err := w.env.Deps.Integr.Commerce(c.Platform, commerce.Config{Grant: commerce.Grant{AccessToken: tok}})
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	ctl, ok := commerce.AsSimControl(p)
 	if !ok {
 		w.t.Fatal("not simulated")
@@ -330,9 +301,7 @@ func TestConnect(t *testing.T) {
 	if n, _ := dz.ChannelAvailable(dTee.ExternalVariantID); n != 8 {
 		t.Fatalf("daraz tee shows %d, want 8", n)
 	}
-	imported := testkit.JSON[struct {
-		Data []connect.OrderLink `json:"data"`
-	}](t, w.call("GET", "/v1/connect/orders?connection_id="+daraz.String(), nil, 200)).Data
+	imported := testkit.Data[connect.OrderLink](t, w.call("GET", "/v1/connect/orders?connection_id="+daraz.String(), nil, 200))
 	if len(imported) != 1 || imported[0].State != "imported" || imported[0].OrderID == nil || imported[0].ExternalOrderID != ext {
 		t.Fatalf("order links %+v", imported)
 	}
@@ -352,9 +321,7 @@ func TestConnect(t *testing.T) {
 	if count != 1 || w.available(tee) != qty.Int(8) {
 		t.Fatalf("resync duplicated: %d orders, available %s", count, w.available(tee))
 	}
-	hooks := testkit.JSON[struct {
-		Data []connect.WebhookRow `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections/"+daraz.String()+"/webhooks", nil, 200)).Data
+	hooks := testkit.Data[connect.WebhookRow](t, w.call("GET", "/v1/connect/connections/"+daraz.String()+"/webhooks", nil, 200))
 	if len(hooks) != 1 || hooks[0].Status != "processed" || hooks[0].BodyRetained {
 		t.Fatalf("inbox %+v", hooks)
 	}
@@ -374,9 +341,7 @@ func TestConnect(t *testing.T) {
 	w.simulate(shop, map[string]any{"action": "order", "order": map[string]any{"lines": []map[string]any{{"external_variant_id": sMug.ExternalVariantID, "quantity": 5}}}})
 	w.settle()
 	w.advance(10 * time.Second)
-	alerts := testkit.JSON[struct {
-		Data []connect.Alert `json:"data"`
-	}](t, w.call("GET", "/v1/connect/alerts?status=open", nil, 200)).Data
+	alerts := testkit.Data[connect.Alert](t, w.call("GET", "/v1/connect/alerts?status=open", nil, 200))
 	if len(alerts) != 1 || alerts[0].ProductID != mug || alerts[0].LinksPaused != 2 {
 		t.Fatalf("alerts %+v", alerts)
 	}
@@ -404,9 +369,7 @@ func TestConnect(t *testing.T) {
 	}
 	w.simulate(daraz, map[string]any{"action": "payout"})
 	w.settle()
-	pos := testkit.JSON[struct {
-		Data []connect.Payout `json:"data"`
-	}](t, w.call("GET", "/v1/connect/payouts?connection_id="+daraz.String(), nil, 200)).Data
+	pos := testkit.Data[connect.Payout](t, w.call("GET", "/v1/connect/payouts?connection_id="+daraz.String(), nil, 200))
 	if len(pos) != 1 || pos[0].PostingStatus != "posted" || pos[0].JournalEntryID == nil || pos[0].GrossMinor != so.Totals.Total.Minor {
 		t.Fatalf("payouts %+v", pos)
 	}

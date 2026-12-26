@@ -8,7 +8,7 @@ import { ProgressRing } from './ProgressRing'
 import { eduProblem } from '../lib/problem'
 
 /** One member's row: a name from the members list, else the start of the id (a member who left). */
-export interface TeamRow extends MemberProgress {
+interface TeamRow extends MemberProgress {
   name: string
   email?: string
   percent: number

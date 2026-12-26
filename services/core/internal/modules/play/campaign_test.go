@@ -341,8 +341,7 @@ func TestIssueLinkRules(t *testing.T) {
 	l1 := h.link(c.ID, rina.ID)
 	// re-issuing hands out the same live link (200, same token): no link spam per contact
 	rec := h.do("POST", "/v1/play/campaigns/"+id+"/links", h.owner, map[string]any{"contact_id": rina.ID})
-	testkit.Status(t, rec, 200)
-	l2 := testkit.JSON[linkView](t, rec)
+	l2 := testkit.StatusJSON[linkView](t, rec, 200)
 	if !l2.Reused || l2.Token != l1.Token || l2.ID != l1.ID {
 		t.Fatalf("re-issue: %+v vs %+v", l2, l1)
 	}
@@ -375,8 +374,7 @@ func TestIssueLinkNeedsCRM(t *testing.T) {
 	env := testkit.New(t, play.New()) // no crm module and no fake: the contacts port is missing
 	owner := env.Token(t, "owner")
 	rec := env.Do(t, "POST", "/v1/play/campaigns", owner, map[string]any{"kind": "spin_wheel", "name": "x", "prizes": []prizeSpec{amountOff("৳50 off", 5000, 1)}})
-	testkit.Status(t, rec, 201)
-	c := testkit.JSON[campaignView](t, rec)
+	c := testkit.StatusJSON[campaignView](t, rec, 201)
 	testkit.Status(t, env.Do(t, "POST", "/v1/play/campaigns/"+c.ID.String()+"/activate", owner, nil), 200)
 	rec = env.Do(t, "POST", "/v1/play/campaigns/"+c.ID.String()+"/links", owner, map[string]any{"contact_id": ids.New()})
 	if rec.Code != 503 || testkit.ProblemCode(rec) != "crm_unavailable" {
@@ -389,9 +387,9 @@ func TestEligibility(t *testing.T) {
 	vip := h.person("Vip", "VIP", "winter")
 	plain := h.person("Plain")
 	buyer := h.person("Buyer")
-	h.contacts.update(buyer.ID, func(c *contracts.Contact) { c.Lifecycle = "customer" })
+	h.contacts.Update(buyer.ID, func(c *contracts.Contact) { c.Lifecycle = "customer" })
 	blocked := h.person("Blocked")
-	h.contacts.update(blocked.ID, func(c *contracts.Contact) { c.Blocked = true })
+	h.contacts.Update(blocked.ID, func(c *contracts.Contact) { c.Blocked = true })
 
 	issue := func(c campaignView, who contracts.Contact) (int, string) {
 		rec := h.do("POST", "/v1/play/campaigns/"+c.ID.String()+"/links", h.owner, map[string]any{"contact_id": who.ID})
@@ -424,7 +422,7 @@ func TestEligibility(t *testing.T) {
 	// the same rules apply at play time: a contact who becomes a customer after getting the link is refused
 	late := h.person("Late")
 	l := h.link(fresh.ID, late.ID)
-	h.contacts.update(late.ID, func(c *contracts.Contact) { c.Lifecycle = "customer" })
+	h.contacts.Update(late.ID, func(c *contracts.Contact) { c.Lifecycle = "customer" })
 	h.problem("POST", "/public/v1/play/games/"+l.Token+"/play", "", nil, 422, "not_eligible")
 	// ... and a failed eligibility check consumes nothing
 	if st := api[play.CampaignStats](h, "GET", "/campaigns/"+fresh.ID.String()+"/stats", nil, 200); st.Plays != 0 {

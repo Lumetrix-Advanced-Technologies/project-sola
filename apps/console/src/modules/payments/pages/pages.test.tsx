@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AttemptDetail, PaymentProvider, PaymentSettings } from '@owletly/sdk/modules/payments'
-import { fakeApi, me, renderAt, type Handler } from '../test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { Component as Overview } from './Overview'
 import { Component as Providers } from './Providers'
 import { Component as TransactionDetail } from './TransactionDetail'
@@ -40,7 +40,6 @@ const settings = (over: Partial<PaymentSettings> = {}): PaymentSettings => ({
   ...over,
 })
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const VIEWER = { roles: ['viewer'], permissions: ['*.read'] }
 
 function api(opts: { who: { roles: string[]; permissions: string[] }; pack: 'BD' | 'INTL'; providers: PaymentProvider[]; extra?: Handler[]; settings?: PaymentSettings }) {

@@ -46,7 +46,8 @@ hardware key, never SMS) on **every** account the moment it exists, add the seco
 - [ ] **Shopify Partner** account + one **development store**; a **WooCommerce test shop** (Q-2, F-1, NEW-3).
 - [ ] **Stripe** (Lumetrix): confirm the account, take **test-mode** keys only, set up Connect's platform profile in test mode (Q-2).
 - [ ] **bKash / Nagad**: send the P1-14 letter (Lumetrix leads, asks for developer support and **sandbox credentials**) — but read §6 C2
-      first: the merchant account itself must be a Bangladeshi entity.
+      first: bKash and Nagad issue merchant accounts to Bangladeshi registrants only and Lumetrix is the sole holder (D-1675), so the wallets wait for a
+      licensed collection agent or for direct onboarding of Lumetrix (D-1694).
 - [ ] Engineering then generates the internal secrets of §3 **on the server** (never on a laptop) and the custodians escrow the root keys.
 
 Not this week: Daraz, Amazon, Google, Whop, AliExpress, SMS, telephony, OV certificate, live payment keys (§4).
@@ -78,7 +79,7 @@ The founders chose to run the alpha **on the future production system and switch
 |---|---|---|
 | **C1** | The founder (Lumetrix) | every account's owner login and recovery codes; every secret |
 | **C2** | The second custodian named under A-16 (**name to be recorded here**) | the same, as backup; second person for the two-person rule (security.md §3.5) |
-| **BD** | patiHash's authorised signatory | only the Bangladesh-only accounts that legally need a Bangladeshi entity (§6 C2); C1 and C2 still hold the credentials |
+| ~~BD~~ | — | *Removed 2026-12-22 (D-1675): Lumetrix is Owletly's sole owner, seller of record and invoice issuer in every market; patiHash holds nothing. If a wallet provider ever requires a Bangladesh-registered holder for a bKash / Nagad merchant account, that entity acts only as a licensed collection agent on Lumetrix's behalf (§6 C2) and never appears in the product; its signatory is not a custodian — C1 and C2 hold every credential* |
 
 Where values live (nowhere else):
 
@@ -86,9 +87,17 @@ Where values live (nowhere else):
    collections `accounts`, `server-prod`, `platform-apps`, `payments`, `lab`, `recovery`.
 2. **The server's environment files**: `/etc/owletly/core.env` and `/etc/owletly/brain.env` (owner root, mode 0600, read by the
    containers through `env_file`; never baked into an image, never in Git).
-3. **Owletly's own sealed stores**: platform app secrets are read from `OWLETLY_CONNECT_*` variables by the ops action
-   `connect.set_app_credentials` and sealed by the vault (D-745); the team's payment credentials are typed into **ops → Modules →
-   payments / billing → Settings → global** (write-only, sealed, masked).
+3. **Owletly's own credentials at external providers live in the server's `core.env` too** (D-1676, 2026-12-22): every
+   platform-level credential — Meta app, Stripe, Owletly's own bKash / Nagad, SSLCommerz contingency store, Owletly's app at each
+   commerce platform, SMS aggregators, SIP trunk — as `OWLETLY_<PROVIDER>_<FIELD>` (the full list with comments:
+   `deploy/prod/.env.example` §5.7, each block with its account row and the lab-vs-live note; `gen-secrets.sh --check` validates it —
+   whole blocks, the Stripe prefixes, the Nagad keys parsed as the adapter will parse them (the base64 of each key's DER on one line, §4.9) — and in live mode warns per provider left unset, which
+   simply stays off). owletly-core reads them once at start and never stores
+   them; ops shows presence only (`GET /ops/v1/credentials`, System page). Nothing platform-level is typed into the ops
+   console or stored in the database any more (CRED-2, 2026-12-22): the pre-D-1676 paths (`connect.set_app_credentials` with
+   `OWLETLY_CONNECT_*` names, the sealed global `stripe.*` of payments, closer / live / pulse `meta_*` settings) were removed, their
+   stored values cleared by forward-only migrations, and the schemas refuse the old keys. **Only merchants' own credentials** (store tokens, their bKash / Nagad / SSLCommerz, Stripe Connect accounts) stay in the vault,
+   per workspace (D-745).
 4. **Offline escrow** for the root keys only (`OWLETLY_VAULT_KEY`, `OWLETLY_PII_PEPPER`, the backup encryption key, the Bitwarden and
    registrar recovery codes): two sealed paper or encrypted-USB copies, one with each custodian. Losing the vault key or the pepper makes
    saved platform logins and the fraud network unrecoverable, **even from backups** (A-16 recommendation); losing the backup key makes
@@ -96,8 +105,8 @@ Where values live (nowhere else):
 
 ### 1.3 Columns
 
-Name · Type (account / client id / API key / secret / certificate / internal secret) · Alpha (Yes / Lab / No) · Holder (Lumetrix unless
-flagged **BD entity**) · Get it at · Lives in Owletly · Custodians · Rotation · Cost (December 2026, estimates, check at purchase) ·
+Name · Type (account / client id / API key / secret / certificate / internal secret) · Alpha (Yes / Lab / No) · Holder (always Lumetrix, D-1675; a row
+says where a provider insists on a Bangladeshi registrant, which a licensed collection agent on Lumetrix's behalf would satisfy) · Get it at · Lives in Owletly · Custodians · Rotation · Cost (December 2026, estimates, check at purchase) ·
 Lead time · Status.
 
 ### 1.4 The staging set (sandbox runs)
@@ -108,7 +117,10 @@ The live gate of [`payments.md`](payments.md) §9 and each platform's go-live ch
 for a run and destroyed after it, with **its own** database and **its own** §3 secrets, `OWLETLY_ENV=prod` (no dev exceptions, D-954) —
 in `live` mode with test credentials for sandbox runs, in `simulator` mode for e2e and demos. If no VPS is wanted for a run, a team
 machine behind a Cloudflare named tunnel on the same staging names does the job (free). Every platform gets a separate **test app** for
-staging, so production app secrets never leave the production server. "Lab" in the tables below means this staging set.
+staging, so production app secrets never leave the production server. "Lab" in the tables below means this staging set. Built
+2026-12-22 as `deploy/prod/staging.sh` ([deploy runbook §7.3](deploy.md#73-the-staging-set-deployprodstagingsh)): owletly-core and
+`gen-secrets.sh --check` know the set by its staging domain and accept the test credentials there that a live server refuses — and
+refuse a live Stripe key there, the one live credential they can recognise.
 
 ---
 
@@ -140,7 +152,7 @@ staging, so production app secrets never leave the production server. "Lab" in t
 | A22 | Hugging Face account (open-weight models for A-11's self-served model research) | account (+ read token) | No (research) | Lumetrix | [huggingface.co](https://huggingface.co) | research machines only | C1 + C2 | token 180 days | free | minutes | optional |
 | A24 | **The alpha's SMS phone** (D-1126): an Android phone the team owns, its own SIM with an SMS bundle, "SMS Gateway for Android" and WireGuard; **alpha only** (CF-10, C5): the team's and testers' own verified numbers, never shoppers | device + SIM + secrets (the gateway's user name, password and webhook signing key; the tunnel's WireGuard keys) | Yes (team phase) | Lumetrix (device and SIM bought by the team) | any phone shop; the apps from Google Play | `OWLETLY_SMS_ANDROID_*` in `deploy/prod/.env`; the WireGuard keys in the `sms_data` volume (`deploy/prod/setup.sh sms-phone`, email-and-sms.md §5) | C1 + C2 | the gateway password and signing key 90 days; removed before graduation (`setup.sh sms-phone --remove`) | a basic phone and a prepaid SIM | a day | to buy when the team wants real SMS |
 | A25 | **Vercel** account for the owletly.com site and the demo (static builds only, no secret or customer data; [web-hosting §3.2](web-hosting.md#32-vercel)) | account | No (site and demo) | Lumetrix | [vercel.com](https://vercel.com) | nothing in Owletly; two projects read the GitHub repository (A9: reconnect them after its transfer) and serve `owletly.com`, `www.` and `demo.` | C1 + C2 | — | check the plan: Hobby is for non-commercial use | minutes | to open (2026-12-21) |
-| A23 | Bangladeshi entity registrations: trade licence, BIN / VAT registration, e-TIN, a Bangladeshi bank account (not secrets, but bKash, Nagad, the SMS aggregator, the IPTSP and every Mushak-6.3 need them) | registration | No (public launch) | **BD entity** | the city corporation (trade licence), NBR (BIN) | billing global settings (BIN, legal-name line of Mushak-6.3) | BD signatory | renew the trade licence yearly | fees per authority | weeks | blocked by §6 C2 (who sells in Bangladesh) |
+| A23 | Bangladeshi registrations of a **licensed collection agent**, if one is ever engaged: trade licence, BIN / VAT registration, e-TIN, a Bangladeshi bank account (not secrets, but bKash, Nagad, the SMS aggregator and the IPTSP need a local registrant; the Mushak-6.3 names Lumetrix as the issuer and carries the agent's BIN) | registration | No (public launch) | the collection agent on Lumetrix's behalf (D-1675; never a holder, issuer or name in the product) | the city corporation (trade licence), NBR (BIN) | billing global settings (the agent's BIN on the Mushak-6.3 line; the issuer line stays Lumetrix's legal name and ABN) | C1 + C2 | renew the trade licence yearly | fees per authority | weeks | blocked by §6 C2 (no agent exists; D-1694) |
 
 **Why OVH for the core VPS (A5).** Self-hosted email (P2-12) needs outbound port 25. Vultr blocks it on every new instance and unblocks
 case by case ([Vultr](https://docs.vultr.com/support/products/compute/instances/why-is-smtp-blocked)); DigitalOcean blocks 25/465/587
@@ -180,8 +192,8 @@ value, a value shorter than 32 characters or a missing / dev vault key is set (`
 | S9 | Redis password | internal secret | Yes | `OWLETLY_REDIS_URL=redis://:<password>@redis:6379/0` | C1 + C2 | 90 days | Redis bound to the private Docker network only |
 | S10 | NATS user and password (or an nkey) | internal secret | Yes | `OWLETLY_NATS_URL=nats://<user>:<password>@nats:4222` | C1 + C2 | 90 days | NATS bound to the private network; monitoring port closed |
 | S11 | `OWLETLY_BRAIN_API_KEY` | internal secret (≥ 32 chars) | Yes | core.env **and** brain.env (the same value) | C1 + C2 | 90 days | core sends it as `Authorization: Bearer` (`integrations/brain`); the brain refuses to start in `prod` without one of at least 32 characters (`deploy/prod/gen-secrets.sh` makes it). Keep the brain on the private network anyway |
-| S12 | `OWLETLY_CONNECT_META_VERIFY_TOKEN` | internal secret (we choose it; typed into Meta's webhook form) | Lab now, prod at §4.1 | core.env → `connect.set_app_credentials` extra `verify_token` | C1 + C2 | on exposure; re-verify the webhook after a change | generate when the Meta app's webhooks are set |
-| S13 | `OWLETLY_CONNECT_WOOCOMMERCE_WEBHOOK_SECRET` | internal secret (master for per-shop webhook secrets) | No | core.env → `connect.set_app_credentials` `webhook_secret_env` | C1 + C2 | on exposure (re-run `connect.ensure_webhooks`) | woocommerce.md §10 |
+| S12 | `OWLETLY_META_VERIFY_TOKEN` (was `OWLETLY_CONNECT_META_VERIFY_TOKEN` before D-1676) | internal secret (we choose it; typed into Meta's webhook form) | Lab now, prod at §4.1 | core.env, read directly by closer and live (`.env.example` §5.7) | C1 + C2 | on exposure; re-verify the webhook after a change | generate when the Meta app's webhooks are set |
+| S13 | `OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET` (was `OWLETLY_CONNECT_WOOCOMMERCE_WEBHOOK_SECRET`) | internal secret (master for per-shop webhook secrets) | No | core.env, read directly by connect | C1 + C2 | on exposure (re-run `connect.ensure_webhooks`) | woocommerce.md §10 |
 | S14 | `OWLETLY_SEED_PASSWORD` | dev-only | **Never in production** | — | — | — | `make seed` refuses `prod`; leave unset |
 | S15 | First platform admins (2-3, A-13): passwords + TOTP | account secrets | Yes | Owletly identity (hashed) | each admin | 180 days; TOTP on | created with `owletly admin create` (built 2026-12-07, capped by `OWLETLY_OPS_MAX_ADMINS`; two-step login enforced by `OWLETLY_OPERATOR_MFA=required`, §7 G4) |
 | S16 | Backup encryption key (`RESTIC_PASSWORD`, or an `age` key pair) | internal secret, **root key** | Yes | backup job env on the core VPS + offline escrow (the bucket, A10, only ever holds ciphertext) | C1 + C2 | never for an existing repository; a new repository and key at graduation (alpha backups deleted within the tester notice's period, ADR-0026 step 2) | nightly encrypted dumps plus WAL archiving to A10, 14 days kept, one restore test before the friendly shops join (A-22, A-23) |
@@ -192,6 +204,8 @@ value, a value shorter than 32 characters or a missing / dev vault key is set (`
 | S21 | Caddy's ACME account key and Let's Encrypt certificates | certificate | Yes | Caddy data volume | — | automatic | free; HTTP-01 for named subdomains, so **no DNS API token** is needed unless a wildcard is wanted |
 | S22 | `OWLETLY_E2E_*` | test-only | **Never against production** | — | — | — | the end-to-end suite creates data; run it in the lab |
 | S23 | Self-hosted sign-in gate (e.g. Authelia behind Caddy forward-auth): session secret, storage encryption key, its own JWT / reset secret; each admin's and tester's TOTP seed | internal secret | Yes | gate configuration on the core VPS (root-only) | C1 + C2 | new at graduation; tester accounts revoked then | ADR-0026 §3, alpha-plan T11; not needed if the founders choose Cloudflare Access (A4) |
+| S24 | `OWLETLY_TRAINING_EXPORT_PEPPER` (empty until the first export, beta D5) | internal secret (HMAC key of the training export's pseudonyms, 48 random bytes base64, ≥ 32 chars) | No (empty) | core.env (`.env.example` §5.6, optional; compose passes it) | C1 + C2 | never while exported sets are in use (it fixes their pseudonyms); a new one starts a new pseudonym space, recorded by its fingerprint in each manifest | its own secret: owletly-core refuses it equal to the JWT secret, PII pepper or link secret, or a dev value, in prod (`config.Validate`; `gen-secrets.sh --check` the same); unset = ops' training export answers 503 `training_export_unconfigured` (ai-models.md §8.6) |
+| S25 | `OWLETLY_HUGGINGFACE_TOKEN` (empty until the first release of Owletly's own model, beta D5) | API key (a **read-only**, fine-grained Hugging Face token of the private organisation, §4.16) | No (empty) | `deploy/prod/.env` (`.env.example` §5.6, commented); read only by `deploy/ai/fetch-model.sh` on the server, passed to no container | C1 + C2 | 180 days, and on exposure | fetches a release pinned in `deploy/ai/own-models.catalog` (fetch-model.sh refuses a private release without it and sends it only to huggingface.co); the organisation's **write** token never comes to a server: it stays on the training machine for `training/release.sh --publish` (ai-models.md §8.7) |
 
 Configuration values that are **not secrets** but must be right on day one: `OWLETLY_ENV=prod`, `OWLETLY_INTEGRATIONS_MODE=simulator`
 (until graduation), `OWLETLY_PUBLIC_BASE_URL=https://pay.owletly.com`, `OWLETLY_PUBLIC_API_URL=https://api.owletly.com`,
@@ -204,22 +218,25 @@ updates when they change (NEW-2).
 
 ## 4. Public launch, by platform
 
-Every platform follows [`connect.md`](connect.md) §10: register the app → put the secrets in `OWLETLY_CONNECT_*` variables on
-owletly-core → `connect.set_app_credentials {platform, client_id, client_secret_env, webhook_secret_env?, extra?, extra_secret_env?}` →
-redirect URI `https://api.owletly.com/public/v1/connect/oauth/callback` → flag `connect.<platform>.enabled`. Variable names below are the
-**proposed convention** (any name matching `^OWLETLY_CONNECT_[A-Z0-9_]{1,80}$` works; `GET /ops/v1/connect/app-credentials` shows which
-variable each secret came from). Each platform has a **lab test app** (open now, Lab) and the **production app** (launch).
+Every platform follows [`connect.md`](connect.md) §10: register the app → put its id and secrets in the `OWLETLY_<PLATFORM>_*`
+variables of core.env (`deploy/prod/.env.example` §5.7; D-1676) → `gen-secrets.sh --check` → restart owletly-core → public extras,
+where a platform has them, with `connect.set_app_extras {platform, extra?, api_version?}` → redirect URI
+`https://api.owletly.com/public/v1/connect/oauth/callback` → flag `connect.<platform>.enabled`. The variable names are **fixed by
+the code** (`config.CredentialEnvNames()`; the tables below name each). `GET /ops/v1/connect/app-credentials` shows which variable each
+secret comes from (`source: platform_env`), `GET /ops/v1/credentials` the whole environment's presence. The old
+`OWLETLY_CONNECT_*` names of the sealing flow are refused by `gen-secrets.sh --check`. Each platform has a **lab test app** (open now,
+Lab) and the **production app** (launch).
 
 ### 4.1 Meta (Facebook, Instagram, WhatsApp, Conversions API, catalog, ads) — gate F-2
 
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Business portfolio + Business Verification | account | Lab | Lumetrix (legal name and address must match the documents; the website must show "Owletly, a business name of Lumetrix") | [Meta business verification](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/get-started-for-tech-providers) | — | C1 + C2 | — | free | 2-5 business days, up to 2-4 weeks | to open (§0) |
-| App id | client id | Lab (test app) / No (prod) | Lumetrix | App Dashboard → Basic | `connect.set_app_credentials` `client_id` for `meta_catalog` | C1 + C2 | — | free | minutes | to create |
-| App secret | secret | Lab / No | Lumetrix | App Dashboard → Basic | `OWLETLY_CONNECT_META_APP_SECRET` → `client_secret_env`; **also** live's and pulse's global `meta_app_secret` settings (§7 G2) | C1 + C2 | on exposure; before rotating, have catalogs connected before 2026-12-05 reconnect (connect.md §17) | free | — | to create |
-| Facebook Login for Business configuration id ("Pages + Instagram", system-user token) | client id | No | Lumetrix | App Dashboard → Facebook Login for Business → Configurations | extra `config_id` | C1 + C2 | — | free | minutes | to create |
+| App id | client id | Lab (test app) / No (prod) | Lumetrix | App Dashboard → Basic | `OWLETLY_META_APP_ID` (core.env; required together with the secret) | C1 + C2 | — | free | minutes | to create |
+| App secret | secret | Lab / No | Lumetrix | App Dashboard → Basic | `OWLETLY_META_APP_SECRET` (core.env; closer, live, pulse and connect's catalog all read the one variable — §7 G2 closed by D-1676) | C1 + C2 | on exposure; before rotating, have catalogs connected before 2026-12-05 reconnect (connect.md §17) | free | — | to create |
+| Facebook Login for Business configuration id ("Pages + Instagram", system-user token) | client id | No | Lumetrix | App Dashboard → Facebook Login for Business → Configurations | `connect.set_app_extras {platform: meta_catalog, extra: {config_id}}` (a public extra; the only part of the app ops still keeps) | C1 + C2 | — | free | minutes | to create |
 | WhatsApp Embedded Signup v4 configuration id | client id | No | Lumetrix | same, "WhatsApp Embedded Signup" configuration | extra `whatsapp_config_id` | C1 + C2 | — | free | minutes | to create |
-| Webhook verify token | internal secret | Lab / No | Lumetrix | we generate it (S12) | `OWLETLY_CONNECT_META_VERIFY_TOKEN` → extra_secret_env `verify_token`; live's global `meta_verify_token` | C1 + C2 | on exposure | free | — | to generate |
+| Webhook verify token | internal secret | Lab / No | Lumetrix | we generate it (S12) | `OWLETLY_META_VERIFY_TOKEN` (core.env; closer's and live's handshakes read it) | C1 + C2 | on exposure | free | — | to generate |
 | App Review (Advanced Access for the meta.md §12 permission table + Human Agent) | approval | No | Lumetrix | App Dashboard → App Review | — | C1 | per new permission | free | 1-4 weeks with re-submissions | blocked by Business Verification, privacy policy URL (P1-19), data-deletion callback live on `api.owletly.com` |
 | **Tech Provider** enrolment + Access Verification (WhatsApp; ≤ 200 new customers per rolling 7 days afterwards) | approval | No | Lumetrix | [Become a Tech Provider](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/get-started-for-tech-providers) | — | C1 | — | free | ≈ 5 business days after app approval | blocked by App Review |
 | System user in Lumetrix's portfolio (Owletly's own Page / WhatsApp number for support, A-19) + its token | secret | No | Lumetrix | Business Settings → System users | closer global `meta_page_access_token` / `whatsapp_access_token` (own workspace only) | C1 + C2 | system-user tokens do not expire: review yearly, revoke on staff change | free; Owletly's **own** WhatsApp conversations billed to Lumetrix's WABA (shops pay their own, D-587) | minutes | to create |
@@ -233,8 +250,8 @@ NEW-15: the Meta JavaScript SDK stays out of the alpha build; the console is reb
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Partner account + development store | account | Lab | Lumetrix | [Shopify Partners](https://www.shopify.com/partners) | — | C1 + C2 | — | free | minutes | to open (§0) |
-| App client id | client id | Lab / No | Lumetrix | Dev Dashboard → app → Settings | `client_id` for `shopify` | C1 + C2 | — | free | — | to create |
-| App client secret (also signs webhooks) | secret | Lab / No | Lumetrix | same | `OWLETLY_CONNECT_SHOPIFY_CLIENT_SECRET` → `client_secret_env` (and `webhook_secret_env` if separate) | C1 + C2 | Shopify's rotate-secret flow, on exposure | free | — | to create |
+| App client id | client id | Lab / No | Lumetrix | Dev Dashboard → app → Settings | `OWLETLY_SHOPIFY_CLIENT_ID` (core.env; with the secret, D-1676) | C1 + C2 | — | free | — | to create |
+| App client secret (also signs webhooks) | secret | Lab / No | Lumetrix | same | `OWLETLY_SHOPIFY_CLIENT_SECRET` (core.env; with `OWLETLY_SHOPIFY_CLIENT_ID`) | C1 + C2 | Shopify's rotate-secret flow, on exposure | free | — | to create |
 | **Protected customer data** Level 2 (name, address, phone) | approval | No | Lumetrix | [Protected customer data](https://shopify.dev/docs/apps/launch/protected-customer-data) (choose the distribution method first; data-protection details) | — | C1 | annual review | free | days to weeks | to request now (F-1) |
 | Compliance webhooks (`shopify.app.toml`, `api_version = "2026-10"`) | configuration | No | — | shopify.md §10 | `https://api.owletly.com/hooks/connect/shopify` | — | — | — | — | engineering |
 
@@ -245,16 +262,16 @@ models without explicit written consent from Shopify, or from the merchant for t
 ### 4.3 WooCommerce
 
 Nothing to register at WooCommerce (woocommerce.md §10). Owletly needs only: a client id (the app name shown to the owner, e.g.
-`Owletly`, not a secret) and S13 (`OWLETLY_CONNECT_WOOCOMMERCE_WEBHOOK_SECRET`). Each shop's consumer key / secret is created by the
+`Owletly`, not a secret) and S13 (`OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET`). Each shop's consumer key / secret is created by the
 shop's own approval and sealed per connection. Lab: the test shop of A16 (https, pretty permalinks, WP-Cron running).
 
 ### 4.4 Daraz Open Platform — gate F-4 (apply after an internal security review, submit within 90 days)
 
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Developer account + app (category **ERP System**) | account | No | Lumetrix (confirm Daraz accepts a non-Bangladeshi developer; else **BD entity**) | [open.daraz.com](https://open.daraz.com/doc/doc.htm#/?docId=485) | — | C1 + C2 | — | free | app review: weeks | to open at F-4 |
-| App Key | client id | No | Lumetrix | App Console | `client_id` for `daraz`; **also** a variable `OWLETLY_CONNECT_DARAZ_APP_KEY` named as `webhook_secret_env` (daraz.md §8, §10 step 4) | C1 + C2 | — | free | — | — |
-| App Secret | secret | No | Lumetrix | App Console | `OWLETLY_CONNECT_DARAZ_APP_SECRET` → `client_secret_env` | C1 + C2 | on exposure | free | — | — |
+| Developer account + app (category **ERP System**) | account | No | Lumetrix (confirm Daraz accepts a non-Bangladeshi developer; there is no other holder, D-1675 — a refusal goes to the founders at F-4) | [open.daraz.com](https://open.daraz.com/doc/doc.htm#/?docId=485) | — | C1 + C2 | — | free | app review: weeks | to open at F-4 |
+| App Key | client id | No | Lumetrix | App Console | `OWLETLY_DARAZ_APP_KEY` (core.env; the webhook verifier receives it as `WebhookRequest.ClientID`, daraz.md §8) | C1 + C2 | — | free | — | — |
+| App Secret | secret | No | Lumetrix | App Console | `OWLETLY_DARAZ_APP_SECRET` (core.env) | C1 + C2 | on exposure | free | — | — |
 | Sensitive Data Privilege (unmask) — security review incl. penetration test, **max 3 attempts** | approval | No | Lumetrix | [DataMoat](https://open.daraz.com/doc/doc.htm#/?docId=492) | — | C1 | — | free (Daraz runs it) | weeks | blocked by internal security review |
 | **OV (or EV) TLS certificate** on the webhook origin | certificate | No | Lumetrix (the organisation in the certificate) | any public CA (Sectigo, DigiCert, GlobalSign …); [Daraz webhook onboarding](https://open.daraz.com/doc/doc.htm#/?docId=653) | Caddy, manual certificate on a dedicated host `hooks.owletly.com` routing only `/hooks/connect/daraz` (so `api.` keeps its automatic certificate) | C1 + C2 | **≤ 200 days** now, **≤ 100 days from 15 Mar 2027** (CA/B Forum SC-081, [SSL.com](https://www.ssl.com/article/ssl-certificate-validity-changes-what-you-need-to-know/)): budget two to four reissues a year | ≈ US$50-250/yr | 1-5 days (organisation validation) | to buy at F-4 (NEW-2) |
 
@@ -263,9 +280,9 @@ shop's own approval and sealed per connection. Lab: the test shop of A16 (https,
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Solution Provider Portal developer profile (public developer) + data-protection questionnaire; roles **without** the PII role (F-3 option 1) | account | No | Lumetrix | [Register as a public developer](https://developer-docs.amazon.com/sp-api/docs/register-as-a-public-developer) | — | C1 + C2 | annual attestation | free (planned SP-API fees cancelled 2026-05-12, amazon.md A12) | weeks | when a pilot seller needs Amazon (NEW-3) |
-| SP-API application id | client id | No | Lumetrix | app (draft) in the portal | extra `application_id` (or `"<app id>\|<LWA client id>"` in `client_id`) | C1 + C2 | — | free | — | — |
-| LWA client id | client id | No | Lumetrix | same | `client_id` for `amazon` | C1 + C2 | — | free | — | — |
-| LWA client secret | secret | No | Lumetrix | same | `OWLETLY_CONNECT_AMAZON_LWA_SECRET` → `client_secret_env` | C1 + C2 | **mandatory every 180 days** ([Amazon](https://developer-docs.amazon.com/sp-api/changelog/important-you-must-rotate-your-login-with-amazon-lwa-credentials-client-secrets-for-all-applications-every-180-days)) | free | — | — |
+| SP-API application id | client id | No | Lumetrix | app (draft) in the portal | `OWLETLY_AMAZON_APP_ID` (core.env, `amzn1.sp.solution.…`; the authorize URL names it) | C1 + C2 | — | free | — | — |
+| LWA client id | client id | No | Lumetrix | same | `OWLETLY_AMAZON_CLIENT_ID` (core.env) | C1 + C2 | — | free | — | — |
+| LWA client secret | secret | No | Lumetrix | same | `OWLETLY_AMAZON_CLIENT_SECRET` (core.env; with `OWLETLY_AMAZON_APP_ID` and `OWLETLY_AMAZON_CLIENT_ID`) | C1 + C2 | **mandatory every 180 days** ([Amazon](https://developer-docs.amazon.com/sp-api/changelog/important-you-must-rotate-your-login-with-amazon-lwa-credentials-client-secrets-for-all-applications-every-180-days)) | free | — | — |
 | AWS IAM user / role, Signature V4 | — | — | — | **not needed**: dropped on 2 Oct 2023 ([Amazon](https://developer-docs.amazon.com/sp-api/changelog/sp-api-will-no-longer-require-aws-iam-or-aws-signature-version-4)) | — | — | — | — | — | not needed |
 
 ### 4.6 Whop — F-6 (private first)
@@ -273,9 +290,9 @@ shop's own approval and sealed per connection. Lab: the test shop of A16 (https,
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Developer account + app (sandbox and production are separate dashboards) | account | No | Lumetrix | [Whop OAuth guide](https://docs.whop.com/developer/guides/oauth) | — | C1 + C2 | — | free | minutes | when a pilot merchant needs it |
-| App client id `app_…` | client id | No | Lumetrix | Developer Dashboard | `client_id` for `whop` | C1 + C2 | — | free | — | — |
-| App client secret | secret | No | Lumetrix | Developer Dashboard (copy from the dashboard; the SDK does not return it) | `OWLETLY_CONNECT_WHOP_CLIENT_SECRET` | C1 + C2 | on exposure | free | — | — |
-| Webhook secret `ws_…` (shown once; keep the prefix) | secret | No | Lumetrix | [Whop webhooks](https://docs.whop.com/developer/guides/webhooks) | `OWLETLY_CONNECT_WHOP_WEBHOOK_SECRET` → `webhook_secret_env` | C1 + C2 | on exposure | free | — | — |
+| App client id `app_…` | client id | No | Lumetrix | Developer Dashboard | `OWLETLY_WHOP_CLIENT_ID` (core.env) | C1 + C2 | — | free | — | — |
+| App client secret | secret | No | Lumetrix | Developer Dashboard (copy from the dashboard; the SDK does not return it) | `OWLETLY_WHOP_CLIENT_SECRET` (core.env; with `OWLETLY_WHOP_CLIENT_ID`) | C1 + C2 | on exposure | free | — | — |
+| Webhook secret `ws_…` (shown once; keep the prefix) | secret | No | Lumetrix | [Whop webhooks](https://docs.whop.com/developer/guides/webhooks) | `OWLETLY_WHOP_WEBHOOK_SECRET` (core.env; optional in the `whop` block — the app polls until the webhook exists; connect verifies `webhook-signature` with it, the client secret as the rotation fallback; G9 closed 2026-12-22) | C1 + C2 | on exposure | free | — | — |
 
 Merchants' own pasted Whop API keys are theirs, sealed per connection; Owletly holds none of them.
 
@@ -285,8 +302,8 @@ Merchants' own pasted Whop API keys are theirs, sealed per connection; Owletly h
 |---|---|---|---|---|---|---|---|---|---|---|
 | Google Cloud project (Merchant API enabled), Lumetrix organisation | account | No | Lumetrix | [console.cloud.google.com](https://console.cloud.google.com) | — | C1 + C2 | — | free | minutes | to open when a merchant needs Google |
 | OAuth consent screen (external, production) + **sensitive-scope verification** (`auth/content`: homepage and privacy policy on the verified owletly.com domain, demo video) | approval | No | Lumetrix | [Sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) | — | C1 | on scope change | free | ≈ 3-5 business days after a complete submission | blocked by P1-19 legal pages |
-| OAuth client id (web) | client id | No | Lumetrix | Credentials → OAuth client | `client_id` for `google_merchant` | C1 + C2 | — | free | — | — |
-| OAuth client secret | secret | No | Lumetrix | same | `OWLETLY_CONNECT_GOOGLE_CLIENT_SECRET` | C1 + C2 | yearly or on exposure | free | — | — |
+| OAuth client id (web) | client id | No | Lumetrix | Credentials → OAuth client | `OWLETLY_GOOGLE_CLIENT_ID` (core.env) | C1 + C2 | — | free | — | — |
+| OAuth client secret | secret | No | Lumetrix | same | `OWLETLY_GOOGLE_CLIENT_SECRET` (core.env; with `OWLETLY_GOOGLE_CLIENT_ID`) | C1 + C2 | yearly or on exposure | free | — | — |
 
 ### 4.8 AliExpress Open Platform (dropshipping) — NEW-5
 
@@ -297,8 +314,8 @@ authorised only for accounts with a business relationship to the developer, so s
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Open Platform developer account (Dropshipping developer, corporation) + app; Developer Residency Rules | account | No | Lumetrix | [openservice.aliexpress.com](https://openservice.aliexpress.com) | — | C1 + C2 | — | free | weeks (app approval lifts call limits) | when a pilot merchant needs it |
-| App key | client id | No | Lumetrix | app console | `client_id` for `aliexpress` | C1 + C2 | — | free | — | — |
-| App secret | secret | No | Lumetrix | app console | `OWLETLY_CONNECT_ALIEXPRESS_APP_SECRET` | C1 + C2 | on exposure | free | — | — |
+| App key | client id | No | Lumetrix | app console | `OWLETLY_ALIEXPRESS_APP_KEY` (core.env) | C1 + C2 | — | free | — | — |
+| App secret | secret | No | Lumetrix | app console | `OWLETLY_ALIEXPRESS_APP_SECRET` (core.env) | C1 + C2 | on exposure | free | — | — |
 
 NEW-32: Owletly never pays suppliers for merchants; supplier payment stays the owner's, inside AliExpress (D-587).
 
@@ -309,13 +326,13 @@ Owletly holds (payments.md §1, §4, §10):
 
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Stripe secret key (prefer a **restricted** key `rk_…`) — Connect platform (Flow B) | API key | Lab (test) / No (live) | Lumetrix | Stripe Dashboard → Developers → API keys | payments → Settings → global `stripe.secret_key` | C1 + C2 | roll yearly or on exposure (payments.md §6) | free | — | test: to take; live: after the §9 sandbox run |
-| Stripe publishable key | client id | Lab / No | Lumetrix | same | payments global `stripe.publishable_key` | — | with the secret | — | — | — |
-| Stripe Connect endpoint signing secret `whsec_…` (`/hooks/payments/stripe`) | secret | Lab / No | Lumetrix | Developers → Webhooks | payments global `stripe.connect_webhook_secret` | C1 + C2 | roll with overlap (`whsec_new,whsec_old`) | — | — | — |
-| Stripe Billing key + endpoint secret (`/hooks/billing/stripe`, incl. `invoice.payment_action_required`) | API key + secret | Lab / No | Lumetrix | same | billing → Settings → global `stripe.secret_key`, `stripe.webhook_secret` | C1 + C2 | as above | Stripe Billing fee per Stripe's AU price list | — | — |
+| Stripe secret key (prefer a **restricted** key `rk_…`) — Connect platform (Flow B) | API key | Lab (test) / No (live) | Lumetrix | Stripe Dashboard → Developers → API keys | `OWLETLY_STRIPE_SECRET_KEY` (core.env, D-1676; the one source — payments' `stripe.secret_key` setting was removed by CRED-2) | C1 + C2 | roll yearly or on exposure (payments.md §6) | free | — | test: to take; live: after the §9 sandbox run |
+| Stripe publishable key | client id | Lab / No | Lumetrix | same | `OWLETLY_STRIPE_PUBLISHABLE_KEY` (core.env) | — | with the secret | — | — | — |
+| Stripe Connect endpoint signing secret `whsec_…` (`/hooks/payments/stripe`) | secret | Lab / No | Lumetrix | Developers → Webhooks | `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET` (core.env; Connect onboarding stays unavailable without it, payments health `platform_stripe_missing`) | C1 + C2 | roll with overlap (`whsec_new,whsec_old`) | — | — | — |
+| Stripe Billing key + endpoint secret (`/hooks/billing/stripe`, incl. `invoice.payment_action_required`) | API key + secret | Lab / No | Lumetrix | same | `OWLETLY_STRIPE_SECRET_KEY` (the same key) and `OWLETLY_STRIPE_WEBHOOK_SECRET` (core.env; billing still reads its sealed global settings until it overlays the hub — BUG reported 2026-12-22) | C1 + C2 | as above | Stripe Billing fee per Stripe's AU price list | — | — |
 | Connect settings: platform profile "SaaS, Stripe handles pricing", Standard-equivalent accounts (controller properties, D-620), `platform_fee_bps = 0` | configuration | Lab / No | Lumetrix | Dashboard → Connect | — | C1 | — | free for Standard-equivalent accounts | days (platform review) | to set in test mode |
-| bKash merchant account for Owletly's subscriptions (tokenized checkout: **username, password, app key, app secret**; sandbox then production) | account + secrets | Lab (sandbox) / No | **BD entity** (bKash needs a Bangladeshi trade licence and NID: [bKash](https://www.bkash.com/en/business)) — see §6 C2 | bKash merchant onboarding (P1-14) | billing global `credentials.bkash.*` (mode `test` / `live`, flag `billing.live_mode`) | C1 + C2 (+ BD signatory owns the account) | on exposure; bKash portal | MDR per bKash's offer | 2-8 weeks | sandbox: requested; production: blocked by C2 |
-| Nagad merchant account for Owletly's subscriptions (**merchant id, merchant number, merchant private key, Nagad PG public key**; sandbox then production) | account + secrets (RSA key pair: we generate the merchant private key, upload its public key to Nagad) | Lab / No | **BD entity** (Nagad issues merchant accounts against a trade licence) | Nagad account manager (P1-15 letter) | billing global `credentials.nagad.*` | C1 + C2 (+ BD signatory) | key pair yearly or on exposure | per Nagad's offer | 4-12 weeks | blocked by C2; founders recorded on 2 Dec that patiHash holds one — confirm |
+| bKash merchant account for Owletly's subscriptions (tokenized checkout: **username, password, app key, app secret**; sandbox then production) | account + secrets | Lab (sandbox) / No | Lumetrix (D-1675), through a licensed collection agent if bKash insists on a Bangladeshi registrant (trade licence and NID: [bKash](https://www.bkash.com/en/business)) — see §6 C2 | bKash merchant onboarding (P1-14) | `OWLETLY_BKASH_APP_KEY`, `_APP_SECRET`, `_USERNAME`, `_PASSWORD`, `_API_VERSION` (core.env, D-1676; billing's sealed global `credentials.bkash.*` is the fallback until billing overlays the hub; flag `billing.live_mode`) | C1 + C2 | on exposure; bKash portal | MDR per bKash's offer | 2-8 weeks | sandbox: requested; production: blocked by §6 C2 (D-1694) |
+| Nagad merchant account for Owletly's subscriptions (**merchant id, merchant number, merchant private key, Nagad PG public key**; sandbox then production) | account + secrets (RSA key pair: we generate the merchant private key, upload its public key to Nagad) | Lab / No | Lumetrix (D-1675), through a licensed collection agent if Nagad insists on a trade licence — see §6 C2 | Nagad account manager (P1-15 letter) | `OWLETLY_NAGAD_MERCHANT_ID`, `_PRIVATE_KEY`, `_PG_PUBLIC_KEY` (core.env, each key the base64 of its DER on one line — `openssl pkcs8 -topk8 -nocrypt -in key.pem -outform DER \| base64 -w0`, `openssl pkey -pubin -in pg.pem -outform DER \| base64 -w0`, as `.env.example` §5.7 says; never the PEM text; billing's sealed global `credentials.nagad.*` is the fallback until billing overlays the hub) | C1 + C2 | key pair yearly or on exposure | per Nagad's offer | 4-12 weeks | blocked by §6 C2 (D-1694); the account patiHash was recorded as holding on 2 Dec does not serve Owletly (D-1675) |
 | SSLCommerz (dormant contingency, C-02: owner = Lumetrix founder; act only on a bKash / Nagad rejection) | — | No | merchants' own stores; Owletly has **no** SSLCommerz secret | [SSLCommerz](https://sslcommerz.com/onboarding-requirements/) | merchants' `store_passwd` (tenant settings) | — | — | Tk 25,500 + 2.5 % per merchant (C-02) | — | dormant |
 
 Live payments open only after: the counsel items of ADR-0021, the recorded sandbox run (payments.md §9, in the lab), the team accounts
@@ -324,8 +341,10 @@ risk; bKash is in talks.
 
 ### 4.9.1 bKash API v2: what the sandbox run must confirm (BUG-0501)
 
-Owletly speaks bKash tokenized checkout **v1.2.0-beta** (the default, run against bKash's sandbox) and, since 2026-12-18,
-**v2** (Auth & Capture, Void, Refund Status, the signed IPN), written from bKash's **public** documentation only
+Owletly speaks bKash tokenized checkout **v1.2.0-beta** (the default) and, since 2026-12-18, **v2** (Auth & Capture, Void,
+Refund Status, the signed IPN). **Both were built from bKash's public documentation; the sandbox run is open** — no run of
+either version is recorded in [`kb/logbook/sandbox-runs.md`](../logbook/sandbox-runs.md) (beta plan A9; corrected 2026-12-22,
+A7: an earlier version of this section said v1.2.0-beta had been run). v2 was written from bKash's **public** documentation only
 (developer.bka.sh, pages of 2026-09-29 and the IPN page of 2026-10-06; the capture and void reference pages were not
 reachable). v2 is selected by the operator-only payments setting `credentials.bkash.api_version` (global layer or one
 workspace; it applies to new payments, each payment keeps the API it was made on) and is a preview until this run has
@@ -412,9 +431,9 @@ Keep a relay contract as a documented fallback only if deliverability fails; the
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Self-hosted SMS router (Jasmin or Kannel; SMPP / HTTP to the route below) | software | No | Lumetrix | — | core VPS | C1 + C2 | — | free | days | after G3 |
-| Bangladesh: contract with a **BTRC-listed A2P aggregator** + SMPP credentials | account + secret | No | **BD entity** (local contract and sender registration) | the current BTRC list (BTRC cancelled 41 aggregator licences in Jan 2025 — check the list at signing: [Financial Express](https://today.thefinancialexpress.com.bd/print/btrc-cancels-41-a2p-sms-aggregators-licences-1738173758)) | router config | C1 + C2 | 90 days | per-SMS price of the aggregator | 2-6 weeks | to choose |
-| Bangladesh masking **sender ID** "Owletly" (Grameenphone, Robi, Teletalk block unregistered IDs since 8 Sep 2025) | registration | No | BD entity (or the aggregator's LOA) | [Twilio BD guidelines](https://www.twilio.com/en-us/guidelines/bd/sms) | — | C1 | per operator rules | aggregator fee | ≈ 3 weeks | to apply |
-| Australia / international: a provider registered with ACMA's **SMS Sender ID Register** (mandatory since 1 Jul 2026; unregistered IDs show "Unverified") | account + API key | No (later: P3-03) | Lumetrix (ABN) | [ACMA](https://www.acma.gov.au/sending-text-messages-your-business-or-organisation-name) | router config | C1 + C2 | 90 days | per-SMS | days | later |
+| Bangladesh: contract with a **BTRC-listed A2P aggregator** + SMPP credentials | account + secret | No | Lumetrix through the aggregator's own local contract and sender registration, or a licensed agent on its behalf (D-1675) | the current BTRC list (BTRC cancelled 41 aggregator licences in Jan 2025 — check the list at signing: [Financial Express](https://today.thefinancialexpress.com.bd/print/btrc-cancels-41-a2p-sms-aggregators-licences-1738173758)) | `OWLETLY_SMS_SSLWIRELESS_API_TOKEN` + `_SID`, or `OWLETLY_SMS_ALPHASMS_API_KEY` + `_SENDER_ID` (core.env, `.env.example` §5.7, D-1676; the routes of email-and-sms.md §4; `gen-secrets.sh --check` refuses a half-set route) | C1 + C2 | 90 days | per-SMS price of the aggregator | 2-6 weeks | to choose |
+| Bangladesh masking **sender ID** "Owletly" (Grameenphone, Robi, Teletalk block unregistered IDs since 8 Sep 2025) | registration | No | the aggregator's LOA (or a licensed agent on Lumetrix's behalf, D-1675) | [Twilio BD guidelines](https://www.twilio.com/en-us/guidelines/bd/sms) | — | C1 | per operator rules | aggregator fee | ≈ 3 weeks | to apply |
+| Australia / international: a provider registered with ACMA's **SMS Sender ID Register** (mandatory since 1 Jul 2026; unregistered IDs show "Unverified") | account + API key | No (later: P3-03) | Lumetrix (ABN) | [ACMA](https://www.acma.gov.au/sending-text-messages-your-business-or-organisation-name) | `OWLETLY_SMS_TWILIO_ACCOUNT_SID`, `_AUTH_TOKEN`, `_FROM` (core.env, §5.7) | C1 + C2 | 90 days | per-SMS | days | later |
 
 ### 4.13 AI (A-11, A-22, NEW-19)
 
@@ -436,8 +455,9 @@ tester agreement (A-21).
 
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| SIP trunk + numbers from a **BTRC-licensed IPTSP** (only ISP licensees can hold an IPTSP licence) | account + SIP credentials | No | **BD entity** (local customer, KYC) | a licensed IPTSP (BTRC list) | self-hosted Asterisk / FreeSWITCH → shield's telephony `gateway` settings (`base_url`, `api_key`, `webhook_secret`, `caller_id`) | C1 + C2 | 90 days | per minute + number rental | 4-12 weeks | later |
-| Self-hosted Bangla speech-to-text / text-to-speech | none | No | — | open models | brain `OWLETLY_BRAIN_STT_PROVIDER` / `TTS_PROVIDER` (answer 501 today) | — | — | compute | weeks | not built |
+| SIP trunk + numbers from a **BTRC-licensed IPTSP** (only ISP licensees can hold an IPTSP licence) | account + SIP credentials | No | Lumetrix, through a licensed agent on its behalf if the IPTSP requires a local customer (KYC; D-1675) | a licensed IPTSP (BTRC list) | the trunk's login as `OWLETLY_SIP_HOST`, `_USERNAME`, `_PASSWORD` (`deploy/prod/.env` §5.7, empty until G2, D-1676): the voice gateway's Asterisk logs in with it (`deploy/voice/compose.voice.yml`, beta A13; [voice.md](voice.md) §2); owletly-core reads and validates it too. The caller id the IPTSP assigns goes in `OWLETLY_VOICE_GATEWAY_CALLER_ID` | C1 + C2 | 90 days | per minute + number rental | 4-12 weeks | later (gateway built and tested against a softphone, 2026-12-26) |
+| Owletly's voice gateway keys (beta A13) | internal secrets (we generate them: `openssl rand -hex 32` each, all different) | No (empty) | Lumetrix | — | `OWLETLY_VOICE_GATEWAY_URL` (`http://voice-gateway:8070`), `_API_KEY`, `_WEBHOOK_SECRET` (`.env.example` §5.7; core's telephony `gateway` adapter uses them for every workspace without a gateway of its own, and the gateway reads the same variables) and `OWLETLY_VOICE_ARI_PASSWORD` (the gateway's login at Asterisk, the voice project only) | C1 + C2 | on exposure; restart the voice project and core together | — | minutes | built, unused until G2 |
+| Self-hosted Bangla speech-to-text / text-to-speech (a Bangla voice and a Whisper-class recogniser on speech servers Owletly runs; no speech vendor, D-1685, [ADR-0032](../adr/0032-telephony-gateway-and-bangla-speech.md)) | none (no third-party secret); optionally each server's own bearer key, an internal secret (`openssl rand -hex 32`) | No (empty) | Lumetrix | open models (licences checked on the model card and recorded in the decision log; [voice.md](voice.md) §9.2) | brain.env (`deploy/prod/.env.brain`, template `services/brain/.env.example`): `OWLETLY_BRAIN_TTS_PROVIDER` / `_STT_PROVIDER` (`none` until a committed word-accuracy run passed, voice.md §9.3), `OWLETLY_BRAIN_TTS_URL`, `_MODEL`, `_VOICE`, `_API_KEY` (empty) and `OWLETLY_BRAIN_STT_URL`, `_MODEL`, `_API_KEY` (empty); the brain refuses a vendor's URL, and in prod a non-private one | C1 + C2 (the keys) | on exposure (restart the brain and the server together) | compute (CPU for the voice; a recogniser is slow without a GPU) | weeks | adapters, simulators and the evaluation built (A13 part 2, 2026-12-26); the servers and the run are a server step, pending |
 
 Calls follow the partner's calling rules (disclosure, hours, opt-out) before any real call; the pilot starts on the manual call queue.
 
@@ -460,7 +480,7 @@ its access and refresh tokens are opaque random values stored hashed (identity `
 | Make custom app (organisation account) | account + client id / secret | No | Lumetrix | [Make developer hub](https://developers.make.com) | as above | C1 + C2 | on exposure | free | weeks (Make review) | after P2q |
 | npm organisation for the n8n community node + an automation publish token | account + API key | No | Lumetrix | [npmjs.com](https://www.npmjs.com) | CI secret `NPM_TOKEN` (proposed) | C1 + C2 | 90 days (granular token, publish-only) | free for public packages | minutes | after P2r |
 | Rented GPU account for fine-tuning (hourly, budget cap) | account + API key | No | Lumetrix | any hourly GPU host whose terms leave training data and weights ours | the training pipeline only, never the production server | C1 + C2 | after each training run | per GPU hour | minutes | Phase 5 (alpha-plan §8) |
-| Hugging Face private organisation for Owletly's own weights | account + write token | No | Lumetrix | [huggingface.co](https://huggingface.co) | training pipeline; the model server reads with a read token (A22) | C1 + C2 | 180 days | free (private) | minutes | Phase 5 |
+| Hugging Face private organisation for Owletly's own weights | account + write token | No | Lumetrix | [huggingface.co](https://huggingface.co) | the write token only on the training machine (`training/release.sh --publish`, HF_TOKEN in that shell); the server fetches with the read-only `OWLETLY_HUGGINGFACE_TOKEN` (S25) | C1 + C2 | 180 days | free (private) | minutes | Phase 5 (gate G19); `training/recipe.toml` names it `lumetrix-owletly` until it exists |
 
 ---
 
@@ -468,12 +488,15 @@ its access and refresh tokens are opaque random values stored hashed (identity `
 
 | When | What |
 |---|---|
-| Every 90 days | DB, Redis and NATS passwords; Cloudflare / registry / AI tokens; SMS route credentials |
+| Every 90 days | DB, Redis and NATS passwords; Cloudflare / registry / AI tokens; SMS route credentials; **`OWLETLY_JWT_SECRET`** with an overlap: `deploy/prod/secrets/secrets.sh rotate jwt` (the new key first in the ring, `k2:<new>,k1:<old>`; tokens carry the `kid`, every key verifies, sessions survive the restart), restart core-api and core-worker, after 12 h `secrets.sh retire jwt`, restart again; `secrets.sh encrypt` and Bitwarden after each step |
 | Every 180 days | **Amazon LWA client secret (mandatory)**; backup bucket key; mailbox passwords; SMTP login; admin passwords |
 | ≤ 200 days (≤ 100 days from 15 Mar 2027) | Daraz OV certificate reissue |
 | Yearly | vault key (§3 S4 procedure); DKIM selector; Nagad key pair; Stripe keys; Google client secret; Meta Marketing API version (NEW-26) |
 | At graduation to live (ADR-0026) | **every** §3 secret: JWT, pepper, link, vault key, database / Redis / NATS passwords, brain key, first admins; a new backup repository and key; the alpha set destroyed after the smoke test |
-| Never within an epoch (without a code change) | `OWLETLY_PII_PEPPER`; the backup key of an existing backup repository |
+| Yearly, or on compromise (SEV2) | `OWLETLY_PII_PEPPER` with an overlap (ADR-0010 §4, built 2026-12-23): `secrets.sh rotate pepper` (`2:<new>,1:<old>`: new pseudonyms with version 2, version 1 still readable), restart, crm's rewrap job moves every contact to the new version (hourly, or now with the ops action `crm.rewrap_pepper`, which reports `remaining` and `kept_old_version` — erased contacts have no phone to re-derive from and stay at the old version), then `secrets.sh retire pepper`. **Until shield's network ledger has its own rewrap (reported with beta E10) a rotation forfeits the network history derived before it: on compromise only, not yearly, for now** |
+| Monthly (first working day) | the supply-chain bump ([deploy](deploy.md) §8.1): third-party image digests (`deploy/prod/images.sh bump`), the brain's `requirements.lock` (`make lock`), the actions' SHAs, the sops release pin |
+| When a custodian or a server changes | the age recipients: `recipients.txt` → `secrets.sh recipe` → `secrets.sh updatekeys <file>` for every `.env.sops`; a leaver's identity is removed from Bitwarden and from the recipients the same day ([deploy](deploy.md) §1.3) |
+| Never within an epoch | the backup key of an existing backup repository |
 | On exposure, always | revoke at the provider first, then replace here, then audit (incident-response.md) |
 
 ---
@@ -490,15 +513,17 @@ refuses mixing, graduation with a fresh data plane and **every** secret new (§5
 runs. For accounts this means: production app registrations (Meta, Shopify, Daraz, Whop, Google) point at the final
 `api.owletly.com` addresses from day one and never change at graduation; only their secrets are loaded then.
 
-**C2 — "Lumetrix for all, patiHash nowhere" (NEW-1, B-01, P1-14) vs Bangladeshi entity requirements.** A bKash merchant account needs a
-Bangladeshi trade licence and an NID ([bKash](https://www.bkash.com/en/business)); Nagad issues merchant accounts against a trade
-licence; A2P SMS sender IDs, IPTSP SIP trunks and Mushak-6.3 VAT invoices (which must name the registered supplier and its BIN) all need a
-Bangladeshi registrant. Lumetrix, an Australian company, cannot hold these. P1-01 says patiHash is "still under the radar", while the
-founders recorded on 2 December (confirmed by NEW-6) that patiHash holds a Nagad merchant account — both cannot be true if patiHash has no
-trade licence. Proposal: Lumetrix holds everything else; patiHash (registered, trade licence and BIN, ideally with "Owletly" as its trade
-name) holds only the Bangladesh-only accounts, operated under the P1-16 licence; Lumetrix leads the bKash talks as the software owner, the
-applicant is patiHash. If patiHash cannot register yet, Owletly cannot collect BDT subscriptions: keep the free alpha plan and, if needed,
-the counsel-gated Stripe card rail (payments.md §10.5).
+**C2 — "Lumetrix for all, patiHash nowhere" (NEW-1, B-01, P1-14) vs Bangladeshi entity requirements — resolved 2026-12-22 (D-1675,
+D-1694).** A bKash merchant account needs a Bangladeshi trade licence and an NID ([bKash](https://www.bkash.com/en/business)); Nagad issues
+merchant accounts against a trade licence; A2P SMS sender IDs and IPTSP SIP trunks need a Bangladeshi registrant. Lumetrix, an Australian
+company, cannot hold these directly. The founder's resolution: **Lumetrix is Owletly's sole owner, seller of record and invoice issuer in
+every market; patiHash is no longer a holder or issuer** (the Nagad account recorded on 2 December does not serve Owletly). Billing keeps the
+two settlement ACCOUNT kinds (bKash / Nagad wallets, Stripe) under the one holder `lumetrix`. If a wallet merchant account ever needs a
+Bangladesh-registered holder, that entity acts only as a **licensed collection agent on Lumetrix's behalf** and never appears as a holder,
+issuer or name in the product; the Bangladesh rail's Mushak-6.3 names Lumetrix (legal name, ABN) and, once registered, the agent's BIN.
+Lumetrix leads the bKash / Nagad talks. Until an agent exists or bKash / Nagad onboard Lumetrix directly, no Bangladesh money rail opens
+(D-1694): the alpha stays on the free plan and, if needed, the counsel-gated Stripe card rail (payments.md §10.5). The former "BD"
+custody code of §1.2 is gone: C1 and C2 hold every credential.
 
 **C3 — "Invoice prints just Owletly team" (NEW-4) vs tax-invoice law.** An Australian tax invoice must show the seller's identity and ABN;
 a registered business name is enough as the identity ([ATO](https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices)).
@@ -560,11 +585,16 @@ satisfies ADR-0018. Whatever gate is used, core must also refuse non-allow-liste
 
 - **G1** *(fixed 2026-12-07)* owletly-core's brain client sends `OWLETLY_BRAIN_API_KEY` as a bearer key and the brain requires it in
   `prod` (S11).
-- **G2** The Meta app secret is configured in three places: connect's app credentials (env), live's global `meta_app_secret` /
-  `meta_verify_token` (`/hooks/live/meta`) and pulse's `meta_app_secret`; closer also has global fallback settings
-  (`meta_app_id`, `meta_app_secret`, `meta_login_config_id`, `whatsapp_signup_config_id`), which connect's credentials override,
-  so leave them empty. A rotation must touch all three; live and pulse should read
-  connect's app credentials like closer does.
+- **G2** *(closed 2026-12-22, D-1676)* The Meta app is one set of variables, `OWLETLY_META_APP_ID` / `_APP_SECRET` / `_VERIFY_TOKEN`,
+  read by closer, live, pulse and connect's catalog alike; a rotation touches the file once. The old per-module settings
+  (`meta_app_secret` / `meta_verify_token` in closer, live, pulse; connect's sealed `meta_catalog` row) were removed on
+  2026-12-22 (CRED-2): the schemas refuse the keys, migrations cleared the stored values, and the per-workspace "own Meta
+  app" exception of live and pulse is gone (one app, D-1676). closer's `meta_app_id` / configuration-id settings remain as
+  a public development fallback for the ids only.
+- **G9** *(closed 2026-12-22, CRED-2 review)* Whop's webhook signing secret (`ws_…`) is `OWLETLY_WHOP_WEBHOOK_SECRET`, an optional
+  variable of the `whop` block (`config.WhopApp`; `.env.example` §5.7, `compose.yml`, `gen-secrets.sh --check` with a `ws_` / `whsec_`
+  format check); `applyPlatformApp` hands it to connect's Whop verifier (`TestPlatformEnvWhopWebhookSecret`: refused before the
+  environment holds it, verified with it or with the client secret during a rotation, refused with any other key).
 - **G3** *(fixed 2026-12-07)* notify sends email (`OWLETLY_SMTP_URL`, `OWLETLY_SMTP_PASSWORD`, bounces through
   `OWLETLY_MAIL_BOUNCE_URL`) and SMS (`OWLETLY_SMS_*`: SSL Wireless, alpha SMS, Twilio, the Android gateway for the alpha only;
   live mode refuses the Android gateway); email-and-sms.md.
@@ -574,8 +604,14 @@ satisfies ADR-0018. Whatever gate is used, core must also refuse non-allow-liste
 - **G6** *(built 2026-12-07)* owletly-brain's provider chain (`providers/openai_compat.py`, `chain.py`, budgets in `budget.py`):
   each backend reads `OWLETLY_BRAIN_<ID>_API_KEY` and `_BASE_URL` (`<ID>` = `SELFHOSTED`, `GEMINI`, `GROQ`, `OPENROUTER`,
   `DEEPSEEK`), the order is `OWLETLY_BRAIN_LLM_CHAIN`, and in `prod` the brain refuses training-tier backends unless
-  `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`, which stays **false** whenever real merchant text can reach it (D-746).
-- **G7** No JWT key id and no pepper versioning in configuration (S1, S2).
+  `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`. That switch stays **unset** — never written, not even as `false` — in every
+  env template and in the server's `.env.brain` (D-746, D-1685; beta D7: `doctor.sh` fails a `true`, inline comment
+  or not, and warns on a written `false`).
+- **G7** *(closed 2026-12-23, beta E10)* `OWLETLY_JWT_SECRET` and `OWLETLY_PII_PEPPER` may be rings (`<kid>:<secret>,<old kid>:<old
+  secret>` / `<version>:<pepper>,<old version>:<old pepper>`; `internal/platform/keyring`): tokens carry the `kid` and verify with
+  any key of the ring, contacts carry the `pepper_version` and crm's rewrap job moves them to the current one; `secrets.sh rotate
+  | retire jwt|pepper` writes the rings (§5, [deploy](deploy.md) §1.3). Sales' events and shield's network ledger still label
+  version 1 (reported).
 - **G8** *(partly built)* BUG-0015's fix: production logs in as `owletly_app_login` (S8) and owletly-core refuses to start
   otherwise (`db.CheckRuntimeRole`; `owletly db create-runtime-role` / `check-role`, [alpha](alpha.md) §3); migrations and
   whole-workspace purges use the owner (S7). The graduation procedure is written ([deploy](deploy.md) §9: a fresh data plane and

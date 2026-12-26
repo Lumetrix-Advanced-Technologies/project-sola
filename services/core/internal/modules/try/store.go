@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store is the SQL layer: every method takes the caller's tenant transaction (forced RLS scopes every row to
@@ -45,21 +46,15 @@ func scanAsset(r pgx.Row) (Asset, error) {
 }
 
 func (store) insertAsset(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Asset) error {
-	meta, err := json.Marshal(a.Metadata)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO try.assets
-		(id, tenant_id, product_id, kind, name, url, poster_url, metadata, status, status_reason, size_bytes,
-		 content_type, position, checked_at, created_by, version, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-		a.ID, tenantID, a.ProductID, a.Kind, a.Name, a.URL, a.PosterURL, meta, a.Status, a.StatusReason, a.SizeBytes,
-		a.ContentType, a.Position, a.CheckedAt, a.CreatedBy, a.Version, a.CreatedAt, a.UpdatedAt)
-	return err
+	return insertAssetRow(ctx, tx, tenantID, a, "")
 }
 
 // insertAssetIfMissing is the seeder's insert: a re-run leaves existing rows (and the demo's later edits) alone.
 func (store) insertAssetIfMissing(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Asset) error {
+	return insertAssetRow(ctx, tx, tenantID, a, " ON CONFLICT DO NOTHING")
+}
+
+func insertAssetRow(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Asset, onConflict string) error {
 	meta, err := json.Marshal(a.Metadata)
 	if err != nil {
 		return err
@@ -67,8 +62,7 @@ func (store) insertAssetIfMissing(ctx context.Context, tx pgx.Tx, tenantID uuid.
 	_, err = tx.Exec(ctx, `INSERT INTO try.assets
 		(id, tenant_id, product_id, kind, name, url, poster_url, metadata, status, status_reason, size_bytes,
 		 content_type, position, checked_at, created_by, version, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-		ON CONFLICT DO NOTHING`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`+onConflict,
 		a.ID, tenantID, a.ProductID, a.Kind, a.Name, a.URL, a.PosterURL, meta, a.Status, a.StatusReason, a.SizeBytes,
 		a.ContentType, a.Position, a.CheckedAt, a.CreatedBy, a.Version, a.CreatedAt, a.UpdatedAt)
 	return err
@@ -99,46 +93,20 @@ func (store) listAssets(ctx context.Context, tx pgx.Tx, f assetFilter, limit int
 	if f.After != nil {
 		after, afterID = &f.After.At, &f.After.ID
 	}
-	rows, err := tx.Query(ctx, `SELECT `+assetCols+` FROM try.assets a
+	return db.All(ctx, tx, scanAsset, `SELECT `+assetCols+` FROM try.assets a
 		WHERE ($1::uuid IS NULL OR a.product_id = $1)
 		  AND ($2 = '' OR a.kind = $2)
 		  AND ($3 = '' OR a.status = $3)
 		  AND ($4::timestamptz IS NULL OR (a.created_at, a.id) < ($4, $5))
 		ORDER BY a.created_at DESC, a.id DESC LIMIT $6`,
 		f.ProductID, f.Kind, f.Status, after, afterID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Asset
-	for rows.Next() {
-		a, err := scanAsset(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 // readyAssets are what a customer sees: the product's ready assets in display order.
 func (store) readyAssets(ctx context.Context, tx pgx.Tx, productID uuid.UUID) ([]Asset, error) {
-	rows, err := tx.Query(ctx, `SELECT `+assetCols+` FROM try.assets a
+	return db.All(ctx, tx, scanAsset, `SELECT `+assetCols+` FROM try.assets a
 		WHERE a.product_id = $1 AND a.status = 'ready'
 		ORDER BY a.position, a.created_at, a.id LIMIT 100`, productID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Asset
-	for rows.Next() {
-		a, err := scanAsset(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 // productAssetStats returns how many assets a product has and the next free display position.
@@ -180,22 +148,9 @@ func (store) deleteAsset(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, er
 
 // assetIDsForValidation lists the assets a validation sweep should (re)check.
 func (store) assetIDsForValidation(ctx context.Context, tx pgx.Tx, productID *uuid.UUID, statuses []string, limit int) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT a.id FROM try.assets a
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT a.id FROM try.assets a
 		WHERE ($1::uuid IS NULL OR a.product_id = $1) AND a.status = ANY($2)
 		ORDER BY a.checked_at NULLS FIRST, a.created_at, a.id LIMIT $3`, productID, statuses, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -249,7 +204,7 @@ func (store) listLinks(ctx context.Context, tx pgx.Tx, f linkFilter, limit int) 
 	if f.After != nil {
 		after, afterID = &f.After.At, &f.After.ID
 	}
-	rows, err := tx.Query(ctx, `SELECT `+linkCols+` FROM try.share_links l
+	return db.All(ctx, tx, scanLink, `SELECT `+linkCols+` FROM try.share_links l
 		WHERE ($1::uuid IS NULL OR l.product_id = $1)
 		  AND ($2::uuid IS NULL OR l.contact_id = $2)
 		  AND ($3 = '' OR ($3 = 'revoked' AND l.revoked_at IS NOT NULL)
@@ -258,19 +213,6 @@ func (store) listLinks(ctx context.Context, tx pgx.Tx, f linkFilter, limit int) 
 		  AND ($5::timestamptz IS NULL OR (l.created_at, l.id) < ($5, $6))
 		ORDER BY l.created_at DESC, l.id DESC LIMIT $7`,
 		f.ProductID, f.ContactID, f.State, f.Now, after, afterID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ShareLink
-	for rows.Next() {
-		l, err := scanLink(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }
 
 // reusableLink returns an active link of the product for the contact with at least minLeft of its life left
@@ -437,7 +379,11 @@ func (store) listSessions(ctx context.Context, tx pgx.Tx, f sessionFilter, limit
 	if f.After != nil {
 		after, afterID = &f.After.At, &f.After.ID
 	}
-	rows, err := tx.Query(ctx, `SELECT `+sessionCols+`, l.contact_id FROM try.sessions s
+	return db.All(ctx, tx, func(row pgx.Row) (s Session, err error) {
+		err = row.Scan(&s.ID, &s.LinkID, &s.ProductID, &s.StartedAt, &s.LastEventAt, &s.DurationMS, &s.ARLaunched, &s.ARLaunches, &s.Rotations,
+			&s.CTAClicked, &s.CTAClicks, &s.Converted, &s.ConvertedAt, &s.Device, &s.OS, &s.ContactID)
+		return s, err
+	}, `SELECT `+sessionCols+`, l.contact_id FROM try.sessions s
 		LEFT JOIN try.share_links l ON l.id = s.link_id
 		WHERE ($1::uuid IS NULL OR s.product_id = $1)
 		  AND ($2::uuid IS NULL OR s.link_id = $2)
@@ -446,20 +392,6 @@ func (store) listSessions(ctx context.Context, tx pgx.Tx, f sessionFilter, limit
 		  AND ($5::timestamptz IS NULL OR (s.started_at, s.id) < ($5, $6))
 		ORDER BY s.started_at DESC, s.id DESC LIMIT $7`,
 		f.ProductID, f.LinkID, f.Device, f.Converted, after, afterID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Session
-	for rows.Next() {
-		var s Session
-		if err := rows.Scan(&s.ID, &s.LinkID, &s.ProductID, &s.StartedAt, &s.LastEventAt, &s.DurationMS, &s.ARLaunched,
-			&s.ARLaunches, &s.Rotations, &s.CTAClicked, &s.CTAClicks, &s.Converted, &s.ConvertedAt, &s.Device, &s.OS, &s.ContactID); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }
 
 // ------------------------------------------------------------------------------------------------

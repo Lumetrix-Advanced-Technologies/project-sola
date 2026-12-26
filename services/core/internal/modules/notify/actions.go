@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
@@ -29,13 +30,7 @@ const (
 	ActionFeedbackTriage    = "notify.feedback_triage"
 )
 
-func obj(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var obj = module.ObjectSchema
 
 var channelProp = map[string]any{"type": "string", "enum": []any{ChannelEmail, ChannelSMS}}
 
@@ -71,7 +66,7 @@ func actionSpecs() []module.ActionSpec {
 			Description: "The suppression list, newest first (addresses masked).",
 			InputSchema: obj(nil, map[string]any{"channel": channelProp, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 500}})},
 		{Key: ActionRetryFailed, Title: "Retry failed messages", Scope: module.ScopeGlobal,
-			Description: "Queues again the messages that failed in the last N hours (after fixing the mail server or an SMS route). Account messages are never re-sent: their one-time passwords and codes were not stored.",
+			Description: "Queues again the messages that failed in the last N hours (after fixing the mail server or an SMS route). Account messages are never re-sent: their one-time passwords and codes were not stored. Neither are messages that carried a capability link (the autopilot's approve and stop links): the link is dropped when a message fails.",
 			InputSchema: obj(nil, map[string]any{"since_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 168, "default": 24},
 				"channel": channelProp, "dry_run": map[string]any{"type": "boolean", "default": false}})},
 		{Key: ActionPurgeMessages, Title: "Purge old delivery records", Scope: module.ScopeGlobal, Dangerous: true,
@@ -153,12 +148,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		if err := call.DecodeInput(&in); err != nil {
 			return nil, apperr.BadRequest("invalid_input", err.Error())
 		}
-		var out []Suppression
-		err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-			var err error
-			out, err = s.st.listSuppressions(ctx, tx, in.Channel, in.Limit)
-			return err
-		})
+		out, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]Suppression, error) { return s.st.listSuppressions(ctx, tx, in.Channel, in.Limit) })
 		return map[string]any{"data": out}, err
 	case ActionRetryFailed:
 		var in struct {
@@ -268,12 +258,14 @@ func (s *service) sendTest(ctx context.Context, channel, to, locale string) (map
 	return out, nil
 }
 
-// retryFailed re-queues recent failures (never account messages, whose secrets were not stored).
+// retryFailed re-queues recent failures: never account messages, whose secrets were not stored, nor a template with
+// Links, whose link was dropped when the message failed (linksJSON), so a retry would send its placeholder.
 func (s *service) retryFailed(ctx context.Context, since time.Duration, channel string, dryRun bool) (map[string]any, error) {
 	var ids []Message
 	err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+msgCols+` FROM notify.messages WHERE status='failed' AND category NOT IN ('account')
-			AND updated_at > $1 AND ($2 = '' OR channel = $2) ORDER BY created_at LIMIT 500`, s.now().Add(-since), channel)
+			AND NOT (template = ANY($3)) AND updated_at > $1 AND ($2 = '' OR channel = $2) ORDER BY created_at LIMIT 500`,
+			s.now().Add(-since), channel, linkTemplates())
 		if err != nil {
 			return err
 		}

@@ -13,42 +13,43 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/seed"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
-	s, err := jsonschemax.Compile("closer/settings", settingsSchema)
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-	raw, _ := json.Marshal(settingsDefaults())
-	if err := s.ValidateJSON(raw); err != nil {
-		t.Fatalf("defaults do not validate: %v", err)
-	}
+	s, err := jsonschemax.Compile("closer/settings", settingsSpec().Schema)
+	must.NoErr(t, err, "compile")
+	raw, _ := json.Marshal(settingsSpec().Defaults)
+	must.NoErr(t, s.ValidateJSON(raw), "defaults do not validate")
 	// every default key is declared and every declared key has a default
-	props := settingsSchema["properties"].(map[string]any)
-	for k := range settingsDefaults() {
+	props := settingsSpec().Schema["properties"].(map[string]any)
+	for k := range settingsSpec().Defaults {
 		if _, ok := props[k]; !ok {
 			t.Errorf("default %q is not in the schema", k)
 		}
 	}
 	for k := range props {
-		if _, ok := settingsDefaults()[k]; !ok {
+		if _, ok := settingsSpec().Defaults[k]; !ok {
 			t.Errorf("schema property %q has no default", k)
 		}
 	}
 	// a decoded Settings carries every key (json tags match)
 	var cfg Settings
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &cfg))
 	if !cfg.AutopilotDefault || cfg.PersonaName != "" || cfg.MaxAITurnsBeforeHandoff != 12 || cfg.MinConfidence != 0.45 ||
 		!reflect.DeepEqual(cfg.ReplyLanguages, []string{"bn", "en"}) || cfg.DefaultLanguage != "bn" || cfg.GraphAPIVersion != "v26.0" || !cfg.ReengageOnSeasonStart {
 		t.Fatalf("decoded defaults: %+v", cfg)
 	}
-	// secrets are write-only
-	for _, k := range []string{"meta_app_secret", "meta_page_access_token", "whatsapp_access_token"} {
+	// secrets are write-only; Owletly's own Meta app secret and verify token are no settings at all (D-1676)
+	for _, k := range []string{"meta_page_access_token", "whatsapp_access_token"} {
 		if props[k].(map[string]any)["writeOnly"] != true {
 			t.Errorf("%s must be writeOnly", k)
+		}
+	}
+	for _, k := range []string{"meta_app_secret", "meta_verify_token"} {
+		if _, ok := props[k]; ok {
+			t.Errorf("%s is still a setting", k)
 		}
 	}
 	bad, _ := json.Marshal(map[string]any{"graph_api_version": "21"})
@@ -432,10 +433,10 @@ func TestCatalogHandoffReason(t *testing.T) {
 
 func TestSeedKeysMatchCRMCoordination(t *testing.T) {
 	// crm.md §4.1: contact 1 → +8801711500001, PSID/IGSID formulas, wa_id = phone digits
-	if p := seedContactPhone(1); p != "+8801711500001" {
+	if p := seed.Phone(1); p != "+8801711500001" {
 		t.Fatal(p)
 	}
-	if p := seedContactPhone(8); p != "+8801811500008" {
+	if p := seed.Phone(8); p != "+8801811500008" {
 		t.Fatal(p)
 	}
 	if id := seedExternalID("messenger", 9); id != "24"+"00007310071271" {
@@ -444,7 +445,7 @@ func TestSeedKeysMatchCRMCoordination(t *testing.T) {
 	if id := seedExternalID("instagram", 9); len(id) != 16 || !strings.HasPrefix(id, "17841") {
 		t.Fatal(id)
 	}
-	if id := seedExternalID("whatsapp", 21); id != "8801815000021"[0:0]+strings.TrimPrefix(seedContactPhone(21), "+") {
+	if id := seedExternalID("whatsapp", 21); id != "8801815000021"[0:0]+strings.TrimPrefix(seed.Phone(21), "+") {
 		t.Fatal(id)
 	}
 	if len(seedConversations()) < 12 {

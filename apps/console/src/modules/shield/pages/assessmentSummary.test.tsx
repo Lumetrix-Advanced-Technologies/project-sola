@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { cleanup, screen } from '@testing-library/react'
 import type { AdvancePayment, Assessment, OrderView, Verification } from '@owletly/sdk/modules/shield'
-import { fakeApi, me, renderAt } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt } from '../../../test/harness'
 import { Component as AssessmentDetail } from './AssessmentDetail'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 const SUMMARY = 'Delivery history: about 12 refused or returned out of 16 parcels with an outcome; estimated refusal risk 60%.'
 

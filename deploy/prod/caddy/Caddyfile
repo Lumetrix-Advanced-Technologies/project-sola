@@ -1,7 +1,8 @@
 # Owletly edge on the single server (ADR-0018 thin edge, ADR-0026 §2; kb/runbooks/deploy.md §3).
 #
 #   owletly.com, www.   the public site, apps/site (landing and legal pages; Lumetrix · Owletly team)
-#   app.                the merchant console (static), behind the sign-in gate: allow-listed testers and admins (A-14)
+#   app.                the merchant console (static); behind the sign-in gate while OWLETLY_GATE_CONSOLE=on (the alpha:
+#                       allow-listed testers and admins, A-14), served to everyone once the public beta flips it off
 #   ops.                the ops console (static) and its API (/ops, /v1, /public), behind the gate: admins with TOTP (A-13)
 #   pay.                the shopper pages (static) and the public API they call; never gated
 #   api.                owletly-core: /v1, /public, /hooks, /mcp, /healthz; never /ops (only through ops.), /metrics or /readyz
@@ -9,16 +10,22 @@
 #   mon.                Grafana, VictoriaMetrics, VictoriaLogs and Alertmanager, behind the gate: admins with TOTP
 #   mail.               only so Caddy holds a certificate for the mail slot's STARTTLS (caddy_data volume)
 #   mta-sts.            the MTA-STS policy of the mail slot (RFC 8461; deploy/mail/mta-sts.caddy, kb/runbooks/email-and-sms.md §3)
+#   status.             the public status page, rendered by Caddy from the probes (deploy/prod/status; kb/runbooks/on-call.md §5)
 #
 # The static apps' headers and caching come from deploy/web/headers.ts (the one source of truth): each app's build
 # writes /etc/caddy/apps/<app>/site.caddy (web.Dockerfile), imported below. Caddy obtains and renews the Let's Encrypt
 # certificates itself (HTTP-01 / TLS-ALPN-01: the DNS A records must point here first). A rehearsal sets
 # OWLETLY_CADDY_GLOBAL=local_certs (Caddy's own CA) and a test domain.
+#
+# This Caddyfile needs the owletly-web binary (web.Dockerfile: Caddy plus caddy-ratelimit for `rate_limit`); the stock
+# caddy image refuses it.
 {
 	email {$OWLETLY_ACME_EMAIL:alerts@owletly.com}
 	{$OWLETLY_CADDY_GLOBAL}
 	skip_install_trust
 	metrics
+	# rate_limit is not a standard directive: run it before the gate and before any handle
+	order rate_limit before basic_auth
 	log {
 		output stdout
 		format json
@@ -40,6 +47,71 @@
 	}
 }
 
+# OWLETLY_GATE_CONSOLE (on | off; default on): whether app.<domain> sits behind the gate. The alpha keeps it on
+# (allow-listed testers, A-14); graduation to the public beta sets it off (kb/runbooks/deploy.md §9), while ops. and
+# mon. stay gated whatever the value. Any other value names a snippet that does not exist, so `caddy adapt` fails and
+# a typo stops the edge instead of opening the console.
+(console_gate_on) {
+	import gate
+}
+
+(console_gate_off) {
+}
+
+# The edge limits on the public sign-in, sign-up, password-recovery and checkout-submit endpoints (beta E5;
+# kb/architecture/security.md §2.1, §9): per client address with caddy-ratelimit (web.Dockerfile), answered 429 with
+# Retry-After before the request reaches core, in front of core's own per-IP and per-account limits. Generous for a
+# shop on a shared office or mobile-carrier address, tight for a script. Imported by every host that proxies /public.
+(edge_limits) {
+	rate_limit {
+		zone auth_login {
+			match {
+				method POST
+				path /public/v1/identity/auth/login /public/v1/identity/auth/mfa
+			}
+			key {remote_host}
+			events 30
+			window 1m
+		}
+		zone auth_signup {
+			match {
+				method POST
+				path /public/v1/identity/auth/signup
+			}
+			key {remote_host}
+			events 10
+			window 10m
+		}
+		zone auth_recovery {
+			match {
+				method POST
+				path /public/v1/identity/auth/forgot /public/v1/identity/auth/resend-verification
+			}
+			key {remote_host}
+			events 10
+			window 10m
+		}
+		zone auth_verify {
+			match {
+				method POST
+				path /public/v1/identity/auth/verify-email /public/v1/identity/auth/reset
+			}
+			key {remote_host}
+			events 30
+			window 10m
+		}
+		zone checkout_submit {
+			match {
+				method POST
+				path /public/v1/checkout/links/*/submit
+			}
+			key {remote_host}
+			events 30
+			window 10m
+		}
+	}
+}
+
 {$OWLETLY_DOMAIN} {
 	# apps/site: the landing and the legal pages (pre-rendered, no script; an unknown page is a real 404), with the
 	# headers generated from deploy/web/headers.ts like every app
@@ -51,12 +123,13 @@ www.{$OWLETLY_DOMAIN} {
 }
 
 app.{$OWLETLY_DOMAIN} {
-	import gate
+	import console_gate_{$OWLETLY_GATE_CONSOLE:on}
 	import /etc/caddy/apps/console/site.caddy
 }
 
 ops.{$OWLETLY_DOMAIN} {
 	import gate
+	import edge_limits
 	request_body {
 		max_size 16MB
 	}
@@ -73,6 +146,7 @@ ops.{$OWLETLY_DOMAIN} {
 }
 
 pay.{$OWLETLY_DOMAIN} {
+	import edge_limits
 	request_body {
 		max_size 16MB
 	}
@@ -89,6 +163,7 @@ pay.{$OWLETLY_DOMAIN} {
 }
 
 api.{$OWLETLY_DOMAIN} {
+	import edge_limits
 	encode zstd gzip
 	request_body {
 		max_size 16MB
@@ -155,6 +230,12 @@ mta-sts.{$OWLETLY_DOMAIN} {
 	handle {
 		respond 404
 	}
+}
+
+# the public status page (beta E12): Caddy renders it from the blackbox probes' results and the on-duty notice, no
+# other process (deploy/prod/status/site.caddy, shipped in this image by web.Dockerfile); never gated, never cached
+status.{$OWLETLY_DOMAIN} {
+	import /etc/caddy/status/site.caddy
 }
 
 # Caddy's own metrics for the monitoring network (never published)

@@ -3,6 +3,7 @@
 .env.*
 gate/accounts/
 rehearsal/
+staging/
 *.bak
 .deploy-history
 # the guided installer's answers and finished steps (setup.sh)

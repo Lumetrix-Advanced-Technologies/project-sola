@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0132: platform.audit_log refused every DELETE, so the 7-year retention (security.md §6.3) could never be
@@ -19,11 +19,7 @@ import (
 func TestPruneAuditLogKeepsSevenYears(t *testing.T) {
 	ctx := context.Background()
 	database := testkit.NewDB(t)
-	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
+	owner := testkit.OwnerDB(t, database)
 	oldID, recentID, edgeID := ids.New(), ids.New(), ids.New()
 	if _, err := owner.Pool().Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES
 		($1, 'system', 'test.old', now() - interval '8 years'),
@@ -33,9 +29,7 @@ func TestPruneAuditLogKeepsSevenYears(t *testing.T) {
 	}
 	count := func() int {
 		var n int
-		if err := owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action LIKE 'test.%'`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action LIKE 'test.%'`).Scan(&n))
 		return n
 	}
 	asApp := func(sql string, args ...any) error {
@@ -60,9 +54,7 @@ func TestPruneAuditLogKeepsSevenYears(t *testing.T) {
 	// the owner: the triggers refuse a plain DELETE, UPDATE and TRUNCATE, and a row younger than 7 years even with the GUC
 	ownerExec := func(sql string, args ...any) error {
 		tx, err := owner.Pool().Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer func() { _ = tx.Rollback(ctx) }()
 		if _, err := tx.Exec(ctx, sql, args...); err != nil {
 			return err
@@ -95,10 +87,8 @@ func TestPruneAuditLogKeepsSevenYears(t *testing.T) {
 	// turns the setting on with set_config in its body. TestMigrationsApplyAsNonSuperuserOwner (modules/all) migrates
 	// everything as such an owner.
 	var cfg []string
-	if err := owner.Pool().QueryRow(ctx, `SELECT coalesce(proconfig, '{}') FROM pg_proc
-		WHERE oid = 'platform.prune_audit_log(timestamptz)'::regprocedure`).Scan(&cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.Pool().QueryRow(ctx, `SELECT coalesce(proconfig, '{}') FROM pg_proc
+		WHERE oid = 'platform.prune_audit_log(timestamptz)'::regprocedure`).Scan(&cfg))
 	for _, c := range cfg {
 		if strings.HasPrefix(c, "owletly.") {
 			t.Fatalf("platform.prune_audit_log has the SET clause %q: a non-superuser owner cannot create it", c)
@@ -123,14 +113,10 @@ func TestPruneAuditLogKeepsSevenYears(t *testing.T) {
 	}
 	var left []string
 	rows, err := owner.Pool().Query(ctx, `SELECT action FROM platform.audit_log WHERE action LIKE 'test.%' ORDER BY action`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for rows.Next() {
 		var a string
-		if err := rows.Scan(&a); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&a))
 		left = append(left, a)
 	}
 	rows.Close()

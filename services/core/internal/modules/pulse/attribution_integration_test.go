@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (h *harness) conversationStarted(conv, contact uuid.UUID, at time.Time, adID, campaignID string, sandbox bool) {
@@ -65,9 +66,8 @@ func TestLastVersusFirstTouch(t *testing.T) {
 		t.Fatalf("camp-2 spend not allocated: %+v", e)
 	}
 	h.setSettings(map[string]any{"attribution_model": "first_touch"})
-	if _, err := h.runAction("pulse.rebuild_economics", nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAction("pulse.rebuild_economics", nil)
+	must.NoErr(t, err)
 	e = h.econ(o)
 	if e.Attribution == nil || e.Attribution.Model != "first_touch" || e.Attribution.AdRef != "ad-1" || e.AdCostAllocatedMinor != 10000 {
 		t.Fatalf("first touch after rebuild: %+v / %+v", e.Attribution, e)
@@ -127,9 +127,8 @@ func TestWindowAndContactFallback(t *testing.T) {
 	}
 	// a wider window brings the old touch back as the first touch
 	h.setSettings(map[string]any{"attribution_window_days": 30, "attribution_model": "first_touch"})
-	if _, err := h.runAction("pulse.rebuild_economics", nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAction("pulse.rebuild_economics", nil)
+	must.NoErr(t, err)
 	if e := h.econ(o); e.Attribution == nil || e.Attribution.AdRef != "ad-old" {
 		t.Fatalf("wide window first touch: %+v", e.Attribution)
 	}

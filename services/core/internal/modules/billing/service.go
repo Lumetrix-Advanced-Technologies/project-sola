@@ -16,10 +16,12 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
@@ -79,11 +81,7 @@ func newService(d *module.Deps) *service {
 	return s
 }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 func (s *service) now() time.Time { return s.d.Clock.Now() }
 
@@ -138,23 +136,15 @@ func (s *service) provider(ctx context.Context, cfg Settings, rail string) (paym
 
 // read loads the tenant's subscription in a tenant read transaction (404 when it has none).
 func (s *service) read(ctx context.Context, tenantID uuid.UUID) (Subscription, error) {
-	var sub Subscription
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		sub, err = s.st.subscription(ctx, tx, tenantID, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Subscription, error) {
+		return s.st.subscription(ctx, tx, tenantID, false)
 	})
-	return sub, err
 }
 
 func (s *service) readInvoice(ctx context.Context, tenantID, id uuid.UUID) (Invoice, error) {
-	var inv Invoice
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		inv, err = s.st.invoice(ctx, tx, tenantID, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Invoice, error) {
+		return s.st.invoice(ctx, tx, tenantID, id, false)
 	})
-	return inv, err
 }
 
 // --- transitions (one platform transaction) ------------------------------------------------------------------------
@@ -206,6 +196,15 @@ func (s *service) transition(ctx context.Context, tenantID uuid.UUID, cfg Settin
 
 // sub loads the tenant's subscription FOR UPDATE.
 func (t *txn) sub() (Subscription, error) { return t.s.st.subscription(t.ctx, t.tx, t.tid, true) }
+
+// modularSub is sub, or errNotModular when the subscription is no longer an active modular one (it changed meanwhile).
+func (t *txn) modularSub() (Subscription, error) {
+	prev, err := t.sub()
+	if err == nil && (!prev.modular() || prev.Status != StatusActive) {
+		return prev, errNotModular
+	}
+	return prev, err
+}
 
 // save writes next (read FOR UPDATE as prev) and applies its consequences to the tenant.
 func (t *txn) save(prev, next Subscription) (Subscription, error) {

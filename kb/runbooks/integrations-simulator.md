@@ -126,6 +126,15 @@ module's `live` adapter implemented and reviewed, the merchant's written consent
 | **Meta Marketing API** | Read-only spend import; respect rate limits; tokens are per ad account |
 | **owletly-brain / LLM** | Not a tenant integration: `OWLETLY_BRAIN_URL`; if unreachable core falls back to the heuristic brain. Customer text reaches an external LLM only when the tenant allows it (D-058) |
 
+**Writing or changing a live adapter** (compaction R2, [`compaction.md`](../architecture/compaction.md) §14): build its
+calls with `ikit.NewRequest` (JSON, form or raw body, `Accept`, headers) and send them with `ikit.Do` (the transport
+error as the client returns it: pass it through `ikit.RedactURL` when the URL carries a secret); map the answer to the
+kind's errors in the adapter (`ikit.Outage` covers 5xx/429 and rejected credentials where a kind treats them alike).
+Every live adapter's requests and outcomes are pinned byte for byte by the wire golden files: the hub's scenarios
+(`internal/integrations/wire_*_test.go`, `testdata/wire/`) and every request the commerce contract tests send
+(`commerce/wire_record_test.go`, `commerce/testdata/wire/`). A change that alters one header or body byte fails them;
+regenerate only on purpose, with `-update-wire` on the package's tests.
+
 ## 8. Testing failure modes
 
 Rehearse before go-live and in game days (each should leave the system consistent and visible in ops):

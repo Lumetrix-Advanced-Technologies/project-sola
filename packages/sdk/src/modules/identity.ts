@@ -8,44 +8,10 @@
 import type { RequestOptions, OwletlyClient } from '../client'
 import { ProblemError } from '../problem'
 import type { ID, List, Page, Role, Timestamp } from '../types'
+import type { AcceptTermsInput, Accepted, ApiKey, AuditEvent, ChangePasswordInput, Company, ConsentDecision, ConsentRequest, ConsentResult, CountryPackSummary, CreatedApiKey, EmailInput, InviteResult, InviteUserInput, LoginInput, Me, Member, MfaLoginInput, MfaStatus, ResetPasswordInput, RoleInfo, SignupInfo, SignupInput, SwitchTenantInput, TenantMembership, TotpSetup, UpdateUserInput, User, VerifiedEmail, VerifyEmailInput, WaitlistInput } from '../generated/identity.generated'
+export type * from '../generated/identity.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
-
-/** A signed-in user (login / signup / switch-tenant `user`, GET /me `user`). */
-export interface User {
-  id: ID
-  email: string
-  name: string
-  is_platform_admin: boolean
-  created_at: Timestamp
-  last_login_at: Timestamp | null
-  /** Two-step login (TOTP) is on for this account (added 2026-12-07). */
-  two_step_enabled?: boolean
-  /** The account signed in with a one-time password: ask for a new one (identity.changePassword; added 2026-12-07). */
-  password_change_required?: boolean
-}
-
-/** A workspace member (GET /v1/identity/users, PATCH /v1/identity/users/{id}). */
-export interface Member {
-  /** Same value as `user_id` (added 2026-12-01 so members look like every other resource). */
-  id: ID
-  user_id: ID
-  email: string
-  name: string
-  roles: Role[]
-  created_at: Timestamp
-  last_login_at: Timestamp | null
-  /** Set when the member is disabled in this workspace. */
-  disabled_at: Timestamp | null
-}
-
-/** A workspace the user belongs to (for the tenant switcher). */
-export interface TenantMembership {
-  id: ID
-  slug: string
-  name: string
-  roles: Role[]
-}
 
 /** The current workspace in GET /me. */
 export interface Tenant {
@@ -61,46 +27,6 @@ export interface Tenant {
   status?: string
   /** The workspace's country pack (ADR-0019 / ADR-0021): which payment screens to show. Never branch on `country`. */
   pack: CountryPackSummary
-}
-
-/** A country pack as the console needs it (GET /me `tenant.pack`, added 2026-12-01). */
-export interface CountryPackSummary {
-  /** `BD` | `INTL` */
-  code: string
-  name: string
-  version: string
-  /** Checkout methods the market offers, default first: BD `cod`, `bkash`; elsewhere `card`. */
-  checkout_methods: string[]
-  default_checkout_method: string
-  /** Payment providers merchants may enable (owletly payments), default first: BD `bkash`; elsewhere `stripe`. */
-  checkout_payment_providers: string[]
-  default_checkout_provider: string
-  cash_on_delivery: boolean
-  /** Shoppers can pay by card (never in Bangladesh at launch, ADR-0021 §7). */
-  cards_at_checkout: boolean
-  /** How the workspace pays Owletly (Flow A): `bkash` (invoice + pay link) | `stripe` (Stripe Billing). */
-  billing_rail: string
-  billing_currency: string
-  /**
-   * The checkout address: `bd_district` (Bangladesh: one of the 64 districts, a Bangladeshi mobile) or `international`
-   * (country, two lines, city, state / region, postcode, optional phone). Added 2026-12-18 (BUG-0490); older servers omit it.
-   */
-  address_model?: 'bd_district' | 'international'
-  /**
-   * How delivery is charged: `bd_zones` (inside / outside Dhaka, set by the Owletly team) or `merchant_shipping` (the
-   * merchant's flat rate, free-over threshold and pickup: `GET/PUT /v1/sales/settings/shipping`). Added 2026-12-18.
-   */
-  delivery_model?: 'bd_zones' | 'merchant_shipping'
-}
-
-/** A module as the console sees it: enabled for this workspace (and not killed). */
-export interface MeModule {
-  id: string
-  product: string
-  name: string
-  color: string
-  tier: string
-  enabled: boolean
 }
 
 /** Returned by login, signup and switch-tenant (identity `Session`). Store `access_token` with AuthStore.setToken. */
@@ -133,6 +59,29 @@ export interface AuthResult {
   mfa_required?: boolean
   mfa_token?: string
   mfa_methods?: Array<'totp' | 'recovery_code'>
+  /**
+   * Set (with no `access_token`) by a sign-up: the owner confirms the address with the link Owletly emailed
+   * (`identity.verifyEmail`), then signs in. Show "check your inbox" (`/verify`), never a console. Added 2026-12-23 (beta E1).
+   */
+  email_verification_required?: boolean
+  /**
+   * Set (202, with no `access_token` and no `user`) by a sign-up while Owletly is invite-only (the console access list,
+   * A-14): nothing was created; the address went to the waiting list for the Owletly team (`reason` "access_allowlist").
+   * Added 2026-12-23 (beta E3).
+   */
+  waitlisted?: boolean
+  accepted?: boolean
+  reason?: string
+}
+
+/** True when a sign-up answer asks for the emailed link rather than opening the console. */
+export function needsEmailVerification(r: Pick<AuthResult, 'email_verification_required' | 'access_token'>): boolean {
+  return r.email_verification_required === true && !r.access_token
+}
+
+/** True when a sign-up answer says the address joined the waiting list instead of a workspace being created. */
+export function signupWaitlisted(r: Pick<AuthResult, 'waitlisted' | 'access_token'>): boolean {
+  return r.waitlisted === true && !r.access_token
 }
 
 /** True when a login answer is a two-step challenge rather than a session. */
@@ -191,256 +140,36 @@ function isWorkspace(w: unknown): w is TenantMembership {
   return typeof slug === 'string' && slug !== ''
 }
 
-/**
- * POST /public/v1/identity/auth/mfa: the challenge token and ONE of a TOTP code or a recovery code.
- *
- * Errors: 401 `invalid_code`, 401 `mfa_challenge_expired` (sign in again), 429 `rate_limited`, and 429
- * `two_step_locked` (2026-12-08): 10 wrong codes within a week pause two-step sign-in for the account (15 minutes,
- * doubling per further wrong code, at most a day; `Retry-After` says how long). The login step answers the same 429
- * while the account is locked. The account holder is emailed.
- */
-export interface MfaLoginInput {
-  mfa_token: string
-  code?: string
-  recovery_code?: string
-}
-
-/** GET /v1/identity/mfa. */
-export interface MfaStatus {
-  two_step_enabled: boolean
-  enabled_at: Timestamp | null
-  setup_pending: boolean
-  recovery_codes_left: number
-  /** The current session passed two-step login. */
-  session_mfa: boolean
-  /** The account is a platform operator and two-step login is required for operators. */
-  required: boolean
-}
-
-/** POST /v1/identity/mfa/totp/setup: shown once. */
-export interface TotpSetup {
-  secret: string
-  /** otpauth:// URI for a QR code (issuer "Owletly"). */
-  otpauth_url: string
-  issuer: string
-  account: string
-}
-
 /** POST /v1/identity/mfa/totp/enable: recovery codes shown once and a session that counts as two-step. */
 export interface TotpEnabled {
   recovery_codes: string[]
   session: AuthResult
 }
 
-export interface ChangePasswordInput {
-  current_password: string
-  new_password: string
-}
-
-export interface Me {
-  /** The signed-in user. The server sends null only for API-key credentials (never a console session). */
-  user: User
-  /** Set when the credential is an API key. */
-  api_key: ApiKey | null
-  tenant: Tenant | null
-  tenants: TenantMembership[]
-  /** The suspended workspaces this person owns (as in `AuthResult`; added 2026-12-12, BUG-0438). */
-  suspended_workspaces?: TenantMembership[]
-  roles: Role[]
-  permissions: string[]
-  platform_admin: boolean
-  /** Every registered module with its enablement for this workspace (empty without a workspace). */
-  modules: MeModule[]
-  /** This session passed two-step login (added 2026-12-07). */
-  session_mfa?: boolean
-  /**
-   * The account is a platform operator but this session has no two-step login while it is required: platform_admin
-   * is false until the person sets it up (identity.totpSetup / totpEnable) and signs in again (A-13).
-   */
-  operator_mfa_required?: boolean
-}
-
-export interface LoginInput {
-  email: string
-  password: string
-  /** Pick a workspace at sign-in (otherwise the server uses the first usable membership). */
-  tenant_slug?: string
-}
-
-/** POST /public/v1/identity/auth/signup (403 signup_disabled unless identity's allow_self_signup is on). */
-export interface SignupInput {
-  /** The business / workspace name. */
-  tenant_name: string
-  /** Workspace slug (lowercase, URL-safe). */
-  slug: string
-  email: string
-  password: string
-  /** The owner's display name. */
-  name: string
-  /**
-   * The workspace's country, ISO 3166-1 alpha-2 (optional, default BD). It selects the country pack (ADR-0019): the
-   * workspace's currency, time zone, locale and payment rails (ADR-0021). Anything else answers 400 with a `country`
-   * field error `invalid_country`.
-   */
-  country?: string
-}
-
-export interface SwitchTenantInput {
-  tenant_id?: ID
-  tenant_slug?: string
-}
-
-export interface InviteUserInput {
-  email: string
-  name: string
-  roles: Role[]
-  /** Optional; a temporary password is generated (and returned once) otherwise. */
-  password?: string
-}
-
-export interface InviteResult {
-  member: Member
-  /** false when the e-mail already had an account and was only added to this workspace. */
-  created: boolean
-  /** Returned ONCE when the account was created without a password (no e-mail delivery yet). */
-  temporary_password?: string
-}
-
-export interface UpdateUserInput {
-  roles?: Role[]
-  disabled?: boolean
-}
-
-export interface ApiKey {
-  id: ID
-  name: string
-  /** Display prefix, e.g. "owletly_sk_3fZk9Q" — the secret is never returned again ("owletly_oauth" for a connected assistant). */
-  prefix: string
-  roles: Role[]
-  created_by: ID | null
-  created_at: Timestamp
-  last_used_at: Timestamp | null
-  revoked_at: Timestamp | null
-  /**
-   * "api_key": a secret was shown once. "oauth": an AI assistant connected through the consent screen (no secret
-   * exists; revoking it disconnects the assistant). 2026-12-07.
-   */
-  kind?: 'api_key' | 'oauth'
-  oauth_client_id?: string
-  oauth_client_name?: string
-  /**
-   * NEW-18: a key to re-issue — it holds every scope at once ("all_scopes", the dev-era default) or gives an AI
-   * assistant the owner role ("assistant_owner"). Show a warning and offer to revoke it.
-   */
-  full_access?: boolean
-  full_access_reason?: 'all_scopes' | 'assistant_owner'
-}
-
-export interface CreatedApiKey {
-  api_key: ApiKey
-  /** owletly_sk_… — shown once. */
-  secret: string
+/** The branches a session is narrowed to: null when it reaches every branch (owners, admins, unscoped members). */
+export function branchScopeOf(me: Pick<Me, 'branch_ids'> | undefined): ID[] | null {
+  return me?.branch_ids ?? null
 }
 
 export interface CreateApiKeyInput {
   name: string
   /** Empty or omitted = Sales (NEW-18). Admin must be chosen deliberately; an AI-assistant key can never be Owner. */
   roles?: Role[]
+  /** Limit the key to these branches (a branch-scoped member must; B2). */
+  branch_ids?: ID[]
 }
 
 /** The role a new key gets when none is chosen (NEW-18). */
 export const DEFAULT_KEY_ROLE: Role = 'sales'
 
-// ── AI-assistant sign-in (OAuth 2.1 for the MCP server; the console renders the consent screen) ─────────────────
-
-/** One scope on the consent screen. */
-export interface ConsentScope {
-  scope: 'mcp:read' | 'mcp:write'
-  title: string
-  description: string
-  /** The assistant asked for it (pre-tick it). */
-  requested: boolean
-}
-
-/**
- * GET /v1/identity/oauth/requests/{id}: what the consent screen at `/oauth/consent?request=<id>` shows. Show the
- * client's name, `redirect_host` plainly, a warning when `local_redirect`, every note, the scopes (untick writing to
- * connect a look-only assistant) and the role (default `default_role`; never Owner). 404 `oauth_request_expired`
- * after 10 minutes or once answered; 403 for a person without `identity.api_key.manage` or an API key.
- */
-export interface ConsentRequest {
-  id: string
-  client: {
-    client_id: string
-    name: string
-    uri?: string
-    logo_uri?: string
-    /** "dynamic" (self-registered: Owletly cannot verify it) or "metadata_document" (identified by `domain`). */
-    kind: 'dynamic' | 'metadata_document'
-    domain?: string
-  }
-  redirect_host: string
-  local_redirect: boolean
-  scopes: ConsentScope[]
-  /** The workspace the assistant will act in (the session's; switch workspace first to connect another). */
-  workspace: { id: ID; slug: string; name: string; roles: Role[] }
-  default_role: Role
-  roles: { role: Role; description: string }[]
-  /** The MCP server the tokens are for. */
-  resource: string
-  expires_at: Timestamp
-  notes: string[]
-}
-
-export interface ConsentDecision {
-  approve: boolean
-  /** A subset of the requested scopes (omit = all requested). */
-  scopes?: ('mcp:read' | 'mcp:write')[]
-  /** Omit = `default_role` (Sales to act, Viewer to look). 422 assistant_key_owner_refused for owner. */
-  role?: Role
-}
-
-/** Send the browser to `redirect_to` (back to the assistant, with a one-time code or access_denied). */
-export interface ConsentResult {
-  redirect_to: string
-  grant?: ApiKey
-}
-
-/** contracts.Address. */
-export interface CompanyAddress {
-  line1: string
-  area?: string
-  upazila?: string
-  district?: string
-  division?: string
-  post_code?: string
-  /** ISO 3166-1 alpha-2, default BD. */
-  country?: string
-}
-
-/** The legal entity of the workspace (GET/PATCH /v1/identity/company). */
-export interface Company {
-  /** null until the company is saved the first time. */
-  id: ID | null
-  tenant_id: ID
-  name: string
-  legal_name: string
-  country: string
-  currency: string
-  bin_vat_reg_no: string
-  address: CompanyAddress
-  fiscal_year_start_month: number
-  timezone: string
-  created_at: Timestamp | null
-  updated_at: Timestamp | null
-}
-
 export type CompanyPatch = Partial<Pick<Company, 'name' | 'legal_name' | 'country' | 'currency' | 'bin_vat_reg_no' | 'address' | 'fiscal_year_start_month' | 'timezone'>>
 
-export interface RoleInfo {
-  role: Role
-  description: string
-  permissions: string[]
+/** Filters of the activity log; owners and admins only (403 `owner_or_admin_required`; API keys: 403 `user_required`). */
+export type AuditListParams = ListParams & {
+  /** An actor id as the rows carry it: a member's user id or an API key's id. */
+  actor?: string
+  /** The action key or its prefix: "books." for one module, "identity.user.invited" for one action. */
+  action?: string
 }
 
 // A type literal (not an interface) so it is assignable to the client's Query index signature.
@@ -460,13 +189,34 @@ export const identity = {
     session(c.post('/public/v1/identity/auth/login', input, { ...opts, auth: false })),
   signup: (c: OwletlyClient, input: SignupInput, opts?: Opts) =>
     session(c.post('/public/v1/identity/auth/signup', input, { ...opts, auth: false, idempotencyKey: true })),
+  /** What the sign-up page may offer: open countries, the terms version, the password rule (beta E3). */
+  signupInfo: (c: OwletlyClient, opts?: Opts) => c.get<SignupInfo>('/public/v1/identity/signup', { ...opts, auth: false }),
+  /** Leaves an address on the waiting list (a country the beta is not open to); 202 for every address. */
+  joinWaitlist: (c: OwletlyClient, input: WaitlistInput, opts?: Opts) =>
+    c.post<Accepted>('/public/v1/identity/waitlist', input, { ...opts, auth: false }),
 
   /** Second sign-in step for an account with two-step login (`login` answered `mfa_required`). */
   loginMfa: (c: OwletlyClient, input: MfaLoginInput, opts?: Opts) =>
     session(c.post('/public/v1/identity/auth/mfa', input, { ...opts, auth: false })),
 
+  // ── email verification and password reset (public; the console's /verify, /forgot and /reset pages) ──
+  /** Confirms the address of a sign-up with the emailed link's token. */
+  verifyEmail: (c: OwletlyClient, input: VerifyEmailInput, opts?: Opts) =>
+    c.post<VerifiedEmail>('/public/v1/identity/auth/verify-email', input, { ...opts, auth: false }),
+  /** A fresh verification link for an account that exists and is not confirmed yet; 202 for every address. */
+  resendVerification: (c: OwletlyClient, input: EmailInput, opts?: Opts) =>
+    c.post<Accepted>('/public/v1/identity/auth/resend-verification', input, { ...opts, auth: false }),
+  /** Emails a 30-minute link to choose a new password; 202 for every address. */
+  forgotPassword: (c: OwletlyClient, input: EmailInput, opts?: Opts) =>
+    c.post<Accepted>('/public/v1/identity/auth/forgot', input, { ...opts, auth: false }),
+  /** Sets the new password with the link's token (204); then sign in. */
+  resetPassword: (c: OwletlyClient, input: ResetPasswordInput, opts?: Opts) =>
+    c.post<void>('/public/v1/identity/auth/reset', input, { ...opts, auth: false }),
+
   // ── session ──
   me: (c: OwletlyClient, opts?: Opts) => c.get<Me>('/v1/identity/me', opts),
+  /** Records that the signed-in owner accepted the terms version in force (GET /me `terms`); 204. */
+  acceptTerms: (c: OwletlyClient, input: AcceptTermsInput, opts?: Opts) => c.post<void>('/v1/identity/terms/accept', input, opts),
   /** Replaces the signed-in person's password (and clears a one-time password's change request). */
   changePassword: (c: OwletlyClient, input: ChangePasswordInput, opts?: Opts) =>
     c.post<void>('/v1/identity/auth/change-password', input, opts),
@@ -522,6 +272,10 @@ export const identity = {
   // ── company (the workspace's legal entity) ──
   getCompany: (c: OwletlyClient, opts?: Opts) => c.get<Company>('/v1/identity/company', opts),
   updateCompany: (c: OwletlyClient, input: CompanyPatch, opts?: Opts) => c.patch<Company>('/v1/identity/company', input, opts),
+
+  // ── the workspace's activity log (Settings → Activity; owners and admins) ──
+  /** What was done in this workspace, newest first; `actor` and `action` narrow it, `cursor` pages it. */
+  listAudit: (c: OwletlyClient, params?: AuditListParams, opts?: Opts) => c.page<AuditEvent>('/v1/identity/audit', params, opts),
 }
 
 export type IdentityApi = typeof identity
@@ -531,9 +285,11 @@ export const identityKeys = {
   all: ['identity'] as const,
   me: () => ['identity', 'me'] as const,
   mfa: () => ['identity', 'mfa'] as const,
+  signupInfo: () => ['identity', 'signup-info'] as const,
   users: (params?: ListParams) => ['identity', 'users', params ?? {}] as const,
   roles: () => ['identity', 'roles'] as const,
   apiKeys: () => ['identity', 'api-keys'] as const,
   consent: (requestId: string) => ['identity', 'oauth-consent', requestId] as const,
   company: () => ['identity', 'company'] as const,
+  audit: (params?: AuditListParams) => ['identity', 'audit', params ?? {}] as const,
 }

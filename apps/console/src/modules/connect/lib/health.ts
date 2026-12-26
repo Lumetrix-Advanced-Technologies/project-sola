@@ -2,9 +2,9 @@ import type { HealthStatus as PillStatus } from '@owletly/ui'
 import type { Connection, SyncRun } from '@owletly/sdk/modules/connect'
 
 /** The five states an owner sees on a connected channel (plus disconnected for old ones). */
-export type ChannelHealthKey = 'ok' | 'lagging' | 'error' | 'rate_limited' | 'paused' | 'disconnected'
+type ChannelHealthKey = 'ok' | 'lagging' | 'error' | 'rate_limited' | 'paused' | 'disconnected'
 
-export interface ChannelHealth {
+interface ChannelHealth {
   key: ChannelHealthKey
   label: string
   /** StatusPill tone. */
@@ -14,7 +14,7 @@ export interface ChannelHealth {
 }
 
 /** Why a connection needs the owner to reconnect it (null: it does not). */
-export type ReconnectWhy = 'access' | 'uninstalled' | 'failures'
+type ReconnectWhy = 'access' | 'uninstalled' | 'failures'
 
 /**
  * An errored connection comes back only through an in-place reconnect (`POST /connections/{id}/reconnect`): the
@@ -35,7 +35,7 @@ export function reconnectWhy(c: Pick<Connection, 'status' | 'last_error_code'>):
 }
 
 /** No successful sync for this long on a syncing connection reads as lagging even when nothing failed. */
-export const LAG_WARN_SECONDS = 6 * 3600
+const LAG_WARN_SECONDS = 6 * 3600
 
 const syncing = (c: Connection) => Object.values(c.settings?.sync ?? {}).some(Boolean)
 

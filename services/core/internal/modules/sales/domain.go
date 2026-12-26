@@ -85,24 +85,30 @@ const (
 	PayPartial = "partial"
 )
 
+// DeliveryZone is one of the constants below.
+type DeliveryZone = string
+
 // Delivery zones (orders.delivery_zone). The Dhaka zones price a Bangladeshi workspace's orders; shipping and pickup
 // those of a workspace under merchant shipping (outside Bangladesh, BUG-0490): pickup is the customer's choice, kept
 // on every re-price, and is what OrderSnapshot.DeliveryMethod reports.
 const (
-	ZoneInsideDhaka  = "inside_dhaka"
-	ZoneOutsideDhaka = "outside_dhaka"
-	ZoneShipping     = "shipping" // the merchant's flat rate (or free over its threshold)
-	ZonePickup       = "pickup"   // collected by the customer: no delivery charge, no shipping address needed
+	ZoneInsideDhaka  DeliveryZone = "inside_dhaka"
+	ZoneOutsideDhaka DeliveryZone = "outside_dhaka"
+	ZoneShipping     DeliveryZone = "shipping" // the merchant's flat rate (or free over its threshold)
+	ZonePickup       DeliveryZone = "pickup"   // collected by the customer: no delivery charge, no shipping address needed
 )
+
+// ReservationStatus is one of the reservation states mirrored on the order below.
+type ReservationStatus = string
 
 // Reservation states mirrored on the order.
 const (
-	ResNone      = "none"
-	ResActive    = "active"
-	ResCommitted = "committed"
-	ResReleased  = "released"
-	ResExpired   = "expired"
-	ResAdopted   = "adopted" // an existing reservation (live lock) taken over by the order
+	ResNone      ReservationStatus = "none"
+	ResActive    ReservationStatus = "active"
+	ResCommitted ReservationStatus = "committed"
+	ResReleased  ReservationStatus = "released"
+	ResExpired   ReservationStatus = "expired"
+	ResAdopted   ReservationStatus = "adopted" // an existing reservation (live lock) taken over by the order
 )
 
 // Verification modes (setting verification_mode).
@@ -137,13 +143,15 @@ func canReturnTransition(from, to string) bool { return slices.Contains(returnTr
 // contract OrderSource plus campaign_id (pulse attribution).
 type Source struct {
 	ConversationID string     `json:"conversation_id,omitempty"`
-	LiveSessionID  *uuid.UUID `json:"live_session_id,omitempty"`
-	CheckoutLinkID *uuid.UUID `json:"checkout_link_id,omitempty"`
+	LiveSessionID  *uuid.UUID `json:"live_session_id,omitempty" ts:"null"`
+	CheckoutLinkID *uuid.UUID `json:"checkout_link_id,omitempty" ts:"null"`
 	AdID           string     `json:"ad_id,omitempty"`
 	CampaignID     string     `json:"campaign_id,omitempty"`
 	PostID         string     `json:"post_id,omitempty"`
 	// Marketplace: the connected channel an imported order came from (owletly connect, marketplace.go).
 	Marketplace *contracts.MarketplaceRef `json:"marketplace,omitempty"`
+	// POSSaleID: the owlERP POS sale a counter order was rung up as (channel pos; set through the Orders port only).
+	POSSaleID *uuid.UUID `json:"pos_sale_id,omitempty" ts:"-"`
 
 	// extra / marketplaceExtra keep the keys this build does not know (written by a newer build during a rolling
 	// deploy) so re-saving an order never drops them (source_json.go).
@@ -153,12 +161,12 @@ type Source struct {
 
 func sourceFromContract(s contracts.OrderSource) Source {
 	return Source{ConversationID: s.ConversationID, LiveSessionID: s.LiveSessionID, CheckoutLinkID: s.CheckoutLinkID,
-		AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace}
+		AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace, POSSaleID: s.POSSaleID}
 }
 
 func (s Source) contract() contracts.OrderSource {
 	return contracts.OrderSource{ConversationID: s.ConversationID, LiveSessionID: s.LiveSessionID,
-		CheckoutLinkID: s.CheckoutLinkID, AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace}
+		CheckoutLinkID: s.CheckoutLinkID, AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace, POSSaleID: s.POSSaleID}
 }
 
 // Line is a priced order line (API read model).
@@ -211,68 +219,72 @@ type TaxSummary struct {
 
 // Order is the API read model of an order.
 type Order struct {
-	ID                          uuid.UUID               `json:"id"`
-	Number                      string                  `json:"number"`
-	Status                      contracts.OrderStatus   `json:"status"`
-	StatusReason                string                  `json:"status_reason"`
-	Channel                     contracts.Channel       `json:"channel"`
-	ContactID                   *uuid.UUID              `json:"contact_id"`
-	Customer                    contracts.Customer      `json:"customer"`
-	ShippingAddress             contracts.Address       `json:"shipping_address"`
-	DeliveryZone                string                  `json:"delivery_zone"`
-	PaymentMethod               string                  `json:"payment_method"`
-	PaymentProvider             string                  `json:"payment_provider"`
-	Currency                    string                  `json:"currency"`
-	VATInclusive                bool                    `json:"vat_inclusive"`
-	ItemsTotalMinor             int64                   `json:"items_total_minor"`
-	SubtotalMinor               int64                   `json:"subtotal_minor"`
-	DiscountMinor               int64                   `json:"discount_minor"`
-	ManualDiscountMinor         int64                   `json:"manual_discount_minor"`
-	VoucherDiscountMinor        int64                   `json:"voucher_discount_minor"`
-	DeliveryChargeMinor         int64                   `json:"delivery_charge_minor"`
-	DeliveryChargeOverrideMinor *int64                  `json:"delivery_charge_override_minor"`
-	TaxMinor                    int64                   `json:"tax_minor"`
-	TotalMinor                  int64                   `json:"total_minor"`
-	AdvancePaidMinor            int64                   `json:"advance_paid_minor"`
-	PaidMinor                   int64                   `json:"paid_minor"`
-	HeldMinor                   int64                   `json:"held_minor"`        // advance shield holds to refund, left out of paid (BUG-1009)
-	DueMinor                    int64                   `json:"due_minor"`         // still to collect from the customer (amountDue)
-	RefundDueMinor              int64                   `json:"refund_due_minor"`  // money held that the outcome does not justify (refundDue)
-	ChannelDueMinor             int64                   `json:"channel_due_minor"` // owed by the channel for a platform-collected marketplace order (channelDue)
-	CODCollectedMinor           int64                   `json:"cod_collected_minor"`
-	Taxes                       []TaxSummary            `json:"taxes"`
-	RiskScore                   *int                    `json:"risk_score"`
-	RiskDecision                string                  `json:"risk_decision"`
-	RiskAssessmentID            *uuid.UUID              `json:"risk_assessment_id"`
-	Courier                     string                  `json:"courier"`
-	TrackingID                  string                  `json:"tracking_id"`
-	ReservationRef              string                  `json:"reservation_ref"`
-	ReservationStatus           string                  `json:"reservation_status"`
-	Source                      Source                  `json:"source"`
-	VoucherApplied              bool                    `json:"voucher_applied"`
-	VoucherCode                 string                  `json:"voucher_code,omitempty"` // shown to staff only (API), never in events
-	VoucherRedeemed             bool                    `json:"voucher_redeemed"`
-	GiftProductID               *uuid.UUID              `json:"gift_product_id"`
-	InvoiceID                   *uuid.UUID              `json:"invoice_id"`
-	InvoiceNumber               string                  `json:"invoice_number"`
-	Notes                       string                  `json:"notes"`
-	HasPreOrder                 bool                    `json:"has_pre_order"`
-	CancelReason                string                  `json:"cancel_reason"`
-	Seeded                      bool                    `json:"seeded"`
-	PIIErasedAt                 *time.Time              `json:"pii_erased_at"` // customer data erased (data-subject request)
-	ConfirmedAt                 *time.Time              `json:"confirmed_at"`
-	ReadyAt                     *time.Time              `json:"ready_at"`
-	DispatchedAt                *time.Time              `json:"dispatched_at"`
-	DeliveredAt                 *time.Time              `json:"delivered_at"`
-	RefusedAt                   *time.Time              `json:"refused_at"`
-	ReturnedAt                  *time.Time              `json:"returned_at"`
-	CancelledAt                 *time.Time              `json:"cancelled_at"`
-	CreatedAt                   time.Time               `json:"created_at"`
-	UpdatedAt                   time.Time               `json:"updated_at"`
-	Version                     int                     `json:"version"`
-	AllowedTransitions          []contracts.OrderStatus `json:"allowed_transitions"`
-	Lines                       []Line                  `json:"lines"`
-	History                     []StatusChange          `json:"history,omitempty"`
+	ID                          uuid.UUID             `json:"id"`
+	Number                      string                `json:"number"`
+	Status                      contracts.OrderStatus `json:"status"`
+	StatusReason                string                `json:"status_reason"`
+	Channel                     contracts.Channel     `json:"channel"`
+	BranchID                    uuid.UUID             `json:"branch_id"` // the branch the order was taken for (stock.branches, beta B1)
+	ContactID                   *uuid.UUID            `json:"contact_id"`
+	Customer                    contracts.Customer    `json:"customer"`
+	ShippingAddress             contracts.Address     `json:"shipping_address"`
+	DeliveryZone                DeliveryZone          `json:"delivery_zone"`
+	PaymentMethod               string                `json:"payment_method" ts:"PaymentMethod"`
+	PaymentProvider             string                `json:"payment_provider"`
+	Currency                    string                `json:"currency"`
+	VATInclusive                bool                  `json:"vat_inclusive"`
+	ItemsTotalMinor             int64                 `json:"items_total_minor"`
+	SubtotalMinor               int64                 `json:"subtotal_minor"`
+	DiscountMinor               int64                 `json:"discount_minor"`
+	ManualDiscountMinor         int64                 `json:"manual_discount_minor"`
+	VoucherDiscountMinor        int64                 `json:"voucher_discount_minor"`
+	DeliveryChargeMinor         int64                 `json:"delivery_charge_minor"`
+	DeliveryChargeOverrideMinor *int64                `json:"delivery_charge_override_minor"`
+	TaxMinor                    int64                 `json:"tax_minor"`
+	TotalMinor                  int64                 `json:"total_minor"`
+	AdvancePaidMinor            int64                 `json:"advance_paid_minor"`
+	PaidMinor                   int64                 `json:"paid_minor"`
+	HeldMinor                   int64                 `json:"held_minor" ts:"?"` // advance shield holds to refund, left out of paid (BUG-1009)
+	DueMinor                    int64                 `json:"due_minor"`         // still to collect from the customer (amountDue)
+	RefundDueMinor              int64                 `json:"refund_due_minor"`  // money held that the outcome does not justify (refundDue)
+	ChannelDueMinor             int64                 `json:"channel_due_minor"` // owed by the channel for a platform-collected marketplace order (channelDue)
+	CODCollectedMinor           int64                 `json:"cod_collected_minor"`
+	// CODPaidMinor is the part of CODCollectedMinor already in PaidMinor: books' echo of the courier's COD collection
+	// (books.payment.recorded, method cod_courier), net of its refunds. The due subtracts only the rest (BUG-1084).
+	CODPaidMinor       int64                   `json:"cod_paid_minor" ts:"?"`
+	Taxes              []TaxSummary            `json:"taxes"`
+	RiskScore          *int                    `json:"risk_score"`
+	RiskDecision       string                  `json:"risk_decision"`
+	RiskAssessmentID   *uuid.UUID              `json:"risk_assessment_id"`
+	Courier            string                  `json:"courier"`
+	TrackingID         string                  `json:"tracking_id"`
+	ReservationRef     string                  `json:"reservation_ref"`
+	ReservationStatus  ReservationStatus       `json:"reservation_status"`
+	Source             Source                  `json:"source"`
+	VoucherApplied     bool                    `json:"voucher_applied"`
+	VoucherCode        string                  `json:"voucher_code,omitempty"` // shown to staff only (API), never in events
+	VoucherRedeemed    bool                    `json:"voucher_redeemed"`
+	GiftProductID      *uuid.UUID              `json:"gift_product_id"`
+	InvoiceID          *uuid.UUID              `json:"invoice_id"`
+	InvoiceNumber      string                  `json:"invoice_number"`
+	Notes              string                  `json:"notes"`
+	HasPreOrder        bool                    `json:"has_pre_order"`
+	CancelReason       string                  `json:"cancel_reason"`
+	Seeded             bool                    `json:"seeded"`
+	PIIErasedAt        *time.Time              `json:"pii_erased_at"` // customer data erased (data-subject request)
+	ConfirmedAt        *time.Time              `json:"confirmed_at"`
+	ReadyAt            *time.Time              `json:"ready_at"`
+	DispatchedAt       *time.Time              `json:"dispatched_at"`
+	DeliveredAt        *time.Time              `json:"delivered_at"`
+	RefusedAt          *time.Time              `json:"refused_at"`
+	ReturnedAt         *time.Time              `json:"returned_at"`
+	CancelledAt        *time.Time              `json:"cancelled_at"`
+	CreatedAt          time.Time               `json:"created_at"`
+	UpdatedAt          time.Time               `json:"updated_at"`
+	Version            int                     `json:"version"`
+	AllowedTransitions []contracts.OrderStatus `json:"allowed_transitions"`
+	Lines              []Line                  `json:"lines"`
+	History            []StatusChange          `json:"history,omitempty"`
 
 	idempotencyKey      string
 	riskAssessedAt      *time.Time
@@ -282,13 +294,25 @@ type Order struct {
 	seedLive            bool   // demo seed: this step publishes its event (transitionOpts.SeedLive)
 	seedHold            bool   // demo seed: open order, reserve stock on confirm (transitionOpts.SeedHold)
 	courierCOD          *int64 // → delivered: what the courier collected (transitionOpts.CODCollected, BUG-1010)
+	allowNegative       bool   // a counter sale of a register selling past its stock: reserved with AllowNegative (B3)
+	trainingOptIn       bool   // the workspace was opted in to the training-data programme as the order was taken (beta D5)
+}
+
+// counterSale reports an owlERP POS counter sale (channel pos rung up as a pos sale, contracts.OrderSource.POSSaleID):
+// paid and handed over at the counter, so it has no delivery charge, needs neither a shipping address nor a phone, and
+// is approved at confirmation whatever verification_mode says (there is no COD risk to verify).
+func (o *Order) counterSale() bool {
+	return o.Channel == contracts.ChannelPOS && o.Source.POSSaleID != nil
 }
 
 // amountDue is what is still to be collected from the customer (the COD amount while the order is open):
 //
 //   - refused, returned, cancelled: 0 — the order will never be collected (E2E 2026-12-01: refused orders still
 //     showed the whole total as due); money already held is refundDue, not a negative due;
-//   - delivered: what neither the prepayment nor the courier's COD collection covered (normally 0);
+//   - delivered: what neither the prepayment nor the courier's COD collection covered (normally 0); codCollected is
+//     the part of the collection not yet recorded as a payment: once books posts the collection its echo is in paid
+//     (books.payment.recorded, method cod_courier), and subtracting the whole collection again made a partial
+//     collection's rest vanish (BUG-1084: total 2,570, advance 120, collected 2,000 showed due 0 instead of 450);
 //   - otherwise: total − paid.
 //
 // paid is net of refunds (paymentTotals). The snapshot's Totals.Due and every event's due_minor use this.
@@ -325,7 +349,7 @@ func (o *Order) buyerDue() int64 {
 	if o.platformCollected() {
 		return 0
 	}
-	return amountDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor)
+	return amountDue(o.Status, o.TotalMinor, o.PaidMinor, max(o.CODCollectedMinor-o.CODPaidMinor, 0))
 }
 
 // channelDue is what the channel owes for a platform-collected order: its total while the order stands (open or
@@ -393,6 +417,7 @@ type Return struct {
 	Number          string       `json:"number"`
 	OrderID         uuid.UUID    `json:"order_id"`
 	OrderNumber     string       `json:"order_number"`
+	BranchID        uuid.UUID    `json:"branch_id"` // the order's branch (B2: branch-scoped callers see only their own)
 	State           string       `json:"state"`
 	Origin          string       `json:"origin"`
 	Reason          string       `json:"reason"`

@@ -3,7 +3,7 @@ import { FlaskConical, Landmark, ShoppingBag } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { can, connect, connectKeys, type Connection, type SimulateInput } from '@owletly/sdk/modules/connect'
-import { Button, Card, CardBody, CardHeader, Field, Input, Select, useToast } from '@owletly/ui'
+import { Button, SectionCard, SelectField, TextField, useToast } from '@owletly/ui'
 import { infoOf } from '../lib/platforms'
 import { problemMessage } from '../lib/problem'
 import { useLinks } from '../lib/queries'
@@ -52,38 +52,32 @@ export function TestTools({ connection: c }: { connection: Connection }) {
   }
 
   return (
-    <Card>
-      <CardHeader
-        title={
-          <span className="flex items-center gap-2">
-            <FlaskConical className="size-4 text-degraded" aria-hidden="true" />
-            Test tools
-          </span>
-        }
-        description={`Only in test mode: make the simulated ${name} act, and watch Owletly react. Order more than you have in stock to see the oversell guard.`}
-      />
-      <CardBody className="flex flex-col gap-4">
-        {can(c, 'orders.read') ? (
-          <form onSubmit={order} noValidate className="flex flex-wrap items-end gap-2">
-            <Field label="A buyer orders" className="min-w-56 flex-1">
-              <Select value={variant} onChange={(e) => setVariant(e.target.value)} options={[{ value: '', label: 'Any listing (the simulator picks)' }, ...opts]} />
-            </Field>
-            <Field label="Quantity" error={qtyErr} className="w-24">
-              <Input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" disabled={!variant} />
-            </Field>
-            <Button type="submit" icon={<ShoppingBag />} loading={sim.isPending && sim.variables?.action === 'order'}>
-              Place a TEST order
-            </Button>
-          </form>
-        ) : null}
-        {can(c, 'payouts.read') ? (
-          <div>
-            <Button variant="secondary" icon={<Landmark />} loading={sim.isPending && sim.variables?.action === 'payout'} onClick={() => sim.mutate({ action: 'payout' })}>
-              Send a TEST payout
-            </Button>
-          </div>
-        ) : null}
-      </CardBody>
-    </Card>
+    <SectionCard
+      title={
+        <span className="flex items-center gap-2">
+          <FlaskConical className="size-4 text-degraded" aria-hidden="true" />
+          Test tools
+        </span>
+      }
+      description={`Only in test mode: make the simulated ${name} act, and watch Owletly react. Order more than you have in stock to see the oversell guard.`}
+      bodyClassName="flex flex-col gap-4"
+    >
+      {can(c, 'orders.read') ? (
+        <form onSubmit={order} noValidate className="flex flex-wrap items-end gap-2">
+          <SelectField label="A buyer orders" fieldClassName="min-w-56 flex-1" value={variant} onChange={(e) => setVariant(e.target.value)} options={[{ value: '', label: 'Any listing (the simulator picks)' }, ...opts]} />
+          <TextField label="Quantity" error={qtyErr} fieldClassName="w-24" value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" disabled={!variant} />
+          <Button type="submit" icon={<ShoppingBag />} loading={sim.isPending && sim.variables?.action === 'order'}>
+            Place a TEST order
+          </Button>
+        </form>
+      ) : null}
+      {can(c, 'payouts.read') ? (
+        <div>
+          <Button variant="secondary" icon={<Landmark />} loading={sim.isPending && sim.variables?.action === 'payout'} onClick={() => sim.mutate({ action: 'payout' })}>
+            Send a TEST payout
+          </Button>
+        </div>
+      ) : null}
+    </SectionCard>
   )
 }

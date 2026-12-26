@@ -1,5 +1,5 @@
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link } from 'react-router'
 import {
   BookOpen,
   CalendarCheck,
@@ -12,24 +12,17 @@ import {
   Percent,
   ScrollText,
   Wallet,
-  type LucideIcon,
 } from 'lucide-react'
 import type { EntryState, InvoiceKind, InvoiceState, StatementLineState } from '@owletly/sdk/modules/books'
 import { Badge, Button, Money, PageContainer, PageHeader, Tooltip, cn, type PageHeaderProps } from '@owletly/ui'
+import { AreaNav, type AreaTab } from '../../../shell/AreaFrame'
 import { productStyle } from '../../../shell/productStyle'
 import { ENTRY_STATE, INVOICE_STATE, LINE_STATE } from '../lib/labels'
 import { NO_PERMISSION } from '../lib/permissions'
 
 // ── page frame ───────────────────────────────────────────────────────────────────────────────
 
-interface NavItem {
-  to: string
-  label: string
-  icon: LucideIcon
-  match?: (pathname: string) => boolean
-}
-
-const NAV: NavItem[] = [
+const NAV: AreaTab[] = [
   {
     to: '/books',
     label: 'Overview',
@@ -47,33 +40,8 @@ const NAV: NavItem[] = [
 ]
 
 /** The books area's own tabs (the sidebar lists one "Accounts" entry). Underline in the books colour. */
-export function BooksNav({ aside }: { aside?: ReactNode }) {
-  const { pathname } = useLocation()
-  return (
-    <div className="mb-6 flex min-w-0 items-center justify-between gap-3 border-b border-line">
-      <nav aria-label="Books" className="owletly-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
-        {NAV.map((it) => {
-          const Icon = it.icon
-          const active = it.match ? it.match(pathname) : pathname === it.to || pathname.startsWith(`${it.to}/`)
-          return (
-            <Link
-              key={it.to}
-              to={it.to}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'flex h-11 shrink-0 items-center gap-1.5 border-b-2 text-sm outline-none transition-colors duration-150 focus-visible:text-fg focus-visible:underline',
-                active ? 'border-product font-medium text-fg' : 'border-transparent text-fg-subtle hover:text-fg',
-              )}
-            >
-              <Icon className="size-4" aria-hidden="true" />
-              {it.label}
-            </Link>
-          )
-        })}
-      </nav>
-      {aside ? <div className="flex shrink-0 items-center gap-2 pb-1">{aside}</div> : null}
-    </div>
-  )
+function BooksNav({ aside }: { aside?: ReactNode }) {
+  return <AreaNav items={NAV} label="Books" aside={aside} linkClassName="focus-visible:underline" />
 }
 
 /**
@@ -81,7 +49,7 @@ export function BooksNav({ aside }: { aside?: ReactNode }) {
  * variable is resolved where it is defined (:root), so setting `--product` alone leaves the accent orange.
  * The master teal is used for non-text marks only (3.91:1 on cream, 3.67:1 on the darkest dark surface).
  */
-export const BOOKS_STYLE = {
+const BOOKS_STYLE = {
   // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
   ...productStyle('erp'),
 } as CSSProperties
@@ -112,7 +80,7 @@ export function BooksPage({
  * PageHeader's action box is max-content wide; on a phone four buttons would overflow sideways. Capping
  * the wrapper to the viewport lets them wrap instead.
  */
-export function HeaderActions({ children }: { children: ReactNode }) {
+function HeaderActions({ children }: { children: ReactNode }) {
   return <div className="flex max-w-[calc(100vw-2.5rem)] flex-wrap items-center gap-2 md:max-w-none">{children}</div>
 }
 

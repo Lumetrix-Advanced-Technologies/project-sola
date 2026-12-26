@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -41,11 +42,11 @@ type SourcingOrder struct {
 	OfferID      string     `json:"offer_id"`
 	VariantID    string     `json:"variant_id,omitempty"`
 	Quantity     int        `json:"quantity"`
-	Status       string     `json:"status"` // draft | confirmed | placed | paid | shipped | delivered | cancelled | failed
+	Status       string     `json:"status" ts:"'cancelled' | 'confirmed' | 'delivered' | 'draft' | 'failed' | 'paid' | 'placed' | 'shipped'"` // draft | confirmed | placed | paid | shipped | delivered | cancelled | failed
 	// Supplier is the offer's supplier (product attribute "supplier"); Auto: confirmed automatically for a trusted
 	// supplier (P2m, NEW-32) — still placed on the merchant's own account and paid there by the merchant.
 	Supplier           string     `json:"supplier,omitempty"`
-	Auto               bool       `json:"auto"`
+	Auto               bool       `json:"auto" ts:"?"`
 	ExternalOrderID    string     `json:"external_order_id,omitempty"`
 	SupplierTotalMinor *int64     `json:"supplier_total_minor,omitempty"`
 	SupplierCurrency   string     `json:"supplier_currency,omitempty"`
@@ -87,21 +88,8 @@ func getSourcing(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (
 }
 
 func listSourcing(ctx context.Context, tx pgx.Tx, orderID, connID *uuid.UUID) ([]SourcingOrder, error) {
-	rows, err := tx.Query(ctx, `SELECT `+sourcingCols+` FROM connect.sourcing_orders WHERE ($1::uuid IS NULL OR order_id=$1)
+	return db.AllOrEmpty(ctx, tx, scanSourcing, `SELECT `+sourcingCols+` FROM connect.sourcing_orders WHERE ($1::uuid IS NULL OR order_id=$1)
 		AND ($2::uuid IS NULL OR connection_id=$2) ORDER BY created_at DESC, id DESC LIMIT 200`, orderID, connID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []SourcingOrder{}
-	for rows.Next() {
-		o, err := scanSourcing(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
 }
 
 // SourcingLine overrides what a draft orders (default: the offers recorded on the order's products).
@@ -206,13 +194,9 @@ func (s *service) DraftSourcingOrders(ctx context.Context, tid uuid.UUID, in Sou
 	if err != nil {
 		return nil, err
 	}
-	var out []SourcingOrder
-	err = s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = listSourcing(ctx, tx, &o.ID, &c.ID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]SourcingOrder, error) {
+		return listSourcing(ctx, tx, &o.ID, &c.ID)
 	})
-	return out, err
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
@@ -309,12 +293,10 @@ func toCommerceAddress(o contracts.OrderSnapshot) commerce.Address {
 // place_retry_at: the tick places it again (2026-12-05 review: a skipped or dead place job left it confirmed for good,
 // with no error and no retry).
 func (s *service) placeSourcing(ctx context.Context, tid, id uuid.UUID) error {
-	var o SourcingOrder
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		o, err = getSourcing(ctx, tx, id, false)
-		return err
-	}); err != nil {
+	o, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (SourcingOrder, error) {
+		return getSourcing(ctx, tx, id, false)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -431,12 +413,10 @@ func sourcingStatus(st string) string {
 // trackSourcing reads the supplier order and imports its tracking onto the owletly order (job; re-queues itself
 // every 2 hours until delivered or cancelled, at most 300 checks).
 func (s *service) trackSourcing(ctx context.Context, tid, id uuid.UUID) error {
-	var o SourcingOrder
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		o, err = getSourcing(ctx, tx, id, false)
-		return err
-	}); err != nil {
+	o, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (SourcingOrder, error) {
+		return getSourcing(ctx, tx, id, false)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -516,12 +496,9 @@ func (s *service) sourcingJob(fn func(ctx context.Context, tid, id uuid.UUID) er
 // --- routes -----------------------------------------------------------------------------------------------------
 
 func (m *Module) draftSourcing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in SourcingDraftInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.ConnectionID == uuid.Nil || in.OrderID == uuid.Nil {
@@ -547,45 +524,29 @@ func (m *Module) listSourcingOrders(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	var out []SourcingOrder
-	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = listSourcing(r.Context(), tx, oid, cid)
-		return err
-	}); err != nil {
+	out, err := db.TenantRead(r.Context(), m.svc.d.DB, tid, func(tx pgx.Tx) ([]SourcingOrder, error) {
+		return listSourcing(r.Context(), tx, oid, cid)
+	})
+	if err != nil {
 		return err
 	}
 	return httpx.OK(w, map[string]any{"data": out})
 }
 
 func (m *Module) confirmSourcing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	o, err := m.svc.ConfirmSourcingOrder(r.Context(), tid, id, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.Reply(w, o, err)
 }
 
 func (m *Module) cancelSourcing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	o, err := m.svc.CancelSourcingOrder(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.Reply(w, o, err)
 }

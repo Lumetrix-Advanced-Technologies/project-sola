@@ -114,13 +114,13 @@ func (m *Module) publicReturn(w http.ResponseWriter, r *http.Request) error {
 
 // PublicStatus is what a waiting page may know about an attempt (no PII, no provider ids).
 type PublicStatus struct {
-	AttemptID uuid.UUID    `json:"attempt_id"`
-	Status    string       `json:"status"`
-	Paid      bool         `json:"paid"`
-	Final     bool         `json:"final"`
-	Amount    money.Amount `json:"amount"`
-	Provider  string       `json:"provider"`
-	Test      bool         `json:"test"`
+	AttemptID uuid.UUID                     `json:"attempt_id"`
+	Status    PaymentStatus                 `json:"status"`
+	Paid      bool                          `json:"paid"`
+	Final     bool                          `json:"final"`
+	Amount    money.Amount                  `json:"amount"`
+	Provider  contracts.PaymentProviderName `json:"provider"`
+	Test      bool                          `json:"test"`
 }
 
 func (m *Module) publicStatus(w http.ResponseWriter, r *http.Request) error {
@@ -143,24 +143,24 @@ func (m *Module) publicStatus(w http.ResponseWriter, r *http.Request) error {
 
 // SimPage is the TEST page's view of a simulator session (clearly a test: no money moves).
 type SimPage struct {
-	Token        string         `json:"token"`
-	Kind         string         `json:"kind"` // payment | subscription | onboarding | invoice | portal
-	Provider     string         `json:"provider"`
-	Owner        string         `json:"owner"`
-	Status       string         `json:"status"`
-	Amount       money.Amount   `json:"amount"`
-	Description  string         `json:"description,omitempty"`
-	Price        *payment.Price `json:"price,omitempty"`
-	TrialDays    int            `json:"trial_days,omitempty"`
-	Methods      []string       `json:"methods"`
-	Merchant     string         `json:"merchant,omitempty"`
-	RedirectURL  string         `json:"redirect_url,omitempty"`
-	ExpiresAt    time.Time      `json:"expires_at"`
-	Outcomes     []string       `json:"outcomes"`
-	Test         bool           `json:"test"`
-	Notice       string         `json:"notice"`
-	Finished     bool           `json:"finished"`
-	MerchantMode string         `json:"mode"`
+	Token        string                     `json:"token"`
+	Kind         payment.SimKind            `json:"kind"` // payment | subscription | onboarding | invoice | portal
+	Provider     string                     `json:"provider"`
+	Owner        payment.Owner              `json:"owner"`
+	Status       string                     `json:"status"`
+	Amount       money.Amount               `json:"amount"`
+	Description  string                     `json:"description,omitempty"`
+	Price        *payment.Price             `json:"price,omitempty"`
+	TrialDays    int                        `json:"trial_days,omitempty"`
+	Methods      []contracts.CheckoutMethod `json:"methods"`
+	Merchant     string                     `json:"merchant,omitempty"`
+	RedirectURL  string                     `json:"redirect_url,omitempty"`
+	ExpiresAt    time.Time                  `json:"expires_at"`
+	Outcomes     []payment.SimOutcome       `json:"outcomes"`
+	Test         bool                       `json:"test" ts:"true"`
+	Notice       string                     `json:"notice"`
+	Finished     bool                       `json:"finished"`
+	MerchantMode string                     `json:"mode" ts:"'simulator'"`
 }
 
 // simFor resolves a TEST page token to its simulator (404 outside simulator mode and for forged tokens).

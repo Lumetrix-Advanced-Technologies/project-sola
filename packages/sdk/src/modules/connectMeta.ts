@@ -19,149 +19,17 @@
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, Timestamp } from '../types'
+import type { MetaAsset, MetaConnectStatus, MetaDisconnect, MetaFacebookComplete, MetaKind, MetaSimulatedInbound, MetaSimulatedResult, MetaStart, MetaWhatsAppComplete } from '../generated/connectMeta.generated'
+export type * from '../generated/connectMeta.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
 const API = '/v1/connect/meta'
-
-export type MetaKind = 'facebook' | 'whatsapp'
-export type MetaMode = 'simulator' | 'live'
 export type MetaChannel = 'messenger' | 'instagram' | 'whatsapp'
 export type MetaStatusValue = 'active' | 'reauth_required' | 'disconnected'
 export type MetaSubscriptionState = 'unknown' | 'subscribed' | 'partial' | 'failed' | 'unsubscribed'
 export type MetaRegistrationState = 'not_applicable' | 'pending' | 'registered' | 'failed' | 'expired'
 export type CAPIMode = 'off' | 'meta_sources' | 'all_orders'
-
-/** What the console needs to run the consent step. */
-export interface MetaStart {
-  kind: MetaKind
-  mode: MetaMode
-  state: string
-  expires_at: Timestamp
-  /** simulator: the TEST consent page */
-  consent_url?: string
-  /** live: FB.init / FB.login parameters */
-  app_id?: string
-  config_id?: string
-  graph_version?: string
-  login_options?: Record<string, unknown>
-}
-
-export interface MetaLogin {
-  id: ID
-  kind: MetaKind
-  external_id: string
-  name: string
-  business_id?: string
-  mode: MetaMode
-  token_type: string
-  /** "••••abcd" — the token itself is never returned */
-  token_hint: string
-  scopes: string[]
-  /** absent = never expires */
-  expires_at?: Timestamp
-  status: MetaStatusValue
-  last_checked_at?: Timestamp
-  last_error?: string
-  created_at: Timestamp
-}
-
-export interface MetaAsset {
-  id: ID
-  login_id: ID
-  /** closer's channel account (inbox) */
-  channel_account_id?: ID
-  channel: MetaChannel
-  /** page id / Instagram account id / WhatsApp phone number id */
-  account_id: string
-  /** the page of an Instagram account; the WhatsApp Business account of a number */
-  parent_id?: string
-  name: string
-  /** username, display_phone_number, verified_name, quality_rating, dataset_id … */
-  info?: Record<string, string>
-  status: MetaStatusValue
-  token_hint: string
-  token_expires_at?: Timestamp
-  token_valid: boolean
-  token_checked_at?: Timestamp
-  subscribed_fields: string[]
-  subscription_state: MetaSubscriptionState
-  registration_state: MetaRegistrationState
-  /** WhatsApp: register within 14 days of the signup */
-  register_by?: Timestamp
-  last_error?: string
-  reauth_required: boolean
-}
-
-export interface MetaCAPIStatus {
-  enabled: boolean
-  mode: CAPIMode
-  sent_24h: number
-  failed_24h: number
-  pending: number
-}
-
-export interface MetaConnectStatus {
-  mode: MetaMode
-  /** flag closer.meta_connect */
-  enabled: boolean
-  /** live: owletly's Meta app is configured */
-  app_ready: boolean
-  /**
-   * Where owletly's Meta app comes from (2026-12-04): the operator's connect.set_app_credentials for meta_catalog, or
-   * closer's own settings (development fallback). Absent when none is configured.
-   */
-  app_source?: 'connect_app_credentials' | 'closer_settings'
-  graph_version: string
-  logins: MetaLogin[]
-  assets: MetaAsset[]
-  capi: MetaCAPIStatus
-  warnings?: string[]
-}
-
-export interface MetaFacebookComplete {
-  state: string
-  code: string
-  /** narrow to these granted pages (empty = all granted) */
-  page_ids?: string[]
-  instagram_ids?: string[]
-}
-
-export interface MetaWhatsAppComplete {
-  state: string
-  code: string
-  waba_id: string
-  phone_number_id: string
-  business_id?: string
-  /** 6-digit two-step verification PIN (empty: owletly chooses one and keeps it sealed) */
-  pin?: string
-}
-
-export interface MetaDisconnect {
-  asset_id?: ID
-  login_id?: ID
-  all?: boolean
-  reason?: string
-}
-
-export interface MetaSimulatedInbound {
-  asset_id: ID
-  text: string
-  kind?: 'message' | 'comment'
-  sender_id?: string
-  sender_name?: string
-  /** a click-to-message ad referral */
-  ad_id?: string
-}
-
-export interface MetaSimulatedResult {
-  status: string
-  stored: number
-  duplicates: number
-  ignored: number
-  conversation_id?: ID
-  provider_message_id: string
-}
 
 export const connectMeta = {
   status: (c: OwletlyClient, opts?: Opts) => c.get<MetaConnectStatus>(API, opts),

@@ -21,9 +21,9 @@ Contents: 1 The model in one page · 2 Simulator and the TEST page · 3 Enable b
 | | Flow B — a shopper pays the merchant | Flow A — a merchant pays Owletly |
 |---|---|---|
 | Module | `payments` (core tier, tenant-scoped) | `billing` (platform tier, always on) |
-| Money goes to | the **merchant's own** account: its bKash or Nagad merchant account (Bangladesh; the shopper chooses) or its **own full Stripe account** connected to the team's Connect platform (elsewhere; Standard-equivalent, never Express — D-587). Owletly never holds it and takes no cut (no application fee) | the **team's** accounts: the bKash and Nagad merchant accounts (both held by **patiHash**; the merchant chooses at pay time) or the Stripe account (held by **Lumetrix**). Owletly presents as one Owletly team; the entity names appear only as legal issuer on invoices |
-| Credentials | the merchant's (bKash app key, secret, user, password; Nagad merchant id, number, private key, PG public key: tenant settings, masked) or Stripe Connect (the merchant's `acct_…` plus the team's platform key, global settings) | the team's platform credentials (global settings only, ops-managed, masked) |
-| Rail chosen by | the tenant's **country pack**: `BD` → bKash and Nagad, both enabled by default (cash on delivery stays the default; **no cards for Bangladeshi shoppers unless the dormant card contingency is switched on**, section 3.2); every other country → Stripe | the pack's billing rail: `BD` → an invoice and pay link per cycle in BDT, paid by bKash or Nagad (`owletly_managed`); other countries → Stripe Billing in USD or AUD (`provider_managed`) |
+| Money goes to | the **merchant's own** account: its bKash merchant account (Bangladesh; Nagad is not a shopper rail, D-1120, §3.1) or its **own full Stripe account** connected to the team's Connect platform (elsewhere; Standard-equivalent, never Express — D-587). Owletly never holds it and takes no cut (no application fee) | the **team's** accounts: the bKash and Nagad merchant accounts (the merchant chooses at pay time) or the Stripe account — every one a settlement account of **Lumetrix**, Owletly's sole owner and invoice issuer (D-1675, [ADR-0028](../adr/0028-lumetrix-sole-owner.md)). Owletly presents as one Owletly team; the legal name appears only as the issuer on invoices |
+| Credentials | the merchant's (bKash app key, secret, user, password: tenant settings, masked; Nagad credentials saved before 2026-12-07 stay stored for that period's payments only, §3.1) or Stripe Connect (the merchant's `acct_…` plus the team's platform key, global settings) | the team's platform credentials (global settings only, ops-managed, masked) |
+| Rail chosen by | the tenant's **country pack**: `BD` → bKash, enabled by default (Nagad only from 2026-12-02 to 2026-12-07, §3.1; cash on delivery stays the default; **no cards for Bangladeshi shoppers unless the dormant card contingency is switched on**, section 3.2); every other country → Stripe | the pack's billing rail: `BD` → an invoice and pay link per cycle in BDT, paid by bKash or Nagad (`owletly_managed`); other countries → Stripe Billing in USD or AUD (`provider_managed`) |
 | Never accepted on | a client redirect: an attempt is paid only after a verified webhook or a server-side pull with matching amount and currency | the same rule |
 | Posted to books | by event: Dr provider clearing / Cr customer advances; refunds, chargebacks and payouts reverse or settle it | not at all: Owletly's own revenue is not booked in a tenant's books |
 
@@ -123,28 +123,31 @@ For checkout payments IPN never replaces the callback: bKash reports only comple
 payment completes only once Owletly executes it after the payer's callback or return; IPN only shortens the wait when the
 answer of Owletly's own execute call is lost, which the reconcile job's pull also finds. Empty the topic to turn it off.
 
-### 3.1 Nagad for a Bangladesh merchant (Flow B, first-class since 2026-12-02)
+### 3.1 Nagad: Owletly's own subscriptions only (D-1120) — not a shopper rail
 
-Founders' decision of 2026-12-02: **bKash and Nagad are both first-class Bangladesh providers.** Every Bangladeshi workspace has both **enabled by default** (payments' `providers_enabled` unset →
-the country pack's defaults `[bkash, nagad]`; migration `payments/0004` added `nagad` to workspaces whose own list held `bkash`, and `checkout/0004` added `nagad` to their checkout `payment_methods`).
-Each is **ready** only once the merchant's own credentials are saved (or in simulator mode). Nothing to switch on in ops.
+Founders' decision of 2026-12-07 (**D-1120**, rewritten here 2026-12-22, beta plan A7): **Nagad collects Owletly's own subscription invoices only** — billing's Flow A on the Lumetrix Nagad merchant
+account (`OWLETLY_NAGAD_*` in the server `.env`, D-1675 / D-1676; [accounts-and-secrets §4.9](accounts-and-secrets.md)), the payer choosing bKash or Nagad at pay time (§10). **Shoppers never pay a merchant by
+Nagad**: the Bangladesh country pack offers **bKash** at checkout and on shield's advance page (plus SSLCommerz cards under the contingency of §3.2); `nagad` is not in `providers_enabled`'s choices, not a
+checkout `payment_method`, and `payments.open_live_rail` refuses it as a live rail. Nagad was a first-class Flow B provider from 2026-12-02 to 2026-12-07 only (migration `payments/0006` took it out of
+workspaces' lists; billing's Nagad how-to is §10).
 
-1. **Merchant** (`payments.manage`): Payments → Providers → Nagad → credentials: `merchant_id`, `merchant_number`, `merchant_private_key` (secret, masked on every read), `pg_public_key`, `mode`
-   (`test` = Nagad sandbox). API: `PUT /v1/payments/settings {"credentials": {"nagad": {…}}}`. `credentials.nagad.base_url` is **operator-only** (like bKash's, R11).
-2. **Check**: `GET /v1/payments/providers` → nagad `available`, `enabled`, `ready: true`, `refund_mode: "manual"`. The checkout pay-first page then offers **Pay now with Nagad** next to bKash
-   (`online:nagad`), and shield's advance page lists both; the shopper chooses and the attempt records the provider.
-3. **How a Nagad payment ends**: Nagad sends the shopper back with an **unsigned** `?payment_ref_id=&status=Success|Aborted`; Owletly only treats it as a hint and **verifies** the payment with Nagad
-   (no execute step) before marking it paid (D-057). Declines and abandoned pages close the attempt (`failed` / `expired`); the shopper can retry with Nagad, bKash or cash on delivery.
-4. **Refunds (no Nagad refund API)**: a refund of a Nagad payment (staff in Payments, or shield on a cancelled advance) is recorded as a **pending manual refund** — no money moves in Owletly yet. Refund
+What is left on the merchant side is **finishing what was started then**:
+
+1. **Stored credentials**: a merchant's `credentials.nagad.*` saved before 2026-12-07 stay stored (masked on every read; `base_url` operator-only, R11) so the Nagad payments and manual refunds of that
+   period can finish. The settings schema says so; new Nagad credentials are pointless and the console no longer asks for them.
+2. **Check**: `GET /v1/payments/providers` does not list Nagad for new payments (`not_in_country_pack`); attempts made then still show their provider `nagad` and finish through the pull.
+3. **How a Nagad payment of that period ends**: Nagad sends the shopper back with an **unsigned** `?payment_ref_id=&status=Success|Aborted`; Owletly only treats it as a hint and **verifies** the payment with Nagad
+   (no execute step) before marking it paid (D-057). Declines and abandoned pages close the attempt (`failed` / `expired`).
+4. **Refunds of those payments (no Nagad refund API)**: a refund of a Nagad payment (staff in Payments, or shield on a cancelled advance) is recorded as a **pending manual refund** — no money moves in Owletly yet. Refund
    the payer from the **Nagad merchant panel**, then confirm it in Owletly with Nagad's reference: Payments → the transaction → refund → *Confirm*, i.e. `POST /v1/payments/refunds/{id}/confirm
    {"external_ref": "<Nagad trx id>", "note": "…"}` (permission `payments.refund`). Only then does `payments.payment.refunded` follow (books posts the refund; shield closes the advance).
    If the refund will not be made: `POST /v1/payments/refunds/{id}/cancel {"reason": "…"}`. Watch pending manual refunds in Payments; they also show on the attempt (`refund_mode: manual`).
    A 409 `refund_not_manual_pending` on confirm or cancel means the refund is no longer pending, for example a colleague cancelled it while you confirmed (the message says its state; nothing was recorded for your request, BUG-0547): reload it. If it was cancelled but the money did leave Nagad, **do not refund the payer again in the Nagad panel**: record a new refund of the same amount in Owletly (Nagad has no refund API, so it is a pending manual refund and no money moves), then confirm it with the same Nagad reference.
-5. **Stop**: the merchant disables Nagad (`POST /v1/payments/providers/nagad/disable`, bKash stays), or ops flips `payments.provider.nagad.enabled` off (global or per tenant): new Nagad payments
-   answer 503 `provider_disabled`; started ones finish.
+5. **Owletly's own Nagad collection** (Flow A): billing's rail, §10 — `billing.provider.nagad.enabled`, the Lumetrix account's credentials from the server `.env`, refunds of Owletly invoices made in
+   the Nagad merchant panel and recorded in billing. Its sandbox run (beta plan A9 "Nagad Flow A") is open: none is recorded in [`sandbox-runs.md`](../logbook/sandbox-runs.md) yet.
 
 Nagad's merchant terms, fees, limits and refund rules were **not researched yet** ([`bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §10): treat every Nagad rule in
-Owletly as configuration, not a settled fact, and confirm with Nagad at onboarding.
+Owletly as configuration, not a settled fact, and confirm with Nagad before Owletly's own collection goes live.
 
 ### 3.2 If bKash or Nagad rejects us — the card contingency (shopper side, Flow B; dormant since 2026-12-03)
 
@@ -165,7 +168,8 @@ owner's credentials, verifies the result, records it and refunds on the owner's 
 3. **Each merchant applies to SSLCommerz itself** (Owletly cannot apply for it: the merchant signs its own Merchant Enrollment Form, provides its trade licence / NID / DBID and pays SSLCommerz's
    fees — published: ৳ 25,500 one-time setup, 2.5 % per transaction, 3.5 % Amex; research §3, §9). Sandbox credentials are self-service at `developer.sslcommerz.com/registration/`.
 4. **The merchant connects its store** (`payments.manage`): Payments → Providers → SSLCommerz → `store_id`, `store_passwd` (masked on every read), `mode` (`test` = sandbox), `channels`
-   (`auto`, default: cards only while Owletly's direct bKash or Nagad still works, every channel of the store — cards **and** the wallets SSLCommerz carries — once both are off; `cards`; `all`).
+   (`auto`, default: cards only while Owletly's direct bKash still works for the workspace, every channel of the store — cards **and** the wallets SSLCommerz carries — once bKash is off; Nagad
+   does not count, it is not a shopper rail (D-1120, §3.1); `cards`; `all`).
    API: `PUT /v1/payments/settings {"credentials": {"sslcommerz": {…}}}` then `POST /v1/payments/providers/sslcommerz/enable`. `credentials.sslcommerz.base_url` is **operator-only**, and the adapter
    refuses a `base_url` on the sandbox host in `live` mode (and on the live host in `test` mode), so remove a sandbox override before the merchant goes
    live (the provider shows not ready otherwise). While the contingency is off these writes answer 422 `provider_unavailable` (reason `contingency_off`).
@@ -232,10 +236,10 @@ switch below is a flag write (`PUT /ops/v1/flags/{key}` with a `reason`), audite
 | 4 | **Subscription side**: `billing.bd_card_contingency` → `true` (globally or per workspace) | Bangladeshi merchants may pay their Owletly subscription by card through Stripe (section 10.5). **In live mode** this write answers 422 `counsel_not_cleared` with the counsel warning (logged, audited `ops.flag.refused`) until counsel's clearance is recorded: billing → Settings → global → `bd_card_contingency_counsel_cleared: true` **with a reason** naming counsel's written advice (refused without one); then repeat the switch. Test and simulator modes need no clearance |
 | 5 | **Check** | the panel's `engaged`; billing health `bd_card_contingency`; payments health `bd_card_contingency`; for a pilot workspace the panel with `?tenant_id=`: its switches effective, its SSLCommerz provider (`ready` once its store is connected), its subscription |
 
-**What merchants (business owners) see** once both sides are on (bKash killed, Nagad still on, for example):
+**What merchants (business owners) see** once both sides are on (bKash killed, Nagad still on for Owletly's own invoices, for example):
 
-* **Their shoppers**: the checkout pay-first page and shield's advance page no longer offer bKash; they offer Nagad and, once the merchant connected its store,
-  **Card (Visa / Mastercard)** — "You pay the shop directly on SSLCommerz's secure page" (the shop is the seller; the money goes to the shop's own store).
+* **Their shoppers**: the checkout pay-first page and shield's advance page no longer offer bKash; they offer cash on delivery and, once the merchant connected its store,
+  **Card (Visa / Mastercard)** — "You pay the shop directly on SSLCommerz's secure page" (the shop is the seller; the money goes to the shop's own store). Never Nagad: it is not a shopper rail (D-1120, §3.1).
 * **Billing page** (`GET /v1/billing/subscription`): the pay buttons for BDT invoices show **Nagad** only (bKash killed); a new `card_contingency` block offers
   **"Pay by card (Visa / Mastercard)"** with the notice: the subscription then renews automatically on the card in **USD** and its invoices come from
   `Lumetrix · Owletly team`, the public issuer of the BDT invoices too since B-01 (D-1218), so it names no other; the card must be enabled for international online payments; the bank's own charges and Bangladesh Bank
@@ -287,15 +291,19 @@ the merchant may enable. Changing a workspace's **country** (its pack) is still 
 
 ## 4. Connect Stripe for an international merchant (Flow B) and set up the team's Stripe account (Flow A)
 
-**One-time, by ops, on the team's Stripe account (held by Lumetrix)**: ops → Modules → **payments → Settings → global layer**, section `stripe`: `secret_key` (`sk_test_…` or a restricted `rk_test_…`),
-`publishable_key`, `connect_webhook_secret` (`whsec_…` of the Connect endpoint below), `api_version` (leave empty to use the pinned `2024-06-20`; if you set it, create the endpoints with the same
-version, because event payloads are rendered in the endpoint's version) and `mode` (`test`). The same account's Billing credentials go in **billing → Settings → global**: `stripe.secret_key`,
-`stripe.webhook_secret` (the Billing endpoint's secret), `mode`. In Stripe's dashboard (test mode) create:
+**One-time, on the Lumetrix Stripe account, in the server's `.env`** (D-1676, 2026-12-22; `deploy/prod/.env.example` §5.7): `OWLETLY_STRIPE_SECRET_KEY` (`sk_test_…` or a restricted `rk_test_…`;
+the mode follows the key, `sk_live_` = live, still behind the flag `payments.live_mode`), `OWLETLY_STRIPE_PUBLISHABLE_KEY`, `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET` (`whsec_…` of the Connect endpoint
+below; without it Connect onboarding stays unavailable and payments' health says `platform_stripe_missing`) and `OWLETLY_STRIPE_WEBHOOK_SECRET` (the Billing endpoint's secret, Flow A); then
+`gen-secrets.sh --check` and restart `core-api` / `core-worker`. What is not a credential stays a setting: payments global `stripe.api_version` (leave empty to use the pinned `2024-06-20`; if you set
+it, create the endpoints with the same version, because event payloads are rendered in the endpoint's version), `stripe.base_url`, `stripe.connect_client_id`. Payments' `stripe.secret_key`,
+`publishable_key`, `connect_webhook_secret` and `mode` settings were removed on 2026-12-22 (CRED-2: the schema refuses them, migration payments 0012 cleared stored values, the action
+`payments.seal_credentials` is gone — the job of that name still seals merchants' own credentials); billing's `stripe.*` settings are billing's own matter. In Stripe's dashboard (test mode)
+create:
 
 | Endpoint | URL | Listen to | Secret goes to |
 |---|---|---|---|
-| Connect (Flow B) | `https://<core>/hooks/payments/stripe` | events on **connected accounts**: `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed`, `.expired`; `payment_intent.succeeded`, `.payment_failed`, `.amount_capturable_updated`, `.canceled`; `charge.refunded`; `charge.dispute.created`, `.closed`; `account.updated`; `payout.paid` | payments `stripe.connect_webhook_secret` |
-| Billing (Flow A) | `https://<core>/hooks/billing/stripe` | events on the **account**: `checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`, `invoice.paid`, `invoice.payment_failed`, **`invoice.payment_action_required`** (since 2026-12-03: renewals waiting for 3-D Secure, section 10) | billing `stripe.webhook_secret` |
+| Connect (Flow B) | `https://<core>/hooks/payments/stripe` | events on **connected accounts**: `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed`, `.expired`; `payment_intent.succeeded`, `.payment_failed`, `.amount_capturable_updated`, `.canceled`; `charge.refunded`; `charge.dispute.created`, `.closed`; `account.updated`; `payout.paid` | `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET` (the only source since CRED-2, 2026-12-22: the payments setting is gone; comma separated during a rotation) |
+| Billing (Flow A) | `https://<core>/hooks/billing/stripe` | events on the **account**: `checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`, `invoice.paid`, `invoice.payment_failed`, **`invoice.payment_action_required`** (since 2026-12-03: renewals waiting for 3-D Secure, section 10) | `OWLETLY_STRIPE_WEBHOOK_SECRET` (the variable is parsed and validated; billing still reads its sealed global `stripe.webhook_secret` until it overlays the hub — bug reported 2026-12-22, CRED-2 review; set both until then) |
 
 The operator-only URLs the modules build links from need no setting on a deployment with `OWLETLY_PUBLIC_API_URL` and `OWLETLY_PUBLIC_BASE_URL` (since 2026-12-12, BUG-0464; they defaulted to localhost
 before): left empty, payments `return_base_url` and billing `public_api_base_url` are owletly-core's public API origin (`OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`; `http://localhost:<port>` in
@@ -352,12 +360,12 @@ provider and cash on delivery or manual methods apply.
 | Gate | What it is | Default |
 |---|---|---|
 | 1. Integrations mode | `OWLETLY_INTEGRATIONS_MODE=live` makes the hub build the live adapters at all (production only, ADR-0012, D-026) | `simulator` |
-| 2. Credential mode | payments `credentials.bkash.mode` and `stripe.mode`; billing `mode`. Stripe's mode is also read from the key prefix (`sk_test_` / `sk_live_`) | `test` |
+| 2. Credential mode | payments `credentials.bkash.mode`; billing `mode`. The platform Stripe key's mode follows the key prefix (`sk_test_` / `sk_live_` of `OWLETLY_STRIPE_SECRET_KEY`; no setting since CRED-2) | `test` |
 | 3. Live flag | `payments.live_mode`, `billing.live_mode` (ops → Flags; global or per tenant) | **off** |
 | 4. Adapter gate | the adapter refuses live keys unless the module passes `live_enabled=true`, which it does only when gates 2 and 3 hold | refused |
 
 A `live` credential with the flag off shows reason `live_mode_gated`; the adapter answers 422 `payment_live_gated`. **Do not open gate 3 until** (a) the counsel items in ADR-0021 More Information are closed
-for that rail, (b) the sandbox run of section 9 is recorded in the logbook, (c) the team's accounts (bKash merchant account held by patiHash, Stripe account held by Lumetrix) are set up with the right
+for that rail, (b) the sandbox run of section 9 is recorded in the logbook, (c) the team's accounts (the bKash, Nagad and Stripe settlement accounts, all Lumetrix's — ADR-0028) are set up with the right
 settlement bank accounts, and (d) the live webhook endpoints exist with live secrets. Go-live order: Stripe platform keys → Connect endpoint → one internal merchant → flag on for that tenant only
 (per-tenant flag) → widen. Roll back by turning the flag off (new live payments are refused; existing attempts still finish) and, if needed, the provider's kill flag (section 8).
 
@@ -365,8 +373,8 @@ settlement bank accounts, and (d) the live webhook endpoints exist with live sec
 
 | Endpoint | Provider | Authenticity | Secret / key | Notes |
 |---|---|---|---|---|
-| `POST /hooks/payments/stripe` | Stripe Connect events of the team's platform account | `Stripe-Signature` (HMAC-SHA256 over `t.body`, 5-minute tolerance) verified **before** parsing; the tenant comes from the event's connected `account` only, never from metadata | payments `stripe.connect_webhook_secret` | 404 in simulator mode |
-| `POST /hooks/billing/stripe` | Stripe Billing events of the platform account | same | billing `stripe.webhook_secret` | 404 in simulator mode |
+| `POST /hooks/payments/stripe` | Stripe Connect events of the team's platform account | `Stripe-Signature` (HMAC-SHA256 over `t.body`, 5-minute tolerance) verified **before** parsing; the tenant comes from the event's connected `account` only, never from metadata | `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET` (server `.env`, D-1676; `whsec_new,whsec_old` during a rotation) | 404 in simulator mode |
+| `POST /hooks/billing/stripe` | Stripe Billing events of the platform account | same | billing `stripe.webhook_secret` (sealed global setting; `OWLETLY_STRIPE_WEBHOOK_SECRET` once billing overlays the hub — bug reported 2026-12-22) | 404 in simulator mode |
 | `POST` or `GET /hooks/payments/bkash`, `/hooks/billing/bkash?t=<return token>`, `/hooks/billing/nagad?t=<return token>` (Nagad, 2026-12-02) | bKash / Nagad callbacks and notifications | **none** (bKash does not sign): the body is a hint, the payment is pulled and matched | — | routed by `paymentID` through a `SECURITY DEFINER` function |
 | `POST /hooks/payments/sslcommerz` (IPN, a form POST; Bangladesh card contingency, 2026-12-03) and the shopper's browser return `POST /public/v1/payments/return/{token}` (SSLCommerz posts a form to it) | SSLCommerz, on the **merchant's own** store | `verify_sign` (MD5 keyed by the store password) is only a **filter**: missing, wrong, or another store's `store_id` → 401; a valid one is still a **hint**. Owletly routes by `tran_id`, then pulls the transaction query and the Order Validation API with the merchant's own credentials, and applies the payment only when `tran_id`, BDT and amount match exactly (D-588, D-589, D-601) | the merchant's own `store_passwd` (tenant setting, masked); Owletly has no secret of its own for this endpoint | the merchant sets the IPN listener in its SSLCommerz panel (section 3.2 step 5); the browser return body is never read |
 | `POST /hooks/payments/simulator`, `/hooks/billing/simulator` | the simulator | `X-Owletly-Signature` HMAC | key derived from `OWLETLY_LINK_SECRET` | 404 outside simulator mode |
@@ -375,10 +383,11 @@ Every delivery is persisted under the provider's event id (`payments.webhook_eve
 acknowledged and dropped; a provider outage while pulling leaves the event `failed` with a retry job and still answers 200. A redelivery of an event whose processing failed is processed again.
 Forged, tampered, expired and unsigned Stripe bodies answer 401 and change nothing.
 
-**Rotate a Stripe webhook secret** (Stripe's "roll secret" keeps the old one valid for a window): (1) in Stripe roll the endpoint secret with an expiry, (2) set the setting to **`whsec_new,whsec_old`** (comma separated;
-every value is tried), (3) watch `payments_webhooks_total{result="rejected"}` (or `billing_webhooks_total{outcome="rejected"}`) stay at zero for a day, (4) remove `whsec_old`.
-**Rotate the Stripe API key**: create a restricted or new secret key, write it to `stripe.secret_key` (global layer; masked afterwards), run a test payment, expire the old key in Stripe; no state depends on the key.
-**Rotate bKash credentials**: the merchant (or ops for Owletly's billing account) writes the new values; new calls use them at once.
+**Rotate a Stripe webhook secret** (Stripe's "roll secret" keeps the old one valid for a window): (1) in Stripe roll the endpoint secret with an expiry, (2) set the variable
+(`OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET` or `OWLETLY_STRIPE_WEBHOOK_SECRET`, D-1676) to **`whsec_new,whsec_old`** (comma separated; every value is tried), `gen-secrets.sh --check`, restart both core containers,
+(3) watch `payments_webhooks_total{result="rejected"}` (or `billing_webhooks_total{outcome="rejected"}`) stay at zero for a day, (4) remove `whsec_old` and restart again.
+**Rotate the Stripe API key**: create a restricted or new secret key, write it to `OWLETLY_STRIPE_SECRET_KEY`, `--check`, restart, run a test payment, expire the old key in Stripe; no state depends on the key.
+**Rotate bKash credentials**: a merchant writes its new values in its console (per workspace, vault); Owletly's own billing account changes in `OWLETLY_BKASH_*` with a restart.
 **`OWLETLY_LINK_SECRET`** signs every public link (checkout links, shield's advance pay and return links, payment return links, billing pay and return links, notify's unsubscribe links, play / try links, simulator sessions). **Rotate it with an overlap** (2026-12-12, BUG-0479; every link since 2026-12-18, BUG-1001):
 (1) generate a new secret (≥ 32 characters, `openssl rand -base64 48`); (2) set `OWLETLY_LINK_SECRET_PREVIOUS=<old secret>` (comma separated if a rotation is still running) and `OWLETLY_LINK_SECRET=<new
 secret>` in core.env; (3) restart core (it refuses a previous secret equal to the current one, shorter than 32 characters, or in prod a dev or other Owletly secret); (4) keep the old one for **at least
@@ -425,13 +434,14 @@ books posts Dr bank (net) + Dr gateway fees `6310` / Cr clearing `1156`. bKash h
 ### 7.1 Advance fees (shield on payments, since 2026-12-02)
 
 shield's advance delivery fee on risky cash-on-delivery orders is collected **through this module** (ADR-0021 step 4; [`shield.md`](../architecture/modules/shield.md) §3.1): a payments attempt with
-purpose `advance_fee`, ref `sales.order <order>`, on the provider the shopper chooses (Bangladesh: the merchant's own bKash or Nagad merchant account, bKash the default). The legal frame is the Digital Commerce Operation
+purpose `advance_fee`, ref `sales.order <order>`, on the provider the shopper chooses among the merchant's usable ones (Bangladesh: the merchant's own bKash merchant account, plus its SSLCommerz
+store for cards under the contingency of section 3.2; never Nagad — not a shopper rail, D-1120, section 3.1). The legal frame is the Digital Commerce Operation
 Guidelines 2021 as researched in [`kb/legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §5 — **research, not reviewed by counsel**; every number below is an
 operator-editable setting with its source (`GET /v1/shield/compliance` shows the rules, sources and warnings for a workspace).
 
-* **Prerequisite.** bKash or Nagad must be enabled and ready for the merchant (sections 3 and 3.1). Without a usable provider shield sends the order to **manual review** with "cannot be collected online: set up bKash under
+* **Prerequisite.** bKash must be enabled and ready for the merchant (section 3; under the card contingency SSLCommerz counts too, section 3.2). Without a usable provider shield sends the order to **manual review** with "cannot be collected online: set up bKash under
   Payments → Providers" instead of sending a dead link. Fix the provider, then the merchant re-requests the advance (override `advance_fee`) or approves.
-* **Flow.** shield sends the link; the shopper opens it and picks the provider; `POST /public/v1/shield/advance/{token}/pay` opens a payments attempt and redirects to bKash or Nagad (or the TEST page). A declined
+* **Flow.** shield sends the link; the shopper opens it and picks the provider; `POST /public/v1/shield/advance/{token}/pay` opens a payments attempt and redirects to bKash (SSLCommerz's page for a card under the contingency; the TEST page in simulator mode). A declined
   or expired attempt (`attempt_ttl_minutes`, 30) only closes that attempt — the shopper can try again until the advance's own deadline (`advance_fee_ttl_hours`, 24); at the deadline the open attempt is
   cancelled and the order goes to manual review (D-046; `advance_fee_expired_action = cancel` is the merchant's opt-in). Captured → order `ready_for_dispatch`.
 * **Accounting: exactly once.** books and sales record the advance from `payments.payment.captured` / `.refunded` only; `shield.advance_fee.paid` / `.refunded` with `rail: "payments"` are ignored by
@@ -465,7 +475,7 @@ operator-editable setting with its source (`GET /v1/shield/compliance` shows the
   * `insufficient_provider_balance`: the merchant's bKash **collection balance is too low** (bKash pays refunds from it, error 2023; since 2026-12-12, BUG-0505 — before, this was a bare
     `refund_failed`). Never retried by itself: the merchant tops up the bKash merchant account, then refunds again.
   * `refund_failed` / `payment_rejected` (`wallet_rejected` on shield's own wallet path): bKash refused for another reason (the rejection carries bKash's message and code); read it, fix it, refund again.
-  * A bKash refund whose **answer was lost** (a timeout, a dropped connection or a gateway error after Owletly sent it; since 2026-12-18, BUG-1002) may already be made: bKash takes no idempotency key, so Owletly never sends it again. Under Payments it becomes a pending **manual** refund (audit `payments.refund.manual_required`, reason `provider_outcome_unknown`; the payment page says to look before refunding). **Look in the bKash merchant panel first**: if the refund is there, confirm it with bKash's refund transaction id (`POST /v1/payments/refunds/{id}/confirm`); if not, withdraw it and refund again. The same happens to a bKash refund that bKash answered but Owletly could not record (a failed write, the core killed mid-refund): it stays pending, untouched for 5 minutes in case its call is still under way (the ops action `payments.reconcile` never sends a refund whose call is under way), then becomes such a manual refund; the core log line "the provider answered a refund but its answer could not be recorded" carries bKash's refund transaction id. On shield's deprecated wallet path the same case answers 503 `refund_outcome_unknown`: check the panel before refunding again.
+  * A bKash refund whose **answer was lost** (a timeout, a dropped connection or a gateway error after Owletly sent it, or an answer that arrived cut off or empty; since 2026-12-18, BUG-1002, and 2026-12-27 for the cut-off and empty answers) may already be made: bKash takes no idempotency key, so Owletly never sends it again. Under Payments it becomes a pending **manual** refund (audit `payments.refund.manual_required`, reason `provider_outcome_unknown`; the payment page says to look before refunding). **Look in the bKash merchant panel first**: if the refund is there, confirm it with bKash's refund transaction id (`POST /v1/payments/refunds/{id}/confirm`); if not, withdraw it and refund again. The same happens to a bKash refund that bKash answered but Owletly could not record (a failed write, the core killed mid-refund): it stays pending, untouched for 5 minutes in case its call is still under way (the ops action `payments.reconcile` never sends a refund whose call is under way), then becomes such a manual refund; the core log line "the provider answered a refund but its answer could not be recorded" carries bKash's refund transaction id. On shield's deprecated wallet path the same case answers 503 `refund_outcome_unknown` once and is never sent again (since 2026-12-22, BUG-1092 / BUG-1108): the advance shows `refund_outside: refund_outcome_unknown`, the automatic refund job stops, the owners get the same look-first alert, and a further "Refund to the customer" answers 422 `refund_outside_owletly`; look in the bKash panel, then **Record a refund made outside Owletly** (`POST /v1/shield/advance-payments/{id}/record-refund`) with bKash's reference, whether you found the refund there or made it.
   * `refund_outside_owletly`: Nagad has no refund API; refund from the Nagad merchant panel and record it. Also answered for a paid advance with no payments
     attempt (the demo seed's historical advances: no provider knows those payments; BUG-0523): refund from the wallet's merchant panel, then record it on the advance (above) and in books.
     On the deprecated wallet rail (since 2026-12-19) also for a Nagad advance and for the rest of a partly refunded advance (before: 409 `not_refundable`).
@@ -482,8 +492,9 @@ operator-editable setting with its source (`GET /v1/shield/compliance` shows the
   `legacy_wallet_removal` says `removable: true` once nothing is open on the wallet rail and the newest paid wallet
   advance is older than 60 days (`removable_after` gives the date). Only then may engineering delete the deprecated
   path, as a reviewed change.
-* **Nagad (first-class since the founders' decision of 2026-12-02).** See section 3.1: enabled by default for Bangladeshi workspaces; the advance page offers bKash and Nagad, the shopper chooses.
-  A Nagad advance refund (cancellation) becomes a **pending manual refund**: refund the payer in the Nagad merchant panel, then confirm it in Owletly (section 3.1).
+* **Nagad advances (history: 2026-12-02 to 2026-12-07 only).** Nagad was offered on the advance page beside bKash for those six days; since D-1120 (section 3.1) the page offers bKash (and cards
+  under section 3.2), never Nagad. Advances paid by Nagad in that period still finish on their own: a refund of one (cancellation) becomes a **pending manual refund** — refund the payer in the
+  Nagad merchant panel, then confirm it in Owletly (section 3.1).
 
 ## 8. Kill flags and kill switches
 
@@ -504,8 +515,13 @@ if shoppers are affected, release by setting the flag back (clear the override o
 
 ## 9. Sandbox run (the live gate)
 
-ADR-0021 requires a recorded sandbox run per adapter before any live traffic. Run these in a **staging** stack with real test credentials (never in the dev stack's simulator mode) and write the result in
-the logbook (the first run creates `kb/logbook/sandbox-runs.md`: date, who, stack version, credential mode, each step's outcome, request ids). Do not paste secrets.
+ADR-0021 requires a recorded sandbox run per adapter before any live traffic. Run these on the **staging set** ([deploy §7.3](deploy.md#73-the-staging-set-deployprodstagingsh)) with real test credentials (never in
+the dev stack's simulator mode) and write the result in [`kb/logbook/sandbox-runs.md`](../logbook/sandbox-runs.md) (one section per run, heading `## YYYY-MM-DD <provider> — <what>`: stack version, credential
+mode, each step's outcome, request ids, bugs filed). Do not paste secrets. **Then open the rail** (2026-12-22, beta plan A5): the ops action `payments.open_live_rail {provider, sandbox_run}` takes the run's
+heading (the provider in the heading must be the rail's, the date today or earlier — the heading carries the operator's local date, so one day past the UTC date is accepted and a later one refused;
+Nagad is refused, D-1120) and `owletly alpha status` turns the rail's gate `payments.live_rail.<provider>` green;
+`payments.live_mode` switched on — globally or for one workspace — while a rail has no recorded run blocks graduation. `payments.close_live_rail {provider, reason}` withdraws the record (switch the flag off too to
+stop live money now). Neither action moves money: the flag and the credentials' `mode` still do.
 
 | # | bKash sandbox (merchant-owned credentials) | Stripe test mode (platform + connected test account) |
 |---|---|---|
@@ -559,7 +575,7 @@ since the invoice was issued learns of it at the next sign-in. There is no conso
 | A merchant paid (bKash or Nagad) but billing did not notice | have the merchant open the invoice's pay link again with the same wallet (`?provider=bkash` or `nagad`: the open attempt is pulled, a bKash one executed); if the money arrived outside the rail, use **manual reconciliation** below |
 | A merchant paid twice (started on Nagad, paid by bKash, then finished the Nagad page), or paid an invoice that was voided meanwhile | the extra capture is recorded, never dropped (`payment_unapplied` notice, audit `billing.payment.unapplied`) and **owed back** to the wallet or card it came from: section 10.6 |
 | A merchant paid by card but billing did not notice (lost webhook) | action `billing.sync_from_stripe` for the tenant (pulls and mirrors the Stripe subscription; the latest card checkout not adopted yet — a first card plan, a new plan after a cancelled one, or a plan change, whose replaced subscription is then cancelled — is pulled by its session and adopted: outcome `active`; while it is unpaid the stored subscription is mirrored, or `pending` when there is none; BUG-0572) |
-| Manual invoice reconciliation (bank transfer, cash, bKash or Nagad outside the pay link) | action **`billing.mark_invoice_paid {invoice_id, reference, account?}`** (dangerous: `confirm: true` and a reason). It applies the payment exactly like a provider payment (`payment_ref = manual:<reference>`), ends dunning and lifts a billing suspension. Keep the bank, bKash or Nagad transaction id in `reference`, and set `account` (`bkash` or `nagad`) to the patiHash account the money reached so revenue counts it there; it is audited |
+| Manual invoice reconciliation (bank transfer, cash, bKash or Nagad outside the pay link) | action **`billing.mark_invoice_paid {invoice_id, reference, account?}`** (dangerous: `confirm: true` and a reason). It applies the payment exactly like a provider payment (`payment_ref = manual:<reference>`), ends dunning and lifts a billing suspension. Keep the bank, bKash or Nagad transaction id in `reference`, and set `account` (`bkash` or `nagad`) to the settlement account the money reached so revenue counts it there; it is audited |
 | Forgive an invoice | **`billing.void_invoice {invoice_id, reason}`** (dangerous). Voiding the unpaid renewal ends dunning and lifts a billing suspension. A voided invoice keeps its number (numbers are gapless per rail and year) |
 | Give a merchant time | **`billing.reactivate_tenant {days?, reason?}`**: lifts a billing suspension without payment, status `grace` until now + `days` (default `grace_days`); after that dunning suspends again. Or **`billing.extend_trial {days}`** for an Owletly trial |
 | Comp or migrate a plan | **`billing.set_plan {plan_code, reason?}`**: starts the plan now without payment (409 while an invoice is unpaid or for a Stripe-managed subscription: change it in Stripe, then sync) |
@@ -579,18 +595,20 @@ Procedures for changing a rate, adding a country, filing-support exports and the
 `tax.rules.<country>.verified_by_adviser` is set with the adviser's name recorded in the research's *Counsel status*. Every invoice snapshot and the health details
 (`tax_setup_warnings`) say so.
 
-* **Who taxes what.** The regime is the **issuing entity's** country: patiHash (`issuer_bd`, always BD) → **BD VAT** on the bKash rail; Lumetrix (`issuer_intl`, AU) → **AU GST** on the
-  Stripe rail. The workspace's country chooses the rule: domestic (BD → BD: `VAT15`; AU → AU: `GST10`) or foreign (AU → elsewhere: `GST_EXPORT` 0 % only with a declared **business**
-  customer and **no Australian establishment**, otherwise `GST10` until an operator reviews). A BD workspace is never billed by Lumetrix and vice versa: such an invoice is refused
-  with 422 `billing_country_locked` (only possible after a country migration).
+* **Who taxes what.** The regime is the **rail's** (ADR-0028: Lumetrix issues every rail; the rail profile names the regime): `issuer_bd` (always BD) → **BD VAT** on the Bangladesh rail
+  (bKash, Nagad); `issuer_intl` (AU) → **AU GST** on the Stripe rail. The workspace's country chooses the rule: domestic (BD → BD: `VAT15`; AU → AU: `GST10`) or foreign (AU → elsewhere:
+  `GST_EXPORT` 0 % only with a declared **business** customer and **no Australian establishment**, otherwise `GST10` until an operator reviews). A BD workspace is never billed on the
+  international rail and vice versa: such an invoice is refused with 422 `billing_country_locked` (only possible after a country migration).
 * **Rates are not billing's.** The rate of each code (and its effective date, rounding, invoice rules) comes from the platform tax engine (`internal/platform/taxpack`, operator overrides in
   books' global setting `tax_rate_overrides`). Billing chooses only *which code* applies: settings `tax.rules.BD.domestic_code` (`VAT15` | `VAT5` | `VATEX`, C-BD-6) and
   `tax.rules.AU.{domestic_code, foreign_code, foreign_fallback_code}`. The schema offers only that country's codes: putting `GST10` under BD is refused at write time.
 * **Prices declared net or gross** per currency: `tax.price_basis` (defaults `BDT: inclusive` — the Tk price is the total and VAT is carved out; `AUD: inclusive`; `USD: exclusive`).
   Changing it affects invoices issued afterwards only.
-* **The issuer's registration**: set `issuer_bd.registration_id` (patiHash's **BIN**) and `issuer_intl.registration_id` (Lumetrix's **ABN**). Until then invoices print a warning. If an
-  entity is **not registered** for VAT / GST, turn `issuer_*.tax_registered` off: its invoices then carry no tax and are plain "Invoice" documents (an unregistered business must not charge
-  GST or issue Mushak-6.3).
+* **The issuer**: billing's global setting `issuer` is Lumetrix's legal data — `legal_name`, `abn`, `address_lines`, `email` (ADR-0028; entered by an operator in ops, never in code). Once the
+  ABN is set it is printed as an additional seller field (`abn`) on **both** rails; the registration under the regime's label stays each rail profile's `registration_id`
+  (`issuer_bd.registration_id`, the BIN a Mushak-6.3 requires — the ABN never replaces it; `issuer_intl.registration_id`, where the ABN is the registration). Until the rail's registration is set its invoices print a warning. If the issuer is **not registered** for VAT / GST on a rail, turn that profile's `tax_registered` off:
+  its invoices then carry no tax and are plain "Invoice" documents (an unregistered business must not charge GST or issue Mushak-6.3). If a wallet ever requires a Bangladesh-registered
+  **collection agent**, record it in `bd_collection_agent` (`legal_name`, `bin`, `address`): Bangladesh invoices then carry one extra legal line (`tax.collection_agent`); it is never a holder.
 * **What an invoice carries**: `net_minor + tax_minor = amount_minor`, per-line code / rate / tax, and a frozen `tax` snapshot (regime and version, code, rate, inclusive, title "Tax Invoice"
   + Mushak-6.3 for BD / "Tax invoice" for AU, issuer and buyer with their BIN / ABN, the regime's required fields, source URL, `verified_by_adviser`, warnings). A rate change never
   rewrites an issued invoice. **Invoices issued before 0.2 are `tax_status: legacy`** (tax 0) and are not changed.
@@ -608,26 +626,27 @@ Procedures for changing a rate, adding a country, filing-support exports and the
   before filing (s.50: the adjustment needs the certificate, within 6 tax periods).
 * **Refunds = credit notes**: refund on the provider (bKash merchant portal / Stripe dashboard) first, then record it with **`billing.record_refund {invoice_id, amount_minor, reference, reason,
   off_platform?}`** (dangerous). It issues a numbered credit note (BD: Mushak-6.7 fields: original invoice number and date, nature, VAT effect pro rata; the recipient's BIN is flagged when the
-  VAT effect exceeds Tk 5,000). bKash refunds are refused after `bkash.refund_window_days` (60) or beyond `bkash.max_partial_refunds` (10) unless `off_platform: true` (a bank transfer).
+  VAT effect exceeds Tk 5,000; the seller line is Lumetrix's with the regime's registration and its ABN, as on the invoice, plus the collection agent's line only when `bd_collection_agent` is set — ADR-0028). bKash refunds are refused after `bkash.refund_window_days` (60) or beyond `bkash.max_partial_refunds` (10) unless `off_platform: true` (a bank transfer).
   Invoices paid net of VAT withheld at source are refused (`vds_refund_manual`): refund with the adviser off the system. A refund never deducts fees from the customer.
 
-### 10.2 Revenue by settlement account and holder entity (Owletly's own revenue)
+### 10.2 Revenue by settlement account and holder (Owletly's own revenue)
 
-`GET /ops/v1/billing/revenue?from=YYYY-MM-DD&to=YYYY-MM-DD[&reporting_currency=USD&holder=patihash|lumetrix&account=bkash|nagad|stripe&currency=BDT][&format=csv]` (permission
-`ops.billing.read`; read-only operators have it). Two levels that always add up (founders, 2026-12-02).
+`GET /ops/v1/billing/revenue?from=YYYY-MM-DD&to=YYYY-MM-DD[&reporting_currency=USD&holder=lumetrix&account=bkash|nagad|stripe&currency=BDT][&format=csv]` (permission
+`ops.billing.read`; read-only operators have it). Two levels that always add up (founders, 2026-12-02). Since 2026-12-22 (D-1675, ADR-0028) there is **one holder**,
+`lumetrix`: `holder=patihash` answers 400 `validation_failed` (fix old bookmarks); the holder level is one row per currency (BDT = bKash + Nagad, AUD / USD = Stripe).
 
-**Period** (since 2026-12-12, BUG-0548): `from` / `to` as dates (`to` exclusive; default the current month) are calendar days **in each holder's time zone**
-(patiHash: Bangladesh time, Lumetrix: Sydney time), the zone its months are counted in, so each holder's figures run from its own midnight to its own midnight and
-a month report (and `billing.close_month`) shows that holder's month exactly. RFC 3339 times (`2026-11-01T00:00:00Z`) are the same instants for every holder:
+**Period** (since 2026-12-12, BUG-0548; per rail since ADR-0028): `from` / `to` as dates (`to` exclusive; default the current month) are calendar days **in each rail's filing time zone**
+(Bangladesh rail: Dhaka time, international rail: Sydney time), the zone its months are counted in, so each rail's figures run from its own midnight to its own midnight and
+a month report (and `billing.close_month`) shows that rail's month exactly. RFC 3339 times (`2026-11-01T00:00:00Z`) are the same instants on every rail:
 then a payment just after midnight in Dhaka can show as a row of the next month. Use dates for month-end reporting.
 
-| Settlement account | Holder entity |
-|---|---|
-| bKash merchant account (`bkash`) | **patiHash** (`patihash`, Bangladesh) |
-| Nagad merchant account (`nagad`) | **patiHash** |
-| Stripe account (`stripe`) | **Lumetrix** (`lumetrix`, Australia) |
+| Settlement account | Holder | Rail (regime, filing zone) |
+|---|---|---|
+| bKash merchant account (`bkash`) | **Lumetrix** (`lumetrix`) | Bangladesh rail (BD VAT, Asia/Dhaka) |
+| Nagad merchant account (`nagad`) | **Lumetrix** | Bangladesh rail |
+| Stripe account (`stripe`) | **Lumetrix** | international rail (AU GST, Australia/Sydney) |
 
-* **Per account and per holder** × currency (× plan × month in the holder's time zone): invoiced (issue date), collected (payment date: the cash that reached the account), VAT withheld at
+* **Per account and per holder** × currency (× plan × month in the rail's time zone): invoiced (issue date), collected (payment date: the cash that reached the account), VAT withheld at
   source, tax collected, refunded (credit-note date; a refund leaves the account that collected the invoice), outstanding (at the period end) and **net revenue excluding VAT / GST**.
   A voided invoice: voided in its own month it never counts; voided in a later month it counts in its issue month and is reversed (`voided_*`) in the month voided. A period that ends
   inside a month is reported as at its end: an invoice voided after it still counts there (and is outstanding at its end), and the void is reversed in the period it falls in (BUG-0548).
@@ -641,13 +660,13 @@ then a payment just after midnight in Dhaka can show as a row of the next month.
   **`billing.list_fx_rates {currency?}`**. Use a citable source (Bangladesh Bank reference rate, RBA, the bank statement) and enter month-end rates before month-end reporting.
 * **MRR / ARR per holder** (current paid-up and dunning subscriptions, yearly / 12; net figures exclude the tax of each subscription's latest invoice). MRR has no account: a Bangladeshi merchant
   chooses bKash or Nagad at every payment.
-* **Tax summary for filing support**: `GET /ops/v1/billing/tax-summary?from&to[&holder&country][&format=csv]` — per holder entity (bKash and Nagad together under patiHash), regime, code, currency and month: taxable value and output tax of
+* **Tax summary for filing support**: `GET /ops/v1/billing/tax-summary?from&to[&holder&country][&format=csv]` — per regime (holder always `lumetrix`; bKash and Nagad together under the BD regime), code, currency and month: taxable value and output tax of
   invoices issued, tax on invoices paid, VAT withheld, certificates pending, credit notes, voids and net tax (output tax − credit-note tax − voided tax). An invoice voided in a later month,
   or after the period ends, stays in its issue month and is reversed in the month of the void (`voids`, `voided_taxable_minor`, `voided_tax_minor`; CSV `voids`, `voided_taxable`,
   `voided_tax` before `net_tax`), so a filed month never changes; one voided in its own month counts in neither (the revenue report's rule, P2-08 / D-1442; BUG-0990). Columns:
   [tax.md](tax.md). It is **not a return**: the adviser files Mushak-9.1 (monthly, 15 days after the month —
   restored 14 Oct 2026) and the BAS.
-* **Income-tax note (R23)**: the ITES income-tax exemption is reported to require income received by **bank transfer**: sweep the bKash **and Nagad** collection balances to patiHash's bank account promptly
+* **Income-tax note (R23)**: the ITES income-tax exemption is reported to require income received by **bank transfer**: sweep the bKash **and Nagad** collection balances to the owner's bank account promptly
   and keep the transfer records (counsel Q12). Keep Bangladeshi financial records **12 years** (R16): billing never deletes invoices or credit notes.
 
 ### 10.3 bKash collection rules for Owletly's subscription (research, not legal advice)
@@ -657,12 +676,12 @@ the merchant authorises **every** payment with wallet number, OTP and PIN on bKa
 (`collection_notice`, English and Bangla). bKash's auto-debit products (Subscription Payment, Direct Charge) need enablement on the team's account, fixed amounts and counsel first (Q2, Q6).
 An optional cap `bkash.max_payment_minor` refuses larger pay links (422 `payment_amount_over_limit`); otherwise bKash's own limit errors are shown as returned.
 
-### 10.4 Nagad for Owletly's subscription (patiHash's Nagad merchant account, 2026-12-02)
+### 10.4 Nagad for Owletly's subscription (Owletly's Nagad merchant account, 2026-12-02)
 
 Bangladeshi merchants pay each Owletly invoice by **bKash or Nagad**, their choice on the billing page (one pay button per usable wallet; `pay_providers` in the subscription) or on the pay link
-(`?provider=nagad`). Both settle to **patiHash**; the invoice, its number, the issuer `Lumetrix · Owletly team` (its internal entity is patiHash, B-01, D-1218) and the BD VAT rules are the same whichever wallet pays.
+(`?provider=nagad`). Both are settlement accounts of **Lumetrix** (ADR-0028); the invoice, its number, the issuer `Lumetrix · Owletly team` (B-01, D-1218) and the BD VAT rules are the same whichever wallet pays.
 
-* **Set up**: billing → Settings → global → `credentials.nagad` (`merchant_id`, `merchant_number`, `merchant_private_key`, `pg_public_key`; masked; `base_url` operator-only) for patiHash's Nagad
+* **Set up**: billing → Settings → global → `credentials.nagad` (`merchant_id`, `merchant_number`, `merchant_private_key`, `pg_public_key`; masked; `base_url` operator-only) for Owletly's Nagad
   merchant account; `mode` follows billing's `mode` and `billing.live_mode`. Until complete, Nagad shows `ready: false` (`credentials_missing`) outside simulator mode and is not offered; health
   shows `nagad_configured` and `bd_pay_providers`. **Early warning (P3-13, D-1098, 2026-12-07; replaces D-551's "neither"):**
   outside simulator mode health is degraded as soon as **either** switched-on wallet (`billing.provider.<name>.enabled`)
@@ -672,7 +691,7 @@ Bangladeshi merchants pay each Owletly invoice by **bKash or Nagad**, their choi
   a purchase).
 * **Refunds**: made in the Nagad merchant panel, recorded with `billing.record_refund` (a credit note; the credit note's `account` is `nagad`). No refund window is enforced until an operator sets
   `nagad.refund_window_days` from Nagad's confirmed rules (`nagad.source_note`, `verified_by_adviser` stays false until counsel signs off).
-* **Not researched**: Nagad's merchant terms, fees, limits, settlement timing and refund rules for patiHash's account — ask Nagad and counsel before going live (founders' questions in the report).
+* **Not researched**: Nagad's merchant terms, fees, limits, settlement timing and refund rules for Owletly's account (and which Bangladesh-registered entity may hold it: a collection agent for Lumetrix, ADR-0028 / CF-01) — ask Nagad and counsel before going live (founders' questions in the report).
 
 ### 10.5 Card contingency for Owletly's subscription (Flow A; dormant since 2026-12-03)
 
@@ -683,15 +702,15 @@ subscription to the card rail** — it is never a way to pay a BDT invoice:
 
 | | Before (Bangladesh rail) | On the card rail |
 |---|---|---|
-| Issuer and holder | `Lumetrix · Owletly team`; internal entity and holder patiHash | **`Lumetrix · Owletly team`**; entity and holder Lumetrix (the same entity issues the invoice and receives the money) |
+| Issuer and holder | `Lumetrix · Owletly team`; holder Lumetrix (since ADR-0028; patiHash before 2026-12-22) | **`Lumetrix · Owletly team`**; holder Lumetrix |
 | Account, currency | bKash / Nagad merchant accounts, BDT | Stripe account (team, Lumetrix), **USD** (`bd_card_contingency_currency`) |
 | Collection | an invoice and pay link per cycle, Owletly-run dunning | Stripe Billing renews and retries; the same grace / suspension clock as every card subscription |
 | Invoice numbers | `OWL-BD-<fiscal year>-…` | `OWL-INT-<calendar year>-…` (mirrored from Stripe's verified invoices) |
 | Tax | BD VAT (Mushak-6.3) | AU GST as an export to an overseas business: `GST_EXPORT` 0 % only with a declared business, its BIN and no Australian establishment (or an operator review); otherwise the purchase is **held** (422 `tax_review_required`). Not tax advice: ADR-0022 G3 / legal Q14 |
-| Revenue report | account bKash / Nagad, holder patiHash | account `stripe`, holder `lumetrix` (`GET /ops/v1/billing/revenue`); the levels reconcile |
+| Revenue report | account bKash / Nagad, holder `lumetrix` (BDT row) | account `stripe`, holder `lumetrix` (`GET /ops/v1/billing/revenue`); the levels reconcile |
 
-**Before going live** (the counsel gate): counsel's answers on Lumetrix's possible Bangladeshi tax exposure (legal §8 Q14, decision report P1-16 — the written
-patiHash–Lumetrix agreement), the Bangladesh Bank limits on card payments by a business to a foreign SaaS and the VAT the buyer's bank deducts (legal §4.8);
+**Before going live** (the counsel gate): counsel's answers on Lumetrix's possible Bangladeshi tax exposure (legal §8 Q14, decision report P1-16 — since ADR-0028 the written
+agreement with any Bangladesh collection agent rather than a patiHash–Lumetrix one), the Bangladesh Bank limits on card payments by a business to a foreign SaaS and the VAT the buyer's bank deducts (legal §4.8);
 then record the clearance (`bd_card_contingency_counsel_cleared: true` with a reason). Without it the switch is refused in live mode and billing does not offer
 the card. Run section 9's Flow A row in Stripe test mode with a Bangladeshi test workspace first (checkout → adoption → renewal → failed renewal → cancel →
 return). Make sure the Billing endpoint listens to `invoice.payment_action_required` (section 4): since 2026-12-03 Owletly tells the owner when a renewal needs 3-D
@@ -711,7 +730,7 @@ logged "refusing a provider invoice action link"). In simulator mode, `Renew(…
 | A merchant says the card is refused | the card must be enabled for international online payments and within its Bangladesh Bank limits — the merchant's bank decides, not Owletly or Stripe; the merchant can still pay BDT invoices by the wallet that is on |
 | 422 `tax_review_required` / `tax_profile_required` on a card purchase | the merchant adds Billing → Tax details: business status and **BIN** (and declares no Australian establishment). A non-business that should be accepted: action `billing.review_tax_profile {note}` after checking the evidence |
 | The merchant paid on Stripe but the workspace is still on bKash / Nagad | nothing was adopted yet (lost webhook): run `billing.sync_from_stripe` for the tenant (the tenant's **Billing** panel offers **Sync from Stripe** while its card checkout is unadopted, `checkout_pending`, BUG-0991) — since 2026-12-12 it pulls the latest card checkout's session and adopts its subscription (outcome `active`; `pending` while it is unpaid; BUG-0572). Otherwise the merchant opens the return link again (the session is pulled), or resend the event from Lumetrix's Stripe dashboard (Developers → Events); an older checkout paid after a newer one was opened is adopted by its own webhook. Money is never dropped: a completed checkout is adopted even after the switch was turned off |
-| An overdue BDT invoice was voided `superseded_by_card` | expected: the card subscription started that day and covers the period; patiHash forgave the days between the BDT period start and the card start |
+| An overdue BDT invoice was voided `superseded_by_card` | expected: the card subscription started that day and covers the period; Owletly forgave the days between the BDT period start and the card start |
 | The merchant wants to buy **modules** by card (not a ladder plan) | since 2026-12-11 the configurator sells them on the card too while the contingency is offered: Billing → Modules with the card chosen (`POST /v1/billing/subscription/modules {modules, provider: "stripe"}`; quote with `POST /v1/billing/quote {…, provider: "stripe"}`): the same evidence and export tax as a plan, a Stripe checkout, then the workspace is on the card rail with those modules (USD). Later module changes update the card subscription in place; with the switch off they answer 503 `card_contingency_off` |
 | The merchant wants to pay by bKash / Nagad again | cancel the plan (Billing → cancel; ends with the paid card period); the workspace returns to the Bangladesh rail automatically (free plan) and buys again with a wallet. Audit `billing.card_contingency.ended` |
 | The switch was turned off | new card purchases and card plan changes answer 503 `card_contingency_off`; running card subscriptions continue, renew and can be cancelled |
@@ -762,8 +781,9 @@ are paid in prepaid **action tokens**: one balance per workspace, spent in the o
 pay only for Owletly's own services: never money, never transferable, no cash value (D-587). Design: [`billing.md`](../architecture/modules/billing.md)
 §3.14; prices: [`pricing-v2.json`](../product/pricing-v2.json) (**approved** by the founders on 2026-12-11 and fixed by them on 2026-12-12; [`pricing.md`](../product/pricing.md) §8, §8.1).
 Order taking, checkout, stock sync and the basic fraud check never use tokens, whatever the balance. Unused plan tokens roll over
-once (up to one month's allowance, spent first, then they end); packs last 365 days; an untouched pack is refundable within 3
-business days. **The alpha charges nothing** (its admin-only plan never buys) and **neither does the pilot while
+once (up to one month's allowance, spent first, then they end); packs last 365 days; an untouched pack is refundable within the
+catalogue's window (`refunds.unused_pack_refund_business_days` in [`pricing-v2.json`](../product/pricing-v2.json); 3 business days
+by default). **The alpha charges nothing** (its admin-only plan never buys) and **neither does the pilot while
 `catalog.pilot.charging` is off** (CF-24); in test mode only sandbox money moves.
 
 | Situation | Do this |
@@ -775,9 +795,9 @@ business days. **The alpha charges nothing** (its admin-only plan never buys) an
 | Stop metering now (incident) | flag `billing.tokens_metering` off (global or per workspace): every action proceeds free. One action only: flag `billing.meter.<action>` off, or add it to `tokens.unmetered_actions` |
 | A merchant is out of tokens and should not be | `billing.grant_tokens {tokens, kind: compensation \| goodwill \| pilot, reason}` (tenant). Above 50,000 tokens (counting the operators' other grants to the workspace in the last 24 hours) it waits: a **second** operator runs `billing.approve_token_grant {request_id, decision: approve}` (`billing.list_token_grants` lists them) |
 | A grant or a Free start was wrong | `billing.adjust_tokens {bucket_id, tokens: -n, reason}` (dangerous; removals only, never below zero: tokens are added with `billing.grant_tokens`). Find the bucket with `billing.token_statement`. The merchant's own statement shows "Owletly team" and a neutral reason, never your name or your reason |
-| A merchant wants an **untouched** pack refunded (D-1133) | the owner asks in the console (`POST /v1/billing/tokens/buckets/{id}/refund`) or writes to support: run `billing.refund_pack {bucket_id, reason: "owner's email <ref>"}` (tenant; find the bucket with `billing.token_statement`). It works only while **no token of the pack was used** and within **3 business days** of the payment, counted in the workspace's country and time zone from the next day (Bangladesh Sunday to Thursday, elsewhere Monday to Friday, less `pricing.refunds.public_holidays`); else 422 `pack_used` or `refund_window_passed`. The tokens leave at once; the refund (reason `pack_unused`) runs by job `billing.refund`: bKash and Stripe by API; **Nagad: refund in the Nagad merchant panel, then `billing.resolve_refund {refund_id, resolution: refunded, reference}`**. The credit note is recorded when the refund completes (`billing.list_refunds` shows what waits) |
+| A merchant wants an **untouched** pack refunded (D-1133) | the owner asks in the console (`POST /v1/billing/tokens/buckets/{id}/refund`) or writes to support: run `billing.refund_pack {bucket_id, reason: "owner's email <ref>"}` (tenant; find the bucket with `billing.token_statement`). It works only while **no token of the pack was used** and within **the catalogue's window** (`refunds.unused_pack_refund_business_days`; 3 business days by default, BUG-1080) of the payment, counted in the workspace's country and time zone from the next day (Bangladesh Sunday to Thursday, elsewhere Monday to Friday, less `pricing.refunds.public_holidays`); else 422 `pack_used` or `refund_window_passed`. The tokens leave at once; the refund (reason `pack_unused`) runs by job `billing.refund`: bKash and Stripe by API; **Nagad: refund in the Nagad merchant panel, then `billing.resolve_refund {refund_id, resolution: refunded, reference}`**. The credit note is recorded when the refund completes (`billing.list_refunds` shows what waits) |
 | Keep the Bangladeshi refund calendar | add the year's public holidays to `pricing.refunds.public_holidays.BD` (`YYYY-MM-DD`, ops → settings → billing → pricing; an edit of `pricing` other than prices keeps it approved only if you record the approval again: ops.md §9.1). Empty = only the Friday-Saturday weekend is skipped |
-| A merchant wants a used pack refunded | packs are not refundable except where the law requires (and an untouched one within 3 business days, above): refund on the provider (bKash / Stripe; Nagad in its panel), then `billing.record_refund` on the pack's invoice — the refund follows its amount: its net buys back the tokens it paid for at the pack's price (at most what is left) and reverses that much deferred revenue; a refund beyond the unspent value (tokens spent, a pack expired) reverses revenue already recognised (the revenue report's `revenue_reversed_minor`). A partial goodwill refund therefore keeps the rest of the pack |
+| A merchant wants a used pack refunded | packs are not refundable except where the law requires (and an untouched one within the catalogue's window, above): refund on the provider (bKash / Stripe; Nagad in its panel), then `billing.record_refund` on the pack's invoice — the refund follows its amount: its net buys back the tokens it paid for at the pack's price (at most what is left) and reverses that much deferred revenue; a refund beyond the unspent value (tokens spent, a pack expired) reverses revenue already recognised (the revenue report's `revenue_reversed_minor`). A partial goodwill refund therefore keeps the rest of the pack |
 | Put a pilot on a plan's tokens | `billing.set_tiers {tiers: ["keeper"], reason}` (no fee: an operator's tiers are never charged; the workspace buys tiers itself in Billing, at 50 % for 6 months once pilot charging starts, D-1136) |
 | A workspace bought product tiers | it holds them as subscription items `tier_<tier>` (ops → tenant → billing; `extra_seat` with a quantity); invoices carry one line per tier; renewals, dunning and refunds as for modules. A dearer change starts at once with a prorated `upgrade` invoice, a cheaper one at the period end. Plan tokens follow the tiers (`billing.token_statement`); a product dropped falls back to its Free start |
 | Rolled-over plan tokens | at each plan period end the expiry job carries the unused plan tokens (at most one month of the plan held) into a `rollover:` bucket that ends with the next period; the rest expires. Audit `billing.tokens.rolled_over`. Tokens of a paid period carry their share of the plan fee as deferred revenue (the revenue report's `tokens.deferred_in_minor`) |
@@ -826,7 +846,7 @@ Migration 0073 removed `pricing` overrides stored before the approval (their val
 
 | Symptom | Likely cause | Check |
 |---|---|---|
-| Webhooks rejected (`result="rejected"`) | wrong `stripe.connect_webhook_secret`, API-version mismatch, or a proxy changing the body | the secret in ops (masked, last four), the endpoint's version in Stripe, `payments.webhook_events` |
+| Webhooks rejected (`result="rejected"`) | wrong `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET`, API-version mismatch, or a proxy changing the body | the variable's presence and last four on the System page (`GET /ops/v1/credentials`), the endpoint's version in Stripe, `payments.webhook_events` |
 | A merchant's Stripe card says "Stripe no longer finds this account … Contact Owletly support" (`last_error = not_found`; the card offers no setup button for it, BUG-1003) | Stripe answers 404 for the stored connected account in the mode in use: it was deleted at Stripe (for example the platform's test data was deleted in the Stripe dashboard). In simulator mode this does not last: the next status pull restores the account from the workspace's row. **Connect Stripe does not replace it**: it reuses a same-mode account, so its onboarding link fails with `not_found` too | `payments.sync_connect_account` for the tenant (it fails `not_found` again). A merchant with another Stripe account of its own can **Disconnect**, then **Link an existing account** (when linking is set up, section 4). Otherwise there is no self-serve or ops action yet: escalate to engineering |
 | Attempts pile up `requires_action` | shoppers abandon, or returns are not arriving (wrong `return_base_url`) | `return_base_url` is owletly-core's public URL; the expire job closes them after `attempt_ttl_minutes` |
 | An SSLCommerz payment is "paid" at SSLCommerz but Owletly shows `requires_action` | the IPN and the return were lost or `verify_sign` failed (401), or the validation did not match | the reconcile job pulls within 5 minutes (`payments.reconcile_pending`); check `payments_webhooks_total{provider="sslcommerz"}`, that the IPN listener is set in the merchant's panel and that `return_base_url` is owletly-core's public URL; a changed `store_id` while attempts were open makes the pull ask the new store (the old store's panel has the payment) |

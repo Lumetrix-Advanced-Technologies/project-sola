@@ -272,8 +272,5 @@ func (m *Module) tenantBilling(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.tenantBilling(r.Context(), id, readReason(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }

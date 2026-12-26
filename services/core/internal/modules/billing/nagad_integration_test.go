@@ -15,25 +15,22 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Flow A in Bangladesh (founders, 2026-12-02): a Bangladeshi workspace pays its Owletly invoice by bKash or Nagad, its
-// choice at pay time. Both are patiHash's merchant accounts, enabled by default, each ready once its platform
+// choice at pay time. Both are Lumetrix's settlement accounts (ADR-0028), enabled by default, each ready once its platform
 // credentials are configured (here: simulator mode); kill flags per provider.
 
 // revenueNow is the revenue report over the hour around now.
 func (h *harness) revenueNow(q contracts.RevenueQuery) contracts.RevenueReport {
 	h.t.Helper()
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	now := h.env.Clock.Now()
 	q.From, q.To = now.Add(-time.Hour), now.Add(time.Hour)
 	rep, err := b.Revenue(h.ctx, q)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return rep
 }
 
@@ -100,8 +97,7 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	// bKash killed, Nagad back: the default choice falls to Nagad
 	h.setFlag(&tid, FlagProviderNagad, true)
 	rec = h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer"})
-	testkit.Status(t, rec, http.StatusOK)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, http.StatusOK)
 	if res.Invoice == nil || res.Invoice.Account != "nagad" || res.Invoice.Provider != "nagad" {
 		t.Fatalf("fallback to Nagad %+v", res.Invoice)
 	}
@@ -116,34 +112,32 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	var entity string
 	if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT coalesce(legal_issuer->>'entity','') FROM billing.invoices WHERE id=$1`, res.Invoice.ID).Scan(&entity)
-	}); err != nil || entity != "patiHash" {
-		t.Fatalf("the invoice snapshot lost its legal entity: %q (%v)", entity, err)
+	}); err != nil || entity != "Lumetrix" {
+		t.Fatalf("the invoice snapshot's legal entity is not the one issuer's legal name (ADR-0028): %q (%v)", entity, err)
 	}
-	// the operator can still settle it by hand into either patiHash account, never into Stripe
+	// the operator can still settle it by hand into either wallet account, never into Stripe
 	tidp := tid
 	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionMarkInvoicePaid, &tidp,
 		`{"invoice_id":"`+res.Invoice.ID.String()+`","reference":"NGD-TRX-9","account":"stripe"}`)); apperr.From(err).Kind != apperr.KindInvalid {
 		t.Fatalf("mark paid into Stripe: %v", err)
 	}
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionMarkInvoicePaid, &tidp,
-		`{"invoice_id":"`+res.Invoice.ID.String()+`","reference":"BKS-TRX-9","account":"bkash"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionMarkInvoicePaid, &tidp,
+		`{"invoice_id":"`+res.Invoice.ID.String()+`","reference":"BKS-TRX-9","account":"bkash"}`))
+	must.NoErr(t, err)
 	if inv, _ := h.s.readInvoice(h.ctx, tid, res.Invoice.ID); inv.Status != InvoicePaid || accountOf(inv) != "bkash" {
 		t.Fatalf("manually paid %+v", inv)
 	}
-	if r := accountRow(h.revenueNow(contracts.RevenueQuery{}), "bkash", "BDT"); r.CollectedMinor != 149_000 || r.Holder != contracts.HolderPatiHash {
+	if r := accountRow(h.revenueNow(contracts.RevenueQuery{}), "bkash", "BDT"); r.CollectedMinor != 149_000 || r.Holder != contracts.HolderLumetrix {
 		t.Fatalf("manual payment counted on %+v", r)
 	}
 }
 
-func TestNagadPaysIntoPatiHashNagadAccount(t *testing.T) {
+func TestNagadPaysIntoOwletlyNagadAccount(t *testing.T) {
 	h := newHarness(t)
 	tid := h.env.Tenant
 	owner := h.token(tid)
 	rec := h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer", "provider": "Nagad"})
-	testkit.Status(t, rec, http.StatusOK)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, http.StatusOK)
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice.Account != "nagad" ||
 		res.Invoice.LegalIssuer.Name != "Lumetrix · Owletly team" || !strings.HasPrefix(res.Invoice.Number, "OWL-BD-") ||
 		res.Invoice.PayURLs["nagad"] != res.Invoice.PayURL+"?provider=nagad" || res.Invoice.PayURLs["bkash"] == "" {
@@ -171,14 +165,14 @@ func TestNagadPaysIntoPatiHashNagadAccount(t *testing.T) {
 	if ev := h.events(tid); count(ev, EventInvoicePaid) != 1 {
 		t.Fatalf("events %v", ev)
 	}
-	// revenue: the payment is on the Nagad account, its holder patiHash is bKash + Nagad, and the levels reconcile
+	// revenue: the payment is on the Nagad account, the holder (Lumetrix) is bKash + Nagad, and the levels reconcile
 	rep := h.revenueNow(contracts.RevenueQuery{})
 	ng := accountRow(rep, "nagad", "BDT")
-	if ng.CollectedMinor != 149_000 || ng.Holder != contracts.HolderPatiHash || ng.AccountLabel != "Nagad merchant account" ||
+	if ng.CollectedMinor != 149_000 || ng.Holder != contracts.HolderLumetrix || ng.AccountLabel != "Nagad merchant account" ||
 		ng.PaidInvoices != 1 || accountRow(rep, "bkash", "BDT").CollectedMinor != 0 {
 		t.Fatalf("Nagad account %+v (all %+v)", ng, rep.ByAccount)
 	}
-	if len(rep.ByHolder) != 1 || rep.ByHolder[0].Holder != contracts.HolderPatiHash || rep.ByHolder[0].RevenueFigures != ng.RevenueFigures ||
+	if len(rep.ByHolder) != 1 || rep.ByHolder[0].Holder != contracts.HolderLumetrix || rep.ByHolder[0].RevenueFigures != ng.RevenueFigures ||
 		!rep.Reconciliation.Balanced {
 		t.Fatalf("holder %+v reconciliation %+v", rep.ByHolder, rep.Reconciliation)
 	}
@@ -189,9 +183,7 @@ func TestNagadPaysIntoPatiHashNagadAccount(t *testing.T) {
 	// a refund of a Nagad payment is recorded (made in the Nagad merchant panel): no bKash window, a Nagad warning
 	in, _ := json.Marshal(RefundInput{InvoiceID: inv.ID, AmountMinor: 49_000, Reference: "NGD-RFD-1", Reason: "goodwill credit"})
 	out, err := h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cn := out.(CreditNote)
 	if cn.Account != "nagad" || len(cn.Tax.Warnings) == 0 || !strings.Contains(cn.Tax.Warnings[0], "Nagad merchant panel") {
 		t.Fatalf("Nagad credit note %+v", cn)
@@ -211,9 +203,8 @@ func TestNagadPaysIntoPatiHashNagadAccount(t *testing.T) {
 		t.Fatalf("late Nagad refund: %v", err)
 	}
 	in, _ = json.Marshal(RefundInput{InvoiceID: inv.ID, AmountMinor: 1_000, Reference: "BANK-RFD-2", Reason: "goodwill credit", OffPlatform: true})
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in))); err != nil {
-		t.Fatalf("off-platform refund: %v", err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in)))
+	must.NoErr(t, err, "off-platform refund")
 }
 
 func TestNagadDeclineThenBkashAndALateNagadCapture(t *testing.T) {
@@ -238,11 +229,9 @@ func TestNagadDeclineThenBkashAndALateNagadCapture(t *testing.T) {
 	}
 	// the payer tries Nagad again (a fresh attempt), then switches to bKash before finishing it
 	rec := h.do("POST", "/v1/billing/invoices/"+res.Invoice.ID.String()+"/pay?provider=nagad", owner, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	nagadPage := testkit.JSON[PayResult](t, rec).NextAction.URL
+	nagadPage := testkit.StatusJSON[PayResult](t, rec, http.StatusOK).NextAction.URL
 	rec = h.do("POST", "/v1/billing/invoices/"+res.Invoice.ID.String()+"/pay", owner, map[string]any{"provider": "bkash"})
-	testkit.Status(t, rec, http.StatusOK)
-	pay := testkit.JSON[PayResult](t, rec)
+	pay := testkit.StatusJSON[PayResult](t, rec, http.StatusOK)
 	if pay.NextAction.URL == nagadPage || pay.Invoice.Account != "bkash" || pay.Invoice.PaymentAttempts < 3 {
 		t.Fatalf("switch to bKash %+v", pay)
 	}

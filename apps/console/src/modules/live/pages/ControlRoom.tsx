@@ -19,7 +19,7 @@ import { ProblemNotice, problemMessage } from '../lib/problem'
 import { useFeaturedStock, useInvalidateLive, useSession } from '../lib/queries'
 import { useLiveRoom, type StreamStatus } from '../lib/stream'
 import { clock } from '../lib/format'
-import { useNow } from '../lib/time'
+import { useNow } from '../../../lib/hooks'
 
 type Panel = 'feed' | 'holds' | 'products'
 

@@ -20,7 +20,6 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -38,13 +37,7 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-func objectSchema(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var objectSchema = module.ObjectSchema
 
 // Manifest implements module.Module.
 func (m *Module) Manifest() module.Manifest {
@@ -62,7 +55,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermLinkManage, Description: "Create and revoke checkout links (a link is a bearer secret: whoever holds it can place the order)"},
 			{Key: PermSettings, Description: "Change how your checkout pages present your shop: the small \"Powered by Owletly\" line, your shop's details and its terms, refund, privacy and delivery policies"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagVouchers, Description: "Let customers type an owlKEEPER Play voucher code on the checkout page (needs owlKEEPER Play and sales.vouchers)", Default: true},
 		},
@@ -91,23 +84,24 @@ func (m *Module) Manifest() module.Manifest {
 // Migrations implements module.Module (files: migrations/NNNN_name.sql).
 func (m *Module) Migrations() fs.FS { return migrationsFS }
 
-// Init implements module.Module: builds the service, provides contracts.Links and registers the expiry sweep.
+// Init implements module.Module: builds the service, provides contracts.Links and contracts.ShopperNotices and
+// registers the expiry sweep and the device pseudonym's retention.
 func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
 	ports.ProvideAs[contracts.Links](d.Ports, ModuleID, linksPort{s: m.svc})
+	ports.ProvideAs[contracts.ShopperNotices](d.Ports, ModuleID, linksPort{s: m.svc})
 	d.Jobs.Register(JobExpire, m.svc.runExpireJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(2*time.Minute))
+	d.Jobs.Register(JobForgetDeviceKeys, m.svc.runForgetDeviceKeys, jobs.WithMaxAttempts(3), jobs.WithTimeout(2*time.Minute))
+	d.Jobs.Every(JobForgetDeviceKeys, 24*time.Hour) // the device pseudonym's 30 days (beta D6)
 	return nil
 }
 
 // RunAction implements module.ActionRunner.
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
-	if call.TenantID == nil {
-		return nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
-	}
-	tenantID := *call.TenantID
-	if call.Actor.Type != "" {
-		ctx = audit.WithActor(ctx, call.Actor)
+	ctx, tenantID, err := call.TenantScoped(ctx)
+	if err != nil {
+		return nil, err
 	}
 	switch call.Key {
 	case ActionRevokeLink:

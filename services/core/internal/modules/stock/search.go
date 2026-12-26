@@ -16,6 +16,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Hybrid search (kb/architecture/modules/stock.md §5):
@@ -44,7 +45,7 @@ type SearchResult struct {
 // SearchResponse is GET /search.
 type SearchResponse struct {
 	Query string         `json:"query"`
-	Mode  string         `json:"mode"` // hybrid | trigram
+	Mode  string         `json:"mode" ts:"'hybrid' | 'trigram'"` // hybrid | trigram
 	Model string         `json:"model,omitempty"`
 	Data  []SearchResult `json:"data"`
 }
@@ -125,7 +126,7 @@ func (s *service) Search(ctx context.Context, tenantID uuid.UUID, q string, limi
 		for _, p := range products {
 			list = append(list, p)
 		}
-		quotes, err := s.quoteMany(ctx, tx, cfg, list, s.now())
+		quotes, err := s.quoteMany(ctx, tx, cfg, list, nil, s.now())
 		if err != nil {
 			return err
 		}
@@ -295,12 +296,7 @@ func (s *service) ReindexEmbeddings(ctx context.Context, tenantID uuid.UUID, for
 	var total EmbedResult
 	after := uuid.Nil
 	for {
-		var batch []Product
-		err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-			var err error
-			batch, err = s.st.embedCandidates(ctx, tx, after, embedBatch)
-			return err
-		})
+		batch, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Product, error) { return s.st.embedCandidates(ctx, tx, after, embedBatch) })
 		if err != nil {
 			return total, err
 		}

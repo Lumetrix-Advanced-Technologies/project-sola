@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // 2026-12-05 minor fixes ("resolve all the minor issues as well").
@@ -25,8 +26,7 @@ import (
 // link an owner copies from the browser is accepted.
 func TestShopifyShopFieldExplainsAcceptedForms(t *testing.T) {
 	w := newWorld(t)
-	rec := w.env.Do(t, "POST", "/v1/connect/connections", w.owner, map[string]any{"platform": "shopify", "shop_domain": "shop.example.com"})
-	testkit.Status(t, rec, http.StatusBadRequest)
+	rec := w.env.Expect(t, "POST", "/v1/connect/connections", w.owner, map[string]any{"platform": "shopify", "shop_domain": "shop.example.com"}, http.StatusBadRequest)
 	body := rec.Body.String()
 	for _, want := range []string{"shop_domain", "Enter your Shopify store name", "my-store.myshopify.com", "admin.shopify.com/store/my-store"} {
 		if !strings.Contains(body, want) {
@@ -34,12 +34,7 @@ func TestShopifyShopFieldExplainsAcceptedForms(t *testing.T) {
 		}
 	}
 	w.call("POST", "/v1/connect/connections", map[string]any{"platform": "shopify", "shop_domain": "https://admin.shopify.com/store/Dhaka-Threads/orders"}, 201)
-	var shop string
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT shop_domain FROM connect.oauth_states ORDER BY created_at DESC, id DESC LIMIT 1`).Scan(&shop)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	shop := testkit.TenantScalar[string](t, w.env.DB, w.tid, `SELECT shop_domain FROM connect.oauth_states ORDER BY created_at DESC, id DESC LIMIT 1`)
 	if shop != "dhaka-threads.myshopify.com" {
 		t.Fatalf("admin link became %q", shop)
 	}
@@ -77,9 +72,8 @@ func TestReconnectCancelsPendingDisconnectErasure(t *testing.T) {
 	w.settle()
 	w.sync(shop, "orders")
 	contacts := ports.MustGet[contracts.Contacts](w.env.Deps.Ports)
-	if _, err := contacts.FindByPhone(w.ctx, w.tid, "+8801711000091"); err != nil {
-		t.Fatalf("the channel buyer was not imported: %v", err)
-	}
+	_, err := contacts.FindByPhone(w.ctx, w.tid, "+8801711000091")
+	must.NoErr(t, err, "the channel buyer was not imported")
 	before := w.conn(shop)
 	w.simCtl(shop).FailNext("revoke", errors.New("simulate: the platform keeps the account installable"))
 	// disconnect, and connect the same account again before any job ran (no settle in between)
@@ -89,19 +83,14 @@ func TestReconnectCancelsPendingDisconnectErasure(t *testing.T) {
 		t.Fatalf("connect again %s", back)
 	}
 	w.settle()
-	reqs := testkit.JSON[struct {
-		Data []connect.PrivacyRequest `json:"data"`
-	}](t, w.call("GET", "/v1/connect/privacy?connection_id="+shop.String(), nil, 200)).Data
+	reqs := testkit.Data[connect.PrivacyRequest](t, w.call("GET", "/v1/connect/privacy?connection_id="+shop.String(), nil, 200))
 	if len(reqs) != 1 || reqs[0].Kind != "disconnect_erasure" || reqs[0].Status != "cancelled" || reqs[0].CancelledAt == nil ||
 		reqs[0].ContactsErased != 0 || !strings.Contains(reqs[0].Error, "connected again") {
 		t.Fatalf("privacy requests after connecting again %+v", reqs)
 	}
-	if _, err := contacts.FindByPhone(w.ctx, w.tid, "+8801711000091"); err != nil {
-		t.Fatalf("the buyer was erased after the owner connected again: %v", err)
-	}
-	filtered := testkit.JSON[struct {
-		Data []connect.PrivacyRequest `json:"data"`
-	}](t, w.call("GET", "/v1/connect/privacy?status=cancelled", nil, 200)).Data
+	_, err = contacts.FindByPhone(w.ctx, w.tid, "+8801711000091")
+	must.NoErr(t, err, "the buyer was erased after the owner connected again")
+	filtered := testkit.Data[connect.PrivacyRequest](t, w.call("GET", "/v1/connect/privacy?status=cancelled", nil, 200))
 	if len(filtered) != 1 {
 		t.Fatalf("status filter cancelled: %+v", filtered)
 	}
@@ -115,30 +104,23 @@ func TestReconnectCancelsPendingDisconnectErasure(t *testing.T) {
 	}
 
 	// a job picked up before the revive committed (it read the request as received) re-checks the connection
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.privacy_requests SET status='received', cancelled_at=NULL, error='' WHERE id=$1`, reqs[0].ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := connect.ProcessPrivacy(w.ctx, mod, w.tid, reqs[0].ID); err != nil {
-		t.Fatal(err)
-	}
+	}))
+	must.NoErr(t, connect.ProcessPrivacy(w.ctx, mod, w.tid, reqs[0].ID))
 	if again := privacyByID(t, w, reqs[0].ID); again.Status != "cancelled" {
 		t.Fatalf("a job of a revived connection erased: %+v", again)
 	}
-	if _, err := contacts.FindByPhone(w.ctx, w.tid, "+8801711000091"); err != nil {
-		t.Fatalf("the buyer was erased by the late job: %v", err)
-	}
+	_, err = contacts.FindByPhone(w.ctx, w.tid, "+8801711000091")
+	must.NoErr(t, err, "the buyer was erased by the late job")
 
 	// a disconnect whose erasure ran stays erased: connecting again later does not bring the request back
 	w.simCtl(shop).FailNext("revoke", errors.New("simulate: the platform keeps the account installable"))
 	w.call("DELETE", "/v1/connect/connections/"+shop.String(), nil, 200)
 	w.settle()
 	var done connect.PrivacyRequest
-	for _, r := range testkit.JSON[struct {
-		Data []connect.PrivacyRequest `json:"data"`
-	}](t, w.call("GET", "/v1/connect/privacy?connection_id="+shop.String()+"&status=completed", nil, 200)).Data {
+	for _, r := range testkit.Data[connect.PrivacyRequest](t, w.call("GET", "/v1/connect/privacy?connection_id="+shop.String()+"&status=completed", nil, 200)) {
 		done = r
 	}
 	if done.Status != "completed" || done.ContactsErased != 1 {
@@ -153,9 +135,7 @@ func TestReconnectCancelsPendingDisconnectErasure(t *testing.T) {
 
 func privacyByID(t *testing.T, w *world, id uuid.UUID) connect.PrivacyRequest {
 	t.Helper()
-	for _, r := range testkit.JSON[struct {
-		Data []connect.PrivacyRequest `json:"data"`
-	}](t, w.call("GET", "/v1/connect/privacy", nil, 200)).Data {
+	for _, r := range testkit.Data[connect.PrivacyRequest](t, w.call("GET", "/v1/connect/privacy", nil, 200)) {
 		if r.ID == id {
 			return r
 		}
@@ -171,10 +151,9 @@ func privacyByID(t *testing.T, w *world, id uuid.UUID) connect.PrivacyRequest {
 // callback is bound to the starting browser and connects at once, without the owner's confirmation.
 func TestCrossOriginConsentBinding(t *testing.T) {
 	w := newWorld(t)
-	if _, err := w.env.Deps.Settings.Set(w.ctx, nil, connect.ModuleID, map[string]any{"callback_base_url": "https://api.owletly.test",
-		"console_url": "https://app.owletly.example/apps"}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.Deps.Settings.Set(w.ctx, nil, connect.ModuleID, map[string]any{"callback_base_url": "https://api.owletly.test",
+		"console_url": "https://app.owletly.example/apps"}, "test")
+	must.NoErr(t, err)
 	start := func(hdr ...string) (*http.Cookie, connect.StartResult) {
 		t.Helper()
 		rec := w.env.Do(t, "POST", "/v1/connect/connections", w.owner, map[string]any{"platform": "shopify", "return_path": "/apps"}, hdr...)
@@ -246,9 +225,7 @@ func TestResumeQueuesTheCatchUpAtOnce(t *testing.T) {
 	oid := *w.orderLinks(shop)[ext].OrderID
 	shipped := func(tracking string) bool {
 		o, err := w.simCtlProvider(shop).GetOrder(w.ctx, ext)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, f := range o.Fulfillments {
 			if f.TrackingNumber == tracking {
 				return true
@@ -294,14 +271,11 @@ func TestDisconnectErasureWaitsForAConcurrentRevive(t *testing.T) {
 	w.settle()
 	w.sync(shop, "orders")
 	contacts := ports.MustGet[contracts.Contacts](w.env.Deps.Ports)
-	if _, err := contacts.FindByPhone(w.ctx, w.tid, "+8801711000092"); err != nil {
-		t.Fatalf("the channel buyer was not imported: %v", err)
-	}
+	_, err := contacts.FindByPhone(w.ctx, w.tid, "+8801711000092")
+	must.NoErr(t, err, "the channel buyer was not imported")
 	w.simCtl(shop).FailNext("revoke", errors.New("simulate: the platform keeps the account installable"))
 	w.call("DELETE", "/v1/connect/connections/"+shop.String(), nil, 200) // queues the erasure; no settle
-	reqs := testkit.JSON[struct {
-		Data []connect.PrivacyRequest `json:"data"`
-	}](t, w.call("GET", "/v1/connect/privacy?connection_id="+shop.String(), nil, 200)).Data
+	reqs := testkit.Data[connect.PrivacyRequest](t, w.call("GET", "/v1/connect/privacy?connection_id="+shop.String(), nil, 200))
 	if len(reqs) != 1 || reqs[0].Status != "received" {
 		t.Fatalf("disconnect erasure %+v", reqs)
 	}
@@ -336,16 +310,11 @@ func TestDisconnectErasureWaitsForAConcurrentRevive(t *testing.T) {
 	case <-time.After(400 * time.Millisecond):
 	}
 	close(release)
-	if err := <-revived; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-job; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-revived)
+	must.NoErr(t, <-job)
 	if got := privacyByID(t, w, reqs[0].ID); got.Status != "cancelled" || got.ContactsErased != 0 {
 		t.Fatalf("the erasure overwrote the revive's cancellation: %+v", got)
 	}
-	if _, err := contacts.FindByPhone(w.ctx, w.tid, "+8801711000092"); err != nil {
-		t.Fatalf("the buyer was erased although the owner connected again: %v", err)
-	}
+	_, err = contacts.FindByPhone(w.ctx, w.tid, "+8801711000092")
+	must.NoErr(t, err, "the buyer was erased although the owner connected again")
 }

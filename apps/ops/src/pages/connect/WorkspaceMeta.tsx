@@ -1,0 +1,429 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { BellRing, RefreshCw, Unplug } from 'lucide-react'
+import { Badge, Button, Checkbox, DataTable, DateTime, FormDialog, Skeleton, TextField, Tooltip, buttonClass, cn, type Column } from '@owletly/ui'
+import { ProblemNotice } from '../../components/QueryState'
+import { NO_PERMISSION, useCan } from '../../lib/access'
+import {
+  STATUS_LABEL,
+  platformLook,
+} from '../../lib/connect'
+import {
+  META_CHANNEL_LABEL,
+  channelSummary,
+  metaWorkspaceProblems,
+  type MetaWorkspaceRow,
+} from '../../lib/metaHealth'
+import {
+  META_APP_SOURCE_LABEL,
+  metaAssetProblems,
+  type MetaAssetView,
+  type MetaLoginView,
+} from '../../lib/connectReads'
+import { privacyReviewOverdue } from '../../lib/connectConnections'
+import { count, plural, shortId } from '../../lib/format'
+import { useTenantLookup } from '../../lib/tenants'
+import { useTenantMeta } from './data'
+import { ResolveReviewDialog, ReviewActions, type ReviewChoice } from './PrivacyReview'
+import { Fact, OutcomeLine, Provenance, ReasonDialog, useRunAction, type ConnectCtx, type Outcome, SrOnlyHeader } from './shared'
+
+type Pending =
+  | { kind: 'disconnect'; label: string; input: Record<string, unknown> }
+  | { kind: 'resubscribe' | 'refresh'; label: string; input: Record<string, unknown> }
+  | null
+
+const LOGIN_KIND: Record<string, string> = { whatsapp: 'WhatsApp business', facebook: 'Facebook Login for Business' }
+
+export function WorkspaceMeta({ ctx, tenantId, health, channelsRead, metaRead }: { ctx: ConnectCtx; tenantId: string; health: MetaWorkspaceRow | null; channelsRead: boolean; metaRead: boolean }) {
+  const { byId } = useTenantLookup()
+  const t = byId.get(tenantId)
+  const q = useTenantMeta(tenantId)
+  const v = q.data
+  const can = useCan()
+  const canRun = can('ops.action.run')
+  const run = useRunAction('closer')
+  const [pending, setPending] = useState<Pending>(null)
+  const [capiOpen, setCapiOpen] = useState(false)
+  const [review, setReview] = useState<ReviewChoice | null>(null)
+  const [outcome, setOutcome] = useState<Outcome>(null)
+  const name = t?.name ?? shortId(tenantId)
+  const now = q.dataUpdatedAt || ctx.now
+  const inbox = health?.channels ? channelSummary(health.channels) : ''
+
+  const runQuiet = async (key: string, input: Record<string, unknown>, done: string) => {
+    setOutcome(null)
+    try {
+      const res = await run(key, { input, tenant_id: tenantId })
+      const warnings = ((res.result as { warnings?: unknown } | undefined)?.warnings ?? []) as string[]
+      setOutcome({ tone: 'ok', text: warnings.length ? `${done} With warnings: ${warnings.join('; ')}` : done })
+    } catch (e) {
+      setOutcome({ tone: 'down', text: 'Refused.', error: e })
+    }
+  }
+
+  const assetCols: Column<MetaAssetView>[] = [
+    {
+      id: 'name',
+      header: 'Asset',
+      cell: (a) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-fg">{a.name || shortId(a.id)}</span>
+          <span className="text-xs text-fg-subtle">{META_CHANNEL_LABEL[a.channel] ?? a.channel}</span>
+        </span>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'State',
+      cell: (a) => {
+        const p = metaAssetProblems(a, now)
+        return (
+          <span className="flex flex-col items-start gap-0.5">
+            <Badge tone={a.status === 'active' ? (p.length ? 'degraded' : 'ok') : a.status === 'disconnected' ? 'neutral' : 'degraded'}>{a.status}</Badge>
+            {p.length ? <span className="text-xs text-degraded">{p.join(', ')}</span> : null}
+          </span>
+        )
+      },
+    },
+    {
+      id: 'token',
+      header: 'Token',
+      hideOnMobile: true,
+      cell: (a) => (
+        <span className="flex flex-col text-xs">
+          <span className="font-mono text-fg">{a.token_hint ?? '—'}</span>
+          {a.status === 'disconnected' ? (
+            <span className="text-fg-subtle">Token deleted</span>
+          ) : (
+            <span className={a.reauth_required || !a.token_valid ? 'text-down' : 'text-fg-subtle'}>
+              {a.reauth_required ? 'Owner must reconnect' : !a.token_valid ? 'Invalid' : 'Valid'}
+              {a.token_expires_at ? (
+                <>
+                  , expires <DateTime value={a.token_expires_at} format="date" />
+                </>
+              ) : ', does not expire'}
+            </span>
+          )}
+          {a.token_checked_at ? (
+            <span className="text-fg-subtle">
+              Checked <DateTime value={a.token_checked_at} format="relative" />
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      id: 'sub',
+      header: 'Webhooks',
+      hideOnMobile: true,
+      cell: (a) => (
+        <span className="text-xs text-fg-muted" title={a.subscribed_fields.join(', ')}>
+          {a.subscription_state}
+          {a.subscribed_fields.length ? `, ${plural(a.subscribed_fields.length, 'field')}` : ''}
+          {a.registration_state !== 'not_applicable' ? (
+            <span className="block">
+              number {a.registration_state}
+              {a.register_by && a.registration_state === 'pending' ? (
+                <>
+                  {' '}
+                  by <DateTime value={a.register_by} format="date" />
+                </>
+              ) : null}
+            </span>
+          ) : null}
+          {a.info.quality_rating ? <span className="block">quality {a.info.quality_rating.toLowerCase()}</span> : null}
+          {a.last_error ? <span className="block break-words text-down">{a.last_error}</span> : null}
+        </span>
+      ),
+    },
+    {
+      id: 'act',
+      header: <SrOnlyHeader>Actions</SrOnlyHeader>,
+      align: 'right',
+      cell: (a) =>
+        a.status !== 'disconnected' && a.channel_account_id ? (
+          <span className="flex justify-end gap-1">
+            <Button size="sm" variant="ghost" disabled={!canRun} onClick={() => setPending({ kind: 'resubscribe', label: a.name, input: { channel_account_id: a.channel_account_id } })} aria-label={`Re-subscribe ${a.name}`}>
+              Re-subscribe
+            </Button>
+            <Button size="sm" variant="ghost" disabled={!canRun} className="text-down" onClick={() => setPending({ kind: 'disconnect', label: a.name, input: { channel_account_id: a.channel_account_id } })} aria-label={`Disconnect ${a.name}`}>
+              Disconnect
+            </Button>
+          </span>
+        ) : null,
+    },
+  ]
+
+  const loginCols: Column<MetaLoginView>[] = [
+    {
+      id: 'kind',
+      header: 'Login',
+      cell: (l) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="text-fg">{LOGIN_KIND[l.kind] ?? l.kind}</span>
+          <span className="truncate text-xs text-fg-subtle">{l.business_name ?? <span className="font-mono">{l.external_id}</span>}</span>
+        </span>
+      ),
+    },
+    { id: 'status', header: 'Status', cell: (l) => <Badge tone={l.status === 'active' ? 'ok' : l.status === 'reauth_required' ? 'down' : 'neutral'}>{l.status === 'reauth_required' ? 'Reconnect needed' : l.status}</Badge> },
+    {
+      id: 'token',
+      header: 'Token',
+      hideOnMobile: true,
+      cell: (l) => (
+        <span className="flex flex-col text-xs">
+          <span className="font-mono text-fg">{l.token_hint ?? '—'}</span>
+          <span className="text-fg-subtle">{l.token_type ? l.token_type.toLowerCase().replace(/_/g, ' ') : ''}</span>
+          {l.last_error ? <span className="break-words text-down">{l.last_error}</span> : null}
+        </span>
+      ),
+    },
+    {
+      id: 'exp',
+      header: 'Token expires',
+      cell: (l) =>
+        l.expires_at ? (
+          <span className={cn('text-xs', Date.parse(l.expires_at) - now < 7 * 86_400_000 ? 'text-degraded' : 'text-fg-muted')}>
+            <DateTime value={l.expires_at} format="date" />
+          </span>
+        ) : (
+          <span className="text-xs text-fg-subtle">Never (system user)</span>
+        ),
+    },
+    { id: 'scopes', header: 'Permissions', hideOnMobile: true, cell: (l) => <span className="text-xs text-fg-muted" title={l.scopes.join(', ')}>{plural(l.scopes.length, 'permission')}</span> },
+    {
+      id: 'act',
+      header: <SrOnlyHeader>Actions</SrOnlyHeader>,
+      align: 'right',
+      cell: (l) =>
+        l.status !== 'disconnected' ? (
+          <span className="flex justify-end gap-1">
+            <Button size="sm" variant="ghost" disabled={!canRun} onClick={() => setPending({ kind: 'refresh', label: 'this login', input: { login_id: l.id } })}>
+              Check tokens
+            </Button>
+            <Button size="sm" variant="ghost" disabled={!canRun} className="text-down" onClick={() => setPending({ kind: 'disconnect', label: 'this login and its assets', input: { login_id: l.id } })}>
+              Disconnect
+            </Button>
+          </span>
+        ) : null,
+    },
+  ]
+
+  return (
+    <section aria-labelledby="cx-meta-one" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="cx-meta-one" className="font-display text-lg font-medium text-fg">
+            {name}
+          </h2>
+          <p className="text-sm text-fg-muted">
+            {inbox ? `Inbox: ${inbox} connected. ` : ''}
+            {health && health.assets
+              ? `${plural(health.assets, 'asset')} connected with one click. ${metaWorkspaceProblems(health).join('. ') || 'Tokens and webhooks are fine.'}`
+              : !metaRead
+                ? 'closer’s one-click health does not cover this workspace (its list is capped or could not be read): its one-click assets are listed below.'
+                : inbox
+                  ? 'None with one click: no Meta login, token or webhook subscription to check.'
+                  : channelsRead
+                    ? 'closer reports no Meta channel for this workspace.'
+                    : 'closer reports no one-click Meta asset for this workspace; its inbox channels could not be read.'}
+          </p>
+        </div>
+        <Link to={`/tenants/${tenantId}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+          Open the tenant
+        </Link>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Tooltip content={!canRun ? NO_PERMISSION : 'Subscribe Owletly’s app to every Page and WhatsApp account of the workspace again.'}>
+          <span className="inline-flex">
+            <Button size="sm" variant="secondary" icon={<BellRing />} disabled={!canRun} onClick={() => setPending({ kind: 'resubscribe', label: 'every asset', input: {} })}>
+              Re-subscribe all
+            </Button>
+          </span>
+        </Tooltip>
+        <Tooltip content={!canRun ? NO_PERMISSION : 'debug_token every login, re-derive and re-seal page tokens, repair subscriptions, retry a pending WhatsApp registration.'}>
+          <span className="inline-flex">
+            <Button size="sm" variant="secondary" icon={<RefreshCw />} disabled={!canRun} onClick={() => setPending({ kind: 'refresh', label: 'every login', input: {} })}>
+              Check all tokens
+            </Button>
+          </span>
+        </Tooltip>
+        <Tooltip content={!canRun ? NO_PERMISSION : undefined}>
+          <span className="inline-flex">
+            <Button size="sm" variant="secondary" disabled={!canRun} onClick={() => setCapiOpen(true)}>
+              Resend Conversions API events…
+            </Button>
+          </span>
+        </Tooltip>
+        <Tooltip content={!canRun ? NO_PERMISSION : undefined}>
+          <span className="inline-flex">
+            <Button size="sm" variant="danger" icon={<Unplug />} disabled={!canRun} onClick={() => setPending({ kind: 'disconnect', label: 'every Meta login and asset', input: { all: true } })}>
+              Disconnect everything…
+            </Button>
+          </span>
+        </Tooltip>
+      </div>
+      <OutcomeLine outcome={outcome} />
+
+      {q.isPending ? (
+        <Skeleton className="h-32" />
+      ) : q.isError ? (
+        <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} compact />
+      ) : v ? (
+        <>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border border-line px-3 py-2.5 sm:grid-cols-4">
+            <Fact label="One-click Meta connect" value={v.enabled ? 'On' : <span className="text-degraded">Off (closer.meta_connect)</span>} />
+            <Fact label="Meta app in use" value={v.app_source ? (META_APP_SOURCE_LABEL[v.app_source] ?? v.app_source) : v.app_ready ? 'Ready' : <span className="text-degraded">Not configured</span>} />
+            <Fact
+              label="Conversions API"
+              value={
+                <>
+                  {v.capi.enabled ? (v.capi.mode === 'all_orders' ? 'Every order' : v.capi.mode === 'meta_sources' ? 'Meta-sourced orders' : 'Off') : 'Off'}
+                  <span className="block text-xs text-fg-subtle">
+                    24 h: {count(v.capi.sent_24h)} sent, <span className={v.capi.failed_24h ? 'text-down' : undefined}>{count(v.capi.failed_24h)} failed</span>, {count(v.capi.pending)} waiting
+                  </span>
+                </>
+              }
+            />
+            <Fact label="Graph API version" value={<span className="font-mono">{v.graph_version ?? '—'}</span>} />
+          </dl>
+          {v.warnings.length ? <p className="text-xs text-degraded">{v.warnings.join(' ')}</p> : null}
+
+          {v.catalog_connections.length ? (
+            <div className="flex flex-col gap-2">
+              <h3 className="text-sm font-medium text-fg">Meta catalog connections (connect)</h3>
+              <ul className="divide-y divide-line rounded-md border border-line">
+                {v.catalog_connections.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                    <span className="min-w-0 flex-1">
+                      <Link to={`/connect?tab=connections&tenant=${tenantId}&conn=${c.id}`} className="text-sm text-fg underline-offset-2 hover:underline">
+                        {c.external_account_name || c.display_name || platformLook(c.platform).short}
+                      </Link>
+                      <span className="block text-xs text-fg-subtle">
+                        {STATUS_LABEL[c.status] ?? c.status}
+                        {c.privacy_review ? ` · waiting for a privacy review (request ${c.privacy_review.ref})` : ''}
+                        {c.privacy_review?.disconnected_at ? (
+                          <>
+                            {' '}
+                            · disconnected automatically <DateTime value={c.privacy_review.disconnected_at} format="date" />
+                          </>
+                        ) : null}
+                        {c.privacy_review?.due_at ? (
+                          <>
+                            {' '}
+                            · decide by <DateTime value={c.privacy_review.due_at} format="date" />
+                          </>
+                        ) : null}
+                      </span>
+                    </span>
+                    {c.privacy_review && privacyReviewOverdue(c.privacy_review) ? <Badge tone="down">Review overdue</Badge> : null}
+                    {c.privacy_review ? <ReviewActions review={{ tenant_id: tenantId, connection_id: c.id, platform: c.platform, ref: c.privacy_review.ref }} onPick={setReview} /> : null}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-fg-subtle">Disconnecting Meta here does not touch them: they are connections of the shop’s catalog.</p>
+            </div>
+          ) : null}
+
+          <div>
+            <h3 className="mb-2 text-sm font-medium text-fg">Pages, Instagram accounts and numbers</h3>
+            <div className="min-w-0">
+              <DataTable columns={assetCols} rows={v.assets} getRowId={(a) => a.id} density="compact" caption="Meta assets" empty="None connected." />
+            </div>
+          </div>
+          <div>
+            <h3 className="mb-2 text-sm font-medium text-fg">Logins and their tokens</h3>
+            <div className="min-w-0">
+              <DataTable columns={loginCols} rows={v.logins} getRowId={(l) => l.id} density="compact" caption="Meta logins" empty="None." />
+            </div>
+          </div>
+          <Provenance>From closer’s Meta connect, as it stands now. Reading it was recorded in this workspace’s audit log. Only masked token hints and ids are shown, never the person behind a login.</Provenance>
+        </>
+      ) : null}
+
+      <ReasonDialog
+        open={pending !== null}
+        onClose={() => setPending(null)}
+        tone={pending?.kind === 'disconnect' ? 'danger' : 'default'}
+        title={pending?.kind === 'disconnect' ? `Disconnect ${pending.label}?` : pending?.kind === 'refresh' ? `Check the tokens of ${pending.label}?` : `Re-subscribe ${pending?.label ?? ''}?`}
+        description={
+          pending?.kind === 'disconnect'
+            ? 'Webhooks are unsubscribed, the sealed tokens and PINs are deleted and the inbox channels are disconnected (a Page takes its Instagram account along). Conversations, messages and orders stay. The owner connects again from Apps & channels.'
+            : pending?.kind === 'refresh'
+              ? 'Asks Meta whether each token is still valid, re-seals it with the current vault key and repairs missing webhook subscriptions. An invalid login asks the owner to reconnect.'
+              : 'Subscribes Owletly’s Meta app to the webhooks again (messages, postbacks, referrals, deliveries, reads, feed).'
+        }
+        requireText={pending?.kind === 'disconnect' ? (t?.slug ?? undefined) : undefined}
+        reasonRequired={pending?.kind === 'disconnect'}
+        confirmLabel={pending?.kind === 'disconnect' ? 'Disconnect' : pending?.kind === 'refresh' ? 'Check tokens' : 'Re-subscribe'}
+        onConfirm={async (reason) => {
+          if (!pending) return
+          if (pending.kind === 'disconnect') {
+            await run('closer.meta_disconnect', { input: { ...pending.input, reason }, tenant_id: tenantId, confirm: true, reason })
+            setOutcome({ tone: 'ok', text: `Disconnected ${pending.label}.` })
+          } else {
+            const key = pending.kind === 'refresh' ? 'closer.meta_refresh_tokens' : 'closer.meta_resubscribe'
+            setPending(null)
+            await runQuiet(key, pending.input, pending.kind === 'refresh' ? 'Tokens checked.' : 'Webhooks subscribed again.')
+            return
+          }
+          setPending(null)
+        }}
+      />
+      <CapiDialog
+        open={capiOpen}
+        onClose={() => setCapiOpen(false)}
+        workspace={name}
+        onRun={async (input, reason) => {
+          const res = await run('closer.capi_resend', { input, tenant_id: tenantId, reason: reason || undefined })
+          const r = (res.result ?? {}) as Record<string, unknown>
+          setOutcome({ tone: 'ok', text: `Conversions API events queued again${typeof r.queued === 'number' ? `: ${r.queued}` : ''}. Meta deduplicates on the event id.` })
+        }}
+      />
+      <ResolveReviewDialog choice={review} onClose={() => setReview(null)} />
+    </section>
+  )
+}
+
+function CapiDialog({ open, onClose, workspace, onRun }: { open: boolean; onClose: () => void; workspace: string; onRun: (input: Record<string, unknown>, reason: string) => Promise<void> }) {
+  const [orderId, setOrderId] = useState('')
+  const [hours, setHours] = useState('24')
+  const [failedOnly, setFailedOnly] = useState(true)
+  const [reason, setReason] = useState('')
+  const [running, setRunning] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const h = Number(hours)
+  const invalid = !orderId.trim() && (!Number.isInteger(h) || h < 1 || h > 168)
+  return (
+    <FormDialog
+      open={open}
+      onClose={onClose}
+      title={`Resend Conversions API events for ${workspace}`}
+      description="One order, or every event of the last hours (at most 168: Meta refuses events older than 7 days). Meta deduplicates on the event id, so a resend never double counts."
+      lockCancel={false}
+      form={false}
+      submitLabel="Resend"
+      pending={running}
+      submitDisabled={invalid}
+      onSubmit={async () => {
+        setRunning(true)
+        setError(null)
+        try {
+          await onRun(orderId.trim() ? { order_id: orderId.trim(), failed_only: failedOnly } : { since_hours: h, failed_only: failedOnly }, reason.trim())
+          onClose()
+        } catch (e) {
+          setError(e)
+        } finally {
+          setRunning(false)
+        }
+      }}
+    >
+      <TextField label="Order id" help="Leave empty to resend by time instead." value={orderId} className="font-mono" spellCheck={false} onChange={(e) => setOrderId(e.target.value)} placeholder="01a2…" />
+      <TextField label="Last hours" error={!orderId.trim() && invalid ? 'Between 1 and 168.' : undefined} type="number" min={1} max={168} value={hours} disabled={Boolean(orderId.trim())} onChange={(e) => setHours(e.target.value)} />
+      <Checkbox label="Only events that failed" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} />
+      <TextField label="Reason" help="Optional. Recorded in the audit log." value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+      {error ? <ProblemNotice error={error} compact /> : null}
+    </FormDialog>
+  )
+}

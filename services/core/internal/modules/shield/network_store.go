@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,14 +74,21 @@ type purgeResult struct {
 	Orders   int64 `json:"orders"`
 	Reports  int64 `json:"reports"`
 	Routes   int64 `json:"routes"`
+	Devices  int64 `json:"devices"` // device sightings (beta D6), kept 30 days
+	// DeviceKeys: workspaces' assessments whose device pseudonym was forgotten (purgeNow only).
+	DeviceKeys int64 `json:"device_keys,omitempty"`
 }
 
-// purgeNetwork applies retention (network_max_age_days) across the network ledger.
-func purgeNetwork(ctx context.Context, database *db.DB, before, now time.Time) (purgeResult, error) {
+// purgeNetwork applies retention across the network ledger: network_max_age_days (before) to outcomes, placements,
+// reports and routes, the device pseudonym's 30 days (devicesBefore, contracts.DeviceKeyRetention) to device sightings.
+func purgeNetwork(ctx context.Context, database *db.DB, before, devicesBefore, now time.Time) (purgeResult, error) {
 	var r purgeResult
 	err := database.InTenantTx(ctx, routingScope, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT outcomes, orders, reports, routes FROM shield.net_purge($1, $2)`, before, now).
-			Scan(&r.Outcomes, &r.Orders, &r.Reports, &r.Routes)
+		if err := tx.QueryRow(ctx, `SELECT outcomes, orders, reports, routes FROM shield.net_purge($1, $2)`, before, now).
+			Scan(&r.Outcomes, &r.Orders, &r.Reports, &r.Routes); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT shield.net_purge_devices($1)`, devicesBefore).Scan(&r.Devices)
 	})
 	return r, err
 }
@@ -99,15 +105,17 @@ type networkStats struct {
 	Orders       int64 `json:"orders"`
 	Reports      int64 `json:"active_reports"`
 	Contributors int64 `json:"contributors"`
+	Devices      int64 `json:"devices"` // device sightings (beta D6)
 }
 
 func netStats(ctx context.Context, database *db.DB) (networkStats, error) {
 	var s networkStats
 	err := database.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT outcomes, orders, reports, contributors FROM shield.net_stats()`).
-			Scan(&s.Outcomes, &s.Orders, &s.Reports, &s.Contributors)
+		if err := tx.QueryRow(ctx, `SELECT outcomes, orders, reports, contributors FROM shield.net_stats()`).
+			Scan(&s.Outcomes, &s.Orders, &s.Reports, &s.Contributors); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT shield.net_device_stats()`).Scan(&s.Devices)
 	})
 	return s, err
 }
-
-var errNoRoute = errors.New("shield: unknown provider reference")

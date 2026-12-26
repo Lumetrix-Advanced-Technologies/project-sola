@@ -33,3 +33,21 @@ describe('closer.attachmentImage', () => {
     expect(err).toMatchObject({ status: 404, code: 'media_unavailable' })
   })
 })
+
+// Beta D5: the owner's training-data opt-in is one PUT of {opted_in} on /v1/closer/training-consent; the view says
+// whether the programme is open and whether the opt-in is in effect.
+describe('closer.training consent', () => {
+  it('reads and sets the opt-in', async () => {
+    const view = { available: true, opted_in: true, effective: true }
+    const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } }))
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: fetch as unknown as typeof globalThis.fetch })
+    expect(await closer.setTrainingConsent(c, true)).toEqual(view)
+    const [url, init] = fetch.mock.calls[0]!
+    expect(String(url)).toBe('https://api.test/v1/closer/training-consent')
+    expect(init!.method).toBe('PUT')
+    expect(JSON.parse(String(init!.body))).toEqual({ opted_in: true })
+    expect(await closer.getTrainingConsent(c)).toEqual(view)
+    expect(String(fetch.mock.calls[1]![0])).toBe('https://api.test/v1/closer/training-consent')
+    expect(closerKeys.trainingConsent()).toEqual(['closer', 'training-consent'])
+  })
+})

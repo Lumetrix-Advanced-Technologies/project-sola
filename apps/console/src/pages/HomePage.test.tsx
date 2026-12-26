@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
-import { fakeApi, me, renderAt } from '../modules/payments/test/harness'
+import { fakeApi, me, renderAt } from '../test/harness'
 import { HomePage } from './HomePage'
 
 /** The week's sales as GET /v1/sales/stats answers it, in the given currency (and day zone; none from older servers). */
@@ -139,6 +139,21 @@ describe('<HomePage> follows the workspace clock, pack and currency', () => {
     expect(await screen.findByText(/Calls: 3 confirmed, 1 not answered\./)).toBeInTheDocument()
     expect(await screen.findByText(/money in AUD\.$/)).toBeInTheDocument()
     expect(screen.queryByText(/of return fees avoided/)).not.toBeInTheDocument()
+  })
+
+  // BUG-1502: shield's figures are the whole workspace's and a branch-scoped member is refused them (403
+  // branch_forbidden): the home page does not ask for them, so it shows no failed Order risk card either
+  it('does not ask a branch-scoped member’s shield for the workspace’s figures', async () => {
+    const body = { ...me({ roles: ['branch_manager'], permissions: ['sales.read', 'shield.read'], pack: 'BD' }), branch_ids: ['b-ctg'] }
+    const { client, calls } = fakeApi([
+      ({ path }) => (path === '/v1/identity/me' ? { body } : undefined),
+      ({ path }) => (path === '/v1/sales/stats' ? { body: salesStats('BDT') } : undefined),
+    ])
+    renderAt(<HomePage />, { path: '/', client, roles: ['branch_manager'] })
+    expect(await screen.findByText(/Figures in Dhaka time/)).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/v1/sales/stats')).toBe(true)
+    expect(calls.some((c) => c.path === '/v1/shield/stats')).toBe(false)
+    expect(screen.queryByText(/Order risk/)).not.toBeInTheDocument()
   })
 
   it('a Bangladesh workspace keeps Dhaka time and its Bengali date line', async () => {

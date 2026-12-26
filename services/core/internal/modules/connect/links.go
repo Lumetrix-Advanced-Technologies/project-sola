@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -149,12 +150,10 @@ func (s *service) UpdateLink(ctx context.Context, tid, id uuid.UUID, p LinkPatch
 // ConfirmLink accepts a proposed match (or links to productID).
 func (s *service) ConfirmLink(ctx context.Context, tid, id uuid.UUID, productID *uuid.UUID) (Link, error) {
 	if productID == nil {
-		var l Link
-		if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			l, err = getLink(ctx, tx, id)
-			return err
-		}); err != nil {
+		l, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (Link, error) {
+			return getLink(ctx, tx, id)
+		})
+		if err != nil {
 			return Link{}, err
 		}
 		if l.ProductID == nil {

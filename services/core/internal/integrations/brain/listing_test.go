@@ -3,9 +3,11 @@ package brain
 import (
 	"context"
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -20,8 +22,8 @@ var panjabi = ListingProduct{Name: "Cotton Panjabi", NameBN: "সুতি প�
 func TestLocalListingsRespectLimits(t *testing.T) {
 	long := panjabi
 	long.Name = strings.Repeat("Handloom cotton panjabi ", 20)
-	res := LocalListings(ListingRequest{Product: long, Channels: ListingChannels(), Languages: []string{"en", "bn", "fr"}})
-	if res.Provider != ProviderCoreTemplate || len(res.Drafts) != len(ListingChannels())*2 {
+	res := LocalListings(ListingRequest{Product: long, Channels: listingChannels(), Languages: []string{"en", "bn", "fr"}})
+	if res.Provider != ProviderCoreTemplate || len(res.Drafts) != len(listingChannels())*2 {
 		t.Fatalf("%d drafts by %s", len(res.Drafts), res.Provider)
 	}
 	for _, d := range res.Drafts {
@@ -68,9 +70,7 @@ func TestWriteListingsCallsBrainAndSanitises(t *testing.T) {
 	defer srv.Close()
 	c := New(srv.URL, 0, nil)
 	res, err := c.WriteListings(context.Background(), ListingRequest{Product: panjabi, Channels: []string{"google_merchant"}, Languages: []string{"en"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.Product.SKU != "PJ-12" || res.Provider != "anthropic" || len(res.Drafts) != 1 {
 		t.Fatalf("request %+v result %+v", got, res)
 	}
@@ -118,4 +118,14 @@ func TestListingLLMProbe(t *testing.T) {
 	if New("", time.Second, nil).ListingLLM(context.Background()) || New("http://127.0.0.1:1", time.Second, nil).ListingLLM(context.Background()) {
 		t.Fatal("no brain is no LLM")
 	}
+}
+
+// listingChannels lists the channels the writer supports (sorted).
+func listingChannels() []string {
+	out := make([]string, 0, len(channelLimits))
+	for k := range channelLimits {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

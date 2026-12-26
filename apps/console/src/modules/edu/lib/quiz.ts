@@ -38,7 +38,7 @@ export function readyToSubmit(quiz: readonly QuizQuestion[], answers: Record<str
   return quiz.length > 0 && quiz.every((q) => q.options.some((o) => o.id === answers[q.id]))
 }
 
-export type OptionMark = 'correct' | 'wrong' | 'missed' | 'none'
+type OptionMark = 'correct' | 'wrong' | 'missed' | 'none'
 
 /**
  * How one option reads after grading: the chosen right answer is "correct", a chosen wrong one is "wrong", and the

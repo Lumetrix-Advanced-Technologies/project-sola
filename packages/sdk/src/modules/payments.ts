@@ -21,25 +21,20 @@
  * Money is `{minor, currency}`, never floats. Secrets are write-only: responses show them masked ("••••••••1234").
  */
 import type { PageParams, RequestOptions, OwletlyClient } from '../client'
-import type { Currency, ID, MoneyValue, Page, Timestamp } from '../types'
+import type { ID, MoneyValue, Page, Timestamp } from '../types'
+import type { CheckoutMethod, ConnectResult, LinkResult, NextAction, PaymentDispute, PaymentMethodInfo, PaymentMode, PaymentProvider, PaymentProviderName, PaymentRefund, PaymentStats, PaymentStatus, ProviderAccount, ProviderOverride, PublicPaymentStatus, Settlement, SettlementView, SimOutcome, SimPage, WebhookEvent } from '../generated/payments.generated'
+export type * from '../generated/payments.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
 const enc = encodeURIComponent
 const API = '/v1/payments'
 const PUBLIC = '/public/v1/payments'
-
-// ── enums ────────────────────────────────────────────────────────────────────────────────────
-
 /**
- * Payment-kind adapters a country pack can offer. Since 2026-12-02 the Bangladesh pack lists `bkash` AND `nagad`
- * (`NagadProviderName`) as first-class providers, both enabled by default (founders' decision 2026-12-02), each ready
- * once the merchant's own credentials are saved (or in simulator mode); kill flags `payments.provider.<name>.enabled`.
- * Nagad is typed separately so existing exhaustive label maps keep compiling; provider lists contain it — use
- * `AnyPaymentProvider` where both appear.
+ * Nagad (Bangladesh): a merchant's own Nagad account took shoppers' payments until the founders' decision of 2026-12-07
+ * (Nagad collects Owletly's own invoices only now); the rows of those payments still name it, and their refunds are
+ * manual (`refund_mode: 'manual'`). Part of `PaymentProviderName` since BUG-1541.
  */
-export type PaymentProviderName = 'bkash' | 'stripe'
-/** Nagad (Bangladesh): first-class next to bKash, enabled by default; refunds are manual (`refund_mode: 'manual'`). */
 export type NagadProviderName = 'nagad'
 /** Every provider name a server may return outside the dormant Bangladesh card contingency. */
 export type AnyPaymentProvider = PaymentProviderName | NagadProviderName
@@ -67,35 +62,6 @@ export type ConnectReason = 'reconnect_required'
  * override, `PaymentSettings.override`). From 2026-12-18 (BUG-0481; typed apart from `ProviderReason`).
  */
 export type OverrideReason = 'operator_override'
-/**
- * An operator's override of the workspace's payment providers (ADR-0021 §3; founders' default of 2026-12-18, BUG-0481).
- * It only ever narrows what the country pack offers: `providers` are the ones the workspace keeps, `withheld` the pack's
- * providers it takes away now (listed with reason `operator_override`). Payments already started still finish. The
- * operator is never named to the merchant. Inactive (`active: false`): none, the country pack decides.
- */
-export interface ProviderOverride {
-  active: boolean
-  providers: AnyProviderName[]
-  withheld: AnyProviderName[]
-  /** Why, as the operator wrote it for the workspace's owners. */
-  reason?: string
-  set_at?: Timestamp
-}
-/**
- * Owletly's role on a rail, for the merchant (founders' rule D-587, 2026-12-03): the business owner holds its own provider
- * account, is the seller and merchant of record and receives every shopper's payment directly; Owletly provides the
- * software only and takes no cut. Show `notice` as is.
- */
-export interface Relationship {
-  account_holder: 'merchant'
-  seller: 'merchant'
-  /** Always false: no application fee, split or commission. */
-  owletly_takes_cut: false
-  /** `stripe_full`: the merchant's own full Stripe Dashboard; `provider_panel`: the provider's merchant panel. */
-  dashboard: 'stripe_full' | 'provider_panel'
-  dashboard_url?: string
-  notice: string
-}
 /** The operator flag of the Bangladesh card contingency (default off). */
 export const BD_CARD_CONTINGENCY_FLAG = 'payments.bd_card_contingency'
 /** SSLCommerz page channels (`credentials.sslcommerz.channels`): auto = cards only while bKash or Nagad direct works. */
@@ -105,22 +71,7 @@ export type SSLCommerzChannels = 'auto' | 'cards' | 'all'
  * refunds in the provider's merchant panel, then confirms the pending manual refund in Owletly with its reference).
  */
 export type RefundMode = 'api' | 'manual'
-/** `simulator` and `test` move no real money (show a TEST badge); `live` is gated by ops (payments.live_mode). */
-export type PaymentMode = 'simulator' | 'test' | 'live'
 export type PaymentPurpose = 'order_prepayment' | 'advance_fee'
-/** The ADR-0021 state machine (+ `cancelled`: the payer gave up or the attempt was cancelled). */
-export type PaymentStatus =
-  | 'created'
-  | 'requires_action'
-  | 'authorised'
-  | 'captured'
-  | 'partially_refunded'
-  | 'refunded'
-  | 'disputed'
-  | 'failed'
-  | 'expired'
-  | 'voided'
-  | 'cancelled'
 /** Why a provider cannot take a new payment. */
 export type ProviderReason =
   | 'not_in_country_pack'
@@ -131,12 +82,8 @@ export type ProviderReason =
   | 'live_mode_gated'
   | 'platform_not_configured'
   | 'disconnected'
-export type ProviderAccountStatus = 'pending' | 'active' | 'restricted' | 'disabled'
-export type RefundStatus = 'pending' | 'succeeded' | 'failed'
 export type DisputeStatus = 'open' | 'won' | 'lost' | 'closed'
 export type WebhookStatus = 'received' | 'processed' | 'ignored' | 'failed'
-/** Checkout methods (country pack): cash on delivery needs no provider. */
-export type CheckoutMethod = 'cod' | 'bkash' | 'nagad' | 'card'
 
 /** bKash tokenized checkout APIs (credentials.bkash.api_version; BUG-0501). */
 export type BkashAPIVersion = 'v1.2.0-beta' | 'v2'
@@ -165,104 +112,6 @@ export interface BkashIPNSubscription {
 export const PAID_STATUSES: readonly PaymentStatus[] = ['captured', 'partially_refunded', 'disputed']
 export const OPEN_STATUSES: readonly PaymentStatus[] = ['created', 'requires_action', 'authorised']
 export const FINAL_STATUSES: readonly PaymentStatus[] = ['failed', 'expired', 'voided', 'refunded', 'cancelled']
-
-// ── resources ────────────────────────────────────────────────────────────────────────────────
-
-export interface NextAction {
-  type: 'redirect' | 'none'
-  /** Provider-hosted page (Stripe Checkout, bKash) or the simulator's TEST page. */
-  url?: string
-}
-
-export interface ProviderCapabilities {
-  auth_capture: boolean
-  confirm_required: boolean
-  void: boolean
-  recurring: boolean
-  three_ds: boolean
-  refund_partial: boolean
-  settlements: boolean
-  signed_webhooks: boolean
-  connected_accounts: boolean
-  hosted_checkout: boolean
-  methods: CheckoutMethod[]
-  currencies: Currency[] | null
-}
-
-/**
- * The merchant's own account on one rail (bKash / Nagad credentials, an SSLCommerz store, or a Stripe connected account
- * that is the merchant's OWN full Stripe account — Standard controller properties, D-587; from 2026-12-03 an account
- * that is not, such as a legacy Express test account, is refused: `status: 'restricted'`, `last_error:
- * 'account_not_merchant_owned'`, provider reason `reconnect_required`).
- */
-export interface ProviderAccount {
-  id: ID
-  provider: PaymentProviderName
-  mode: PaymentMode
-  status: ProviderAccountStatus
-  /** Stripe connected account `acct_…` (not a secret). */
-  external_account_id?: string
-  charges_enabled: boolean
-  payouts_enabled: boolean
-  details_submitted: boolean
-  capabilities: Partial<ProviderCapabilities>
-  /** Onboarding fields Stripe still needs (names only). */
-  requirements: string[]
-  country?: string
-  default_currency?: Currency
-  connected_at?: Timestamp
-  disconnected_at?: Timestamp
-  last_synced_at?: Timestamp
-  last_error?: string
-  created_at: Timestamp
-  updated_at: Timestamp
-  version: number
-}
-
-export interface PaymentProvider {
-  name: PaymentProviderName
-  /** Offered by the workspace's country pack. */
-  available: boolean
-  /** Enabled in settings and not killed. */
-  enabled: boolean
-  /** Credentials present / connected account can take charges / simulator mode. */
-  ready: boolean
-  /** The pack's default provider (used when a payment names none). */
-  default: boolean
-  mode: PaymentMode
-  methods: CheckoutMethod[]
-  reason?: ProviderReason
-  /** The per-provider kill switch (payments.provider.<name>.enabled) is engaged by ops. */
-  killed: boolean
-  capabilities?: ProviderCapabilities
-  account?: ProviderAccount
-  /** No real money moves (simulator or test mode): show a TEST badge. */
-  test: boolean
-  /** From 2026-12-02. */
-  refund_mode?: RefundMode
-  /**
-   * A provider of the country pack's dormant contingency (Bangladesh: `sslcommerz`), offered only while the operator
-   * switch `payments.bd_card_contingency` is on (else `reason: 'contingency_off'`). From 2026-12-03.
-   */
-  contingency?: boolean
-  /** Who holds the account and who the shopper pays (D-587). From 2026-12-03. */
-  relationship?: Relationship
-}
-
-export interface PaymentMethodInfo {
-  type: string
-  brand?: string
-  last4?: string
-  exp_month?: number
-  exp_year?: number
-}
-
-export interface SettlementView {
-  gross: MoneyValue
-  fee: MoneyValue
-  net: MoneyValue
-  exchange_rate?: string
-}
 
 export interface PaymentAttempt {
   id: ID
@@ -307,125 +156,12 @@ export interface PaymentAttempt {
   version: number
 }
 
-export interface PaymentRefund {
-  id: ID
-  attempt_id: ID
-  seq: number
-  provider_refund_id?: string
-  amount: MoneyValue
-  status: RefundStatus
-  /**
-   * `provider`: made in the provider's dashboard, found by a pull. `manual` (from 2026-12-02): a provider without a
-   * refund API (Nagad) — `pending` until the merchant confirms it with the provider's reference (`external_ref`).
-   */
-  origin: 'owletly' | 'provider' | 'manual'
-  /**
-   * The provider's reference of a confirmed manual refund (e.g. the Nagad transaction id). Sent by the API since
-   * 2026-12-12 (before, only as `provider_refund_id`, which manual refunds still carry too).
-   */
-  external_ref?: string
-  reason: string
-  failure_code?: string
-  requested_by?: string
-  created_at: Timestamp
-  updated_at: Timestamp
-  completed_at?: Timestamp
-}
-
-export interface PaymentDispute {
-  id: ID
-  attempt_id: ID
-  provider: PaymentProviderName
-  provider_dispute_id: string
-  status: DisputeStatus
-  provider_status: string
-  reason: string
-  amount: MoneyValue
-  opened_at: Timestamp
-  closed_at?: Timestamp
-  updated_at: Timestamp
-}
-
-export interface WebhookEvent {
-  id: ID
-  provider: string
-  event_id: string
-  type: string
-  provider_type: string
-  /** false: an unsigned hint (bKash) that Owletly verified by pulling. */
-  verified: boolean
-  account?: string
-  object_ref?: string
-  attempt_id?: ID
-  /** SHA-256 of the body: raw payloads are never stored. */
-  payload_digest: string
-  status: WebhookStatus
-  error?: string
-  process_count: number
-  received_at: Timestamp
-  processed_at?: Timestamp
-}
-
 export interface AttemptDetail extends PaymentAttempt {
   /** `manual` for Nagad payments (from 2026-12-02). */
   refund_mode?: RefundMode
   refunds: PaymentRefund[]
   disputes: PaymentDispute[]
   webhooks: WebhookEvent[]
-}
-
-export interface SettlementLine {
-  line_no: number
-  type: 'charge' | 'refund' | 'dispute' | 'fee' | 'adjustment'
-  attempt_id?: ID
-  payment_ref?: string
-  source_ref?: string
-  gross: MoneyValue
-  fee: MoneyValue
-  net: MoneyValue
-}
-
-export interface Settlement {
-  id: ID
-  provider: PaymentProviderName
-  provider_settlement_id: string
-  status: string
-  gross: MoneyValue
-  fees: MoneyValue
-  net: MoneyValue
-  arrival_date?: Timestamp
-  provider_created_at?: Timestamp
-  line_count: number
-  recorded_at: Timestamp
-  lines?: SettlementLine[]
-}
-
-export interface ProviderStats {
-  provider: PaymentProviderName
-  currency: Currency
-  attempts: number
-  paid: number
-  failed: number
-  volume: MoneyValue
-  refunded: MoneyValue
-  dispute_lost: MoneyValue
-  fees: MoneyValue
-  application_fees: MoneyValue
-  net: MoneyValue
-  /** 0..1 */
-  conversion_rate: number
-  /** refunded ÷ volume, 0..1 */
-  refund_rate: number
-}
-
-export interface PaymentStats {
-  from: Timestamp
-  to: Timestamp
-  attempts: number
-  by_status: Partial<Record<PaymentStatus, number>>
-  by_provider: ProviderStats[]
-  open_disputes: number
-  settlements: { provider: PaymentProviderName; count: number; net: MoneyValue; fees: MoneyValue }[]
 }
 
 /** Secrets come back masked; send a masked value back unchanged to keep it. */
@@ -496,7 +232,17 @@ export interface PaymentSettings {
       available: boolean
     }
   }
-  platform: { stripe_configured: boolean; stripe_mode: 'test' | 'live'; stripe_publishable_key?: string }
+  /**
+   * The team's platform Stripe account (never its keys). `stripe_missing` names the server environment variables it
+   * still lacks (`OWLETLY_STRIPE_SECRET_KEY`, `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET`; D-1676), so an operator knows
+   * what to add to `.env` — absent when nothing is missing. From 2026-12-22 (CRED-2).
+   */
+  platform: {
+    stripe_configured: boolean
+    stripe_mode: 'test' | 'live'
+    stripe_publishable_key?: string
+    stripe_missing?: string[]
+  }
   operator_only: string[]
   pack: {
     code: string
@@ -537,35 +283,6 @@ export interface PaymentSettingsPatch {
   }
 }
 
-export interface ConnectResult {
-  account: ProviderAccount
-  /** Stripe-hosted onboarding (or the simulator's TEST onboarding page); short-lived. */
-  onboarding_url: string
-  expires_at: Timestamp
-  test: boolean
-  /** The merchant's own full Stripe account; the merchant is the seller; Owletly takes no cut (D-587). From 2026-12-03. */
-  relationship?: Relationship
-  /**
-   * The account this connect replaced: a refused (not merchant-owned) one (from 2026-12-03), or one recorded in the other
-   * environment, a Stripe account while payments are simulated or a simulated one with Stripe (from 2026-12-13).
-   */
-  replaced_account_id?: string
-}
-
-/**
- * POST /v1/payments/providers/stripe/link (founders' C-15 option 2, from 2026-12-07): link the merchant's EXISTING Stripe
- * account instead of creating a new one. Send the browser to `authorize_url` (Stripe's Connect page; in simulator mode it
- * returns at once). Stripe sends the merchant back through Owletly to the console's connect page with
- * `?stripe=link&result=linked|not_merchant_owned|declined|failed|disabled|unavailable`. Only the merchant's own Standard
- * account is kept (D-587); refetch the providers afterwards.
- */
-export interface LinkResult {
-  authorize_url: string
-  expires_at: Timestamp
-  test: boolean
-  relationship?: Relationship
-}
-
 /**
  * `?result=` on the console's connect page after linking an existing Stripe account. `unavailable` (from 2026-12-18,
  * BUG-0481): Stripe stopped being offered to the workspace while the merchant was on Stripe (an operator override
@@ -598,48 +315,6 @@ export interface CreatePaymentLink {
   /** Optional cross-check: a different amount is refused (422 amount_mismatch), never used. */
   amount?: MoneyValue
 }
-
-/** A waiting page's view of an attempt (public, no PII). */
-export interface PublicPaymentStatus {
-  attempt_id: ID
-  status: PaymentStatus
-  paid: boolean
-  final: boolean
-  amount: MoneyValue
-  provider: PaymentProviderName
-  test: boolean
-}
-
-/** The simulator TEST page (apps/checkout `/pay/sim/:token`), shared by payments and billing sessions. */
-export interface SimPage {
-  token: string
-  /**
-   * `invoice` (from 2026-12-03): a billing renewal waiting for the customer's 3-D Secure confirmation. `portal` (from
-   * 2026-12-12): the billing portal's stand-in, with no outcomes; `redirect_url` is the way back.
-   */
-  kind: 'payment' | 'subscription' | 'onboarding' | 'invoice' | 'portal'
-  provider: string
-  owner: 'payments' | 'billing'
-  status: string
-  amount: MoneyValue
-  description?: string
-  price?: { code: string; name: string; amount: MoneyValue; interval: 'month' | 'year'; interval_count: number }
-  trial_days?: number
-  methods: CheckoutMethod[]
-  merchant?: string
-  /**
-   * Where to send the payer once finished ("" while open). Always the way back on a `portal` page; on an `onboarding`
-   * link past its expiry (`status: 'expired'`, from 2026-12-18), the refresh URL that leads to a new link.
-   */
-  redirect_url?: string
-  expires_at: Timestamp
-  outcomes: SimOutcome[]
-  test: true
-  notice: string
-  finished: boolean
-  mode: 'simulator'
-}
-export type SimOutcome = 'approve' | 'decline' | 'cancel'
 
 // ── calls ────────────────────────────────────────────────────────────────────────────────────
 

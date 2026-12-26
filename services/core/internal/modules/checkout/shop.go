@@ -19,7 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
-	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // The shop's own content on its shopper pages (BUG-0600, founders' default of 2026-12-18 for Q73). SSLCommerz's
@@ -31,12 +31,15 @@ import (
 // behalf: what is missing is a setup checklist in the console, and the Bangladesh card contingency's SSLCommerz card is
 // offered only once the list is complete. Module doc: checkout.md §3.7.
 
+// PolicyKind is one of the policy kinds a shop publishes on its pages below.
+type PolicyKind = string
+
 // Policy kinds a shop publishes on its pages.
 const (
-	PolicyTerms    = "terms"
-	PolicyRefund   = "refund"
-	PolicyPrivacy  = "privacy"
-	PolicyDelivery = "delivery"
+	PolicyTerms    PolicyKind = "terms"
+	PolicyRefund   PolicyKind = "refund"
+	PolicyPrivacy  PolicyKind = "privacy"
+	PolicyDelivery PolicyKind = "delivery"
 )
 
 // PolicyKinds is every policy a shop's pages show, in footer order.
@@ -46,17 +49,23 @@ var PolicyKinds = []string{PolicyTerms, PolicyRefund, PolicyPrivacy, PolicyDeliv
 // ones (SSLCommerz: "an unchecked checkbox before placing the order linking to the T&C, privacy and refund policies").
 var consentKinds = []string{PolicyTerms, PolicyRefund, PolicyPrivacy}
 
+// PolicySource is where a policy's text came from.
+type PolicySource = string
+
 // Policy sources.
 const (
-	SourceOwn       = "own"      // the merchant wrote it
-	SourceTemplate  = "template" // started from the plain template, blanks filled and reviewed
-	sourceWithdrawn = "withdrawn"
+	SourceOwn       PolicySource = "own"      // the merchant wrote it
+	SourceTemplate  PolicySource = "template" // started from the plain template, blanks filled and reviewed
+	sourceWithdrawn              = "withdrawn"
 )
+
+// ConsentContext is one of the constants below.
+type ConsentContext = string
 
 // Consent contexts: the checkout submit (pay-first) and the advance-fee page (shield's pay button).
 const (
-	ConsentCheckout = "checkout_submit"
-	ConsentAdvance  = "advance_pay"
+	ConsentCheckout ConsentContext = "checkout_submit"
+	ConsentAdvance  ConsentContext = "advance_pay"
 )
 
 const (
@@ -126,20 +135,20 @@ type ShopIdentity struct {
 
 // ShopPolicy is one published version of a policy.
 type ShopPolicy struct {
-	Kind        string    `json:"kind"`
-	Version     int       `json:"version"`
-	Body        string    `json:"body"`
-	Source      string    `json:"source"`
-	PublishedBy string    `json:"published_by,omitempty"`
-	PublishedAt time.Time `json:"published_at"`
+	Kind        PolicyKind   `json:"kind"`
+	Version     int          `json:"version"`
+	Body        string       `json:"body"`
+	Source      PolicySource `json:"source"`
+	PublishedBy string       `json:"published_by,omitempty"`
+	PublishedAt time.Time    `json:"published_at"`
 }
 
 // ChecklistItem is one thing the shop's pages need (the console's setup checklist).
 type ChecklistItem struct {
-	Key  string `json:"key"` // legal_name | address | phone | email | identity_number | policy.<kind>
+	Key  string `json:"key" ts:"ShopChecklistKey"` // legal_name | address | phone | email | identity_number | policy.<kind>
 	Done bool   `json:"done"`
 	// Module is where it is set: checkout (GET/PUT /v1/checkout/shop/…) or shield (merchant_identity_*).
-	Module string `json:"module"`
+	Module string `json:"module" ts:"'checkout' | 'shield'"`
 }
 
 // ShopView is the response of GET /v1/checkout/shop (and of every change to it).
@@ -156,8 +165,8 @@ type ShopView struct {
 	// Country is the workspace's country (ISO 3166-1 alpha-2); IdentityRequired: its online sellers show a business registration number
 	// (Bangladesh: DCOG 2021 ৩.১.১২, shield's merchant_identity_*), so the checklist asks for it. Elsewhere the number is
 	// shown when given but is not on the checklist.
-	Country          string `json:"country"`
-	IdentityRequired bool   `json:"identity_required"`
+	Country          string `json:"country" ts:"?"`
+	IdentityRequired bool   `json:"identity_required" ts:"?"`
 }
 
 // ShopDetailsInput is the body of PUT /v1/checkout/shop/details (every field; "" clears one).
@@ -170,23 +179,23 @@ type ShopDetailsInput struct {
 
 // PublishPolicyInput is the body of PUT /v1/checkout/shop/policies/{kind}.
 type PublishPolicyInput struct {
-	Body   string `json:"body"`
-	Source string `json:"source"` // own (default) | template
+	Body   string       `json:"body" ts:"!"`
+	Source PolicySource `json:"source"` // own (default) | template
 	// Reviewed: the merchant confirms it read the text and that it is the shop's policy (required).
-	Reviewed bool `json:"reviewed"`
+	Reviewed bool `json:"reviewed" ts:"!"`
 }
 
 // PolicyTemplate is a plain starting text for a policy, filled with the shop's own details; Blanks counts what the
 // merchant still has to fill ([[…]]).
 type PolicyTemplate struct {
-	Kind   string `json:"kind"`
-	Body   string `json:"body"`
-	Blanks int    `json:"blanks"`
+	Kind   PolicyKind `json:"kind"`
+	Body   string     `json:"body"`
+	Blanks int        `json:"blanks"`
 }
 
 // PolicyTemplates is the response of GET /v1/checkout/shop/templates.
 type PolicyTemplates struct {
-	Lang      string           `json:"lang"`
+	Lang      string           `json:"lang" ts:"'bn' | 'en'"`
 	Templates []PolicyTemplate `json:"templates"`
 }
 
@@ -202,7 +211,7 @@ type PublicSite struct {
 	Email           string            `json:"email,omitempty"`
 	Identity        *PublicIdentity   `json:"identity,omitempty"`
 	Policies        []PublicPolicyRef `json:"policies"`
-	ConsentPolicies []string          `json:"consent_policies"`
+	ConsentPolicies []PolicyKind      `json:"consent_policies"`
 }
 
 // PublicIdentity is the business identity number with its name in English and Bangla.
@@ -215,17 +224,17 @@ type PublicIdentity struct {
 
 // PublicPolicyRef names a published policy (its text: GET /public/v1/checkout/links/{token}/policies/{kind}).
 type PublicPolicyRef struct {
-	Kind        string    `json:"kind"`
-	Version     int       `json:"version"`
-	PublishedAt time.Time `json:"published_at"`
+	Kind        PolicyKind `json:"kind"`
+	Version     int        `json:"version"`
+	PublishedAt time.Time  `json:"published_at"`
 }
 
 // PublicPolicy is a policy's text as a shopper reads it.
 type PublicPolicy struct {
-	Kind        string    `json:"kind"`
-	Version     int       `json:"version"`
-	Body        string    `json:"body"`
-	PublishedAt time.Time `json:"published_at"`
+	Kind        PolicyKind `json:"kind"`
+	Version     int        `json:"version"`
+	Body        string     `json:"body"`
+	PublishedAt time.Time  `json:"published_at"`
 }
 
 // ConsentRequest is the body of POST /public/v1/checkout/links/{token}/consent (the advance-fee page, before pay).
@@ -234,12 +243,15 @@ type ConsentRequest struct {
 	// AcceptedPolicies are the versions the page showed (site.policies of site.consent_policies): they must be the ones
 	// published now (409 policies_changed otherwise), so the record names the text the shopper was offered.
 	AcceptedPolicies []PolicyVersion `json:"accepted_policies"`
+	// NetworkNoticeVersion is the shopper fraud-check notice the page shows (contracts.ShopperNoticeVersion; D-1686),
+	// kept with the consent. A version the pages never showed is not recorded.
+	NetworkNoticeVersion string `json:"network_notice_version,omitempty"`
 }
 
 // PolicyVersion is a policy as agreed to.
 type PolicyVersion struct {
-	Kind    string `json:"kind"`
-	Version int    `json:"version"`
+	Kind    PolicyKind `json:"kind"`
+	Version int        `json:"version"`
 }
 
 // Consent is one recorded consent (the dispute record; staff see it on the link).
@@ -248,12 +260,18 @@ type Consent struct {
 	LinkID        uuid.UUID       `json:"link_id"`
 	SubmissionID  *uuid.UUID      `json:"submission_id,omitempty"`
 	OrderID       *uuid.UUID      `json:"order_id,omitempty"`
-	Context       string          `json:"context"`
+	Context       ConsentContext  `json:"context"`
 	PaymentMethod string          `json:"payment_method,omitempty"`
 	Policies      []PolicyVersion `json:"policies"`
-	IP            string          `json:"ip,omitempty"`
-	UserAgent     string          `json:"user_agent,omitempty"`
-	CreatedAt     time.Time       `json:"created_at"`
+	// NetworkNoticeVersion is the shopper fraud-check notice the page showed (D-1686; "" none): shield shares an order
+	// with the Owletly network only when its checkout consent names the version recorded as current.
+	NetworkNoticeVersion string `json:"network_notice_version,omitempty"`
+	// deviceHMAC is the device pseudonym the page sent under a notice that names it (beta D6; contracts.DeviceHMAC, ""
+	// none). Never in an API answer: shield reads it through contracts.ShopperNotices.DeviceKey.
+	deviceHMAC string
+	IP         string    `json:"ip,omitempty"`
+	UserAgent  string    `json:"user_agent,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // identityNames name the business identity numbers in English and Bangla (shield's merchant_identity_type values).
@@ -561,131 +579,6 @@ func (s *service) Templates(ctx context.Context, tenantID uuid.UUID, lang string
 	return out, nil
 }
 
-// --- the shopper side ----------------------------------------------------------------------------------------------
-
-// PublicPolicy answers GET /public/v1/checkout/links/{token}/policies/{kind}: the policy's current text for whoever
-// holds a live (or used) link of the shop.
-func (s *service) PublicPolicy(ctx context.Context, token, kind string) (PublicPolicy, error) {
-	r, err := s.resolve(ctx, token, resolveOpts{AllowSubmitted: true, UsedAfterExpiry: true})
-	if err != nil {
-		return PublicPolicy{}, err
-	}
-	errNone := apperr.NotFound("policy", kind)
-	errNone.Code = "policy_not_found"
-	if !slices.Contains(PolicyKinds, kind) {
-		return PublicPolicy{}, errNone
-	}
-	var p ShopPolicy
-	var found bool
-	err = s.d.DB.InTenantReadTx(ctx, r.Link.TenantID, func(tx pgx.Tx) error {
-		ps, err := s.st.currentPolicies(ctx, tx)
-		for _, x := range ps {
-			if x.Kind == kind {
-				p, found = x, true
-			}
-		}
-		return err
-	})
-	if err != nil {
-		return PublicPolicy{}, err
-	}
-	if !found {
-		return PublicPolicy{}, errNone
-	}
-	return PublicPolicy{Kind: p.Kind, Version: p.Version, Body: p.Body, PublishedAt: p.PublishedAt}, nil
-}
-
-// errConsentRequired is the submit's field error when the shopper pays online without agreeing to the shop's
-// published terms, refund and privacy policies.
-func errConsentRequired() error {
-	return apperr.Invalid("agree to the shop's policies to pay online",
-		apperr.Field("accept_terms", "required", "tick the box to agree to the shop's terms, refund and privacy policies before paying online"))
-}
-
-// errPoliciesChanged: the versions the shopper agreed to (accepted_policies, what the page showed) are not the ones the
-// shop publishes now (one edited, withdrawn or added since the page was opened). Nothing is recorded: the page shows the
-// current policies (meta policies) and asks again, so a consent always names the text the shopper was offered.
-func errPoliciesChanged(now []PolicyVersion) error {
-	return apperr.Conflict("policies_changed", "the shop's terms, refund or privacy policy changed since this page was opened: "+
-		"show them again and ask the shopper to tick the box again (accepted_policies must name the versions published now)").WithMeta("policies", now)
-}
-
-// sameConsent reports whether the versions a page showed are the ones published now (in any order).
-func sameConsent(shown, now []PolicyVersion) bool {
-	if len(shown) != len(now) {
-		return false
-	}
-	for _, p := range now {
-		if !slices.Contains(shown, p) {
-			return false
-		}
-	}
-	return true
-}
-
-// RecordAdvanceConsent answers POST /public/v1/checkout/links/{token}/consent: the shopper on an advance-fee page agreed
-// to the shop's policies before paying (the page calls it before shield's pay, which refuses without it:
-// AdvanceConsent). recorded is false when the shop published none (there is no checkbox then).
-func (s *service) RecordAdvanceConsent(ctx context.Context, token string, in ConsentRequest, meta reqMeta) (map[string]any, error) {
-	r, err := s.resolve(ctx, token, resolveOpts{Meta: meta})
-	if err != nil {
-		return nil, err
-	}
-	l := r.Link
-	if l.Purpose != PurposeAdvanceFee {
-		return nil, apperr.Unprocessable("link_purpose_mismatch", "consent is recorded here only for an advance payment; a checkout records it with the order")
-	}
-	if err := s.hit(ctx, "consent", l, meta, r.Cfg.SubmitAttemptsPerHour); err != nil {
-		return nil, err
-	}
-	if !in.AcceptTerms {
-		return nil, errConsentRequired()
-	}
-	site, err := s.loadSite(ctx, l.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	agreed := site.consent()
-	if len(agreed) == 0 {
-		return map[string]any{"recorded": false, "policies": agreed}, nil
-	}
-	if !sameConsent(in.AcceptedPolicies, agreed) {
-		return nil, errPoliciesChanged(agreed)
-	}
-	c := Consent{ID: ids.New(), LinkID: l.ID, OrderID: l.OrderID, Context: ConsentAdvance, Policies: agreed, IP: meta.IP,
-		UserAgent: truncateRunes(meta.UserAgent, maxUserAgent), CreatedAt: s.now()}
-	if err := s.d.DB.InTenantTx(ctx, l.TenantID, func(tx pgx.Tx) error { return s.st.insertConsent(ctx, tx, l.TenantID, c) }); err != nil {
-		return nil, err
-	}
-	return map[string]any{"recorded": true, "policies": agreed, "consented_at": c.CreatedAt}, nil
-}
-
-// advanceConsent (contracts.ShopSite): whether the payer of an order's advance must agree to the shop's published
-// consent policies first, and whether a consent on the advance page names exactly the versions published now.
-func (s *service) advanceConsent(ctx context.Context, tenantID, orderID uuid.UUID) (required, given bool, err error) {
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		ps, err := s.st.currentPolicies(ctx, tx)
-		if err != nil {
-			return err
-		}
-		now := shopSite{Policies: policiesByKind(ps)}.consent()
-		if required = len(now) > 0; !required {
-			return nil
-		}
-		given, err = s.st.hasConsent(ctx, tx, orderID, ConsentAdvance, now)
-		return err
-	})
-	return required, given, err
-}
-
-func policiesByKind(ps []ShopPolicy) map[string]ShopPolicy {
-	out := make(map[string]ShopPolicy, len(ps))
-	for _, p := range ps {
-		out[p.Kind] = p
-	}
-	return out
-}
-
 // --- validation ----------------------------------------------------------------------------------------------------
 
 // shopPhoneRe is a shop's phone as people write it: digits (ASCII or Bangla) with spaces, brackets, dots and dashes,
@@ -799,22 +692,9 @@ func scanPolicy(row pgx.Row) (ShopPolicy, error) {
 
 // currentPolicies are the published policies: the newest version of each kind, unless it is a withdrawal.
 func (store) currentPolicies(ctx context.Context, tx pgx.Tx) ([]ShopPolicy, error) {
-	rows, err := tx.Query(ctx, `SELECT `+policyCols+` FROM (
+	return db.All(ctx, tx, scanPolicy, `SELECT `+policyCols+` FROM (
 		SELECT DISTINCT ON (kind) `+policyCols+` FROM checkout.shop_policies ORDER BY kind, version DESC) p
 		WHERE source <> 'withdrawn'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ShopPolicy
-	for rows.Next() {
-		p, err := scanPolicy(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // lockPolicy serialises changes to one policy of a tenant (two publishes never race to the same version) and returns
@@ -842,8 +722,9 @@ func (store) insertConsent(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO checkout.consents (id, tenant_id, link_id, submission_id, order_id, context, payment_method,
-		policies, ip, user_agent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		c.ID, tenantID, c.LinkID, c.SubmissionID, c.OrderID, c.Context, c.PaymentMethod, pol, c.IP, c.UserAgent, c.CreatedAt)
+		policies, network_notice_version, device_hmac, ip, user_agent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		c.ID, tenantID, c.LinkID, c.SubmissionID, c.OrderID, c.Context, c.PaymentMethod, pol, c.NetworkNoticeVersion, c.deviceHMAC, c.IP,
+		c.UserAgent, c.CreatedAt)
 	return err
 }
 
@@ -862,8 +743,8 @@ func (store) hasConsent(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, where
 
 // consentsOfLink lists a link's consents, newest first (the link detail).
 func (store) consentsOfLink(ctx context.Context, tx pgx.Tx, linkID uuid.UUID, limit int) ([]Consent, error) {
-	rows, err := tx.Query(ctx, `SELECT id, link_id, submission_id, order_id, context, payment_method, policies, ip, user_agent, created_at
-		FROM checkout.consents WHERE link_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2`, linkID, limit)
+	rows, err := tx.Query(ctx, `SELECT id, link_id, submission_id, order_id, context, payment_method, policies, network_notice_version,
+		ip, user_agent, created_at FROM checkout.consents WHERE link_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2`, linkID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -872,7 +753,8 @@ func (store) consentsOfLink(ctx context.Context, tx pgx.Tx, linkID uuid.UUID, li
 	for rows.Next() {
 		var c Consent
 		var pol []byte
-		if err := rows.Scan(&c.ID, &c.LinkID, &c.SubmissionID, &c.OrderID, &c.Context, &c.PaymentMethod, &pol, &c.IP, &c.UserAgent, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.LinkID, &c.SubmissionID, &c.OrderID, &c.Context, &c.PaymentMethod, &pol, &c.NetworkNoticeVersion,
+			&c.IP, &c.UserAgent, &c.CreatedAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(pol, &c.Policies); err != nil {

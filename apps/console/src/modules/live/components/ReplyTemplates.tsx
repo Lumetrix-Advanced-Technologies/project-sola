@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Info } from 'lucide-react'
-import { Card, CardBody, CardHeader, TabList, Tabs, formatMoney, toBengaliDigits } from '@owletly/ui'
+import { SectionCard, TabList, Tabs, formatMoney, toBengaliDigits } from '@owletly/ui'
 import type { LiveFeatured } from '@owletly/sdk/modules/live'
 
 /**
- * The module's default reply wording (services/core/internal/modules/live/settings.go, settingsDefaults).
+ * The module's default reply wording (services/core/internal/modules/live/settings.go, settingsSpec).
  * owletly-core has no tenant endpoint to read or change the live settings (only owletly ops can), so the console shows
  * the defaults as a reference and says so. Workspaces with custom wording see their own text in Messenger.
  */
@@ -74,36 +74,34 @@ export function ReplyTemplates({ featured, ttlMinutes }: { featured: Pick<LiveFe
     options: 'S, M, L, XL',
   }
   return (
-    <Card>
-      <CardHeader
-        title="Replies viewers receive"
-        description="One private Messenger reply per comment, in Bangla or English to match the viewer."
-        actions={
-          <Tabs value={lang} onValueChange={(v) => setLang(v as 'bn' | 'en')}>
-            <TabList aria-label="Reply language" items={[{ value: 'bn', label: 'বাংলা' }, { value: 'en', label: 'English' }]} />
-          </Tabs>
-        }
-      />
-      <CardBody className="flex flex-col gap-3">
-        <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
-          {DEFAULT_TEMPLATES.map((t) => (
-            <li key={t.kind} className="flex flex-col gap-1 px-3 py-2.5">
-              <div>
-                <p className="text-sm font-medium text-fg">{t.label}</p>
-                <p className="text-xs text-fg-subtle">{t.when}</p>
-              </div>
-              <p lang={lang === 'bn' ? 'bn' : undefined} className={lang === 'bn' ? 'text-[14px] leading-[1.6] text-fg-muted' : 'text-sm text-fg-muted'}>
-                {render(lang === 'bn' ? t.bn : t.en, values)}
-              </p>
-            </li>
-          ))}
-        </ul>
-        <p className="flex items-start gap-2 text-xs text-fg-subtle">
-          <Info className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-          These are the owlLIVE defaults. Custom wording is a workspace setting that only the Owletly operations team can change today; the console
-          cannot read or edit it yet.
-        </p>
-      </CardBody>
-    </Card>
+    <SectionCard
+      title="Replies viewers receive"
+      description="One private Messenger reply per comment, in Bangla or English to match the viewer."
+      actions={
+        <Tabs value={lang} onValueChange={(v) => setLang(v as 'bn' | 'en')}>
+          <TabList aria-label="Reply language" items={[{ value: 'bn', label: 'বাংলা' }, { value: 'en', label: 'English' }]} />
+        </Tabs>
+      }
+      bodyClassName="flex flex-col gap-3"
+    >
+      <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
+        {DEFAULT_TEMPLATES.map((t) => (
+          <li key={t.kind} className="flex flex-col gap-1 px-3 py-2.5">
+            <div>
+              <p className="text-sm font-medium text-fg">{t.label}</p>
+              <p className="text-xs text-fg-subtle">{t.when}</p>
+            </div>
+            <p lang={lang === 'bn' ? 'bn' : undefined} className={lang === 'bn' ? 'text-[14px] leading-[1.6] text-fg-muted' : 'text-sm text-fg-muted'}>
+              {render(lang === 'bn' ? t.bn : t.en, values)}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p className="flex items-start gap-2 text-xs text-fg-subtle">
+        <Info className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+        These are the owlLIVE defaults. Custom wording is a workspace setting that only the Owletly operations team can change today; the console
+        cannot read or edit it yet.
+      </p>
+    </SectionCard>
   )
 }

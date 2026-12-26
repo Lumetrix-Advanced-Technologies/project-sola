@@ -22,16 +22,20 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // OAuth clients: RFC 7591 dynamic registration (POST /oauth/register) and Client ID Metadata Documents (an https
 // client_id whose document is fetched on first use). Both end up as rows of identity.oauth_clients.
 
-// Client kinds (identity.oauth_clients.kind).
+// clientKind is how an OAuth client registered (identity.oauth_clients.kind).
+type clientKind = string
+
+// Client kinds.
 const (
-	clientDynamic  = "dynamic"
-	clientMetadata = "metadata_document"
+	clientDynamic  clientKind = "dynamic"
+	clientMetadata clientKind = "metadata_document"
 )
 
 // Token endpoint authentication methods.
@@ -274,11 +278,8 @@ func (s *service) client(ctx context.Context, id string) (oauthClient, error) {
 	if id == "" || len(id) > 512 {
 		return oauthClient{}, errUnknownClient
 	}
-	var c oauthClient
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		c, err = scanClient(tx.QueryRow(ctx, `SELECT `+clientCols+` FROM identity.oauth_clients WHERE client_id=$1`, id))
-		return err
+	c, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) (oauthClient, error) {
+		return scanClient(tx.QueryRow(ctx, `SELECT `+clientCols+` FROM identity.oauth_clients WHERE client_id=$1`, id))
 	})
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

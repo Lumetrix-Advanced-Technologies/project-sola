@@ -31,11 +31,11 @@ type Profile struct {
 // UpsertContactInput finds a contact by phone (normalised) or creates it,
 // filling empty fields; existing non-empty values are not overwritten.
 type UpsertContactInput struct {
-	Phone   string   `json:"phone"` // any format; NormalizePhone is applied
+	Phone   string   `json:"phone" ts:"!"` // any format; NormalizePhone is applied
 	Name    string   `json:"name,omitempty"`
 	Email   string   `json:"email,omitempty"`
-	Address *Address `json:"address,omitempty"`
-	Source  Channel  `json:"source,omitempty"`
+	Address *Address `json:"address,omitempty" ts:"Omit<ContactAddress, 'is_default' | 'label'>"`
+	Source  Channel  `json:"source,omitempty" ts:"Channel"`
 	Tags    []string `json:"tags,omitempty"`
 }
 
@@ -97,4 +97,12 @@ type Contacts interface {
 	// TagContact atomically adds and removes tags (normalised: lower-case,
 	// spaces → "-"). Removing a tag the contact lacks is a no-op.
 	TagContact(ctx context.Context, tenantID, contactID uuid.UUID, add, remove []string) (Contact, error)
+}
+
+// ContactArchived is what crm.contact.archived tells the modules that keep a contact's traces: the contact, and the
+// reason ("erasure" for a data subject's erasure request, security.md §6.5, which they act on; a plain archive keeps
+// their rows).
+type ContactArchived struct {
+	ContactID uuid.UUID `json:"contact_id"`
+	Reason    string    `json:"reason"`
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type harness struct {
@@ -36,9 +37,7 @@ func newHarness(t *testing.T) *harness {
 	mod := edu.New().(*edu.Module)
 	env := testkit.New(t, ops.New(), mod)
 	a, err := ports.Get[contracts.Academy](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return &harness{Env: env, mod: mod, academy: a, ctx: t.Context()}
 }
 
@@ -60,9 +59,7 @@ func (h *harness) finish(t *testing.T, tok, slug string) bool {
 		return testkit.JSON[edu.CompleteResult](t, h.do(t, "POST", "/v1/edu/lessons/"+slug+"/complete", tok, nil, 200)).CourseCompleted
 	}
 	full, err := h.academy.GetLesson(h.ctx, l.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	answers := map[string]string{}
 	for _, q := range full.Quiz {
 		answers[q.ID] = q.Answer
@@ -89,20 +86,13 @@ func quizzesIn(t *testing.T, h *harness, tok string, slugs ...string) int {
 func (h *harness) install(t *testing.T) contracts.AcademyStarterResult {
 	t.Helper()
 	res, err := h.academy.InstallStarter(h.ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return res
 }
 
 func (h *harness) outbox(t *testing.T, tenantID uuid.UUID, typ string) int {
 	t.Helper()
-	var n int
-	if err := h.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(h.ctx, `SELECT count(*) FROM platform.outbox WHERE tenant_id = $1 AND type = $2`, tenantID, typ).Scan(&n)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	n := testkit.PlatformScalar[int](t, h.DB, `SELECT count(*) FROM platform.outbox WHERE tenant_id = $1 AND type = $2`, tenantID, typ)
 	return n
 }
 
@@ -118,9 +108,7 @@ func TestStarterInstallIsIdempotent(t *testing.T) {
 	}
 	// overwrite restores starter text but keeps the operator's unpublish
 	cs, err := h.academy.ListCourses(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	draft, edited := "draft", "Edited by ops"
 	if _, err := h.academy.UpdateCourse(h.ctx, cs[0].ID, contracts.AcademyCourseInput{Status: &draft, TitleEN: &edited}); err != nil {
 		t.Fatal(err)
@@ -272,12 +260,8 @@ func TestTipsAndFlags(t *testing.T) {
 	}
 
 	// flags: tips off → empty and disabled; quizzes off → hidden and refused
-	if err := h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagTips, false, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagQuizzes, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagTips, false, "test"))
+	must.NoErr(t, h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagQuizzes, false, "test"))
 	off := testkit.JSON[edu.Tips](t, h.do(t, "GET", "/v1/edu/tips?product=keeper", tok, nil, 200))
 	if off.Enabled || len(off.Data) != 0 {
 		t.Fatalf("tips while off %+v", off)
@@ -290,12 +274,9 @@ func TestTipsAndFlags(t *testing.T) {
 		t.Fatalf("quiz while off %s", rec.Body.String())
 	}
 	// the setting turns tips off per workspace too
-	if err := h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagTips, true, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.Deps.Settings.Set(h.ctx, &h.Tenant, edu.ModuleID, map[string]any{"show_tips": false}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagTips, true, "test"))
+	_, err := h.Deps.Settings.Set(h.ctx, &h.Tenant, edu.ModuleID, map[string]any{"show_tips": false}, "test")
+	must.NoErr(t, err)
 	if off = testkit.JSON[edu.Tips](t, h.do(t, "GET", "/v1/edu/tips", tok, nil, 200)); off.Enabled {
 		t.Fatal("show_tips=false still serves tips")
 	}
@@ -370,9 +351,7 @@ func TestContentRLSAndDrafts(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = h.DB.InTenantTx(h.ctx, h.Tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `INSERT INTO edu.courses (id, slug, product, title_en, title_bn, status, created_at, updated_at)
 			VALUES ($1, 'evil', 'erp', 'x', 'x', 'published', now(), now())`, ids.New())
@@ -382,9 +361,8 @@ func TestContentRLSAndDrafts(t *testing.T) {
 		t.Fatalf("tenant inserted global content: %v", err)
 	}
 	// publish the course → visible
-	if _, err := h.academy.UpdateCourse(h.ctx, c.ID, contracts.AcademyCourseInput{Status: &pub}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.academy.UpdateCourse(h.ctx, c.ID, contracts.AcademyCourseInput{Status: &pub})
+	must.NoErr(t, err)
 	h.do(t, "GET", "/v1/edu/lessons/secret-lesson", tok, nil, 200)
 }
 
@@ -408,9 +386,7 @@ func TestOpsAuthoringAuthz(t *testing.T) {
 		t.Fatal(err)
 	}
 	ro, _, err := h.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: roID, PlatformAdmin: true, Name: "read only"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.do(t, "GET", "/ops/v1/edu/courses", ro, nil, 200)
 	h.do(t, "POST", "/ops/v1/edu/courses", ro, map[string]any{"slug": "ro-course", "product": "erp", "title_en": "R", "title_bn": "আর"}, 403)
 

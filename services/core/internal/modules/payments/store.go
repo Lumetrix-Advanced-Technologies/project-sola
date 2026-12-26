@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
@@ -270,20 +271,7 @@ func listAttempts(ctx context.Context, tx pgx.Tx, f AttemptFilter, after *pageCu
 }
 
 func queryAttempts(ctx context.Context, tx pgx.Tx, q string, args ...any) ([]Attempt, error) {
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Attempt
-	for rows.Next() {
-		a, err := scanAttempt(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanAttempt, q, args...)
 }
 
 func attemptsForRef(ctx context.Context, tx pgx.Tx, refType string, refID uuid.UUID) ([]Attempt, error) {
@@ -383,20 +371,7 @@ func stalePendingRefunds(ctx context.Context, tx pgx.Tx, cutoff, inFlightBefore 
 }
 
 func queryRefunds(ctx context.Context, tx pgx.Tx, q string, args ...any) ([]Refund, error) {
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Refund
-	for rows.Next() {
-		r, err := scanRefund(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanRefund, q, args...)
 }
 
 func nextRefundSeq(ctx context.Context, tx pgx.Tx, attemptID uuid.UUID) (int, error) {
@@ -475,21 +450,8 @@ func getWebhookByEventID(ctx context.Context, tx pgx.Tx, eventID string) (Webhoo
 }
 
 func listWebhookEvents(ctx context.Context, tx pgx.Tx, attemptID *uuid.UUID, limit int) ([]WebhookEvent, error) {
-	rows, err := tx.Query(ctx, `SELECT `+webhookCols+` FROM payments.webhook_events
+	return db.All(ctx, tx, scanWebhook, `SELECT `+webhookCols+` FROM payments.webhook_events
 		WHERE ($1::uuid IS NULL OR attempt_id = $1) ORDER BY received_at DESC, id DESC LIMIT $2`, attemptID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []WebhookEvent
-	for rows.Next() {
-		w, err := scanWebhook(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
 }
 
 // --- provider accounts --------------------------------------------------------------------------------------------
@@ -707,22 +669,9 @@ func saveDispute(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, d Dispute, 
 }
 
 func disputesOf(ctx context.Context, tx pgx.Tx, attemptID *uuid.UUID, status string, limit int) ([]Dispute, error) {
-	rows, err := tx.Query(ctx, `SELECT `+disputeCols+` FROM payments.disputes
+	return db.All(ctx, tx, scanDispute, `SELECT `+disputeCols+` FROM payments.disputes
 		WHERE ($1::uuid IS NULL OR attempt_id=$1) AND ($2 = '' OR status=$2) ORDER BY opened_at DESC, id DESC LIMIT $3`,
 		attemptID, status, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Dispute
-	for rows.Next() {
-		d, err := scanDispute(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
 }
 
 // --- routing (SECURITY DEFINER, routing scope) -----------------------------------------------------------------------
@@ -763,23 +712,9 @@ func (s *service) routeAccount(ctx context.Context, provider, account string) (u
 }
 
 func (s *service) dueTenants(ctx context.Context, kind string, now, cutoff time.Time) ([]uuid.UUID, error) {
-	var out []uuid.UUID
-	err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id FROM payments.due_tenants($1, $2, $3, 500)`, kind, now, cutoff)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var t uuid.UUID
-			if err := rows.Scan(&t); err != nil {
-				return err
-			}
-			out = append(out, t)
-		}
-		return rows.Err()
+	return db.TenantRead(ctx, s.d.DB, routingScope, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM payments.due_tenants($1, $2, $3, 500)`, kind, now, cutoff)
 	})
-	return out, err
 }
 
 type healthCounts struct {

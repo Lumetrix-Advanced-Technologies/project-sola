@@ -40,6 +40,7 @@ const (
 	ActionRecomputeStats        = "crm.recompute_stats"
 	ActionAnonymizeContact      = "crm.anonymize_contact"
 	ActionEnsureDefaultPipeline = "crm.ensure_default_pipeline"
+	ActionRewrapPepper          = "crm.rewrap_pepper"
 )
 
 // Published events (kb/architecture/event-catalog.md §3.3).
@@ -68,7 +69,7 @@ const (
 	salesOrderPrefix          = "sales.order."
 	salesQuotePrefix          = "sales.quote."
 	jobStaleDeal              = "crm.deal_stale_check"
-	pepperVersion             = 1 // OWLETLY_PII_PEPPER has no version in config yet (platform request)
+	jobPepperRewrap           = "crm.pepper_rewrap" // re-derives phone_hmac with the current pepper (ADR-0010 §4, pepper.go)
 	maxTags                   = 50
 	maxTagLen                 = 50
 	maxAddresses              = 10
@@ -204,7 +205,7 @@ type Risk struct {
 type Identity struct {
 	ID         uuid.UUID         `json:"id"`
 	ContactID  uuid.UUID         `json:"contact_id"`
-	Channel    contracts.Channel `json:"channel"`
+	Channel    contracts.Channel `json:"channel" ts:"Channel"`
 	ExternalID string            `json:"external_id"`
 	AccountID  string            `json:"account_id"`
 	Profile    contracts.Profile `json:"profile"`
@@ -224,8 +225,8 @@ type Contact struct {
 	District       string           `json:"district"`
 	Tags           []string         `json:"tags"`
 	Lifecycle      Lifecycle        `json:"lifecycle"`
-	SourceChannel  string           `json:"source_channel"`
-	Locale         string           `json:"locale"`
+	SourceChannel  string           `json:"source_channel" ts:"'' | 'instagram' | 'live_stream' | 'manual' | 'messenger' | 'pos' | 'web' | 'whatsapp'"`
+	Locale         string           `json:"locale" ts:"'' | 'banglish' | 'bn' | 'en'"`
 	MarketingOptIn bool             `json:"marketing_opt_in"`
 	OptedInAt      *time.Time       `json:"opted_in_at"`
 	OwnerUserID    *uuid.UUID       `json:"owner_user_id"`
@@ -242,7 +243,8 @@ type Contact struct {
 	CreatedAt      time.Time        `json:"created_at"`
 	UpdatedAt      time.Time        `json:"updated_at"`
 
-	phoneHMAC string
+	phoneHMAC     string
+	pepperVersion int // the OWLETLY_PII_PEPPER version phoneHMAC was derived with (config.PIIPepperVersion when set here)
 }
 
 // DefaultAddress returns the default address (nil when none).
@@ -590,46 +592,6 @@ func factEqual(a, b orderFact) bool {
 	return a.Status == b.Status && a.StatusAt.Equal(b.StatusAt) && a.HasTotal == b.HasTotal && a.TotalMinor == b.TotalMinor &&
 		a.TotalAt.Equal(b.TotalAt) && a.Number == b.Number && a.Currency == b.Currency && a.Channel == b.Channel &&
 		eqT(a.PlacedAt, b.PlacedAt) && eqT(a.DeliveredAt, b.DeliveredAt)
-}
-
-// statsFromFacts computes contact stats from its order facts (the SQL
-// recompute in store.go implements the same rules; tests assert both agree).
-func statsFromFacts(facts []orderFact, currency string) Stats {
-	st := Stats{Currency: currency}
-	for _, f := range facts {
-		if f.Status == contracts.StatusDraft {
-			continue
-		}
-		st.OrdersCount++
-		switch f.Status {
-		case contracts.StatusDelivered:
-			st.DeliveredCount++
-			if f.Currency == currency {
-				st.LTVMinor += f.TotalMinor
-			}
-		case contracts.StatusRefused:
-			st.RefusedCount++
-		case contracts.StatusReturned:
-			st.ReturnedCount++
-		case contracts.StatusCancelled:
-			st.CancelledCount++
-		}
-		if f.PlacedAt != nil && (st.LastOrderAt == nil || f.PlacedAt.After(*st.LastOrderAt)) {
-			t := *f.PlacedAt
-			st.LastOrderAt = &t
-		}
-	}
-	st.fillRate()
-	return st
-}
-
-// promoteLifecycle applies "first delivered order → customer" (leads only;
-// vendors and blocked contacts are never changed by order outcomes).
-func promoteLifecycle(cur Lifecycle, delivered int) Lifecycle {
-	if cur == LifecycleLead && delivered > 0 {
-		return LifecycleCustomer
-	}
-	return cur
 }
 
 // ---------------------------------------------------------------------------

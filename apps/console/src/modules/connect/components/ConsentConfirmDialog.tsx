@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type ConnectReturn, type ConsentConfirmReturn, type ConsentResult, type PendingConsent } from '@owletly/sdk/modules/connect'
-import { Button, DateTime, Dialog, Field, Input, Skeleton, useToast } from '@owletly/ui'
+import { Button, DateTime, Dialog, Skeleton, TextField, useToast } from '@owletly/ui'
 import { useConnectAccess } from '../lib/access'
 import { infoOf } from '../lib/platforms'
 import { ProblemNotice } from '../lib/problem'
@@ -16,7 +16,7 @@ export function confirmedReturn(r: ConsentResult): NonNullable<ConnectReturn> {
 }
 
 /** The account a pending consent is for, in the owner's words ("Dhaka Threads (dhaka.myshopify.com)"). */
-export function pendingAccount(p: Pick<PendingConsent, 'account' | 'shop_domain'>): string {
+function pendingAccount(p: Pick<PendingConsent, 'account' | 'shop_domain'>): string {
   const name = p.account?.trim()
   const shop = p.shop_domain?.trim()
   if (name && shop && name !== shop) return `${name} (${shop})`
@@ -163,20 +163,17 @@ export function ConsentConfirmDialog({ ret, onConfirmed, onClose }: { ret: Conse
                     if (code.length === 8 && !busy) confirm.mutate()
                   }}
                 >
-                  <Field
+                  <TextField
                     label="Code from your shop"
                     help={`${verification.where ? `Find it in ${verification.where}. ` : ''}${verification.attempts_left} ${verification.attempts_left === 1 ? 'try' : 'tries'} left.`}
-                  >
-                    <Input
-                      value={code}
-                      onChange={(e) => setCode(normalizeShopCode(e.target.value))}
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      placeholder="12345678"
-                      className="font-mono tracking-widest sm:max-w-[12rem]"
-                      autoFocus
-                    />
-                  </Field>
+                    value={code}
+                    onChange={(e) => setCode(normalizeShopCode(e.target.value))}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="12345678"
+                    className="font-mono tracking-widest sm:max-w-[12rem]"
+                    autoFocus
+                  />
                 </form>
               ) : (
                 <Notice tone="warn" icon={<KeyRound />} title="Owletly could not place the code in your shop">

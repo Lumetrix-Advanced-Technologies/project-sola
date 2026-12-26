@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Stripe adapter is exercised only against this fake (test mode keys; nothing reaches api.stripe.com). The
@@ -126,14 +126,12 @@ func (e *stripeEnv) provider(t *testing.T, extra map[string]string) *stripeProvi
 	for k, v := range extra {
 		creds[k] = v
 	}
-	f, ok := Lookup(NameStripe)
+	f, ok := Adapters.Lookup(NameStripe)
 	if !ok {
 		t.Fatal("stripe adapter not registered")
 	}
 	p, err := f(ikit.Config{Name: NameStripe, Credentials: creds, Clock: e.clk, HTTP: e.srv.Client()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p.(*stripeProvider)
 }
 
@@ -216,7 +214,7 @@ func stripePayReq(t *testing.T, ref string) PaymentRequest {
 // --- construction ------------------------------------------------------------------------------------------
 
 func TestStripeConstruction(t *testing.T) {
-	f, _ := Lookup(NameStripe)
+	f, _ := Adapters.Lookup(NameStripe)
 	build := func(creds map[string]string) (Provider, error) {
 		return f(ikit.Config{Name: NameStripe, Credentials: creds})
 	}
@@ -266,9 +264,7 @@ func TestStripeCreatePaymentCheckoutSession(t *testing.T) {
 	req := stripePayReq(t, "order-1")
 	req.ExpiresAt = e.clk.Now().Add(2 * time.Hour)
 	a, err := p.CreatePayment(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.ID != "cs_test_a1" || a.Status != StatusRequiresAction || a.NextAction != (NextAction{Type: NextActionRedirect, URL: checkoutPayURL}) ||
 		a.Mode != ModeTest || a.Amount != money.New(125000, "USD") || a.Reference != "order-1" || a.ExpiresAt == nil || a.PaymentID != "" {
 		t.Fatalf("attempt %+v", a)
@@ -307,9 +303,8 @@ func TestStripeCreatePaymentConnectAndLines(t *testing.T) {
 	req.LineItems = []LineItem{{Name: "Tee", Quantity: 2, UnitAmount: money.New(1000, "AUD")}, {Name: "Cap", Quantity: 1, UnitAmount: money.New(1500, "AUD")}}
 	req.CaptureMethod = CaptureManual
 	req.CustomerID = "cus_123"
-	if _, err := p.CreatePayment(ctx, req); err != nil {
-		t.Fatal(err)
-	}
+	_, err := p.CreatePayment(ctx, req)
+	must.NoErr(t, err)
 	c := e.fake.last()
 	assertHeaders(t, c, req.IdempotencyKey, testConnectAcct) // direct charge on the merchant's connected account
 	assertForm(t, c, map[string]string{
@@ -349,9 +344,7 @@ func TestStripeRetrieve(t *testing.T) {
 	paid["payment_intent"] = paymentIntent("pi_1", "succeeded", charge("ch_1", "pi_1", 125000, 0, nil))
 	e.fake.reply(http.MethodGet, "/v1/checkout/sessions/cs_test_paid", 200, paid)
 	a, err := p.Retrieve(ctx, "cs_test_paid")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c := e.fake.last()
 	assertHeaders(t, c, "", "")
 	assertForm(t, c, map[string]string{"expand[]": "payment_intent.latest_charge.balance_transaction"})
@@ -468,9 +461,7 @@ func TestStripeCaptureAndVoid(t *testing.T) {
 	k := key(t, PurposeOrderPrepayment, "order-1", 1, "capture")
 	part := money.New(80000, "USD")
 	a, err := p.Capture(ctx, CaptureRequest{ID: "cs_auth", Amount: &part, IdempotencyKey: k})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.ID != "cs_auth" || a.PaymentID != "pi_a" || a.Status != StatusCaptured || a.AmountCaptured.Minor != 80000 {
 		t.Fatalf("captured %+v", a)
 	}
@@ -622,524 +613,5 @@ func TestStripeErrorMapping(t *testing.T) {
 	e.srv.Close()
 	if _, err := p.CreatePayment(ctx, stripePayReq(t, "down")); !IsRetryable(err) {
 		t.Fatalf("server down: %v", err)
-	}
-}
-
-// --- Flow A: Stripe Billing ------------------------------------------------------------------------------------
-
-func stripeSub(status string, cancelAtEnd bool) map[string]any {
-	return map[string]any{"id": "sub_1", "object": "subscription", "customer": "cus_1", "status": status,
-		"current_period_start": stripeTestNowUTC, "current_period_end": stripeTestNowUTC + 30*86400, "trial_end": nil,
-		"cancel_at_period_end": cancelAtEnd, "canceled_at": nil, "latest_invoice": "in_1",
-		"metadata": map[string]string{MetaTenant: tenantA.String(), MetaOwner: OwnerBilling, "owletly_plan": "growth"},
-		"items": map[string]any{"data": []any{map[string]any{"price": map[string]any{"id": "price_1", "unit_amount": 4900,
-			"currency": "aud", "nickname": "Owletly Growth", "lookup_key": "growth_monthly", "recurring": map[string]any{"interval": "month", "interval_count": 1},
-			"metadata": map[string]string{"owletly_plan": "growth"}}}}}}
-}
-
-func TestStripeBillingCalls(t *testing.T) {
-	ctx := context.Background()
-	e := newStripeEnv(t)
-	p := e.provider(t, nil) // the team's platform account: no Stripe-Account
-
-	e.fake.reply(http.MethodPost, "/v1/customers", 200, map[string]any{"id": "cus_1", "object": "customer", "name": "Dhaka Threads",
-		"email": "owner@shop.test", "created": stripeTestNowUTC})
-	ck := key(t, PurposeCustomer, "tenant-a", 1, "")
-	cust, err := p.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: ck, TenantID: tenantA, Reference: "tenant-a", Name: "Dhaka Threads",
-		Email: "owner@shop.test", Phone: "+61400000000"})
-	if err != nil || cust.ID != "cus_1" || cust.Email != "owner@shop.test" {
-		t.Fatalf("customer %+v %v", cust, err)
-	}
-	c := e.fake.last()
-	assertHeaders(t, c, ck, "")
-	assertForm(t, c, map[string]string{"name": "Dhaka Threads", "email": "owner@shop.test", "phone": "+61400000000",
-		"metadata[owletly_tenant]": tenantA.String(), "metadata[owletly_owner]": OwnerBilling, "metadata[owletly_ref]": "tenant-a"})
-
-	sess := openSession("cs_sub")
-	sess["mode"], sess["customer"], sess["url"] = "subscription", "cus_1", "https://checkout.stripe.com/c/pay/cs_sub"
-	e.fake.reply(http.MethodPost, "/v1/checkout/sessions", 200, sess)
-	sk := key(t, PurposeSubscription, "tenant-a", 1, "")
-	chk := SubscriptionCheckoutRequest{IdempotencyKey: sk, TenantID: tenantA, Owner: OwnerBilling, Reference: "sub-1", CustomerID: "cus_1",
-		Price: Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(4900, "AUD"), Interval: IntervalMonth}, TrialDays: 14,
-		SuccessURL: "https://console.test/billing?ok=1", CancelURL: "https://console.test/billing"}
-	a, err := p.CreateSubscriptionCheckout(ctx, chk)
-	if err != nil || a.NextAction.URL != "https://checkout.stripe.com/c/pay/cs_sub" || a.CustomerID != "cus_1" {
-		t.Fatalf("subscription checkout %+v %v", a, err)
-	}
-	c = e.fake.last()
-	assertHeaders(t, c, sk, "")
-	assertForm(t, c, map[string]string{"mode": "subscription", "customer": "cus_1", "success_url": chk.SuccessURL, "cancel_url": chk.CancelURL,
-		"client_reference_id": "sub-1", "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "aud",
-		"line_items[0][price_data][unit_amount]": "4900", "line_items[0][price_data][recurring][interval]": "month",
-		"line_items[0][price_data][recurring][interval_count]": "1", "line_items[0][price_data][product_data][name]": "Owletly Growth",
-		"line_items[0][price_data][product_data][metadata][owletly_plan]": "growth", "line_items[0][price]": "",
-		"subscription_data[trial_period_days]": "14", "subscription_data[metadata][owletly_tenant]": tenantA.String(),
-		"subscription_data[metadata][owletly_plan]": "growth", "metadata[owletly_owner]": OwnerBilling, "metadata[owletly_purpose]": PurposeSubscription})
-	// a dashboard price id instead of inline price_data
-	chk.Price.ProviderPriceID, chk.TrialDays = "price_growth", 0
-	if _, err := p.CreateSubscriptionCheckout(ctx, chk); err != nil {
-		t.Fatal(err)
-	}
-	assertForm(t, e.fake.last(), map[string]string{"line_items[0][price]": "price_growth", "line_items[0][price_data][currency]": "",
-		"subscription_data[trial_period_days]": ""})
-	bad := chk
-	bad.CustomerID = ""
-	if _, err := p.CreateSubscriptionCheckout(ctx, bad); apperr.From(err).Kind != apperr.KindInvalid {
-		t.Fatalf("no customer: %v", err)
-	}
-
-	e.fake.reply(http.MethodGet, "/v1/subscriptions/sub_1", 200, stripeSub("past_due", false))
-	sub, err := p.RetrieveSubscription(ctx, "sub_1")
-	if err != nil || sub.Status != SubscriptionPastDue || sub.CustomerID != "cus_1" || sub.LatestInvoiceID != "in_1" || sub.Price == nil ||
-		sub.Price.Code != "growth" || sub.Price.Amount != money.New(4900, "AUD") || sub.Price.Interval != IntervalMonth ||
-		sub.CurrentPeriodEnd == nil || sub.Metadata[MetaTenant] != tenantA.String() {
-		t.Fatalf("subscription %+v %v", sub, err)
-	}
-	assertHeaders(t, e.fake.last(), "", "")
-
-	e.fake.reply(http.MethodPost, "/v1/subscriptions/sub_1", 200, stripeSub("active", true))
-	xk := key(t, PurposeSubscription, "tenant-a", 1, "cancel")
-	got, err := p.CancelSubscription(ctx, CancelSubscriptionRequest{ID: "sub_1", AtPeriodEnd: true, IdempotencyKey: xk})
-	if err != nil || !got.CancelAtPeriodEnd || got.Status != SubscriptionActive {
-		t.Fatalf("cancel at period end %+v %v", got, err)
-	}
-	assertHeaders(t, e.fake.last(), xk, "")
-	assertForm(t, e.fake.last(), map[string]string{"cancel_at_period_end": "true"})
-	e.fake.reply(http.MethodDelete, "/v1/subscriptions/sub_1", 200, stripeSub("canceled", false))
-	if got, err := p.CancelSubscription(ctx, CancelSubscriptionRequest{ID: "sub_1", IdempotencyKey: xk}); err != nil || got.Status != SubscriptionCanceled {
-		t.Fatalf("cancel now %+v %v", got, err)
-	}
-	if c := e.fake.last(); c.Method != http.MethodDelete || c.Path != "/v1/subscriptions/sub_1" {
-		t.Fatalf("cancel now call %s %s", c.Method, c.Path)
-	}
-	e.fake.reset()
-	if _, err := p.RetrieveSubscription(ctx, "in_1"); !apperr.IsNotFound(err) || len(e.fake.all()) != 0 {
-		t.Fatal("non-subscription ids never reach Stripe")
-	}
-
-	e.fake.reply(http.MethodPost, "/v1/billing_portal/sessions", 200, map[string]any{"id": "bps_1", "url": "https://billing.stripe.com/p/session/test_1"})
-	ps, err := p.CustomerPortal(ctx, PortalRequest{CustomerID: "cus_1", ReturnURL: "https://console.test/billing"})
-	if err != nil || ps.URL != "https://billing.stripe.com/p/session/test_1" {
-		t.Fatalf("portal %+v %v", ps, err)
-	}
-	assertForm(t, e.fake.last(), map[string]string{"customer": "cus_1", "return_url": "https://console.test/billing"})
-	if _, err := p.CustomerPortal(ctx, PortalRequest{ReturnURL: "https://console.test"}); err == nil {
-		t.Fatal("portal without customer")
-	}
-
-	for st, want := range map[string]string{"trialing": SubscriptionTrialing, "unpaid": SubscriptionUnpaid, "incomplete_expired": SubscriptionCanceled,
-		"incomplete": SubscriptionIncomplete, "paused": SubscriptionIncomplete} {
-		if got := subStatus(st); got != want {
-			t.Errorf("subStatus(%s) = %s", st, got)
-		}
-	}
-}
-
-// --- Flow B onboarding: Stripe Connect ------------------------------------------------------------------------
-
-func TestStripeConnectCalls(t *testing.T) {
-	ctx := context.Background()
-	e := newStripeEnv(t)
-	// even when a connected account is configured, onboarding calls run on the platform account
-	p := e.provider(t, map[string]string{CredAccountID: testConnectAcct})
-	acc, ok := AsAccounts(p)
-	if !ok {
-		t.Fatal("Accounts")
-	}
-	acct := map[string]any{"id": "acct_new", "object": "account", "type": "standard", "country": "AU", "email": "m@shop.test", "default_currency": "aud",
-		"charges_enabled": false, "payouts_enabled": false, "details_submitted": false,
-		"requirements": map[string]any{"currently_due": []string{"external_account", "business_profile.url"}},
-		"controller":   standardController()}
-	e.fake.reply(http.MethodPost, "/v1/accounts", 200, acct)
-	ak := key(t, PurposeAccount, "tenant-a", 1, "")
-	a, err := acc.CreateAccount(ctx, AccountRequest{IdempotencyKey: ak, TenantID: tenantA, Reference: "tenant-a", Country: "au",
-		Email: "m@shop.test", BusinessName: "Sydney Threads"})
-	if err != nil || a.ID != "acct_new" || a.Ready() || a.DefaultCurrency != "AUD" || len(a.CurrentlyDue) != 2 || !a.MerchantOwned() ||
-		a.Type != "standard" || a.Controller == nil || *a.Controller != MerchantOwnedController {
-		t.Fatalf("account %+v %v", a, err)
-	}
-	c := e.fake.last()
-	assertHeaders(t, c, ak, "")
-	// the merchant's OWN full Stripe account (D-587, BUG-0565): the Standard controller properties, never type=express
-	assertForm(t, c, map[string]string{"type": "", "country": "AU", "email": "m@shop.test", "business_profile[name]": "Sydney Threads",
-		"controller[losses][payments]": "stripe", "controller[fees][payer]": "account", "controller[requirement_collection]": "stripe",
-		"controller[stripe_dashboard][type]":     "full",
-		"capabilities[card_payments][requested]": "true", "capabilities[transfers][requested]": "true",
-		"metadata[owletly_tenant]": tenantA.String(), "metadata[owletly_purpose]": PurposeAccount})
-	for k := range c.Form {
-		if strings.Contains(k, "application_fee") || strings.Contains(k, "tos_acceptance") || strings.HasPrefix(k, "type") {
-			t.Fatalf("platform-side field %s sent on account creation", k)
-		}
-	}
-	if _, err := acc.CreateAccount(ctx, AccountRequest{IdempotencyKey: ak, Country: "Australia"}); err == nil {
-		t.Fatal("country must be alpha-2")
-	}
-
-	e.fake.reply(http.MethodPost, "/v1/account_links", 200, map[string]any{"object": "account_link",
-		"url": "https://connect.stripe.com/setup/e/acct_new/abc", "expires_at": stripeTestNowUTC + 300})
-	link, err := acc.AccountLink(ctx, AccountLinkRequest{AccountID: "acct_new", RefreshURL: "https://console.test/payments/refresh",
-		ReturnURL: "https://console.test/payments/done"})
-	if err != nil || !strings.HasPrefix(link.URL, "https://connect.stripe.com/") || link.ExpiresAt.Unix() != stripeTestNowUTC+300 {
-		t.Fatalf("link %+v %v", link, err)
-	}
-	c = e.fake.last()
-	assertHeaders(t, c, "", "")
-	assertForm(t, c, map[string]string{"account": "acct_new", "type": "account_onboarding",
-		"refresh_url": "https://console.test/payments/refresh", "return_url": "https://console.test/payments/done"})
-
-	acct["charges_enabled"], acct["payouts_enabled"], acct["details_submitted"] = true, true, true
-	acct["requirements"] = map[string]any{"currently_due": []string{}}
-	e.fake.reply(http.MethodGet, "/v1/accounts/acct_new", 200, acct)
-	got, err := acc.RetrieveAccount(ctx, "acct_new")
-	if err != nil || !got.Ready() || !got.DetailsSubmitted || !got.PayoutsEnabled {
-		t.Fatalf("retrieve %+v %v", got, err)
-	}
-	assertHeaders(t, e.fake.last(), "", "")
-	// a legacy Express account (the platform carries its losses) is never Ready, even with charges enabled; an
-	// account connected by OAuth reports only type=standard and controller.type=account — merchant-owned
-	express := map[string]any{}
-	for k, v := range acct {
-		express[k] = v
-	}
-	express["type"], express["controller"] = "express", map[string]any{"type": "application", "is_controller": true,
-		"losses": map[string]any{"payments": "application"}, "fees": map[string]any{"payer": "application_express"},
-		"requirement_collection": "stripe", "stripe_dashboard": map[string]any{"type": "express"}}
-	e.fake.reply(http.MethodGet, "/v1/accounts/acct_new", 200, express)
-	if got, err := acc.RetrieveAccount(ctx, "acct_new"); err != nil || got.Ready() || got.MerchantOwned() || !got.ChargesEnabled ||
-		got.Controller == nil || got.Controller.LossesPayments != "application" {
-		t.Fatalf("express account %+v %v", got, err)
-	}
-	express["type"], express["controller"] = "standard", map[string]any{"type": "account", "is_controller": false}
-	e.fake.reply(http.MethodGet, "/v1/accounts/acct_new", 200, express)
-	if got, err := acc.RetrieveAccount(ctx, "acct_new"); err != nil || !got.Ready() || got.Controller != nil {
-		t.Fatalf("oauth standard account %+v %v", got, err)
-	}
-	// nothing reported at all: unknown configuration, refused (fail closed)
-	delete(express, "type")
-	delete(express, "controller")
-	e.fake.reply(http.MethodGet, "/v1/accounts/acct_new", 200, express)
-	if got, err := acc.RetrieveAccount(ctx, "acct_new"); err != nil || got.Ready() {
-		t.Fatalf("unknown configuration %+v %v", got, err)
-	}
-	e.fake.reset()
-	if _, err := acc.RetrieveAccount(ctx, "cus_1"); !apperr.IsNotFound(err) {
-		t.Fatal("bad account id")
-	}
-	if _, err := acc.AccountLink(ctx, AccountLinkRequest{AccountID: "x"}); !apperr.IsNotFound(err) || len(e.fake.all()) != 0 {
-		t.Fatal("bad link account id")
-	}
-}
-
-// --- settlements ------------------------------------------------------------------------------------------------
-
-func TestStripeSettlements(t *testing.T) {
-	ctx := context.Background()
-	e := newStripeEnv(t)
-	p := e.provider(t, map[string]string{CredAccountID: testConnectAcct})
-	e.fake.reply(http.MethodGet, "/v1/payouts", 200, map[string]any{"object": "list", "has_more": false, "data": []any{
-		map[string]any{"id": "po_1", "object": "payout", "amount": 9000, "currency": "aud", "status": "paid",
-			"arrival_date": stripeTestNowUTC + 2*86400, "created": stripeTestNowUTC}}})
-	page := 0
-	e.fake.on(http.MethodGet, "/v1/balance_transactions", func(c stripeCall) (int, any) {
-		page++
-		if page == 1 {
-			if c.Form.Get("starting_after") != "" {
-				t.Errorf("first page with starting_after")
-			}
-			return 200, map[string]any{"object": "list", "has_more": true, "data": []any{
-				map[string]any{"id": "txn_c1", "amount": 10000, "fee": 320, "net": 9680, "currency": "aud", "type": "charge", "reporting_category": "charge",
-					"source": map[string]any{"id": "ch_1", "object": "charge", "payment_intent": "pi_1"}},
-				map[string]any{"id": "txn_r1", "amount": -500, "fee": 0, "net": -500, "currency": "aud", "type": "refund", "reporting_category": "refund",
-					"source": map[string]any{"id": "re_1", "object": "refund", "payment_intent": "pi_1"}},
-			}}
-		}
-		if c.Form.Get("starting_after") != "txn_r1" {
-			t.Errorf("second page starting_after %q", c.Form.Get("starting_after"))
-		}
-		return 200, map[string]any{"object": "list", "has_more": false, "data": []any{
-			map[string]any{"id": "txn_d1", "amount": -150, "fee": 0, "net": -150, "currency": "aud", "type": "adjustment", "reporting_category": "dispute",
-				"source": map[string]any{"id": "du_1", "object": "dispute", "payment_intent": "pi_2"}},
-			map[string]any{"id": "txn_f1", "amount": -30, "fee": 0, "net": -30, "currency": "aud", "type": "stripe_fee", "reporting_category": "fee", "source": nil},
-			map[string]any{"id": "txn_po", "amount": -9000, "fee": 0, "net": -9000, "currency": "aud", "type": "payout", "source": "po_1"},
-		}}
-	})
-	from, to := e.clk.Now().Add(-7*24*time.Hour), e.clk.Now()
-	sts, err := p.ListSettlements(ctx, SettlementQuery{From: from, To: to})
-	if err != nil || len(sts) != 1 {
-		t.Fatalf("settlements %v %v", sts, err)
-	}
-	st := sts[0]
-	if st.ID != "po_1" || st.Status != "paid" || st.Net != money.New(9000, "AUD") || st.Gross != money.New(9320, "AUD") ||
-		st.Fees != money.New(320, "AUD") || len(st.Lines) != 4 || st.ArrivalDate.Unix() != stripeTestNowUTC+2*86400 {
-		t.Fatalf("settlement %+v", st)
-	}
-	wantTypes := []string{LineCharge, LineRefund, LineDispute, LineFee}
-	for i, l := range st.Lines {
-		if l.Type != wantTypes[i] {
-			t.Errorf("line %d type %s, want %s", i, l.Type, wantTypes[i])
-		}
-	}
-	if st.Lines[0].PaymentID != "pi_1" || st.Lines[0].SourceID != "ch_1" || st.Lines[0].Fee.Minor != 320 || st.Lines[2].PaymentID != "pi_2" {
-		t.Fatalf("lines %+v", st.Lines)
-	}
-	calls := e.fake.all()
-	if len(calls) != 3 {
-		t.Fatalf("calls %d", len(calls))
-	}
-	assertHeaders(t, calls[0], "", testConnectAcct)
-	assertForm(t, calls[0], map[string]string{"limit": "100", "created[gte]": "1795485600", "created[lte]": "1796090400"})
-	assertForm(t, calls[1], map[string]string{"payout": "po_1", "limit": "100", "expand[]": "data.source"})
-}
-
-// --- webhooks ---------------------------------------------------------------------------------------------------
-
-func stripeEvent(t *testing.T, id, typ, account string, obj any) []byte {
-	t.Helper()
-	ev := map[string]any{"id": id, "object": "event", "api_version": StripeAPIVersion, "type": typ, "created": stripeTestNowUTC,
-		"livemode": false, "data": map[string]any{"object": obj}}
-	if account != "" {
-		ev["account"] = account
-	}
-	b, err := json.Marshal(ev)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
-func signed(secret string, at time.Time, body []byte) WebhookInput {
-	h := http.Header{}
-	h.Set(StripeSignatureHeader, SignTimestamped(secret, at, body))
-	return WebhookInput{Body: body, Header: h}
-}
-
-func TestStripeWebhookSignature(t *testing.T) {
-	e := newStripeEnv(t)
-	p := e.provider(t, map[string]string{CredWebhookSecret: testStripeHook + ", " + testStripeHook2})
-	now := e.clk.Now()
-	body := stripeEvent(t, "evt_1", "payment_intent.succeeded", "", paymentIntent("pi_1", "succeeded", nil))
-
-	ev, err := p.ParseWebhook(signed(testStripeHook, now.Add(-10*time.Second), body))
-	if err != nil || !ev.Verified || ev.ID != "evt_1" || ev.Type != EventPaymentSucceeded || ev.Mode != ModeTest {
-		t.Fatalf("genuine %+v %v", ev, err)
-	}
-	// the rotated secret verifies too
-	if _, err := p.ParseWebhook(signed(testStripeHook2, now, body)); err != nil {
-		t.Fatalf("rotated secret: %v", err)
-	}
-	// several v1 values in one header (Stripe sends one per active secret): any match verifies
-	multi := signed("whsec_unknown", now, body)
-	multi.Header.Set(StripeSignatureHeader, multi.Header.Get(StripeSignatureHeader)+","+strings.SplitN(SignTimestamped(testStripeHook, now, body), ",", 2)[1])
-	if _, err := p.ParseWebhook(multi); err != nil {
-		t.Fatalf("multiple v1: %v", err)
-	}
-
-	forgedBody := []byte(strings.Replace(string(body), `"amount":125000`, `"amount":1`, 1))
-	garbage := []byte(`{this is not json`)
-	cases := map[string]struct {
-		in   WebhookInput
-		want error
-	}{
-		"forged body":      {WebhookInput{Body: forgedBody, Header: signed(testStripeHook, now, body).Header}, ErrInvalidSignature},
-		"forged signature": {signed("whsec_attacker", now, body), ErrInvalidSignature},
-		"unsigned":         {WebhookInput{Body: body, Header: http.Header{}}, ErrInvalidSignature},
-		// verify BEFORE parse: an unparseable forged body is a signature failure, not a parse error
-		"garbage forged": {WebhookInput{Body: garbage, Header: signed(testStripeHook, now, body).Header}, ErrInvalidSignature},
-		"expired":        {signed(testStripeHook, now.Add(-301*time.Second), body), ErrSignatureExpired},
-		"future":         {signed(testStripeHook, now.Add(10*time.Minute), body), ErrSignatureExpired},
-	}
-	for name, c := range cases {
-		if _, err := p.ParseWebhook(c.in); !errors.Is(err, c.want) {
-			t.Errorf("%s: %v, want %v", name, err, c.want)
-		}
-	}
-	// a genuine delivery replayed later than the tolerance is refused; inside the window it verifies again and
-	// carries the same event id, which the owner dedupes under a unique constraint
-	in := signed(testStripeHook, now, body)
-	again, err := p.ParseWebhook(in)
-	if err != nil || again.ID != ev.ID {
-		t.Fatalf("replay inside the window: %v", err)
-	}
-	e.clk.Advance(DefaultTolerance + time.Second)
-	if _, err := p.ParseWebhook(in); !errors.Is(err, ErrSignatureExpired) {
-		t.Fatalf("replayed late: %v", err)
-	}
-	// genuine but malformed payloads are 400s after verification
-	bad := []byte(`{"id":"","type":"x"}`)
-	if _, err := p.ParseWebhook(signed(testStripeHook, e.clk.Now(), bad)); apperr.From(err).Kind != apperr.KindInvalid {
-		t.Fatalf("malformed verified event: %v", err)
-	}
-	// no webhook secret configured: refuse everything
-	none := e.provider(t, map[string]string{CredWebhookSecret: " "})
-	if _, err := none.ParseWebhook(signed(testStripeHook, e.clk.Now(), body)); apperr.From(err).Code != "integration_not_configured" {
-		t.Fatalf("no secret: %v", err)
-	}
-}
-
-func TestStripeWebhookEventMapping(t *testing.T) {
-	e := newStripeEnv(t)
-	p := e.provider(t, nil)
-	meta := map[string]string{MetaTenant: tenantA.String(), MetaOwner: OwnerPayments, MetaReference: "order-1"}
-	paidSession := openSession("cs_1")
-	paidSession["status"], paidSession["payment_status"], paidSession["payment_intent"], paidSession["url"] = "complete", "paid", "pi_1", nil
-	failedPI := paymentIntent("pi_1", "requires_payment_method", nil)
-	failedPI["last_payment_error"] = map[string]any{"code": "card_declined", "decline_code": "do_not_honor"}
-	failedPI["metadata"] = meta
-	succeededPI := paymentIntent("pi_1", "succeeded", nil)
-	succeededPI["amount_received"], succeededPI["latest_charge"], succeededPI["metadata"] = 125000, "ch_1", meta
-	refunded := charge("ch_1", "pi_1", 125000, 5000, map[string]any{"metadata": meta, "balance_transaction": "txn_1"})
-	dispute := map[string]any{"id": "du_1", "object": "dispute", "amount": 125000, "currency": "usd", "charge": "ch_1", "payment_intent": "pi_1",
-		"status": "needs_response", "reason": "fraudulent", "metadata": map[string]string{}}
-	closed := map[string]any{}
-	for k, v := range dispute {
-		closed[k] = v
-	}
-	closed["status"] = "lost"
-	invoice := map[string]any{"id": "in_1", "object": "invoice", "customer": "cus_1", "subscription": "sub_1", "status": "paid",
-		"amount_paid": 4900, "amount_due": 4900, "currency": "aud", "billing_reason": "subscription_cycle", "metadata": map[string]string{},
-		"subscription_details": map[string]any{"metadata": map[string]string{MetaTenant: tenantA.String(), MetaOwner: OwnerBilling}},
-		"lines":                map[string]any{"data": []any{map[string]any{"period": map[string]any{"start": stripeTestNowUTC, "end": stripeTestNowUTC + 30*86400}}}}}
-	failedInv := map[string]any{}
-	for k, v := range invoice {
-		failedInv[k] = v
-	}
-	failedInv["status"], failedInv["amount_paid"] = "open", 0
-	actionInv := map[string]any{}
-	for k, v := range failedInv {
-		actionInv[k] = v
-	}
-	actionInv["payment_intent"], actionInv["hosted_invoice_url"] = "pi_inv_1", "https://invoice.stripe.com/i/acct_platform/test_in_1"
-	acct := map[string]any{"id": testConnectAcct, "object": "account", "charges_enabled": true, "details_submitted": true, "payouts_enabled": true,
-		"country": "AU", "default_currency": "aud", "type": "standard", "controller": standardController()}
-	payout := map[string]any{"id": "po_1", "object": "payout", "amount": 9000, "currency": "aud", "status": "paid", "metadata": map[string]string{}}
-
-	type want struct {
-		typ, status, attempt, payment, charge, sub, invoice, account, owner, ref string
-		amount                                                                   int64
-		failure                                                                  string
-	}
-	cases := []struct {
-		typ     string
-		account string
-		obj     any
-		w       want
-	}{
-		{"checkout.session.completed", testConnectAcct, paidSession, want{typ: EventCheckoutCompleted, status: StatusCaptured, attempt: "cs_1", payment: "pi_1",
-			account: testConnectAcct, owner: OwnerPayments, ref: "order-1", amount: 125000}},
-		{"checkout.session.expired", "", openSession("cs_2"), want{typ: EventPaymentExpired, status: StatusExpired, attempt: "cs_2", owner: OwnerPayments, ref: "order-1", amount: 125000}},
-		{"checkout.session.async_payment_failed", "", openSession("cs_3"), want{typ: EventPaymentFailed, status: StatusFailed, attempt: "cs_3", owner: OwnerPayments, ref: "order-1", amount: 125000}},
-		{"payment_intent.succeeded", testConnectAcct, succeededPI, want{typ: EventPaymentSucceeded, status: StatusCaptured, payment: "pi_1", charge: "ch_1",
-			account: testConnectAcct, owner: OwnerPayments, ref: "order-1", amount: 125000}},
-		{"payment_intent.payment_failed", "", failedPI, want{typ: EventPaymentFailed, status: StatusFailed, payment: "pi_1", owner: OwnerPayments, ref: "order-1",
-			amount: 125000, failure: "do_not_honor"}},
-		{"charge.refunded", "", refunded, want{typ: EventPaymentRefunded, status: StatusPartiallyRefunded, payment: "pi_1", charge: "ch_1", owner: OwnerPayments,
-			ref: "order-1", amount: 5000}},
-		{"charge.dispute.created", testConnectAcct, dispute, want{typ: EventDisputeOpened, status: "needs_response", payment: "pi_1", charge: "ch_1",
-			account: testConnectAcct, amount: 125000}},
-		{"charge.dispute.closed", "", closed, want{typ: EventDisputeClosed, status: "lost", payment: "pi_1", charge: "ch_1", amount: 125000}},
-		{"account.updated", testConnectAcct, acct, want{typ: EventAccountUpdated, status: "enabled", account: testConnectAcct}},
-		{"invoice.paid", "", invoice, want{typ: EventInvoicePaid, status: "paid", sub: "sub_1", invoice: "in_1", owner: OwnerBilling, amount: 4900}},
-		{"invoice.payment_failed", "", failedInv, want{typ: EventInvoicePaymentFailed, status: "open", sub: "sub_1", invoice: "in_1", owner: OwnerBilling,
-			amount: 4900, failure: "payment_failed"}},
-		{"invoice.payment_action_required", "", actionInv, want{typ: EventInvoiceActionRequired, status: "open", sub: "sub_1", invoice: "in_1",
-			payment: "pi_inv_1", owner: OwnerBilling, amount: 4900, failure: "authentication_required"}},
-		{"customer.subscription.created", "", stripeSub("trialing", false), want{typ: EventSubscriptionCreated, status: SubscriptionTrialing, sub: "sub_1",
-			invoice: "in_1", owner: OwnerBilling, amount: 4900}},
-		{"customer.subscription.updated", "", stripeSub("past_due", false), want{typ: EventSubscriptionUpdated, status: SubscriptionPastDue, sub: "sub_1",
-			invoice: "in_1", owner: OwnerBilling, amount: 4900}},
-		{"customer.subscription.deleted", "", stripeSub("canceled", false), want{typ: EventSubscriptionDeleted, status: SubscriptionCanceled, sub: "sub_1",
-			invoice: "in_1", owner: OwnerBilling, amount: 4900}},
-		{"payout.paid", testConnectAcct, payout, want{typ: EventPayoutPaid, status: "paid", account: testConnectAcct, amount: 9000}},
-		{"customer.created", "", map[string]any{"id": "cus_9", "object": "customer"}, want{typ: EventIgnored}},
-	}
-	for i, c := range cases {
-		id := "evt_" + strings.ReplaceAll(c.typ, ".", "_")
-		ev, err := p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, id, c.typ, c.account, c.obj)))
-		if err != nil {
-			t.Errorf("%s: %v", c.typ, err)
-			continue
-		}
-		var amt int64
-		if ev.Amount != nil {
-			amt = ev.Amount.Minor
-		}
-		got := want{typ: ev.Type, status: ev.Status, attempt: ev.AttemptID, payment: ev.PaymentID, charge: ev.ChargeID, sub: ev.SubscriptionID,
-			invoice: ev.InvoiceID, account: ev.Account, owner: ev.Owner, ref: ev.Reference, amount: amt, failure: ev.FailureCode}
-		if got != c.w {
-			t.Errorf("case %d %s:\n got  %+v\n want %+v", i, c.typ, got, c.w)
-		}
-		if ev.ID != id || ev.ProviderType != c.typ || !ev.Verified || ev.Provider != NameStripe {
-			t.Errorf("%s: envelope %+v", c.typ, ev)
-		}
-		if c.w.owner != "" && ev.TenantID != tenantA {
-			t.Errorf("%s: tenant hint %s", c.typ, ev.TenantID)
-		}
-	}
-	// typed extras
-	ev, _ := p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_inv", "invoice.paid", "", invoice)))
-	if ev.PeriodEnd == nil || ev.PeriodEnd.Unix() != stripeTestNowUTC+30*86400 || ev.Amount.Currency != "AUD" {
-		t.Fatalf("invoice period %+v", ev)
-	}
-	ev, _ = p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_act", "invoice.payment_action_required", "", actionInv)))
-	if ev.HostedURL != "https://invoice.stripe.com/i/acct_platform/test_in_1" || ev.PeriodEnd == nil {
-		t.Fatalf("action required %+v", ev)
-	}
-	ev, _ = p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_sub", "customer.subscription.updated", "", stripeSub("active", true))))
-	if ev.Subscription == nil || !ev.Subscription.CancelAtPeriodEnd || ev.Subscription.Price.Code != "growth" {
-		t.Fatalf("subscription payload %+v", ev.Subscription)
-	}
-	ev, _ = p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_acct", "account.updated", testConnectAcct, acct)))
-	if ev.AccountState == nil || !ev.AccountState.Ready() {
-		t.Fatalf("account state %+v", ev.AccountState)
-	}
-	full := charge("ch_1", "pi_1", 125000, 125000, map[string]any{"balance_transaction": "txn_1"})
-	ev, _ = p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_full", "charge.refunded", "", full)))
-	if ev.Status != StatusRefunded || ev.Amount.Minor != 125000 {
-		t.Fatalf("full refund %+v", ev)
-	}
-	// a type with a malformed object is a 400 after verification
-	if _, err := p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_bad", "payment_intent.succeeded", "", "not-an-object"))); apperr.From(err).Kind != apperr.KindInvalid {
-		t.Fatalf("malformed object: %v", err)
-	}
-}
-
-// BUG-0474: an invoice names the plans of the prices it charges (owletly_plan metadata, else lookup key), the
-// subscription's own period lines first; a credit for unused time is on the price switched away from and names none.
-func TestStripeInvoicePriceCodes(t *testing.T) {
-	e := newStripeEnv(t)
-	p := e.provider(t, nil)
-	growth := map[string]any{"id": "price_growth", "unit_amount": 4900, "currency": "aud", "lookup_key": "growth"}
-	scale := map[string]any{"id": "price_scale", "unit_amount": 9900, "currency": "aud", "lookup_key": "scale_monthly",
-		"metadata": map[string]string{"owletly_plan": "scale"}}
-	addon := map[string]any{"id": "price_addon", "unit_amount": 500, "currency": "aud", "lookup_key": "addon_pack"}
-	inline := map[string]any{"id": "price_inline", "unit_amount": 4900, "currency": "aud"} // price_data: no code
-	line := func(typ string, proration bool, amount int, price any) any {
-		return map[string]any{"type": typ, "proration": proration, "amount": amount, "price": price,
-			"period": map[string]any{"start": stripeTestNowUTC, "end": stripeTestNowUTC + 30*86400}}
-	}
-	cases := []struct {
-		name  string
-		lines []any
-		want  []string
-	}{
-		{"renewal", []any{line("subscription", false, 9900, scale)}, []string{"scale"}},
-		{"switched at once: credit on the old price, charge on the new", []any{line("invoiceitem", true, -2450, growth),
-			line("invoiceitem", true, 4950, scale)}, []string{"scale"}},
-		{"renewal with pending prorations and an add-on", []any{line("invoiceitem", true, -2450, growth), line("invoiceitem", false, 500, addon),
-			line("invoiceitem", true, 4950, scale), line("subscription", false, 9900, scale)}, []string{"scale", "addon_pack"}},
-		{"trial: a zero line still names its price", []any{line("subscription", false, 0, growth)}, []string{"growth"}},
-		{"inline price and a line without a price", []any{line("subscription", false, 4900, inline), line("invoiceitem", false, 100, nil)}, nil},
-	}
-	for _, c := range cases {
-		inv := map[string]any{"id": "in_1", "object": "invoice", "customer": "cus_1", "subscription": "sub_1", "status": "paid",
-			"amount_paid": 4900, "currency": "aud", "lines": map[string]any{"data": c.lines},
-			"subscription_details": map[string]any{"metadata": map[string]string{MetaTenant: tenantA.String(), MetaOwner: OwnerBilling, "owletly_plan": "growth"}}}
-		ev, err := p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_inv", "invoice.paid", "", inv)))
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		if !slices.Equal(ev.PriceCodes, c.want) || ev.Metadata["owletly_plan"] != "growth" {
-			t.Errorf("%s: price codes %v, want %v (metadata %v)", c.name, ev.PriceCodes, c.want, ev.Metadata)
-		}
 	}
 }

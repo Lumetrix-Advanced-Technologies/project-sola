@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Founders' rule D-587 (2026-12-03): Owletly never takes, holds or routes a buyer's payment and takes no cut of it. On
@@ -49,9 +50,8 @@ func TestStripeConnectNeverSendsAnApplicationFee(t *testing.T) {
 	} {
 		req := stripePayReq(t, "order-fee-"+string(rune('a'+i)))
 		mut(&req)
-		if _, err := p.CreatePayment(ctx, req); err != nil {
-			t.Fatal(err)
-		}
+		_, err := p.CreatePayment(ctx, req)
+		must.NoErr(t, err)
 	}
 	pi := paymentIntent("pi_f1", "requires_capture", nil)
 	e.fake.reply(http.MethodGet, "/v1/payment_intents/pi_f1", 200, pi)
@@ -125,16 +125,12 @@ func TestSimulatorStandardAccountsAndActionRequiredRenewals(t *testing.T) {
 
 	cust, err := sim.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: key(t, PurposeCustomer, "tenant-a", 1, ""), TenantID: tenantA,
 		Reference: "tenant-a", Name: "Dhaka Threads", Email: "owner@shop.test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	chk, err := sim.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 1, ""),
 		TenantID: tenantA, Owner: OwnerBilling, Reference: "sub-1", CustomerID: cust.ID,
 		Price:      Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(2900, "USD"), Interval: IntervalMonth},
 		SuccessURL: "https://console.test/billing?ok=1", CancelURL: "https://console.test/billing"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := sim.Complete(ctx, tokenOf(t, chk), OutcomeApprove); err != nil {
 		t.Fatal(err)
 	}

@@ -65,13 +65,6 @@ export function loadedFacebookSdk(): FBApi | null {
   return typeof window !== 'undefined' ? (window.FB ?? null) : null
 }
 
-/** Load the Facebook JS SDK once and initialise it with owletly's app id and the pinned Graph version. */
-export async function loadFacebookSdk(appId: string, version: string, doc: Document = document): Promise<FBApi> {
-  const FB = await preloadFacebookSdk(doc)
-  FB.init({ appId, version, xfbml: false, cookie: false })
-  return FB
-}
-
 /**
  * Whether a popup opened right now would be allowed: the click's transient activation has not expired yet (about 1 s
  * in Safari, 5 s in Chrome and Firefox). Browsers without `navigator.userActivation` answer false, so the console asks
@@ -83,7 +76,7 @@ export function canOpenPopupNow(nav: Navigator | undefined = typeof navigator !=
 }
 
 /** What Embedded Signup reports through `window.postMessage` (type WA_EMBEDDED_SIGNUP). */
-export type SignupEvent =
+type SignupEvent =
   | { event: 'FINISH'; waba_id: string; phone_number_id: string; business_id: string }
   | { event: 'CANCEL'; current_step?: string }
   | { event: 'ERROR'; error_message?: string }
@@ -110,13 +103,13 @@ export function parseSignupMessage(e: Pick<MessageEvent, 'origin' | 'data'>): Si
   return null
 }
 
-export interface LiveConsent {
+interface LiveConsent {
   code: string
   signup?: { waba_id: string; phone_number_id: string; business_id: string }
 }
 
 /** A login callback without a code this soon after FB.login means the browser blocked Meta's window: nobody closes it that fast. */
-export const POPUP_BLOCKED_MS = 1500
+const POPUP_BLOCKED_MS = 1500
 export const POPUP_BLOCKED_TEXT = 'Your browser blocked Meta’s window, so nothing was connected. Allow pop-ups for this site, then try again.'
 export const CONSENT_CLOSED_TEXT = 'You closed Meta’s window before finishing, so nothing was connected.'
 

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"net/http"
 	"regexp"
 	"sort"
 	"strings"
@@ -23,7 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -43,13 +42,16 @@ type ListingWriter interface {
 
 func (s *service) listingWriter() ListingWriter { return approvedDraftWriter{s: s} }
 
+// DraftStatus is one of the draft statuses below.
+type DraftStatus = string
+
 // Draft statuses.
 const (
-	draftDraft      = "draft"
-	draftApproved   = "approved"
-	draftPublished  = "published"
-	draftRejected   = "rejected"
-	draftSuperseded = "superseded"
+	draftDraft      DraftStatus = "draft"
+	draftApproved   DraftStatus = "approved"
+	draftPublished  DraftStatus = "published"
+	draftRejected   DraftStatus = "rejected"
+	draftSuperseded DraftStatus = "superseded"
 )
 
 // ListingDraft is one stored draft.
@@ -58,8 +60,8 @@ type ListingDraft struct {
 	ConnectionID   uuid.UUID         `json:"connection_id"`
 	Platform       string            `json:"platform"`
 	ProductID      uuid.UUID         `json:"product_id"`
-	Language       string            `json:"language"` // en | bn
-	Status         string            `json:"status"`   // draft | approved | published | rejected | superseded
+	Language       string            `json:"language" ts:"'bn' | 'en'"` // en | bn
+	Status         DraftStatus       `json:"status"`                    // draft | approved | published | rejected | superseded
 	Title          string            `json:"title"`
 	Bullets        []string          `json:"bullets"`
 	Description    string            `json:"description"`
@@ -82,14 +84,16 @@ type ListingDraft struct {
 	Version        int               `json:"version"`
 
 	sourceHash string
+	// training provenance and consent (beta D5, training.go), written once with the draft
+	provenance, trainingConsent string
 }
 
 // GenerateInput is POST /listing-drafts/generate.
 type GenerateInput struct {
-	ProductIDs    []uuid.UUID `json:"product_ids"`
-	ConnectionIDs []uuid.UUID `json:"connection_ids"`
-	Languages     []string    `json:"languages"` // default ["en", "bn"]
-	Tone          string      `json:"tone"`      // neutral | friendly | premium
+	ProductIDs    []uuid.UUID `json:"product_ids" ts:"!"`
+	ConnectionIDs []uuid.UUID `json:"connection_ids" ts:"!"`
+	Languages     []string    `json:"languages" ts:"('bn' | 'en')[]"`               // default ["en", "bn"]
+	Tone          string      `json:"tone" ts:"'friendly' | 'neutral' | 'premium'"` // neutral | friendly | premium
 	// Async runs the generation as a listing job even for one product (several products, or a writer with an
 	// LLM, always do; listing_jobs.go).
 	Async bool `json:"async,omitempty"`
@@ -348,10 +352,22 @@ func (s *service) generateProduct(ctx context.Context, tid uuid.UUID, plan gener
 	for _, d := range res.Drafts {
 		byKey[d.Channel+"|"+d.Language] = d
 	}
+	// training provenance and consent (beta D5): asked before the transaction (closer reads its flag and the owner's
+	// consent row in closer.training_consents; the catalog opens its own)
+	optIn := s.trainingOptIn(ctx, tid)
+	pids, err := s.productAndVariantIDs(ctx, tid, prod)
+	if err != nil {
+		return nil, "", err
+	}
 	now := s.now()
 	var out []ListingDraft
 	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		out = nil
+		platform, err := productPlatform(ctx, tx, prod, pids)
+		if err != nil {
+			return err
+		}
+		prov := contracts.ListingDraftProvenance(platform, res.Provider)
 		for _, c := range plan.conns {
 			for _, lang := range plan.langs {
 				bd, ok := byKey[c.Platform+"|"+lang]
@@ -361,7 +377,8 @@ func (s *service) generateProduct(ctx context.Context, tid uuid.UUID, plan gener
 				d := ListingDraft{ID: ids.New(), ConnectionID: c.ID, Platform: c.Platform, ProductID: prod.ID, Language: lang, Status: draftDraft,
 					Title: bd.Title, Bullets: bd.Bullets, Description: bd.Description, CategoryHint: bd.CategoryHint, Attributes: bd.Attributes,
 					Warnings: bd.Warnings, Provider: res.Provider, Model: res.Model, FallbackReason: res.FallbackReason, CreatedBy: actor,
-					CreatedAt: now, UpdatedAt: now, Version: 1, sourceHash: hash}
+					CreatedAt: now, UpdatedAt: now, Version: 1, sourceHash: hash,
+					provenance: prov, trainingConsent: contracts.TrainingConsentFor(prov, optIn)}
 				if err := validateDraft(d); err != nil {
 					d.Title = brain.Clip(d.Title, 300)
 					d.Warnings = append(d.Warnings, "over_limit: "+apperr.From(err).Message)
@@ -394,11 +411,16 @@ func insertDraft(ctx context.Context, tx pgx.Tx, tid uuid.UUID, d ListingDraft) 
 	bullets, _ := json.Marshal(nonNilStrings(d.Bullets))
 	attrs, _ := json.Marshal(nonNilMap(d.Attributes))
 	warns, _ := json.Marshal(nonNilStrings(d.Warnings))
+	if d.provenance == "" { // fail closed: a draft without a derived provenance is never consented
+		d.provenance, d.trainingConsent = contracts.ProvenanceUnknown, contracts.TrainingNever
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO connect.listing_drafts (id, tenant_id, connection_id, platform, product_id, language, status, title,
-		bullets, description, category_hint, attributes, warnings, provider, model, fallback_reason, source_hash, created_by, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,'draft',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18)`,
+		bullets, description, category_hint, attributes, warnings, provider, model, fallback_reason, source_hash, created_by, created_at, updated_at,
+		provenance, training_consent)
+		VALUES ($1,$2,$3,$4,$5,$6,'draft',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18,$19,$20)`,
 		d.ID, tid, d.ConnectionID, d.Platform, d.ProductID, d.Language, d.Title, bullets, brain.Clip(d.Description, 10000),
-		brain.Clip(d.CategoryHint, 200), attrs, warns, d.Provider, d.Model, d.FallbackReason, d.sourceHash, d.CreatedBy, d.CreatedAt)
+		brain.Clip(d.CategoryHint, 200), attrs, warns, d.Provider, d.Model, d.FallbackReason, d.sourceHash, d.CreatedBy, d.CreatedAt,
+		d.provenance, d.trainingConsent)
 	return err
 }
 
@@ -495,21 +517,11 @@ func bulletsHTML(bullets []string) string {
 func (s *service) ListDrafts(ctx context.Context, tid uuid.UUID, productID, connID *uuid.UUID, status string) ([]ListingDraft, error) {
 	out := []ListingDraft{}
 	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+draftCols+` FROM connect.listing_drafts
+		var err error
+		out, err = db.AllOrEmpty(ctx, tx, scanDraft, `SELECT `+draftCols+` FROM connect.listing_drafts
 			WHERE ($1::uuid IS NULL OR product_id = $1) AND ($2::uuid IS NULL OR connection_id = $2) AND ($3 = '' OR status = $3)
 			ORDER BY created_at DESC, id DESC LIMIT 200`, productID, connID, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			d, err := scanDraft(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, d)
-		}
-		return rows.Err()
+		return err
 	})
 	if err == nil {
 		s.markStale(ctx, tid, out)
@@ -534,12 +546,7 @@ func (s *service) markStale(ctx context.Context, tid uuid.UUID, ds []ListingDraf
 }
 
 func (s *service) GetDraft(ctx context.Context, tid, id uuid.UUID) (ListingDraft, error) {
-	var d ListingDraft
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		d, err = getDraft(ctx, tx, id, false)
-		return err
-	})
+	d, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (ListingDraft, error) { return getDraft(ctx, tx, id, false) })
 	if err == nil {
 		one := []ListingDraft{d}
 		s.markStale(ctx, tid, one)
@@ -549,7 +556,9 @@ func (s *service) GetDraft(ctx context.Context, tid, id uuid.UUID) (ListingDraft
 }
 
 // EditDraft applies the owner's edits (draft and approved drafts; an approved draft goes back to draft for review).
-func (s *service) EditDraft(ctx context.Context, tid, id uuid.UUID, in DraftPatch, actor string) (ListingDraft, error) {
+// byPerson reports a signed-in person editing (signedInPerson): any other editor (an API key, an OAuth or MCP client,
+// an agent) makes a first-party draft "model:api" and never consented (contracts.EditedProvenance, CF-06, beta D5).
+func (s *service) EditDraft(ctx context.Context, tid, id uuid.UUID, in DraftPatch, actor string, byPerson bool) (ListingDraft, error) {
 	var out ListingDraft
 	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		d, err := getDraft(ctx, tx, id, true)
@@ -587,9 +596,14 @@ func (s *service) EditDraft(ctx context.Context, tid, id uuid.UUID, in DraftPatc
 		}
 		bullets, _ := json.Marshal(nonNilStrings(d.Bullets))
 		attrs, _ := json.Marshal(nonNilMap(d.Attributes))
+		// the training provenance follows the editor (contracts.EditedProvenance): a first-party draft an outside client
+		// rewrote is "model:api" and never consented; a person's edit and a platform's draft keep theirs (training.go)
 		if _, err := tx.Exec(ctx, `UPDATE connect.listing_drafts SET title=$2, bullets=$3, description=$4, category_hint=$5, edited=true,
-			status='draft', approved_by='', approved_at=NULL, updated_at=$6, version=version+1, attributes=$7 WHERE id=$1`,
-			id, d.Title, bullets, d.Description, brain.Clip(d.CategoryHint, 200), s.now(), attrs); err != nil {
+			status='draft', approved_by='', approved_at=NULL, updated_at=$6, version=version+1, attributes=$7,
+			provenance = CASE WHEN $8 OR provenance <> $9 THEN provenance ELSE $10 END,
+			training_consent = CASE WHEN $8 OR provenance <> $9 THEN training_consent ELSE $11 END WHERE id=$1`,
+			id, d.Title, bullets, d.Description, brain.Clip(d.CategoryHint, 200), s.now(), attrs,
+			byPerson, contracts.ProvenanceOwletly, contracts.EditedProvenance(contracts.ProvenanceOwletly, false), contracts.TrainingNever); err != nil {
 			return err
 		}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "connect.listing_draft.edited", Resource: "connect.listing_draft",
@@ -625,6 +639,11 @@ func (s *service) SetDraftStatus(ctx context.Context, tid, id uuid.UUID, to, act
 			}
 			if _, err := tx.Exec(ctx, `UPDATE connect.listing_drafts SET status='approved', approved_by=$2, approved_at=$3, updated_at=$3,
 				version=version+1 WHERE id=$1`, id, actor, now); err != nil {
+				return err
+			}
+			// ids and the language only, never the draft's text (the autopilot's rule publish_approved_draft, track C4)
+			if err := s.publish(ctx, tx, tid, contracts.EventConnectListingDraftApproved, id.String(), contracts.ListingDraftEvent{DraftID: id,
+				ConnectionID: d.ConnectionID, Platform: d.Platform, ProductID: d.ProductID, Language: d.Language}); err != nil {
 				return err
 			}
 		case draftRejected:
@@ -699,22 +718,12 @@ func (w approvedDraftWriter) Draft(ctx context.Context, tid uuid.UUID, platform 
 	}
 	var found []ListingDraft
 	err = w.s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+draftCols+` FROM connect.listing_drafts d
+		var err error
+		found, err = db.All(ctx, tx, scanDraft, `SELECT `+draftCols+` FROM connect.listing_drafts d
 			WHERE d.platform = $1 AND d.product_id = $2 AND d.status IN ('approved','published')
 			  AND ($3 = '' OR EXISTS (SELECT 1 FROM connect.listing_links l WHERE l.connection_id = d.connection_id AND l.external_listing_id = $3))
 			ORDER BY d.approved_at DESC NULLS LAST LIMIT 2`, platform, pid, in.ExternalID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			d, err := scanDraft(rows)
-			if err != nil {
-				return err
-			}
-			found = append(found, d)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil || len(found) == 0 || (in.ExternalID == "" && len(found) > 1) {
 		return in, nil
@@ -746,134 +755,4 @@ func applyDraft(platform string, in commerce.ListingInput, d ListingDraft) comme
 	}
 	in.Attributes = attrs
 	return in
-}
-
-// --- HTTP -----------------------------------------------------------------------------------------------------------------
-
-func (m *Module) listListingDrafts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.QueryUUID(r, "product_id")
-	if err != nil {
-		return err
-	}
-	cid, err := httpx.QueryUUID(r, "connection_id")
-	if err != nil {
-		return err
-	}
-	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	switch status {
-	case "", draftDraft, draftApproved, draftPublished, draftRejected, draftSuperseded:
-	default:
-		return apperr.Invalid("invalid filter", apperr.Field("status", "invalid", "draft, approved, published, rejected or superseded"))
-	}
-	v, err := m.svc.ListDrafts(r.Context(), tid, pid, cid, status)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v, "enabled": m.d.Flags.Enabled(r.Context(), tid, FlagListingAI)})
-}
-
-func (m *Module) generateListingDrafts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	var in GenerateInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	actor := audit.ActorFrom(r.Context()).String()
-	if generateAsJob(len(uniqueIDs(in.ProductIDs)), in.Async, m.svc.writerUsesLLM(r.Context())) { // listing_jobs.go
-		job, err := m.svc.StartListingJob(r.Context(), tid, in, actor)
-		if err != nil {
-			return err
-		}
-		return httpx.JSON(w, http.StatusAccepted, map[string]any{"data": []ListingDraft{}, "job": job})
-	}
-	v, err := m.svc.GenerateDrafts(r.Context(), tid, in, actor)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, map[string]any{"data": v})
-}
-
-func (m *Module) getListingDraft(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.GetDraft(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
-}
-
-func (m *Module) patchListingDraft(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var in DraftPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.EditDraft(r.Context(), tid, id, in, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
-}
-
-func (m *Module) setDraftStatus(to string) func(http.ResponseWriter, *http.Request) error {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, err := tenant(r)
-		if err != nil {
-			return err
-		}
-		id, err := idParam(r)
-		if err != nil {
-			return err
-		}
-		v, err := m.svc.SetDraftStatus(r.Context(), tid, id, to, audit.ActorFrom(r.Context()).String())
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, v)
-	}
-}
-
-func (m *Module) approveListingDraft(w http.ResponseWriter, r *http.Request) error {
-	return m.setDraftStatus(draftApproved)(w, r)
-}
-
-func (m *Module) rejectListingDraft(w http.ResponseWriter, r *http.Request) error {
-	return m.setDraftStatus(draftRejected)(w, r)
-}
-
-func (m *Module) publishListingDraft(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.PublishDraft(r.Context(), tid, id, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
 }

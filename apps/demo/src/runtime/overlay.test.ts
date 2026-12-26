@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { bringToLife, filterRules, isListBody, keyParts, lookup, narrowList, writeKey, type FixtureFile, type RecordedResponse } from '../fixtures'
-import { Overlay, STORE_PREFIX, neverKept, newId, shapeOf, withReferences, type StorageLike } from './overlay'
+import { Overlay, STORE_PREFIX, neverKept, shapeOf, type StorageLike } from './overlay'
+import { newId, withReferences } from './records'
 
 const ok = (body: unknown, status = 200): RecordedResponse => ({ status, type: 'application/json', body })
 const NOW = '2026-12-12T09:30:00.000Z'

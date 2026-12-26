@@ -33,6 +33,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // ---------------------------------------------------------------------------
@@ -246,11 +247,22 @@ type harness struct {
 // newHarness registers identity (fake), ops and the probes, plus extra (manifest-only stand-ins of other modules).
 func newHarness(t *testing.T, extra ...module.Module) *harness {
 	t.Helper()
+	return newHarnessWith(t, nil, extra...)
+}
+
+// newHarnessWith is newHarness with a change to the platform configuration (cfg may be nil).
+func newHarnessWith(t *testing.T, cfg func(*config.Config), extra ...module.Module) *harness {
+	t.Helper()
 	kbDir := writeKBTree(t)
 	h := &harness{mod: ops.New().(*ops.Module), probe: &probe{id: "probe"}, dep: &probe{id: "probedep", deps: []string{"probe"}},
 		identity: &fakeIdentity{}, kbDir: kbDir}
 	h.Env = testkit.NewWith(t, append([]module.Module{h.identity, h.mod, h.probe, h.dep}, extra...),
-		[]testkit.Option{testkit.WithConfig(func(c *config.Config) { c.KBDir = kbDir })})
+		[]testkit.Option{testkit.WithConfig(func(c *config.Config) {
+			c.KBDir = kbDir
+			if cfg != nil {
+				cfg(c)
+			}
+		})})
 	h.adminID = ids.New()
 	h.admin = h.adminToken(t, h.adminID, "ops@owletly.local")
 	// The router as Platform will wire it: Guard = the ops guard hook.
@@ -263,9 +275,7 @@ func newHarness(t *testing.T, extra ...module.Module) *harness {
 func (h *harness) adminToken(t *testing.T, id uuid.UUID, email string) string {
 	t.Helper()
 	tok, _, err := h.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: id, PlatformAdmin: true, Name: email})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return tok
 }
 
@@ -324,9 +334,7 @@ func (h *harness) outboxEvents(t *testing.T, typ string) []map[string]any {
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 
@@ -334,9 +342,7 @@ func (h *harness) outboxEvents(t *testing.T, typ string) []map[string]any {
 func (h *harness) auditRows(t *testing.T, action string) []audit.Record {
 	t.Helper()
 	recs, _, err := h.Deps.Audit.Query(context.Background(), audit.Filter{ActionPrefix: action, Limit: 200})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var out []audit.Record
 	for _, r := range recs {
 		if r.Action == action {
@@ -352,9 +358,7 @@ func writeKBTree(t *testing.T) string {
 	base := t.TempDir()
 	root := filepath.Join(base, "kb")
 	must := func(err error) {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	for _, d := range []string{root, filepath.Join(root, "adr"), filepath.Join(root, "runbooks"), filepath.Join(root, ".git"), filepath.Join(base, "private")} {
 		must(os.MkdirAll(d, 0o755))

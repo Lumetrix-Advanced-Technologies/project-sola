@@ -5,7 +5,7 @@ import type { OrderStatus } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { salesKeys } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type Decision, type OverrideDecision } from '@owletly/sdk/modules/shield'
-import { Button, Dialog, Field, Input, Textarea, cn, formatMoney, parseMoneyInput, useToast } from '@owletly/ui'
+import { Field, FormDialog, TextField, Textarea, cn, formatMoney, parseMoneyInput, useToast } from '@owletly/ui'
 import { DECISION, OVERRIDE } from '../lib/labels'
 import { ProblemNotice, fieldError } from '../lib/problem'
 
@@ -88,102 +88,89 @@ function Body({
   const amountErr = fieldError(save.error, 'amount_minor') ?? (touched && amountInvalid ? 'Enter an amount in taka, like 120.' : undefined)
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title={`Change the decision${orderNumber ? ` for ${orderNumber}` : ''}`}
       description={current ? `Shield decided: ${DECISION[current].label}. Your choice replaces it.` : 'Your choice replaces shield’s decision.'}
       size="md"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Keep shield’s decision
-          </Button>
-          <Button variant={decision === 'cancel' ? 'danger' : 'primary'} onClick={submit} loading={save.isPending} disabled={!allowed.length}>
-            {OVERRIDE[decision].action}
-          </Button>
-        </>
-      }
+      tone={decision === 'cancel' ? 'danger' : 'primary'}
+      cancelLabel="Keep shield’s decision"
+      onCancel={onClose}
+      form="detached"
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={OVERRIDE[decision].action}
+      pending={save.isPending}
+      submitDisabled={!allowed.length}
+      onSubmit={submit}
     >
-      <form
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1.5 text-sm font-medium text-fg">What should happen</legend>
-          {ORDER.map((d) => {
-            const ok = allowed.includes(d)
-            const id = `ovr-${d}`
-            return (
-              <label
-                key={d}
-                htmlFor={id}
-                className={cn(
-                  'flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 transition-colors',
-                  decision === d ? 'border-fg bg-surface-2/60' : 'border-line hover:border-line-strong',
-                  !ok && 'cursor-not-allowed opacity-50',
-                )}
-              >
-                <input
-                  id={id}
-                  type="radio"
-                  name="override-decision"
-                  value={d}
-                  checked={decision === d}
-                  disabled={!ok}
-                  onChange={() => setDecision(d)}
-                  className="mt-0.5 size-4 accent-[var(--shield-ink)]"
-                />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium text-fg">
-                    {OVERRIDE[d].action}
-                    {current === d ? <span className="ml-1.5 text-xs font-normal text-fg-subtle">(current)</span> : null}
-                  </span>
-                  <span className="block text-xs text-fg-muted">
-                    {ok ? OVERRIDE[d].help : 'Not possible once the advance link went out.'}
-                  </span>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-sm font-medium text-fg">What should happen</legend>
+        {ORDER.map((d) => {
+          const ok = allowed.includes(d)
+          const id = `ovr-${d}`
+          return (
+            <label
+              key={d}
+              htmlFor={id}
+              className={cn(
+                'flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 transition-colors',
+                decision === d ? 'border-fg bg-surface-2/60' : 'border-line hover:border-line-strong',
+                !ok && 'cursor-not-allowed opacity-50',
+              )}
+            >
+              <input
+                id={id}
+                type="radio"
+                name="override-decision"
+                value={d}
+                checked={decision === d}
+                disabled={!ok}
+                onChange={() => setDecision(d)}
+                className="mt-0.5 size-4 accent-[var(--shield-ink)]"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-fg">
+                  {OVERRIDE[d].action}
+                  {current === d ? <span className="ml-1.5 text-xs font-normal text-fg-subtle">(current)</span> : null}
                 </span>
-              </label>
-            )
-          })}
-        </fieldset>
+                <span className="block text-xs text-fg-muted">
+                  {ok ? OVERRIDE[d].help : 'Not possible once the advance link went out.'}
+                </span>
+              </span>
+            </label>
+          )
+        })}
+      </fieldset>
 
-        {decision === 'advance_fee' ? (
-          <Field
-            label="Advance amount"
-            help={`Leave empty to use your advance-fee setting. Example: ${formatMoney(12000, { currency, fraction: 'auto' })}`}
-            error={amountErr}
-          >
-            <Input
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              leading={<span className="text-fg-subtle">৳</span>}
-              placeholder="120"
-            />
-          </Field>
-        ) : null}
+      {decision === 'advance_fee' ? (
+        <TextField
+          label="Advance amount"
+          help={`Leave empty to use your advance-fee setting. Example: ${formatMoney(12000, { currency, fraction: 'auto' })}`}
+          error={amountErr}
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          leading={<span className="text-fg-subtle">৳</span>}
+          placeholder="120"
+        />
+      ) : null}
 
-        <Field label="Why" required help={`${reason.trim().length}/500. Saved in the audit log with your name.`} error={reasonErr}>
-          <Textarea
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={3}
-            maxLength={500}
-            placeholder="For example: regular customer, confirmed on Messenger"
-          />
-        </Field>
+      <Field label="Why" required help={`${reason.trim().length}/500. Saved in the audit log with your name.`} error={reasonErr}>
+        <Textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          maxLength={500}
+          placeholder="For example: regular customer, confirmed on Messenger"
+        />
+      </Field>
 
-        <p className="flex items-start gap-2 rounded-md bg-surface-2/60 px-3 py-2 text-xs text-fg-muted">
-          <ScrollText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          Overrides are audited: who, when, the old and new decision and your reason. They do not change the score.
-        </p>
+      <p className="flex items-start gap-2 rounded-md bg-surface-2/60 px-3 py-2 text-xs text-fg-muted">
+        <ScrollText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        Overrides are audited: who, when, the old and new decision and your reason. They do not change the score.
+      </p>
 
-        {save.error ? <ProblemNotice error={save.error} compact handledFields={['reason', 'amount_minor']} /> : null}
-      </form>
-    </Dialog>
+      {save.error ? <ProblemNotice error={save.error} compact handledFields={['reason', 'amount_minor']} /> : null}
+    </FormDialog>
   )
 }

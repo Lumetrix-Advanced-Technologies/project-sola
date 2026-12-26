@@ -40,7 +40,19 @@ const (
 	EventConnectPrivacy        = "connect.privacy.completed"      // PrivacyEvent
 	EventConnectSourcing       = "connect.sourcing.order_updated" // SourcingOrderEvent
 	EventConnectShipmentReady  = "connect.order.ready_to_ship"    // ReadyToShipEvent (channel logistics allocated carrier + tracking)
+	// Added 2026-12-25 by connect for pilot (public beta, track C4; additive): the autopilot's rule publish_approved_draft.
+	EventConnectListingDraftApproved = "connect.listing_draft.approved" // ListingDraftEvent (a person approved an AI listing draft)
 )
+
+// ListingDraftEvent is the payload of connect.listing_draft.approved: ids and the draft's language only (never its
+// text). Added 2026-12-25 (public beta, track C4).
+type ListingDraftEvent struct {
+	DraftID      uuid.UUID `json:"draft_id"`
+	ConnectionID uuid.UUID `json:"connection_id"`
+	Platform     string    `json:"platform"`
+	ProductID    uuid.UUID `json:"product_id"`
+	Language     string    `json:"language"`
+}
 
 // PrivacyEvent is the payload of connect.privacy.completed (ids and counts only; never contact details).
 type PrivacyEvent struct {

@@ -16,14 +16,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Bangladesh card contingency (D-585 / D-586, founders 2026-12-03): SSLCommerz on the merchant's own store,
@@ -57,9 +56,7 @@ func TestCardContingencyIsDormantByDefault(t *testing.T) {
 
 	// Bangladesh: listed after bKash, unavailable because the contingency is off; nothing else changed
 	ps, err := h.port.ListProviders(h.ctx, bd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sc, ok := contains(ps, "sslcommerz")
 	if !ok || sc.Available || sc.Enabled || sc.Default || sc.Reason != contracts.PaymentReasonContingencyOff || len(sc.Methods) != 1 ||
 		sc.Methods[0] != "card" || sc.RefundMode != contracts.PaymentRefundModeAPI || ps[0].Name != "bkash" || ps[1].Name != "sslcommerz" {
@@ -78,18 +75,18 @@ func TestCardContingencyIsDormantByDefault(t *testing.T) {
 
 	// nothing can switch it on from the merchant side while the operator switch is off
 	rec := h.do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.owner(t, bd), nil)
-	problem(t, rec, 422, "provider_unavailable")
+	testkit.Problem(t, rec, 422, "provider_unavailable")
 	if !strings.Contains(rec.Body.String(), "contingency") {
 		t.Fatalf("the refusal names the contingency: %s", rec.Body.String())
 	}
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 		"store_id": "shop01", "store_passwd": "shop01@ssl"}}}), 422, "provider_unavailable")
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"providers_enabled": []string{"bkash", "sslcommerz"}}), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"providers_enabled": []string{"bkash", "sslcommerz"}}), 422, "provider_unavailable")
 	_, err = h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "sslcommerz"))
 	if !errors.Is(err, contracts.ErrProviderUnavailable) || apperr.From(err).Meta["reason"] != contracts.PaymentReasonContingencyOff {
 		t.Fatalf("dormant sslcommerz payment: %v", err)
 	}
-	problem(t, h.do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.owner(t, au), nil), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.owner(t, au), nil), 422, "provider_unavailable")
 
 	// the merchant's settings show the dormant store block in Bangladesh only
 	bv := testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", h.owner(t, bd), nil))
@@ -122,7 +119,7 @@ func TestCardContingencyOnSimulator(t *testing.T) {
 
 	// the merchant connects its own store: base_url stays operator-only, the password is masked
 	owner := h.owner(t, bd)
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 		"store_id": "shop01", "store_passwd": "shop01@ssl", "base_url": "https://evil.example"}}}), 403, "setting_operator_only")
 	rec := h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 		"store_id": "shop01", "store_passwd": "shop01@ssl", "channels": "auto"}}})
@@ -144,13 +141,10 @@ func TestCardContingencyOnSimulator(t *testing.T) {
 	if aps, _ := h.port.ListProviders(h.ctx, au); func() bool { _, ok := contains(aps, "sslcommerz"); return ok }() {
 		t.Fatal("AU must never see sslcommerz")
 	}
-	problem(t, h.do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.owner(t, au), nil), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.owner(t, au), nil), 422, "provider_unavailable")
 
 	// approve: the shopper pays on the (TEST) hosted page; the hint is pulled; captured with SSLCommerz's fee
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "sslcommerz"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 125000, "BDT", "sslcommerz")
 	if a.Provider != "sslcommerz" || a.Status != contracts.PaymentRequiresAction || a.Mode != contracts.PaymentModeSimulator {
 		t.Fatalf("attempt %+v", a)
 	}
@@ -214,20 +208,18 @@ func TestCardContingencyOnSimulator(t *testing.T) {
 	if sc, _ = contains(ps, "sslcommerz"); sc.Available || sc.Reason != contracts.PaymentReasonContingencyOff {
 		t.Fatalf("dormant again %+v", sc)
 	}
-	if _, err := h.port.Refund(h.ctx, bd, a.ID, money.New(10000, "BDT"), "goodwill"); err != nil {
-		t.Fatalf("a payment taken under the contingency stays refundable: %v", err)
-	}
+	_, err = h.port.Refund(h.ctx, bd, a.ID, money.New(10000, "BDT"), "goodwill")
+	must.NoErr(t, err, "a payment taken under the contingency stays refundable")
 	// a merchant form round trip that still lists sslcommerz is not refused; the wallets keep working
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"providers_enabled": []string{"bkash", "sslcommerz"}}), 200)
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 		"store_id": "shop01", "store_passwd": "••••••••", "mode": "test", "channels": "auto"}}}), 200)
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 		"store_id": "shop02"}}}), 422, "provider_unavailable")
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 		"store_id": nil, "store_passwd": nil}}}), 200) // clearing the store is always allowed
-	if _, err := h.port.CreatePayment(h.ctx, bd, h.request(5000, "BDT", "bkash")); err != nil {
-		t.Fatalf("bKash unaffected: %v", err)
-	}
+	_, err = h.port.CreatePayment(h.ctx, bd, h.request(5000, "BDT", "bkash"))
+	must.NoErr(t, err, "bKash unaffected")
 }
 
 // --- live adapter against a fake SSLCommerz -------------------------------------------------------------------------
@@ -248,7 +240,13 @@ type fakeSSLCommerz struct {
 	// answered with HTTP 502 (the answer is lost on the way back). Added by the review 2026-12-03.
 	byTrans     map[string]string
 	loseReplies int
+	// unreadable: the next initiation is recorded and answered 200 with an answer that cannot be read: "cut" (the
+	// whole answer, then the connection drops before the length it announced) or "empty" (BUG-1567)
+	unreadable  string
 	initiations int // refund initiation calls (bank_tran_id + refund_trans_id)
+	// multiCard records the multi_card_name of every session created (the channels the hosted page is limited to;
+	// "" = every channel of the store), so a test can see what the channels setting resolved to.
+	multiCard []string
 }
 
 func (f *fakeSSLCommerz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -263,6 +261,7 @@ func (f *fakeSSLCommerz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var out any
 	switch {
 	case r.URL.Path == "/gwprocess/v4/api.php":
+		f.multiCard = append(f.multiCard, r.PostForm.Get("multi_card_name"))
 		out = map[string]any{"status": "SUCCESS", "sessionkey": "SK" + r.PostForm.Get("tran_id"),
 			"GatewayPageURL": "http://" + f.host + "/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=SK"}
 	case r.URL.Path == "/validator/api/validationserverAPI.php":
@@ -297,6 +296,17 @@ func (f *fakeSSLCommerz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out = map[string]any{"APIConnect": "DONE", "status": "success", "refund_ref_id": ref, "bank_tran_id": r.Form.Get("bank_tran_id")}
+		lost := f.unreadable
+		f.unreadable = ""
+		switch lost {
+		case "cut":
+			b, _ := json.Marshal(out)
+			cutOff(w, string(b))
+			return
+		case "empty":
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 	case r.Form.Get("refund_ref_id") != "":
 		out = map[string]any{"APIConnect": "DONE", "status": f.refunds[r.Form.Get("refund_ref_id")], "refund_ref_id": r.Form.Get("refund_ref_id")}
 	default:
@@ -352,11 +362,7 @@ func newSSLLiveHarness(t *testing.T) (*harness, *fakeSSLCommerz, uuid.UUID) {
 	t.Helper()
 	mod := payments.New().(*payments.Module)
 	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
+	env := testkit.Start(t, database, testkit.NewDeps(t, database, testkit.WithIntegrationsMode(config.ModeLive)))
 	h := wire(t, env, mod)
 	fake := &fakeSSLCommerz{paid: map[string]map[string]any{}, refunds: map[string]string{}}
 	srv := httptest.NewServer(fake)
@@ -365,12 +371,88 @@ func newSSLLiveHarness(t *testing.T) (*harness, *fakeSSLCommerz, uuid.UUID) {
 	bd := h.tenant(t, "BD")
 	h.setFlag(t, nil, flagContingency, true)
 	// the operator sets the endpoint (base_url is operator-only); the merchant its own store
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
-		"store_id": sslStoreID, "store_passwd": sslPasswd, "base_url": srv.URL, "mode": "test"}}}, "ops"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
+		"store_id": sslStoreID, "store_passwd": sslPasswd, "base_url": srv.URL, "mode": "test"}}}, "ops")
+	must.NoErr(t, err)
 	h.enable(t, bd, "sslcommerz")
 	return h, fake, bd
+}
+
+// capturedSSL is newSSLLiveHarness with a BDT payment of 1,250.00 captured through SSLCommerz from a verified IPN.
+func capturedSSL(t *testing.T) (*harness, *fakeSSLCommerz, uuid.UUID, contracts.PaymentAttempt) {
+	t.Helper()
+	h, fake, bd := newSSLLiveHarness(t)
+	a := h.pay(t, bd, 125000, "BDT", "sslcommerz")
+	tranID := payment.SSLCommerzTranID(a.ID)
+	fake.markPaid(tranID, "1250.00")
+	req := httptest.NewRequest(http.MethodPost, "/hooks/payments/sslcommerz", strings.NewReader(ipn(map[string]string{"tran_id": tranID,
+		"status": "VALID", "store_id": sslStoreID}, sslPasswd)))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	h.env.Handler.ServeHTTP(rec, req)
+	if g := h.attempt(t, bd, a.ID); rec.Code != 200 || g.Status != contracts.PaymentCaptured {
+		t.Fatalf("captured first: %d %+v", rec.Code, g.Attempt)
+	}
+	return h, fake, bd, a
+}
+
+// channels "auto" (the default) follows Owletly's direct bKash alone: cards only while bKash can take the workspace's
+// payments, every channel of the store once it cannot. Nagad is not a shopper rail (D-1120), so a workspace's stored
+// Nagad credentials never keep the page on cards — the rule read "bKash or Nagad … once both are off" until 2026-12-07.
+func TestSSLCommerzAutoChannelsFollowBkashOnly(t *testing.T) {
+	h, fake, bd := newSSLLiveHarness(t)
+	lastChannels := func(t *testing.T, want string, step string) {
+		t.Helper()
+		if _, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "sslcommerz")); err != nil {
+			t.Fatalf("%s: %v %+v", step, err, apperr.From(err).Fields)
+		}
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if got := fake.multiCard[len(fake.multiCard)-1]; got != want {
+			t.Fatalf("%s: multi_card_name %q, want %q", step, got, want)
+		}
+	}
+	set := func(t *testing.T, creds map[string]any) { // merges into the workspace layer (Set replaces the whole layer)
+		t.Helper()
+		cur, err := h.env.Deps.Settings.Get(h.ctx, &bd, payments.ModuleID)
+		must.NoErr(t, err)
+		have, _ := cur["credentials"].(map[string]any)
+		if have == nil {
+			have = map[string]any{}
+		}
+		for prov, v := range creds {
+			one, _ := have[prov].(map[string]any)
+			if one == nil {
+				one = map[string]any{}
+			}
+			for k, val := range v.(map[string]any) {
+				one[k] = val
+			}
+			have[prov] = one
+		}
+		cur["credentials"] = have
+		if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, cur, "ops"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// no bKash credentials: bKash is not ready, so the store's every channel (cards and the wallets SSLCommerz carries)
+	lastChannels(t, "", "bKash not set up")
+	// the merchant's bKash is complete and enabled: cards only
+	set(t, map[string]any{"bkash": map[string]any{"app_key": "bk-app", "app_secret": "bk-secret", "username": "merchant01", "password": "bk-pass"}})
+	lastChannels(t, payment.SSLCommerzCardsOnly, "bKash usable")
+	// complete Nagad credentials (left from before 2026-12-07) change nothing while bKash works …
+	set(t, map[string]any{"nagad": map[string]any{"merchant_id": "683002007104225", "merchant_number": "01711000000",
+		"merchant_private_key": "MIIEvQIBADANBgkq-test", "pg_public_key": "MIIBIjANBgkq-test"}})
+	lastChannels(t, payment.SSLCommerzCardsOnly, "bKash usable, Nagad credentials stored")
+	// … and never count once bKash is off: the operator kills bKash (the contingency's step 1) → every channel
+	h.setFlag(t, &bd, "payments.provider.bkash.enabled", false)
+	lastChannels(t, "", "bKash killed, Nagad credentials stored")
+	// an explicit choice ignores the wallet state either way
+	set(t, map[string]any{"sslcommerz": map[string]any{"channels": "cards"}})
+	lastChannels(t, payment.SSLCommerzCardsOnly, "channels cards")
+	set(t, map[string]any{"sslcommerz": map[string]any{"channels": "all"}})
+	h.setFlag(t, &bd, "payments.provider.bkash.enabled", true)
+	lastChannels(t, "", "channels all, bKash back")
 }
 
 func TestSSLCommerzLiveVerifiesEveryNotification(t *testing.T) {
@@ -474,10 +556,7 @@ func TestSSLCommerzLiveVerifiesEveryNotification(t *testing.T) {
 // accepts it, never trusts the posted body and redirects (303) after a pull.
 func TestSSLCommerzReturnByFormPost(t *testing.T) {
 	h, fake, bd := newSSLLiveHarness(t)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "sslcommerz"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 125000, "BDT", "sslcommerz")
 	tranID := payment.SSLCommerzTranID(a.ID)
 	// the return URL payments gave SSLCommerz (success_url) is its own public return link
 	ret := payments.ReturnPathForTest(h.env.Deps.Config.LinkSecret, bd, a.ID)

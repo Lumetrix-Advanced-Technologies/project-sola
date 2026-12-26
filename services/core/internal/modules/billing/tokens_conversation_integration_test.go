@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The founders' fix of 2026-12-12 (ADR-0027 §2): a customer conversation is an AUTO-REPLY (rules and templates, no AI
@@ -23,7 +24,7 @@ import (
 func (h *harness) convTokens(tid uuid.UUID, actionID string) (total int64, byAction map[string]int64) {
 	h.t.Helper()
 	byAction = map[string]int64{}
-	if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
 		rows, err := tx.Query(h.ctx, `SELECT action, coalesce(-sum(tokens), 0) FROM billing.token_ledger WHERE tenant_id = $1 AND action_id = $2
 			AND kind IN ('consume', 'settle', 'debt') GROUP BY action`, tid, actionID)
 		if err != nil {
@@ -40,9 +41,7 @@ func (h *harness) convTokens(tid uuid.UUID, actionID string) (total int64, byAct
 			total += n
 		}
 		return rows.Err()
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return total, byAction
 }
 

@@ -1,0 +1,65 @@
+# TestMetaCatalogProductSetsErrorsAndRevoke: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> DELETE /v26.0/me/permissions/catalog_management?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   User-Agent: Go-http-client/1.1
+> DELETE /v26.0/me/permissions/catalog_management?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/1230000000000001?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e&fields=id%2Cname%2Cbusiness%7Bid%2Cname%7D
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   User-Agent: Go-http-client/1.1
+> POST /v26.0/1230000000000001/items_batch?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 159
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [159 bytes] {"allow_upsert":false,"item_type":"PRODUCT_ITEM","requests":[{"method":"UPDATE","data":{"availability":"in stock","id":"A","quantity_to_sell_on_facebook":1}}]}
+> POST /v26.0/1230000000000001/items_batch?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 159
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [159 bytes] {"allow_upsert":false,"item_type":"PRODUCT_ITEM","requests":[{"method":"UPDATE","data":{"availability":"in stock","id":"A","quantity_to_sell_on_facebook":1}}]}
+> POST /v26.0/1230000000000001/items_batch?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 159
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [159 bytes] {"allow_upsert":false,"item_type":"PRODUCT_ITEM","requests":[{"method":"UPDATE","data":{"availability":"in stock","id":"A","quantity_to_sell_on_facebook":1}}]}
+> POST /v26.0/1230000000000001/items_batch?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 159
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [159 bytes] {"allow_upsert":false,"item_type":"PRODUCT_ITEM","requests":[{"method":"UPDATE","data":{"availability":"in stock","id":"A","quantity_to_sell_on_facebook":1}}]}
+> POST /v26.0/1230000000000001/product_sets?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 84
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [84 bytes] {"filter":"{\"retailer_id\":{\"is_any\":[\"A\",\"B\"]}}","name":"Winter collection"}
+> POST /v26.0/5550000001?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 78
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [78 bytes] {"filter":"{\"retailer_id\":{\"is_any\":[\"C\"]}}","name":"Winter collection"}

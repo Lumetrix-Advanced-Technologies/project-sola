@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Lock, Plus, Trash2, Unlock } from 'lucide-react'
-import type { ProblemError } from '@owletly/sdk'
-import { useOwletlyClient, useOwletlyMutation } from '@owletly/sdk/react'
+import { useOwletlyMutation } from '@owletly/sdk/react'
 import { stock, stockKeys, type Reservation, type ReservationInput, type ReservationListParams, type ReservationState } from '@owletly/sdk/modules/stock'
-import { Button, ConfirmDialog, DataTable, DateTime, Dialog, Drawer, EmptyState, Field, IconButton, Input, KeyValue, Select, useToast, type Column } from '@owletly/ui'
+import { Button, ConfirmDialog, DataTable, DateTime, Drawer, EmptyState, Field, FormDialog, IconButton, KeyValue, Select, SelectField, TextField, useToast, type Column } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { StockPage } from '../components/StockPage'
 import { Gate, Segmented, StateBadge } from '../components/bits'
 import { LiveCountdown } from '../components/meters'
@@ -55,88 +55,70 @@ function NewHoldDialog({ onClose }: { onClose: () => void }) {
   }
   const err = (f: string) => local[f] ?? fieldError(save.error, f)
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       size="lg"
       title="Hold stock"
       description="Set units aside for a phone or walk-in order so nobody else can buy them. All lines are held or none are."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" icon={<Lock />} loading={save.isPending} onClick={submit}>
-            Hold stock
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel="Hold stock"
+      submitIcon={<Lock />}
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form
-        noValidate
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        {save.error ? <ProblemNotice error={save.error} compact handledFields={['ref', 'lines']} /> : null}
-        <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
-          <Field label="Reference" required error={err('ref')} help="Unique. Holding again with the same reference updates nothing.">
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} className="font-mono" />
-          </Field>
-          <Field label="Hold for" error={err('ttl_minutes')}>
-            <Select
-              value={ttl}
-              onChange={(e) => setTtl(e.target.value)}
-              options={[
-                { value: '30', label: '30 minutes' },
-                { value: '60', label: '1 hour' },
-                { value: '240', label: '4 hours' },
-                { value: '1440', label: '1 day' },
-                { value: '0', label: 'Until released' },
-              ]}
+      {save.error ? <ProblemNotice error={save.error} compact handledFields={['ref', 'lines']} /> : null}
+      <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
+        <TextField label="Reference" required error={err('ref')} help="Unique. Holding again with the same reference updates nothing." value={ref} onChange={(e) => setRef(e.target.value)} className="font-mono" />
+        <Field label="Hold for" error={err('ttl_minutes')}>
+          <Select
+            value={ttl}
+            onChange={(e) => setTtl(e.target.value)}
+            options={[
+              { value: '30', label: '30 minutes' },
+              { value: '60', label: '1 hour' },
+              { value: '240', label: '4 hours' },
+              { value: '1440', label: '1 day' },
+              { value: '0', label: 'Until released' },
+            ]}
+          />
+        </Field>
+      </div>
+      <ol className="flex flex-col gap-3">
+        {lines.map((l, i) => (
+          <li key={l.key} className="grid gap-3 rounded-lg border border-line bg-surface-2/40 p-3 sm:grid-cols-[1fr_6rem_9rem_auto] sm:items-start">
+            <Field label="Product" error={err(`lines.${i}.product_id`)}>
+              <ProductPicker value={l.product_id} onChange={(id) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product_id: id } : x)))} />
+            </Field>
+            <TextField label="Qty" error={err(`lines.${i}.qty`)} inputMode="decimal" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} />
+            <SelectField
+              label="From"
+              value={l.warehouse_id}
+              onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, warehouse_id: e.target.value } : x)))}
+              options={[{ value: '', label: 'Best warehouse' }, ...warehouses.list.filter((w) => !w.archived_at).map((w) => ({ value: w.id, label: w.code }))]}
             />
-          </Field>
-        </div>
-        <ol className="flex flex-col gap-3">
-          {lines.map((l, i) => (
-            <li key={l.key} className="grid gap-3 rounded-lg border border-line bg-surface-2/40 p-3 sm:grid-cols-[1fr_6rem_9rem_auto] sm:items-start">
-              <Field label="Product" error={err(`lines.${i}.product_id`)}>
-                <ProductPicker value={l.product_id} onChange={(id) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product_id: id } : x)))} />
-              </Field>
-              <Field label="Qty" error={err(`lines.${i}.qty`)}>
-                <Input inputMode="decimal" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} />
-              </Field>
-              <Field label="From">
-                <Select
-                  value={l.warehouse_id}
-                  onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, warehouse_id: e.target.value } : x)))}
-                  options={[{ value: '', label: 'Best warehouse' }, ...warehouses.list.filter((w) => !w.archived_at).map((w) => ({ value: w.id, label: w.code }))]}
-                />
-              </Field>
-              {lines.length > 1 ? (
-                <IconButton aria-label={`Remove line ${i + 1}`} size="sm" className="sm:mt-6" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
-                  <Trash2 />
-                </IconButton>
-              ) : (
-                <span />
-              )}
-            </li>
-          ))}
-        </ol>
-        <div>
-          <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => setLines((ls) => [...ls, { key: Date.now(), product_id: null, qty: '1', warehouse_id: '' }])}>
-            Add another product
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+            {lines.length > 1 ? (
+              <IconButton aria-label={`Remove line ${i + 1}`} size="sm" className="sm:mt-6" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                <Trash2 />
+              </IconButton>
+            ) : (
+              <span />
+            )}
+          </li>
+        ))}
+      </ol>
+      <div>
+        <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => setLines((ls) => [...ls, { key: Date.now(), product_id: null, qty: '1', warehouse_id: '' }])}>
+          Add another product
+        </Button>
+      </div>
+    </FormDialog>
   )
 }
 
 export function Component() {
-  const client = useOwletlyClient()
   const qc = useQueryClient()
   const toast = useToast()
   const perms = usePermissions()
@@ -151,11 +133,7 @@ export function Component() {
   const { index } = useCatalogIndex()
 
   const params: ReservationListParams = { limit: 50, state: state === 'all' ? undefined : state, ref: source === 'all' ? undefined : source }
-  const list = useInfiniteQuery<Awaited<ReturnType<typeof stock.listReservations>>, ProblemError>({
-    queryKey: stockKeys.reservations(params),
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => stock.listReservations(client, { ...params, cursor: pageParam as string | null }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  const list = usePagedQuery(stockKeys.reservations(params), (c, cursor, signal) => stock.listReservations(c, { ...params, cursor }, { signal }), {
     staleTime: 10_000,
     // holds expire on their own: keep the active list honest
     refetchInterval: state === 'active' ? 30_000 : false,
@@ -305,9 +283,7 @@ export function Component() {
         selectedId={open?.id}
         density="compact"
         caption="Stock holds"
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           <EmptyState
             size="sm"
@@ -392,9 +368,7 @@ export function Component() {
           setOpen(null)
         }}
       >
-        <Field label="Reason" help="Kept on the hold for the audit trail.">
-          <Input list="release-reasons" value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <TextField label="Reason" help="Kept on the hold for the audit trail." list="release-reasons" value={reason} onChange={(e) => setReason(e.target.value)} />
         <datalist id="release-reasons">
           {RELEASE_REASONS.map((r) => (
             <option key={r} value={r} />

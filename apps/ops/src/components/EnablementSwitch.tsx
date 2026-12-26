@@ -3,9 +3,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ProblemError, describeError } from '@owletly/sdk'
 import { ops } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { ConfirmDialog, Field, Spinner, Switch, Textarea, useToast } from '@owletly/ui'
+import { ConfirmDialog, Spinner, Switch, TextareaField, useToast } from '@owletly/ui'
 
-export interface EnablementSwitchProps {
+interface EnablementSwitchProps {
   tenantId: string
   tenantName: string
   moduleId: string
@@ -89,9 +89,7 @@ export function EnablementSwitch({ tenantId, tenantName, moduleId, moduleName, e
           }
         }}
       >
-        <Field label="Reason" help="Recorded in the tenant’s audit log.">
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <TextareaField label="Reason" help="Recorded in the tenant’s audit log." rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
       </ConfirmDialog>
     </span>
   )

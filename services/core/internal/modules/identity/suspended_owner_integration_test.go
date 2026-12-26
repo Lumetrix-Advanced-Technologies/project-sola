@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // payLinkBilling is a Billing port with the optional contracts.SuspendedPayLink (only that method is called).
@@ -80,20 +81,16 @@ func TestSuspendedOwnerIsToldWhereToPay(t *testing.T) {
 	env := seeded(t)
 	ctx := t.Context()
 	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, seed.DemoTenantSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	owner, sales := "owner@dhakathreads.test", "sales@dhakathreads.test"
 	before := login(t, env, owner, pw)
 	// the owner also owns a second, active workspace (joined after the demo, so the demo is their default)
-	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO identity.memberships (id, tenant_id, user_id, roles, created_at, updated_at)
 			SELECT $1, $2, user_id, ARRAY['owner'], now(), now() FROM identity.memberships WHERE tenant_id = $3 AND 'owner' = ANY(roles)
 			AND user_id = (SELECT id FROM identity.users WHERE email = $4)`, ids.New(), env.Tenant, demo.ID, owner)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if before.Tenant == nil || before.Tenant.Slug != seed.DemoTenantSlug {
 		t.Fatalf("before the suspension the owner signs in to the demo: %+v", before.Tenant)
 	}
@@ -122,15 +119,13 @@ func TestSuspendedOwnerIsToldWhereToPay(t *testing.T) {
 	// the owner's default sign-in skips the suspended demo for the active workspace, and the session and GET /me list
 	// the demo apart: the console offers it (switching to it is how the owner reaches the pay link below)
 	rec := signIn(owner, "")
-	testkit.Status(t, rec, 200)
-	sess := testkit.JSON[workspaces](t, rec)
+	sess := testkit.StatusJSON[workspaces](t, rec, 200)
 	if sess.Tenant == nil || sess.Tenant.ID != env.Tenant || !only(sess.Tenants, env.Tenant) || !only(sess.SuspendedWorkspaces, demo.ID) ||
 		sess.SuspendedWorkspaces[0].Slug != seed.DemoTenantSlug || sess.SuspendedWorkspaces[0].Name != demo.Name {
 		t.Fatalf("default sign-in %s", rec.Body)
 	}
 	rec = env.Do(t, "GET", "/v1/identity/me", sess.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	if m := testkit.JSON[workspaces](t, rec); !only(m.Tenants, env.Tenant) || !only(m.SuspendedWorkspaces, demo.ID) || m.SuspendedWorkspaces[0].Slug != seed.DemoTenantSlug {
+	if m := testkit.StatusJSON[workspaces](t, rec, 200); !only(m.Tenants, env.Tenant) || !only(m.SuspendedWorkspaces, demo.ID) || m.SuspendedWorkspaces[0].Slug != seed.DemoTenantSlug {
 		t.Fatalf("me %s", rec.Body)
 	}
 	toDemo := []func() *httptest.ResponseRecorder{
@@ -170,8 +165,7 @@ func TestSuspendedOwnerIsToldWhereToPay(t *testing.T) {
 	}
 	// a switch into the active workspace is unaffected (and still lists the demo apart)
 	rec = do("/v1/identity/auth/switch-tenant", sess.AccessToken, map[string]any{"tenant_id": env.Tenant})
-	testkit.Status(t, rec, 200)
-	if sw := testkit.JSON[workspaces](t, rec); !only(sw.SuspendedWorkspaces, demo.ID) {
+	if sw := testkit.StatusJSON[workspaces](t, rec, 200); !only(sw.SuspendedWorkspaces, demo.ID) {
 		t.Fatalf("switch %s", rec.Body)
 	}
 
@@ -198,27 +192,22 @@ func TestSuspendedOwnerIsToldWhereToPay(t *testing.T) {
 	}
 
 	// a member who is not the owner is not told about it, even with an active workspace to sign in to
-	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO identity.memberships (id, tenant_id, user_id, roles, created_at, updated_at)
 			SELECT $1, $2, id, ARRAY['sales'], now(), now() FROM identity.users WHERE email = $3`, ids.New(), env.Tenant, sales)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	rec = signIn(sales, "")
-	testkit.Status(t, rec, 200)
-	if ss := testkit.JSON[workspaces](t, rec); !only(ss.Tenants, env.Tenant) || ss.SuspendedWorkspaces == nil || len(ss.SuspendedWorkspaces) != 0 {
+	if ss := testkit.StatusJSON[workspaces](t, rec, 200); !only(ss.Tenants, env.Tenant) || ss.SuspendedWorkspaces == nil || len(ss.SuspendedWorkspaces) != 0 {
 		t.Fatalf("sales with an active workspace %s", rec.Body)
 	}
 
 	// reactivated: the demo is a workspace like any other again
 	act := tenancy.StatusActive
-	if _, _, err := env.Deps.Platform.Tenancy.UpdateTenant(ctx, demo.ID, tenancy.TenantPatch{Status: &act}); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err = env.Deps.Platform.Tenancy.UpdateTenant(ctx, demo.ID, tenancy.TenantPatch{Status: &act})
+	must.NoErr(t, err)
 	rec = signIn(owner, "")
-	testkit.Status(t, rec, 200)
-	if again := testkit.JSON[workspaces](t, rec); len(again.Tenants) != 2 || again.SuspendedWorkspaces == nil || len(again.SuspendedWorkspaces) != 0 {
+	if again := testkit.StatusJSON[workspaces](t, rec, 200); len(again.Tenants) != 2 || again.SuspendedWorkspaces == nil || len(again.SuspendedWorkspaces) != 0 {
 		t.Fatalf("after reactivation %s", rec.Body)
 	}
 }
@@ -231,27 +220,20 @@ func TestSuspendedOwnerOfOnlySuspendedWorkspacesIsShownThePayLink(t *testing.T) 
 	env := seeded(t)
 	ctx := t.Context()
 	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, seed.DemoTenantSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	newer, err := env.Deps.Platform.Tenancy.GetTenant(ctx, env.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	owner := "owner@dhakathreads.test"
 	// the demo's owner also owns env.Tenant, joined after the demo (so the demo is the oldest membership)
-	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO identity.memberships (id, tenant_id, user_id, roles, created_at, updated_at)
 			SELECT $1, $2, id, ARRAY['owner'], now(), now() FROM identity.users WHERE email = $3`, ids.New(), env.Tenant, owner)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	st := tenancy.StatusSuspended
 	for _, id := range []uuid.UUID{demo.ID, env.Tenant} {
-		if _, _, err := env.Deps.Platform.Tenancy.UpdateTenant(ctx, id, tenancy.TenantPatch{Status: &st}); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := env.Deps.Platform.Tenancy.UpdateTenant(ctx, id, tenancy.TenantPatch{Status: &st})
+		must.NoErr(t, err)
 	}
 	signIn := func(slug string) refusedSignIn {
 		t.Helper()
@@ -310,32 +292,24 @@ func TestPlatformAdminSwitchIntoSuspendedWorkspaceNamesIt(t *testing.T) {
 	env := seeded(t)
 	ctx := t.Context()
 	member, err := env.Deps.Platform.Tenancy.GetTenant(ctx, env.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stranger, err := env.Deps.Platform.Tenancy.GetTenant(ctx, testkit.NewTenant(t, env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// the operator is a sales member (not an owner) of env.Tenant
-	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO identity.memberships (id, tenant_id, user_id, roles, created_at, updated_at)
 			SELECT $1, $2, id, ARRAY['sales'], now(), now() FROM identity.users WHERE email = $3`, ids.New(), env.Tenant, identity.PlatformAdminEmail)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	ops := login(t, env, identity.PlatformAdminEmail, pw)
 	// support access: the operator works in the demo, which stays active
 	rec := env.Do(t, "POST", "/v1/identity/auth/switch-tenant", ops.AccessToken, map[string]string{"tenant_slug": seed.DemoTenantSlug})
-	testkit.Status(t, rec, 200)
-	inDemo := testkit.JSON[session](t, rec)
+	inDemo := testkit.StatusJSON[session](t, rec, 200)
 
 	st := tenancy.StatusSuspended
 	for _, id := range []uuid.UUID{member.ID, stranger.ID} {
-		if _, _, err := env.Deps.Platform.Tenancy.UpdateTenant(ctx, id, tenancy.TenantPatch{Status: &st}); err != nil {
-			t.Fatal(err)
-		}
+		_, _, err := env.Deps.Platform.Tenancy.UpdateTenant(ctx, id, tenancy.TenantPatch{Status: &st})
+		must.NoErr(t, err)
 	}
 	// billing would link a payment for both: never shown to anyone but the owner
 	fake := &payLinkBilling{pay: map[uuid.UUID]contracts.SuspendedPayment{
@@ -363,9 +337,8 @@ func TestPlatformAdminSwitchIntoSuspendedWorkspaceNamesIt(t *testing.T) {
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/me", inDemo.AccessToken, nil), 200)
 
 	// the session's own workspace suspended: the platform guard refuses every switch, naming no workspace
-	if _, _, err := env.Deps.Platform.Tenancy.UpdateTenant(ctx, inDemo.Tenant.ID, tenancy.TenantPatch{Status: &st}); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err = env.Deps.Platform.Tenancy.UpdateTenant(ctx, inDemo.Tenant.ID, tenancy.TenantPatch{Status: &st})
+	must.NoErr(t, err)
 	other := testkit.NewTenant(t, env.DB)
 	rec = env.Do(t, "POST", "/v1/identity/auth/switch-tenant", inDemo.AccessToken, map[string]any{"tenant_id": other})
 	if p := testkit.JSON[refusedSignIn](t, rec); rec.Code != http.StatusForbidden || p.Code != "tenant_suspended" || p.Workspace != "" {

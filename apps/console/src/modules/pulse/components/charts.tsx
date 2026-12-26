@@ -1,24 +1,10 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@owletly/ui'
 import { shortDay, weekday } from '../lib/range'
-
-/** Width of an element, tracked with a ResizeObserver (charts draw in real pixels so text never scales). */
-export function useWidth<T extends HTMLElement>(initial = 640): [React.RefObject<T | null>, number] {
-  const ref = useRef<T>(null)
-  const [w, setW] = useState(initial)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    setW(Math.max(240, Math.round(el.getBoundingClientRect().width)))
-    const ro = new ResizeObserver(([e]) => e && setW(Math.max(240, Math.round(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, w]
-}
+import { ChartTable, ChartToggle, useChartWidth } from '../../../lib/chart'
 
 /** Clean axis ticks (0 / 2,000 / 4,000) covering [lo, hi]; always includes 0. */
-export function niceTicks(lo: number, hi: number, target = 4): number[] {
+function niceTicks(lo: number, hi: number, target = 4): number[] {
   const min = Math.min(0, lo)
   const max = Math.max(0, hi)
   if (min === max) return [0, 1]
@@ -32,7 +18,7 @@ export function niceTicks(lo: number, hi: number, target = 4): number[] {
   return out
 }
 
-export interface ChartSeries {
+interface ChartSeries {
   key: string
   label: string
   values: number[]
@@ -43,7 +29,7 @@ export interface ChartSeries {
   legendValue?: string
 }
 
-export interface DailyChartProps {
+interface DailyChartProps {
   /** Workspace days (the range's `timezone`), oldest first. */
   days: string[]
   series: ChartSeries[]
@@ -69,9 +55,9 @@ export interface DailyChartProps {
  * table view carries the same numbers.
  */
 export function DailyChart({ days, series, format, formatAxis, summary, height = 220, dim, tableExtra, caption, className }: DailyChartProps) {
-  const [wrap, width] = useWidth<HTMLDivElement>()
-  const [active, setActive] = useState<number | null>(null)
   const [table, setTable] = useState(false)
+  const [wrap, width] = useChartWidth(240, { measure: true, watch: table })
+  const [active, setActive] = useState<number | null>(null)
   const liveId = useId()
   const columns = series.filter((s) => s.kind === 'column')
   const lines = series.filter((s) => s.kind === 'line')
@@ -141,60 +127,31 @@ export function DailyChart({ days, series, format, formatAxis, summary, height =
         ) : (
           <span />
         )}
-        <button
-          type="button"
-          onClick={() => setTable((t) => !t)}
-          aria-pressed={table}
-          className="rounded-sm text-xs text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--area-ink)]"
-        >
-          {table ? 'Show chart' : 'Show as table'}
-        </button>
+        <ChartToggle table={table} onToggle={() => setTable((t) => !t)} ring="focus-visible:ring-[var(--area-ink)]" />
       </div>
       {table ? (
-        <div className="owletly-scroll relative max-h-80 overflow-auto rounded-md border border-line">
-          <table className="w-full text-sm">
-            <caption className="sr-only">{caption}</caption>
-            <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">
-              <tr>
-                <th scope="col" className="px-3 py-1.5 text-left font-medium">
-                  Day
+        <ChartTable caption={caption} maxHeight="max-h-80" head={['Day', ...series.map((s) => s.label), ...(tableExtra ?? []).map((x) => x.label)]}>
+          {days
+            .map((d, i) => ({ d, i }))
+            .reverse()
+            .map(({ d, i }) => (
+              <tr key={d} className="border-t border-line">
+                <th scope="row" className="whitespace-nowrap px-3 py-1.5 text-left font-normal text-fg">
+                  {weekday(d)}
                 </th>
                 {series.map((s) => (
-                  <th key={s.key} scope="col" className="px-3 py-1.5 text-right font-medium">
-                    {s.label}
-                  </th>
+                  <td key={s.key} className={cn('px-3 py-1.5 text-right tabular-nums', (s.values[i] ?? 0) < 0 && 'text-down')}>
+                    {format(s.values[i] ?? 0)}
+                  </td>
                 ))}
                 {tableExtra?.map((x) => (
-                  <th key={x.label} scope="col" className="px-3 py-1.5 text-right font-medium">
-                    {x.label}
-                  </th>
+                  <td key={x.label} className="px-3 py-1.5 text-right tabular-nums text-fg-muted">
+                    {x.values[i]}
+                  </td>
                 ))}
               </tr>
-            </thead>
-            <tbody>
-              {days
-                .map((d, i) => ({ d, i }))
-                .reverse()
-                .map(({ d, i }) => (
-                  <tr key={d} className="border-t border-line">
-                    <th scope="row" className="whitespace-nowrap px-3 py-1.5 text-left font-normal text-fg">
-                      {weekday(d)}
-                    </th>
-                    {series.map((s) => (
-                      <td key={s.key} className={cn('px-3 py-1.5 text-right tabular-nums', (s.values[i] ?? 0) < 0 && 'text-down')}>
-                        {format(s.values[i] ?? 0)}
-                      </td>
-                    ))}
-                    {tableExtra?.map((x) => (
-                      <td key={x.label} className="px-3 py-1.5 text-right tabular-nums text-fg-muted">
-                        {x.values[i]}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+        </ChartTable>
       ) : (
         <div
           ref={wrap}

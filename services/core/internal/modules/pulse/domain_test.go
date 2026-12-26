@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func defaultCfg(t *testing.T) Settings {
@@ -468,9 +469,7 @@ func TestFactsFromOrderEvent(t *testing.T) {
 	ev.Snapshot.Source.ConversationID = "not-a-uuid"
 	ev.Snapshot.Source.PostID = "post-1"
 	f, err := factsFromOrderEvent(EvOrderDelivered, occurred, ev)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if f.Status != "delivered" || !f.At.Equal(delivered) || f.Currency != "BDT" || f.AdRef != "ad-9" || f.CampaignRef != "camp-9" || f.ConversationID != nil ||
 		f.PostID != "post-1" || f.Version != 4 || f.CreatedAt != occurred {
 		t.Fatalf("%+v", f)
@@ -524,9 +523,7 @@ func TestEconInputOfStatuses(t *testing.T) {
 func TestSettingsValidateAndMask(t *testing.T) {
 	cfg := defaultCfg(t)
 	cfg.AdAccountIDs = []string{"act_123456"}
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("defaults invalid: %v", err)
-	}
+	must.NoErr(t, cfg.Validate(), "defaults invalid")
 	bad := cfg
 	bad.AttributionModel, bad.ReportingCurrency, bad.AdsLookbackDays, bad.MetaGraphAPIBase, bad.AdAccountIDs = "linear", "taka", 90, "http://evil.example", []string{"bad id"}
 	e, ok := apperr.As(bad.Validate())

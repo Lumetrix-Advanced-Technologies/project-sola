@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const pw = "owletly-dev-password" // testkit config default OWLETLY_SEED_PASSWORD (DEV ONLY)
@@ -57,9 +58,7 @@ func seeded(t *testing.T) *testkit.Env {
 	t.Helper()
 	env := testkit.New(t, identity.New())
 	ctx := context.Background()
-	if _, err := seed.Run(ctx, env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	if _, err := seed.Run(ctx, env.Deps); err != nil { // idempotent
 		t.Fatalf("second seed: %v", err)
 	}
@@ -69,8 +68,7 @@ func seeded(t *testing.T) *testkit.Env {
 func login(t *testing.T, env *testkit.Env, email, password string) session {
 	t.Helper()
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": password})
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[session](t, rec)
+	return testkit.StatusJSON[session](t, rec, 200)
 }
 
 func TestLoginMeAndAPIKeys(t *testing.T) {
@@ -89,8 +87,7 @@ func TestLoginMeAndAPIKeys(t *testing.T) {
 		t.Fatalf("owner session %+v", owner)
 	}
 	rec := env.Do(t, "GET", "/v1/identity/me", owner.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	m := testkit.JSON[me](t, rec)
+	m := testkit.StatusJSON[me](t, rec, 200)
 	if m.User == nil || m.User.Email != "owner@dhakathreads.test" || m.Tenant.Slug != seed.DemoTenantSlug || m.Permissions[0] != "*" {
 		t.Fatalf("me = %+v", m)
 	}
@@ -100,11 +97,10 @@ func TestLoginMeAndAPIKeys(t *testing.T) {
 
 	// members: 4 seeded users
 	rec = env.Do(t, "GET", "/v1/identity/users?limit=3", owner.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	page := testkit.JSON[struct {
+	page := testkit.StatusJSON[struct {
 		Data       []identity.Member `json:"data"`
 		NextCursor *string           `json:"next_cursor"`
-	}](t, rec)
+	}](t, rec, 200)
 	if len(page.Data) != 3 || page.NextCursor == nil {
 		t.Fatalf("page 1 = %+v", page)
 	}
@@ -134,14 +130,12 @@ func TestLoginMeAndAPIKeys(t *testing.T) {
 
 	// API key: create (secret once), use, scope by roles, revoke
 	rec = env.Do(t, "POST", "/v1/identity/api-keys", owner.AccessToken, map[string]any{"name": "reporting", "roles": []string{"viewer"}})
-	testkit.Status(t, rec, 201)
-	created := testkit.JSON[identity.CreatedKey](t, rec)
+	created := testkit.StatusJSON[identity.CreatedKey](t, rec, 201)
 	if len(created.Secret) < 40 || created.APIKey.Prefix == "" || created.Secret[:len(created.APIKey.Prefix)] != created.APIKey.Prefix {
 		t.Fatalf("created key %+v", created)
 	}
 	rec = env.Do(t, "GET", "/v1/identity/me", created.Secret, nil)
-	testkit.Status(t, rec, 200)
-	if km := testkit.JSON[me](t, rec); km.APIKey == nil || km.APIKey.Name != "reporting" || km.User != nil {
+	if km := testkit.StatusJSON[me](t, rec, 200); km.APIKey == nil || km.APIKey.Name != "reporting" || km.User != nil {
 		t.Fatalf("me via api key = %+v", km)
 	}
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", created.Secret, nil), 200)
@@ -170,8 +164,7 @@ func TestPlatformAdminAndRoles(t *testing.T) {
 		t.Fatalf("ops session %+v", ops)
 	}
 	rec := env.Do(t, "GET", "/v1/identity/me", ops.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	if m := testkit.JSON[me](t, rec); !m.PlatformAdmin || m.Tenant != nil {
+	if m := testkit.StatusJSON[me](t, rec, 200); !m.PlatformAdmin || m.Tenant != nil {
 		t.Fatalf("ops me %+v", m)
 	}
 	if rec := env.Do(t, "GET", "/v1/identity/users", ops.AccessToken, nil); rec.Code != 403 {
@@ -179,8 +172,7 @@ func TestPlatformAdminAndRoles(t *testing.T) {
 	}
 	// support access: platform admin may switch into any workspace
 	rec = env.Do(t, "POST", "/v1/identity/auth/switch-tenant", ops.AccessToken, map[string]string{"tenant_slug": seed.DemoTenantSlug})
-	testkit.Status(t, rec, 200)
-	sw := testkit.JSON[session](t, rec)
+	sw := testkit.StatusJSON[session](t, rec, 200)
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", sw.AccessToken, nil), 200)
 
 	// roles: accountant cannot invite; viewer-style reads are allowed
@@ -193,7 +185,7 @@ func TestPlatformAdminAndRoles(t *testing.T) {
 	roles := testkit.JSON[struct {
 		Data []identity.RoleView `json:"data"`
 	}](t, rec)
-	if len(roles.Data) != 7 || roles.Data[0].Role != "owner" {
+	if len(roles.Data) != 9 || roles.Data[0].Role != "owner" { // the seven, plus branch_manager and cashier (B2)
 		t.Fatalf("roles %+v", roles)
 	}
 	for _, r := range roles.Data {
@@ -216,8 +208,7 @@ func TestInviteUpdateAndOwnerRules(t *testing.T) {
 	env := seeded(t)
 	owner := login(t, env, "owner@dhakathreads.test", pw)
 	rec := env.Do(t, "POST", "/v1/identity/users", owner.AccessToken, map[string]any{"email": "rider@dhakathreads.test", "name": "Rider", "roles": []string{"warehouse"}})
-	testkit.Status(t, rec, 201)
-	inv := testkit.JSON[identity.InviteResult](t, rec)
+	inv := testkit.StatusJSON[identity.InviteResult](t, rec, 201)
 	if !inv.Created || len(inv.TemporaryPassword) != 16 {
 		t.Fatalf("invite %+v", inv)
 	}
@@ -230,8 +221,7 @@ func TestInviteUpdateAndOwnerRules(t *testing.T) {
 	}
 
 	// role change takes effect immediately for existing tokens (principal cache invalidated)
-	rec = env.Do(t, "PATCH", "/v1/identity/users/"+inv.Member.UserID.String(), owner.AccessToken, map[string]any{"roles": []string{"viewer"}})
-	testkit.Status(t, rec, 200)
+	env.Expect(t, "PATCH", "/v1/identity/users/"+inv.Member.UserID.String(), owner.AccessToken, map[string]any{"roles": []string{"viewer"}}, 200)
 	if m := testkit.JSON[me](t, env.Do(t, "GET", "/v1/identity/me", rider.AccessToken, nil)); len(m.Roles) != 1 || m.Roles[0] != "viewer" {
 		t.Fatalf("roles after patch %v", m.Roles)
 	}
@@ -264,11 +254,12 @@ func TestSignup(t *testing.T) {
 	env := testkit.New(t, identity.New())
 	body := map[string]string{"tenant_name": "Chittagong Crafts", "slug": "ctg-crafts", "email": "Founder@ctg.test", "password": "long-enough-pass", "name": "Founder"}
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[session](t, rec)
+	s := testkit.StatusJSON[session](t, rec, 201)
 	if s.Tenant == nil || s.Tenant.Slug != "ctg-crafts" || s.Roles[0] != "owner" {
 		t.Fatalf("signup session %+v", s)
 	}
+	// without a notifier (this env) nobody could be told, so the caller is: 409. With one, production's case, a
+	// duplicate is answered like a new sign-up and the holder is emailed (TestSignupWithExistingAddressLooksLikeANewOne)
 	if rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body); rec.Code != 409 {
 		t.Fatalf("duplicate signup: %d %s", rec.Code, rec.Body)
 	}
@@ -282,9 +273,8 @@ func TestSignup(t *testing.T) {
 		t.Fatalf("drained %d events, want >= 3", n)
 	}
 	// signup can be disabled via settings
-	if _, err := env.Deps.Settings.Set(context.Background(), nil, identity.ModuleID, map[string]any{"allow_self_signup": false}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Settings.Set(context.Background(), nil, identity.ModuleID, map[string]any{"allow_self_signup": false}, "test")
+	must.NoErr(t, err)
 	body["password"], body["slug"] = "long-enough-pass", "other-shop"
 	if rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body); rec.Code != 403 {
 		t.Fatalf("signup while disabled: %d", rec.Code)
@@ -298,45 +288,25 @@ func TestSignup(t *testing.T) {
 // BUG-0422: identity.user.created carries the user id only, never the person's email or name (event-catalog §2
 // rule 5, D-063), whether the account comes from a sign-up or an invite.
 func TestUserCreatedEventCarriesNoPII(t *testing.T) {
-	ctx := context.Background()
 	env := testkit.New(t, identity.New())
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Khulna Crafts", "slug": "khulna-crafts",
 		"email": "nasrin@khulna-crafts.test", "password": "long-enough-pass", "name": "Nasrin Akter"})
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[session](t, rec)
+	s := testkit.StatusJSON[session](t, rec, 201)
 	if s.Tenant == nil {
 		t.Fatalf("signup session %+v", s)
 	}
 	testkit.Status(t, env.Do(t, "POST", "/v1/identity/users", s.AccessToken, map[string]any{"email": "rafiq@khulna-crafts.test",
 		"name": "Rafiq Hasan", "roles": []string{"warehouse"}}), 201)
 	var payloads []string
-	err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT data FROM platform.outbox WHERE tenant_id = $1 AND type = $2 ORDER BY created_at, id`,
-			s.Tenant.ID, identity.EventUserCreated)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			payloads = append(payloads, string(b))
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatal(err)
+	for _, e := range testkit.OutboxOf(t, env.DB, s.Tenant.ID, identity.EventUserCreated) {
+		payloads = append(payloads, e.Raw)
 	}
 	if len(payloads) != 2 {
 		t.Fatalf("%d user.created events (sign-up and invite expected): %v", len(payloads), payloads)
 	}
 	for _, raw := range payloads {
 		var data map[string]any
-		if err := json.Unmarshal([]byte(raw), &data); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(raw), &data))
 		if id, _ := data["user_id"].(string); len(data) != 1 || uuid.Validate(id) != nil {
 			t.Fatalf("user.created payload is not {user_id}: %s", raw)
 		}
@@ -362,17 +332,14 @@ func TestOpsActions(t *testing.T) {
 	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 401 {
 		t.Fatalf("key after revoke-all: %d", rec.Code)
 	}
-	if _, err := reg.Invoke(ctx, moduleCall("identity.disable_user", nil, `{"email":"sales@dhakathreads.test"}`), env.Deps.Audit); err != nil {
-		t.Fatal(err)
-	}
+	_, err = reg.Invoke(ctx, moduleCall("identity.disable_user", nil, `{"email":"sales@dhakathreads.test"}`), env.Deps.Audit)
+	must.NoErr(t, err)
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "sales@dhakathreads.test", "password": pw})
 	if rec.Code != 403 || testkit.ProblemCode(rec) != "account_disabled" {
 		t.Fatalf("disabled login: %d %s", rec.Code, rec.Body)
 	}
 	res, err = reg.Invoke(ctx, moduleCall("identity.reset_password", nil, `{"email":"accounts@dhakathreads.test"}`), env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	login(t, env, "accounts@dhakathreads.test", res.(map[string]any)["temporary_password"].(string))
 }
 
@@ -387,10 +354,9 @@ func TestMemberIDAliasAndLogout(t *testing.T) {
 	env := seeded(t)
 	owner := login(t, env, "owner@dhakathreads.test", pw)
 	rec := env.Do(t, "GET", "/v1/identity/users?limit=10", owner.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	page := testkit.JSON[struct {
+	page := testkit.StatusJSON[struct {
 		Data []map[string]any `json:"data"`
-	}](t, rec)
+	}](t, rec, 200)
 	if len(page.Data) == 0 {
 		t.Fatal("no members")
 	}

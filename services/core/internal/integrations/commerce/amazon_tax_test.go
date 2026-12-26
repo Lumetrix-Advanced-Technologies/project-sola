@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Marketplace-facilitator tax (2026-12-05 review, money lens): the tax Amazon collects and remits itself (US sales
@@ -15,9 +16,7 @@ import (
 func amzMapJSON(t *testing.T, p *amzProvider, raw string) ExternalOrder {
 	t.Helper()
 	var o amzOrder
-	if err := json.Unmarshal([]byte(raw), &o); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(raw), &o))
 	out := p.mapOrder(o)
 	if err := out.Validate(); err != nil {
 		t.Fatalf("mapped order does not validate: %v (%+v)", err, out)
@@ -131,9 +130,7 @@ func TestAmazonPayoutNetsWithheldTax(t *testing.T) {
 		t.Fatalf("payouts %+v", pg)
 	}
 	po := pg.Items[0]
-	if err := po.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, po.Validate())
 	// 50.00 sale (54.13 charged − 4.13 withheld), 7.50 fees, 7.50 refunded (8.12 − 0.62 given back), net 35.00
 	if po.Gross.Minor != 5000 || po.Fees.Minor != 750 || po.Refunds.Minor != 750 || po.Adjustments.Minor != 0 || po.Net.Minor != 3500 {
 		t.Fatalf("payout %+v", po)

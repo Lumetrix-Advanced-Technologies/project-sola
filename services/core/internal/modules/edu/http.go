@@ -1,11 +1,13 @@
 package edu
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
@@ -48,52 +50,30 @@ func (m *Module) listCourses(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, map[string]any{"data": out, "settings": m.svc.learnerSettings(r.Context(), p.TenantID)})
 }
 
-func (m *Module) getCourse(w http.ResponseWriter, r *http.Request) error {
+// learnerRef answers 200 with fn(ctx, tenant, user, {ref}): the caller's own view of one course or lesson.
+func learnerRef[T any](w http.ResponseWriter, r *http.Request, fn func(ctx context.Context, tid, uid uuid.UUID, ref string) (T, error)) error {
 	p, err := principal(r)
 	if err != nil {
 		return err
 	}
-	out, err := m.svc.Course(r.Context(), p.TenantID, p.UserID, chi.URLParam(r, "ref"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	out, err := fn(r.Context(), p.TenantID, p.UserID, chi.URLParam(r, "ref"))
+	return httpx.Reply(w, out, err)
+}
+
+func (m *Module) getCourse(w http.ResponseWriter, r *http.Request) error {
+	return learnerRef(w, r, m.svc.Course)
 }
 
 func (m *Module) getLesson(w http.ResponseWriter, r *http.Request) error {
-	p, err := principal(r)
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.Lesson(r.Context(), p.TenantID, p.UserID, chi.URLParam(r, "ref"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return learnerRef(w, r, m.svc.Lesson)
 }
 
 func (m *Module) startLesson(w http.ResponseWriter, r *http.Request) error {
-	p, err := principal(r)
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.Start(r.Context(), p.TenantID, p.UserID, chi.URLParam(r, "ref"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return learnerRef(w, r, m.svc.Start)
 }
 
 func (m *Module) completeLesson(w http.ResponseWriter, r *http.Request) error {
-	p, err := principal(r)
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.Complete(r.Context(), p.TenantID, p.UserID, chi.URLParam(r, "ref"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return learnerRef(w, r, m.svc.Complete)
 }
 
 func (m *Module) submitQuiz(w http.ResponseWriter, r *http.Request) error {
@@ -111,10 +91,7 @@ func (m *Module) submitQuiz(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid answers", apperr.Field("answers", "required", "answer every question: {question_id: option_id}"))
 	}
 	out, err := m.svc.Quiz(r.Context(), p.TenantID, p.UserID, chi.URLParam(r, "ref"), in.Answers)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) dismissTip(w http.ResponseWriter, r *http.Request) error {
@@ -122,10 +99,7 @@ func (m *Module) dismissTip(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := m.svc.DismissTip(r.Context(), p.TenantID, p.UserID, chi.URLParam(r, "ref")); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.DismissTip(r.Context(), p.TenantID, p.UserID, chi.URLParam(r, "ref")))
 }
 
 func (m *Module) progress(w http.ResponseWriter, r *http.Request) error {
@@ -134,10 +108,7 @@ func (m *Module) progress(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.Summary(r.Context(), p.TenantID, p.UserID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) tips(w http.ResponseWriter, r *http.Request) error {
@@ -155,8 +126,5 @@ func (m *Module) tips(w http.ResponseWriter, r *http.Request) error {
 		limit = n
 	}
 	out, err := m.svc.Tips(r.Context(), p.TenantID, p.UserID, q.Get("product"), q.Get("context"), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }

@@ -23,19 +23,16 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // paySim is the simulator the real payments module calls for provider.
 func (h *payHarness) paySim(t *testing.T, provider string) *payment.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Payment(provider, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sim, err := payment.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return sim
 }
 
@@ -107,8 +104,7 @@ func TestPendingAdvanceRefundIsFollowed(t *testing.T) {
 	// the merchant tops the balance up and refunds: the clock stops
 	sim.FailWith("refund", nil)
 	rec := h.do(t, "POST", "/v1/shield/advance-payments/"+adv.ID.String()+"/refund", map[string]any{"reason": "balance topped up"})
-	testkit.Status(t, rec, 200)
-	if p := testkit.JSON[shield.AdvancePayment](t, rec); p.Status != shield.PayRefunded || p.NetPaid() != 0 || p.RefundDueAt != nil {
+	if p := testkit.StatusJSON[shield.AdvancePayment](t, rec, 200); p.Status != shield.PayRefunded || p.NetPaid() != 0 || p.RefundDueAt != nil {
 		t.Fatalf("refund by hand %+v", p)
 	}
 
@@ -222,8 +218,7 @@ func TestLegacyWalletRefundStopsTheRefundClock(t *testing.T) {
 	h.settle(t)
 	a2 := h.view(t, o2.ID).Advances[0]
 	rec := h.do(t, "POST", "/v1/shield/advance-payments/"+a2.ID.String()+"/refund", map[string]any{"reason": "part refunded", "amount_minor": 1000})
-	testkit.Status(t, rec, 200)
-	if p := testkit.JSON[shield.AdvancePayment](t, rec); p.Status != shield.PayRefunded || p.NetPaid() != a2.NetPaid()-1000 || p.RefundDueAt == nil {
+	if p := testkit.StatusJSON[shield.AdvancePayment](t, rec, 200); p.Status != shield.PayRefunded || p.NetPaid() != a2.NetPaid()-1000 || p.RefundDueAt == nil {
 		t.Fatalf("partial wallet refund %+v", p)
 	}
 }

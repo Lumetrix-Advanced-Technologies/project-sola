@@ -20,7 +20,7 @@ export function divRound(a: bigint, b: bigint): bigint {
   return neg ? -q : q
 }
 
-export interface LineFigures {
+interface LineFigures {
   net: number
   tax: number
   total: number

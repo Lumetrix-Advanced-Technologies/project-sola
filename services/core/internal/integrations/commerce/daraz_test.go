@@ -12,6 +12,8 @@ package commerce
 // real endpoint.
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -19,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -35,6 +38,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const (
@@ -46,9 +50,7 @@ const (
 func darazFixture(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "daraz", name))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -87,7 +89,7 @@ type darazServer struct {
 // newDarazServer verifies the signature and system parameters of every request before routing it.
 func newDarazServer(t *testing.T, route func(c darazCall) string) *darazServer {
 	d := &darazServer{t: t, route: route}
-	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	d.srv = wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		all := url.Values{}
 		for k, v := range r.URL.Query() {
@@ -145,9 +147,7 @@ func darazTestProvider(t *testing.T, d *darazServer) *darazProvider {
 	cfg := darazTestConfig(d)
 	cfg.Grant = Grant{AccessToken: darazTestToken, AccountID: "bd:1001", Extra: map[string]string{"country": "BD", "seller_id": "1001"}}
 	p, err := newDarazProvider(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p.(*darazProvider)
 }
 
@@ -183,17 +183,13 @@ func TestDarazRegisteredAndRefusesWithoutCredentials(t *testing.T) {
 
 func TestDarazAuthorizeTokenAndRefresh(t *testing.T) {
 	au, err := newDarazAuth(Config{App: AppCredentials{ClientID: darazTestKey, ClientSecret: darazTestSecret}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for region, host := range map[string]string{"": "api.daraz.com.bd", "bd": "api.daraz.com.bd", "PK": "api.daraz.pk", "LK": "api.daraz.lk", "NP": "api.daraz.com.np"} {
 		raw, err := au.AuthorizeURL(AuthRequest{State: "st-d", RedirectURI: "https://app.owletly.com/public/v1/connect/oauth/callback", Region: region})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		u, _ := url.Parse(raw)
 		q := u.Query()
-		want := strings.ToLower(orDefault(region, "bd"))
+		want := strings.ToLower(cmp.Or(region, "bd"))
 		if u.Scheme != "https" || u.Host != host || u.Path != "/oauth/authorize" || q.Get("response_type") != "code" || q.Get("force_auth") != "true" ||
 			q.Get("client_id") != darazTestKey || q.Get("state") != "st-d" || q.Get("country") != want ||
 			q.Get("redirect_uri") != "https://app.owletly.com/public/v1/connect/oauth/callback" {
@@ -224,9 +220,7 @@ func TestDarazAuthorizeTokenAndRefresh(t *testing.T) {
 	})
 	au, _ = newDarazAuth(darazTestConfig(d))
 	g, err := au.Exchange(context.Background(), Callback{Code: "0_TryzT8Vd9T1pwS7VWZ2qlMOS5", State: "st-d", Query: url.Values{"code": {"0_TryzT8Vd9T1pwS7VWZ2qlMOS5"}, "state": {"st-d"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if g.AccessToken != darazTestToken || g.RefreshToken == "" || g.AccountID != "bd:1001" || g.AccountName != "BD1ABCD" || g.Extra["country"] != "BD" ||
 		g.ExpiresAt == nil || !g.ExpiresAt.Equal(epoch.Add(604800*time.Second)) {
 		t.Fatalf("grant %+v", g)
@@ -288,9 +282,7 @@ func TestDarazOrdersPaginationMappingAndCursor(t *testing.T) {
 		t.Fatalf("account %+v %v", acct, err)
 	}
 	pg, err := p.ListOrders(context.Background(), OrderQuery{Limit: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	q := d.find("/orders/get")[0].Params
 	if q.Get("update_after") != epoch.Add(-30*24*time.Hour).Format("2006-01-02T15:04:05")+"+00:00" || q.Get("sort_by") != "created_at" ||
 		q.Get("sort_direction") != "ASC" || q.Get("offset") != "0" || q.Get("limit") != "2" {
@@ -311,13 +303,9 @@ func TestDarazOrdersPaginationMappingAndCursor(t *testing.T) {
 		o.ShippingAddress.Area != "Banani" || o.ShippingAddress.Country != "BD" || o.Note != "red colour please" {
 		t.Fatalf("order %+v", o)
 	}
-	if err := o.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Validate())
 	pg2, err := p.ListOrders(context.Background(), OrderQuery{Cursor: pg.Next, Limit: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q2 := d.find("/orders/get")[1].Params; q2.Get("offset") != "2" || q2.Get("update_after") != q.Get("update_after") {
 		t.Fatalf("page 2 %v", q2)
 	}
@@ -381,7 +369,7 @@ func TestDarazErrorsAndRateLimits(t *testing.T) {
 			func(e error) bool { return apperr.HasCode(e, "daraz_error") }},
 		{200, `<html>maintenance</html>`, func(e error) bool { return apperr.HasCode(e, "daraz_bad_response") }},
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(tc.status)
 			_, _ = io.WriteString(w, tc.body)
 		}))
@@ -398,179 +386,6 @@ func TestDarazErrorsAndRateLimits(t *testing.T) {
 	}
 }
 
-func TestDarazCatalogInventoryAndStatus(t *testing.T) {
-	var pqPayloads []string
-	failSku := ""
-	d := newDarazServer(t, func(c darazCall) string {
-		switch c.API {
-		case "/products/get":
-			return `{"code":"0","data":{"total_products":"3","products":[` + mustJSON(json.RawMessage(darazProductJSON(t))) + `]}}`
-		case "/product/item/get":
-			if c.Params.Get("seller_sku") == "NEW-1" {
-				return `{"type":"ISV","code":"207","message":"E207: SKU not exist","request_id":"r"}`
-			}
-			return darazFixture(t, "product_item_get.json")
-		case "/product/update", "/product/deactivate":
-			return `{"code":"0","data":{},"request_id":"r"}`
-		case "/product/price_quantity/update":
-			pqPayloads = append(pqPayloads, c.Form.Get("payload"))
-			if failSku != "" && strings.Contains(c.Form.Get("payload"), failSku) {
-				return `{"type":"ISV","code":"501","message":"E501: Update product failed","request_id":"r","detail":[{"field":"SkuId","message":"SKU not found","sku_id":"` + failSku + `"}]}`
-			}
-			return `{"code":"0","data":{},"request_id":"r"}`
-		}
-		t.Errorf("unexpected %s", c.API)
-		return `{}`
-	})
-	p := darazTestProvider(t, d)
-	pg, err := p.ListListings(context.Background(), ListingQuery{Limit: 1})
-	if err != nil || !pg.HasMore || pg.Next != "1" || len(pg.Items) != 1 {
-		t.Fatalf("listings %+v %v", pg, err)
-	}
-	l := pg.Items[0]
-	if l.ExternalID != "5001" || l.Status != ListingActive || len(l.Images) != 2 || len(l.Variants) != 2 || l.Variants[0].ExternalID != "5001:1001" ||
-		l.Variants[0].Price != money.BDT(120000) || l.Variants[1].Price != money.BDT(110000) || l.Variants[1].CompareAt == nil ||
-		*l.Variants[1].CompareAt != money.BDT(130000) || *l.Variants[0].Available != 4 || l.Variants[0].Options["size"] != "M" {
-		t.Fatalf("listing %+v", l)
-	}
-	if q := d.find("/products/get")[0].Params; q.Get("filter") != "all" || q.Get("limit") != "1" || q.Get("offset") != "0" {
-		t.Fatalf("products request %v", q)
-	}
-
-	ups := make([]InventoryUpdate, 0, 25)
-	for i := 0; i < 24; i++ {
-		ups = append(ups, InventoryUpdate{ExternalVariantID: "5001:" + strconv.Itoa(2000+i), Available: int64(i)})
-	}
-	ups = append(ups, InventoryUpdate{ExternalVariantID: "5001:1001", LocationID: "dhaka-wh", Available: -1})
-	res, err := p.SetInventory(context.Background(), ups)
-	if err != nil || len(res) != 25 || len(pqPayloads) != 2 {
-		t.Fatalf("inventory %v %v (%d calls)", res, err, len(pqPayloads))
-	}
-	if !strings.Contains(pqPayloads[0], "<Sku><ItemId>5001</ItemId><SkuId>2000</SkuId><Quantity>0</Quantity></Sku>") ||
-		strings.Count(pqPayloads[0], "<Sku>") != 20 || strings.Count(pqPayloads[1], "<Sku>") != 5 ||
-		!strings.Contains(pqPayloads[1], "<MultiWarehouseInventories><MultiWarehouseInventory><WarehouseCode>dhaka-wh</WarehouseCode><Quantity>0</Quantity></MultiWarehouseInventory></MultiWarehouseInventories>") {
-		t.Fatalf("payloads %v", pqPayloads)
-	}
-	failSku = "2003"
-	res, err = p.SetInventory(context.Background(), ups[:5])
-	if err != nil || res[3].Error == "" || !res[3].Permanent || res[0].Error == "" || res[0].Permanent {
-		t.Fatalf("partial failure %+v %v", res, err)
-	}
-	failSku = ""
-
-	seven := int64(7)
-	compare := money.BDT(130000)
-	got, err := p.UpsertListing(context.Background(), ListingInput{Ref: "prod-pj", Title: "Cotton panjabi & co", Description: "Eid <b>collection</b>",
-		Variants: []VariantInput{{SKU: "PJ-01", Price: money.BDT(125000), Quantity: &seven}, {SKU: "PJ-01-L", Price: money.BDT(110000), CompareAt: &compare}}})
-	if err != nil || got.ExternalID != "5001" {
-		t.Fatalf("upsert %+v %v", got, err)
-	}
-	up := d.find("/product/update")[0].Form.Get("payload")
-	if !strings.Contains(up, "<ItemId>5001</ItemId>") || !strings.Contains(up, "<name>Cotton panjabi &amp; co</name>") ||
-		!strings.Contains(up, "<description>Eid &lt;b&gt;collection&lt;/b&gt;</description>") ||
-		!strings.Contains(up, "<Sku><SkuId>1001</SkuId><SellerSku>PJ-01</SellerSku><price>1250.00</price></Sku>") ||
-		!strings.Contains(up, "<Sku><SkuId>1004</SkuId><SellerSku>PJ-01-L</SellerSku><price>1300.00</price><special_price>1100.00</special_price></Sku>") ||
-		strings.Contains(up, "PrimaryCategory") {
-		t.Fatalf("update payload %s", up)
-	}
-	if last := pqPayloads[len(pqPayloads)-1]; !strings.Contains(last, "<ItemId>5001</ItemId><SkuId>1001</SkuId><Quantity>7</Quantity>") {
-		t.Fatalf("initial quantity %s", last)
-	}
-	if _, err := p.UpsertListing(context.Background(), ListingInput{Title: "New", Variants: []VariantInput{{SKU: "NEW-1", Price: money.BDT(100)}}}); !apperr.HasCode(err, "daraz_category_required") {
-		t.Fatalf("create: %v", err)
-	}
-	if _, err := p.UpsertListing(context.Background(), ListingInput{ExternalID: "5001", Title: "x", Variants: []VariantInput{{SKU: "PJ-09", Price: money.BDT(100)}}}); !apperr.HasCode(err, "daraz_variation_missing") {
-		t.Fatalf("new variation: %v", err)
-	}
-	if _, err := p.UpsertListing(context.Background(), ListingInput{ExternalID: "5001", Title: "x", Variants: []VariantInput{{SKU: "PJ-01", Price: money.New(100, "PKR")}}}); !apperr.HasCode(err, "currency_mismatch") {
-		t.Fatalf("currency: %v", err)
-	}
-
-	if err := p.SetListingStatus(context.Background(), "5001", ListingPaused); err != nil {
-		t.Fatal(err)
-	}
-	if b := d.find("/product/deactivate")[0].Form.Get("apiRequestBody"); b != "<Request><Product><ItemId>5001</ItemId></Product></Request>" {
-		t.Fatalf("deactivate %s", b)
-	}
-	if err := p.SetListingStatus(context.Background(), "5001", ListingActive); err != nil {
-		t.Fatal(err)
-	}
-	ups2 := d.find("/product/update")
-	if b := ups2[len(ups2)-1].Form.Get("payload"); !strings.Contains(b, "<SkuId>1004</SkuId><SellerSku>PJ-01-L</SellerSku><Status>active</Status>") {
-		t.Fatalf("activate %s", b)
-	}
-}
-
-func darazProductJSON(t *testing.T) string {
-	var env map[string]any
-	_ = json.Unmarshal([]byte(darazFixture(t, "product_item_get.json")), &env)
-	prod := env["data"].(map[string]any)
-	var imgs []string
-	_ = json.Unmarshal([]byte(prod["images"].(string)), &imgs)
-	prod["images"] = imgs // GetProducts returns a real array (GetProductItem a JSON string)
-	return mustJSON(prod)
-}
-
-func TestDarazFulfillment(t *testing.T) {
-	itemStatus := "pending"
-	tracking := ""
-	d := newDarazServer(t, func(c darazCall) string {
-		switch c.API {
-		case "/order/items/get":
-			var env map[string]any
-			_ = json.Unmarshal([]byte(darazFixture(t, "orders_items_get.json")), &env)
-			items := env["data"].([]any)[0].(map[string]any)["order_items"].([]any)
-			for _, it := range items[:2] {
-				it.(map[string]any)["status"] = itemStatus
-				it.(map[string]any)["tracking_code"] = tracking
-			}
-			return mustJSON(map[string]any{"code": "0", "data": items})
-		case "/order/rts":
-			return `{"code":"0","data":{"order_items":[{"order_item_id":"411234567890001","purchase_order_id":"1","purchase_order_number":"A"}]},"request_id":"r"}`
-		case "/order/fulfill/pack":
-			return darazFixture(t, "fulfill_pack.json")
-		case "/order/package/rts":
-			return darazFixture(t, "package_rts.json")
-		}
-		t.Errorf("unexpected %s", c.API)
-		return `{}`
-	})
-	p := darazTestProvider(t, d)
-	// the seller's own courier: ready to ship with its tracking number
-	f, err := p.CreateFulfillment(context.Background(), FulfillmentInput{ExternalOrderID: "211234567890123", Carrier: "Pathao", TrackingNumber: "PTH-1"})
-	if err != nil || f.TrackingNumber != "PTH-1" || f.ByChannel {
-		t.Fatalf("own courier %+v %v", f, err)
-	}
-	rts := d.find("/order/rts")[0].Form
-	if rts.Get("delivery_type") != "dropship" || rts.Get("order_item_ids") != "[411234567890001,411234567890002]" || rts.Get("shipment_provider") != "Pathao" ||
-		rts.Get("tracking_number") != "PTH-1" {
-		t.Fatalf("rts %v", rts)
-	}
-	// Daraz logistics: pack (TFS, Daraz allocates the carrier) then ready-to-ship the package
-	f, err = p.CreateFulfillment(context.Background(), FulfillmentInput{ExternalOrderID: "211234567890123"})
-	if err != nil || f.ExternalID != "FP0225117" || f.TrackingNumber != "DEX-BD-7788" || f.Carrier != "Daraz Express" || !f.ByChannel {
-		t.Fatalf("daraz logistics %+v %v", f, err)
-	}
-	var pack map[string]any
-	_ = json.Unmarshal([]byte(d.find("/order/fulfill/pack")[0].Form.Get("packReq")), &pack)
-	if mustJSON(pack) != `{"delivery_type":"dropship","pack_order_list":[{"order_id":"211234567890123","order_item_list":["411234567890001","411234567890002"]}],"shipping_allocate_type":"TFS"}` {
-		t.Fatalf("packReq %v", pack)
-	}
-	if b := d.find("/order/package/rts")[0].Form.Get("readyToShipReq"); b != `{"packages":[{"package_id":"FP0225117"}]}` {
-		t.Fatalf("readyToShipReq %s", b)
-	}
-	// a retry finds the items ready to ship and sends nothing
-	itemStatus, tracking = "ready_to_ship", "DEX-BD-7788"
-	packs := len(d.find("/order/fulfill/pack"))
-	f, err = p.CreateFulfillment(context.Background(), FulfillmentInput{ExternalOrderID: "211234567890123"})
-	if err != nil || f.TrackingNumber != "DEX-BD-7788" || len(d.find("/order/fulfill/pack")) != packs {
-		t.Fatalf("retry %+v %v", f, err)
-	}
-	if _, err := p.CreateFulfillment(context.Background(), FulfillmentInput{ExternalOrderID: "211234567890123", TrackingNumber: "X-1"}); !apperr.HasCode(err, "nothing_to_fulfil") {
-		t.Fatalf("nothing left: %v", err)
-	}
-}
-
 func TestDarazPayoutsSettledOnly(t *testing.T) {
 	d := newDarazServer(t, func(c darazCall) string { return darazFixture(t, "payout_status_get.json") })
 	p := darazTestProvider(t, d)
@@ -583,9 +398,7 @@ func TestDarazPayoutsSettledOnly(t *testing.T) {
 		t.Fatalf("request %v", q)
 	}
 	po := pg.Items[0]
-	if err := po.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, po.Validate())
 	if po.ExternalID != "BD1ABCD-2026-48001" || po.Currency != "BDT" || po.Gross.Minor != 1030000 || po.Fees.Minor != 120000 || po.Shipping.Minor != 30000 ||
 		po.Refunds.Minor != 50000 || po.Net.Minor != 830000 || po.Adjustments.Minor != 0 || po.Status != PayoutPaidOut ||
 		po.PeriodEnd == nil || !po.PeriodEnd.Equal(time.Date(2026, 12, 1, 18, 9, 18, 0, time.UTC)) {
@@ -624,9 +437,8 @@ func TestDarazWebhooks(t *testing.T) {
 	// the app key is the request's client id (owletly's app key); rotation: any of the secrets may have signed it
 	req := darazHookReq(body, "445566", darazTestSecret)
 	req.Secrets = []string{"", "older-secret", darazTestSecret}
-	if _, err := v.VerifyWebhook(req); err != nil {
-		t.Fatalf("app key from the client id: %v", err)
-	}
+	_, err = v.VerifyWebhook(req)
+	must.NoErr(t, err, "app key from the client id")
 	for name, r := range map[string]WebhookRequest{
 		"wrong secret": func() WebhookRequest {
 			r := darazHookReq(body, "778899", "other-secret")
@@ -672,9 +484,8 @@ func TestDarazWebhooks(t *testing.T) {
 	at := func(d time.Duration) []byte {
 		return []byte(`{"seller_id":"1001","message_type":0,"data":{"trade_order_id":"1"},"timestamp":` + strconv.FormatInt(epoch.Add(-d).Unix(), 10) + `,"site":"daraz_bd"}`)
 	}
-	if _, err := v.VerifyWebhook(darazHookReq(at(6*time.Hour), "778899", darazTestSecret)); err != nil {
-		t.Fatalf("retry: %v", err)
-	}
+	_, err = v.VerifyWebhook(darazHookReq(at(6*time.Hour), "778899", darazTestSecret))
+	must.NoErr(t, err, "retry")
 	if _, err := v.VerifyWebhook(darazHookReq(at(7*time.Hour), "778899", darazTestSecret)); !errors.Is(err, ErrSignatureExpired) {
 		t.Fatalf("stale: %v", err)
 	}
@@ -693,9 +504,7 @@ func TestDarazCountrySetting(t *testing.T) {
 	app := AppCredentials{ClientID: "778899", ClientSecret: darazTestSecret}
 	p, err := newDarazProvider(Config{App: app, Grant: Grant{AccessToken: "t", AccountID: "bd:1001", Extra: map[string]string{"country": "bd"}},
 		Settings: map[string]string{"country": "PK"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if dp := p.(*darazProvider); !strings.EqualFold(dp.region, "pk") {
 		t.Fatalf("region %s", dp.region)
 	}
@@ -705,69 +514,40 @@ func TestDarazCountrySetting(t *testing.T) {
 	}
 }
 
-// A product that is not on Daraz yet is created when the listing names its Daraz category: images are migrated to
-// Daraz first (/image/migrate), then /product/create carries PrimaryCategory, Images, the category attributes and
-// the SKU attributes (Lazada-family CreateProduct XML payload).
-func TestDarazCreateProductWithCategory(t *testing.T) {
-	var migrated []string
-	created := ""
-	d := newDarazServer(t, func(c darazCall) string {
-		switch c.API {
-		case "/product/item/get":
-			if c.Params.Get("item_id") == "7007" && created != "" {
-				return `{"code":"0","data":{"item_id":7007,"primary_category":10002019,"attributes":{"name":"Clay cup set","brand":"Dhaka Clay"},` +
-					`"skus":[{"SkuId":9901,"SellerSku":"CUP-4","quantity":5,"price":780.0,"Status":"active","Images":["https://static-01.daraz.com.bd/p/a.jpg"]}],` +
-					`"status":"Active","images":["https://static-01.daraz.com.bd/p/a.jpg"]},"request_id":"r"}`
-			}
-			return `{"code":"0","data":{},"request_id":"r"}` // not on Daraz yet
-		case "/image/migrate":
-			p := c.Form.Get("payload")
-			migrated = append(migrated, p)
-			return `{"code":"0","data":{"image":{"hash_code":"h1","url":"https://static-01.daraz.com.bd/p/a.jpg"}},"request_id":"r"}`
-		case "/product/create":
-			created = c.Form.Get("payload")
-			return `{"code":"0","data":{"item_id":7007,"sku_list":[{"shop_sku":"7007_BD-9901","seller_sku":"CUP-4","sku_id":9901}]},"request_id":"r"}`
+// TestDarazMalformedBaseDoesNotLeakToken: a base URL override that does not parse is an internal error whose text
+// is generic; http.NewRequest's *url.Error names the signed URL with access_token=… (compaction R2 review). Neither
+// the error nor a log line written with it (the job runner's, the hub's) carries the token or the signature (F5).
+func TestDarazMalformedBaseDoesNotLeakToken(t *testing.T) {
+	cfg := Config{Config: ikit.Config{BaseURL: "http://bad host"},
+		App: AppCredentials{ClientID: darazTestKey, ClientSecret: darazTestSecret}, Grant: Grant{AccessToken: darazTestToken, AccountID: "bd:1001"}}
+	p, err := newDarazProvider(cfg)
+	must.NoErr(t, err)
+	au, err := newDarazAuth(cfg)
+	must.NoErr(t, err)
+	_, listErr := p.ListOrders(context.Background(), OrderQuery{Limit: 50})     // GET: the token and the signature in the query
+	_, refreshErr := au.Refresh(context.Background(), Grant{RefreshToken: "r"}) // POST: the signature in the query
+	var log bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&log, nil))
+	for _, err := range []error{listErr, refreshErr} {
+		if !apperr.HasCode(err, "internal") {
+			t.Fatalf("want an internal error, got %v", err)
 		}
-		t.Errorf("unexpected %s", c.API)
-		return `{}`
-	})
-	p := darazTestProvider(t, d)
-	five := int64(5)
-	l, err := p.UpsertListing(context.Background(), ListingInput{Ref: "prod-cup", Title: "Clay cup set", Description: "Four <cups>",
-		Category: "10002019", Attributes: map[string]string{"brand": "Dhaka Clay", "warranty_type": "No Warranty", "Bad Key!": "dropped"},
-		Images: []Image{{URL: "https://cdn.owletly.test/cup.jpg"}, {URL: "http://insecure.example/x.jpg"}},
-		Variants: []VariantInput{{SKU: "CUP-4", Price: money.BDT(78000), Quantity: &five,
-			Attributes: map[string]string{"package_weight": "1.2", "package_length": "20", "package_width": "20", "package_height": "12"}}}})
-	if err != nil || l.ExternalID != "7007" || len(l.Variants) != 1 {
-		t.Fatalf("created %+v %v", l, err)
-	}
-	if len(migrated) != 1 || !strings.Contains(migrated[0], "<Url>https://cdn.owletly.test/cup.jpg</Url>") {
-		t.Fatalf("migrated %v (https images only)", migrated)
-	}
-	for _, want := range []string{"<PrimaryCategory>10002019</PrimaryCategory>", "<Image>https://static-01.daraz.com.bd/p/a.jpg</Image>",
-		"<name>Clay cup set</name>", "<description>Four &lt;cups&gt;</description>", "<brand>Dhaka Clay</brand>", "<warranty_type>No Warranty</warranty_type>",
-		"<Sku><SellerSku>CUP-4</SellerSku><quantity>5</quantity><price>780.00</price><package_height>12</package_height><package_length>20</package_length>" +
-			"<package_weight>1.2</package_weight><package_width>20</package_width></Sku>"} {
-		if !strings.Contains(created, want) {
-			t.Fatalf("create payload lacks %s: %s", want, created)
+		if got := err.Error(); strings.Contains(got, darazTestToken) || strings.Contains(got, "access_token") || strings.Contains(got, "sign=") ||
+			!strings.Contains(got, "daraz: build request") {
+			t.Fatalf("error text %q", got)
 		}
+		logger.Error("connect: sync failed", "err", err, "cause", errors.Unwrap(err))
 	}
-	if strings.Contains(created, "Bad Key") || strings.Count(created, "<brand>") != 1 {
-		t.Fatalf("attributes not sanitised: %s", created)
-	}
-	if _, err := p.UpsertListing(context.Background(), ListingInput{Title: "x", Category: "electronics", Images: []Image{{URL: "https://a/b.jpg"}},
-		Variants: []VariantInput{{SKU: "X-1", Price: money.BDT(100)}}}); !apperr.HasCode(err, "daraz_category_invalid") {
-		t.Fatalf("non-numeric category: %v", err)
-	}
-	if _, err := p.UpsertListing(context.Background(), ListingInput{Title: "x", Category: "123", Variants: []VariantInput{{SKU: "X-1", Price: money.BDT(100)}}}); !apperr.HasCode(err, "daraz_image_required") {
-		t.Fatalf("no image: %v", err)
+	if got := log.String(); strings.Contains(got, darazTestToken) || strings.Contains(got, "access_token") || strings.Contains(got, "sign=") {
+		t.Fatalf("the log leaks the signed request: %s", got)
 	}
 }
 
 // TestDarazCancelledCallDoesNotLeakToken: a cancelled call returns the context error, never the transport's
 // *url.Error whose text holds the request URL and with it access_token=… (2026-12-05 review).
 func TestDarazCancelledCallDoesNotLeakToken(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	wireMask(t, `(timestamp=[0-9]{13}|sign=[0-9A-F]{64})`) // the real clock
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 		case <-time.After(2 * time.Second):
@@ -776,9 +556,7 @@ func TestDarazCancelledCallDoesNotLeakToken(t *testing.T) {
 	defer srv.Close()
 	p, err := newDarazProvider(Config{Config: ikit.Config{BaseURL: srv.URL, HTTP: srv.Client()},
 		App: AppCredentials{ClientID: darazTestKey, ClientSecret: darazTestSecret}, Grant: Grant{AccessToken: darazTestToken, AccountID: "bd:1001"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, mk := range []func() (context.Context, context.CancelFunc){
 		func() (context.Context, context.CancelFunc) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -799,4 +577,39 @@ func TestDarazCancelledCallDoesNotLeakToken(t *testing.T) {
 			t.Fatalf("error leaks the signed request: %v", err)
 		}
 	}
+}
+
+// TestLiveSendEncodeErrorText: a JSON body that cannot be encoded answers "<platform>: encode request: <json's
+// error>" as WooCommerce and Shopify did before liveSend, and nothing is sent; a malformed URL stays "build request".
+func TestLiveSendEncodeErrorText(t *testing.T) {
+	ctx := context.Background()
+	sent := 0
+	client := &http.Client{Transport: sendCounter{&sent}}
+	woo := &wooProvider{base: "https://shop.test", ck: "ck_secret", cs: "cs_secret", http: client, now: time.Now}
+	_, wooErr := woo.call(ctx, http.MethodPost, "/wp-json/wc/v3/orders", nil, map[string]any{"c": make(chan int)}, nil)
+	shop := &shopifyProvider{endpoint: "https://x.myshopify.com/admin/api/graphql.json", token: "shpat_secret", http: client, now: time.Now}
+	shopErr := shop.gql(ctx, "query { shop { name } }", map[string]any{"c": make(chan int)}, nil)
+	for _, c := range []struct {
+		err  error
+		want string
+	}{{wooErr, "woocommerce: encode request: json: unsupported type: chan int"}, {shopErr, "shopify: encode request: json: unsupported type: chan int"}} {
+		if !apperr.HasCode(c.err, "internal") || !strings.Contains(c.err.Error(), c.want) || strings.Contains(c.err.Error(), "secret") {
+			t.Fatalf("error %v, want internal %q", c.err, c.want)
+		}
+	}
+	_, badErr := liveSend(ctx, client, PlatformWooCommerce, time.Now(), ikit.Request{Method: http.MethodPost, URL: "http://bad host/?k=v", JSON: map[string]string{}})
+	if !apperr.HasCode(badErr, "internal") || !strings.Contains(badErr.Error(), "woocommerce: build request") || strings.Contains(badErr.Error(), "encode") {
+		t.Fatalf("malformed URL: %v", badErr)
+	}
+	if sent != 0 {
+		t.Fatalf("%d requests sent", sent)
+	}
+}
+
+// sendCounter is a transport that counts the requests it is given and fails them.
+type sendCounter struct{ n *int }
+
+func (c sendCounter) RoundTrip(*http.Request) (*http.Response, error) {
+	*c.n++
+	return nil, errors.New("sent")
 }

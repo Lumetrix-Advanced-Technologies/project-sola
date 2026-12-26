@@ -128,6 +128,7 @@ type stockMovePayload struct {
 	Kind        string     `json:"kind"`
 	Ref         string     `json:"ref"`
 	OrderID     *uuid.UUID `json:"order_id"`
+	BranchID    *uuid.UUID `json:"branch_id"` // the operation's branch (beta B1); absent on events older than it
 	Lines       []struct {
 		ProductID     uuid.UUID `json:"product_id"`
 		Qty           qty.Qty   `json:"qty"`
@@ -213,8 +214,8 @@ func (s *service) onStockMove(ctx context.Context, e events.Event) error {
 				// depending on event timing (found by the E2E suite).
 				key, src = refCOGS(*p.OrderID), p.OrderID
 			}
-			return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "COGS for "+orDefault(p.Ref, "stock move"), "cogs",
-				src, key, a.COGS, a.Inventory, amount, nil)
+			return s.postSimpleIn(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "COGS for "+orDefault(p.Ref, "stock move"), "cogs",
+				src, key, a.COGS, a.Inventory, amount, nil, p.BranchID)
 		case "return":
 			if st.COGSSource == COGSOrder {
 				return nil
@@ -229,11 +230,11 @@ func (s *service) onStockMove(ctx context.Context, e events.Event) error {
 					return err
 				}
 			}
-			return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Goods returned to stock "+p.Ref, "cogs", src, key,
-				a.Inventory, a.COGS, amount, nil)
+			return s.postSimpleIn(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Goods returned to stock "+p.Ref, "cogs", src, key,
+				a.Inventory, a.COGS, amount, nil, p.BranchID)
 		case "write_off":
-			return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Inventory write-off "+p.Ref, "inventory_adjustment",
-				&id, ref, a.InventoryWriteoff, a.Inventory, amount, nil)
+			return s.postSimpleIn(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Inventory write-off "+p.Ref, "inventory_adjustment",
+				&id, ref, a.InventoryWriteoff, a.Inventory, amount, nil, p.BranchID)
 		case "adjustment":
 			loss := total < 0
 			for _, l := range p.Lines {
@@ -242,11 +243,11 @@ func (s *service) onStockMove(ctx context.Context, e events.Event) error {
 				}
 			}
 			if loss {
-				return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Inventory adjustment (loss) "+p.Ref,
-					"inventory_adjustment", &id, ref, a.InventoryWriteoff, a.Inventory, amount, nil)
+				return s.postSimpleIn(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Inventory adjustment (loss) "+p.Ref,
+					"inventory_adjustment", &id, ref, a.InventoryWriteoff, a.Inventory, amount, nil, p.BranchID)
 			}
-			return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Inventory adjustment (gain) "+p.Ref,
-				"inventory_adjustment", &id, ref, a.Inventory, a.InventoryWriteoff, amount, nil)
+			return s.postSimpleIn(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Inventory adjustment (gain) "+p.Ref,
+				"inventory_adjustment", &id, ref, a.Inventory, a.InventoryWriteoff, amount, nil, p.BranchID)
 		}
 		return nil // receipt (valued by stock.purchase_order.received) and transfer (same account) post nothing
 	})
@@ -468,17 +469,24 @@ func (s *service) onParcelReturned(ctx context.Context, e events.Event) error {
 		}
 		// Label the entry like the order handler does (shared key; whichever event comes first posts it): the
 		// order number from the order's invoice, else the courier's tracking id — never the bare parcel uuid
-		// prefix ("Courier return charge for order parcel 01a230f3", E2E suite).
+		// prefix ("Courier return charge for order parcel 01a230f3", E2E suite). The invoice also names the
+		// order's branch, so the fee lands in the same branch P&L whichever event posts it (the parcel event
+		// carries none); without an invoice the default branch, like every other posting that has no branch.
 		label := "parcel " + p.ParcelID.String()[:8]
 		if p.TrackingID != "" {
 			label = p.Courier + " " + p.TrackingID
 		}
+		var branch *uuid.UUID
 		if p.OrderID != nil {
-			if inv, ok, err := orderInvoice(ctx, tx, *p.OrderID, false); err == nil && ok && inv.OrderNumber != "" {
-				label = inv.OrderNumber
+			if inv, ok, err := orderInvoice(ctx, tx, *p.OrderID, false); err == nil && ok {
+				if inv.OrderNumber != "" {
+					label = inv.OrderNumber
+				}
+				b := inv.BranchID
+				branch = &b
 			}
 		}
-		return s.bookReturnFee(ctx, tx, e.TenantID, st, orderID, label, p.Courier, p.ReturnFeeMinor, date)
+		return s.bookReturnFee(ctx, tx, e.TenantID, st, orderID, label, p.Courier, p.ReturnFeeMinor, date, branch)
 	})
 }
 

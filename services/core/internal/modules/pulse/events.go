@@ -147,6 +147,7 @@ type orderEvent struct {
 	Status              string     `json:"status"`
 	ContactID           *uuid.UUID `json:"contact_id"`
 	Channel             string     `json:"channel"`
+	BranchID            *uuid.UUID `json:"branch_id"` // the order's branch (beta B1); absent on events older than it
 	Currency            string     `json:"currency"`
 	PaymentMethod       string     `json:"payment_method"`
 	TaxMinor            int64      `json:"tax_minor"`
@@ -206,6 +207,7 @@ type orderFacts struct {
 	Version        int
 	At             time.Time
 	Channel        string
+	BranchID       *uuid.UUID // the order's branch; nil = unknown (an event older than branches keeps the row's)
 	ContactID      *uuid.UUID
 	ConversationID *uuid.UUID
 	Currency       string
@@ -248,7 +250,7 @@ func factsFromOrderEvent(eventType string, occurred time.Time, e orderEvent) (or
 		status = "" // amended re-states amounts only; it never changes the status
 	}
 	f := orderFacts{OrderID: e.OrderID, Number: e.Number, Status: status, Version: e.OrderVersion, At: occurred,
-		Channel: e.Channel, ContactID: e.ContactID, Currency: strings.ToUpper(strings.TrimSpace(e.Currency)),
+		Channel: e.Channel, BranchID: e.BranchID, ContactID: e.ContactID, Currency: strings.ToUpper(strings.TrimSpace(e.Currency)),
 		PaymentMethod: e.PaymentMethod, DeliveryZone: e.DeliveryZone, Source: e.Attribution.Source,
 		PostID: strings.TrimSpace(e.Snapshot.Source.PostID), CreatedAt: e.CreatedAt, ConfirmedAt: e.ConfirmedAt, Seeded: e.Seeded,
 		TotalMinor: e.TotalMinor, TaxMinor: e.TaxMinor, DeliveryChargeMinor: e.DeliveryChargeMinor, DiscountMinor: e.DiscountMinor,

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { useInfiniteQuery, useQueries, type QueryKey } from '@tanstack/react-query'
-import { identity, type ID, type Page, type ProblemError, type OwletlyClient } from '@owletly/sdk'
+import { useQueries } from '@tanstack/react-query'
+import { identity, type ID } from '@owletly/sdk'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { sales, salesKeys, type Order } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type SettingsView } from '@owletly/sdk/modules/shield'
@@ -14,28 +14,6 @@ export function useShieldSettings() {
 export function useThresholds(settings?: SettingsView): { low: number; high: number } {
   const s = settings?.settings
   return { low: s?.low_threshold ?? DEFAULT_THRESHOLDS.low, high: s?.high_threshold ?? DEFAULT_THRESHOLDS.high }
-}
-
-/**
- * Cursor-paginated list with "Load more". The page function gets the cursor of the next page.
- * Rows of every loaded page are flattened in order.
- */
-export function useCursorList<T>(
-  queryKey: QueryKey,
-  fetchPage: (c: OwletlyClient, cursor: string | null, signal: AbortSignal) => Promise<Page<T>>,
-  options: { enabled?: boolean; refetchInterval?: number | false } = {},
-) {
-  const client = useOwletlyClient()
-  const q = useInfiniteQuery<Page<T>, ProblemError, { pages: Page<T>[] }, QueryKey, string | null>({
-    queryKey,
-    initialPageParam: null,
-    queryFn: ({ pageParam, signal }) => fetchPage(client, pageParam, signal),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: options.enabled,
-    refetchInterval: options.refetchInterval,
-  })
-  const rows = useMemo(() => q.data?.pages.flatMap((p) => p.data), [q.data])
-  return { ...q, rows }
 }
 
 const ORDER_INDEX_KEY = [...salesKeys.orders({ limit: 200 }), 'shield-index'] as const

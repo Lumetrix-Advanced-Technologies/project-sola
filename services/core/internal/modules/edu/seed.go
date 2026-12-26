@@ -11,12 +11,20 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
-// seed installs the starter academy (missing rows only) and, for the demo workspace's owners, a little progress:
-// the first two getting-started lessons completed (the first with its quiz passed) on two consecutive days.
-// Idempotent: rows that exist are kept, and no events are published for demo progress.
+// seed installs the starter academy (missing rows only) unless this version is installed, and, for the demo
+// workspace's owners, a little progress: the first two getting-started lessons completed (the first with its quiz
+// passed) on two consecutive days. Idempotent: rows that exist are kept, and no events are published for demo
+// progress; the installed version is checked first because every install writes an audit row (a second seed added
+// one, BUG-1537).
 func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
-	if _, err := s.installStarter(ctx, false); err != nil {
+	installed, err := s.installedStarter(ctx)
+	if err != nil {
 		return err
+	}
+	if installed < StarterVersion {
+		if _, err := s.installStarter(ctx, false); err != nil {
+			return err
+		}
 	}
 	ws, err := ports.Get[contracts.Workspace](s.d.Ports)
 	if err != nil {

@@ -4,12 +4,12 @@ import { Plus, RefreshCw } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, DateTime, Field, IconButton, Input, Select, Tooltip, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, DateTime, Field, IconButton, Input, SelectField, TextField, Tooltip, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useCan } from '../lib/access'
 import { REPORTING_CURRENCIES, fxRowsFromResult, trimRate, validateFXRate, type FXRateInput, type FXTableRow } from '../lib/revenue'
 import { ProblemNotice } from './QueryState'
 
-export const fxTableKey = ['ops', 'billing', 'fx-rates'] as const
+const fxTableKey = ['ops', 'billing', 'fx-rates'] as const
 
 const todayUTC = () => new Date().toISOString().slice(0, 10)
 
@@ -197,26 +197,16 @@ function FxRateForm({ reportingCurrency, missing, prefill }: { reportingCurrency
         ) : null}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[110px_110px_minmax(0,1fr)_150px]">
-        <Field label="From" error={fieldErr('from_currency')}>
-          <Select value={v.from_currency} onChange={(e) => set('from_currency', e.target.value)} options={options} />
-        </Field>
-        <Field label="To" error={fieldErr('to_currency')}>
-          <Select value={v.to_currency} onChange={(e) => set('to_currency', e.target.value)} options={options} />
-        </Field>
+        <SelectField label="From" error={fieldErr('from_currency')} value={v.from_currency} onChange={(e) => set('from_currency', e.target.value)} options={options} />
+        <SelectField label="To" error={fieldErr('to_currency')} value={v.to_currency} onChange={(e) => set('to_currency', e.target.value)} options={options} />
         <Field label={`1 ${v.from_currency} =`} help={`in ${v.to_currency}, up to 8 decimals`} error={fieldErr('rate')}>
           <Input inputMode="decimal" autoComplete="off" value={v.rate} onChange={(e) => set('rate', e.target.value)} placeholder={v.from_currency === 'BDT' ? '0.00817' : '0.65'} className="font-mono" />
         </Field>
-        <Field label="As of" error={fieldErr('as_of')}>
-          <Input type="date" value={v.as_of} max={todayUTC()} onChange={(e) => set('as_of', e.target.value)} />
-        </Field>
+        <TextField label="As of" error={fieldErr('as_of')} type="date" value={v.as_of} max={todayUTC()} onChange={(e) => set('as_of', e.target.value)} />
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <Field label="Source" help="Bangladesh Bank reference rate, RBA, the bank statement…" error={fieldErr('source')}>
-          <Input value={v.source} maxLength={200} onChange={(e) => set('source', e.target.value)} />
-        </Field>
-        <Field label="Note" error={fieldErr('note')}>
-          <Input value={v.note ?? ''} maxLength={500} onChange={(e) => set('note', e.target.value)} placeholder="Optional" />
-        </Field>
+        <TextField label="Source" help="Bangladesh Bank reference rate, RBA, the bank statement…" error={fieldErr('source')} value={v.source} maxLength={200} onChange={(e) => set('source', e.target.value)} />
+        <TextField label="Note" error={fieldErr('note')} value={v.note ?? ''} maxLength={500} onChange={(e) => set('note', e.target.value)} placeholder="Optional" />
       </div>
       {save.isError && !(save.error instanceof ProblemError && save.error.errors.length) ? <ProblemNotice error={save.error} compact /> : null}
       <div className="flex items-center justify-end gap-2">

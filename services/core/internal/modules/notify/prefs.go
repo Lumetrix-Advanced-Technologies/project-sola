@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
@@ -30,8 +31,8 @@ const (
 // PreferencesView is GET /v1/notify/preferences: the member's choices plus what the server can do.
 type PreferencesView struct {
 	Preferences
-	SMSAvailable bool     `json:"sms_available"` // a real SMS route exists for the member's country
-	Categories   []string `json:"categories"`    // the categories a member may switch off
+	SMSAvailable bool             `json:"sms_available"` // a real SMS route exists for the member's country
+	Categories   []NotifyCategory `json:"categories"`    // the categories a member may switch off
 }
 
 // PreferencesPatch is PUT /v1/notify/preferences (absent fields are unchanged).
@@ -53,7 +54,7 @@ type PreferencesPatch struct {
 		Email   *bool   `json:"email"`
 	} `json:"quiet_hours"`
 	UrgentBypass *bool   `json:"urgent_bypass"`
-	Locale       *string `json:"locale"`
+	Locale       *string `json:"locale" ts:"'' | 'bn' | 'en'"`
 }
 
 func (s *service) preferencesView(ctx context.Context, tenantID, userID uuid.UUID) (PreferencesView, error) {
@@ -74,7 +75,7 @@ func (s *service) updatePreferences(ctx context.Context, tenantID, userID uuid.U
 	if q := in.QuietHours; q != nil {
 		for name, v := range map[string]*string{"quiet_hours.start": q.Start, "quiet_hours.end": q.End} {
 			if v != nil && *v != "" {
-				if _, ok := parseHHMM(*v); !ok {
+				if _, ok := clock.ParseHHMM(*v); !ok {
 					fes = append(fes, apperr.Field(name, "invalid", "use HH:MM (24 hours)"))
 				}
 			}
@@ -165,7 +166,7 @@ func (s *service) phoneCodeHash(tenantID, userID uuid.UUID, phone, code string) 
 type PhoneStart struct {
 	PendingPhone string    `json:"pending_phone"` // masked
 	ExpiresAt    time.Time `json:"expires_at"`
-	Channel      string    `json:"channel"`
+	Channel      string    `json:"channel" ts:"'sms'"`
 	Simulated    bool      `json:"simulated"` // dev / test: no real SMS left the server
 }
 

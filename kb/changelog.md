@@ -11,6 +11,12 @@ move the entries under a dated version heading. Dates are Asia/Dhaka calendar da
 
 Changes after the Genesis v0.1 build milestone (2026-12-01):
 
+### Fixed (2026-12-26)
+
+* (brain, ci) `make lock-check` resolves at the cutoff `requirements.lock` records on its first line, so a dependency's
+  new release no longer fails every pull request; the weekly `brain-lock-refresh` workflow moves the cutoff and opens a
+  pull request ([BUG-1523](logbook/bugs.md#bug-1523), [deploy](runbooks/deploy.md) §8.1).
+
 ### Added
 
 * (adr) [ADR-0021](adr/0021-payment-providers.md) (market-based payment rails, `payments` and `billing`) was proposed and **accepted on 2026-12-01** and is built:
@@ -41,6 +47,254 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
   TTL 5 s; ports refuse with `module_killed`, D-064).
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
+
+## v0.8.0-beta.7 Compaction, round 2 — 2026-12-27
+
+The second round of the code reduction (D-1695, [compaction.md](architecture/compaction.md) §12 to §17), one batch at
+a time against the same API-shape snapshots, plus the defects it found. Decisions D-2172 to D-2233; bugs BUG-1552 to
+BUG-1592.
+
+**Result:** 375,307 → 371,460 hand-written code lines outside the tests in this round (370,953 after R4, then +507
+for F6's money fixes); 390,046 → 371,460 against the K0 baseline (−4.8 %); with the tests 569,276 → 553,842 (−2.7 %). The 25-35 % target is not reachable without removing
+features: compaction.md §16.4 and §17 measure what sharing can still save.
+
+### Changed
+* (core) jscpd's Go clone families folded into typed helpers (916 → 491 clones, 7,824 → 3,541 duplicated lines); the
+  integration tests' repeated setup in testkit (`must`, `Env.Expect`, `testkit.Data`; Go tests −3,706 lines).
+* (integrations) Wire-level golden transcripts of every adapter's requests and answers, and a first adapter kit.
+* (console, ops) Form, dialog, section-card and chart kits; one console test harness.
+* (ci) Every code budget lowered to the new numbers.
+
+### Fixed
+* (payments, integrations) A 2xx whose body never arrived is an unknown outcome, never a success or a failure: a
+  bKash v1 refund that may have been executed is recorded for a manual check and never sent twice; Stripe, SSLCommerz,
+  Nagad and the SMS routes the same.
+* (shield) A courier booking whose answer is lost is recorded as unknown, never booked twice, and settled by the
+  courier's lookup or an operator; a parcel the courier cannot take back is always put in the attention queue and
+  audited (`shield.parcel.not_cancelled`).
+* (integrations) Errors never quote a secret from a URL (a seller's access token, an SMS key, an SMTP password).
+* (console) Permission checks follow the server's rule exactly; (core) `owletly seed` is idempotent; signed tokens
+  decode strictly; flaky token-tamper tests made deterministic.
+
+## v0.8.0-beta.6 Compaction, round 1 — 2026-12-26
+
+The first round of the code reduction the founders asked for (D-1695, [ADR-0033](adr/0033-compaction-and-code-budgets.md),
+[compaction.md](architecture/compaction.md)), eight batches one at a time, each checked by an independent reviewer
+and committed only with the full Go suite and every web suite green. No behaviour changed: an API-shape snapshot of
+every route, handler input, answer shape, error, event, setting, permission, migration, seeded row and SDK call was
+recorded first and held through every batch. Decisions D-2136 to D-2171; bugs BUG-1524 to BUG-1551.
+
+**Result:** 390,046 → 375,307 hand-written code lines outside the tests (−3.8 %), far from the 25-35 % target;
+compaction.md §11 names where the rest has to come from.
+
+### Changed
+* (platform) A typed handler kit in `httpx` that every module's `http.go` now uses (the handler files −24 to −32 %),
+  shared row-scan and transaction helpers, settings declared once in struct tags (settings files −32 %), a demo-seed
+  kit.
+* (sdk) Request and response types generated from Go by `cmd/gen-sdk` (−8,239 hand-written lines), with a CI check that
+  they are current.
+* (console, ops) Problem, query, current-user and page-frame kits replacing every copy.
+* (all) Dead code deleted; every hand-written file over 800 lines split along its seams.
+
+### Added
+* (ci) The compaction's guards: a code budget per area, no hand-written file over 800 lines, knip and jscpd at their
+  budgets, golangci-lint's `dupl` and `gocyclo`.
+
+## v0.8.0-beta.5 Beta phase 5: AI, voice and fraud — 2026-12-26
+
+The beta's AI, voice and fraud work ([beta plan](product/beta-plan.md) Track D and A13), seven batches one at a time,
+each checked by an independent reviewer, repaired where refuted and committed when green; then a follow-up batch that
+checked every bug still open against the code. Decisions D-2041 to D-2135
+([ADR-0031](adr/0031-device-reuse-signal-and-calibration.md), [ADR-0032](adr/0032-telephony-gateway-and-bangla-speech.md)); bugs BUG-1445 to BUG-1520, all fixed but BUG-1517 (shield's shipments list is not yet
+branch-aware, documented in identity.md §8).
+
+### Added
+* (checkout, shield) The shopper fraud-check notice (EN and BN) on every shopper page, its version kept with each
+  order's consent record; the shared fraud network uses only orders taken under a recorded notice (D-1686), and flips
+  off at graduation where none is recorded.
+* (shield) Voice off by default (D-1683) with a manual call queue: the number with a tap-to-call link, "mark as
+  called" with the answer, the Bangla call script.
+* (brain) Scorecards tracked in git with a CI gate; the server-run harness for the model check (the run itself and the
+  50-reply human review are pending on the server); the AI gate records (no paid API fallback, D-1685).
+* (closer, sales, connect, ops) The training-data programme behind `closer.training_opt_in` (off): provenance and the
+  owner's consent on first-party records, the de-identified export for operators, a synthetic Bangla corpus, the
+  fine-tuning recipe and the own-model adapter kept off unless it beats the current path on the scorecards (D-1693).
+  Nothing is trained, downloaded or uploaded.
+* (shield) The bounded `DEVICE_REUSE` signal behind `shield.device_reuse` (off), the device pseudonym purged 30 days
+  after the order; daily calibration with console and ops views, the network view hidden below three workspaces.
+* (voice) Owletly's own voice gateway (a hardened Asterisk with a Go service) tested end to end against a softphone;
+  self-hosted and simulated Bangla speech providers with a word-accuracy evaluation. Voice stays off until a licensed
+  trunk exists (gate G2).
+
+### Fixed
+* (shield) Branch-scoped readers see only their own branches' shield rows, assessments, calls and advance payments.
+* (brain) The distillation guard refuses teachers under another licence and public addresses in any spelling.
+* (deploy) The web host's base images are pinned by digest and checked like every other image.
+
+## v0.8.0-beta.4 Beta phase 4: the autopilot — 2026-12-25
+
+The owner-controlled autopilot ([beta plan](product/beta-plan.md) Track C, C1 to C10), six batches one at a time, each
+checked by an independent reviewer, repaired where refuted and committed when green; then a follow-up batch that
+checked every bug still open against the code. Decisions D-1966 to D-2040
+([ADR-0030](adr/0030-agent-runtime-and-owner-policies.md)); bugs BUG-1396 to BUG-1444, all fixed.
+
+### Added
+* (pilot) A new module, behind `pilot.enabled` (off at launch): a closed action catalogue that executes only through
+  the same REST paths and permission checks a person uses; a revocable agent principal `pilot@<workspace>` holding
+  exactly the enabled actions' permissions, narrowed to the branches and rights of the person who gave them, never
+  Owner; audit rows with actor type `agent`.
+* (pilot) Owner policies per action (off, dry run, suggest, approve, act) with amount and daily limits, quiet hours and
+  branch rows; every policy ships off; `act` needs seven dry-run days or an audited owner override, `act` only on the
+  ERP tier and above, money out above Tk 5,000 always two-step (D-1681).
+* (pilot) The runtime: durable subscriptions turn events into proposals from deterministic rules, each outcome kept on
+  the proposal; the approvals inbox with single-use signed approve and reject links by email and SMS; the dry-run
+  shadow log and the daily digest with a one-tap stop; the anomaly stop that pauses an action and opens an ops
+  incident; a red-team suite; three live gates for graduation.
+* (kb) ADR-0030, the pilot module doc and the autopilot runbook.
+
+### Fixed
+* (pilot) Lifting a limit on an acting policy needs a new dry run or the owner's override.
+* (notify, identity) The workspace-closure confirmation link no longer sits in the delivery log other admins read;
+  failed messages that carried a capability link are never re-sent with a placeholder; the operators' feedback digest
+  no longer skips a day when the hourly job drifts.
+
+## v0.8.0-beta.3 Beta phase 3: stores and POS — 2026-12-25
+
+The rest of the beta's stores-and-POS work ([beta plan](product/beta-plan.md) Track B, B3 to B9), one batch at a time,
+each checked by an independent reviewer, repaired where refuted and committed when green; then a follow-up batch that
+checked every bug still open against the code. Decisions D-1886 to D-1965 ([ADR-0029](adr/0029-branches-branch-scoped-roles-and-pos.md));
+bugs BUG-1316 to BUG-1395, all fixed but BUG-1339 (a WebUSB limit with Windows vendor drivers, documented).
+
+### Added
+* (pos) owlERP POS, a new paid ERP module: registers per branch, cash sessions with a float, a count and a posted
+  variance, counter sales idempotent per register and client id through the sales command path, split refunds at the
+  counter, cash movements limited to expense and transfer accounts, receipts with the Mushak-6.3 fields.
+* (console) The till app at `/pos`: offline first (a service worker scoped to the till, the branch catalogue in
+  IndexedDB, an ordered replay queue with provisional numbers and replay bounds), barcode by keyboard wedge or camera,
+  ESC/POS printing over the print dialog, WebUSB or Web Bluetooth, Bangla and English, a manager screen for held sales.
+* (pos, books) Counter payments recorded, never initiated (D-587, D-1679): the bKash TrxID or card approval code once
+  per workspace, statement matching in books, the POS day on the ops tenant page; Nagad recording built and off.
+* (stock) Branch transfers through transit with a receive count and the discrepancy posted; branch prices and branch
+  promotions, honoured by sales and the till.
+* (billing) POS outlets counted (two registers of a branch are one outlet); ERP Pro includes one.
+* (kb) [Retail VAT and fiscal-device research pack](legal/research/retail-vat-and-efd.md); ADR-0029; pos module doc
+  and runbook.
+
+### Fixed
+* (pos, sales) A back-dated sale by anyone without `pos.register.manage` is never cheaper than today; the till refuses
+  to post while its till account differs from books' cash account; an offline till keeps selling through a lapsed
+  sign-in for at most the register's `max_offline_hours`.
+* (stock) Only an unscoped caller with `stock.pricing.manage` changes workspace-wide prices.
+
+## v0.8.0-beta.3a Beta phase 3a: branches and branch-scoped roles — 2026-12-24
+
+The first half of the beta's stores-and-POS work ([beta plan](product/beta-plan.md) Track B, B1 and B2), built one batch at
+a time, each checked by an independent reviewer and committed when green. Decisions D-1862 to D-1885; bugs BUG-1298 to
+BUG-1315.
+
+### Added
+* (stock) Branches: `stock.branches` with one default branch per workspace, `branch_id` on warehouses and operations,
+  the `contracts.Branches` port; console Branches page.
+* (sales, books, pulse) The branch dimension on orders, journal lines and invoices; per-branch P&L and order economics.
+* (identity) Branch-scoped roles: `cashier` and `branch_manager`, allowed branches on memberships and API-key grants,
+  the shared `httpx.BranchScope` helper (403 `branch_forbidden`), Team-page branch assignment, a branch switcher.
+
+### Fixed
+* (sales) Returns were readable across branches; the single read now checks the order's branch and the list narrows by
+  it ([BUG-1315](logbook/bugs.md#bug-1315)).
+
+## v0.8.0-beta.2 Beta phase 2: platform readiness — 2026-12-23
+
+The public beta's platform work ([beta plan](product/beta-plan.md) Track E), built in six parallel tracks, each item
+checked by an independent reviewer, then a full gate. Decisions D-1677 to D-1694 fixed every default beforehand.
+
+### Added
+
+* (identity) **Self sign-up with email verification and password reset**: `POST /public/v1/identity/auth/{signup,
+  verify-email, resend-verification, forgot, reset}` with constant-time answers and per-address and per-IP limits;
+  console Sign-up, Verify, Forgot and Reset pages (bn/en); terms acceptance with a version on the membership and a
+  first-login banner after a change; sign-up open for Bangladesh and Australia, a waiting list elsewhere (D-1691);
+  the access allow-list stays the master switch. Operator action `identity.verify_email` as a support lever.
+* (identity) **Owner two-step policy** `owner_two_step` (optional by default, D-1682; 7-day grace, recovery by an
+  operator); **durable password lockout** (10 failures per 15 min, doubling to 24 h, 429 `account_locked`); a
+  **merchant-facing audit log** (`GET /v1/identity/audit`, console Settings → Activity).
+* (platform, edge) **Rate limiting that never fails open**: an in-process fallback when the cache is down, with a
+  metric and a log line; Caddy rate limits on login, sign-up, recovery and checkout submit; the console gate as a
+  switch (`OWLETLY_GATE_CONSOLE`) so `app.` can be served ungated while `ops.` and `mon.` stay gated.
+* (privacy) **Export my workspace**, **Close workspace** (30-day scheduled deletion, ledger records kept), shopper
+  erasure from the shield network and merchant-facing contact erasure; console and ops Privacy pages;
+  [`kb/architecture/data-protection/`](architecture/data-protection/records-of-processing.md) (records of processing,
+  retention schedule, DPIA, data-subject-request runbook, processors).
+* (deploy) **Point-in-time recovery** (pgBackRest, 7-day WAL, nightly full, restore-to-timestamp test), a **warm
+  standby** at a second provider with a promote runbook and a recorded drill (and the abort logic that keeps an
+  unpromoted standby, fixed after review), the **graduation rehearsal** (`rehearse.sh graduate`, recorded green),
+  Alertmanager **escalation** and an on-call runbook (SEV1 cover 10:00–22:00 Dhaka, D-1692), a self-hosted
+  **status page**, a recorded **game day**; **supply-chain pins** (image digests checked in CI, hashed Python
+  requirements); **secrets storage** (sops+age, D-1687), JWT key ids with dual validation, versioned crm peppers.
+* (billing) The **Mushak-6.3 document**: a pure-Go PDF (bn/en) generated when a Bangladesh invoice is issued, served
+  under a signed link, downloadable from the console; books' merchant invoice print reuses it.
+* (site, security) The legal footer from one shared `brand/legal-entity.json` (site and Stripe invoices),
+  `/.well-known/security.txt` and `/legal/security`, a pentest scope and an OWASP ZAP baseline job, k6 load
+  scenarios with a first measurement recorded.
+
+### Fixed
+
+* BUG-1139 (the checkout privacy template's advertising recipient line). The phase's own findings are logged for
+  phase 6; the Bangla console UI (E19) is beta.1 by D-1684.
+
+### Verified
+
+* Gate (2026-12-23): Go build, vet, gofmt, staticcheck (56 pre-existing, the phase's two fixed), the full suite
+  (62 packages); migrations 0007, 0008, 0020, 0021, 0077, 0078 and the seed on the dev database; all 33 e2e
+  scenarios against the rebuilt core; brain (769); web typecheck, ESLint, tests and builds; pricing check; deploy
+  config tests (62); whitespace; secret scan.
+
+## v0.8.0-beta.1 Beta phase 1: the foundation — 2026-12-23
+
+The founder asked (2026-12-22) to complete every remaining feature for the public beta, with Lumetrix as Owletly's sole
+owner, every external credential in `.env`, no gate waiting on a decision, and a clean codebase. This is the first of
+six phases ([beta plan](product/beta-plan.md); programme decisions D-1675 to D-1695).
+
+### Changed
+
+* (billing, ops, console) **Lumetrix is the sole owner, seller of record and invoice issuer** ([ADR-0028](adr/0028-lumetrix-sole-owner.md),
+  D-1675): one holder `lumetrix` over the settlement accounts bKash, Nagad and Stripe; migration 0076 rewrites every
+  stored `patihash` holder; billing settings `issuer` (legal name, ABN, address, email) and an optional
+  `bd_collection_agent` printed only on Bangladesh invoices; revenue and tax reports have one holder row and refuse
+  `?holder=patihash`; ops Revenue, Tax, Contingency, the SDK and the console invoice document follow.
+* (platform, every integration) **Platform credentials live in the server `.env`** (D-1676): `config.PlatformCredentials`
+  reads `OWLETLY_<PROVIDER>_*` for Meta, Stripe, bKash, Nagad, SSLCommerz, Shopify, Daraz, Amazon, Whop, Google,
+  AliExpress, the SMS aggregators and the SIP trunk; the integrations hub serves them; the module-settings fields and
+  the ops actions that sealed platform keys are gone (five migrations clear stored values); `GET /ops/v1/credentials`
+  shows presence and the last four characters; `deploy/prod/.env.example` §5.7, `compose.yml`, `gen-secrets.sh --check`
+  and the runbooks describe the one path. Per-workspace merchant secrets stay in the vault.
+
+### Added
+
+* (deploy) `deploy/prod/staging.sh`: the production compose on a throwaway host in live mode with test credentials, the
+  place every sandbox run happens; `kb/logbook/sandbox-runs.md` with the record template.
+* (platform) The ADR-0026 **epoch marker**: written at first migrate, it refuses live on a simulator database and the
+  simulators on live data, and never adopts `live` on a database migrated by a pre-marker build.
+* (payments, closer) Payments live gates in `owletly alpha status`; the Meta pasted-token fallback refused in live.
+
+### Fixed
+
+* BUG-1092, BUG-1108 (a bKash advance refunded twice when the answer was lost), BUG-1084 (partial COD subtracted
+  twice), BUG-1085, BUG-1100 (full price taken online for pre-order goods), BUG-1136 (a shopper link to an API URL),
+  BUG-1142 (lower-case brand names), BUG-1080 (hard-coded refund window). Docs honesty: the bKash and Nagad headers
+  say what has and has not run against a sandbox.
+
+### Recorded
+
+* Decisions D-1675 to D-1695 (the founder's instructions and the 17 resolved beta decisions) and the phase's
+  engineering decisions; the defects the phase found are logged for phase 6.
+
+### Verified
+
+* Gate (2026-12-23): Go build, vet, gofmt, staticcheck (56 pre-existing), the full suite (58 packages); migrations and
+  seed on a rebuilt dev database; all 33 e2e scenarios against the rebuilt core; brain ruff and pytest (767); web
+  typecheck, ESLint, tests (1,836) and builds; pricing check; deploy config tests (25); whitespace; secret scan; no
+  `patihash` left outside historical notes and the Go module path.
 
 ## v0.7.3 Integration of dev, Go 1.27.5, the Git workflow and the production env template — 2026-12-22
 

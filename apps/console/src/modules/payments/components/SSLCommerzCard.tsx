@@ -3,7 +3,7 @@ import { KeyRound } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, type PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
-import { Badge, Button, Dialog, Field, Input, Select, Skeleton, Tooltip, useToast } from '@owletly/ui'
+import { Badge, Button, Field, FormDialog, Input, Select, Skeleton, Tooltip, useToast } from '@owletly/ui'
 import { Mono } from './bits'
 import { Capabilities, EnableRow, ProviderShell, credentialSummary } from './ProviderCards'
 import { ShopSetupNotice } from '../../checkout/components/ShopSetupNotice'
@@ -131,66 +131,53 @@ function SSLCommerzDialog({ settings, onClose }: { settings: PaymentSettings; on
   })
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title="Your SSLCommerz store"
       description="From your SSLCommerz store approval. Leave a box empty to keep what is saved."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} disabled={!patch} onClick={() => patch && save.mutate(patch)}>
-            Save store details
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form="detached"
+      autoComplete="off"
+      submitLabel="Save store details"
+      pending={save.isPending}
+      submitDisabled={!patch}
+      onSubmit={() => patch && save.mutate(patch)}
     >
-      <form
-        className="flex flex-col gap-4"
-        autoComplete="off"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (patch) save.mutate(patch)
-        }}
-      >
-        {SSLCOMMERZ_FIELDS.map((f) => {
-          const current = stored?.[f.key as 'store_id' | 'store_passwd']
-          const saved = typeof current === 'string' && current ? current : ''
-          return (
-            <Field key={f.key} label={f.label} help={saved ? `Saved: ${saved}` : f.help} error={fieldError(save.error, `credentials.sslcommerz.${f.key}`)}>
-              <Input
-                type={f.secret ? 'password' : 'text'}
-                autoComplete={f.secret ? 'new-password' : 'off'}
-                spellCheck={false}
-                placeholder={saved ? 'Keep saved value' : ''}
-                value={draft[f.key as 'store_id' | 'store_passwd']}
-                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-              />
-            </Field>
-          )
-        })}
-        <Field label="SSLCommerz environment" help="Use sandbox details with Test. Live payments are switched on by Owletly after the go-live checks.">
-          <Select
-            value={mode}
-            onChange={(e) => setMode(e.target.value as 'test' | 'live')}
-            options={[
-              { value: 'test', label: 'Test (SSLCommerz sandbox)' },
-              { value: 'live', label: 'Live' },
-            ]}
-          />
-        </Field>
-        <Field label="What shoppers see on SSLCommerz’s page" help={CHANNEL_TEXT[channels].help}>
-          <Select
-            value={channels}
-            onChange={(e) => setChannels(e.target.value as SSLCommerzChannels)}
-            options={(Object.keys(CHANNEL_TEXT) as SSLCommerzChannels[]).map((c) => ({ value: c, label: CHANNEL_TEXT[c].label }))}
-          />
-        </Field>
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-        <button type="submit" hidden />
-      </form>
-    </Dialog>
+      {SSLCOMMERZ_FIELDS.map((f) => {
+        const current = stored?.[f.key as 'store_id' | 'store_passwd']
+        const saved = typeof current === 'string' && current ? current : ''
+        return (
+          <Field key={f.key} label={f.label} help={saved ? `Saved: ${saved}` : f.help} error={fieldError(save.error, `credentials.sslcommerz.${f.key}`)}>
+            <Input
+              type={f.secret ? 'password' : 'text'}
+              autoComplete={f.secret ? 'new-password' : 'off'}
+              spellCheck={false}
+              placeholder={saved ? 'Keep saved value' : ''}
+              value={draft[f.key as 'store_id' | 'store_passwd']}
+              onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+            />
+          </Field>
+        )
+      })}
+      <Field label="SSLCommerz environment" help="Use sandbox details with Test. Live payments are switched on by Owletly after the go-live checks.">
+        <Select
+          value={mode}
+          onChange={(e) => setMode(e.target.value as 'test' | 'live')}
+          options={[
+            { value: 'test', label: 'Test (SSLCommerz sandbox)' },
+            { value: 'live', label: 'Live' },
+          ]}
+        />
+      </Field>
+      <Field label="What shoppers see on SSLCommerz’s page" help={CHANNEL_TEXT[channels].help}>
+        <Select
+          value={channels}
+          onChange={(e) => setChannels(e.target.value as SSLCommerzChannels)}
+          options={(Object.keys(CHANNEL_TEXT) as SSLCommerzChannels[]).map((c) => ({ value: c, label: CHANNEL_TEXT[c].label }))}
+        />
+      </Field>
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+      <button type="submit" hidden />
+    </FormDialog>
   )
 }

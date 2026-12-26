@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Regressions found by the black-box E2E scenario TestConnect (services/core/e2e/connect_test.go).
@@ -67,9 +68,7 @@ func TestConnectChannelRefundBeforePayout(t *testing.T) {
 	if ol[ext].Settlement != "refunded" || ol[ext].SettledAt == nil || ol[keep].SettledAt != nil {
 		t.Fatalf("order links %+v / %+v", ol[ext], ol[keep])
 	}
-	views := testkit.JSON[struct {
-		Data []connect.ClearingView `json:"data"`
-	}](t, w.call("GET", "/v1/connect/clearing?connection_id="+shop.String(), nil, 200)).Data
+	views := testkit.Data[connect.ClearingView](t, w.call("GET", "/v1/connect/clearing?connection_id="+shop.String(), nil, 200))
 	if len(views) != 1 || views[0].OutstandingMinor != 106000 || views[0].UnexplainedMinor != 0 || len(views[0].Orders) != 1 ||
 		views[0].Orders[0].ExternalOrderID != keep {
 		t.Fatalf("clearing view %+v", views)
@@ -86,9 +85,8 @@ func TestConnectChannelRefundBeforePayout(t *testing.T) {
 	}
 	// the payout pays the other order only and nets the clearing account to zero
 	ctl := w.simCtl(shop)
-	if _, err := ctl.SimulatePayout(w.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err := ctl.SimulatePayout(w.ctx)
+	must.NoErr(t, err)
 	w.sync(shop, "payouts")
 	if got := w.balance(code); got != 0 {
 		t.Fatalf("clearing after the payout %d, want 0", got)

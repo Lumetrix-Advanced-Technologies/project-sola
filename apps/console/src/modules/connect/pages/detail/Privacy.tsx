@@ -6,8 +6,8 @@ import { Badge, Button, DataTable, DateTime, formatRelative, useToast, type Colu
 import { infoOf } from '../../lib/platforms'
 import { problemMessage, ProblemNotice } from '../../lib/problem'
 import { Notice } from '../../components/bits'
-import { useNow } from '../../lib/time'
 import type { DetailProps } from './types'
+import { useNow } from '../../../../lib/hooks'
 
 const KIND: Record<PrivacyRequest['kind'], { label: string; text: string }> = {
   customer_data_request: { label: 'Customer data request', text: 'A buyer asked for their data. Download the package and send it to them.' },
@@ -54,7 +54,7 @@ export function downloadJson(name: string, data: unknown) {
 /** Privacy requests (Shopify's compliance requests, the disconnect erasure): status, counts and the data export. */
 export default function PrivacyTab({ connection: c }: DetailProps) {
   const name = infoOf(c.platform).short
-  const now = useNow()
+  const now = useNow(60_000)
   const qc = useQueryClient()
   const { toast } = useToast()
   const list = useOwletlyQuery(connectKeys.privacy({ connection_id: c.id }), (cl, { signal }) => connect.listPrivacy(cl, { connection_id: c.id }, { signal }), { staleTime: 15_000 })

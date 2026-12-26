@@ -15,16 +15,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// ContentStatus is one of the academy content statuses below.
+type ContentStatus = string
+
 // Academy content statuses.
 const (
-	AcademyDraft     = "draft"     // visible to platform administrators only
-	AcademyPublished = "published" // visible to every workspace (a lesson also needs its course published)
+	AcademyDraft     ContentStatus = "draft"     // visible to platform administrators only
+	AcademyPublished ContentStatus = "published" // visible to every workspace (a lesson also needs its course published)
 )
+
+// ContentSource is one of the academy content sources below.
+type ContentSource = string
 
 // Academy content sources.
 const (
-	AcademySourceStarter  = "starter"  // installed from the built-in starter academy (edu.reseed_starter_content)
-	AcademySourceAuthored = "authored" // created in ops
+	AcademySourceStarter  ContentSource = "starter"  // installed from the built-in starter academy (edu.reseed_starter_content)
+	AcademySourceAuthored ContentSource = "authored" // created in ops
 )
 
 // Academy is the owlEDU authoring port (provider: edu). Errors are apperr values (404 not_found, 409
@@ -65,24 +71,24 @@ type Academy interface {
 
 // AcademyCourse is a course as authors see it.
 type AcademyCourse struct {
-	ID               uuid.UUID  `json:"id"`
-	Slug             string     `json:"slug"`
-	Product          string     `json:"product"` // owletly | erp | keeper | live | edu | xr | payments
-	Difficulty       string     `json:"difficulty"`
-	TitleEN          string     `json:"title_en"`
-	TitleBN          string     `json:"title_bn"`
-	SummaryEN        string     `json:"summary_en"`
-	SummaryBN        string     `json:"summary_bn"`
-	Position         int        `json:"position"`
-	Status           string     `json:"status"` // draft | published
-	Source           string     `json:"source"` // starter | authored
-	PublishedAt      *time.Time `json:"published_at"`
-	Lessons          int        `json:"lessons"`
-	PublishedLessons int        `json:"published_lessons"`
-	Minutes          int        `json:"minutes"` // sum of the published lessons' estimated minutes
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
-	UpdatedBy        string     `json:"updated_by"`
+	ID               uuid.UUID     `json:"id"`
+	Slug             string        `json:"slug"`
+	Product          string        `json:"product" ts:"EduProduct"` // owletly | erp | keeper | live | edu | xr | payments
+	Difficulty       string        `json:"difficulty" ts:"Difficulty"`
+	TitleEN          string        `json:"title_en"`
+	TitleBN          string        `json:"title_bn"`
+	SummaryEN        string        `json:"summary_en"`
+	SummaryBN        string        `json:"summary_bn"`
+	Position         int           `json:"position"`
+	Status           ContentStatus `json:"status"` // draft | published
+	Source           ContentSource `json:"source"` // starter | authored
+	PublishedAt      *time.Time    `json:"published_at"`
+	Lessons          int           `json:"lessons"`
+	PublishedLessons int           `json:"published_lessons"`
+	Minutes          int           `json:"minutes"` // sum of the published lessons' estimated minutes
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+	UpdatedBy        string        `json:"updated_by"`
 }
 
 // AcademyLesson is a lesson as authors see it (answer keys included).
@@ -91,9 +97,9 @@ type AcademyLesson struct {
 	CourseID    uuid.UUID             `json:"course_id"`
 	Slug        string                `json:"slug"`
 	Position    int                   `json:"position"`
-	Product     string                `json:"product"`
+	Product     string                `json:"product" ts:"EduProduct"`
 	Contexts    []string              `json:"contexts"` // screens where the lesson is a contextual tip (inbox, orders, …)
-	Difficulty  string                `json:"difficulty"`
+	Difficulty  string                `json:"difficulty" ts:"Difficulty"`
 	TitleEN     string                `json:"title_en"`
 	TitleBN     string                `json:"title_bn"`
 	SummaryEN   string                `json:"summary_en"`
@@ -102,8 +108,8 @@ type AcademyLesson struct {
 	BodyBN      string                `json:"body_bn"` // markdown
 	Minutes     int                   `json:"minutes"`
 	Quiz        []AcademyQuizQuestion `json:"quiz"`
-	Status      string                `json:"status"`
-	Source      string                `json:"source"`
+	Status      ContentStatus         `json:"status"`
+	Source      ContentSource         `json:"source"`
 	PublishedAt *time.Time            `json:"published_at"`
 	CreatedAt   time.Time             `json:"created_at"`
 	UpdatedAt   time.Time             `json:"updated_at"`
@@ -132,21 +138,21 @@ type AcademyQuizOption struct {
 // AcademyCourseInput creates (required: slug, product, title_en, title_bn) or patches (nil = unchanged) a course.
 type AcademyCourseInput struct {
 	Slug       *string `json:"slug,omitempty"`
-	Product    *string `json:"product,omitempty"`
-	Difficulty *string `json:"difficulty,omitempty"`
+	Product    *string `json:"product,omitempty" ts:"'edu' | 'erp' | 'keeper' | 'live' | 'owletly' | 'payments' | 'xr'"`
+	Difficulty *string `json:"difficulty,omitempty" ts:"'advanced' | 'beginner' | 'intermediate'"`
 	TitleEN    *string `json:"title_en,omitempty"`
 	TitleBN    *string `json:"title_bn,omitempty"`
 	SummaryEN  *string `json:"summary_en,omitempty"`
 	SummaryBN  *string `json:"summary_bn,omitempty"`
-	Status     *string `json:"status,omitempty"`
+	Status     *string `json:"status,omitempty" ts:"'draft' | 'published'"`
 }
 
 // AcademyLessonInput creates (required: slug, title_en, title_bn, body_en, body_bn, minutes) or patches a lesson.
 type AcademyLessonInput struct {
 	Slug       *string                `json:"slug,omitempty"`
-	Product    *string                `json:"product,omitempty"` // default: the course's product
+	Product    *string                `json:"product,omitempty" ts:"'edu' | 'erp' | 'keeper' | 'live' | 'owletly' | 'payments' | 'xr'"` // default: the course's product
 	Contexts   *[]string              `json:"contexts,omitempty"`
-	Difficulty *string                `json:"difficulty,omitempty"`
+	Difficulty *string                `json:"difficulty,omitempty" ts:"'advanced' | 'beginner' | 'intermediate'"`
 	TitleEN    *string                `json:"title_en,omitempty"`
 	TitleBN    *string                `json:"title_bn,omitempty"`
 	SummaryEN  *string                `json:"summary_en,omitempty"`
@@ -155,7 +161,7 @@ type AcademyLessonInput struct {
 	BodyBN     *string                `json:"body_bn,omitempty"`
 	Minutes    *int                   `json:"minutes,omitempty"`
 	Quiz       *[]AcademyQuizQuestion `json:"quiz,omitempty"`
-	Status     *string                `json:"status,omitempty"`
+	Status     *string                `json:"status,omitempty" ts:"'draft' | 'published'"`
 }
 
 // AcademyStats are platform-wide learning aggregates.

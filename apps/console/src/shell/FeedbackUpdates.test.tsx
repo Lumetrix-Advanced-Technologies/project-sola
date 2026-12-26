@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, renderAt, type Handler } from '../modules/payments/test/harness'
+import { fakeApi, renderAt, type Handler } from '../test/harness'
 import { errorTrail } from '../app/errorTrail'
 import { FeedbackUpdates } from './FeedbackUpdates'
 

@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -31,7 +30,7 @@ import (
 // so ExecutePayment / Verify also answer for payments created by another
 // process or before a restart (amount and outcome are recomputed from the id).
 //
-// Overrides: SetOutcome(paymentID, status), FailWith(op, err).
+// Overrides: SetOutcome(paymentID, status), FailWith(op, err), LoseAnswer(op, lost).
 type Simulator struct {
 	name   string
 	clk    clock.Clock
@@ -45,7 +44,8 @@ type Simulator struct {
 	outcomes map[string]string
 	refunds  []Refund
 	refundBy map[string]int // refund idempotency key -> index in refunds
-	failures map[string]error
+	failures ikit.Failures
+	lost     map[string]bool // ops whose answer is lost after they ran (LoseAnswer)
 	latency  map[string]time.Duration
 }
 
@@ -79,14 +79,8 @@ func (s *Simulator) wait(ctx context.Context, op string) {
 
 // NewSimulator builds a simulator.
 func NewSimulator(cfg ikit.Config) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	name := cfg.Name
-	if name == "" {
-		name = ikit.SimulatorName
-	}
+	clk := cfg.ClockOrReal()
+	name := cfg.NameOr(ikit.SimulatorName)
 	return &Simulator{name: name, clk: clk, secret: cfg.WebhookSecret, payments: map[string]*Payment{},
 		byKey: map[string]string{}, outcomes: map[string]string{}, failures: map[string]error{}}
 }
@@ -98,11 +92,23 @@ func (s *Simulator) Name() string { return s.name }
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.failures, op)
+	s.failures.Set(op, err)
+}
+
+// LoseAnswer makes op ("refund") run as usual and then answer as a live wallet does when the connection drops after
+// the request was sent: the refund is made on the wallet's side, the caller gets ErrRefundOutcomeUnknown (maybeSent;
+// BUG-1092 / BUG-1108). false clears it.
+func (s *Simulator) LoseAnswer(op string, lost bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lost == nil {
+		s.lost = map[string]bool{}
+	}
+	if !lost {
+		delete(s.lost, op)
 		return
 	}
-	s.failures[op] = err
+	s.lost[op] = true
 }
 
 // SetOutcome forces the execute outcome for a payment id.
@@ -286,6 +292,9 @@ func (s *Simulator) Refund(ctx context.Context, req RefundRequest) (Refund, erro
 	if req.AmountMinor == p.AmountMinor {
 		p.Status = StatusRefunded
 	}
+	if s.lost["refund"] { // executed, answer lost: what a live wallet reports after a dropped connection (httpjson sentErr)
+		return Refund{}, ErrRefundOutcomeUnknown.Wrap(errors.New("simulator: connection dropped after the refund request was sent"))
+	}
 	return r, nil
 }
 
@@ -301,23 +310,15 @@ func (s *Simulator) Webhook(paymentID string) ([]byte, http.Header, error) {
 	if !ok {
 		return nil, nil, apperr.NotFound("payment", paymentID)
 	}
-	body, _ := json.Marshal(ev)
-	h := http.Header{}
-	h.Set("Content-Type", "application/json")
-	if s.secret != "" {
-		h.Set(ikit.SignatureHeader, "sha256="+ikit.SignHex(s.secret, body))
-	}
+	body, h := ikit.SignedJSON(s.secret, ev)
 	return body, h, nil
 }
 
 // ParseWebhook implements Provider.
 func (s *Simulator) ParseWebhook(body []byte, h http.Header) (WebhookEvent, error) {
-	if s.secret != "" && !ikit.VerifyHex(s.secret, body, h.Get(ikit.SignatureHeader)) {
-		return WebhookEvent{}, apperr.Unauthorized("invalid webhook signature")
-	}
 	var ev WebhookEvent
-	if err := json.Unmarshal(body, &ev); err != nil {
-		return WebhookEvent{}, apperr.BadRequest("invalid_payload", err.Error())
+	if _, err := ikit.ParseSigned(s.secret, body, h, &ev); err != nil {
+		return WebhookEvent{}, err
 	}
 	if ev.PaymentID == "" {
 		return WebhookEvent{}, apperr.BadRequest("invalid_payload", "payment_id is required")
@@ -326,10 +327,4 @@ func (s *Simulator) ParseWebhook(body []byte, h http.Header) (WebhookEvent, erro
 }
 
 // AsSimulator returns p as *Simulator (tests).
-func AsSimulator(p Provider) (*Simulator, error) {
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("wallet: provider is not a simulator")
-	}
-	return s, nil
-}
+func AsSimulator(p Provider) (*Simulator, error) { return ikit.AsSimulator[*Simulator]("wallet", p) }

@@ -57,16 +57,19 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
+// Platform is one of the constants below.
+type Platform = string
+
 // Platforms in this build (ADR-0025 §3). Platform names are stable ids (URLs, flags connect.<platform>.enabled).
 const (
-	PlatformShopify        = "shopify"
-	PlatformWooCommerce    = "woocommerce"
-	PlatformDaraz          = "daraz"
-	PlatformAmazon         = "amazon"
-	PlatformWhop           = "whop"
-	PlatformMetaCatalog    = "meta_catalog"
-	PlatformGoogleMerchant = "google_merchant"
-	PlatformAliExpress     = "aliexpress"
+	PlatformShopify        Platform = "shopify"
+	PlatformWooCommerce    Platform = "woocommerce"
+	PlatformDaraz          Platform = "daraz"
+	PlatformAmazon         Platform = "amazon"
+	PlatformWhop           Platform = "whop"
+	PlatformMetaCatalog    Platform = "meta_catalog"
+	PlatformGoogleMerchant Platform = "google_merchant"
+	PlatformAliExpress     Platform = "aliexpress"
 )
 
 // Capability is one thing a platform can do through its official API.
@@ -105,20 +108,23 @@ func (cs Capabilities) Strings() []string {
 	return out
 }
 
+// AuthKind is one of the constants below.
+type AuthKind = string
+
 // Auth kinds (Profile.Auth).
 const (
-	AuthOAuth2     = "oauth2"      // authorization code (Shopify offline token, Login with Amazon, Daraz, Google, Meta)
-	AuthOAuth2PKCE = "oauth2_pkce" // OAuth 2.1 authorization code + PKCE S256 (Whop)
-	AuthKeyGrant   = "key_grant"   // the platform POSTs API keys to our callback after consent (WooCommerce /wc-auth/v1/authorize)
-	AuthAPIKey     = "api_key"     // keys the owner pastes (developer fallback)
+	AuthOAuth2     AuthKind = "oauth2"      // authorization code (Shopify offline token, Login with Amazon, Daraz, Google, Meta)
+	AuthOAuth2PKCE AuthKind = "oauth2_pkce" // OAuth 2.1 authorization code + PKCE S256 (Whop)
+	AuthKeyGrant   AuthKind = "key_grant"   // the platform POSTs API keys to our callback after consent (WooCommerce /wc-auth/v1/authorize)
+	AuthAPIKey     AuthKind = "api_key"     // keys the owner pastes (developer fallback)
 )
 
 // Profile describes a platform: what it can do and how it connects. The simulator plays exactly this profile.
 type Profile struct {
-	Platform     string       `json:"platform"`
+	Platform     Platform     `json:"platform"`
 	Name         string       `json:"name"`
-	Kind         string       `json:"kind"` // store | marketplace | catalog | digital | sourcing
-	Auth         string       `json:"auth"`
+	Kind         string       `json:"kind" ts:"PlatformKind"` // store | marketplace | catalog | digital | sourcing
+	Auth         AuthKind     `json:"auth"`
 	Capabilities Capabilities `json:"capabilities"`
 	Scopes       []string     `json:"scopes,omitempty"`
 	APIVersion   string       `json:"api_version"`
@@ -147,7 +153,7 @@ type Profile struct {
 	// PIIRetentionDays: the platform's policy limits how long buyer data may be kept after an order closes (Amazon's
 	// SP-API Data Protection Policy: 30 days after delivery or cancellation). connect removes it on time (its
 	// retention sweep) and passes the limit as Config.PIIRetentionDays; 0 = no platform limit.
-	PIIRetentionDays int `json:"pii_retention_days,omitempty"`
+	PIIRetentionDays int `json:"pii_retention_days,omitempty" ts:"-"`
 	// Simulator economics (fees the simulator charges in payouts; basis points / minor units).
 	SimFeeBps           int64 `json:"-"`
 	SimShippingFeeMinor int64 `json:"-"`
@@ -575,14 +581,17 @@ func ImportableHistory(o ExternalOrder, connectedAt time.Time) (bool, string) {
 
 // --- registry ---------------------------------------------------------------------------------------------------
 
-// AppCredentials are owletly's own app credentials at a platform (set by operators, sealed by connect).
+// AppCredentials are owletly's own app credentials at a platform. The id and the secrets come from the server
+// environment (OWLETLY_<PLATFORM>_*, D-1676: read once into the integrations hub, never stored by connect); the
+// api_version override and the public extras are the operator's (connect.set_app_extras).
 type AppCredentials struct {
 	ClientID      string
 	ClientSecret  string
 	WebhookSecret string
 	APIVersion    string // override of Profile.APIVersion
-	// Extra are platform extras set by operators (connect.set_app_credentials `extra`, secret ones sealed and read
-	// from OWLETLY_CONNECT_* variables): Amazon application_id / pii_role / version, Meta config_id, ...
+	// Extra are platform extras: the public ones operators keep in connect (connect.set_app_extras `extra`: Amazon
+	// pii_role / version / lwa_token_url, Meta config_id / whatsapp_config_id, ...) and the ones connect fills from the
+	// environment (Amazon application_id = OWLETLY_AMAZON_APP_ID, Meta verify_token = OWLETLY_META_VERIFY_TOKEN).
 	Extra map[string]string
 }
 

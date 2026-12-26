@@ -12,7 +12,9 @@ import (
 )
 
 // The tax summary supports filing (BD Mushak-9.1, AU BAS) for Owletly's own subscription invoices: per holder entity
-// (the issuing entity: patiHash for bKash and Nagad, Lumetrix for Stripe — tax is never split by account), regime country, regime, rate code and rate, currency and month in the issuer's time zone. It
+// (the one issuer, Lumetrix, on every rail: ADR-0028 — tax is never split by account), regime country (the rail's: BD
+// VAT on the Bangladesh rail, AU GST on the international one), regime, rate code and rate, currency and month in the
+// rail's filing time zone. It
 // is never netted across regimes (C-REV-2). Invoice basis (output tax on invoices issued in the month), payment
 // basis (tax on invoices paid in the month, VAT withheld at source and certificates still pending), credit notes and
 // voids (decreasing adjustments). Voids follow the revenue report's rule (P2-08, D-1442; BUG-0990): an invoice voided
@@ -52,7 +54,7 @@ func normaliseTaxQuery(q contracts.TaxSummaryQuery) (contracts.TaxSummaryQuery, 
 func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now time.Time) contracts.TaxSummary {
 	hs := holders(cfg)
 	local := q.FromDate != ""
-	period := func(rail string) reportSpan { return hs.span(rail, q.From, q.To, local) } // each holder's own days (BUG-0548)
+	period := func(rail string) reportSpan { return hs.span(rail, q.From, q.To, local) } // each rail's own days (BUG-0548)
 	type key struct {
 		holder, country, regime, code string
 		rate                          int
@@ -145,10 +147,10 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 	out.Notes = []string{
 		"Filing support only, not a return and not tax advice: the adviser prepares Mushak-9.1 (BD) and the BAS (AU).",
 		"Invoice basis: output tax on invoices issued in the month. Payment basis: tax on invoices paid in the month; VAT withheld at source is settled by the customer's Mushak-6.6 certificate.",
-		"Never netted across regimes or holders; months are in the issuing entity's time zone.",
+		"Never netted across regimes; months are in each rail's filing time zone (Bangladesh rail: Asia/Dhaka).",
 	}
 	if local {
-		out.Notes = append(out.Notes, "The period is calendar days in each issuing entity's time zone, the zone its months are counted in.")
+		out.Notes = append(out.Notes, "The period is calendar days in each rail's filing time zone, the zone its months are counted in.")
 	}
 	if out.LegacyInvoices > 0 {
 		out.Notes = append(out.Notes, "Invoices issued before tax was computed (legacy) are counted in legacy_invoices and carry no tax.")

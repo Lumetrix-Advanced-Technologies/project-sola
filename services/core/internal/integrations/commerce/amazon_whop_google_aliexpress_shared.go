@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"math/big"
 	"net/http"
@@ -50,66 +49,54 @@ func newLVHTTP(platform string, cfg ikit.Config) lvHTTP {
 
 func (h lvHTTP) now() time.Time { return h.clk.Now().UTC() }
 
-// lvRequest is one outbound call.
-type lvRequest struct {
-	Method      string
-	URL         string
-	Header      http.Header
-	Body        []byte
-	ContentType string
-}
-
-// lvResponse is a read response.
-type lvResponse struct {
-	Status int
-	Header http.Header
-	Body   []byte
-}
-
-// do sends the request. A transport failure is a retryable outage whose message never contains the URL.
-func (h lvHTTP) do(ctx context.Context, in lvRequest) (lvResponse, error) {
-	var body io.Reader
-	if in.Body != nil {
-		body = bytes.NewReader(in.Body)
-	}
-	req, err := http.NewRequestWithContext(ctx, in.Method, in.URL, body)
+// doJSON sends in with body as its JSON and decodes a 2xx answer into out (nothing when out is nil or the answer
+// empty); any other status is refused's error.
+func (h lvHTTP) doJSON(ctx context.Context, in ikit.Request, body, out any, refused func(liveResponse) error) error {
+	in.JSON = body
+	r, err := h.do(ctx, in)
 	if err != nil {
-		return lvResponse{}, fmt.Errorf("%s: building the request failed", h.platform)
+		return err
 	}
-	for k, vs := range in.Header {
-		for _, v := range vs {
-			req.Header.Add(k, v)
-		}
+	if r.Status < 200 || r.Status > 299 {
+		return refused(r)
 	}
-	if in.ContentType != "" {
-		req.Header.Set("Content-Type", in.ContentType)
+	if out == nil || len(r.Body) == 0 {
+		return nil
 	}
-	if req.Header.Get("Accept") == "" {
-		req.Header.Set("Accept", "application/json")
+	return lvDecode(h.platform, r.Body, out)
+}
+
+// do sends the request (Accept: JSON unless it names another). A transport failure is a retryable outage whose message
+// never contains the URL.
+func (h lvHTTP) do(ctx context.Context, in ikit.Request) (liveResponse, error) {
+	if in.Accept == "" {
+		in.Accept = ikit.JSONType
 	}
-	resp, err := h.client.Do(req)
+	req, err := ikit.NewRequest(ctx, in)
+	if err != nil {
+		return liveResponse{}, fmt.Errorf("%s: building the request failed", h.platform)
+	}
+	resp, err := ikit.Do(h.client, req, lvMaxBody+1)
 	if err != nil {
 		if ctx.Err() != nil {
-			return lvResponse{}, ctx.Err()
+			return liveResponse{}, ctx.Err()
 		}
-		return lvResponse{}, ikit.Unavailable(h.platform, errors.New("request failed"))
+		return liveResponse{}, ikit.Unavailable(h.platform, errors.New("request failed"))
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, lvMaxBody+1))
-	if err != nil {
-		return lvResponse{}, ikit.Unavailable(h.platform, errors.New("reading the response failed"))
+	if resp.ReadErr != nil {
+		return liveResponse{}, ikit.Unavailable(h.platform, errors.New("reading the response failed"))
 	}
-	if len(b) > lvMaxBody {
-		return lvResponse{}, apperr.Unprocessable("channel_bad_response", h.platform+" answered with an oversized body")
+	if len(resp.Body) > lvMaxBody {
+		return liveResponse{}, apperr.Unprocessable("channel_bad_response", h.platform+" answered with an oversized body")
 	}
-	return lvResponse{Status: resp.StatusCode, Header: resp.Header, Body: b}, nil
+	return liveResponse{Status: resp.Status, Header: resp.Header, Body: resp.Body}, nil
 }
 
 // lvStatusError maps a non-2xx response to the commerce error contract (provider.go): 429 (and 503 with
 // Retry-After) → *RateLimitError, 401 → ErrUnauthorized, 403 → a permission error the owner fixes, 404 →
 // ErrNotFound, 5xx → retryable outage, other 4xx → apperr 4xx with the platform's (sanitised) message.
 // fallback is the wait when the platform sends no Retry-After (≤ 0 = 2 s).
-func lvStatusError(platform string, r lvResponse, now time.Time, fallback time.Duration, msg string) error {
+func lvStatusError(platform string, r liveResponse, now time.Time, fallback time.Duration, msg string) error {
 	if r.Status >= 200 && r.Status < 300 {
 		return nil
 	}
@@ -198,22 +185,11 @@ func lvMinor(dec, currency string) (int64, error) {
 	if !ok {
 		return 0, fmt.Errorf("invalid amount %q", lvClean(s, 40))
 	}
-	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(money.Exponent(currency))), nil)
-	r.Mul(r, new(big.Rat).SetInt(scale))
-	num, den := r.Num(), r.Denom()
-	q, m := new(big.Int).QuoRem(num, den, new(big.Int))
-	twice := new(big.Int).Lsh(new(big.Int).Abs(m), 1)
-	if c := twice.Cmp(den); c > 0 || (c == 0 && q.Bit(0) == 1) {
-		if num.Sign() < 0 {
-			q.Sub(q, big.NewInt(1))
-		} else {
-			q.Add(q, big.NewInt(1))
-		}
-	}
-	if !q.IsInt64() {
+	v, ok := money.RatMinor(r, currency)
+	if !ok {
 		return 0, money.ErrOverflow
 	}
-	return q.Int64(), nil
+	return v, nil
 }
 
 // lvWhole parses a count a platform may send as 100, "100" or 100.0 (rounded half to even; false when unreadable).
@@ -263,14 +239,6 @@ func lvSplitLine(total, qty int64) (unit, discount int64) {
 	}
 	unit = (total + qty - 1) / qty
 	return unit, unit*qty - total
-}
-
-// lvAbs is |v|.
-func lvAbs(v int64) int64 {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
 
 // --- cursors, times, text -----------------------------------------------------------------------------------------

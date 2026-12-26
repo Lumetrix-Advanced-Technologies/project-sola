@@ -139,7 +139,7 @@ export function keyParts(key: string): { method: string; path: string; query: UR
   return { ...splitKey(key), byBody: key.includes(' #') }
 }
 
-export type Match =
+type Match =
   /** The very write with this very body was recorded (writeKey). */
   | { kind: 'body'; key: string; response: RecordedResponse }
   /** The very request was recorded. */
@@ -244,7 +244,7 @@ const TEXT_PARAMS = new Set(['q', 'search'])
 const ANY_VALUE = new Set(['', 'all', 'any', '*'])
 
 /** One simple filter of a list request: a field of the items and the values it may have. */
-export interface ListFilter {
+interface ListFilter {
   name: string
   /** Lower case; any of them. A value ending in "." (an event family such as `billing.invoice.`) is a prefix. */
   values: string[]
@@ -253,7 +253,7 @@ export interface ListFilter {
 }
 
 /** The simple filters of a list request that the demo can apply itself (narrowList). */
-export interface ListQuery {
+interface ListQuery {
   /** Fields of the items and the values they may have (repeated or comma-separated values mean any of them). */
   fields: ListFilter[]
   /** q / search: a case-insensitive piece of any text field. */
@@ -272,7 +272,7 @@ export type FilterRule = 'exact' | 'prefix' | 'own'
 /** path → parameter → how owletly-core applies it (filterRules). */
 export type FilterRules = Map<string, Map<string, FilterRule>>
 
-export interface NarrowOptions {
+interface NarrowOptions {
   /** How owletly-core applies this path's parameters (filterRules(responses).get(path)); 'exact' when unknown. */
   rules?: ReadonlyMap<string, FilterRule>
   /**
@@ -434,7 +434,7 @@ export function shiftDate(value: string, days: number): string {
   return `${shifted}T${time}${zone}`
 }
 
-export interface LiveOptions {
+interface LiveOptions {
   /** The demo's fake session token (PLACEHOLDER.token). */
   token?: string
   /** location.origin (PLACEHOLDER.origin). */

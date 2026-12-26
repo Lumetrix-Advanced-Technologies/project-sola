@@ -7,31 +7,27 @@ import { eduOps, eduOpsKeys, type AcademyLesson, type AcademyLessonInput, type D
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   ConfirmDialog,
   DateTime,
   Dialog,
   Drawer,
-  EmptyState,
   Field,
   Input,
-  PageContainer,
   PageHeader,
+  SectionCard,
   Select,
-  Skeleton,
+  SelectField,
   SuccessBurst,
   TabList,
   Tabs,
+  TextField,
   Textarea,
   Tooltip,
-  buttonClass,
   cn,
   useToast,
 } from '@owletly/ui'
 import { Markdown } from '@owletly/ui/markdown'
-import { PageSkeleton, ProblemNotice } from '../../components/QueryState'
+import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import {
   DIFFICULTIES,
@@ -49,7 +45,7 @@ import {
 import { plural } from '../../lib/format'
 import { LessonPreview } from './LessonPreview'
 import { QuizBuilder } from './QuizBuilder'
-import { AcademyCrumbs, Bn, EDU_STYLE, ProductTag, StatusBadge, serverFieldErrors, useAcademyRefresh } from './parts'
+import { AcademyCrumbs, AcademyItemFrame, Bn, EDU_STYLE, ProductTag, StatusBadge, serverFieldErrors, useAcademyRefresh } from './parts'
 
 /**
  * The lesson editor: the lesson's facts (product, level, minutes, screens), its titles and summaries and the markdown
@@ -59,37 +55,10 @@ import { AcademyCrumbs, Bn, EDU_STYLE, ProductTag, StatusBadge, serverFieldError
 export function LessonEditorPage() {
   const { lid = '' } = useParams()
   const q = useOwletlyQuery(eduOpsKeys.lesson(lid), (c, { signal }) => eduOps.getLesson(c, lid, { signal }))
-  if (q.isError && q.error instanceof ProblemError && (q.error.status === 404 || q.error.status === 400)) {
-    return (
-      <PageContainer width="narrow">
-        <EmptyState
-          size="lg"
-          title="This lesson is not in the academy"
-          description="It may have been deleted."
-          action={
-            <Link to="/academy" className={buttonClass({ variant: 'primary' })}>
-              Back to the academy
-            </Link>
-          }
-        />
-      </PageContainer>
-    )
-  }
   return (
-    <PageContainer width="wide">
-      <div style={EDU_STYLE}>
-        {q.isPending ? (
-          <>
-            <PageHeader crumbs={<AcademyCrumbs>Lesson</AcademyCrumbs>} title={<Skeleton className="h-8 w-80" />} />
-            <PageSkeleton tiles={0} />
-          </>
-        ) : !q.data ? (
-          <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
-        ) : (
-          <Editor lesson={q.data} />
-        )}
-      </div>
-    </PageContainer>
+    <AcademyItemFrame q={q} crumb="Lesson" missing="This lesson is not in the academy" missingText="It may have been deleted." titleWidth="w-80">
+      {(lesson) => <Editor lesson={lesson} />}
+    </AcademyItemFrame>
   )
 }
 
@@ -247,42 +216,28 @@ function Editor({ lesson }: { lesson: AcademyLesson }) {
       ) : null}
 
       <fieldset disabled={!canWrite} className="flex min-w-0 flex-col gap-6">
-        <Card>
-          <CardHeader title="About this lesson" description="What it teaches, for whom, how long it takes and where it shows up as a tip." />
-          <CardBody className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <Field label="Product" error={fe.product} help={EDU_PRODUCTS.find((p) => p.value === draft.product)?.hint}>
-              <Select value={draft.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
-            </Field>
-            <Field label="Level" error={fe.difficulty}>
-              <Select value={draft.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
-            </Field>
-            <MinutesField draft={draft} error={fe.minutes} onChange={(m) => set('minutes', m)} />
-            <Field label="Slug" error={fe.slug} help="Unique across the academy.">
-              <Input className="font-mono" value={draft.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
-            </Field>
-            <div className="md:col-span-2 xl:col-span-4">
-              <ContextsField value={draft.contexts} error={fe.contexts} onChange={(c) => set('contexts', c)} />
-            </div>
-          </CardBody>
-        </Card>
+        <SectionCard title="About this lesson" description="What it teaches, for whom, how long it takes and where it shows up as a tip." bodyClassName="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <Field label="Product" error={fe.product} help={EDU_PRODUCTS.find((p) => p.value === draft.product)?.hint}>
+            <Select value={draft.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
+          </Field>
+          <SelectField label="Level" error={fe.difficulty} value={draft.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
+          <MinutesField draft={draft} error={fe.minutes} onChange={(m) => set('minutes', m)} />
+          <TextField label="Slug" error={fe.slug} help="Unique across the academy." className="font-mono" value={draft.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
+          <div className="md:col-span-2 xl:col-span-4">
+            <ContextsField value={draft.contexts} error={fe.contexts} onChange={(c) => set('contexts', c)} />
+          </div>
+        </SectionCard>
 
-        <Card>
-          <CardHeader title="Title and summary" description="Bangla first: most learners read it. Both languages are required." />
-          <CardBody className="grid gap-4 md:grid-cols-2">
-            <Field label="Title in Bangla" required error={fe.title_bn}>
-              <Input lang="bn" className="font-bengali" value={draft.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
-            </Field>
-            <Field label="Title in English" required error={fe.title_en}>
-              <Input value={draft.title_en} maxLength={LIMITS.title} onChange={(e) => set('title_en', e.target.value)} />
-            </Field>
-            <Field label="Summary in Bangla" error={fe.summary_bn} help="One sentence on the course page and in tips.">
-              <Textarea lang="bn" className="font-bengali" rows={2} value={draft.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
-            </Field>
-            <Field label="Summary in English" error={fe.summary_en} help="One sentence on the course page and in tips.">
-              <Textarea rows={2} value={draft.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
-            </Field>
-          </CardBody>
-        </Card>
+        <SectionCard title="Title and summary" description="Bangla first: most learners read it. Both languages are required." bodyClassName="grid gap-4 md:grid-cols-2">
+          <TextField label="Title in Bangla" required error={fe.title_bn} lang="bn" className="font-bengali" value={draft.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
+          <TextField label="Title in English" required error={fe.title_en} value={draft.title_en} maxLength={LIMITS.title} onChange={(e) => set('title_en', e.target.value)} />
+          <Field label="Summary in Bangla" error={fe.summary_bn} help="One sentence on the course page and in tips.">
+            <Textarea lang="bn" className="font-bengali" rows={2} value={draft.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
+          </Field>
+          <Field label="Summary in English" error={fe.summary_en} help="One sentence on the course page and in tips.">
+            <Textarea rows={2} value={draft.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
+          </Field>
+        </SectionCard>
 
         <section aria-labelledby="body-h" className="rounded-lg border border-line bg-surface">
           <Tabs value={view} onValueChange={(v) => setView(v as BodyView)}>

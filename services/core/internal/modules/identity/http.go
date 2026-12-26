@@ -14,6 +14,58 @@ func (m *Module) PublicRoutes(r chi.Router) {
 	r.Post("/auth/login", httpx.H(m.login))
 	r.Post("/auth/mfa", httpx.H(m.loginMFA))
 	r.Post("/auth/signup", httpx.H(m.signup))
+	// email verification and password reset by emailed link (recovery.go): nothing here says whether an address has
+	// an account, and the address-taking routes are limited per address and per client
+	r.Post("/auth/verify-email", httpx.H(m.verifyEmail))
+	r.Post("/auth/resend-verification", httpx.H(m.resendVerification))
+	r.Post("/auth/forgot", httpx.H(m.forgotPassword))
+	r.Post("/auth/reset", httpx.H(m.resetPassword))
+	// public sign-up (signup.go, E3): what the /signup page may offer, and the waiting list for countries the beta is
+	// not open to (202 for every address, limited per address and per client)
+	r.Get("/signup", httpx.H(m.signupInfo))
+	r.Post("/waitlist", httpx.H(m.joinWaitlist))
+	// the signed export link and the closure confirmation link (close.go)
+	m.privacyPublicRoutes(r)
+}
+
+func (m *Module) signupInfo(w http.ResponseWriter, r *http.Request) error {
+	return httpx.OK(w, m.svc.SignupInfo(r.Context()))
+}
+
+func (m *Module) joinWaitlist(w http.ResponseWriter, r *http.Request) error {
+	return httpx.Decoded(w, r, http.StatusAccepted, m.svc.JoinWaitlist)
+}
+
+func (m *Module) acceptTerms(w http.ResponseWriter, r *http.Request) error {
+	var in AcceptTermsInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	return httpx.Done(w, m.svc.AcceptTerms(r.Context(), httpx.MustPrincipal(r.Context()), in))
+}
+
+func (m *Module) verifyEmail(w http.ResponseWriter, r *http.Request) error {
+	return httpx.Decoded(w, r, http.StatusOK, m.svc.VerifyEmail)
+}
+
+func (m *Module) resendVerification(w http.ResponseWriter, r *http.Request) error {
+	return httpx.Decoded(w, r, http.StatusAccepted, m.svc.ResendVerification)
+}
+
+func (m *Module) forgotPassword(w http.ResponseWriter, r *http.Request) error {
+	return httpx.Decoded(w, r, http.StatusAccepted, m.svc.ForgotPassword)
+}
+
+func (m *Module) resetPassword(w http.ResponseWriter, r *http.Request) error {
+	var in ResetPasswordInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := m.svc.ResetPassword(r.Context(), in); err != nil {
+		return err
+	}
+	httpx.NoReplay(w, r) // a token is spent: a replay must not look like a second success
+	return httpx.NoContent(w)
 }
 
 // Routes is mounted at /v1/identity (authenticated). Platform admins without
@@ -32,6 +84,9 @@ func (m *Module) Routes(r chi.Router) {
 	r.Post("/mfa/recovery-codes", httpx.H(m.recoveryCodes))
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.RequireTenant)
+		// the first-login banner after a terms change (signup.go, E3): no permission, so an owner whose roles the
+		// two-step policy withholds can still accept
+		r.Post("/terms/accept", httpx.H(m.acceptTerms))
 		r.With(httpx.Require(PermUserRead)).Get("/users", httpx.H(m.listUsers))
 		r.With(httpx.Require(PermUserInvite)).Post("/users", httpx.H(m.inviteUser))
 		r.With(httpx.Require(PermUserManage)).Patch("/users/{user_id}", httpx.H(m.updateUser))
@@ -40,8 +95,12 @@ func (m *Module) Routes(r chi.Router) {
 		r.With(httpx.Require(PermAPIKeyManage)).Delete("/api-keys/{id}", httpx.H(m.revokeKey))
 		r.With(httpx.Require(PermCompanyRead)).Get("/company", httpx.H(m.getCompany))
 		r.With(httpx.Require(PermCompanyManage)).Patch("/company", httpx.H(m.updateCompany))
+		// the workspace's own activity log (auditlog.go, E17): owners and admins who are people, checked in the handler
+		r.Get("/audit", httpx.H(m.listAudit))
 		// the console's consent screen for AI-assistant sign-in (oauth_authorize.go)
 		m.consentRoutes(r)
+		// the owners' privacy requests: export and close the workspace (close.go)
+		m.privacyRoutes(r)
 	})
 }
 
@@ -79,18 +138,12 @@ func (m *Module) changePassword(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := m.svc.ChangePassword(r.Context(), httpx.MustPrincipal(r.Context()), in); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.ChangePassword(r.Context(), httpx.MustPrincipal(r.Context()), in))
 }
 
 func (m *Module) mfaStatus(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.MFAStatusOf(r.Context(), httpx.MustPrincipal(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) totpSetup(w http.ResponseWriter, r *http.Request) error {
@@ -126,10 +179,7 @@ func (m *Module) totpDisable(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := m.svc.DisableTOTP(r.Context(), httpx.MustPrincipal(r.Context()), in); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.DisableTOTP(r.Context(), httpx.MustPrincipal(r.Context()), in))
 }
 
 func (m *Module) recoveryCodes(w http.ResponseWriter, r *http.Request) error {
@@ -152,20 +202,20 @@ func (m *Module) signup(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	s, err := m.svc.Signup(r.Context(), in)
+	res, err := m.svc.Signup(r.Context(), in)
 	if err != nil {
 		return err
 	}
+	if res.Waitlisted { // A-14: the access list is on; the address went to the waiting list for the operators
+		return httpx.JSON(w, http.StatusAccepted, SignupAccepted{Accepted: true, Waitlisted: true, Reason: waitlistAccessAllowlist})
+	}
 	httpx.NoReplay(w, r) // a session token: never kept for an idempotent replay
-	return httpx.Created(w, s)
+	return httpx.Created(w, res.Session)
 }
 
 func (m *Module) me(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.Me(r.Context(), httpx.MustPrincipal(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) roles(w http.ResponseWriter, _ *http.Request) error {
@@ -194,12 +244,7 @@ func (m *Module) logout(w http.ResponseWriter, _ *http.Request) error {
 }
 
 func (m *Module) listUsers(w http.ResponseWriter, r *http.Request) error {
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after memberCursor
-	ok, err := httpx.DecodeCursor(cur, &after)
+	limit, after, err := httpx.PageAfter[memberCursor](r)
 	if err != nil {
 		return err
 	}
@@ -207,14 +252,15 @@ func (m *Module) listUsers(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// B2: a branch-scoped caller lists the staff of their branches only (a scope with no branch at all is 403)
+	within, err := httpx.BranchScopeFrom(r.Context()).Narrow(nil)
+	if err != nil {
+		return err
+	}
 	var rows []Member
 	err = m.deps.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var a *memberCursor
-		if ok {
-			a = &after
-		}
 		var err error
-		rows, err = m.svc.st.listMembers(r.Context(), tx, a, limit+1)
+		rows, err = m.svc.st.listMembers(r.Context(), tx, after, limit+1, within)
 		return err
 	})
 	if err != nil {
@@ -248,10 +294,7 @@ func (m *Module) updateUser(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.UpdateMember(r.Context(), httpx.MustPrincipal(r.Context()), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) listKeys(w http.ResponseWriter, r *http.Request) error {
@@ -265,10 +308,7 @@ func (m *Module) listKeys(w http.ResponseWriter, r *http.Request) error {
 		keys, err = m.svc.st.listKeys(r.Context(), tx)
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[APIKeyView]{Data: keys})
+	return httpx.Reply(w, httpx.Page[APIKeyView]{Data: keys}, err)
 }
 
 func (m *Module) createKey(w http.ResponseWriter, r *http.Request) error {
@@ -289,28 +329,14 @@ func (m *Module) revokeKey(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := m.svc.RevokeKey(r.Context(), id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.RevokeKey(r.Context(), id))
 }
 
 func (m *Module) getCompany(w http.ResponseWriter, r *http.Request) error {
 	c, err := m.svc.Company(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) updateCompany(w http.ResponseWriter, r *http.Request) error {
-	var in CompanyPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	c, err := m.svc.UpdateCompany(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Decoded(w, r, http.StatusOK, m.svc.UpdateCompany)
 }

@@ -15,7 +15,7 @@ import type { StatementLineInput } from '@owletly/sdk/modules/books'
 import { signedAmountToMinor } from './amounts'
 import { isDateString } from './dates'
 
-export interface ParsedStatement {
+interface ParsedStatement {
   lines: StatementLineInput[]
   /** Row number (1-based, counting the header) → what is wrong with it. */
   errors: { row: number; message: string }[]
@@ -23,7 +23,7 @@ export interface ParsedStatement {
 }
 
 /** RFC 4180-ish CSV: quotes, doubled quotes, commas and newlines inside quotes, CRLF. */
-export function parseCsv(text: string): string[][] {
+function parseCsv(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''

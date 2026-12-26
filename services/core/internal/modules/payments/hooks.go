@@ -2,7 +2,6 @@ package payments
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -62,16 +61,7 @@ func (m *Module) Hooks(r chi.Router) {
 	r.Post("/simulator", httpx.H(m.simulatorHook))
 }
 
-func readBody(r *http.Request) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
-	if err != nil {
-		return nil, apperr.BadRequest("invalid_body", "cannot read body")
-	}
-	if len(b) > maxHookBody {
-		return nil, apperr.BadRequest("body_too_large", "webhook body too large")
-	}
-	return b, nil
-}
+func readBody(r *http.Request) ([]byte, error) { return httpx.ReadBody(r, maxHookBody) }
 
 func ack(w http.ResponseWriter, status string) error {
 	return httpx.OK(w, map[string]string{"status": status})
@@ -148,15 +138,20 @@ func bkashRefs(r *http.Request, body []byte) []string {
 	return refs
 }
 
+// hookBody is a POST notification's body (a GET callback has none).
+func hookBody(r *http.Request) ([]byte, error) {
+	if r.Method != http.MethodPost {
+		return nil, nil
+	}
+	return readBody(r)
+}
+
 func (m *Module) bkashHook(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	s := m.svc
-	var body []byte
-	if r.Method == http.MethodPost {
-		var err error
-		if body, err = readBody(r); err != nil {
-			return err
-		}
+	body, err := hookBody(r)
+	if err != nil {
+		return err
 	}
 	refs := bkashRefs(r, body)
 	tid, err := s.routeAttempt(ctx, countrypack.ProviderBkash, refs...)
@@ -323,12 +318,9 @@ func nagadRefs(r *http.Request, body []byte) []string {
 func (m *Module) nagadHook(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	s := m.svc
-	var body []byte
-	if r.Method == http.MethodPost {
-		var err error
-		if body, err = readBody(r); err != nil {
-			return err
-		}
+	body, err := hookBody(r)
+	if err != nil {
+		return err
 	}
 	refs := nagadRefs(r, body)
 	tid, err := s.routeAttempt(ctx, countrypack.ProviderNagad, refs...)

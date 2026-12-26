@@ -94,11 +94,7 @@ func (s *service) consentPage(ctx context.Context, tenantID uuid.UUID, cfg Setti
 		return *adv.LinkURL
 	}
 	var page string
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, adv.ID, true)
-		if err != nil {
-			return err
-		}
+	err := s.inLockedAdvance(ctx, tenantID, adv.ID, func(tx pgx.Tx, cur AdvancePayment) error {
 		if cur.LinkJTI != nil && cur.LinkURL != nil { // issued meanwhile
 			page = *cur.LinkURL
 			return nil

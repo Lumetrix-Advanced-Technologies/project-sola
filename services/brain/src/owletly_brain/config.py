@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 Language = Literal["bn", "en", "banglish", "mixed"]
 LANGUAGES: tuple[str, ...] = ("bn", "en", "banglish", "mixed")
+SPEECH_PROVIDERS: tuple[str, ...] = ("none", "selfhosted", "simulator")  # OWLETLY_BRAIN_{TTS,STT}_PROVIDER
 
 
 def _env(name: str, default: str) -> str:
@@ -106,6 +109,24 @@ BACKEND_PRESETS: dict[str, BackendPreset] = {
             tier="paid",
             free_data_policy="no_training",
             source="self-hosted; no per-call cost (the VPS is a fixed cost)",
+        ),
+        # Owletly's own model (beta D5 M4, D-1693): the merged and quantised adapter on its own llama.cpp server
+        # (deploy/ai/compose.ai.yml `llm-own`). Never a chain link: only a workspace whose closer flag
+        # closer.llm_variant asks for it reaches it, and only while the adapter gate is open (owletly_brain.ownmodel).
+        BackendPreset(
+            id="selfhosted_own",
+            kind="openai",
+            base_url="",  # required, e.g. http://llm-own:8080/v1
+            model="owletly-own",  # llm-own's --alias
+            timeout_s=20.0,
+            max_tokens=320,
+            extra_body='{"chat_template_kwargs": {"enable_thinking": false}}',
+            price_in=0.0,
+            price_out=0.0,
+            data_policy="no_training",
+            tier="paid",
+            free_data_policy="no_training",
+            source="self-hosted (Owletly's own adapter); no per-call cost",
         ),
         BackendPreset(
             id="gemini",
@@ -194,6 +215,11 @@ DEFAULT_TEMPLATE_INTENTS: tuple[str, ...] = (
     "order_status",
 )
 DEFAULT_CHAIN: tuple[str, ...] = ("selfhosted", "gemini", "groq", "openrouter", "deepseek", "anthropic")
+# Self-hosted backends: present when their base URL is set, no API key needed, prompts never leave the VPS.
+SELF_HOSTED: frozenset[str] = frozenset({"selfhosted", "selfhosted_own"})
+# Variant backends are never links of OWLETLY_BRAIN_LLM_CHAIN: a request asks for them (ReplyRequest.variant).
+OWN_BACKEND = "selfhosted_own"
+VARIANT_BACKENDS: frozenset[str] = frozenset({OWN_BACKEND})
 
 
 @dataclass(frozen=True)
@@ -278,9 +304,9 @@ def backend_from_env(backend_id: str, *, anthropic_api_key: str | None = None) -
     else:
         api_key = os.environ.get(prefix + "API_KEY") or None
         base_url = _env(prefix + "BASE_URL", preset.base_url).rstrip("/")
-        if backend_id == "selfhosted" and not os.environ.get(prefix + "BASE_URL", "").strip():
+        if backend_id in SELF_HOSTED and not os.environ.get(prefix + "BASE_URL", "").strip():
             return None
-        if backend_id != "selfhosted" and not api_key:
+        if backend_id not in SELF_HOSTED and not api_key:
             return None
     tier = _env(prefix + "TIER", preset.tier).lower()
     extra_body = _env(prefix + "EXTRA_BODY", preset.extra_body)
@@ -365,13 +391,42 @@ class Settings:
     # copied the Banglish template or broke its grammar ("Apni bujhte perechi"), scorecard 2026-12-11 (D-1125).
     llm_languages: tuple[str, ...] = ("bn", "en", "mixed")
 
+    # --- Deployment (reported in /v1/info → deployment; ops' System page, beta D4) ---------------
+    # The server's AI profile (deploy/ai/profiles: vps-16gb, ...; compose passes OWLETLY_AI_PROFILE), "" = no model.
+    ai_profile: str = ""
+    # The committed scorecards (services/brain/scorecards; the image copies them to /opt/brain/scorecards).
+    scorecards_dir: str | None = None
+    # The committed speech evaluations (services/brain/speech-evals; the image copies them to /opt/brain/speech-evals):
+    # in prod a self-hosted TTS or STT starts only on a passing run of it (speech_eval.serving_problems, BUG-1514).
+    speech_evals_dir: str | None = None
+    # Owletly's own model (beta D5 M4): OWLETLY_BRAIN_SELFHOSTED_OWN_* (None = not served). Used only for a request
+    # with variant "own" and only while the committed scorecards open the adapter gate (owletly_brain.ownmodel).
+    own_backend: BackendSpec | None = None
+    # The SHA-256 of the merged GGUF llm-own serves: its pin line in deploy/ai/own-models.catalog, which fetch-model.sh
+    # verified on disk. The adapter gate counts only scorecards of that exact file; "" keeps the gate closed.
+    own_model_sha256: str = ""
+
     # --- Embeddings ----------------------------------------------------------------------------
     embed_provider: str = "hash"  # hash | e5 | auto
     embed_model: str = "intfloat/multilingual-e5-small"
 
-    # --- Speech --------------------------------------------------------------------------------
+    # --- Speech (beta A13 part 2, ADR-0032; providers/tts.py, providers/stt.py) -------------------
+    # none | selfhosted (a speech server Owletly runs, OpenAI audio dialect) | simulator (tests; refused in prod)
     stt_provider: str = "none"
     tts_provider: str = "none"
+    # the self-hosted servers: base URL (…/v1), model id, optional bearer key of that server, timeout
+    tts_url: str = ""
+    tts_model: str = ""
+    tts_voice: str = ""
+    tts_api_key: str | None = field(default=None, repr=False)
+    tts_timeout_s: float = 20.0
+    tts_languages: tuple[str, ...] = (
+        "bn",
+    )  # what the self-hosted voice speaks; others answer 501 (espeak-ng then)
+    stt_url: str = ""
+    stt_model: str = ""
+    stt_api_key: str | None = field(default=None, repr=False)
+    stt_timeout_s: float = 30.0
 
     # --- Behaviour knobs -----------------------------------------------------------------------
     default_language: str = "banglish"  # used when a message carries no letters at all
@@ -395,10 +450,11 @@ class Settings:
                 if part.strip()
             )
         )
-        unknown = [b for b in chain if b not in BACKEND_PRESETS]
+        unknown = [b for b in chain if b not in BACKEND_PRESETS or b in VARIANT_BACKENDS]
         if unknown:
             raise ValueError(
-                f"OWLETLY_BRAIN_LLM_CHAIN: unknown backend(s) {unknown}; known: {list(BACKEND_PRESETS)}"
+                f"OWLETLY_BRAIN_LLM_CHAIN: unknown backend(s) {unknown}; known: "
+                f"{[b for b in BACKEND_PRESETS if b not in VARIANT_BACKENDS]} ({OWN_BACKEND} is a variant, never a link)"
             )
         backends = tuple(
             spec
@@ -439,10 +495,25 @@ class Settings:
             ),
             llm_reply_prompt=_env("OWLETLY_BRAIN_LLM_REPLY_PROMPT", "draft").lower(),
             llm_languages=_intent_list(_env("OWLETLY_BRAIN_LLM_LANGUAGES", "bn,en,mixed")),
+            ai_profile=_env("OWLETLY_BRAIN_AI_PROFILE", "").strip(),
+            scorecards_dir=os.environ.get("OWLETLY_BRAIN_SCORECARDS_DIR") or None,
+            speech_evals_dir=os.environ.get("OWLETLY_BRAIN_SPEECH_EVALS_DIR") or None,
+            own_backend=backend_from_env(OWN_BACKEND),
+            own_model_sha256=_env("OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256", "").strip().lower(),
             embed_provider=_env("OWLETLY_BRAIN_EMBED_PROVIDER", "hash").lower(),
             embed_model=_env("OWLETLY_BRAIN_EMBED_MODEL", "intfloat/multilingual-e5-small"),
             stt_provider=_env("OWLETLY_BRAIN_STT_PROVIDER", "none").lower(),
             tts_provider=_env("OWLETLY_BRAIN_TTS_PROVIDER", "none").lower(),
+            tts_url=_env("OWLETLY_BRAIN_TTS_URL", "").strip().rstrip("/"),
+            tts_model=_env("OWLETLY_BRAIN_TTS_MODEL", "").strip(),
+            tts_voice=_env("OWLETLY_BRAIN_TTS_VOICE", "").strip(),
+            tts_api_key=os.environ.get("OWLETLY_BRAIN_TTS_API_KEY") or None,
+            tts_timeout_s=_env_float("OWLETLY_BRAIN_TTS_TIMEOUT_S", 20.0),
+            tts_languages=_intent_list(_env("OWLETLY_BRAIN_TTS_LANGUAGES", "bn")),
+            stt_url=_env("OWLETLY_BRAIN_STT_URL", "").strip().rstrip("/"),
+            stt_model=_env("OWLETLY_BRAIN_STT_MODEL", "").strip(),
+            stt_api_key=os.environ.get("OWLETLY_BRAIN_STT_API_KEY") or None,
+            stt_timeout_s=_env_float("OWLETLY_BRAIN_STT_TIMEOUT_S", 30.0),
             default_language=_env("OWLETLY_BRAIN_DEFAULT_LANGUAGE", "banglish").lower(),
             intent_min_score=_env_float("OWLETLY_BRAIN_INTENT_MIN_SCORE", 1.0),
             mixed_minority_share=_env_float("OWLETLY_BRAIN_MIXED_MINORITY_SHARE", 0.2),
@@ -455,16 +526,96 @@ class Settings:
         settings.validate()
         return settings
 
+    def _validate_speech(self) -> None:
+        """The speech providers (ADR-0032): a known name; a self-hosted server named by an http(s) URL that is not an
+        API vendor's or a hosted-inference service's (a customer's voice, name and address are personal data, D-1685),
+        and in prod on a private address or network name (reached over the backend network or WireGuard); no simulator
+        in prod (a customer would hear tones)."""
+        from urllib.parse import urlsplit
+
+        from .synth import hosted_inference, self_run_host  # lazy: synth imports this module
+
+        for kind, provider, url, model in (
+            ("TTS", self.tts_provider, self.tts_url, self.tts_model),
+            ("STT", self.stt_provider, self.stt_url, self.stt_model),
+        ):
+            if provider not in SPEECH_PROVIDERS:
+                raise ValueError(f"OWLETLY_BRAIN_{kind}_PROVIDER must be one of {'|'.join(SPEECH_PROVIDERS)}")
+            if provider == "simulator" and self.env == "prod":
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_PROVIDER=simulator is for tests only; prod refuses it"
+                )
+            if provider != "selfhosted":
+                continue
+            parts = urlsplit(url)
+            host = (parts.hostname or "").lower()
+            if parts.scheme not in ("http", "https") or not host:
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_URL must be the http(s) base URL of Owletly's own speech server "
+                    f"(e.g. http://{kind.lower()}:8000/v1) when OWLETLY_BRAIN_{kind}_PROVIDER=selfhosted"
+                )
+            if hosted_inference(host):
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_URL names {host}, an API vendor or hosted-inference service: speech carries "
+                    "customers' personal data and goes only to a server Owletly runs (D-1685)"
+                )
+            if self.env == "prod" and not self_run_host(host, ()):
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_URL must be a private address or network name in prod (the backend "
+                    f"network or WireGuard), not {host}"
+                )
+            if not model:
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_MODEL is required with OWLETLY_BRAIN_{kind}_PROVIDER=selfhosted"
+                )
+            if self.env == "prod":
+                # ADR-0032, voice.md §9.3 (BUG-1514): no voice speaks to customers, and no recogniser hears them,
+                # before a committed word-accuracy run of exactly that provider and model passed its gates
+                # lazy: speech_eval imports the providers
+                from .speech_eval import REPORTS_DIR, serving_problems
+
+                root = Path(self.speech_evals_dir) if self.speech_evals_dir else REPORTS_DIR
+                if problems := serving_problems(kind.lower(), provider, model, root):
+                    raise ValueError(
+                        f"OWLETLY_BRAIN_{kind}_PROVIDER=selfhosted ({model}) has no passing committed speech "
+                        f"evaluation: {'; '.join(problems)}. Leave it none until a server run passes "
+                        "(kb/runbooks/voice.md §9)"
+                    )
+        if self.tts_timeout_s <= 0 or self.stt_timeout_s <= 0:
+            raise ValueError("OWLETLY_BRAIN_TTS_TIMEOUT_S and OWLETLY_BRAIN_STT_TIMEOUT_S must be > 0")
+        bad = [lang for lang in self.tts_languages if lang not in ("bn", "en")]
+        if bad or not self.tts_languages:
+            raise ValueError("OWLETLY_BRAIN_TTS_LANGUAGES must list bn and/or en")
+
     def validate(self) -> None:
         if self.default_language not in LANGUAGES:
             raise ValueError(f"OWLETLY_BRAIN_DEFAULT_LANGUAGE must be one of {LANGUAGES}")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}|", self.ai_profile):
+            raise ValueError(
+                "OWLETLY_BRAIN_AI_PROFILE must be a deploy/ai/profiles name (e.g. vps-16gb) or empty"
+            )
         if self.llm_provider not in ("auto", "chain", "anthropic", "none"):
             raise ValueError("OWLETLY_BRAIN_LLM_PROVIDER must be auto|chain|anthropic|none")
         for b in self.llm_chain:
             if b not in BACKEND_PRESETS:
                 raise ValueError(f"OWLETLY_BRAIN_LLM_CHAIN: unknown backend {b!r}")
+            if b in VARIANT_BACKENDS:
+                raise ValueError(
+                    f"OWLETLY_BRAIN_LLM_CHAIN: {b} is a variant (ReplyRequest.variant), never a chain link"
+                )
         for spec in self.llm_backends:
             spec.validate()
+        if self.own_backend is not None:
+            self.own_backend.validate()
+            if self.own_backend.id != OWN_BACKEND or self.own_backend.data_policy != "no_training":
+                # Owletly's own model runs on Owletly's server: a training data policy means it is not (D-1685)
+                raise ValueError(
+                    "OWLETLY_BRAIN_SELFHOSTED_OWN_* must describe Owletly's own server (data policy no_training)"
+                )
+        if not re.fullmatch(r"[0-9a-f]{64}|", self.own_model_sha256):
+            raise ValueError(
+                "OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256 must be the 64-hex SHA-256 of the served file or empty"
+            )
         from .intents import INTENTS  # lazy: intents → entities → … never import config
 
         unknown_intents = [i for i in self.llm_template_intents if i not in INTENTS]
@@ -509,6 +660,7 @@ class Settings:
             raise ValueError("OWLETLY_BRAIN_LLM_EFFORT must be low|medium|high|xhigh|max")
         if self.llm_fallbacks not in ("default", "off"):
             raise ValueError("OWLETLY_BRAIN_LLM_FALLBACKS must be default|off")
+        self._validate_speech()
         if self.embed_provider not in ("hash", "e5", "auto"):
             raise ValueError("OWLETLY_BRAIN_EMBED_PROVIDER must be hash|e5|auto")
         if not 0.0 < self.mixed_minority_share < 0.5:

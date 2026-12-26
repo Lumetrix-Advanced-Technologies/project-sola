@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 // MaxBodyBytes caps request bodies read by Decode (1 MiB).
@@ -63,6 +64,19 @@ func Decode(r *http.Request, dst any) error {
 		return decodeErr(err, nil, nil)
 	}
 	return DecodeBytes(b, dst)
+}
+
+// ReadBody reads a provider webhook's raw body, which its signature is checked over before anything is parsed: 400
+// invalid_body when it cannot be read, body_too_large over max bytes.
+func ReadBody(r *http.Request, max int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, max+1))
+	if err != nil {
+		return nil, apperr.BadRequest("invalid_body", "cannot read body")
+	}
+	if int64(len(b)) > max {
+		return nil, apperr.BadRequest("body_too_large", "webhook body too large")
+	}
+	return b, nil
 }
 
 // DecodeBytes is Decode for an already-read body.
@@ -150,6 +164,35 @@ func H(fn HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// MemWriter is an in-memory http.ResponseWriter for a route called in-process (connect's MCP tools, the autopilot's
+// actions): the headers, the first status written (200 when the body comes first) and the body.
+type MemWriter struct {
+	H      http.Header
+	Status int
+	Body   bytes.Buffer
+}
+
+// NewMemWriter is an empty MemWriter.
+func NewMemWriter() *MemWriter { return &MemWriter{H: http.Header{}} }
+
+// Header implements http.ResponseWriter.
+func (w *MemWriter) Header() http.Header { return w.H }
+
+// WriteHeader implements http.ResponseWriter.
+func (w *MemWriter) WriteHeader(s int) {
+	if w.Status == 0 {
+		w.Status = s
+	}
+}
+
+// Write implements http.ResponseWriter.
+func (w *MemWriter) Write(b []byte) (int, error) {
+	if w.Status == 0 {
+		w.Status = http.StatusOK
+	}
+	return w.Body.Write(b)
+}
+
 // URLParamUUID parses a chi URL parameter as a UUID (400 invalid_id).
 func URLParamUUID(r *http.Request, name string) (uuid.UUID, error) {
 	v := chi.URLParam(r, name)
@@ -208,6 +251,7 @@ const (
 	ipKey
 	logKey
 	moduleKey
+	metricsKey
 )
 
 // RequestID returns the request id (X-Request-ID).
@@ -230,6 +274,22 @@ func Log(ctx context.Context) *slog.Logger {
 // WithLog stores a logger in ctx.
 func WithLog(ctx context.Context, l *slog.Logger) context.Context {
 	return context.WithValue(ctx, logKey, l)
+}
+
+// Metrics returns the router's metrics registry (Observe stores it), nil when the request did not pass Observe or
+// the router runs without metrics. Middleware mounted by a module outside the router's own wiring (the OAuth
+// endpoints' RateLimitByIP) reaches the registry this way instead of a package global.
+func Metrics(ctx context.Context) *telemetry.Metrics {
+	m, _ := ctx.Value(metricsKey).(*telemetry.Metrics)
+	return m
+}
+
+// withMetrics stores the metrics registry in ctx (nil stores nothing).
+func withMetrics(ctx context.Context, m *telemetry.Metrics) context.Context {
+	if m == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, metricsKey, m)
 }
 
 // RedactPath replaces bearer-token path segments (signed checkout / advance / try / play links) with

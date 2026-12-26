@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -25,9 +26,7 @@ func TestProdRefusesAnUnsafeDatabaseRole(t *testing.T) {
 	cfg := config.Default()
 	cfg.Env, cfg.DatabaseURL, cfg.KBDir = config.EnvTest, testkit.URL(database), ""
 	a, err := app.New(ctx, cfg, app.Options{Modules: mods, Role: app.RoleCLI, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatalf("test env refused the dev role construction: %v", err)
-	}
+	must.NoErr(t, err, "test env refused the dev role construction")
 	a.Close()
 
 	cfg.Env = config.EnvProd

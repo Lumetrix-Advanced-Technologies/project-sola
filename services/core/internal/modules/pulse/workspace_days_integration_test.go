@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // zoneWorkspace stands in for identity's contracts.Workspace with a time zone ops may change (embedded: a new method
@@ -86,23 +87,19 @@ func (h *harness) storedDays(o *order) (conv, cart, placed, attributed int64) {
 func (h *harness) dayZoneRow() string {
 	h.t.Helper()
 	var z string
-	if err := h.env.Deps.DB.InTenantReadTx(context.Background(), h.tid, func(tx pgxTx) error {
+	must.NoErr(h.t, h.env.Deps.DB.InTenantReadTx(context.Background(), h.tid, func(tx pgxTx) error {
 		return tx.QueryRow(context.Background(), `SELECT timezone FROM pulse.day_zones`).Scan(&z)
-	}); err != nil {
-		h.t.Fatalf("day_zones: %v", err)
-	}
+	}), "day_zones")
 	return z
 }
 
 func (h *harness) rezoneJobs(status string) int64 {
 	h.t.Helper()
 	var n int64
-	if err := h.env.Deps.DB.InPlatformReadTx(context.Background(), func(tx pgxTx) error {
+	must.NoErr(h.t, h.env.Deps.DB.InPlatformReadTx(context.Background(), func(tx pgxTx) error {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2 AND status = $3`,
 			pulse.JobRezone, h.tid, status).Scan(&n)
-	}); err != nil {
-		h.t.Fatalf("jobs: %v", err)
-	}
+	}), "jobs")
 	return n
 }
 
@@ -114,7 +111,7 @@ func TestSydneyWorkspaceCountsItsOwnDays(t *testing.T) {
 	if conv, cart, placed, _ := h.storedDays(o); conv != 13 || cart != 13 || placed != 13 {
 		t.Fatalf("stored days conversation %d cart %d placed %d, want 13 Dec (Sydney)", conv, cart, placed)
 	}
-	echo := decode[rangeEcho](t, h.get("/overview"), 200)
+	echo := testkit.StatusJSON[rangeEcho](t, h.get("/overview"), 200)
 	if echo.Range.To != "2026-12-13" || echo.Range.From != "2026-11-14" || echo.Range.Timezone != "Australia/Sydney" {
 		t.Fatalf("default range %+v, want the 30 Sydney days to Sunday 13 Dec", echo.Range)
 	}
@@ -123,7 +120,7 @@ func TestSydneyWorkspaceCountsItsOwnDays(t *testing.T) {
 	if sun.Totals.Orders != 1 || sun.Totals.Conversations != 1 || sat.Totals.Orders != 0 || sat.Totals.Conversations != 0 {
 		t.Fatalf("Sunday %+v, Saturday %+v: the order and its conversation belong to Sunday in Sydney", sun.Totals, sat.Totals)
 	}
-	f := decode[map[string]any](t, h.get("/funnel?from=2026-12-13&to=2026-12-13"), 200)
+	f := testkit.StatusJSON[map[string]any](t, h.get("/funnel?from=2026-12-13&to=2026-12-13"), 200)
 	if steps, _ := f["steps"].([]any); len(steps) < 2 || steps[0].(map[string]any)["count"] != float64(1) || steps[1].(map[string]any)["count"] != float64(1) {
 		t.Fatalf("Sunday funnel %v", f["steps"])
 	}
@@ -143,7 +140,7 @@ func TestDhakaWorkspaceDaysUnchanged(t *testing.T) {
 		if conv, cart, placed, _ := h.storedDays(o); conv != 12 || cart != 12 || placed != 12 {
 			t.Fatalf("%q: stored days conversation %d cart %d placed %d, want 12 Dec (Dhaka)", tz, conv, cart, placed)
 		}
-		echo := decode[rangeEcho](t, h.get("/overview"), 200)
+		echo := testkit.StatusJSON[rangeEcho](t, h.get("/overview"), 200)
 		if echo.Range.To != "2026-12-12" || echo.Range.Timezone != "Asia/Dhaka" {
 			t.Fatalf("%q: default range %+v", tz, echo.Range)
 		}
@@ -175,7 +172,7 @@ func TestRezoneMovesStoredDaysToTheWorkspaceZone(t *testing.T) {
 
 	ws.set("Australia/Sydney") // ops corrects the workspace's zone
 	pulse.ForgetWorkspaceCaches(h.tid)
-	decode[rangeEcho](t, h.get("/overview"), 200) // any pulse call notices the stored days are in another zone
+	testkit.StatusJSON[rangeEcho](t, h.get("/overview"), 200) // any pulse call notices the stored days are in another zone
 	if n := h.rezoneJobs("pending"); n != 1 {
 		t.Fatalf("%d rezone jobs queued, want 1", n)
 	}
@@ -231,25 +228,19 @@ func TestMigrationQueuesRezoneForOtherZones(t *testing.T) {
 
 	// the state before 0005: no day_zones rows; the workspace's zone (platform.tenants) is Sydney, its rows Dhaka days
 	ctx := context.Background()
-	if err := h.env.Deps.DB.InPlatformTx(ctx, func(tx pgxTx) error {
+	must.NoErr(t, h.env.Deps.DB.InPlatformTx(ctx, func(tx pgxTx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM pulse.day_zones`); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE platform.tenants SET timezone = 'Australia/Sydney' WHERE id = $1`, h.tid)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	ws.set("Australia/Sydney")
 	pulse.ForgetWorkspaceCaches(h.tid)
 	raw, err := os.ReadFile("migrations/0005_workspace_days.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	backfill := string(raw)[strings.Index(string(raw), "INSERT INTO pulse.day_zones"):]
-	if err := h.env.Deps.DB.InPlatformTx(ctx, func(tx pgxTx) error { _, err := tx.Exec(ctx, backfill); return err }); err != nil {
-		t.Fatalf("migration backfill: %v", err)
-	}
+	must.NoErr(t, h.env.Deps.DB.InPlatformTx(ctx, func(tx pgxTx) error { _, err := tx.Exec(ctx, backfill); return err }), "migration backfill")
 	if z := h.dayZoneRow(); z != "Asia/Dhaka" {
 		t.Fatalf("day zone after the migration %q, want Asia/Dhaka (what the rows are in)", z)
 	}
@@ -258,24 +249,20 @@ func TestMigrationQueuesRezoneForOtherZones(t *testing.T) {
 	}
 	var dhakaJobs int64
 	var dhakaZone string
-	if err := h.env.Deps.DB.InPlatformReadTx(ctx, func(tx pgxTx) error {
+	must.NoErr(t, h.env.Deps.DB.InPlatformReadTx(ctx, func(tx pgxTx) error {
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2`, pulse.JobRezone, dhaka).Scan(&dhakaJobs); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT timezone FROM pulse.day_zones WHERE tenant_id = $1`, dhaka).Scan(&dhakaZone)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if dhakaJobs != 0 || dhakaZone != "Asia/Dhaka" {
 		t.Fatalf("Dhaka workspace: %d jobs, day zone %q", dhakaJobs, dhakaZone)
 	}
 	// the migration queues it at the database's now(); the test clock is in the past of it
-	if err := h.env.Deps.DB.InPlatformTx(ctx, func(tx pgxTx) error {
+	must.NoErr(t, h.env.Deps.DB.InPlatformTx(ctx, func(tx pgxTx) error {
 		_, err := tx.Exec(ctx, `UPDATE platform.jobs SET run_at = $2 WHERE kind = $1`, pulse.JobRezone, h.now())
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if n := h.env.RunJobs(t, pulse.JobRezone); n != 1 {
 		t.Fatalf("ran %d rezone jobs", n)
 	}

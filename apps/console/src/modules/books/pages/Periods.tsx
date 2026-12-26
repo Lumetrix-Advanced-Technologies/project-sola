@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Lock, LockOpen } from 'lucide-react'
 import { books, booksKeys, type FiscalPeriod } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, ConfirmDialog, DateTime, Dialog, Field, Skeleton, Textarea, cn, useToast } from '@owletly/ui'
+import { Badge, ConfirmDialog, DateTime, Field, FormDialog, Skeleton, Textarea, cn, useToast } from '@owletly/ui'
 import { BooksPage, GatedButton, Note, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate, formatMonth, todayDhaka } from '../lib/dates'
 import { createdByLabel } from '../lib/labels'
@@ -206,28 +206,24 @@ function ReopenDialog({ period: p, onClose }: { period: FiscalPeriod; onClose: (
     },
   })
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !reopen.isPending && onClose()}
       title={`Reopen ${formatMonth(p.name)}?`}
       description={`Postings dated from ${formatBizDate(p.starts_on)} are allowed again. If its VAT return was already filed, a change here will not match it.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={reopen.isPending}>
-            Keep it locked
-          </Button>
-          <Button variant="danger" icon={<LockOpen />} loading={reopen.isPending} disabled={!reason.trim()} onClick={() => reopen.mutate()}>
-            Reopen month
-          </Button>
-        </>
-      }
+      tone="danger"
+      cancelLabel="Keep it locked"
+      onCancel={onClose}
+      form={false}
+      submitLabel="Reopen month"
+      submitIcon={<LockOpen />}
+      pending={reopen.isPending}
+      submitDisabled={!reason.trim()}
+      onSubmit={() => reopen.mutate()}
     >
-      <div className="flex flex-col gap-4">
-        {reopen.error ? <ProblemNotice error={reopen.error} compact /> : null}
-        <Field label="Reason" required help="Recorded in the audit log with your name." error={fieldError(reopen.error, 'reason')}>
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Supplier bill for October arrived late" />
-        </Field>
-      </div>
-    </Dialog>
+      {reopen.error ? <ProblemNotice error={reopen.error} compact /> : null}
+      <Field label="Reason" required help="Recorded in the audit log with your name." error={fieldError(reopen.error, 'reason')}>
+        <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Supplier bill for October arrived late" />
+      </Field>
+    </FormDialog>
   )
 }

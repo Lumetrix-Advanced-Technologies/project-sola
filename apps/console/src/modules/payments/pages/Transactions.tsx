@@ -2,14 +2,15 @@ import { useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { X } from 'lucide-react'
 import { payments, paymentsKeys, type PaymentAttempt } from '@owletly/sdk/modules/payments'
-import { Button, DataTable, EmptyState, Field, Input, Money, Select, type Column } from '@owletly/ui'
+import { Button, DataTable, EmptyState, Money, SelectField, TextField, type Column } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { PaymentStatusPill } from '../components/bits'
 import { useWorkspace } from '../lib/access'
 import { EMPTY_FILTERS, activeFilterCount, rangeError, readFilters, toAttemptFilter, writeFilters, type TxFilters } from '../lib/filters'
 import { PURPOSE_LABEL, STATUS_GROUPS, providerLabel, purposeLabel } from '../lib/labels'
 import { ProblemNotice } from '../lib/problem'
-import { availableProviders, useCursorList, useProviders } from '../lib/queries'
+import { availableProviders, useProviders } from '../lib/queries'
 import { When } from '../lib/time'
 
 /** Every payment attempt, filterable by status, provider, purpose and date (filters live in the URL). */
@@ -23,7 +24,7 @@ export function Component() {
   const providers = useProviders()
   const offered = availableProviders(providers.data?.data)
 
-  const list = useCursorList<PaymentAttempt>(
+  const list = usePagedRows<PaymentAttempt>(
     paymentsKeys.attempts(apiFilter),
     (c, cursor, signal) => payments.listAttempts(c, { ...apiFilter, cursor: cursor ?? undefined }, { signal }),
     { enabled: !badRange && !ws.loading },
@@ -101,29 +102,21 @@ export function Component() {
         aria-label="Filter transactions"
         onSubmit={(e) => e.preventDefault()}
       >
-        <Field label="Status">
-          <Select value={filters.status} onChange={(e) => set({ status: e.target.value })} options={[{ value: '', label: 'Any status' }, ...STATUS_GROUPS]} />
-        </Field>
-        <Field label="Provider">
-          <Select
-            value={filters.provider}
-            onChange={(e) => set({ provider: e.target.value })}
-            options={[{ value: '', label: 'Any provider' }, ...offered.map((p) => ({ value: p.name, label: providerLabel(p.name) }))]}
-          />
-        </Field>
-        <Field label="Purpose">
-          <Select
-            value={filters.purpose}
-            onChange={(e) => set({ purpose: e.target.value })}
-            options={[{ value: '', label: 'Any purpose' }, ...Object.entries(PURPOSE_LABEL).map(([value, label]) => ({ value, label }))]}
-          />
-        </Field>
-        <Field label="From" error={badRange}>
-          <Input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => set({ from: e.target.value })} />
-        </Field>
-        <Field label="To">
-          <Input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => set({ to: e.target.value })} />
-        </Field>
+        <SelectField label="Status" value={filters.status} onChange={(e) => set({ status: e.target.value })} options={[{ value: '', label: 'Any status' }, ...STATUS_GROUPS]} />
+        <SelectField
+          label="Provider"
+          value={filters.provider}
+          onChange={(e) => set({ provider: e.target.value })}
+          options={[{ value: '', label: 'Any provider' }, ...offered.map((p) => ({ value: p.name, label: providerLabel(p.name) }))]}
+        />
+        <SelectField
+          label="Purpose"
+          value={filters.purpose}
+          onChange={(e) => set({ purpose: e.target.value })}
+          options={[{ value: '', label: 'Any purpose' }, ...Object.entries(PURPOSE_LABEL).map(([value, label]) => ({ value, label }))]}
+        />
+        <TextField label="From" error={badRange} type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => set({ from: e.target.value })} />
+        <TextField label="To" type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => set({ to: e.target.value })} />
         <div className="col-span-2 flex items-end sm:col-span-1">
           <Button type="button" variant="ghost" icon={<X />} disabled={count === 0} onClick={() => setSearch(writeFilters(EMPTY_FILTERS), { replace: true })}>
             Clear{count ? ` (${count})` : ''}
@@ -140,9 +133,7 @@ export function Component() {
         getRowId={(r) => r.id}
         onRowClick={(r) => navigate(`/payments/transactions/${r.id}`)}
         caption="Payment transactions"
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           count ? (
             <EmptyState size="sm" title="No payments match these filters" description="Widen the dates or clear a filter." />

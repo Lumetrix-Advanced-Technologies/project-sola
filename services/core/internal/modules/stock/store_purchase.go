@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
@@ -41,21 +42,8 @@ func (store) listReorderRules(ctx context.Context, tx pgx.Tx, productID, warehou
 	if activeOnly {
 		where = append(where, "active")
 	}
-	rows, err := tx.Query(ctx, `SELECT `+reorderCols+` FROM stock.reorder_rules WHERE `+strings.Join(where, " AND ")+
+	return db.AllOrEmpty(ctx, tx, scanReorder, `SELECT `+reorderCols+` FROM stock.reorder_rules WHERE `+strings.Join(where, " AND ")+
 		` ORDER BY created_at, id LIMIT 2000`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ReorderRule{}
-	for rows.Next() {
-		r, err := scanReorder(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 func (store) getReorderRule(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (ReorderRule, error) {
@@ -108,7 +96,10 @@ func (f forecastRow) forecast() qty.Qty { return f.OnHand.Sub(f.Reserved).Add(f.
 // forecasts returns on-hand / reserved / incoming for every stockable, active product × warehouse that has stock,
 // an open PO or a reorder rule.
 func (store) forecasts(ctx context.Context, tx pgx.Tx) ([]forecastRow, error) {
-	rows, err := tx.Query(ctx, `WITH lvl AS (
+	return db.All(ctx, tx, func(row pgx.Row) (f forecastRow, err error) {
+		err = row.Scan(&f.ProductID, &f.WarehouseID, &f.OnHand, &f.Reserved, &f.Incoming)
+		return f, err
+	}, `WITH lvl AS (
 			SELECT q.product_id, loc.warehouse_id, sum(q.qty) AS on_hand, sum(q.reserved_qty) AS reserved
 			FROM stock.quants q JOIN stock.locations loc ON loc.tenant_id = q.tenant_id AND loc.id = q.location_id
 			WHERE loc.kind = 'internal' GROUP BY 1, 2
@@ -129,19 +120,6 @@ func (store) forecasts(ctx context.Context, tx pgx.Tx) ([]forecastRow, error) {
 		LEFT JOIN inc ON inc.product_id = k.product_id AND inc.warehouse_id = k.warehouse_id
 		WHERE NOT EXISTS (SELECT 1 FROM stock.products v WHERE v.parent_id = p.id AND v.archived_at IS NULL)
 		ORDER BY k.product_id, k.warehouse_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []forecastRow
-	for rows.Next() {
-		var f forecastRow
-		if err := rows.Scan(&f.ProductID, &f.WarehouseID, &f.OnHand, &f.Reserved, &f.Incoming); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
 }
 
 func (store) lowStockFlags(ctx context.Context, tx pgx.Tx) (map[[2]uuid.UUID]bool, error) {
@@ -203,12 +181,17 @@ func scanPO(row pgx.Row) (PurchaseOrder, error) {
 	return p, err
 }
 
-func (st store) getPO(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (PurchaseOrder, error) {
+// poHeader reads a purchase order without its lines (pgx.ErrNoRows when it is not there or not the tenant's).
+func (store) poHeader(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (PurchaseOrder, error) {
 	q := `SELECT ` + poCols + ` FROM stock.purchase_orders WHERE id = $1`
 	if forUpdate {
 		q += ` FOR UPDATE`
 	}
-	p, err := scanPO(tx.QueryRow(ctx, q, id))
+	return scanPO(tx.QueryRow(ctx, q, id))
+}
+
+func (st store) getPO(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (PurchaseOrder, error) {
+	p, err := st.poHeader(ctx, tx, id, forUpdate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, apperr.NotFound("purchase order", id)
 	}
@@ -220,22 +203,12 @@ func (st store) getPO(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bo
 }
 
 func (store) poLines(ctx context.Context, tx pgx.Tx, poID uuid.UUID) ([]PurchaseOrderLine, error) {
-	rows, err := tx.Query(ctx, `SELECT l.id, l.line_no, l.product_id, p.sku, l.qty, l.qty_received, l.unit_cost_minor
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (l PurchaseOrderLine, err error) {
+		err = row.Scan(&l.ID, &l.LineNo, &l.ProductID, &l.SKU, &l.Qty, &l.QtyReceived, &l.UnitCostMinor)
+		return l, err
+	}, `SELECT l.id, l.line_no, l.product_id, p.sku, l.qty, l.qty_received, l.unit_cost_minor
 		FROM stock.purchase_order_lines l JOIN stock.products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
 		WHERE l.purchase_order_id = $1 ORDER BY l.line_no`, poID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []PurchaseOrderLine{}
-	for rows.Next() {
-		var l PurchaseOrderLine
-		if err := rows.Scan(&l.ID, &l.LineNo, &l.ProductID, &l.SKU, &l.Qty, &l.QtyReceived, &l.UnitCostMinor); err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }
 
 // POFilter narrows GET /purchase-orders.

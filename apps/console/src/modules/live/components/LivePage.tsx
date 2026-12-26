@@ -1,7 +1,6 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
-import { ListChecks, Radio, type LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, cn } from '@owletly/ui'
+import type { CSSProperties, ReactNode } from 'react'
+import { ListChecks, Radio } from 'lucide-react'
+import { AreaCrumb, AreaFrame, AreaTabs, type AreaPageProps, type AreaTab } from '../../../shell/AreaFrame'
 import { productStyle } from '../../../shell/productStyle'
 
 /**
@@ -14,7 +13,7 @@ import { productStyle } from '../../../shell/productStyle'
  *  - `--live-fill` the product button fill: the `-text` variant (§4.5 fill rule), white label 5.9:1, fixed in
  *                  both themes because the label is white.
  */
-export const LIVE_STYLE = {
+const LIVE_STYLE = {
   // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
   ...productStyle('live'),
   '--live-ink': 'var(--color-p-live-text)',
@@ -27,67 +26,10 @@ export const LIVE_STYLE = {
 /** Classes for the one product-coloured primary action on a live screen (Go live). */
 export const LIVE_BUTTON = 'bg-[var(--live-fill)]! text-white! hover:brightness-110 active:brightness-95 dark:text-white!'
 
-interface NavItem {
-  to: string
-  label: string
-  icon: LucideIcon
-  match: (path: string) => boolean
-}
-
-const ITEMS: NavItem[] = [
+const ITEMS: AreaTab[] = [
   { to: '/live', label: 'Sessions', icon: Radio, match: (p) => p === '/live' || p.startsWith('/live/sessions') || p.startsWith('/live/new') },
   { to: '/live/claims', label: 'Held stock', icon: ListChecks, match: (p) => p.startsWith('/live/claims') },
 ]
-
-export function LiveNav({ className }: { className?: string }) {
-  const { pathname } = useLocation()
-  const ref = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const nav = ref.current
-    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
-    if (!nav || !active) return
-    const left = active.offsetLeft - nav.offsetLeft
-    if (left < nav.scrollLeft || left + active.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = Math.max(0, left - 16)
-  }, [pathname])
-  return (
-    <nav
-      ref={ref}
-      aria-label="owlLIVE"
-      className={cn('-mb-px flex min-w-0 gap-3 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}
-    >
-      {ITEMS.map((it) => {
-        const Icon = it.icon
-        const active = it.match(pathname)
-        return (
-          <Link
-            key={it.to}
-            to={it.to}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-1 text-sm outline-none transition-colors duration-150',
-              'focus-visible:rounded-t-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--live-ink)]',
-              active ? 'border-product font-medium text-fg' : 'border-transparent text-fg-subtle hover:text-fg',
-            )}
-          >
-            <Icon className="size-4" aria-hidden="true" strokeWidth={1.75} />
-            {it.label}
-          </Link>
-        )
-      })}
-    </nav>
-  )
-}
-
-export interface LivePageProps {
-  title: ReactNode
-  description?: ReactNode
-  actions?: ReactNode
-  crumbs?: ReactNode
-  meta?: ReactNode
-  nav?: boolean
-  width?: 'default' | 'wide' | 'narrow'
-  children: ReactNode
-}
 
 /**
  * The one orchestrated motion on live screens: a new comment or hold arrives with a short product-tinted wash
@@ -102,46 +44,15 @@ const LIVE_CSS = `
 @media (prefers-reduced-motion: reduce) { .live-arrive { animation: none; } }
 `
 
-export function LiveStyles() {
-  return <style>{LIVE_CSS}</style>
-}
-
 /** Page frame for every live screen: product colour, header, area tabs. */
-export function LivePage({ title, description, actions, crumbs, meta, nav = true, width = 'wide', children }: LivePageProps) {
-  return (
-    <div style={LIVE_STYLE} className="min-h-full">
-      <LiveStyles />
-      <PageContainer width={width}>
-        <PageHeader
-          title={title}
-          description={description}
-          // the header keeps actions on one unshrinkable row; cap it at the screen so buttons wrap on phones
-          actions={actions ? <div className="flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2">{actions}</div> : undefined}
-          crumbs={crumbs}
-          meta={meta}
-          className="pb-4"
-        >
-          {nav ? <LiveNav /> : null}
-        </PageHeader>
-        <div className="flex flex-col gap-6">{children}</div>
-      </PageContainer>
-    </div>
-  )
+export function LivePage({ nav = true, ...page }: AreaPageProps) {
+  const tabs = nav ? <AreaTabs items={ITEMS} label="owlLIVE" ring="focus-visible:ring-[var(--live-ink)]" underline="border-product" /> : null
+  return <AreaFrame style={LIVE_STYLE} tabs={tabs} wrapActions before={<style>{LIVE_CSS}</style>} {...page} />
 }
 
 /** Breadcrumb back to the sessions list. */
-export function SessionsCrumb({ children }: { children?: ReactNode }) {
-  return (
-    <>
-      <Link to="/live" className="rounded-sm hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2">
-        Live sessions
-      </Link>
-      {children ? (
-        <>
-          <span aria-hidden="true">/</span>
-          <span className="truncate text-fg-muted">{children}</span>
-        </>
-      ) : null}
-    </>
-  )
-}
+export const SessionsCrumb = ({ children }: { children?: ReactNode }) => (
+  <AreaCrumb to="/live" label="Live sessions">
+    {children}
+  </AreaCrumb>
+)

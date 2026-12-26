@@ -5,7 +5,7 @@ import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, DataTable, DateTime, IconButton, Money, PageContainer, PageHeader, StatTile, Tooltip, buttonClass, cn, type Column } from '@owletly/ui'
 import { ProportionBar } from '../components/BarList'
 import { ModuleName } from '../components/ModuleName'
-import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
+import { PageSkeleton, ProblemNotice, TitledSection } from '../components/QueryState'
 import { billingTiles } from '../lib/billing'
 import { useCan } from '../lib/access'
 import { engagedSummary } from '../lib/contingency'
@@ -90,20 +90,19 @@ function OverviewBody({ data }: { data: Overview }) {
       {data.billing ? <BillingTiles billing={data.billing} /> : null}
 
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section aria-labelledby="matrix-h" className="min-w-0">
-          <SectionTitle
-            id="matrix-h"
-            description={attention.length ? `${plural(attention.length, 'module')} need a look.` : 'Every module reports healthy, with no kills, dead jobs or dead letters.'}
-            aside={
-              <Link to="/modules" className={buttonClass({ size: 'sm' })}>
-                Manage modules
-              </Link>
-            }
-          >
-            Module health
-          </SectionTitle>
+        <TitledSection
+          id="matrix-h"
+          className="min-w-0"
+          title="Module health"
+          description={attention.length ? `${plural(attention.length, 'module')} need a look.` : 'Every module reports healthy, with no kills, dead jobs or dead letters.'}
+          aside={
+            <Link to="/modules" className={buttonClass({ size: 'sm' })}>
+              Manage modules
+            </Link>
+          }
+        >
           <HealthMatrix rows={data.modules} maintenanceActive={data.maintenance.active} />
-        </section>
+        </TitledSection>
 
         <aside className="grid min-w-0 content-start gap-8 md:grid-cols-2 xl:grid-cols-1">
           <OpenIncidents counts={data.open_incidents} />
@@ -121,22 +120,20 @@ function OverviewBody({ data }: { data: Overview }) {
 function BillingTiles({ billing }: { billing: BillingOverview }) {
   const b = billingTiles(billing)
   return (
-    <section aria-labelledby="billing-h">
-      <SectionTitle
-        id="billing-h"
-        description={
-          b.complete
-            ? 'Subscriptions by status. MRR counts paid-up and dunning subscriptions, yearly prices divided by 12.'
-            : `Partial: billing could not be read for every tenant${b.scanned ? ` (${count(b.scanned)} scanned)` : ''}.`
-        }
-        aside={
-          <Link to="/modules/billing" className={buttonClass({ variant: 'link', size: 'sm' })}>
-            Billing module
-          </Link>
-        }
-      >
-        Billing
-      </SectionTitle>
+    <TitledSection
+      id="billing-h"
+      title="Billing"
+      description={
+        b.complete
+          ? 'Subscriptions by status. MRR counts paid-up and dunning subscriptions, yearly prices divided by 12.'
+          : `Partial: billing could not be read for every tenant${b.scanned ? ` (${count(b.scanned)} scanned)` : ''}.`
+      }
+      aside={
+        <Link to="/modules/billing" className={buttonClass({ variant: 'link', size: 'sm' })}>
+          Billing module
+        </Link>
+      }
+    >
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatTile label="Paying" value={count(b.active)} hint={b.trialing ? `${count(b.trialing)} in trial` : 'active'} />
         <StatTile
@@ -161,7 +158,7 @@ function BillingTiles({ billing }: { billing: BillingOverview }) {
           hint={b.mrr.length > 1 ? 'per currency, not converted' : 'per month'}
         />
       </div>
-    </section>
+    </TitledSection>
   )
 }
 
@@ -313,17 +310,15 @@ function OpenIncidents({ counts }: { counts: Record<string, number> }) {
   const q = useOwletlyQuery(opsKeys.incidents(params), (c, { signal }) => ops.listIncidents(c, params, { signal }), { refetchInterval: 30_000 })
   const total = counts.total ?? 0
   return (
-    <section aria-labelledby="inc-h">
-      <SectionTitle
-        id="inc-h"
-        aside={
-          <Link to="/incidents" className={buttonClass({ variant: 'link', size: 'sm' })}>
-            All incidents
-          </Link>
-        }
-      >
-        Open incidents
-      </SectionTitle>
+    <TitledSection
+      id="inc-h"
+      title="Open incidents"
+      aside={
+        <Link to="/incidents" className={buttonClass({ variant: 'link', size: 'sm' })}>
+          All incidents
+        </Link>
+      }
+    >
       <div className="rounded-lg border border-line bg-surface">
         {q.isError ? (
           <ProblemNotice error={q.error} compact className="m-3" />
@@ -353,7 +348,7 @@ function OpenIncidents({ counts }: { counts: Record<string, number> }) {
           </ul>
         )}
       </div>
-    </section>
+    </TitledSection>
   )
 }
 
@@ -365,17 +360,15 @@ function BangladeshRails() {
   if (!allowed) return null
   const s = q.data ? engagedSummary(q.data) : null
   return (
-    <section aria-labelledby="bd-h">
-      <SectionTitle
-        id="bd-h"
-        aside={
-          <Link to="/payments/contingency" className={buttonClass({ variant: 'link', size: 'sm' })}>
-            Contingency panel
-          </Link>
-        }
-      >
-        Bangladesh rails
-      </SectionTitle>
+    <TitledSection
+      id="bd-h"
+      title="Bangladesh rails"
+      aside={
+        <Link to="/payments/contingency" className={buttonClass({ variant: 'link', size: 'sm' })}>
+          Contingency panel
+        </Link>
+      }
+    >
       <div className={cn('rounded-lg border bg-surface px-4 py-3.5', !s || s.dormant ? 'border-line' : s.tone === 'down' ? 'border-down/40' : 'border-accent/50')}>
         {q.isError ? (
           <ProblemNotice error={q.error} compact />
@@ -391,7 +384,7 @@ function BangladeshRails() {
           </p>
         )}
       </div>
-    </section>
+    </TitledSection>
   )
 }
 
@@ -399,8 +392,7 @@ function KillSwitches({ total }: { total: number }) {
   const q = useOwletlyQuery(opsKeys.killSwitches(), (c, { signal }) => ops.listKillSwitches(c, { signal }), { enabled: total > 0, refetchInterval: 30_000 })
   const { byId } = useTenantLookup()
   return (
-    <section aria-labelledby="ks-h">
-      <SectionTitle id="ks-h">Kill switches</SectionTitle>
+    <TitledSection id="ks-h" title="Kill switches">
       <div className={cn('rounded-lg border bg-surface', total ? 'border-down/40' : 'border-line')}>
         {total === 0 ? (
           <p className="px-4 py-3.5 text-sm text-fg-muted">None engaged. Every enabled module is serving.</p>
@@ -423,24 +415,22 @@ function KillSwitches({ total }: { total: number }) {
           </ul>
         )}
       </div>
-    </section>
+    </TitledSection>
   )
 }
 
 function TenantsCard({ data }: { data: Overview }) {
   const t = data.tenants
   return (
-    <section aria-labelledby="ten-h">
-      <SectionTitle
-        id="ten-h"
-        aside={
-          <Link to="/tenants" className={buttonClass({ variant: 'link', size: 'sm' })}>
-            All tenants
-          </Link>
-        }
-      >
-        Tenants
-      </SectionTitle>
+    <TitledSection
+      id="ten-h"
+      title="Tenants"
+      aside={
+        <Link to="/tenants" className={buttonClass({ variant: 'link', size: 'sm' })}>
+          All tenants
+        </Link>
+      }
+    >
       <div className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4">
         <ProportionBar
           label="Tenants by status"
@@ -466,24 +456,22 @@ function TenantsCard({ data }: { data: Overview }) {
           </div>
         ) : null}
       </div>
-    </section>
+    </TitledSection>
   )
 }
 
 function Integrations({ data }: { data: Overview }) {
   const i = data.integrations
   return (
-    <section aria-labelledby="int-h">
-      <SectionTitle
-        id="int-h"
-        aside={
-          <Link to="/system#integrations" className={buttonClass({ variant: 'link', size: 'sm' })}>
-            Per tenant
-          </Link>
-        }
-      >
-        Integrations
-      </SectionTitle>
+    <TitledSection
+      id="int-h"
+      title="Integrations"
+      aside={
+        <Link to="/system#integrations" className={buttonClass({ variant: 'link', size: 'sm' })}>
+          Per tenant
+        </Link>
+      }
+    >
       <div className="rounded-lg border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={i.simulated ? 'info' : 'ok'}>{i.simulated ? 'Simulator mode' : 'Live mode'}</Badge>
@@ -501,6 +489,6 @@ function Integrations({ data }: { data: Overview }) {
           ))}
         </dl>
       </div>
-    </section>
+    </TitledSection>
   )
 }

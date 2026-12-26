@@ -17,7 +17,7 @@ import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
 import { escapeHtml } from './html.js'
 
-export interface Draft {
+interface Draft {
   /** The internal header (everything before the first horizontal rule). */
   header: string
   /** The page to publish. */
@@ -52,7 +52,7 @@ export interface Heading {
   text: string
 }
 
-export interface Rendered {
+interface Rendered {
   /** The first level-1 heading (taken out of the body: the page shows it as its title). */
   title: string
   html: string
@@ -60,7 +60,7 @@ export interface Rendered {
   toc: Heading[]
 }
 
-export interface RenderOptions {
+interface RenderOptions {
   /** Where a link to another draft file goes ('terms-of-service.md' → '/legal/terms/'); null = text only. */
   pageFor: (file: string) => string | null
   /** Mark `[TODO: …]` (default true). */

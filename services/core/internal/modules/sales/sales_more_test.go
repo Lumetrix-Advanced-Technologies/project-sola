@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // publishAt writes an event to the outbox (tenant tx) with an explicit occurred_at.
@@ -28,9 +29,7 @@ func (h *harness) publishAt(t *testing.T, typ string, at time.Time, data any) {
 		evt.OccurredAt = at
 		return h.env.Deps.Bus.PublishTx(ctx, tx, evt)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // Shield registered but disabled for the tenant: sales learns it from
@@ -126,8 +125,7 @@ func TestGiftVoucherSurvivesRepricing(t *testing.T) {
 	}
 	rec := h.do(t, "PATCH", "/orders/"+o.ID.String(), "sales", map[string]any{
 		"shipping_address": map[string]any{"line1": "Zindabazar 4", "district": "Sylhet"}, "version": o.Version})
-	testkit.Status(t, rec, 200)
-	o = testkit.JSON[sales.Order](t, rec)
+	o = testkit.StatusJSON[sales.Order](t, rec, 200)
 	if gift(o) == nil || o.DeliveryChargeMinor != 13000 || len(o.Lines) != 2 {
 		t.Fatalf("gift line dropped by address change: %+v delivery %d", o.Lines, o.DeliveryChargeMinor)
 	}
@@ -151,7 +149,7 @@ func TestConfirmRevalidatesVoucherWhenPricesChange(t *testing.T) {
 	if o.VoucherDiscountMinor != 50000 {
 		t.Fatalf("draft discount %d", o.VoucherDiscountMinor)
 	}
-	h.cat.setQuote(h.panjabi.ID, contracts.Quote{Price: money.BDT(200000), Rule: "season", Available: true})
+	h.cat.SetQuote(h.panjabi.ID, contracts.Quote{Price: money.BDT(200000), Rule: "season", Available: true})
 	o = testkit.JSON[sales.Order](t, h.do(t, "POST", "/orders/"+o.ID.String()+"/confirm", "sales", nil))
 	// 2 × ৳2000 = ৳4000, 10% = ৳400; + ৳70 delivery
 	if o.ItemsTotalMinor != 400000 || o.VoucherDiscountMinor != 40000 || o.TotalMinor != 367000 {
@@ -198,8 +196,7 @@ func TestLineEditKeepsRedeemedVoucher(t *testing.T) {
 	}
 	rec := h.do(t, "PUT", "/orders/"+o.ID.String()+"/lines", "sales", map[string]any{
 		"lines": []any{ln(h.panjabi.ID, "1"), ln(h.wrap.ID, "1")}, "version": o.Version})
-	testkit.Status(t, rec, 200)
-	o2 := testkit.JSON[sales.Order](t, rec)
+	o2 := testkit.StatusJSON[sales.Order](t, rec, 200)
 	// items ৳2500 + ৳50 = ৳2550; voucher keeps its ৳500; + ৳70 delivery
 	if o2.VoucherDiscountMinor != 50000 || o2.ItemsTotalMinor != 255000 || o2.TotalMinor != 212000 || len(o2.Lines) != 2 {
 		t.Fatalf("after edit: voucher %d items %d total %d lines %d", o2.VoucherDiscountMinor, o2.ItemsTotalMinor, o2.TotalMinor, len(o2.Lines))
@@ -214,8 +211,7 @@ func TestLineEditKeepsRedeemedVoucher(t *testing.T) {
 	}
 	// shrinking below the voucher caps it at the items total (never a negative total)
 	rec = h.do(t, "PUT", "/orders/"+o.ID.String()+"/lines", "sales", map[string]any{"lines": []any{ln(h.wrap.ID, "1")}})
-	testkit.Status(t, rec, 200)
-	o3 := testkit.JSON[sales.Order](t, rec)
+	o3 := testkit.StatusJSON[sales.Order](t, rec, 200)
 	if o3.VoucherDiscountMinor != 5000 || o3.TotalMinor != 7000 {
 		t.Fatalf("capped voucher: %d total %d", o3.VoucherDiscountMinor, o3.TotalMinor)
 	}

@@ -28,14 +28,13 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func wooFixture(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "woocommerce", name))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return b
 }
 
@@ -56,7 +55,7 @@ type wooShopServer struct {
 
 func newWooShop(t *testing.T, route func(r wooReq) (int, string, http.Header)) *wooShopServer {
 	s := &wooShopServer{route: route}
-	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.srv = wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		u, p, _ := r.BasicAuth()
 		rq := wooReq{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Body: b, User: u, Pass: p}
@@ -108,9 +107,7 @@ func wooTestProvider(t *testing.T, s *wooShopServer) *wooProvider {
 	t.Helper()
 	p, err := newWooProvider(Config{Config: ikit.Config{Clock: clock.NewFixed(epoch)}, ShopDomain: s.srv.URL,
 		Grant: Grant{AccessToken: "ck_test_key", Extra: map[string]string{"consumer_secret": "cs_test_secret"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p.(*wooProvider)
 }
 
@@ -150,7 +147,7 @@ func TestWooRegisteredAndSSRFGuard(t *testing.T) {
 	}
 	// even when an address passes the URL check, the dialer refuses non-public targets (DNS rebinding)
 	hits := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
 	defer srv.Close()
 	wooNet.Lock()
 	prevP := wooNet.policy
@@ -158,9 +155,7 @@ func TestWooRegisteredAndSSRFGuard(t *testing.T) {
 	wooNet.Unlock()
 	defer func() { wooNet.Lock(); wooNet.policy = prevP; wooNet.Unlock() }()
 	p, err := newWooProvider(Config{ShopDomain: srv.URL, Grant: grant})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := p.Account(context.Background()); !IsRetryable(err) || hits != 0 {
 		t.Fatalf("dial guard: %v (hits %d)", err, hits)
 	}
@@ -177,9 +172,7 @@ func TestWooKeyGrantFlow(t *testing.T) {
 	au, _ := newWooAuth(Config{App: AppCredentials{ClientID: "owletly"}})
 	raw, err := au.AuthorizeURL(AuthRequest{State: "st-9", UserRef: "st-9", RedirectURI: "https://app.owletly.com/public/v1/connect/oauth/callback",
 		ShopDomain: "Shop.Example.com/"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	u, _ := url.Parse(raw)
 	q := u.Query()
 	ret, _ := url.Parse(q.Get("return_url"))
@@ -187,6 +180,14 @@ func TestWooKeyGrantFlow(t *testing.T) {
 		q.Get("scope") != "read_write" || q.Get("user_id") != "st-9" || q.Get("callback_url") != "https://app.owletly.com/public/v1/connect/oauth/callback" ||
 		ret.Query().Get("state") != "st-9" || ret.Path != "/public/v1/connect/oauth/callback" {
 		t.Fatalf("authorize url %s", raw)
+	}
+	// without an app id the key-grant screen names the app "Owletly" (D-1081, BUG-1142)
+	au, _ = newWooAuth(Config{})
+	raw, err = au.AuthorizeURL(AuthRequest{State: "st-9", UserRef: "st-9", RedirectURI: "https://app.owletly.com/public/v1/connect/oauth/callback",
+		ShopDomain: "shop.example.com"})
+	must.NoErr(t, err)
+	if u, _ = url.Parse(raw); u.Query().Get("app_name") != "Owletly" {
+		t.Fatalf("default app_name %s", raw)
 	}
 	if _, err := au.AuthorizeURL(AuthRequest{State: "s", RedirectURI: "http://localhost:5173/public/v1/connect/oauth/callback",
 		ShopDomain: "https://shop.example.com"}); !apperr.HasCode(err, "callback_not_https") {
@@ -220,9 +221,7 @@ func TestWooKeyGrantFlow(t *testing.T) {
 	body := `{"key_id":1,"user_id":"st-9","consumer_key":"ck_test_key","consumer_secret":"cs_test_secret","key_permissions":"read_write"}`
 	g, err := au.Exchange(context.Background(), Callback{State: "st-9", CallbackKind: "key_post", Body: []byte(body),
 		RedirectURI: "https://app.owletly.com/public/v1/connect/oauth/callback"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	account := wooAccountKey(s.srv.URL)
 	if g.AccessToken != "ck_test_key" || g.Extra["consumer_secret"] != "cs_test_secret" || g.Extra["key_id"] != "1" || g.AccountID != account ||
 		g.AccountName != "Dhaka Panjabi House" || g.ShopDomain != s.srv.URL || g.ExpiresAt != nil || g.RefreshToken != "" {
@@ -240,9 +239,7 @@ func TestWooKeyGrantFlow(t *testing.T) {
 	// EnsureWebhooks (WebhookRegistrar): the missing topics are created with the shop's own secret on the target
 	p, err := newWooProvider(Config{Grant: g, ShopDomain: s.srv.URL, App: AppCredentials{ClientID: "owletly", WebhookSecret: "whsec_master"},
 		Config: ikit.Config{Clock: clock.NewFixed(epoch)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reg, ok := p.(WebhookRegistrar)
 	if !ok {
 		t.Fatal("the WooCommerce provider must implement WebhookRegistrar")
@@ -252,7 +249,7 @@ func TestWooKeyGrantFlow(t *testing.T) {
 		t.Fatalf("ensure webhooks %d %v %v", n, err, webhookPosts)
 	}
 	for _, w := range webhookPosts {
-		if w["secret"] != wooWebhookSecret("whsec_master", account) || w["status"] != "active" || !strings.HasPrefix(w["name"].(string), "owletly ") ||
+		if w["secret"] != wooWebhookSecret("whsec_master", account) || w["status"] != "active" || !strings.HasPrefix(w["name"].(string), "Owletly ") ||
 			w["delivery_url"] != "https://app.owletly.com/hooks/connect/woocommerce?account="+url.QueryEscape(account) {
 			t.Fatalf("webhook %v", w)
 		}
@@ -310,9 +307,7 @@ func TestWooOrdersPaginationMappingAndCursor(t *testing.T) {
 	wooTestNet(t, s.srv)
 	p := wooTestProvider(t, s)
 	pg, err := p.ListOrders(context.Background(), OrderQuery{Limit: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r := s.find(http.MethodGet, "/wp-json/wc/v3/orders")[0]
 	if r.Query.Get("modified_after") != epoch.Add(-30*24*time.Hour).Format("2006-01-02T15:04:05") || r.Query.Get("dates_are_gmt") != "true" ||
 		r.Query.Get("orderby") != "id" || r.Query.Get("order") != "asc" || r.Query.Get("per_page") != "3" || r.Query.Get("page") != "1" || r.User != "ck_test_key" {
@@ -339,9 +334,7 @@ func TestWooOrdersPaginationMappingAndCursor(t *testing.T) {
 		}
 	}
 	pg2, err := p.ListOrders(context.Background(), OrderQuery{Cursor: pg.Next, Limit: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r := s.find(http.MethodGet, "/wp-json/wc/v3/orders"); r[1].Query.Get("page") != "2" || r[1].Query.Get("modified_after") != r[0].Query.Get("modified_after") {
 		t.Fatalf("page 2 %v", r[1].Query)
 	}
@@ -421,9 +414,7 @@ func TestWooCatalogInventoryAndStatus(t *testing.T) {
 		{ExternalVariantID: "22:23", Available: 7}, {ExternalVariantID: "22:24", Available: -2},
 		{ExternalVariantID: "95", LocationID: "warehouse-2", Available: 3},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res[0].Error != "" || res[1].Error == "" || !res[1].Permanent || res[2].Error != "" || res[3].Error != "" || res[3].Available != 0 || !res[4].Permanent {
 		t.Fatalf("results %+v", res)
 	}
@@ -465,9 +456,7 @@ func TestWooCatalogInventoryAndStatus(t *testing.T) {
 		t.Fatalf("currency: %v", err)
 	}
 
-	if err := p.SetListingStatus(context.Background(), "93", ListingPaused); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetListingStatus(context.Background(), "93", ListingPaused))
 	if b := s.find(http.MethodPut, "/wp-json/wc/v3/products/93"); len(b) != 1 || string(b[0].Body) != `{"status":"private"}` {
 		t.Fatalf("pause %+v", b)
 	}
@@ -634,7 +623,8 @@ func TestWooEnsureWebhooksMovesStaleURL(t *testing.T) {
 	s.route = func(r wooReq) (int, string, http.Header) {
 		switch {
 		case r.Path == "/wp-json/wc/v3/webhooks" && r.Method == http.MethodGet:
-			// WooCommerce's search also matches other plugins' webhooks named "... owletly ..."
+			// WooCommerce's search also matches other plugins' webhooks named "... owletly ..."; id 3 carries the
+			// lower-case name of a webhook created before D-1081 and is still owletly's (BUG-1142)
 			return 200, `[{"id":3,"name":"owletly order.created","status":"active","topic":"order.created","delivery_url":"https://old.owletly.com/hooks/connect/woocommerce?account=x"},
 				{"id":4,"name":"Zapier owletly bridge","status":"active","topic":"order.created","delivery_url":"https://hooks.zapier.com/1"}]`, nil
 		case strings.HasPrefix(r.Path, "/wp-json/wc/v3/webhooks/") && r.Method == http.MethodDelete:
@@ -654,9 +644,7 @@ func TestWooEnsureWebhooksMovesStaleURL(t *testing.T) {
 	wooTestNet(t, s.srv)
 	p, err := newWooProvider(Config{ShopDomain: s.srv.URL, App: AppCredentials{WebhookSecret: "whsec_master"},
 		Grant: Grant{AccessToken: "ck_test_key", Extra: map[string]string{"consumer_secret": "cs_test_secret"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	n, err := p.(WebhookRegistrar).EnsureWebhooks(context.Background(), WebhookTarget{HooksURL: "https://new.owletly.com/hooks/connect/woocommerce"})
 	if err != nil || n != 1+len(wooWebhookTopics) {
 		t.Fatalf("ensure %d %v", n, err)
@@ -666,8 +654,41 @@ func TestWooEnsureWebhooksMovesStaleURL(t *testing.T) {
 	}
 	account := wooAccountKey(s.srv.URL)
 	for _, c := range created {
-		if c["delivery_url"] != "https://new.owletly.com/hooks/connect/woocommerce?account="+url.QueryEscape(account) {
+		if c["delivery_url"] != "https://new.owletly.com/hooks/connect/woocommerce?account="+url.QueryEscape(account) || !strings.HasPrefix(c["name"].(string), "Owletly ") {
 			t.Fatalf("created %v", c)
+		}
+	}
+}
+
+// BUG-1142 / D-1081: webhooks are created as "Owletly <topic>"; the "owletly <topic>" ones from before are still
+// owletly's, another plugin's webhook that mentions the name is not.
+func TestWooOwnWebhookName(t *testing.T) {
+	for name, want := range map[string]bool{"Owletly order.created": true, "owletly order.created": true, "OWLETLY product.updated": true,
+		"Zapier owletly bridge": false, "owletly": false, "Owletlyx order.created": false, "": false} {
+		if got := wooOwnWebhookName(name); got != want {
+			t.Errorf("%q: %v", name, got)
+		}
+	}
+}
+
+// The shopper notice Owletly's WooCommerce snippet showed at checkout is on the order (meta
+// _owletly_network_notice_version, D-1686) and reaches the order as ExternalOrder.NoticeVersion; an order without it
+// (an older snippet, none) has no notice.
+func TestWooOrderCarriesTheShopperNotice(t *testing.T) {
+	for _, c := range []struct {
+		meta, want string
+	}{
+		{`[{"id":1,"key":"_owletly_network_notice_version","value":" 2026-12-07 "}]`, "2026-12-07"},
+		{`[{"id":1,"key":"_owletly_ref","value":"owletly:o-1"}]`, ""},
+		{`[]`, ""},
+	} {
+		var w wooOrder
+		raw := `{"id":801,"number":"801","status":"processing","currency":"BDT","payment_method":"cod","total":"500.00",
+			"shipping_total":"0.00","total_tax":"0.00","line_items":[{"id":1,"name":"Kantha","product_id":5,"quantity":1,"subtotal":"500.00","total":"500.00"}],
+			"meta_data":` + c.meta + `}`
+		must.NoErr(t, json.Unmarshal([]byte(raw), &w))
+		if got := w.order().NoticeVersion; got != c.want {
+			t.Errorf("meta %s: notice %q, want %q", c.meta, got, c.want)
 		}
 	}
 }

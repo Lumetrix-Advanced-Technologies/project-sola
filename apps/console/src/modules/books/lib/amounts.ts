@@ -41,7 +41,7 @@ export interface DraftLine {
   partner_name: string
 }
 
-export interface Balance {
+interface Balance {
   debit: number
   credit: number
   /** debit − credit */

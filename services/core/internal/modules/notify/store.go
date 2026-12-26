@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds the SQL. Every statement runs inside the caller's transaction (tenant or platform), so RLS applies.
@@ -17,17 +19,29 @@ type store struct{}
 
 const msgCols = `id, tenant_id, channel, template, category, locale, recipient, recipient_hash, recipient_user_id, subject,
 	body_text, body_html, status, status_reason, provider, provider_ref, segments, attempts, coalesce(dedupe_key,''),
-	not_before, source_event, created_at, updated_at, sent_at, delivered_at`
+	not_before, source_event, created_at, updated_at, sent_at, delivered_at, links`
 
 func scanMessage(row pgx.Row) (Message, error) {
 	var m Message
+	var links []byte
 	err := row.Scan(&m.ID, &m.TenantID, &m.Channel, &m.Template, &m.Category, &m.Locale, &m.Recipient, &m.recipientHash,
 		&m.RecipientUserID, &m.Subject, &m.BodyText, &m.BodyHTML, &m.Status, &m.StatusReason, &m.Provider, &m.ProviderRef,
-		&m.Segments, &m.Attempts, &m.DedupeKey, &m.NotBefore, &m.SourceEvent, &m.CreatedAt, &m.UpdatedAt, &m.SentAt, &m.DeliveredAt)
+		&m.Segments, &m.Attempts, &m.DedupeKey, &m.NotBefore, &m.SourceEvent, &m.CreatedAt, &m.UpdatedAt, &m.SentAt, &m.DeliveredAt, &links)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, apperr.NotFound("message", "")
 	}
+	if err == nil && len(links) > 0 {
+		err = json.Unmarshal(links, &m.links)
+	}
 	return m, err
+}
+
+// linksJSON is what notify.messages.links keeps of m: its Links values while it may still be sent, else nothing.
+func linksJSON(m Message) ([]byte, error) {
+	if len(m.links) == 0 || final(m.Status) {
+		return nil, nil
+	}
+	return json.Marshal(m.links)
 }
 
 func nullable(s string) *string {
@@ -40,14 +54,18 @@ func nullable(s string) *string {
 // insertMessage stores m unless a message with the same (scope, channel, dedupe key) exists; it returns the stored
 // row and whether it was new.
 func (store) insertMessage(ctx context.Context, tx pgx.Tx, m Message) (Message, bool, error) {
+	links, err := linksJSON(m)
+	if err != nil {
+		return Message{}, false, err
+	}
 	tag, err := tx.Exec(ctx, `INSERT INTO notify.messages (id, tenant_id, channel, template, category, locale, recipient,
 		recipient_hash, recipient_user_id, subject, body_text, body_html, status, status_reason, provider, provider_ref, segments,
-		attempts, dedupe_key, not_before, source_event, created_at, updated_at, sent_at, delivered_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$22,$23,$24)
+		attempts, dedupe_key, not_before, source_event, created_at, updated_at, sent_at, delivered_at, links)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$22,$23,$24,$25)
 		ON CONFLICT DO NOTHING`,
 		m.ID, m.TenantID, m.Channel, m.Template, m.Category, m.Locale, m.Recipient, m.recipientHash, m.RecipientUserID,
 		m.Subject, m.BodyText, m.BodyHTML, m.Status, m.StatusReason, m.Provider, m.ProviderRef, m.Segments, m.Attempts,
-		nullable(m.DedupeKey), m.NotBefore, m.SourceEvent, m.CreatedAt, m.SentAt, m.DeliveredAt)
+		nullable(m.DedupeKey), m.NotBefore, m.SourceEvent, m.CreatedAt, m.SentAt, m.DeliveredAt, links)
 	if err != nil {
 		return Message{}, false, err
 	}
@@ -73,11 +91,15 @@ func (store) messageByRef(ctx context.Context, tx pgx.Tx, provider, ref string) 
 		ORDER BY created_at DESC LIMIT 1`, provider, ref))
 }
 
-// updateMessage writes the delivery fields.
+// updateMessage writes the delivery fields; a final status drops the Links values (linksJSON).
 func (store) updateMessage(ctx context.Context, tx pgx.Tx, m Message, now time.Time) error {
-	_, err := tx.Exec(ctx, `UPDATE notify.messages SET status=$2, status_reason=$3, provider=$4, provider_ref=$5, segments=$6,
-		attempts=$7, sent_at=$8, delivered_at=$9, not_before=$10, updated_at=$11 WHERE id=$1`,
-		m.ID, m.Status, clip(m.StatusReason, 300), m.Provider, m.ProviderRef, m.Segments, m.Attempts, m.SentAt, m.DeliveredAt, m.NotBefore, now)
+	links, err := linksJSON(m)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE notify.messages SET status=$2, status_reason=$3, provider=$4, provider_ref=$5, segments=$6,
+		attempts=$7, sent_at=$8, delivered_at=$9, not_before=$10, updated_at=$11, links=$12 WHERE id=$1`,
+		m.ID, m.Status, clip(m.StatusReason, 300), m.Provider, m.ProviderRef, m.Segments, m.Attempts, m.SentAt, m.DeliveredAt, m.NotBefore, now, links)
 	return err
 }
 
@@ -95,23 +117,10 @@ func (store) listMessages(ctx context.Context, tx pgx.Tx, f MessageFilter) ([]Me
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
-	rows, err := tx.Query(ctx, `SELECT `+msgCols+` FROM notify.messages
+	return db.AllOrEmpty(ctx, tx, scanMessage, `SELECT `+msgCols+` FROM notify.messages
 		WHERE ($1 = '' OR channel = $1) AND ($2 = '' OR status = $2) AND ($3 = '' OR template = $3)
 		AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5))
 		ORDER BY created_at DESC, id DESC LIMIT $6`, f.Channel, f.Status, f.Template, f.Before, f.BeforeID, f.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Message{}
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
 }
 
 // --- suppressions --------------------------------------------------------------------------------------------
@@ -160,21 +169,11 @@ func (store) listSuppressions(ctx context.Context, tx pgx.Tx, channel string, li
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := tx.Query(ctx, `SELECT id, channel, address_hint, reason, detail, created_by, created_at, expires_at
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (s Suppression, err error) {
+		err = row.Scan(&s.ID, &s.Channel, &s.Hint, &s.Reason, &s.Detail, &s.CreatedBy, &s.CreatedAt, &s.ExpiresAt)
+		return s, err
+	}, `SELECT id, channel, address_hint, reason, detail, created_by, created_at, expires_at
 		FROM notify.suppressions WHERE ($1 = '' OR channel = $1) ORDER BY created_at DESC, id DESC LIMIT $2`, channel, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Suppression{}
-	for rows.Next() {
-		var s Suppression
-		if err := rows.Scan(&s.ID, &s.Channel, &s.Hint, &s.Reason, &s.Detail, &s.CreatedBy, &s.CreatedAt, &s.ExpiresAt); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }
 
 // --- preferences ---------------------------------------------------------------------------------------------
@@ -284,24 +283,11 @@ func (store) listFeedback(ctx context.Context, tx pgx.Tx, q contracts.FeedbackQu
 	if status == nil {
 		status = []string{}
 	}
-	rows, err := tx.Query(ctx, `SELECT `+fbCols+` FROM notify.feedback f
+	return db.AllOrEmpty(ctx, tx, scanFeedback, `SELECT `+fbCols+` FROM notify.feedback f
 		WHERE (cardinality($1::text[]) = 0 OR f.status = ANY($1)) AND ($2 = '' OR f.severity = $2)
 		AND ($3::uuid IS NULL OR f.tenant_id = $3) AND ($4::uuid IS NULL OR f.user_id = $4)
 		AND ($5::timestamptz IS NULL OR (f.created_at, f.id) < ($5, $6))
 		ORDER BY f.created_at DESC, f.id DESC LIMIT $7`, status, q.Severity, q.TenantID, userID, before, beforeID, q.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []contracts.FeedbackItem{}
-	for rows.Next() {
-		f, err := scanFeedback(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
 }
 
 // triageFeedback saves a person's triage (and its automatic consequences: fixed_at, released_at, the tester's update;

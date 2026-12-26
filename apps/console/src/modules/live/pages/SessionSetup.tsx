@@ -15,9 +15,11 @@ import {
   Field,
   IconButton,
   Input,
-  Select,
+  SectionCard,
+  SelectField,
   Skeleton,
-  Textarea,
+  TextField,
+  TextareaField,
   buttonClass,
   cn,
   formatMoney,
@@ -29,7 +31,7 @@ import { ProductSearch } from '../components/ProductSearch'
 import { ReplyTemplates } from '../components/ReplyTemplates'
 import { ParsedChips, CommentText } from '../components/CommentText'
 import { Code, SessionStatusBadge } from '../components/bits'
-import { fromDhakaLocalInput, toDhakaLocalInput } from '../lib/format'
+import { fromDhakaLocalInput, toDhakaLocalInput } from '../../../lib/zone'
 import { NO_PERMISSION, PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { useFeaturedStock, useInvalidateLive, useSession } from '../lib/queries'
@@ -145,9 +147,7 @@ function PatternTester({ pattern, sessionId }: { pattern: string; sessionId?: st
   const parsed: LiveParsed | undefined = res.data?.parsed
   return (
     <div className="flex flex-col gap-2 rounded-md border border-line bg-surface-2/50 p-3">
-      <Field label="Test a comment" help="Type what a viewer might write. Bangla digits and Banglish work.">
-        <Input value={text} onChange={(e) => setText(e.target.value)} lang="bn" className="text-[14px]" />
-      </Field>
+      <TextField label="Test a comment" help="Type what a viewer might write. Bangla digits and Banglish work." value={text} onChange={(e) => setText(e.target.value)} lang="bn" className="text-[14px]" />
       <div aria-live="polite" className="min-h-11 text-sm">
         {res.isError ? (
           <ProblemNotice error={res.error} compact />
@@ -375,43 +375,35 @@ function SetupForm({ session }: { session: LiveSession | null }) {
           <p className="rounded-md border border-line bg-surface-2 px-4 py-3 text-sm text-fg-muted">This session has ended. Its setup is kept as a record and can no longer change.</p>
         ) : null}
 
-        <Card>
-          <CardHeader title="Session" description="What your team sees in the console, and which live video it listens to." />
-          <CardBody className="grid gap-4 sm:grid-cols-2">
-            <Field label="Title" required error={err('title')} className="sm:col-span-2">
-              <Input value={d.title} onChange={(e) => set({ title: e.target.value })} placeholder="Winter collection live, Friday 9 pm" disabled={locked} maxLength={200} />
-            </Field>
-            <Field label="Platform">
-              <Select
-                value={d.platform}
-                onChange={(e) => set({ platform: e.target.value as LivePlatform })}
-                disabled={locked || Boolean(session)}
-                options={[
-                  { value: 'facebook', label: 'Facebook live' },
-                  { value: 'instagram', label: 'Instagram live' },
-                ]}
-              />
-            </Field>
-            <Field label="Starts" help="Dhaka time. For your team; going live is a button." error={err('scheduled_at')}>
-              <Input type="datetime-local" value={d.scheduledAt} onChange={(e) => set({ scheduledAt: e.target.value })} disabled={locked} />
-            </Field>
-            <Field label="Page or account id" error={err('account_id')}>
-              <Input value={d.account_id} onChange={(e) => set({ account_id: e.target.value })} placeholder="102938475610" disabled={locked} className="font-mono" inputMode="numeric" />
-            </Field>
-            <Field label="Live video id" help="Comments on this video come here. Leave it empty to rehearse with simulated comments." error={err('external_video_id')}>
-              <Input
-                value={d.external_video_id}
-                onChange={(e) => set({ external_video_id: e.target.value })}
-                placeholder="102938475610_969532549"
-                disabled={locked}
-                className="font-mono"
-              />
-            </Field>
-            <Field label="Notes for the team" className="sm:col-span-2">
-              <Textarea value={d.notes} onChange={(e) => set({ notes: e.target.value })} rows={2} disabled={locked} placeholder="Who presents, what goes on screen first." />
-            </Field>
-          </CardBody>
-        </Card>
+        <SectionCard title="Session" description="What your team sees in the console, and which live video it listens to." bodyClassName="grid gap-4 sm:grid-cols-2">
+          <Field label="Title" required error={err('title')} className="sm:col-span-2">
+            <Input value={d.title} onChange={(e) => set({ title: e.target.value })} placeholder="Winter collection live, Friday 9 pm" disabled={locked} maxLength={200} />
+          </Field>
+          <SelectField
+            label="Platform"
+            value={d.platform}
+            onChange={(e) => set({ platform: e.target.value as LivePlatform })}
+            disabled={locked || Boolean(session)}
+            options={[
+              { value: 'facebook', label: 'Facebook live' },
+              { value: 'instagram', label: 'Instagram live' },
+            ]}
+          />
+          <Field label="Starts" help="Dhaka time. For your team; going live is a button." error={err('scheduled_at')}>
+            <Input type="datetime-local" value={d.scheduledAt} onChange={(e) => set({ scheduledAt: e.target.value })} disabled={locked} />
+          </Field>
+          <TextField label="Page or account id" error={err('account_id')} value={d.account_id} onChange={(e) => set({ account_id: e.target.value })} placeholder="102938475610" disabled={locked} className="font-mono" inputMode="numeric" />
+          <Field label="Live video id" help="Comments on this video come here. Leave it empty to rehearse with simulated comments." error={err('external_video_id')}>
+            <Input
+              value={d.external_video_id}
+              onChange={(e) => set({ external_video_id: e.target.value })}
+              placeholder="102938475610_969532549"
+              disabled={locked}
+              className="font-mono"
+            />
+          </Field>
+          <TextareaField label="Notes for the team" fieldClassName="sm:col-span-2" value={d.notes} onChange={(e) => set({ notes: e.target.value })} rows={2} disabled={locked} placeholder="Who presents, what goes on screen first." />
+        </SectionCard>
 
         <Card>
           <CardHeader
@@ -472,36 +464,30 @@ function SetupForm({ session }: { session: LiveSession | null }) {
           </CardBody>
         </Card>
 
-        <Card>
-          <CardHeader title="Holds and codes" description="How long a claim keeps the stock, and how codes are read from comments." />
-          <CardBody className="grid gap-4 sm:grid-cols-2">
-            <Field
-              label="Hold stock for"
-              help={session && !session.lock_ttl_minutes ? `Empty uses the workspace setting (${session.effective_lock_ttl_minutes} minutes).` : 'Empty uses the workspace setting (15 minutes unless changed).'}
-              error={err('lock_ttl_minutes')}
-            >
-              <Input
-                value={d.lockTtl}
-                onChange={(e) => set({ lockTtl: e.target.value })}
-                placeholder={String(session?.effective_lock_ttl_minutes ?? 15)}
-                inputMode="numeric"
-                trailing="minutes"
-                disabled={locked}
-                className="tabular-nums"
-              />
-            </Field>
-            <Field
-              label="Code pattern"
-              help="Optional RE2 regex. Empty reads codes like A12, #a12, A-12."
-              error={err('code_pattern')}
-            >
-              <Input value={d.codePattern} onChange={(e) => set({ codePattern: e.target.value })} placeholder="Workspace default" disabled={locked} className="font-mono" spellCheck={false} />
-            </Field>
-            <div className="sm:col-span-2">
-              <PatternTester pattern={d.codePattern.trim()} sessionId={session?.id} />
-            </div>
-          </CardBody>
-        </Card>
+        <SectionCard title="Holds and codes" description="How long a claim keeps the stock, and how codes are read from comments." bodyClassName="grid gap-4 sm:grid-cols-2">
+          <TextField
+            label="Hold stock for"
+            help={session && !session.lock_ttl_minutes ? `Empty uses the workspace setting (${session.effective_lock_ttl_minutes} minutes).` : 'Empty uses the workspace setting (15 minutes unless changed).'}
+            error={err('lock_ttl_minutes')}
+            value={d.lockTtl}
+            onChange={(e) => set({ lockTtl: e.target.value })}
+            placeholder={String(session?.effective_lock_ttl_minutes ?? 15)}
+            inputMode="numeric"
+            trailing="minutes"
+            disabled={locked}
+            className="tabular-nums"
+          />
+          <Field
+            label="Code pattern"
+            help="Optional RE2 regex. Empty reads codes like A12, #a12, A-12."
+            error={err('code_pattern')}
+          >
+            <Input value={d.codePattern} onChange={(e) => set({ codePattern: e.target.value })} placeholder="Workspace default" disabled={locked} className="font-mono" spellCheck={false} />
+          </Field>
+          <div className="sm:col-span-2">
+            <PatternTester pattern={d.codePattern.trim()} sessionId={session?.id} />
+          </div>
+        </SectionCard>
 
         {save.isError ? <ProblemNotice error={save.error} handledFields={handled} /> : null}
         {Object.keys(clientErrors).length ? (

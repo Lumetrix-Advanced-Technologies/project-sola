@@ -21,6 +21,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,11 +30,13 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // ModuleID is identity's module id.
@@ -50,22 +53,6 @@ type Module struct {
 
 // New returns the module.
 func New() module.Module { return &Module{} }
-
-var settingsSchema = map[string]any{
-	"type":                 "object",
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"allow_self_signup": map[string]any{"type": "boolean",
-			"description": "Allow POST /public/v1/identity/auth/signup. Default true for dev; set a global override to false in production."},
-		"session_ttl_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 720,
-			"description": "Access-token lifetime in hours."},
-		"password_min_length": map[string]any{"type": "integer", "minimum": 8, "maximum": 128,
-			"description": "Minimum password length for sign-up, invites and resets."},
-		"access_allowlist": map[string]any{"type": "boolean",
-			"description": "Only emails on the access list (and platform operators) may sign in to the console, and sign-up is closed. Always on while OWLETLY_ALPHA=1 (the internal alpha). Manage the list with the identity.access_allowlist_* actions. While it is on, an API key or a connected AI assistant stops working when the person who created it is taken off the list."},
-		"oauth": oauthSettingsSchema,
-	},
-}
 
 var emailsSchema = map[string]any{"type": "array", "minItems": 1, "maxItems": 200,
 	"items": map[string]any{"type": "string", "minLength": 3, "maxLength": 254}}
@@ -94,11 +81,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRoleRead, Description: "View roles and their permissions"},
 			{Key: PermOwnerManage, Description: "Grant or revoke the owner role (owners only)"},
 		},
-		Settings: module.SettingsSpec{
-			Schema: settingsSchema,
-			Defaults: map[string]any{"allow_self_signup": true, "session_ttl_hours": 12, "password_min_length": 10, "access_allowlist": false,
-				"oauth": oauthSettingsDefaults},
-		},
+		Settings: module.SettingsOf[Settings](settings.Default("signup_countries", slices.Clone(defaultSignupCountries))),
 		Flags: []module.FlagSpec{
 			{Key: FlagAPIKeys, Description: "Accept API key authentication for this workspace (also its connected AI assistants)", Default: true},
 			{Key: FlagOAuth, Default: true, Description: "AI-assistant sign-in (OAuth 2.1 for the MCP server): off globally = no registration, no new connection, every assistant token refused; off for a workspace = its assistants' tokens are refused and no new one can be connected. API keys are not affected."},
@@ -123,6 +106,14 @@ func (m *Module) Manifest() module.Manifest {
 					"properties": map[string]any{
 						"email":    map[string]any{"type": "string", "minLength": 3},
 						"password": map[string]any{"type": "string", "minLength": 8, "writeOnly": true},
+					}}},
+			{Key: ActionVerifyEmail, Title: "Confirm a user's email address",
+				Description: "Marks the address verified on the team's word, as the emailed link would (the link never arrived, or support identified the person another way); the open links are retired. Audited like the link.",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"email"},
+					"properties": map[string]any{
+						"email": map[string]any{"type": "string", "minLength": 3, "maxLength": 254},
+						"note":  map[string]any{"type": "string", "maxLength": 200},
 					}}},
 			{Key: ActionAllowlistAdd, Title: "Access list: add emails",
 				Description: "Lets these people sign in to the console while the access list is on (always during the alpha).",
@@ -170,10 +161,20 @@ func (m *Module) Manifest() module.Manifest {
 						"reason":    map[string]any{"type": "string", "maxLength": 200},
 					}}},
 			{Key: ActionResetTwoStep, Title: "Reset a person's two-step login",
-				Description: "Clears the authenticator app and recovery codes of an account (lost phone); the person signs in with their password and sets it up again, and is emailed a security notice (notice_sent says whether it left).",
+				Description: "Clears the authenticator app and recovery codes of an account (lost phone); the person signs in with their password and sets it up again, and is emailed a security notice (notice_sent says whether it left). Under a required owner two-step policy the 7-day grace starts again.",
 				Dangerous:   true, Scope: module.ScopeGlobal,
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"email"},
 					"properties": map[string]any{"email": map[string]any{"type": "string", "minLength": 3}}}},
+			{Key: ActionWaitlistList, Title: "Sign-up waiting list: show",
+				Description: "Every address left on the sign-up waiting list (a country the beta is not open to, or a sign-up while the access list is on), oldest first, with what the person typed.",
+				Scope:       module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false,
+					"properties": map[string]any{"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000}}}},
+			{Key: ActionWaitlistRemove, Title: "Sign-up waiting list: remove addresses",
+				Description: "Takes addresses off the waiting list (invited, or asked to be forgotten).",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"emails"},
+					"properties": map[string]any{"emails": emailsSchema}}},
 		},
 		Publishes: []string{EventTenantCreated, EventUserCreated, EventMembershipCreated, EventMembershipUpdated,
 			EventAPIKeyCreated, EventAPIKeyRevoked},
@@ -198,11 +199,14 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	}
 	ports.ProvideAs[httpx.Authenticator](d.Ports, ModuleID, authenticator{s: m.svc})
 	ports.ProvideAs[contracts.Workspace](d.Ports, ModuleID, workspace{s: m.svc})
+	ports.ProvideAs[contracts.WorkspaceMembers](d.Ports, ModuleID, workspaceMembers{s: m.svc}) // members by id or role (C5)
 	ports.ProvideAs[contracts.APIKeyDirectory](d.Ports, ModuleID, apiKeyDirectory{s: m.svc})
+	ports.ProvideAs[contracts.AgentPrincipals](d.Ports, ModuleID, agentPrincipals{s: m.svc}) // the autopilot's principal (C2)
 	// API-key scopes for surfaces outside the REST router (connect's MCP server): a port of its own, because other
 	// modules decorate the httpx.Authenticator port (ops' maintenance guard) and hide its extra methods
 	ports.ProvideAs[APIKeyScopesFunc](d.Ports, ModuleID, authenticator{s: m.svc}.AuthenticateAPIKeyScopes)
 	ports.ProvideAs[contracts.IdentitySealedSecrets](d.Ports, ModuleID, sealedSecrets{s: m.svc})
+	m.initPrivacy(d) // the privacy requests (export.go, close.go): their jobs and the operators' port
 	if d.Jobs != nil {
 		d.Jobs.Register(JobOAuthPrune, m.svc.runOAuthPrune, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
 		d.Jobs.Every(JobOAuthPrune, time.Hour)
@@ -218,6 +222,11 @@ const (
 	ActionCreatePlatformAdmin = "identity.create_platform_admin"
 	ActionListPlatformAdmins  = "identity.list_platform_admins"
 	ActionResetTwoStep        = "identity.reset_two_step"
+	// the operator vouches for an address the verification link never reached (E1 review, 2026-12-23; recovery.go)
+	ActionVerifyEmail = "identity.verify_email"
+	// the sign-up waiting list (E3, 2026-12-23; signup.go)
+	ActionWaitlistList   = "identity.waitlist_list"
+	ActionWaitlistRemove = "identity.waitlist_remove"
 )
 
 // sealedSecrets implements contracts.IdentitySealedSecrets (two-step secrets, re-sealed by connect.rewrap_secrets).
@@ -296,6 +305,23 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			}
 		}
 		return out, nil
+	case ActionVerifyEmail:
+		in := struct {
+			Email string `json:"email"`
+			Note  string `json:"note"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		u, err := m.userForAction(ctx, in.Email)
+		if err != nil {
+			return nil, err
+		}
+		changed, err := m.svc.verifyEmailByOperator(ctx, u, in.Note)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"user_id": u.ID, "email": u.Email, "verified": true, "already_verified": !changed}, nil
 	case ActionAllowlistAdd:
 		in := struct {
 			Emails []string `json:"emails"`
@@ -369,18 +395,35 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			return nil, apperr.BadRequest("invalid_input", err.Error())
 		}
 		return m.svc.ResetTwoStep(ctx, in.Email)
+	case ActionWaitlistList:
+		in := struct {
+			Limit int `json:"limit"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		entries, err := m.svc.WaitlistList(ctx, in.Limit)
+		if err != nil {
+			return nil, err
+		}
+		info := m.svc.SignupInfo(ctx)
+		return map[string]any{"entries": entries, "count": len(entries), "signup_open": info.Open, "invite_only": info.InviteOnly,
+			"countries": info.Countries}, nil
+	case ActionWaitlistRemove:
+		in := struct {
+			Emails []string `json:"emails"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		n, err := m.svc.WaitlistRemove(ctx, in.Emails)
+		return map[string]any{"removed": n}, err
 	}
 	return nil, apperr.NotFound("action", call.Key)
 }
 
 func (m *Module) userForAction(ctx context.Context, email string) (userRow, error) {
-	var u userRow
-	err := m.deps.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		u, err = m.svc.st.userByEmail(ctx, tx, normEmail(email))
-		return err
-	})
-	return u, err
+	return db.PlatformRead(ctx, m.deps.DB, func(tx pgx.Tx) (userRow, error) { return m.svc.st.userByEmail(ctx, tx, normEmail(email)) })
 }
 
 // forgetUser drops every cached principal state of a user (all tenants).

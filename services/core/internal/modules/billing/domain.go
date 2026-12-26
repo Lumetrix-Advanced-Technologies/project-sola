@@ -79,19 +79,25 @@ const (
 	StatusCancelled = contracts.SubscriptionCancelled
 )
 
+// BillingInterval is one of the intervals below.
+type BillingInterval = string
+
 // Intervals.
 const (
-	IntervalMonth = contracts.BillingMonthly
-	IntervalYear  = contracts.BillingYearly
+	IntervalMonth BillingInterval = contracts.BillingMonthly
+	IntervalYear  BillingInterval = contracts.BillingYearly
 )
+
+// InvoiceStatus is one of the invoice statuses below.
+type InvoiceStatus = string
 
 // Invoice statuses.
 const (
-	InvoiceDraft         = "draft"
-	InvoiceOpen          = "open"
-	InvoicePaid          = "paid"
-	InvoiceVoid          = "void"
-	InvoiceUncollectible = "uncollectible"
+	InvoiceDraft         InvoiceStatus = "draft"
+	InvoiceOpen          InvoiceStatus = "open"
+	InvoicePaid          InvoiceStatus = "paid"
+	InvoiceVoid          InvoiceStatus = "void"
+	InvoiceUncollectible InvoiceStatus = "uncollectible"
 )
 
 // Invoice kinds.
@@ -107,40 +113,49 @@ const (
 	KindTokens = "tokens"
 )
 
+// DunKind is one of the dunning event kinds below.
+type DunKind = string
+
 // Dunning event kinds.
 const (
-	DunReminder          = "reminder"
-	DunPastDue           = "past_due"
-	DunGrace             = "grace"
-	DunSuspended         = "suspended"
-	DunSuspensionSkipped = "suspension_skipped"
-	DunReactivated       = "reactivated"
-	DunPaymentFailed     = "payment_failed"
-	DunTrialEnding       = "trial_ending"
-	DunTrialEnded        = "trial_ended"
+	DunReminder          DunKind = "reminder"
+	DunPastDue           DunKind = "past_due"
+	DunGrace             DunKind = "grace"
+	DunSuspended         DunKind = "suspended"
+	DunSuspensionSkipped DunKind = "suspension_skipped"
+	DunReactivated       DunKind = "reactivated"
+	DunPaymentFailed     DunKind = "payment_failed"
+	DunTrialEnding       DunKind = "trial_ending"
+	DunTrialEnded        DunKind = "trial_ended"
 	// DunActionRequired: a provider-collected renewal waits for the customer to confirm the card payment (3-D Secure;
 	// Stripe invoice.payment_action_required). Added 2026-12-03 (BUG-0567).
-	DunActionRequired = "action_required"
+	DunActionRequired DunKind = "action_required"
 )
+
+// Severity is one of the notification severities below.
+type Severity = string
 
 // Notification severities.
 const (
-	SeverityInfo     = "info"
-	SeverityWarning  = "warning"
-	SeverityCritical = "critical"
+	SeverityInfo     Severity = "info"
+	SeverityWarning  Severity = "warning"
+	SeverityCritical Severity = "critical"
 )
+
+// BannerState is one of the banner states (GET /v1/billing/subscription) below.
+type BannerState = string
 
 // Banner states (GET /v1/billing/subscription).
 const (
-	BannerNone            = "none"
-	BannerTrial           = "trial"
-	BannerTrialEnding     = "trial_ending"
-	BannerInvoiceDue      = "invoice_due"
-	BannerPastDue         = "past_due"
-	BannerGrace           = "grace"
-	BannerSuspended       = "suspended"
-	BannerCancelScheduled = "cancel_scheduled"
-	BannerCancelled       = "cancelled"
+	BannerNone            BannerState = "none"
+	BannerTrial           BannerState = "trial"
+	BannerTrialEnding     BannerState = "trial_ending"
+	BannerInvoiceDue      BannerState = "invoice_due"
+	BannerPastDue         BannerState = "past_due"
+	BannerGrace           BannerState = "grace"
+	BannerSuspended       BannerState = "suspended"
+	BannerCancelScheduled BannerState = "cancel_scheduled"
+	BannerCancelled       BannerState = "cancelled"
 )
 
 // protectedModules are never disabled by entitlement enforcement (platform tier is skipped anyway; listed for
@@ -166,12 +181,16 @@ type Subscription struct {
 	CancelledAt            *time.Time `json:"cancelled_at,omitempty"`
 	ProviderCustomerID     string     `json:"provider_customer_id,omitempty"`
 	ProviderSubscriptionID string     `json:"provider_subscription_id,omitempty"`
-	CheckoutRef            string     `json:"-"`
-	CheckoutPlanCode       string     `json:"-"`
-	PastDueSince           *time.Time `json:"past_due_since,omitempty"`
-	GraceUntil             *time.Time `json:"grace_until,omitempty"`
-	SuspendedAt            *time.Time `json:"suspended_at,omitempty"`
-	SuspendedByBilling     bool       `json:"suspended_by_billing"`
+	// ProviderInvoiceFooter is the seller's legal line as last sent for the provider customer's invoices (Stripe
+	// invoice_settings.footer); refreshed by the sweep when the issuer setting changes (legal_footer.go, beta E15).
+	// Added 2026-12-23.
+	ProviderInvoiceFooter string     `json:"-"`
+	CheckoutRef           string     `json:"-"`
+	CheckoutPlanCode      string     `json:"-"`
+	PastDueSince          *time.Time `json:"past_due_since,omitempty"`
+	GraceUntil            *time.Time `json:"grace_until,omitempty"`
+	SuspendedAt           *time.Time `json:"suspended_at,omitempty"`
+	SuspendedByBilling    bool       `json:"suspended_by_billing"`
 	// Contingency is "bd_card" for a Bangladeshi workspace whose subscription moved to the card rail (Stripe Billing on
 	// the team's Stripe account, issuer and holder Lumetrix) through the Bangladesh card contingency (D-586,
 	// contingency.go); "" otherwise. Added 2026-12-03.
@@ -268,65 +287,70 @@ type InvoiceLine struct {
 
 // Invoice is a platform invoice (Owletly → merchant).
 type Invoice struct {
-	ID                 uuid.UUID     `json:"id"`
-	TenantID           uuid.UUID     `json:"tenant_id"`
-	SubscriptionID     uuid.UUID     `json:"subscription_id"`
-	Number             string        `json:"number"`
-	Rail               string        `json:"rail"`
-	Kind               string        `json:"kind"`
-	PlanCode           string        `json:"plan_code"`
-	PeriodStart        time.Time     `json:"period_start"`
-	PeriodEnd          time.Time     `json:"period_end"`
-	Lines              []InvoiceLine `json:"lines"`
-	AmountMinor        int64         `json:"amount_minor"`
-	Currency           string        `json:"currency"`
-	Status             string        `json:"status"`
-	IssuedAt           time.Time     `json:"issued_at"`
-	DueAt              time.Time     `json:"due_at"`
-	PaidAt             *time.Time    `json:"paid_at,omitempty"`
-	VoidedAt           *time.Time    `json:"voided_at,omitempty"`
-	VoidReason         string        `json:"void_reason,omitempty"`
-	LegalIssuer        Issuer        `json:"legal_issuer"`
-	Provider           string        `json:"provider"`
-	ProviderInvoiceID  string        `json:"provider_invoice_id,omitempty"`
-	PaymentAttemptID   string        `json:"payment_attempt_id,omitempty"`
-	PaymentAttempts    int           `json:"payment_attempts"`
-	ProviderPayURL     string        `json:"-"`
-	ProviderPayExpires *time.Time    `json:"-"`
-	PaymentRef         string        `json:"payment_ref,omitempty"`
+	ID                 uuid.UUID               `json:"id"`
+	TenantID           uuid.UUID               `json:"tenant_id" ts:"-"`
+	SubscriptionID     uuid.UUID               `json:"subscription_id"`
+	Number             string                  `json:"number"`
+	Rail               countrypack.BillingRail `json:"rail"`
+	Kind               string                  `json:"kind" ts:"InvoiceKind"`
+	PlanCode           string                  `json:"plan_code"`
+	PeriodStart        time.Time               `json:"period_start"`
+	PeriodEnd          time.Time               `json:"period_end"`
+	Lines              []InvoiceLine           `json:"lines"`
+	AmountMinor        int64                   `json:"amount_minor"`
+	Currency           string                  `json:"currency"`
+	Status             InvoiceStatus           `json:"status"`
+	IssuedAt           time.Time               `json:"issued_at"`
+	DueAt              time.Time               `json:"due_at"`
+	PaidAt             *time.Time              `json:"paid_at,omitempty"`
+	VoidedAt           *time.Time              `json:"voided_at,omitempty"`
+	VoidReason         string                  `json:"void_reason,omitempty"`
+	LegalIssuer        Issuer                  `json:"legal_issuer"`
+	Provider           string                  `json:"provider"`
+	ProviderInvoiceID  string                  `json:"provider_invoice_id,omitempty"`
+	PaymentAttemptID   string                  `json:"payment_attempt_id,omitempty"`
+	PaymentAttempts    int                     `json:"payment_attempts"`
+	ProviderPayURL     string                  `json:"-"`
+	ProviderPayExpires *time.Time              `json:"-"`
+	PaymentRef         string                  `json:"payment_ref,omitempty"`
 	// Tax (0.2): NetMinor + TaxMinor = AmountMinor; TaxStatus legacy = issued before tax was computed (tax 0).
-	NetMinor  int64      `json:"net_minor"`
-	TaxMinor  int64      `json:"tax_minor"`
-	TaxStatus string     `json:"tax_status"`
-	Tax       InvoiceTax `json:"tax"`
+	NetMinor  int64      `json:"net_minor" ts:"?"`
+	TaxMinor  int64      `json:"tax_minor" ts:"?"`
+	TaxStatus string     `json:"tax_status" ts:"? 'computed' | 'legacy' | 'not_registered' | 'provider' | 'unconfigured'"`
+	Tax       InvoiceTax `json:"tax" ts:"?"`
 	// VAT withheld at source (BD VDS): the customer pays AmountDueMinor and settles VDSWithheldMinor with a
 	// Mushak-6.6 certificate (VDSStatus pending → received). Never dunned.
-	VDSWithheldMinor   int64      `json:"vds_withheld_minor"`
-	VDSStatus          string     `json:"vds_status"`
+	VDSWithheldMinor   int64      `json:"vds_withheld_minor" ts:"?"`
+	VDSStatus          VDSStatus  `json:"vds_status" ts:"?"`
 	VDSCertificate     string     `json:"vds_certificate,omitempty"`
 	VDSCertificateDate *time.Time `json:"vds_certificate_date,omitempty"`
 	// AmountDueMinor is what the customer pays through the rail (total − VAT withheld at source).
-	AmountDueMinor int64 `json:"amount_due_minor"`
+	AmountDueMinor int64 `json:"amount_due_minor" ts:"?"`
 	// RefundedMinor is the total of the credit notes against the invoice; CreditNotes lists them (detail reads only).
-	RefundedMinor int64        `json:"refunded_minor"`
+	RefundedMinor int64        `json:"refunded_minor" ts:"?"`
 	CreditNotes   []CreditNote `json:"credit_notes,omitempty"`
 	// PayURL is Owletly's stable public pay link (open invoices only; set by the service, never stored).
 	PayURL string `json:"pay_url,omitempty"`
 	// PayURLs are the pay link per provider of a Bangladeshi invoice ({"bkash": …, "nagad": …}: the payer's choice;
 	// open invoices only, never stored). Added 2026-12-02.
-	PayURLs map[string]string `json:"pay_urls,omitempty"`
+	PayURLs map[string]string `json:"pay_urls,omitempty" ts:"Partial<Record<'bkash' | 'nagad', string>>"`
 	// Account is the invoice's settlement account (the provider that collected it, else the one of its latest
 	// attempt, else the rail's default): bkash | nagad | stripe. Response only (= Provider, normalised). Added
 	// 2026-12-02.
-	Account string `json:"account"`
+	Account string `json:"account" ts:"? 'bkash' | 'nagad' | 'stripe'"`
 	// ActionRequired: the provider is waiting for the owner to confirm this invoice's card payment (3-D Secure) on
 	// ActionURL, the provider's hosted invoice page (open invoices only; BUG-0567, added 2026-12-03). Paying the
 	// invoice from the console (POST …/pay) goes there too.
-	ActionRequired   bool       `json:"action_required"`
+	ActionRequired   bool       `json:"action_required" ts:"?"`
 	ActionRequiredAt *time.Time `json:"action_required_at,omitempty"`
 	ActionURL        string     `json:"action_url,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// DocumentURL is the signed public download link of the invoice's Mushak-6.3 / tax-invoice PDF (English labels) and
+	// DocumentURLs the link per label language ({"bn": …, "en": …}); Bangladesh invoices only, response only, never
+	// stored (mushak.go; E13, 2026-12-23).
+	DocumentURL  string            `json:"document_url,omitempty"`
+	DocumentURLs map[string]string `json:"document_urls,omitempty" ts:"Partial<Record<'bn' | 'en', string>>"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
 }
 
 // Amount is the invoice total.
@@ -358,7 +382,7 @@ type DunningEvent struct {
 	ID             uuid.UUID      `json:"id"`
 	SubscriptionID uuid.UUID      `json:"subscription_id"`
 	InvoiceID      *uuid.UUID     `json:"invoice_id,omitempty"`
-	Kind           string         `json:"kind"`
+	Kind           DunKind        `json:"kind"`
 	Step           int            `json:"step"`
 	Details        map[string]any `json:"details,omitempty"`
 	OccurredAt     time.Time      `json:"occurred_at"`
@@ -368,7 +392,7 @@ type DunningEvent struct {
 type Notification struct {
 	ID          uuid.UUID   `json:"id"`
 	Kind        string      `json:"kind"`
-	Severity    string      `json:"severity"`
+	Severity    Severity    `json:"severity"`
 	Title       string      `json:"title"`
 	Body        string      `json:"body"`
 	InvoiceID   *uuid.UUID  `json:"invoice_id,omitempty"`
@@ -514,11 +538,11 @@ func suspendAt(sub Subscription, cfg Settings) *time.Time {
 
 // Banner is what the console shows above every page.
 type Banner struct {
-	State     string     `json:"state"`              // Banner*
-	Severity  string     `json:"severity,omitempty"` // info | warning | critical
-	Message   string     `json:"message,omitempty"`
-	InvoiceID *uuid.UUID `json:"invoice_id,omitempty"`
-	PayURL    string     `json:"pay_url,omitempty"`
+	State     BannerState `json:"state"`                                                   // Banner*
+	Severity  string      `json:"severity,omitempty" ts:"'critical' | 'info' | 'warning'"` // info | warning | critical
+	Message   string      `json:"message,omitempty"`
+	InvoiceID *uuid.UUID  `json:"invoice_id,omitempty"`
+	PayURL    string      `json:"pay_url,omitempty"`
 	// ActionURL: the open invoice's card payment waits for the owner's confirmation (3-D Secure) on the provider's
 	// hosted page (then PayURL is the same link). Added 2026-12-03 (BUG-0567).
 	ActionURL string     `json:"action_url,omitempty"`

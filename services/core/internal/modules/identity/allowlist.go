@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // The console access allow-list (founders' A-14, 2026-12-07: "only allow-listed tester emails reach the console,
@@ -128,13 +129,7 @@ func (s *service) AllowlistRemove(ctx context.Context, emails []string) (int, er
 
 // AllowlistList returns the whole list (oldest first) and whether it gates sign-in now.
 func (s *service) AllowlistList(ctx context.Context) ([]AllowlistEntry, error) {
-	var out []AllowlistEntry
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		out, err = listAllowlist(ctx, tx, nil)
-		return err
-	})
-	return out, err
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]AllowlistEntry, error) { return listAllowlist(ctx, tx, nil) })
 }
 
 func listAllowlist(ctx context.Context, tx pgx.Tx, only []string) ([]AllowlistEntry, error) {
@@ -144,20 +139,10 @@ func listAllowlist(ctx context.Context, tx pgx.Tx, only []string) ([]AllowlistEn
 		q += ` WHERE email = ANY($1::citext[])`
 		args = append(args, only)
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY created_at, email`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []AllowlistEntry{}
-	for rows.Next() {
-		var e AllowlistEntry
-		if err := rows.Scan(&e.Email, &e.Note, &e.AddedBy, &e.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (e AllowlistEntry, err error) {
+		err = row.Scan(&e.Email, &e.Note, &e.AddedBy, &e.CreatedAt)
+		return e, err
+	}, q+` ORDER BY created_at, email`, args...)
 }
 
 func normEmails(emails []string) ([]string, error) {

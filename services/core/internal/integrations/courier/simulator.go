@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -36,19 +35,24 @@ import (
 // restart (multi-process dev, seeded data): the timeline is recomputed from the
 // id. The in-memory map only adds overrides and inspection (Parcels()).
 //
-// Overrides: SetHistory, SetStatus, FailWith.
+// Overrides: SetHistory, SetStatus, FailWith, LoseBookingAnswers, FindStatusOnly, RefuseTakenRefs, Before, After.
 type Simulator struct {
 	name   string
 	clk    clock.Clock
 	secret string
 
-	mu       sync.Mutex
-	order    []string              // tracking ids in booking order
-	parcels  map[string]*simParcel // tracking id -> parcel
-	byRef    map[string]string     // merchant ref + recipient phone -> tracking id (see refKey)
-	history  map[string]History    // phone -> override
-	lookups  []string              // phones looked up (in order)
-	failures map[string]error      // op -> error
+	mu         sync.Mutex
+	order      []string              // tracking ids in booking order
+	parcels    map[string]*simParcel // tracking id -> parcel
+	byRef      map[string]string     // merchant ref + recipient phone -> tracking id (see refKey)
+	history    map[string]History    // phone -> override
+	lookups    []string              // phones looked up (in order)
+	failures   ikit.Failures         // op -> error
+	lost       []bool                // the next bookings whose answer is lost (BookingUnknown): whether each was booked first
+	statusOnly bool                  // FindParcel answers the status alone, as Steadfast's lookup does
+	refuse     bool                  // CreateParcel refuses a merchant ref it booked, as Steadfast does
+	before     map[string]func()     // op -> the step a test runs as the next op starts
+	after      map[string]func()     // op -> the step a test runs as the next op returns
 }
 
 type simParcel struct {
@@ -60,30 +64,82 @@ type simParcel struct {
 
 // NewSimulator builds a simulator for cfg.Name (default "simulator").
 func NewSimulator(cfg ikit.Config) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	name := cfg.Name
-	if name == "" {
-		name = ikit.SimulatorName
-	}
+	clk := cfg.ClockOrReal()
+	name := cfg.NameOr(ikit.SimulatorName)
 	return &Simulator{name: name, clk: clk, secret: cfg.WebhookSecret, parcels: map[string]*simParcel{},
-		byRef: map[string]string{}, history: map[string]History{}, failures: map[string]error{}}
+		byRef: map[string]string{}, history: map[string]History{}, failures: map[string]error{}, before: map[string]func(){},
+		after: map[string]func(){}}
 }
 
 // Name implements Provider.
 func (s *Simulator) Name() string { return s.name }
 
-// FailWith makes op ("create", "track", "cancel", "history") fail with err until cleared with nil.
+// FailWith makes op ("create", "track", "cancel", "history", "find") fail with err until cleared with nil.
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
+	s.failures.Set(op, err)
+}
+
+// LoseBookingAnswers makes the next bookings fail as if the courier's answer was lost (BookingUnknown), one per value:
+// true books the parcel before the answer is lost (a connection dropped after the courier booked it), false does not
+// (a 5xx before it did).
+func (s *Simulator) LoseBookingAnswers(booked ...bool) {
+	s.mu.Lock()
+	s.lost = append(s.lost, booked...)
+	s.mu.Unlock()
+}
+
+// FindStatusOnly makes FindParcel answer as Steadfast's lookup does: the parcel's status, not its tracking id.
+func (s *Simulator) FindStatusOnly(on bool) {
+	s.mu.Lock()
+	s.statusOnly = on
+	s.mu.Unlock()
+}
+
+// RefuseTakenRefs makes CreateParcel refuse a merchant ref it already booked, as Steadfast does ("the invoice has
+// already been taken"), instead of answering the parcel booked under it.
+func (s *Simulator) RefuseTakenRefs(on bool) {
+	s.mu.Lock()
+	s.refuse = on
+	s.mu.Unlock()
+}
+
+// Before runs f (once) as the next op ("create", "find") starts, before it books or looks: what a test interleaves
+// with a booking or a lookup.
+func (s *Simulator) Before(op string, f func()) {
+	s.mu.Lock()
+	s.before[op] = f
+	s.mu.Unlock()
+}
+
+// After runs f (once) as the next op ("create", "find") returns, its answer made: what a test interleaves after a
+// booking or a lookup.
+func (s *Simulator) After(op string, f func()) {
+	s.mu.Lock()
+	s.after[op] = f
+	s.mu.Unlock()
+}
+
+// then runs the step a test set to follow op (s.mu not held).
+func (s *Simulator) then(op string) {
+	s.mu.Lock()
+	f := s.after[op]
+	delete(s.after, op)
+	s.mu.Unlock()
+	if f != nil {
+		f()
 	}
-	s.failures[op] = err
+}
+
+// interleave runs the step a test set for op (s.mu held, and released while the step runs).
+func (s *Simulator) interleave(op string) {
+	if f := s.before[op]; f != nil {
+		delete(s.before, op)
+		s.mu.Unlock()
+		f()
+		s.mu.Lock()
+	}
 }
 
 // SetHistory overrides CustomerHistory for phone.
@@ -181,8 +237,10 @@ func feeFor(dhaka bool) int64 {
 
 // CreateParcel implements Provider.
 func (s *Simulator) CreateParcel(ctx context.Context, req ParcelRequest) (Parcel, error) {
+	defer s.then("create")
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.interleave("create")
 	if err := s.failures["create"]; err != nil {
 		return Parcel{}, err
 	}
@@ -202,7 +260,20 @@ func (s *Simulator) CreateParcel(ctx context.Context, req ParcelRequest) (Parcel
 	if len(fes) > 0 {
 		return Parcel{}, apperr.Invalid("invalid parcel", fes...)
 	}
+	lost, booked := len(s.lost) > 0, false
+	if lost {
+		booked, s.lost = s.lost[0], s.lost[1:]
+		if !booked {
+			return Parcel{}, reached{ikit.Unavailable(s.name, errors.New("HTTP 502"))}
+		}
+	}
 	if tid, ok := s.byRef[refKey(req)]; ok {
+		switch {
+		case lost: // the courier answered the taken ref (its parcel, or a refusal), and the answer was lost
+			return Parcel{}, s.cutOff()
+		case s.refuse:
+			return Parcel{}, apperr.Unprocessable("courier_rejected", s.name+": the invoice has already been taken")
+		}
 		return s.parcels[tid].Parcel, nil
 	}
 	now := s.clk.Now()
@@ -218,7 +289,35 @@ func (s *Simulator) CreateParcel(ctx context.Context, req ParcelRequest) (Parcel
 	s.parcels[tid] = p
 	s.byRef[refKey(req)] = tid
 	s.order = append(s.order, tid)
+	if lost {
+		return Parcel{}, s.cutOff()
+	}
 	return p.Parcel, nil
+}
+
+// cutOff is a booking's answer lost after the courier made it.
+func (s *Simulator) cutOff() error {
+	return reached{ikit.Unavailable(s.name, errors.New("the answer was cut off: unexpected EOF"))}
+}
+
+// FindParcel implements ParcelFinder: the parcel booked under req's merchant ref and recipient phone (refKey).
+func (s *Simulator) FindParcel(ctx context.Context, req ParcelRequest) (Parcel, error) {
+	defer s.then("find")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.interleave("find")
+	if err := s.failures["find"]; err != nil {
+		return Parcel{}, err
+	}
+	tid, ok := s.byRef[refKey(req)]
+	if !ok {
+		return Parcel{}, ErrNoParcel
+	}
+	p := s.parcels[tid].Parcel
+	if s.statusOnly {
+		p = Parcel{Provider: p.Provider, MerchantRef: p.MerchantRef, Status: p.Status, Currency: p.Currency}
+	}
+	return p, nil
 }
 
 // refKey is the booking idempotency key. A live courier deduplicates merchant refs per merchant
@@ -387,27 +486,16 @@ func (s *Simulator) StatusWebhook(trackingID, status string) ([]byte, http.Heade
 	if status == StatusReturned {
 		wb.Reason = ReasonRefused
 	}
-	body, _ := json.Marshal(wb)
-	h := http.Header{}
-	h.Set("Content-Type", "application/json")
-	if s.secret != "" {
-		h.Set(ikit.SignatureHeader, "sha256="+ikit.SignHex(s.secret, body))
-	}
+	body, h := ikit.SignedJSON(s.secret, wb)
 	return body, h, nil
 }
 
 // ParseStatusWebhook implements Provider (verifies X-Owletly-Signature when a secret is configured).
 func (s *Simulator) ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate, error) {
-	signed := false
-	if s.secret != "" {
-		if !ikit.VerifyHex(s.secret, body, h.Get(ikit.SignatureHeader)) {
-			return StatusUpdate{}, apperr.Unauthorized("invalid webhook signature")
-		}
-		signed = true
-	}
 	var wb webhookBody
-	if err := json.Unmarshal(body, &wb); err != nil {
-		return StatusUpdate{}, apperr.BadRequest("invalid_payload", err.Error())
+	signed, err := ikit.ParseSigned(s.secret, body, h, &wb)
+	if err != nil {
+		return StatusUpdate{}, err
 	}
 	if wb.TrackingID == "" || wb.Status == "" {
 		return StatusUpdate{}, apperr.BadRequest("invalid_payload", "tracking_id and status are required")
@@ -417,10 +505,4 @@ func (s *Simulator) ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate
 }
 
 // AsSimulator returns p as *Simulator (tests).
-func AsSimulator(p Provider) (*Simulator, error) {
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("courier: provider is not a simulator")
-	}
-	return s, nil
-}
+func AsSimulator(p Provider) (*Simulator, error) { return ikit.AsSimulator[*Simulator]("courier", p) }

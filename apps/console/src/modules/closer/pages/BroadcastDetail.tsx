@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CalendarClock, Ban, FileText, Pencil, Send, Trash2 } from 'lucide-react'
-import type { Page, ProblemError } from '@owletly/sdk'
 import { closer, closerKeys, type Recipient, type RecipientStatus } from '@owletly/sdk/modules/closer'
-import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -18,6 +17,7 @@ import {
   KeyValue,
   PageContainer,
   PageHeader,
+  SectionCard,
   Skeleton,
   Tabs,
   TabList,
@@ -27,6 +27,7 @@ import {
   useToast,
   type Column,
 } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { ChannelName } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
@@ -35,10 +36,10 @@ import { ProblemNotice, problemMessage } from '../components/ProblemNotice'
 import { BROADCAST_STATUS, RECIPIENT_STATUS, skipReasonLabel } from '../lib/labels'
 import { PERM, usePermissions, useTeam } from '../lib/permissions'
 import { langOf } from '../lib/text'
-import { useNow } from '../lib/time'
 import { BroadcastForm } from '../broadcasts/BroadcastForm'
 import { audienceSummary } from '../broadcasts/audience'
 import { DeliveryBar, countsOf } from '../broadcasts/DeliveryBar'
+import { useNow } from '../../../lib/hooks'
 
 const RECIPIENT_FILTERS = [
   { value: '', label: 'Everyone' },
@@ -49,14 +50,9 @@ const RECIPIENT_FILTERS = [
 ]
 
 function Recipients({ id, live }: { id: string; live: boolean }) {
-  const client = useOwletlyClient()
   const [status, setStatus] = useState('')
   const params = status ? { status: status as RecipientStatus } : {}
-  const q = useInfiniteQuery<Page<Recipient>, ProblemError, InfiniteData<Page<Recipient>>, readonly unknown[], string | null>({
-    queryKey: [...closerKeys.recipients(id), params],
-    queryFn: ({ pageParam, signal }) => closer.listRecipients(client, id, { ...params, limit: 50, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (p) => p.next_cursor,
+  const q = usePagedQuery([...closerKeys.recipients(id), params], (c, cursor, signal) => closer.listRecipients(c, id, { ...params, limit: 50, cursor }, { signal }), {
     refetchInterval: live ? 4000 : false,
   })
   const columns: Column<Recipient>[] = [
@@ -117,9 +113,7 @@ function Recipients({ id, live }: { id: string; live: boolean }) {
           loading={q.isPending}
           getRowId={(r) => r.id}
           density="compact"
-          hasMore={q.hasNextPage}
-          onLoadMore={() => void q.fetchNextPage()}
-          loadingMore={q.isFetchingNextPage}
+          {...pagingProps(q)}
           caption="Recipients"
           empty={<p className="text-center text-sm text-fg-subtle">{status ? 'Nobody with this status.' : 'Recipients are listed once the broadcast starts sending.'}</p>}
         />
@@ -144,7 +138,7 @@ export function Component() {
   const { toast } = useToast()
   const perms = usePermissions()
   const team = useTeam()
-  const now = useNow()
+  const now = useNow(30_000)
   const [editing, setEditing] = useState(false)
   const [confirm, setConfirm] = useState<'send' | 'schedule' | 'cancel' | 'delete' | null>(null)
   const q = useOwletlyQuery(closerKeys.broadcast(broadcastId), (c, { signal }) => closer.getBroadcast(c, broadcastId, { signal }), {
@@ -331,56 +325,50 @@ export function Component() {
           </div>
 
           <div className="flex min-w-0 flex-col gap-6">
-            <Card>
-              <CardHeader title="Message" />
-              <CardBody className="flex flex-col gap-4">
-                {b.body ? (
-                  <p lang={langOf(b.body)} className="whitespace-pre-wrap rounded-2xl rounded-bl-md border border-line bg-surface-2/60 px-3.5 py-2.5 text-sm text-fg">
-                    {b.body}
-                  </p>
-                ) : (
-                  <p className="text-sm text-fg-subtle">No message text: only the template is sent.</p>
-                )}
-                {b.template_name ? (
-                  <p className="flex items-start gap-2 text-sm text-fg-muted">
-                    <FileText className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      WhatsApp template <span className="font-mono text-xs text-fg">{b.template_name}</span> ({b.template_language || 'en'})
-                      {b.template_params.length ? `, with ${b.template_params.join(', ')}` : ''}
-                    </span>
-                  </p>
-                ) : null}
-              </CardBody>
-            </Card>
-            <Card>
-              <CardHeader title="Audience and timing" />
-              <CardBody>
-                <KeyValue
-                  items={[
-                    { label: 'Who', value: audienceSummary(b) },
-                    {
-                      label: 'Size now',
-                      value: preview.isError
-                        ? problemMessage(preview.error)
-                        : audienceCount !== undefined
-                          ? `${audienceCount.toLocaleString('en-IN')} ${audienceCount === 1 ? 'person' : 'people'}${preview.data?.capped ? ' (capped)' : ''}`
-                          : editable
-                            ? perms.can(PERM.broadcastManage)
-                              ? '…'
-                              : 'Counted when it sends'
-                            : `${counts.recipients.toLocaleString('en-IN')} at send time`,
-                    },
-                    { label: 'Channel', value: b.channel === 'any' ? 'Where each person last wrote' : <ChannelName channel={b.channel} /> },
-                    {
-                      label: 'Planned for',
-                      value: b.scheduled_at ? <DateTime value={b.scheduled_at} /> : b.status === 'draft' ? 'When you press Send' : b.started_at ? 'Sent right away' : '—',
-                    },
-                    { label: 'Started', value: b.started_at ? <DateTime value={b.started_at} /> : null },
-                    { label: 'Finished', value: b.finished_at ? <DateTime value={b.finished_at} /> : null },
-                  ]}
-                />
-              </CardBody>
-            </Card>
+            <SectionCard title="Message" bodyClassName="flex flex-col gap-4">
+              {b.body ? (
+                <p lang={langOf(b.body)} className="whitespace-pre-wrap rounded-2xl rounded-bl-md border border-line bg-surface-2/60 px-3.5 py-2.5 text-sm text-fg">
+                  {b.body}
+                </p>
+              ) : (
+                <p className="text-sm text-fg-subtle">No message text: only the template is sent.</p>
+              )}
+              {b.template_name ? (
+                <p className="flex items-start gap-2 text-sm text-fg-muted">
+                  <FileText className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    WhatsApp template <span className="font-mono text-xs text-fg">{b.template_name}</span> ({b.template_language || 'en'})
+                    {b.template_params.length ? `, with ${b.template_params.join(', ')}` : ''}
+                  </span>
+                </p>
+              ) : null}
+            </SectionCard>
+            <SectionCard title="Audience and timing">
+              <KeyValue
+                items={[
+                  { label: 'Who', value: audienceSummary(b) },
+                  {
+                    label: 'Size now',
+                    value: preview.isError
+                      ? problemMessage(preview.error)
+                      : audienceCount !== undefined
+                        ? `${audienceCount.toLocaleString('en-IN')} ${audienceCount === 1 ? 'person' : 'people'}${preview.data?.capped ? ' (capped)' : ''}`
+                        : editable
+                          ? perms.can(PERM.broadcastManage)
+                            ? '…'
+                            : 'Counted when it sends'
+                          : `${counts.recipients.toLocaleString('en-IN')} at send time`,
+                  },
+                  { label: 'Channel', value: b.channel === 'any' ? 'Where each person last wrote' : <ChannelName channel={b.channel} /> },
+                  {
+                    label: 'Planned for',
+                    value: b.scheduled_at ? <DateTime value={b.scheduled_at} /> : b.status === 'draft' ? 'When you press Send' : b.started_at ? 'Sent right away' : '—',
+                  },
+                  { label: 'Started', value: b.started_at ? <DateTime value={b.started_at} /> : null },
+                  { label: 'Finished', value: b.finished_at ? <DateTime value={b.finished_at} /> : null },
+                ]}
+              />
+            </SectionCard>
             <p className="text-xs text-fg-subtle">
               Offers go only to contacts who opted in. On Messenger and Instagram they reach people who wrote in the last 24 hours; WhatsApp needs an approved template beyond that.
             </p>

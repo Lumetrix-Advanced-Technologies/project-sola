@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Landmark, Scale } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -7,20 +7,17 @@ import { connect, connectKeys, payoutBalances, type ClearingView, type Payout, t
 import {
   Badge,
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   Checkbox,
   DataTable,
   DateTime,
-  Dialog,
   Drawer,
-  Field,
-  Input,
+  FormDialog,
   KeyValue,
   Money,
+  SectionCard,
   SkeletonText,
   StatusPill,
+  TextField,
   useToast,
   type Column,
 } from '@owletly/ui'
@@ -97,57 +94,54 @@ export default function MoneyTab({ connection: c, canManage }: DetailProps) {
 
       <Settlements connection={c} canManage={canManage} />
 
-      <Card>
-        <CardHeader
-          title={`What ${name} still owes you`}
-          description={view ? `Clearing account ${view.account_code}` : undefined}
-          actions={
-            view && view.orders.length > 0 ? (
-              <Button size="sm" icon={<Scale />} disabled={!canManage} title={!canManage ? NO_PERMISSION : undefined} onClick={() => setSettling(true)}>
-                Record a settlement
-              </Button>
-            ) : null
-          }
-        />
-        <CardBody>
-          {clearing.isPending ? (
-            <SkeletonText lines={3} label="Loading the clearing balance" />
-          ) : clearing.isError ? (
-            <ProblemNotice error={clearing.error} compact onRetry={() => void clearing.refetch()} />
-          ) : !view ? (
-            <p className="text-sm text-fg-muted">Nothing collected by {name} yet.</p>
-          ) : (
-            <div className="flex flex-col gap-4">
-              <LedgerNote view={view} platformName={name} />
-              <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
-                <Stat label="Owed to you" value={<Money minor={view.outstanding_minor} currency={currency} />} hint={`${view.orders.length} ${view.orders.length === 1 ? 'order' : 'orders'}`} />
-                <Stat
-                  label={view.books_available ? 'Ledger balance' : 'Balance from orders'}
-                  value={<Money minor={view.balance_minor} currency={currency} />}
-                  hint={view.books_available ? 'In books' : 'Not read from books'}
-                />
-                <Stat label="Oldest unpaid" value={view.orders.length ? `${view.oldest_days} ${view.oldest_days === 1 ? 'day' : 'days'}` : '—'} tone={view.oldest_days > 30 ? 'down' : view.oldest_days > 14 ? 'degraded' : undefined} />
-                <Stat
-                  label="Not explained"
-                  value={<Money minor={view.unexplained_minor} currency={currency} />}
-                  hint={view.unexplained_minor > 0 ? 'More than its orders explain' : view.unexplained_minor < 0 ? 'More paid out than collected' : 'Everything matches'}
-                  tone={view.unexplained_minor ? 'degraded' : undefined}
-                />
-              </dl>
-              {view.outstanding_minor > 0 ? <Ageing view={view} currency={currency} /> : <p className="text-sm text-fg-muted">Nothing outstanding: every collected order is settled.</p>}
-              <p className="text-xs text-fg-subtle">{clearingBasis(view, name)}</p>
-              {Object.keys(view.by_method).length ? (
-                <p className="text-xs text-fg-subtle">
-                  By payment method:{' '}
-                  {Object.entries(view.by_method)
-                    .map(([m, v]) => `${m.replace(/_/g, ' ')} ${(v / 100).toLocaleString('en-IN')}`)
-                    .join(' · ')}
-                </p>
-              ) : null}
-            </div>
-          )}
-        </CardBody>
-      </Card>
+      <SectionCard
+        title={`What ${name} still owes you`}
+        description={view ? `Clearing account ${view.account_code}` : undefined}
+        actions={
+          view && view.orders.length > 0 ? (
+            <Button size="sm" icon={<Scale />} disabled={!canManage} title={!canManage ? NO_PERMISSION : undefined} onClick={() => setSettling(true)}>
+              Record a settlement
+            </Button>
+          ) : null
+        }
+      >
+        {clearing.isPending ? (
+          <SkeletonText lines={3} label="Loading the clearing balance" />
+        ) : clearing.isError ? (
+          <ProblemNotice error={clearing.error} compact onRetry={() => void clearing.refetch()} />
+        ) : !view ? (
+          <p className="text-sm text-fg-muted">Nothing collected by {name} yet.</p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <LedgerNote view={view} platformName={name} />
+            <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              <Stat label="Owed to you" value={<Money minor={view.outstanding_minor} currency={currency} />} hint={`${view.orders.length} ${view.orders.length === 1 ? 'order' : 'orders'}`} />
+              <Stat
+                label={view.books_available ? 'Ledger balance' : 'Balance from orders'}
+                value={<Money minor={view.balance_minor} currency={currency} />}
+                hint={view.books_available ? 'In books' : 'Not read from books'}
+              />
+              <Stat label="Oldest unpaid" value={view.orders.length ? `${view.oldest_days} ${view.oldest_days === 1 ? 'day' : 'days'}` : '—'} tone={view.oldest_days > 30 ? 'down' : view.oldest_days > 14 ? 'degraded' : undefined} />
+              <Stat
+                label="Not explained"
+                value={<Money minor={view.unexplained_minor} currency={currency} />}
+                hint={view.unexplained_minor > 0 ? 'More than its orders explain' : view.unexplained_minor < 0 ? 'More paid out than collected' : 'Everything matches'}
+                tone={view.unexplained_minor ? 'degraded' : undefined}
+              />
+            </dl>
+            {view.outstanding_minor > 0 ? <Ageing view={view} currency={currency} /> : <p className="text-sm text-fg-muted">Nothing outstanding: every collected order is settled.</p>}
+            <p className="text-xs text-fg-subtle">{clearingBasis(view, name)}</p>
+            {Object.keys(view.by_method).length ? (
+              <p className="text-xs text-fg-subtle">
+                By payment method:{' '}
+                {Object.entries(view.by_method)
+                  .map(([m, v]) => `${m.replace(/_/g, ' ')} ${(v / 100).toLocaleString('en-IN')}`)
+                  .join(' · ')}
+              </p>
+            ) : null}
+          </div>
+        )}
+      </SectionCard>
 
       <section aria-labelledby="payouts-h" className="flex flex-col gap-3">
         <h2 id="payouts-h" className="flex items-center gap-2 text-md font-semibold text-fg">
@@ -313,73 +307,59 @@ function SettleDialog({ connectionId, view, platformName, onClose }: { connectio
     fees: feesMinor === null ? 'An amount such as 120 or 120.50.' : feesMinor > total && picked.size ? 'Fees cannot be more than the orders’ total.' : null,
     ref: touched && !ref.trim() ? 'Enter the gateway’s settlement or bank reference.' : null,
   }
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  function submit() {
     setTouched(true)
     if (picked.size === 0 || feesMinor === null || !ref.trim() || (feesMinor ?? 0) > total) return
     settle.mutate({ external_order_ids: [...picked], fees_minor: feesMinor || undefined, reference: ref.trim(), settled_at: date ? new Date(`${date}T12:00:00Z`).toISOString() : undefined })
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !settle.isPending && onClose()}
       size="lg"
       title="Record a settlement"
       description={`For money a payment gateway paid you directly for ${platformName} orders (for example a bKash app on your store), outside a ${platformName} payout.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={settle.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="settle" variant="primary" loading={settle.isPending}>
-            Book settlement
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel="Book settlement"
+      pending={settle.isPending}
+      onSubmit={submit}
     >
-      <form id="settle" onSubmit={submit} noValidate className="flex flex-col gap-4 pb-2">
-        <fieldset>
-          <legend className="text-sm font-medium text-fg">Orders paid</legend>
-          {errs.orders ? <p className="text-sm text-down">{errs.orders}</p> : null}
-          <ul className="mt-2 max-h-60 overflow-y-auto rounded-lg border border-line">
-            {view.orders.map((o) => (
-              <li key={o.order_link_id} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
-                <Checkbox
-                  checked={picked.has(o.external_order_id)}
-                  onChange={() =>
-                    setPicked((s) => {
-                      const n = new Set(s)
-                      if (n.has(o.external_order_id)) n.delete(o.external_order_id)
-                      else n.add(o.external_order_id)
-                      return n
-                    })
-                  }
-                  label={o.external_number || o.external_order_id}
-                  description={`${o.payment_method ? `${o.payment_method.replace(/_/g, ' ')} · ` : ''}${o.age_days} ${o.age_days === 1 ? 'day' : 'days'} old`}
-                  className="flex-1"
-                />
-                <Money minor={o.amount_minor} currency={o.currency} />
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1.5 text-sm text-fg-muted" aria-live="polite">
-            Selected: <Money minor={total} currency={view.currency} />
-          </p>
-        </fieldset>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Fees the gateway kept" help={`In ${view.currency}`} error={errs.fees ?? fieldError(settle.error, 'fees_minor')}>
-            <Input value={fees} onChange={(e) => setFees(e.target.value)} inputMode="decimal" placeholder="0" />
-          </Field>
-          <Field label="Reference" required error={errs.ref ?? fieldError(settle.error, 'reference')}>
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={120} />
-          </Field>
-          <Field label="Settled on" help="Empty = today" error={fieldError(settle.error, 'settled_at')}>
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </Field>
-        </div>
-        <p className="text-xs text-fg-subtle">Books: your bank and the fees are debited, {platformName}’s clearing account is credited. Owletly never moves the money itself.</p>
-        {settle.isError && !fieldError(settle.error, 'fees_minor', 'reference', 'settled_at') ? <ProblemNotice error={settle.error} compact /> : null}
-      </form>
-    </Dialog>
+      <fieldset>
+        <legend className="text-sm font-medium text-fg">Orders paid</legend>
+        {errs.orders ? <p className="text-sm text-down">{errs.orders}</p> : null}
+        <ul className="mt-2 max-h-60 overflow-y-auto rounded-lg border border-line">
+          {view.orders.map((o) => (
+            <li key={o.order_link_id} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
+              <Checkbox
+                checked={picked.has(o.external_order_id)}
+                onChange={() =>
+                  setPicked((s) => {
+                    const n = new Set(s)
+                    if (n.has(o.external_order_id)) n.delete(o.external_order_id)
+                    else n.add(o.external_order_id)
+                    return n
+                  })
+                }
+                label={o.external_number || o.external_order_id}
+                description={`${o.payment_method ? `${o.payment_method.replace(/_/g, ' ')} · ` : ''}${o.age_days} ${o.age_days === 1 ? 'day' : 'days'} old`}
+                className="flex-1"
+              />
+              <Money minor={o.amount_minor} currency={o.currency} />
+            </li>
+          ))}
+        </ul>
+        <p className="mt-1.5 text-sm text-fg-muted" aria-live="polite">
+          Selected: <Money minor={total} currency={view.currency} />
+        </p>
+      </fieldset>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField label="Fees the gateway kept" help={`In ${view.currency}`} error={errs.fees ?? fieldError(settle.error, 'fees_minor')} value={fees} onChange={(e) => setFees(e.target.value)} inputMode="decimal" placeholder="0" />
+        <TextField label="Reference" required error={errs.ref ?? fieldError(settle.error, 'reference')} value={ref} onChange={(e) => setRef(e.target.value)} maxLength={120} />
+        <TextField label="Settled on" help="Empty = today" error={fieldError(settle.error, 'settled_at')} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      <p className="text-xs text-fg-subtle">Books: your bank and the fees are debited, {platformName}’s clearing account is credited. Owletly never moves the money itself.</p>
+      {settle.isError && !fieldError(settle.error, 'fees_minor', 'reference', 'settled_at') ? <ProblemNotice error={settle.error} compact /> : null}
+    </FormDialog>
   )
 }

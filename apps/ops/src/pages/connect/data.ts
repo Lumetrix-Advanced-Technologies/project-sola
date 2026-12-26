@@ -1,7 +1,8 @@
 import { ops, opsKeys } from '@owletly/sdk/modules/ops'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { useAccessReason } from '../../lib/access'
-import { connectKeys, connectReads, type InboxQuery, type OrderLinkFilter, type RunsQuery } from '../../lib/connectReads'
+import { connectKeys, connectReads, type InboxQuery, type RunsQuery } from '../../lib/connectReads'
+import { type OrderLinkFilter } from '../../lib/connectRuns'
 import { useAuditedQuery } from '../../lib/audited'
 import { useAuditedPaged, usePaged } from '../../lib/paged'
 

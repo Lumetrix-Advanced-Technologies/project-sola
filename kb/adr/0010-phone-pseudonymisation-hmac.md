@@ -89,6 +89,14 @@ Rules:
   evidence) in fraud-scoring.md §7.2.
 * Startup check: in `prod`, owletly-core refuses to start if `OWLETLY_PII_PEPPER` is empty, shorter than
   32 bytes, or equals the documented dev value.
+* *Rotation, built 2026-12-23 (beta E10):* `OWLETLY_PII_PEPPER` may be a ring `<version>:<pepper>,<old version>:<old
+  pepper>` (`platform/keyring`; `config.PIIPepper` is the first entry, `PIIPepperVersion` its version, `PepperFor` reads
+  a retired one); every secret of the ring is held to the bar above (`TestPIIPepperRing`). crm stamps each contact's
+  pseudonym with the version it was derived with and its rewrap job (`crm.pepper_rewrap`, hourly and at every worker
+  start; the global action `crm.rewrap_pepper` runs it now) re-derives `phone_hmac` from the tenant table and moves the
+  row to the current version, idempotently, across workspaces; erased contacts keep their old pseudonym and are counted
+  (`TestPepperRotationRewrapsContacts`). The shield network ledger and sales' events still label every key version 1
+  (reported with the same phase): rule 4's dual read for the network tables is not built yet.
 
 ## Pros and Cons of the Options
 

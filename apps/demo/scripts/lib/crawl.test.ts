@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bodyHash, fixtureKey, lookup, writeKey, type RecordedResponse } from '../../src/fixtures.ts'
 import { Scrubber } from '../../src/scrub.ts'
+import { pathOf } from './crawl.ts'
 import {
   Capture,
   HOLD_BINDING,
@@ -11,7 +12,6 @@ import {
   installWalkGuard,
   keyFor,
   outsideBlocker,
-  pathOf,
   readOnlyWrite,
   recordedAs,
   risky,
@@ -20,7 +20,7 @@ import {
   shapeOf,
   timeboxed,
   walkable,
-} from './crawl.ts'
+} from './capture'
 
 const ROOT = join(import.meta.dirname, '../../../..')
 const ok = (body: unknown): RecordedResponse => ({ status: 200, type: 'application/json', body })

@@ -23,7 +23,7 @@ describe('console module registry', () => {
     const groups = buildNavGroups(MODULES)
     expect(groups.map((g) => g.product)).toEqual(['erp', 'keeper', 'live', 'edu', 'xr'])
     const erp = groups.find((g) => g.product === 'erp')
-    expect(erp?.items.map((i) => i.label)).toEqual(['Accounts', 'Stock', 'Order risk', 'Profit'])
+    expect(erp?.items.map((i) => i.label)).toEqual(['Accounts', 'Stock', 'Point of sale', 'Order risk', 'Profit'])
     const keeper = groups.find((g) => g.product === 'keeper')
     expect(keeper?.items.map((i) => [i.moduleId, i.label])).toEqual([
       ['closer', 'Inbox'],
@@ -31,6 +31,7 @@ describe('console module registry', () => {
       ['sales', 'Sales'],
       ['checkout', 'Checkout links'],
       ['play', 'Games'],
+      ['pilot', 'Autopilot'],
     ])
     expect(groups.find((g) => g.product === 'edu')?.items.map((i) => [i.moduleId, i.to])).toEqual([['edu', '/edu']])
     expect(groups.find((g) => g.product === 'xr')?.items.map((i) => i.moduleId)).toEqual(['try'])

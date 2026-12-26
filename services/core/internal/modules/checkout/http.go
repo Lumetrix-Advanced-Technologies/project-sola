@@ -1,6 +1,7 @@
 package checkout
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -46,93 +47,45 @@ func (m *Module) Routes(r chi.Router) {
 
 // getShop answers the shop's details, published policies and setup checklist (BUG-0600).
 func (m *Module) getShop(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.Shop(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.Shop)
 }
 
 // shopTemplates answers the plain policy templates, filled with the shop's details (?lang=en|bn).
 func (m *Module) shopTemplates(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.Templates(r.Context(), tid, r.URL.Query().Get("lang"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, func(ctx context.Context, tid uuid.UUID) (PolicyTemplates, error) {
+		return m.svc.Templates(ctx, tid, r.URL.Query().Get("lang"))
+	})
 }
 
 // putShopDetails replaces the shop's legal name, address, phone and e-mail.
 func (m *Module) putShopDetails(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ShopDetailsInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.UpdateShopDetails(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Apply(w, r, http.StatusOK, m.svc.UpdateShopDetails)
 }
 
 // putShopPolicy publishes a new version of one policy.
 func (m *Module) putShopPolicy(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in PublishPolicyInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.PublishPolicy(r.Context(), tid, chi.URLParam(r, "kind"), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Apply(w, r, http.StatusOK, func(ctx context.Context, tid uuid.UUID, in PublishPolicyInput) (ShopView, error) {
+		return m.svc.PublishPolicy(ctx, tid, chi.URLParam(r, "kind"), in)
+	})
 }
 
 // deleteShopPolicy takes a policy off the shop's pages.
 func (m *Module) deleteShopPolicy(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.WithdrawPolicy(r.Context(), tid, chi.URLParam(r, "kind"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, func(ctx context.Context, tid uuid.UUID) (ShopView, error) {
+		return m.svc.WithdrawPolicy(ctx, tid, chi.URLParam(r, "kind"))
+	})
 }
 
 // putSettings changes the checkout settings a workspace owns (merchantSettingKeys); every other key stays with
 // the operator (403 setting_operator_only). Answers with the effective settings.
 func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var patch map[string]any
-	if err := httpx.Decode(r, &patch); err != nil {
+	tid, err := httpx.TenantAndBody(r, &patch)
+	if err != nil {
 		return err
 	}
 	cfg, err := m.svc.UpdateMerchantSettings(r.Context(), tid, patch)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"settings": cfg})
+	return httpx.Reply(w, map[string]any{"settings": cfg}, err)
 }
 
 // publicHeaders hardens every public response: nothing cacheable (the payload is per customer), no
@@ -158,10 +111,7 @@ func metaOf(r *http.Request) reqMeta {
 
 func (m *Module) publicGetLink(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.PublicView(r.Context(), chi.URLParam(r, "token"), metaOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) publicQuote(w http.ResponseWriter, r *http.Request) error {
@@ -170,10 +120,7 @@ func (m *Module) publicQuote(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.Quote(r.Context(), chi.URLParam(r, "token"), in, metaOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) publicSubmit(w http.ResponseWriter, r *http.Request) error {
@@ -194,27 +141,18 @@ func (m *Module) publicSubmit(w http.ResponseWriter, r *http.Request) error {
 // publicRetryPayment opens a new online payment for a pay-first order whose last attempt failed.
 func (m *Module) publicRetryPayment(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.RetryOnline(r.Context(), chi.URLParam(r, "token"), metaOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 // publicChooseCOD switches a pay-first order that was not paid to cash on delivery.
 func (m *Module) publicChooseCOD(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.ChooseCOD(r.Context(), chi.URLParam(r, "token"), metaOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) publicPolicy(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.PublicPolicy(r.Context(), chi.URLParam(r, "token"), chi.URLParam(r, "kind"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) publicConsent(w http.ResponseWriter, r *http.Request) error {
@@ -223,35 +161,25 @@ func (m *Module) publicConsent(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.RecordAdvanceConsent(r.Context(), chi.URLParam(r, "token"), in, metaOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) publicStatus(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.OrderStatus(r.Context(), chi.URLParam(r, "token"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 // ---------------------------------------------------------------------------------------------------
 // Tenant handlers
 // ---------------------------------------------------------------------------------------------------
 
+// listLinks hands the page's limit to List itself (List fetches the extra row).
 func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after linkCursor
-	hasCursor, err := httpx.DecodeCursor(cur, &after)
+	limit, after, err := httpx.PageAfter[linkCursor](r)
 	if err != nil {
 		return err
 	}
@@ -279,11 +207,7 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return apperr.Invalid("invalid filter", apperr.Field("sandbox", "invalid", "sandbox must be true or false"))
 	}
-	var cp *linkCursor
-	if hasCursor {
-		cp = &after
-	}
-	rows, err := m.svc.List(r.Context(), tid, f, cp, limit)
+	rows, err := m.svc.List(r.Context(), tid, f, after, limit)
 	if err != nil {
 		return err
 	}
@@ -300,29 +224,19 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) getLink(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.Get(r.Context(), tid, id, httpx.MustPrincipal(r.Context()).Can(PermLinkManage))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (LinkDetail, error) {
+		return m.svc.Get(ctx, tid, id, httpx.MustPrincipal(ctx).Can(PermLinkManage))
+	})
 }
 
 // CreateLinkRequest is the body of POST /v1/checkout/links (staff-created links: share one in a chat, or
 // send a draft order's confirmation link). Advance-fee and live links are issued by their modules.
 type CreateLinkRequest struct {
-	Purpose        string               `json:"purpose"` // checkout (default) | order_status
+	Purpose        string               `json:"purpose" ts:"'checkout' | 'order_status'"` // checkout (default) | order_status
 	Cart           []contracts.CartLine `json:"cart"`
 	OrderID        *uuid.UUID           `json:"order_id"`
 	ContactID      *uuid.UUID           `json:"contact_id"`
-	Channel        contracts.Channel    `json:"channel"`
+	Channel        contracts.Channel    `json:"channel" ts:"'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'"`
 	TTLMinutes     int                  `json:"ttl_minutes"` // 0 = the link_ttl_hours setting
 	ConversationID string               `json:"conversation_id"`
 	CampaignID     string               `json:"campaign_id"`
@@ -338,58 +252,43 @@ type CreatedLink struct {
 }
 
 func (m *Module) createLink(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in CreateLinkRequest
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	purpose := in.Purpose
-	if purpose == "" {
-		purpose = PurposeCheckout
-	}
-	if purpose != PurposeCheckout && purpose != PurposeOrderStatus {
-		return apperr.Unprocessable("purpose_not_allowed", "staff can create checkout and order_status links; advance-fee and live links are issued by owlERP Shield and owlLIVE")
-	}
-	if in.TTLMinutes < 0 || in.TTLMinutes > 8760*60 {
-		return apperr.Invalid("invalid link", apperr.Field("ttl_minutes", "out_of_range", "ttl_minutes must be between 0 and 525600"))
-	}
-	if err := m.svc.checkReferences(r.Context(), tid, purpose, in); err != nil {
-		return err
-	}
-	li := contracts.LinkInput{Purpose: purpose, OrderID: in.OrderID, ContactID: in.ContactID, Channel: in.Channel,
-		ConversationID: in.ConversationID, Cart: in.Cart, TTL: minutes(in.TTLMinutes)}
-	src := &LinkSource{CampaignID: cleanText(in.CampaignID, maxRefLen), AdID: cleanText(in.AdID, maxRefLen), PostID: cleanText(in.PostID, maxRefLen),
-		Note: cleanText(in.Note, maxNoteLen)}
-	out, err := m.svc.Issue(r.Context(), tid, li, issueOpts{Source: src})
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, CreatedLink{Link: m.svc.view(out.Link, cfg, true), URL: out.URL})
+	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in CreateLinkRequest) (CreatedLink, error) {
+		purpose := in.Purpose
+		if purpose == "" {
+			purpose = PurposeCheckout
+		}
+		if purpose != PurposeCheckout && purpose != PurposeOrderStatus {
+			return CreatedLink{}, apperr.Unprocessable("purpose_not_allowed", "staff can create checkout and order_status links; advance-fee and live links are issued by owlERP Shield and owlLIVE")
+		}
+		if in.TTLMinutes < 0 || in.TTLMinutes > 8760*60 {
+			return CreatedLink{}, apperr.Invalid("invalid link", apperr.Field("ttl_minutes", "out_of_range", "ttl_minutes must be between 0 and 525600"))
+		}
+		if err := m.svc.checkReferences(ctx, tid, purpose, in); err != nil {
+			return CreatedLink{}, err
+		}
+		li := contracts.LinkInput{Purpose: purpose, OrderID: in.OrderID, ContactID: in.ContactID, Channel: in.Channel,
+			ConversationID: in.ConversationID, Cart: in.Cart, TTL: minutes(in.TTLMinutes)}
+		src := &LinkSource{CampaignID: cleanText(in.CampaignID, maxRefLen), AdID: cleanText(in.AdID, maxRefLen), PostID: cleanText(in.PostID, maxRefLen),
+			Note: cleanText(in.Note, maxNoteLen)}
+		out, err := m.svc.Issue(ctx, tid, li, issueOpts{Source: src})
+		if err != nil {
+			return CreatedLink{}, err
+		}
+		cfg, err := m.svc.settings(ctx, tid)
+		if err != nil {
+			return CreatedLink{}, err
+		}
+		return CreatedLink{Link: m.svc.view(out.Link, cfg, true), URL: out.URL}, nil
+	})
 }
 
 func (m *Module) revokeLink(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
+		return err
 	}
 	l, err := m.svc.RevokeOne(r.Context(), tid, id, strings.TrimSpace(in.Reason))
 	if err != nil {
@@ -403,49 +302,40 @@ func (m *Module) revokeLink(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	days, err := httpx.QueryInt(r, "days", 30)
-	if err != nil {
-		return err
-	}
-	if days < 1 || days > 366 {
-		return apperr.Invalid("invalid window", apperr.Field("days", "out_of_range", "days must be between 1 and 366"))
-	}
-	includeSandbox := r.URL.Query().Get("include_sandbox") == "true"
-	out, err := m.svc.Stats(r.Context(), tid, days, includeSandbox)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Call(w, r, func(ctx context.Context, tid uuid.UUID) (Stats, error) {
+		days, err := httpx.QueryInt(r, "days", 30)
+		if err != nil {
+			return Stats{}, err
+		}
+		if days < 1 || days > 366 {
+			return Stats{}, apperr.Invalid("invalid window", apperr.Field("days", "out_of_range", "days must be between 1 and 366"))
+		}
+		return m.svc.Stats(ctx, tid, days, r.URL.Query().Get("include_sandbox") == "true")
+	})
 }
 
 // Meta is the response of GET /v1/checkout/meta: what the console needs to build its forms.
 type Meta struct {
-	Purposes        []string   `json:"purposes"`
-	Creatable       []string   `json:"creatable_purposes"`
-	PaymentMethods  []string   `json:"payment_methods"`
-	Settings        Settings   `json:"settings"`
-	VouchersEnabled bool       `json:"vouchers_enabled"`
-	BaseURL         string     `json:"base_url"`
-	Districts       []District `json:"districts"`
-	Divisions       []Division `json:"divisions"`
+	Purposes        []LinkPurpose `json:"purposes"`
+	Creatable       []string      `json:"creatable_purposes" ts:"('checkout' | 'order_status')[]"`
+	PaymentMethods  []string      `json:"payment_methods" ts:"PaymentMethod[]"`
+	Settings        Settings      `json:"settings"`
+	VouchersEnabled bool          `json:"vouchers_enabled"`
+	BaseURL         string        `json:"base_url"`
+	Districts       []District    `json:"districts"`
+	Divisions       []Division    `json:"divisions"`
 	// Payment is what a cart link's page offers right now (country pack, payment_methods, ready online providers).
-	Payment *PublicPayment `json:"payment"`
+	Payment *PublicPayment `json:"payment" ts:"PublicPayment"` // never nil
 }
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, Meta{Purposes: Purposes, Creatable: []string{PurposeCheckout, PurposeOrderStatus}, PaymentMethods: AllPaymentMethods,
-		Settings: cfg, VouchersEnabled: m.deps.Flags.Enabled(r.Context(), tid, FlagVouchers), BaseURL: m.svc.baseURL(cfg),
-		Districts: Districts, Divisions: Divisions, Payment: m.svc.paymentChoices(r.Context(), tid, cfg)})
+	return httpx.Call(w, r, func(ctx context.Context, tid uuid.UUID) (Meta, error) {
+		cfg, err := m.svc.settings(ctx, tid)
+		if err != nil {
+			return Meta{}, err
+		}
+		return Meta{Purposes: Purposes, Creatable: []string{PurposeCheckout, PurposeOrderStatus}, PaymentMethods: AllPaymentMethods,
+			Settings: cfg, VouchersEnabled: m.deps.Flags.Enabled(ctx, tid, FlagVouchers), BaseURL: m.svc.baseURL(cfg),
+			Districts: Districts, Divisions: Divisions, Payment: m.svc.paymentChoices(ctx, tid, cfg)}, nil
+	})
 }

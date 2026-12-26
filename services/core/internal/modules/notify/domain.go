@@ -24,15 +24,18 @@ const (
 	ChannelSMS   = "sms"
 )
 
+// NotifyCategory is one of the constants below.
+type NotifyCategory = string
+
 // Categories: what a message is about. account is mandatory (invitations, password and two-step notices, phone
 // codes, test messages); the others follow each person's preferences.
 const (
-	CatAccount  = "account"
-	CatAlerts   = "alerts"   // connect oversell, failed syncs, broken connections, disabled webhooks, shield refunds owed, generic alerts
-	CatBilling  = "billing"  // invoices, overdue and suspension reminders, failed payments
-	CatPrivacy  = "privacy"  // privacy request confirmations
-	CatFeedback = "feedback" // updates on a person's own feedback
-	CatTeam     = "team"     // the Owletly team's own mail (feedback copies, the daily digest): never to customers
+	CatAccount                 = "account"
+	CatAlerts   NotifyCategory = "alerts"   // connect oversell, failed syncs, broken connections, disabled webhooks, shield refunds owed, generic alerts
+	CatBilling  NotifyCategory = "billing"  // invoices, overdue and suspension reminders, failed payments
+	CatPrivacy  NotifyCategory = "privacy"  // privacy request confirmations
+	CatFeedback NotifyCategory = "feedback" // updates on a person's own feedback
+	CatTeam                    = "team"     // the Owletly team's own mail (feedback copies, the daily digest): never to customers
 )
 
 // Message statuses.
@@ -93,6 +96,19 @@ type Message struct {
 	SentAt          *time.Time `json:"sent_at,omitempty"`
 	DeliveredAt     *time.Time `json:"delivered_at,omitempty"`
 	recipientHash   string
+	// links are the template's Links values (notify.messages.links): never listed, put into the body when it is sent
+	// (sendable) and dropped once the message is final.
+	links map[string]string
+}
+
+// sendable is m as it leaves: its Links values in place of the stored copy's placeholders.
+func (m Message) sendable() Message {
+	if len(m.links) == 0 {
+		return m
+	}
+	r := rendered{Subject: m.Subject, Text: m.BodyText, HTML: m.BodyHTML, SMS: m.BodyText}.withLinks(m.links)
+	m.Subject, m.BodyText, m.BodyHTML = r.Subject, r.Text, r.HTML
+	return m
 }
 
 // final reports a status the delivery job never touches again.
@@ -126,8 +142,8 @@ type Preferences struct {
 		End     string `json:"end"`
 		Email   bool   `json:"email"` // also hold alert and billing emails (SMS is always held)
 	} `json:"quiet_hours"`
-	UrgentBypass bool       `json:"urgent_bypass"` // oversell alerts break through quiet hours
-	Locale       string     `json:"locale"`        // "" = the workspace's language
+	UrgentBypass bool       `json:"urgent_bypass"`            // oversell alerts break through quiet hours
+	Locale       string     `json:"locale" ts:"NotifyLocale"` // "" = the workspace's language
 	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
 
 	pendingCodeHash  string
@@ -185,50 +201,6 @@ func optOutable(category string) bool {
 }
 
 // --- quiet hours -------------------------------------------------------------------------------------------------
-
-// parseHHMM parses "22:00" into minutes after midnight.
-func parseHHMM(s string) (int, bool) {
-	if len(s) != 5 || s[2] != ':' {
-		return 0, false
-	}
-	h, err1 := strconv.Atoi(s[:2])
-	m, err2 := strconv.Atoi(s[3:])
-	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 {
-		return 0, false
-	}
-	return h*60 + m, true
-}
-
-// quietUntil returns the end of the quiet window that contains now (in loc), or ok=false when now is outside it.
-// The window may wrap past midnight (22:00-09:00). start == end means no quiet hours.
-func quietUntil(now time.Time, loc *time.Location, start, end string) (time.Time, bool) {
-	s, ok1 := parseHHMM(start)
-	e, ok2 := parseHHMM(end)
-	if !ok1 || !ok2 || s == e {
-		return time.Time{}, false
-	}
-	if loc == nil {
-		loc = time.UTC
-	}
-	l := now.In(loc)
-	mins := l.Hour()*60 + l.Minute()
-	day := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, loc)
-	at := func(base time.Time, m int) time.Time { return base.Add(time.Duration(m) * time.Minute) }
-	if s < e { // same-day window, e.g. 13:00-14:00
-		if mins >= s && mins < e {
-			return at(day, e), true
-		}
-		return time.Time{}, false
-	}
-	// wrapping window, e.g. 22:00-09:00
-	switch {
-	case mins >= s:
-		return at(day.AddDate(0, 0, 1), e), true
-	case mins < e:
-		return at(day, e), true
-	}
-	return time.Time{}, false
-}
 
 // --- addresses ---------------------------------------------------------------------------------------------------
 

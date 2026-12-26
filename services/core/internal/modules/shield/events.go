@@ -150,8 +150,9 @@ func (s *service) onReadyForDispatch(ctx context.Context, e events.Event) error 
 		return err
 	}
 	ctx = sysCtx(ctx)
-	// never book a courier for an order the marketplace ships itself (Daraz logistics, Amazon FBA)
-	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded && !channelFulfilled(p.Snapshot)
+	// never book a courier for an order the marketplace ships itself (Daraz logistics, Amazon FBA), nor for a counter
+	// sale of owlERP POS, handed over at the counter (B3)
+	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded && !channelFulfilled(p.Snapshot) && !counterSale(p.Snapshot)
 	if auto {
 		// P2j (NEW-20): an imported order is booked automatically only when the merchant switched it on for its
 		// connection (off by default: no courier booked or charged unexpectedly)
@@ -245,21 +246,26 @@ func (s *service) onOutcome(ctx context.Context, e events.Event) error {
 	if err != nil {
 		return err
 	}
+	// D-1686: and only when its shopper was shown the fraud-check notice in the version recorded as current
+	notice, err := s.noticeOf(ctx, e.TenantID, p.OrderID, origin, cfg)
+	if err != nil {
+		return err
+	}
 	share := s.participation(ctx, e.TenantID, cfg)
 	prepaid := snap.ID != uuid.Nil && snap.IsPrepaid()
-	return s.recordOutcome(ctx, e.TenantID, cfg, p.OrderID, p.ContactID, phone, outcome, at, "event", origin, share && !prepaid)
+	return s.recordOutcome(ctx, e.TenantID, cfg, p.OrderID, p.ContactID, phone, outcome, at, "event", origin, notice, share && !prepaid)
 }
 
 // recordOutcome writes the local and (optionally) network outcome of one order (idempotent). The order's provenance
-// is recorded with it; an order whose provenance may not reach the network (networkEligible) is never shared,
-// whatever share says.
+// and the shopper notice it was taken under are recorded with it; an order that may not reach the network
+// (networkEligible) is never shared, whatever share says.
 func (s *service) recordOutcome(ctx context.Context, tenantID uuid.UUID, cfg Settings, orderID uuid.UUID, contactID *uuid.UUID,
-	phoneHMAC, outcome string, at time.Time, source, origin string, share bool) error {
+	phoneHMAC, outcome string, at time.Time, source, origin, notice string, share bool) error {
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if _, err := s.st.insertLocalOutcome(ctx, tx, tenantID, ids.New(), orderID, contactID, phoneHMAC, outcome, at, source, s.now()); err != nil {
 			return err
 		}
-		eligible, err := s.st.putOrigin(ctx, tx, tenantID, orderID, origin, networkEligible(origin, cfg), "event", s.now())
+		eligible, err := s.st.putOrigin(ctx, tx, tenantID, orderID, origin, notice, networkEligible(origin, notice, cfg), "event", s.now())
 		if err != nil {
 			return err
 		}
@@ -324,10 +330,7 @@ func (s *service) onContactMerged(ctx context.Context, e events.Event) error {
 // onContactArchived erases the contact's traces on erasure requests (security.md §6.5): local rows
 // and this merchant's own network contributions for the contact's phones.
 func (s *service) onContactArchived(ctx context.Context, e events.Event) error {
-	var p struct {
-		ContactID uuid.UUID `json:"contact_id"`
-		Reason    string    `json:"reason"`
-	}
+	var p contracts.ContactArchived
 	if err := e.Decode(&p); err != nil || p.ContactID == uuid.Nil {
 		return events.Permanent(fmt.Errorf("shield: bad crm.contact.archived payload: %v", err))
 	}

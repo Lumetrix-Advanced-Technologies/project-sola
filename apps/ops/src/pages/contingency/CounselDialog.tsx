@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { ContingencyCounsel } from '@owletly/sdk/modules/ops'
 import { ops } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Button, Dialog, Field, Input, Textarea, useToast } from '@owletly/ui'
+import { Field, FormDialog, TextField, Textarea, useToast } from '@owletly/ui'
 import { WriteProblem } from './SwitchDialog'
 
 const SETTING = 'bd_card_contingency_counsel_cleared'
@@ -44,8 +44,7 @@ export function CounselDialog({ counsel, onClose }: { counsel: ContingencyCounse
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       size="md"
       onClose={() => !busy && onClose()}
       title={clearing ? 'Record counsel’s clearance' : 'Withdraw counsel’s clearance'}
@@ -54,39 +53,26 @@ export function CounselDialog({ counsel, onClose }: { counsel: ContingencyCounse
           ? 'Only with counsel’s written advice in hand. In live mode it lets operators switch on the card for Owletly subscriptions in Bangladesh.'
           : 'In live mode the card for Owletly subscriptions in Bangladesh is then refused again. Running card subscriptions continue.'
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant={clearing ? 'primary' : 'danger'} loading={busy} disabled={!ready} onClick={() => void save()}>
-            {clearing ? 'Record clearance' : 'Withdraw clearance'}
-          </Button>
-        </>
-      }
+      tone={clearing ? 'primary' : 'danger'}
+      onCancel={onClose}
+      form="detached"
+      submitLabel={clearing ? 'Record clearance' : 'Withdraw clearance'}
+      pending={busy}
+      submitDisabled={!ready}
+      onSubmit={() => void save()}
     >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
+      {counsel.warning ? <p className="rounded-md bg-surface-2/70 px-3 py-2.5 text-sm text-fg-muted">{counsel.warning}</p> : null}
+      <p className="font-mono text-2xs text-fg-subtle">{counsel.setting}</p>
+      <Field
+        label="Reason"
+        required
+        help={clearing ? 'Name counsel’s written advice: who, the date and the reference. At least 15 characters.' : 'Why the clearance no longer stands.'}
       >
-        {counsel.warning ? <p className="rounded-md bg-surface-2/70 px-3 py-2.5 text-sm text-fg-muted">{counsel.warning}</p> : null}
-        <p className="font-mono text-2xs text-fg-subtle">{counsel.setting}</p>
-        <Field
-          label="Reason"
-          required
-          help={clearing ? 'Name counsel’s written advice: who, the date and the reference. At least 15 characters.' : 'Why the clearance no longer stands.'}
-        >
-          <Textarea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={clearing ? 'Written advice of [firm], 12 Jan 2027, ref. OWLETLY-BB-04' : ''} />
-        </Field>
-        <Field label={<>Type <span className="font-mono">{word}</span> to confirm</>} required>
-          <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
-        </Field>
-        {error ? <WriteProblem error={error} /> : null}
-        <button type="submit" hidden />
-      </form>
-    </Dialog>
+        <Textarea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={clearing ? 'Written advice of [firm], 12 Jan 2027, ref. OWLETLY-BB-04' : ''} />
+      </Field>
+      <TextField label={<>Type <span className="font-mono">{word}</span> to confirm</>} required value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+      {error ? <WriteProblem error={error} /> : null}
+      <button type="submit" hidden />
+    </FormDialog>
   )
 }

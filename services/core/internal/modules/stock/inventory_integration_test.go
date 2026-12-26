@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestReserveConcurrencyLastUnits is the Facebook Live scenario: 50 viewers comment "A12" at the same moment for
@@ -128,9 +129,7 @@ func TestReserveIdempotentAllOrNothingAndLifecycle(t *testing.T) {
 
 	// success + idempotent replay by ref
 	r1, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:1", Lines: []contracts.ReserveLine{{ProductID: shirt.ID, Qty: q(2)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r2, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:1", Lines: []contracts.ReserveLine{{ProductID: shirt.ID, Qty: q(2)}}})
 	if err != nil || r2.ID != r1.ID {
 		t.Fatalf("replay = %v %v", r2.ID, err)
@@ -150,12 +149,8 @@ func TestReserveIdempotentAllOrNothingAndLifecycle(t *testing.T) {
 	}
 
 	// commit → outgoing moves internal → customer, quants decremented, idempotent
-	if err := inv.Commit(ctx, tid, "order:1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Commit(ctx, tid, "order:1"); err != nil {
-		t.Fatalf("second commit: %v", err)
-	}
+	must.NoErr(t, inv.Commit(ctx, tid, "order:1"))
+	must.NoErr(t, inv.Commit(ctx, tid, "order:1"), "second commit")
 	on, res := h.quantTotals(t, shirt.ID)
 	if on != q(3) || res != 0 {
 		t.Fatalf("after commit on=%s res=%s", on, res)
@@ -188,12 +183,8 @@ func TestReserveIdempotentAllOrNothingAndLifecycle(t *testing.T) {
 	if _, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:2", Lines: []contracts.ReserveLine{{ProductID: shirt.ID, Qty: q(3)}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := inv.Release(ctx, tid, "order:2"); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Release(ctx, tid, "order:2"); err != nil {
-		t.Fatalf("second release: %v", err)
-	}
+	must.NoErr(t, inv.Release(ctx, tid, "order:2"))
+	must.NoErr(t, inv.Release(ctx, tid, "order:2"), "second release")
 	if a := h.available(t, shirt.ID, nil); a != q(3) {
 		t.Fatalf("available after release = %s", a)
 	}
@@ -209,10 +200,9 @@ func TestReserveIdempotentAllOrNothingAndLifecycle(t *testing.T) {
 	// services hold nothing; consumables are recorded but never enforced
 	svc := h.product(t, "SVC-1", 100, map[string]any{"type": "service"})
 	cons := h.product(t, "CON-1", 50, map[string]any{"type": "consumable"})
-	if _, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:3", Lines: []contracts.ReserveLine{
-		{ProductID: svc.ID, Qty: q(1)}, {ProductID: cons.ID, Qty: q(99)}}}); err != nil {
-		t.Fatalf("service/consumable reserve: %v", err)
-	}
+	_, err = inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:3", Lines: []contracts.ReserveLine{
+		{ProductID: svc.ID, Qty: q(1)}, {ProductID: cons.ID, Qty: q(99)}}})
+	must.NoErr(t, err, "service/consumable reserve")
 }
 
 func TestReservationTTLExpiry(t *testing.T) {
@@ -223,9 +213,7 @@ func TestReservationTTLExpiry(t *testing.T) {
 	// default TTL (setting 30 min) via ReserveDefaultTTL
 	r, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "live:s9:c1", TTL: contracts.ReserveDefaultTTL,
 		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(2)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.ExpiresAt == nil || !r.ExpiresAt.Equal(h.env.Clock.Now().Add(30*time.Minute)) {
 		t.Fatalf("expires_at = %v", r.ExpiresAt)
 	}
@@ -253,10 +241,9 @@ func TestReservationTTLExpiry(t *testing.T) {
 	}
 
 	// the ops action sweeps overdue reservations too (fallback when the per-reservation job is lost)
-	if _, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "live:s9:c2", TTL: time.Minute,
-		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "live:s9:c2", TTL: time.Minute,
+		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}})
+	must.NoErr(t, err)
 	h.env.Clock.Advance(5 * time.Minute)
 	out := h.action(t, h.env.Tenant, stock.ActionExpireReservations, map[string]any{"limit": 10}, false)
 	if string(out) != `{"expired":1}` {
@@ -295,10 +282,9 @@ func TestOperationsTransferAdjustWriteOffAndNegativeStock(t *testing.T) {
 	problem(t, h, "POST", "/v1/stock/moves", h.owner, map[string]any{"kind": "transfer",
 		"lines": []map[string]any{{"product_id": p.ID, "qty": 50, "from_warehouse_id": h.main.ID, "to_warehouse_id": ctg.ID}}}, 422, "insufficient_stock")
 	// reserved stock cannot be moved away either
-	if _, err := h.inventory(t).Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:hold",
-		Lines: []contracts.ReserveLine{{ProductID: p.ID, WarehouseID: &h.main.ID, Qty: q(4)}}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.inventory(t).Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:hold",
+		Lines: []contracts.ReserveLine{{ProductID: p.ID, WarehouseID: &h.main.ID, Qty: q(4)}}})
+	must.NoErr(t, err)
 	problem(t, h, "POST", "/v1/stock/moves", h.owner, map[string]any{"kind": "write_off",
 		"lines": []map[string]any{{"product_id": p.ID, "qty": 2, "warehouse_id": h.main.ID}}}, 422, "insufficient_stock")
 	// with allow_negative_stock the same write-off goes through
@@ -327,10 +313,9 @@ func TestRecomputeQuantsReportsAndRepairsDrift(t *testing.T) {
 	h := newHarness(t)
 	p := h.product(t, "RQ-1", 100, nil)
 	h.receive(t, p.ID, 8, 100, nil)
-	if _, err := h.inventory(t).Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:rq",
-		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(3)}}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.inventory(t).Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:rq",
+		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(3)}}})
+	must.NoErr(t, err)
 	// corrupt the quant behind the module's back
 	h.exec(t, `UPDATE stock.quants SET qty = 100, reserved_qty = 0 WHERE product_id = $1`, p.ID)
 	// Dangerous action: refused without confirmation
@@ -365,10 +350,9 @@ func TestOrderEventsReleaseAndReturn(t *testing.T) {
 	inv := h.inventory(t)
 	order1, order2 := uuid.New(), uuid.New()
 	for _, o := range []uuid.UUID{order1, order2} {
-		if _, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:" + o.String(),
-			Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(2)}}}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:" + o.String(),
+			Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(2)}}})
+		must.NoErr(t, err)
 	}
 	// cancelled before dispatch → released (twice: idempotent)
 	ref1 := "order:" + order1.String()
@@ -380,9 +364,7 @@ func TestOrderEventsReleaseAndReturn(t *testing.T) {
 	}
 	// dispatched then refused → goods return to stock once
 	ref2 := "order:" + order2.String()
-	if err := inv.Commit(ctx, h.env.Tenant, ref2); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, inv.Commit(ctx, h.env.Tenant, ref2))
 	if on, _ := h.quantTotals(t, p.ID); on != q(3) {
 		t.Fatalf("after dispatch on=%s", on)
 	}
@@ -472,15 +454,11 @@ func TestExpireReservationEndsAsExpired(t *testing.T) {
 	tid := h.env.Tenant
 	r, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "live:s561:c1", TTL: 10 * time.Minute,
 		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(2)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a := h.available(t, p.ID, nil); a != q(1) {
 		t.Fatalf("available while held = %s", a)
 	}
-	if err := x.ExpireReservation(ctx, tid, r.Ref); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, x.ExpireReservation(ctx, tid, r.Ref))
 	got := call[stock.Reservation](t, h, "GET", "/v1/stock/reservations/"+r.ID.String(), h.owner, nil, 200)
 	if got.State != contracts.ReservationExpired || got.ReleaseReason != "ttl_elapsed" {
 		t.Fatalf("reservation = %s / %q, want expired / ttl_elapsed", got.State, got.ReleaseReason)
@@ -499,35 +477,25 @@ func TestExpireReservationEndsAsExpired(t *testing.T) {
 	}
 
 	// idempotent: again, and stock's own TTL job afterwards, change nothing and publish nothing
-	if err := x.ExpireReservation(ctx, tid, r.Ref); err != nil {
-		t.Fatalf("second expiry: %v", err)
-	}
+	must.NoErr(t, x.ExpireReservation(ctx, tid, r.Ref), "second expiry")
 	h.env.Clock.Advance(11 * time.Minute)
 	h.env.RunJobs(t, stock.JobExpireReservation)
 	if n := len(h.outbox(t, stock.EvtReservationExpired)); n != 1 {
 		t.Fatalf("%d reservation.expired events, want 1", n)
 	}
 	// a released reservation stays released
-	if _, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "live:s561:c2", TTL: 10 * time.Minute,
-		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Release(ctx, tid, "live:s561:c2"); err != nil {
-		t.Fatal(err)
-	}
-	if err := x.ExpireReservation(ctx, tid, "live:s561:c2"); err != nil {
-		t.Fatalf("expire a released reservation: %v", err)
-	}
+	_, err = inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "live:s561:c2", TTL: 10 * time.Minute,
+		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}})
+	must.NoErr(t, err)
+	must.NoErr(t, inv.Release(ctx, tid, "live:s561:c2"))
+	must.NoErr(t, x.ExpireReservation(ctx, tid, "live:s561:c2"), "expire a released reservation")
 	if got, _ := inv.GetReservation(ctx, tid, "live:s561:c2"); got.Status != contracts.ReservationReleased {
 		t.Fatalf("released reservation became %s", got.Status)
 	}
 	// committed → 409 reservation_not_active; unknown → 404
-	if _, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:561", Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Commit(ctx, tid, "order:561"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:561", Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}})
+	must.NoErr(t, err)
+	must.NoErr(t, inv.Commit(ctx, tid, "order:561"))
 	if err := x.ExpireReservation(ctx, tid, "order:561"); !apperr.HasCode(err, "reservation_not_active") || !apperr.IsConflict(err) {
 		t.Fatalf("expire a committed reservation: %v", err)
 	}
@@ -568,13 +536,9 @@ func TestKilledStockRefusesInventoryMutations(t *testing.T) {
 	if a, err := inv.Available(ctx, tid, shirt.ID, nil); err != nil || a != q(4) {
 		t.Fatalf("available while killed = %s %v", a, err)
 	}
-	if _, err := inv.GetReservation(ctx, tid, "order:k1"); err != nil {
-		t.Fatalf("read while killed: %v", err)
-	}
-	if _, err := ten.Revive(ctx, stock.ModuleID, &tid); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Release(ctx, tid, "order:k1"); err != nil {
-		t.Fatalf("release after the switch: %v", err)
-	}
+	_, err = inv.GetReservation(ctx, tid, "order:k1")
+	must.NoErr(t, err, "read while killed")
+	_, err = ten.Revive(ctx, stock.ModuleID, &tid)
+	must.NoErr(t, err)
+	must.NoErr(t, inv.Release(ctx, tid, "order:k1"), "release after the switch")
 }

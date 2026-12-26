@@ -11,36 +11,28 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
+// decodeDefaults decodes the defaults the way the settings store would.
 func decodeDefaults(t *testing.T) Settings {
 	t.Helper()
-	raw, err := json.Marshal(settingsDefaults())
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw, err := json.Marshal(settingsSpec().Defaults)
+	must.NoErr(t, err)
 	var cfg Settings
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &cfg))
 	return cfg
 }
 
 func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
-	sch, err := jsonschemax.Compile("billing", settingsSchema)
-	if err != nil {
-		t.Fatalf("schema does not compile: %v", err)
-	}
-	if err := sch.Validate(settingsDefaults()); err != nil {
-		t.Fatalf("defaults violate the schema: %v", err)
-	}
+	sch, err := jsonschemax.Compile("billing", settingsSpec().Schema)
+	must.NoErr(t, err, "schema does not compile")
+	must.NoErr(t, sch.Validate(settingsSpec().Defaults), "defaults violate the schema")
 	cfg := decodeDefaults(t)
 	if err := cfg.validate(); err != nil {
 		t.Fatalf("defaults violate the rules: %v", apperr.From(err))
 	}
-	if err := module.ValidateManifest(New().Manifest()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(New().Manifest()))
 
 	// PRD v2 §10 prices (BDT) and the placeholder international prices
 	want := map[string]int64{"free": 0, "closer": 149_000, "shield": 149_000, "books_stock": 149_000, "growth": 499_000, "scale": 1_499_000}
@@ -73,6 +65,16 @@ func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
 	}
 	if cfg.IssuerBD.Name != "Lumetrix · Owletly team" || cfg.IssuerIntl.Name != "Lumetrix · Owletly team" {
 		t.Fatalf("issuers %+v %+v", cfg.IssuerBD, cfg.IssuerIntl)
+	}
+	// ADR-0028: one issuer, no agent, no patiHash anywhere in the defaults
+	defaults, _ := json.Marshal(settingsSpec().Defaults)
+	if cfg.Issuer.LegalName != "Lumetrix" || cfg.Issuer.ABN != "" || cfg.BDCollectionAgent.set() || strings.Contains(strings.ToLower(string(defaults)), "patihash") {
+		t.Fatalf("issuer defaults %+v / %+v", cfg.Issuer, cfg.BDCollectionAgent)
+	}
+	// the Bangladesh profile carries no placeholder address: an Australian seller's invoice must not print a Dhaka
+	// address until the operators record issuer.address_lines (review of 2026-12-22)
+	if cfg.IssuerBD.Address != "" || cfg.issuerAddress() != "" || strings.Contains(string(defaults), "Dhaka, Bangladesh") {
+		t.Fatalf("default BD seller address %q / %q", cfg.IssuerBD.Address, cfg.issuerAddress())
 	}
 	if cfg.prefix(countrypack.RailBkash) != "OWL-BD" || cfg.prefix(countrypack.RailStripe) != "OWL-INT" {
 		t.Fatal("prefixes")
@@ -107,7 +109,12 @@ func TestSettingsRulesRejectBadCatalogs(t *testing.T) {
 		"bad trial end action":    func(s *Settings) { s.TrialEndAction = "explode" },
 		"no issuer name":          func(s *Settings) { s.IssuerBD.Name = " " },
 		"bad issuer time zone":    func(s *Settings) { s.IssuerIntl.Timezone = "Mars/Olympus" },
-		"bad currency":            func(s *Settings) { s.Plans[1].Prices["taka"] = PlanPrice{AmountMinor: 1} },
+		// ADR-0028: the one issuer's ABN and the collection agent's BIN
+		"bad ABN":                  func(s *Settings) { s.Issuer.ABN = "1234" },
+		"bad agent BIN":            func(s *Settings) { s.BDCollectionAgent = CollectionAgent{LegalName: "Agent", BIN: "12"} },
+		"agent BIN without a name": func(s *Settings) { s.BDCollectionAgent = CollectionAgent{BIN: "123456789"} },
+		"too many address lines":   func(s *Settings) { s.Issuer.AddressLines = make([]string, 7) },
+		"bad currency":             func(s *Settings) { s.Plans[1].Prices["taka"] = PlanPrice{AmountMinor: 1} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -122,11 +129,9 @@ func TestSettingsRulesRejectBadCatalogs(t *testing.T) {
 }
 
 func TestSettingsSchemaMarksSecretsAndRejectsTypos(t *testing.T) {
-	sch, err := jsonschemax.Compile("billing", settingsSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	props := settingsSchema["properties"].(map[string]any)
+	sch, err := jsonschemax.Compile("billing", settingsSpec().Schema)
+	must.NoErr(t, err)
+	props := settingsSpec().Schema["properties"].(map[string]any)
 	bk := props["credentials"].(map[string]any)["properties"].(map[string]any)["bkash"].(map[string]any)["properties"].(map[string]any)
 	for _, k := range []string{"app_key", "app_secret", "username", "password"} {
 		if bk[k].(map[string]any)["writeOnly"] != true {
@@ -179,7 +184,7 @@ func TestPublicURLsFromTheDeployment(t *testing.T) {
 			t.Errorf("%s %q %q: %q %q", c.cfg.Env, c.apiBase, c.console, a, b)
 		}
 	}
-	if d := settingsDefaults(); d["public_api_base_url"] != "" || d["console_billing_url"] != "" {
+	if d := settingsSpec().Defaults; d["public_api_base_url"] != "" || d["console_billing_url"] != "" {
 		t.Errorf("defaults %v", d)
 	}
 	// an operator's localhost value left on a production deployment is reported by health; development is exempt
@@ -213,5 +218,36 @@ func TestCredentialsUnlockLiveOnlyWithFlagAndMode(t *testing.T) {
 	// credentials never print in clear (payment.Credentials masks itself)
 	if s := payment.ParseCredentials(cfg.credentials(payment.NameStripe, false)).String(); strings.Contains(s, "sk_test_1") || strings.Contains(s, "whsec_1") {
 		t.Fatalf("credentials leaked: %s", s)
+	}
+}
+
+// The code patterns of the schema (its field tags carry them as text) are the validators' own regular expressions.
+func TestSchemaCodePatternsAreTheValidators(t *testing.T) {
+	at := func(path ...string) string {
+		n := settingsSpec().Schema
+		for _, p := range path {
+			if p == "[]" {
+				n = n["items"].(map[string]any)
+				continue
+			}
+			n = n["properties"].(map[string]any)[p].(map[string]any)
+		}
+		return n["pattern"].(string)
+	}
+	for _, c := range []struct {
+		path []string
+		want string
+	}{
+		{[]string{"plans", "[]", "code"}, planCodeRe.String()},
+		{[]string{"free_plan"}, planCodeRe.String()},
+		{[]string{"trial_plan"}, planCodeRe.String()},
+		{[]string{"catalog", "modules", "[]", "code"}, catalogCodeRe.String()},
+		{[]string{"catalog", "bundles", "[]", "code"}, catalogCodeRe.String()},
+		{[]string{"pricing", "actions", "[]", "code"}, catalogCodeRe.String()},
+		{[]string{"pricing", "products", "[]", "code"}, catalogCodeRe.String()},
+	} {
+		if got := at(c.path...); got != c.want {
+			t.Errorf("%s: pattern %q, the validator's %q", strings.Join(c.path, "."), got, c.want)
+		}
 	}
 }

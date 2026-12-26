@@ -12,7 +12,6 @@ import (
 	"math/big"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -31,13 +30,20 @@ import (
 // Business) or "Connect WhatsApp" (Embedded Signup v4, owletly as Tech Provider); closer exchanges the code, keeps
 // every token sealed (vault, one purpose per login and per asset), subscribes owletly's app to the webhooks and
 // fills its channel accounts, so the inbox, the AI agent, comment replies and broadcasts run with no pasted token.
-// The pasted-token settings stay as the developer fallback. connect mounts the owner API (/v1/connect/meta) on the
-// contracts.MetaChannels port this file implements; doc kb/architecture/integrations/meta.md.
+// The pasted-token settings (meta_page_access_token, whatsapp_access_token) stay as the DEVELOPER fallback: in live
+// mode a send for an account without a one-click asset is refused (pasted_token_refused) unless the operator-only flag
+// closer.pasted_token_fallback allows it (beta plan A6), and closer's health lists the workspaces that hold a pasted
+// token (pastedTokenHealth). connect mounts the owner API (/v1/connect/meta) on the contracts.MetaChannels port this
+// file implements; doc kb/architecture/integrations/meta.md.
 
 // Flags, actions and jobs of Meta connect and the Conversions API (manifest: module.go).
 const (
 	FlagMetaConnect = "closer.meta_connect"
 	FlagCAPI        = "closer.capi"
+	// FlagPastedTokenFallback (operator-only, default off) lets a LIVE deployment send with a pasted page / WhatsApp
+	// token from closer's settings when a conversation's account has no one-click asset: the developer fallback.
+	// Off, such a send fails with pasted_token_refused and the owner connects the account with one click (A6).
+	FlagPastedTokenFallback = "closer.pasted_token_fallback"
 
 	ActionMetaResubscribe = "closer.meta_resubscribe"
 	ActionMetaRefresh     = "closer.meta_refresh_tokens"
@@ -60,6 +66,14 @@ const (
 	metaSessionTTL     = 15 * time.Minute
 	metaRegisterWindow = 14 * 24 * time.Hour // Meta: register the number within 14 days of the signup
 	metaShortLived     = 24 * time.Hour      // a user token expiring sooner is made long-lived
+)
+
+// Error codes of a live send without a one-click asset (accountProvider).
+const (
+	// CodePastedTokenRefused: the account has no one-click asset and the pasted-token fallback is off in live mode.
+	CodePastedTokenRefused = "pasted_token_refused"
+	// CodeChannelNotConnected: the account has no one-click asset and no pasted token either.
+	CodeChannelNotConnected = "channel_not_connected"
 )
 
 // Permissions a Facebook login must carry for closer to work (App Review checklist in meta.md).
@@ -106,7 +120,8 @@ func (s *service) metaMode() string {
 	return "live"
 }
 
-// metaApp is owletly's Meta app from closer settings (operator, global).
+// metaApp is Owletly's Meta app as the effective settings carry it (the environment's id and secret, connect's or
+// closer's configuration ids).
 func (s *service) metaApp(cfg Settings) channel.MetaApp {
 	return channel.MetaApp{AppID: strings.TrimSpace(cfg.MetaAppID), AppSecret: strings.TrimSpace(cfg.MetaAppSecret),
 		LoginConfigID: strings.TrimSpace(cfg.MetaLoginConfigID), WhatsAppConfigID: strings.TrimSpace(cfg.WhatsAppSignupConfigID),
@@ -132,7 +147,7 @@ func (s *service) metaGraph(cfg Settings) (channel.MetaGraph, error) {
 }
 
 // webhookSecret is the secret Meta webhooks and signed requests (data deletion, deauthorize) are verified with:
-// meta_app_secret, or in simulator mode when none is configured the simulated app's secret. That secret is public
+// Owletly's app secret (OWLETLY_META_APP_SECRET), or in simulator mode when none is configured the simulated app's secret. That secret is public
 // (channel.SimulatorAppSecret, in the source) and used only in OWLETLY_ENV dev / test; a simulator-mode deployment
 // with OWLETLY_ENV=prod (staging, D-026) uses a secret derived from its own OWLETLY_LINK_SECRET instead, so nobody
 // can sign Meta webhooks or deletion requests for it from the source code (2026-12-05 review). The simulated inbound
@@ -288,7 +303,7 @@ func (s *service) StartMetaConnect(ctx context.Context, tid uuid.UUID, in contra
 		}
 		if !app.Ready() || cid == "" {
 			return contracts.MetaStart{}, apperr.Unprocessable(channel.CodeMetaNotConfigured,
-				"Owletly's Meta app is not configured yet (closer settings meta_app_id, meta_app_secret and the "+in.Kind+" configuration id)")
+				"Owletly's Meta app is not configured yet (OWLETLY_META_APP_ID and OWLETLY_META_APP_SECRET in the server environment, and the "+in.Kind+" configuration id)")
 		}
 	}
 	state, err := randomURLToken(32)
@@ -410,376 +425,6 @@ func (s *service) attachChannel(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c
 		map[string]any{"channel": ch, "account_id": account, "name": acct.Name, "via": "meta_connect"})
 }
 
-// --- Facebook & Instagram -------------------------------------------------------------------------------------------
-
-// CompleteFacebook implements contracts.MetaChannels.
-func (s *service) CompleteFacebook(ctx context.Context, tid uuid.UUID, in contracts.MetaFacebookComplete) (contracts.MetaConnectStatus, error) {
-	cfg, err := s.metaGate(ctx, tid)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	for _, id := range append(append([]string{}, in.PageIDs...), in.InstagramIDs...) {
-		if !channel.ValidMetaID(id) {
-			return contracts.MetaConnectStatus{}, apperr.Invalid("invalid asset id", apperr.Field("page_ids", "invalid", "Meta ids are digits"))
-		}
-	}
-	if _, err := s.consumeSession(ctx, tid, contracts.MetaKindFacebook, in.State, in.Code, nil); err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	g, err := s.metaGraph(cfg)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	tok, err := g.ExchangeCode(ctx, in.Code, "")
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	info, err := g.DebugToken(ctx, tok.AccessToken)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	if !info.Valid {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable("meta_token_invalid", "Meta says the login is not valid"+suffix(info.Error))
-	}
-	if miss := missingScopes(info, metaFacebookScopes); len(miss) > 0 {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable(channel.CodeMetaDenied,
-			"allow these permissions when you connect: "+strings.Join(miss, ", ")).WithMeta("missing", miss)
-	}
-	if info.Type != "SYSTEM_USER" && tok.ExpiresAt != nil && tok.ExpiresAt.Sub(s.now()) < metaShortLived {
-		if tok, err = g.LongLived(ctx, tok.AccessToken); err != nil {
-			return contracts.MetaConnectStatus{}, err
-		}
-	}
-	meID, meName, err := g.Me(ctx, tok.AccessToken)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	pages, err := g.Pages(ctx, tok.AccessToken)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	pages, err = pickPages(pages, in.PageIDs, in.InstagramIDs, info.HasScope("instagram_manage_messages") || len(info.Scopes) == 0)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	now := s.now()
-	login := metaLogin{Kind: contracts.MetaKindFacebook, ExternalID: meID, Name: truncate(meName, 200), Mode: s.metaMode(), TokenType: info.Type,
-		Scopes: info.Scopes, ExpiresAt: tok.ExpiresAt, DataAccessExpiresAt: info.DataAccessExpiresAt, LastCheckedAt: &now,
-		CreatedBy: truncate(actorName(ctx), 200), CreatedAt: now}
-	if login, err = s.saveLogin(ctx, tid, login, tok.AccessToken); err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	var warnings []string
-	for _, p := range pages {
-		fields, serr := []string(nil), g.SubscribePage(ctx, p.ID, p.AccessToken, channel.PageWebhookFields)
-		state, lastErr := SubSubscribed, ""
-		if serr == nil {
-			fields = append(fields, channel.PageWebhookFields...)
-		} else {
-			state, lastErr = SubFailed, "webhook subscription failed: "+apperr.From(serr).Message
-			warnings = append(warnings, p.Name+": "+lastErr)
-		}
-		base := metaAsset{LoginID: login.ID, Channel: string(contracts.ChannelMessenger), AccountID: p.ID, Name: p.Name,
-			Info: map[string]string{"category": p.Category, "tasks": strings.Join(p.Tasks, ",")}, TokenValid: true, TokenCheckedAt: &now,
-			SubscribedFields: fields, SubscriptionState: state, SubscriptionCheckedAt: &now, RegistrationState: RegNotApplicable,
-			Status: MetaActive, LastError: lastErr}
-		if err := s.saveAsset(ctx, tid, cfg, base, p.AccessToken); err != nil {
-			warnings = append(warnings, p.Name+": "+apperr.From(err).Message)
-			continue
-		}
-		if ig := p.Instagram; ig != nil {
-			igName := ig.Username
-			if igName != "" {
-				igName = "@" + igName
-			} else {
-				igName = ig.Name
-			}
-			igAsset := base
-			igAsset.Channel, igAsset.AccountID, igAsset.ParentID, igAsset.Name = string(contracts.ChannelInstagram), ig.ID, p.ID, igName
-			igAsset.Info = map[string]string{"username": ig.Username, "page_id": p.ID, "page_name": p.Name}
-			if err := s.saveAsset(ctx, tid, cfg, igAsset, p.AccessToken); err != nil {
-				warnings = append(warnings, igName+": "+apperr.From(err).Message)
-			}
-		}
-	}
-	st, err := s.MetaStatus(ctx, tid)
-	st.Warnings = warnings
-	return st, err
-}
-
-// pickPages keeps the granted pages the owner chose (all when none chosen), with their Instagram accounts when
-// Instagram messaging was granted (and chosen). A page the user cannot message from is refused.
-func pickPages(pages []channel.MetaPage, pageIDs, igIDs []string, igAllowed bool) ([]channel.MetaPage, error) {
-	byID := map[string]channel.MetaPage{}
-	for _, p := range pages {
-		byID[p.ID] = p
-	}
-	var out []channel.MetaPage
-	if len(pageIDs) == 0 {
-		out = append(out, pages...)
-	} else {
-		for _, id := range pageIDs {
-			p, ok := byID[id]
-			if !ok {
-				return nil, apperr.Unprocessable(channel.CodeMetaBadAsset, "page "+id+" was not granted in the Facebook dialog").WithMeta("page_id", id)
-			}
-			out = append(out, p)
-		}
-	}
-	for i := range out {
-		if !out[i].CanMessage() {
-			return nil, apperr.Unprocessable(channel.CodeMetaDenied, "you cannot send messages as the page "+out[i].Name+" (ask an admin for the Messages task)")
-		}
-		if ig := out[i].Instagram; ig != nil && (!igAllowed || (len(igIDs) > 0 && !slices.Contains(igIDs, ig.ID))) {
-			out[i].Instagram = nil
-		}
-	}
-	for _, id := range igIDs {
-		found := false
-		for _, p := range out {
-			found = found || (p.Instagram != nil && p.Instagram.ID == id)
-		}
-		if !found {
-			return nil, apperr.Unprocessable(channel.CodeMetaBadAsset, "Instagram account "+id+" is not linked to a granted page").WithMeta("instagram_id", id)
-		}
-	}
-	if len(out) == 0 {
-		return nil, apperr.Unprocessable(channel.CodeMetaBadAsset, "no Facebook Page was granted; connect again and choose your shop's page")
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
-}
-
-func suffix(s string) string {
-	if s == "" {
-		return ""
-	}
-	return ": " + truncate(s, 200)
-}
-
-// saveLogin seals the login token under the login's purpose (the id is kept on reconnect) and upserts it.
-func (s *service) saveLogin(ctx context.Context, tid uuid.UUID, l metaLogin, token string) (metaLogin, error) {
-	var out metaLogin
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		prev, ok, err := s.st.metaLoginByRef(ctx, tx, l.Kind, l.ExternalID)
-		if err != nil {
-			return err
-		}
-		l.ID = ids.New()
-		if ok {
-			l.ID = prev.ID
-		}
-		if l.SealedToken, l.TokenHint, l.KeyID, err = s.seal(tid, loginPurpose(l.ID), token); err != nil {
-			return err
-		}
-		if out, err = s.st.upsertMetaLogin(ctx, tx, tid, l); err != nil {
-			return err
-		}
-		return s.audit(ctx, tx, "closer.meta_login.connected", "closer.meta_login", out.ID.String(), nil, loginAuditView(out))
-	})
-	return out, err
-}
-
-// saveAsset seals the asset's token under the asset's purpose, attaches closer's channel account and upserts the
-// asset, in one transaction (a page another workspace has connected is refused).
-func (s *service) saveAsset(ctx context.Context, tid uuid.UUID, cfg Settings, a metaAsset, token string) error {
-	return s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		prev, ok, err := s.st.metaAssetByRef(ctx, tx, a.Channel, a.AccountID)
-		if err != nil {
-			return err
-		}
-		a.ID = ids.New()
-		if ok {
-			a.ID = prev.ID
-			if a.SignupAt == nil {
-				a.SignupAt = prev.SignupAt
-			}
-		}
-		if a.SealedToken, a.TokenHint, a.KeyID, err = s.seal(tid, assetPurpose(a.ID), token); err != nil {
-			return err
-		}
-		next := s.now().Add(time.Duration(cfg.MetaCheckIntervalHours) * time.Hour)
-		a.NextCheckAt, a.UpdatedAt = &next, s.now()
-		acct, err := s.attachChannel(ctx, tx, tid, cfg, a.Channel, a.AccountID, a.Name)
-		if err != nil {
-			return err
-		}
-		a.ChannelAccountID = &acct.ID
-		out, err := s.st.upsertMetaAsset(ctx, tx, tid, a)
-		if err != nil {
-			return err
-		}
-		return s.audit(ctx, tx, "closer.meta_asset.connected", "closer.meta_asset", out.ID.String(), nil, assetView(out))
-	})
-}
-
-// --- WhatsApp Embedded Signup ---------------------------------------------------------------------------------------
-
-// CompleteWhatsApp implements contracts.MetaChannels.
-func (s *service) CompleteWhatsApp(ctx context.Context, tid uuid.UUID, in contracts.MetaWhatsAppComplete) (contracts.MetaConnectStatus, error) {
-	cfg, err := s.metaGate(ctx, tid)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	in.WABAID, in.PhoneNumberID, in.BusinessID, in.PIN = strings.TrimSpace(in.WABAID), strings.TrimSpace(in.PhoneNumberID),
-		strings.TrimSpace(in.BusinessID), strings.TrimSpace(in.PIN)
-	var fes []apperr.FieldError
-	if !channel.ValidMetaID(in.WABAID) {
-		fes = append(fes, apperr.Field("waba_id", "invalid", "the WhatsApp Business account id from the signup session"))
-	}
-	if !channel.ValidMetaID(in.PhoneNumberID) {
-		fes = append(fes, apperr.Field("phone_number_id", "invalid", "the phone number id from the signup session"))
-	}
-	if in.BusinessID != "" && !channel.ValidMetaID(in.BusinessID) {
-		fes = append(fes, apperr.Field("business_id", "invalid", "the business portfolio id"))
-	}
-	if in.PIN != "" && !channel.ValidPIN(in.PIN) {
-		fes = append(fes, apperr.Field("pin", channel.CodeMetaBadPIN, "the two-step verification PIN has 6 digits"))
-	}
-	if len(fes) > 0 {
-		return contracts.MetaConnectStatus{}, apperr.Invalid("invalid signup session", fes...)
-	}
-	if _, err := s.consumeSession(ctx, tid, contracts.MetaKindWhatsApp, in.State, in.Code, func(sess metaSession) error {
-		if sess.Mode == "simulator" && (sess.Picks.WABA != in.WABAID || sess.Picks.Phone != in.PhoneNumberID) {
-			return apperr.Unprocessable(channel.CodeMetaBadAsset, "the number does not match the signup session")
-		}
-		return nil
-	}); err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	g, err := s.metaGraph(cfg)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	tok, err := g.ExchangeCode(ctx, in.Code, "")
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	info, err := g.DebugToken(ctx, tok.AccessToken)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	if !info.Valid {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable("meta_token_invalid", "Meta says the signup token is not valid"+suffix(info.Error))
-	}
-	if miss := missingScopes(info, metaWhatsAppScopes); len(miss) > 0 {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable(channel.CodeMetaDenied, "the signup did not grant: "+strings.Join(miss, ", ")).WithMeta("missing", miss)
-	}
-	// the browser reported the WABA and the number: both must be what the token was granted on
-	if t := info.Targets("whatsapp_business_management"); len(t) > 0 && !slices.Contains(t, in.WABAID) {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable(channel.CodeMetaBadAsset, "the WhatsApp Business account was not shared with Owletly in the signup")
-	}
-	phones, err := g.PhoneNumbers(ctx, in.WABAID, tok.AccessToken)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	var phone channel.MetaPhone
-	for _, p := range phones {
-		if p.ID == in.PhoneNumberID {
-			phone = p
-		}
-	}
-	if phone.ID == "" {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable(channel.CodeMetaBadAsset, "the phone number is not part of the WhatsApp Business account")
-	}
-	now := s.now()
-	var warnings []string
-	subState, subErr := SubSubscribed, ""
-	if err := g.SubscribeWABA(ctx, in.WABAID, tok.AccessToken); err != nil {
-		subState, subErr = SubFailed, "webhook subscription failed: "+apperr.From(err).Message
-		warnings = append(warnings, subErr)
-	}
-	pin, chosen := in.PIN, false
-	if pin == "" {
-		if pin, err = randomPIN(); err != nil {
-			return contracts.MetaConnectStatus{}, apperr.Internal(err)
-		}
-		chosen = true
-	}
-	reg, regErr := RegRegistered, ""
-	var regAt *time.Time
-	if err := g.RegisterPhone(ctx, in.PhoneNumberID, tok.AccessToken, pin); err != nil {
-		reg, regErr = RegPending, "registration failed (retried automatically within 14 days): "+apperr.From(err).Message
-		if !errors.Is(err, ikit.ErrUnavailable) {
-			reg = RegFailed
-		}
-		warnings = append(warnings, regErr)
-	} else {
-		regAt = &now
-	}
-	name := strings.TrimSpace(phone.VerifiedName)
-	if name == "" {
-		name = phone.DisplayPhoneNumber
-	}
-	login := metaLogin{Kind: contracts.MetaKindWhatsApp, ExternalID: in.WABAID, Name: truncate(name, 200), BusinessID: in.BusinessID,
-		Mode: s.metaMode(), TokenType: info.Type, Scopes: info.Scopes, ExpiresAt: tok.ExpiresAt, DataAccessExpiresAt: info.DataAccessExpiresAt,
-		LastCheckedAt: &now, CreatedBy: truncate(actorName(ctx), 200), CreatedAt: now}
-	if login, err = s.saveLogin(ctx, tid, login, tok.AccessToken); err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	lastErr := strings.TrimSpace(strings.Join([]string{subErr, regErr}, " "))
-	a := metaAsset{LoginID: login.ID, Channel: string(contracts.ChannelWhatsApp), AccountID: in.PhoneNumberID, ParentID: in.WABAID,
-		Name: strings.TrimSpace(name + " " + phone.DisplayPhoneNumber),
-		Info: map[string]string{"display_phone_number": phone.DisplayPhoneNumber, "verified_name": phone.VerifiedName,
-			"quality_rating": phone.QualityRating, "waba_id": in.WABAID, "business_id": in.BusinessID, "name_status": phone.NameStatus},
-		TokenValid: true, TokenCheckedAt: &now, SubscriptionState: subState, SubscriptionCheckedAt: &now, RegistrationState: reg,
-		SignupAt: &now, RegisteredAt: regAt, Status: MetaActive, LastError: lastErr}
-	if subState == SubSubscribed {
-		a.SubscribedFields = []string{"messages"}
-	}
-	if chosen {
-		// owletly chose the two-step PIN: keep it sealed (the owner can reset it in WhatsApp Manager)
-		pinAsset := a
-		if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			prev, ok, err := s.st.metaAssetByRef(ctx, tx, a.Channel, a.AccountID)
-			if ok {
-				pinAsset.ID = prev.ID
-			}
-			return err
-		}); err != nil {
-			return contracts.MetaConnectStatus{}, err
-		}
-		if pinAsset.ID == uuid.Nil {
-			pinAsset.ID = ids.New()
-		}
-		a.ID = pinAsset.ID
-		if a.SealedPIN, _, _, err = s.seal(tid, pinPurpose(a.ID), pin); err != nil {
-			return contracts.MetaConnectStatus{}, err
-		}
-	}
-	if err := s.saveAssetWithID(ctx, tid, cfg, a, tok.AccessToken); err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	st, err := s.MetaStatus(ctx, tid)
-	st.Warnings = warnings
-	return st, err
-}
-
-// saveAssetWithID is saveAsset for an asset whose id was fixed beforehand (its PIN is sealed under that id).
-func (s *service) saveAssetWithID(ctx context.Context, tid uuid.UUID, cfg Settings, a metaAsset, token string) error {
-	if a.ID == uuid.Nil {
-		return s.saveAsset(ctx, tid, cfg, a, token)
-	}
-	return s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		if a.SealedToken, a.TokenHint, a.KeyID, err = s.seal(tid, assetPurpose(a.ID), token); err != nil {
-			return err
-		}
-		next := s.now().Add(time.Duration(cfg.MetaCheckIntervalHours) * time.Hour)
-		a.NextCheckAt, a.UpdatedAt = &next, s.now()
-		acct, err := s.attachChannel(ctx, tx, tid, cfg, a.Channel, a.AccountID, a.Name)
-		if err != nil {
-			return err
-		}
-		a.ChannelAccountID = &acct.ID
-		out, err := s.st.upsertMetaAsset(ctx, tx, tid, a)
-		if err != nil {
-			return err
-		}
-		return s.audit(ctx, tx, "closer.meta_asset.connected", "closer.meta_asset", out.ID.String(), nil, assetView(out))
-	})
-}
-
 // --- send-time credentials --------------------------------------------------------------------------------------------
 
 // managedToken returns the sealed token of the one-click asset that serves (ch, account): the asset itself, or —
@@ -817,7 +462,10 @@ func (s *service) managedToken(ctx context.Context, tid uuid.UUID, ch, account s
 }
 
 // accountProvider resolves the provider of a conversation: the sandbox simulator, the hub simulator, or the live
-// Graph adapter with the one-click asset's token (falling back to the pasted-token settings, developer mode).
+// Graph adapter with the one-click asset's token. Without an asset, the pasted-token settings are the developer
+// fallback, refused in live mode unless the operator-only flag closer.pasted_token_fallback allows it (A6); with no
+// pasted token either the account is simply not connected. Both refusals are final (no retry): the owner connects the
+// account with one click.
 func (s *service) accountProvider(ctx context.Context, tid uuid.UUID, cfg Settings, ch, account string, sandbox bool) (channel.Provider, string, error) {
 	if sandbox || s.d.Integr == nil || s.d.Integr.Simulated() {
 		return s.provider(cfg, ch, sandbox)
@@ -828,10 +476,84 @@ func (s *service) accountProvider(ctx context.Context, tid uuid.UUID, cfg Settin
 		if ch == channel.WhatsApp && channel.ValidMetaID(account) {
 			creds[channel.CredPhoneNumberID] = account
 		}
+	} else if err := s.pastedTokenAllowed(ctx, tid, ch, account, creds[channel.CredAccessToken]); err != nil {
+		return nil, "", err
 	}
 	p, err := s.d.Integr.Channel(ch, creds)
 	if err != nil {
 		return nil, "", err
 	}
 	return p, ch, nil
+}
+
+// pastedTokenAllowed decides a live send for an account without a one-click asset: refused when there is no pasted
+// token (the account is not connected) and when there is one but the operator has not allowed the fallback.
+func (s *service) pastedTokenAllowed(ctx context.Context, tid uuid.UUID, ch, account, pasted string) error {
+	if strings.TrimSpace(pasted) == "" {
+		return apperr.Unavailable(CodeChannelNotConnected, "the "+ch+" account "+account+" is not connected: connect it with one click (Settings → Channels)")
+	}
+	if !s.d.Flags.Enabled(ctx, tid, FlagPastedTokenFallback) {
+		return apperr.Unavailable(CodePastedTokenRefused, "the "+ch+" account "+account+" has no one-click connection and pasted tokens are not "+
+			"used in live mode: connect it with one click (Settings → Channels); operators may allow the developer fallback with closer.pasted_token_fallback")
+	}
+	s.d.Log.Warn("closer: sending with a pasted token (developer fallback allowed by closer.pasted_token_fallback)", "tenant_id", tid, "channel", ch, "account", account)
+	return nil
+}
+
+// pastedTokenHealth lists the workspaces whose closer settings hold a pasted Meta token (meta_page_access_token,
+// whatsapp_access_token), with their active one-click assets and whether the fallback flag lets them send with it,
+// under details.meta_pasted_tokens; the global layer is reported too. In live mode any pasted token degrades health:
+// the workspace either sends on the developer fallback or cannot send at all (A6). Ids and counts only, never a token.
+func (s *service) pastedTokenHealth(ctx context.Context, details map[string]any) (degraded bool) {
+	type row struct {
+		TenantID        uuid.UUID `json:"tenant_id"`
+		Channels        []string  `json:"channels"`
+		OneClickAssets  int64     `json:"one_click_assets"`
+		FallbackAllowed bool      `json:"fallback_allowed"`
+	}
+	rows := []row{}
+	global := false
+	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(coalesce(data->>'meta_page_access_token', '') <> '' OR coalesce(data->>'whatsapp_access_token', '') <> ''), false)
+			FROM platform.module_settings WHERE module_id = $1 AND tenant_id IS NULL`, ModuleID).Scan(&global); err != nil {
+			return err
+		}
+		rs, err := tx.Query(ctx, `SELECT s.tenant_id, coalesce(s.data->>'meta_page_access_token', '') <> '', coalesce(s.data->>'whatsapp_access_token', '') <> '',
+			(SELECT count(*) FROM closer.meta_assets a WHERE a.tenant_id = s.tenant_id AND a.status = 'active')
+			FROM platform.module_settings s
+			WHERE s.module_id = $1 AND s.tenant_id IS NOT NULL
+			  AND (coalesce(s.data->>'meta_page_access_token', '') <> '' OR coalesce(s.data->>'whatsapp_access_token', '') <> '')
+			ORDER BY s.tenant_id LIMIT $2`, ModuleID, metaHealthCap)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var r row
+			var page, wa bool
+			if err := rs.Scan(&r.TenantID, &page, &wa, &r.OneClickAssets); err != nil {
+				return err
+			}
+			r.Channels = []string{}
+			if page {
+				r.Channels = append(r.Channels, channel.Messenger, channel.Instagram)
+			}
+			if wa {
+				r.Channels = append(r.Channels, channel.WhatsApp)
+			}
+			rows = append(rows, r)
+		}
+		return rs.Err()
+	})
+	if err != nil {
+		details["meta_pasted_tokens"] = map[string]any{"error": apperr.From(err).Code}
+		return true
+	}
+	for i := range rows {
+		rows[i].FallbackAllowed = s.d.Flags.Enabled(ctx, rows[i].TenantID, FlagPastedTokenFallback)
+	}
+	live := !s.simulated()
+	details["meta_pasted_tokens"] = map[string]any{"mode": s.metaMode(), "fallback_allowed_globally": s.d.Flags.Enabled(ctx, uuid.Nil, FlagPastedTokenFallback),
+		"global_layer": global, "workspaces": rows, "truncated": len(rows) >= metaHealthCap}
+	return live && (global || len(rows) > 0)
 }

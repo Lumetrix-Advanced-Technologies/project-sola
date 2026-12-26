@@ -14,7 +14,7 @@ const en = {
   docTitle: 'Checkout',
 }
 
-export type SharedCopy = typeof en
+type SharedCopy = typeof en
 
 const bn: SharedCopy = {
   langName: 'বাংলা',

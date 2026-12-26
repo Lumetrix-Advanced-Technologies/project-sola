@@ -5,9 +5,11 @@ import { OwletlyProvider } from '@owletly/sdk/react'
 import { ToastProvider, initTheme } from '@owletly/ui'
 import { auth, client, queryClient, THEME_KEY } from './app/owletly'
 import { router } from './app/router'
+import { installChunkRecovery } from './app/chunkRecovery'
 import './index.css'
 
 initTheme(THEME_KEY, 'light')
+installChunkRecovery() // a chunk of an older version gone after a deploy: reload once (web-hosting.md §6)
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root missing from index.html')

@@ -69,7 +69,7 @@ commands:
   workspace create --name --slug --owner-email --owner-name [--profile team|shop] [--country BD] [--note]
                                   a tester workspace on the alpha plan (owner's one-time password shown once)
   workspace add-member --workspace SLUG --email E --name N [--role admin]
-  alpha status                    live gates and what graduation would purge (read only)
+  alpha status                    live gates, the database epoch (ADR-0026) and what graduation would purge (read only)
   alpha demo-shop [--member email:name[:role]]...
                                   the shared demo shop (simulator mode only; no published password)
   alpha flag SLUG...              mark workspaces as alpha ones (purged by graduation)
@@ -237,6 +237,14 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.App,
 	return a, nil
 }
 
+// parseAndOpen parses a command's args into fs, then opens the app it runs against.
+func parseAndOpen(ctx context.Context, cfg config.Config, log *slog.Logger, fs *flag.FlagSet, args []string) (*app.App, error) {
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	return newApp(ctx, cfg, log)
+}
+
 func cmdSeed(ctx context.Context, cfg config.Config, log *slog.Logger, out io.Writer) error {
 	if cfg.IsProd() {
 		return fmt.Errorf("seed: refusing to load demo data with OWLETLY_ENV=prod")
@@ -335,10 +343,7 @@ func cmdOutbox(ctx context.Context, cfg config.Config, log *slog.Logger, args []
 	}
 	fs := flag.NewFlagSet("outbox status", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	a, err := newApp(ctx, cfg, log)
+	a, err := parseAndOpen(ctx, cfg, log, fs, args[1:])
 	if err != nil {
 		return err
 	}
@@ -367,10 +372,7 @@ func cmdJobs(ctx context.Context, cfg config.Config, log *slog.Logger, args []st
 	kind := fs.String("kind", "", "kind, or prefix ending in '.' or '*'")
 	limit := fs.Int("limit", 50, "max rows (<=200)")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	a, err := newApp(ctx, cfg, log)
+	a, err := parseAndOpen(ctx, cfg, log, fs, args[1:])
 	if err != nil {
 		return err
 	}

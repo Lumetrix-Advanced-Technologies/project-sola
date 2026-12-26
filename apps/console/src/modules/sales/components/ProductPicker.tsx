@@ -3,7 +3,7 @@ import { ArrowLeft, PackagePlus, Search } from 'lucide-react'
 import { stock, stockKeys, type Product, type SearchResult } from '@owletly/sdk/modules/stock'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, Money, Spinner, cn } from '@owletly/ui'
-import { useDebounced } from '../../crm/shared/hooks'
+import { useDebounced } from '../../../lib/hooks'
 import { Bn } from '../../crm/shared/ui'
 import { priceRuleLabel } from '../lib/labels'
 

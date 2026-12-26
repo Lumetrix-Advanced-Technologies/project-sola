@@ -114,7 +114,7 @@ func (s *service) Ingest(ctx context.Context, tenantID uuid.UUID, in channel.Inb
 	thread := in.SenderID
 	account := in.AccountID
 	if sandbox {
-		account = sandboxAccount
+		account = sandboxAccountFor(ctx)
 	}
 	// contact lookup happens outside the transaction (crm opens its own); skip it for known threads
 	var known *Conversation
@@ -136,6 +136,9 @@ func (s *service) Ingest(ctx context.Context, tenantID uuid.UUID, in channel.Inb
 	if at.IsZero() || at.After(now.Add(time.Minute)) {
 		at = now
 	}
+	// the sandbox a person drives is the one first-party conversation (beta D5): consented when the workspace is opted
+	// in now (read before the transaction; an API-driven sandbox is never consented, whatever this says)
+	optIn := sandbox && s.trainingOptIn(ctx, tenantID)
 	var res IngestResult
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		c, ok, err := s.st.findConversation(ctx, tx, in.Channel, account, thread, true)
@@ -152,7 +155,7 @@ func (s *service) Ingest(ctx context.Context, tenantID uuid.UUID, in channel.Inb
 			}
 			c = Conversation{ID: ids.New(), ContactID: contactID, Channel: in.Channel, AccountID: account, ExternalThreadID: thread,
 				Sandbox: sandbox, CustomerName: truncate(strings.TrimSpace(in.SenderName), 120), Status: StatusOpen,
-				Autopilot: cfg.AutopilotDefault, Stage: StageBrowsing, Source: source, CreatedAt: now}
+				Autopilot: cfg.AutopilotDefault, Stage: StageBrowsing, Source: source, CreatedAt: now, trainingOptIn: optIn}
 			if err := s.st.insertConversation(ctx, tx, tenantID, c); err != nil {
 				return err
 			}
@@ -219,7 +222,7 @@ func (s *service) Ingest(ctx context.Context, tenantID uuid.UUID, in channel.Inb
 		}
 		m := Message{ID: ids.New(), ConversationID: c.ID, Channel: c.Channel, Direction: DirIn, Sender: SenderCustomer,
 			Type: messageType(in), Body: truncate(body, 8000), Attachments: atts, Payload: payload, ProviderMessageID: &mid,
-			Provider: strPtr(ifs(sandbox, "sandbox", in.Channel)), Status: MsgReceived, CreatedAt: at, UpdatedAt: at}
+			Provider: strPtr(ifs(sandbox, "sandbox", in.Channel)), Status: MsgReceived, CreatedAt: at, UpdatedAt: at, trainingOptIn: optIn}
 		inserted, err := s.st.insertMessage(ctx, tx, tenantID, m, conflictProvider)
 		if err != nil {
 			return err

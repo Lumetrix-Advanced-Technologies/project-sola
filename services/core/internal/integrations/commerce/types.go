@@ -78,22 +78,25 @@ type Listing struct {
 	Issues []ListingIssue `json:"issues,omitempty"`
 }
 
+// IssueSeverity is one of the listing issue severities below.
+type IssueSeverity = string
+
 // Listing issue severities.
 const (
-	IssueDisapproved = "disapproved" // the listing is not shown
-	IssueDemoted     = "demoted"     // shown with reduced reach
-	IssueWarning     = "warning"     // informational
+	IssueDisapproved IssueSeverity = "disapproved" // the listing is not shown
+	IssueDemoted     IssueSeverity = "demoted"     // shown with reduced reach
+	IssueWarning     IssueSeverity = "warning"     // informational
 )
 
 // ListingIssue is one channel finding on a listing (or one of its variants).
 type ListingIssue struct {
-	ExternalVariantID string   `json:"external_variant_id,omitempty"` // "" = the whole listing
-	Code              string   `json:"code"`
-	Severity          string   `json:"severity"` // IssueDisapproved | IssueDemoted | IssueWarning
-	Attribute         string   `json:"attribute,omitempty"`
-	Message           string   `json:"message"`
-	Resolution        string   `json:"resolution,omitempty"`
-	Countries         []string `json:"countries,omitempty"`
+	ExternalVariantID string        `json:"external_variant_id,omitempty"` // "" = the whole listing
+	Code              string        `json:"code"`
+	Severity          IssueSeverity `json:"severity"` // IssueDisapproved | IssueDemoted | IssueWarning
+	Attribute         string        `json:"attribute,omitempty"`
+	Message           string        `json:"message"`
+	Resolution        string        `json:"resolution,omitempty"`
+	Countries         []string      `json:"countries,omitempty"`
 }
 
 // ListingQuery pages through the channel's listings.
@@ -309,8 +312,12 @@ type ExternalOrder struct {
 	// amounts (lines, shipping, Total) exclude it and ChannelRemittedTax records it (RemitTax). connect imports such
 	// an order untaxed (2026-12-05 review: US sales tax was booked as the merchant's VAT output and the withheld
 	// amount was expensed again from the payout).
-	TaxRemittedByChannel bool         `json:"tax_remitted_by_channel,omitempty"`
-	ChannelRemittedTax   money.Amount `json:"channel_remitted_tax,omitempty"`
+	TaxRemittedByChannel bool `json:"tax_remitted_by_channel,omitempty"`
+	// NoticeVersion is the Owletly shopper fraud-check notice version the buyer was shown at the channel's checkout
+	// (WooCommerce: order meta _owletly_network_notice_version, written by the snippet of GET /v1/shield/network-notice;
+	// D-1686). "" = no record.
+	NoticeVersion      string       `json:"notice_version,omitempty"`
+	ChannelRemittedTax money.Amount `json:"channel_remitted_tax,omitempty"`
 	// Refunded is what the channel has paid back to the buyer so far (cumulative; partial and full refunds), when the
 	// channel reports it (Shopify totalRefundedSet, WooCommerce refunds, Whop refunded_amount). 0 = none or not
 	// reported. connect books the part not booked yet against the connection's clearing account (2026-12-05 review:
@@ -442,13 +449,16 @@ type FulfillmentInput struct {
 	Ref             string   `json:"ref"`
 }
 
+// PayoutType is one of the payout line types below.
+type PayoutType = string
+
 // Payout line types.
 const (
-	PayoutSale       = "sale"       // order money collected by the channel (gross)
-	PayoutRefund     = "refund"     // money returned to a buyer (negative)
-	PayoutFee        = "fee"        // commission / payment processing (negative)
-	PayoutShipping   = "shipping"   // shipping fees the channel charged the seller (negative)
-	PayoutAdjustment = "adjustment" // anything else (signed)
+	PayoutSale       PayoutType = "sale"       // order money collected by the channel (gross)
+	PayoutRefund     PayoutType = "refund"     // money returned to a buyer (negative)
+	PayoutFee        PayoutType = "fee"        // commission / payment processing (negative)
+	PayoutShipping   PayoutType = "shipping"   // shipping fees the channel charged the seller (negative)
+	PayoutAdjustment PayoutType = "adjustment" // anything else (signed)
 )
 
 // PayoutLine is one settlement line. Amount is signed: positive = owed to the merchant.
@@ -523,7 +533,7 @@ type SourcingOffer struct {
 	ShippingCost money.Amount `json:"shipping_cost"`
 	ShipsFrom    string       `json:"ships_from,omitempty"`
 	DeliveryDays int          `json:"delivery_days,omitempty"`
-	Variants     []Variant    `json:"variants,omitempty"`
+	Variants     []Variant    `json:"variants,omitempty" ts:"-"`
 	URL          string       `json:"url,omitempty"`
 }
 

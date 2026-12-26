@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -20,18 +19,11 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
 // Ops actions (manifest; invoked from owletly ops, audited by the platform).
 
-func objectSchema(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var objectSchema = module.ObjectSchema
 
 var uuidProp = map[string]any{"type": "string", "format": "uuid"}
 
@@ -59,17 +51,12 @@ func actionSpecs() []module.ActionSpec {
 			Description: "killed=true stops every sync of the connection (cursors kept, nothing lost); killed=false resumes it. Platform-wide: flags connect.<platform>.enabled.",
 			InputSchema: objectSchema([]any{"connection_id", "killed"}, map[string]any{"connection_id": uuidProp, "killed": map[string]any{"type": "boolean"},
 				"reason": map[string]any{"type": "string", "maxLength": 200}})},
-		{Key: ActionSetAppCreds, Title: "Set Owletly's app credentials at a platform", Scope: module.ScopeGlobal, Dangerous: true,
-			Description: "Stores Owletly's app at a platform: the client id, and the client and webhook secrets read from the server environment variables named here (OWLETLY_CONNECT_*; the secrets themselves never pass through ops, the audit log or any API) and sealed by the vault. extra sets public platform extras (Amazon application_id / version / pii_role, Meta config_id and whatsapp_config_id, Google token_url overrides); extra_secret_env names OWLETLY_CONNECT_* variables for secret extras (sealed; Meta verify_token). The meta_catalog app is Owletly's one Meta app: closer's one-click connect, webhooks, Conversions API and data deletion callback read it too. An extra set to \"\" is removed. Needed for live mode, together with the platform's live gate and its flag.",
-			InputSchema: objectSchema([]any{"platform", "client_id"}, map[string]any{"platform": map[string]any{"type": "string", "enum": platforms},
-				"client_id":          map[string]any{"type": "string", "minLength": 1, "maxLength": 300},
-				"client_secret_env":  map[string]any{"type": "string", "pattern": secretEnvPattern},
-				"webhook_secret_env": map[string]any{"type": "string", "pattern": secretEnvPattern},
-				"api_version":        map[string]any{"type": "string", "maxLength": 40},
+		{Key: ActionSetAppExtras, Title: "Set Owletly's app extras at a platform", Scope: module.ScopeGlobal, Dangerous: true,
+			Description: "Owletly's app at a platform (its id and secrets) lives in the server environment as OWLETLY_<PLATFORM>_* (deploy/prod/.env, D-1676; GET /ops/v1/credentials shows what is set) and is never typed here. This action keeps what is not a credential: the public platform extras (Amazon version / pii_role, Meta config_id and whatsapp_config_id, Google token_url overrides) and an api_version override; extras merge into the stored ones and an extra set to \"\" is removed. The meta_catalog row is Owletly's one Meta app: closer's one-click connect reads its configuration ids. Live mode needs the environment's app together with the platform's live gate and its flag.",
+			InputSchema: objectSchema([]any{"platform"}, map[string]any{"platform": map[string]any{"type": "string", "enum": platforms},
+				"api_version": map[string]any{"type": "string", "maxLength": 40},
 				"extra": map[string]any{"type": "object", "maxProperties": 20, "propertyNames": map[string]any{"pattern": extraKeyPattern},
-					"additionalProperties": map[string]any{"type": "string", "maxLength": 500}},
-				"extra_secret_env": map[string]any{"type": "object", "maxProperties": 10, "propertyNames": map[string]any{"pattern": extraKeyPattern},
-					"additionalProperties": map[string]any{"type": "string", "pattern": secretEnvPattern}}})},
+					"additionalProperties": map[string]any{"type": "string", "maxLength": 500}}})},
 		{Key: ActionEnsureWebhooks, Title: "Register a connection's platform webhooks again", Scope: module.ScopeTenant,
 			Description: "Tells the platform (WooCommerce, Shopify shop-level subscriptions) to deliver webhooks to <callback_base_url>/hooks/connect/<platform> again and removes Owletly's subscriptions on other URLs. The tick does it by itself when callback_base_url changes.",
 			InputSchema: objectSchema([]any{"connection_id"}, map[string]any{"connection_id": uuidProp})},
@@ -83,7 +70,7 @@ func actionSpecs() []module.ActionSpec {
 				"decision": map[string]any{"type": "string", "enum": []any{"disconnect", "keep"}},
 				"reason":   map[string]any{"type": "string", "minLength": 3, "maxLength": 200}})},
 		{Key: ActionRewrapSecrets, Title: "Re-seal secrets with the current vault key", Scope: module.ScopeGlobal,
-			Description: "After OWLETLY_VAULT_KEY rotation (old key moved to OWLETLY_VAULT_OLD_KEYS): re-wraps every vault-sealed value of the platform with the current key — connect's connection tokens, app secrets and extras, webhook-endpoint secrets, closer's Meta login / asset tokens and WhatsApp PINs, and payments' provider credentials. Safe to run twice; drop the old key only after it succeeds.",
+			Description: "After OWLETLY_VAULT_KEY rotation (old key moved to OWLETLY_VAULT_OLD_KEYS): re-wraps every vault-sealed value of the platform with the current key — connect's connection tokens, webhook-endpoint secrets, closer's Meta login / asset tokens and WhatsApp PINs, and merchants' payment credentials. Owletly's own app secrets are not sealed anywhere (server environment, D-1676). Safe to run twice; drop the old key only after it succeeds.",
 			InputSchema: objectSchema(nil, map[string]any{})},
 	}
 }
@@ -101,8 +88,8 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		ctx = audit.WithActor(ctx, call.Actor)
 	}
 	switch call.Key {
-	case ActionSetAppCreds:
-		return s.setAppCreds(ctx, call)
+	case ActionSetAppExtras:
+		return s.setAppExtras(ctx, call)
 	case ActionRewrapSecrets:
 		return s.rewrapAll(ctx)
 	}
@@ -188,43 +175,20 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 	return nil, apperr.NotFound("action", call.Key)
 }
 
-// secretEnvPattern names the environment variables app secrets are read from (never typed into ops: the action's
-// input is recorded in the audit log).
-const secretEnvPattern = `^OWLETLY_CONNECT_[A-Z0-9_]{1,80}$`
-
-// extraKeyPattern names an app-credential extra (application_id, pii_role, config_id, ...).
+// extraKeyPattern names an app extra (version, pii_role, config_id, ...).
 const extraKeyPattern = `^[a-z][a-z0-9_]{0,40}$`
 
 var extraKeyRe = regexp.MustCompile(extraKeyPattern)
 
-var secretEnvRe = regexp.MustCompile(secretEnvPattern)
-
-func secretFromEnv(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return "", nil
-	}
-	if !secretEnvRe.MatchString(name) {
-		return "", apperr.Invalid("invalid input", apperr.Field("client_secret_env", "invalid", "an OWLETLY_CONNECT_* variable name"))
-	}
-	v := strings.TrimSpace(os.Getenv(name))
-	if v == "" {
-		return "", apperr.Unprocessable("secret_env_missing", "the environment variable "+name+" is not set on owletly-core")
-	}
-	return v, nil
-}
-
-func (s *service) setAppCreds(ctx context.Context, call module.ActionCall) (any, error) {
+// setAppExtras stores the public extras and the api_version override of Owletly's app at a platform. Nothing here is a
+// credential: the app's id and secrets come from the server environment alone (OWLETLY_<PLATFORM>_*, D-1676) and the
+// row has no column for them (migration 0053). Extras merge into the stored ones; "" removes one. The api_version is
+// replaced as given (empty = the adapter's pinned version). A platform may get its extras before its variables are set.
+func (s *service) setAppExtras(ctx context.Context, call module.ActionCall) (any, error) {
 	var in struct {
-		Platform         string            `json:"platform"`
-		ClientID         string            `json:"client_id"`
-		ClientSecretEnv  string            `json:"client_secret_env"`
-		WebhookSecretEnv string            `json:"webhook_secret_env"`
-		APIVersion       string            `json:"api_version"`
-		Extra            map[string]string `json:"extra"`
-		ExtraSecretEnv   map[string]string `json:"extra_secret_env"`
-		ClientSecret     string            `json:"-"`
-		WebhookSecret    string            `json:"-"`
+		Platform   string            `json:"platform"`
+		APIVersion string            `json:"api_version"`
+		Extra      map[string]string `json:"extra"`
 	}
 	if err := call.DecodeInput(&in); err != nil {
 		return nil, apperr.BadRequest("invalid_input", err.Error())
@@ -239,69 +203,18 @@ func (s *service) setAppCreds(ctx context.Context, call module.ActionCall) (any,
 			return nil, apperr.Invalid("invalid api_version", apperr.Field("api_version", "invalid", err.Error()))
 		}
 	}
-	var err error
-	if in.ClientSecret, err = secretFromEnv(in.ClientSecretEnv); err != nil {
-		return nil, err
-	}
-	if in.WebhookSecret, err = secretFromEnv(in.WebhookSecretEnv); err != nil {
-		return nil, err
-	}
 	for k := range in.Extra {
 		if !extraKeyRe.MatchString(k) {
 			return nil, apperr.Invalid("invalid input", apperr.Field("extra", "invalid", "extra names are snake_case"))
 		}
 	}
-	secretExtra := map[string]string{}
-	for k, env := range in.ExtraSecretEnv {
-		if !extraKeyRe.MatchString(k) {
-			return nil, apperr.Invalid("invalid input", apperr.Field("extra_secret_env", "invalid", "extra names are snake_case"))
-		}
-		v, err := secretFromEnv(env)
-		if err != nil {
-			return nil, err
-		}
-		secretExtra[k] = v
-	}
-	row := appCredRow{Platform: in.Platform, ClientID: strings.TrimSpace(in.ClientID), APIVersion: strings.TrimSpace(in.APIVersion),
-		UpdatedBy: call.Actor.String(), UpdatedAt: s.now()}
-	if in.ClientSecret != "" {
-		if row.SealedClientSecret, err = s.d.Vault.SealString(uuid.Nil, appPurpose(in.Platform, "client_secret"), in.ClientSecret); err != nil {
-			return nil, apperr.Internal(err)
-		}
-		row.ClientSecretHint = vault.Hint(in.ClientSecret)
-	}
-	if in.WebhookSecret != "" {
-		if row.SealedWebhookSecret, err = s.d.Vault.SealString(uuid.Nil, appPurpose(in.Platform, "webhook_secret"), in.WebhookSecret); err != nil {
-			return nil, apperr.Internal(err)
-		}
-	}
+	row := appCredRow{Platform: in.Platform, APIVersion: strings.TrimSpace(in.APIVersion), UpdatedBy: call.Actor.String(), UpdatedAt: s.now()}
 	if err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		if prev, ok, err := getAppCred(ctx, tx, in.Platform); err != nil {
 			return err
-		} else if ok { // keep secrets not given again
-			if row.SealedClientSecret == "" {
-				row.SealedClientSecret, row.ClientSecretHint = prev.SealedClientSecret, prev.ClientSecretHint
-			}
-			if row.SealedWebhookSecret == "" {
-				row.SealedWebhookSecret = prev.SealedWebhookSecret
-			}
-			row.Extra, row.SealedExtra = prev.Extra, prev.SealedExtra
-			row.SecretEnvs = prev.SecretEnvs
+		} else if ok {
+			row.Extra = prev.Extra
 		}
-		// where each secret came from (variable names only; GET /ops/v1/connect/app-credentials compares them)
-		if row.SecretEnvs == nil {
-			row.SecretEnvs = map[string]string{}
-		}
-		if in.ClientSecret != "" {
-			row.SecretEnvs["client_secret"] = strings.TrimSpace(in.ClientSecretEnv)
-		}
-		if in.WebhookSecret != "" {
-			row.SecretEnvs["webhook_secret"] = strings.TrimSpace(in.WebhookSecretEnv)
-		}
-		for k := range secretExtra {
-			row.SecretEnvs["extra."+k] = strings.TrimSpace(in.ExtraSecretEnv[k])
-		}
-		// extras: merged into the stored ones ("" removes one)
 		if row.Extra == nil {
 			row.Extra = map[string]string{}
 		}
@@ -312,38 +225,15 @@ func (s *service) setAppCreds(ctx context.Context, call module.ActionCall) (any,
 				row.Extra[k] = v
 			}
 		}
-		if len(secretExtra) > 0 {
-			cur := map[string]string{}
-			if row.SealedExtra != "" {
-				if err := s.d.Vault.OpenJSON(uuid.Nil, appPurpose(in.Platform, "extra"), row.SealedExtra, &cur); err != nil {
-					return apperr.Internal(errors.New("connect: cannot open the app extras"))
-				}
-			}
-			for k, v := range secretExtra {
-				cur[k] = v
-			}
-			sealed, err := s.d.Vault.SealJSON(uuid.Nil, appPurpose(in.Platform, "extra"), cur)
-			if err != nil {
-				return apperr.Internal(err)
-			}
-			row.SealedExtra = sealed
-		}
 		return upsertAppCred(ctx, tx, row)
 	}); err != nil {
 		return nil, err
 	}
 	if in.Platform == contracts.MetaAppPlatform {
-		s.metaApp.drop() // closer reads the new Meta app at once in this process
+		s.metaApp.drop() // closer reads the new configuration ids at once in this process
 	}
-	// the platform audits the action's input and result: only the env var names and the masked hint appear there
-	secretKeys := make([]string, 0, len(secretExtra))
-	for k := range secretExtra {
-		secretKeys = append(secretKeys, k)
-	}
-	sort.Strings(secretKeys)
-	return map[string]any{"platform": in.Platform, "client_id": row.ClientID, "client_secret": row.ClientSecretHint,
-		"webhook_secret_set": row.SealedWebhookSecret != "", "key_id": s.d.Vault.KeyID(), "extra": row.Extra,
-		"secret_extras_set": secretKeys}, nil
+	// the platform audits the action's input and result: public values only
+	return map[string]any{"platform": in.Platform, "api_version": row.APIVersion, "extra": row.Extra}, nil
 }
 
 // rewrapAll moves every sealed value to the current vault key.
@@ -383,41 +273,6 @@ func (s *service) rewrapAll(ctx context.Context) (any, error) {
 			if changed {
 				if _, err := tx.Exec(ctx, `UPDATE connect.credentials SET sealed_access=$2, sealed_refresh=$3, sealed_extra=$4, key_id=$5 WHERE id=$1`,
 					r.id, r.vals[0], r.vals[1], r.vals[2], v.KeyID()); err != nil {
-					return err
-				}
-				n++
-			}
-		}
-		arows, err := tx.Query(ctx, `SELECT platform, sealed_client_secret, sealed_webhook_secret, sealed_extra FROM connect.app_credentials FOR UPDATE`)
-		if err != nil {
-			return err
-		}
-		type arow struct{ p, a, b, c string }
-		var as []arow
-		for arows.Next() {
-			var a arow
-			if err := arows.Scan(&a.p, &a.a, &a.b, &a.c); err != nil {
-				arows.Close()
-				return err
-			}
-			as = append(as, a)
-		}
-		arows.Close()
-		for _, a := range as {
-			vals := []string{a.a, a.b, a.c}
-			changed := false
-			for i, sv := range vals {
-				if sv != "" && v.NeedsRewrap(sv) {
-					nv, err := v.Rewrap(sv)
-					if err != nil {
-						return apperr.Unprocessable("rewrap_failed", "a sealed app secret cannot be opened with the configured keys")
-					}
-					vals[i], changed = nv, true
-				}
-			}
-			if changed {
-				if _, err := tx.Exec(ctx, `UPDATE connect.app_credentials SET sealed_client_secret=$2, sealed_webhook_secret=$3, sealed_extra=$4
-					WHERE platform=$1`, a.p, vals[0], vals[1], vals[2]); err != nil {
 					return err
 				}
 				n++

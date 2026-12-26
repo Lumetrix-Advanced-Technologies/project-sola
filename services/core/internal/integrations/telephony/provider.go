@@ -28,8 +28,10 @@ const (
 const (
 	OutcomeConfirmed      = "confirmed"       // DTMF 1 / "ji, confirm"
 	OutcomeDeclined       = "declined"        // DTMF 2 / cancel
-	OutcomeAddressChanged = "address_changed" // confirmed with a corrected address
+	OutcomeAddressChanged = "address_changed" // confirmed, with another address (NewAddress, when speech captured it)
 	OutcomeUnclear        = "unclear"
+	OutcomeAgent          = "agent"        // the customer asked for a person from the shop (owletly-brain's script, key 3)
+	OutcomeWrongPerson    = "wrong_person" // whoever answered said they are not the customer
 	OutcomeNone           = ""
 )
 
@@ -43,6 +45,21 @@ type CallRequest struct {
 	SSML           string   `json:"ssml,omitempty"`
 	CallbackURL    string   `json:"callback_url,omitempty"`
 	MaxDurationSec int      `json:"max_duration_sec,omitempty"`
+	// Script is owletly-brain's structured script (brain.VoiceScript.TurnDetails) for a gateway that walks it
+	// (Owletly's voice gateway, services/telephony-gateway): say / ask / end turns, keys mapped to answers, the next
+	// turn per answer and a closing outcome. Empty: the gateway reads Turns and asks for one key (1 / 2 / 3).
+	Script []ScriptTurn `json:"script,omitempty"`
+}
+
+// ScriptTurn is one turn of a structured call script (owletly-brain /v1/voice/script, ai.md §8).
+type ScriptTurn struct {
+	ID       string            `json:"id"`
+	Text     string            `json:"text"`
+	SSML     string            `json:"ssml,omitempty"`
+	Expect   map[string]any    `json:"expect,omitempty"` // {dtmf: {key: answer}, timeout_s, max_retries, ...}
+	Next     map[string]string `json:"next,omitempty"`   // answer → turn id
+	Reprompt string            `json:"reprompt,omitempty"`
+	Outcome  string            `json:"outcome,omitempty"` // closing turns: confirmed | cancelled | address_change | wrong_person | agent | no_response
 }
 
 // Call is a placed call and (once finished) its result.
@@ -71,19 +88,7 @@ type Provider interface {
 }
 
 // Factory builds an adapter.
-type Factory func(cfg ikit.Config) (Provider, error)
+type Factory = ikit.Factory[Provider]
 
-var registry ikit.Registry[Factory]
-
-// Register adds a live adapter factory.
-func Register(name string, f Factory) { registry.Register(name, f) }
-
-// Lookup finds an adapter factory.
-func Lookup(name string) (Factory, bool) { return registry.Lookup(name) }
-
-// Names lists registered adapters.
-func Names() []string { return registry.Names() }
-
-func init() {
-	Register(ikit.SimulatorName, func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg), nil })
-}
+// Adapters are the kind's adapter factories by name (ikit.NewRegistry).
+var Adapters = ikit.NewRegistry[Factory](func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg), nil })

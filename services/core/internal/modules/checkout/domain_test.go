@@ -11,34 +11,17 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
-	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValid(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatalf("manifest invalid: %v", err)
-	}
 	sch, err := jsonschemax.Compile("settings/checkout", m.Settings.Schema)
-	if err != nil {
-		t.Fatalf("settings schema: %v", err)
-	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
+	must.NoErr(t, err, "settings schema")
 	props := m.Settings.Schema["properties"].(map[string]any)
-	for k := range m.Settings.Defaults {
-		if _, ok := props[k]; !ok {
-			t.Errorf("default %q is not in the schema", k)
-		}
-	}
-	for k := range props {
-		if _, ok := m.Settings.Defaults[k]; !ok {
-			t.Errorf("schema property %q has no default", k)
-		}
-	}
 	// spec-mandated settings and defaults
 	want := map[string]any{"link_ttl_hours": 72, "allow_qty_edit": true, "max_qty_per_line": 10, "require_address_area": false, "public_base_url": "",
 		"show_powered_by": true} // D-587: the "Powered by owletly" footer is on by default, the merchant may turn it off
@@ -120,7 +103,7 @@ func TestManifestIsValid(t *testing.T) {
 }
 
 func TestLinkState(t *testing.T) {
-	now := t0
+	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	past, future := now.Add(-time.Hour), now.Add(time.Hour)
 	rev := past
 	sub := past
@@ -217,9 +200,7 @@ func TestPickLines(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			must.NoErr(t, err, "unexpected error")
 			if len(got) != len(c.wantQty) {
 				t.Fatalf("got %d lines, want %d", len(got), len(c.wantQty))
 			}
@@ -238,9 +219,7 @@ func TestMergeCart(t *testing.T) {
 		return contracts.CartLine{ProductID: p, Qty: qty.Int(q), Variant: v}
 	}
 	got, err := mergeCart([]contracts.CartLine{l(a, 1, "M"), l(b, 2, ""), l(a, 2, "m"), l(a, 1, "L")}, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(got) != 3 || got[0].Qty != qty.Int(3) || got[0].Variant != "M" || got[1].ProductID != b || got[2].Variant != "L" {
 		t.Fatalf("merge = %+v", got)
 	}
@@ -271,9 +250,7 @@ func TestNormalizeCustomer(t *testing.T) {
 
 	t.Run("happy path", func(t *testing.T) {
 		got, err := normalizeCustomer(ok, cfg, true, saved{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got.Name != "Nusrat Jahan" || got.Phone != "+8801712345678" || got.Address.District != "Dhaka" || got.Address.Division != "Dhaka" ||
 			got.Address.Country != "BD" || got.PaymentMethod != "bkash" || got.Note != "ring twice" {
 			t.Fatalf("normalised = %+v", got)
@@ -337,9 +314,7 @@ func TestNormalizeCustomer(t *testing.T) {
 	t.Run("blank fields fall back to the saved contact", func(t *testing.T) {
 		addr := contracts.Address{Line1: "Flat 4B, Green Road", Area: "Farmgate", District: "Dhaka"}
 		got, err := normalizeCustomer(customerInput{}, cfg, false, saved{Name: "Farhana Akter", Phone: "+8801711500001", Address: &addr})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got.Name != "Farhana Akter" || got.Phone != "+8801711500001" || got.Address.Line1 != "Flat 4B, Green Road" || got.Address.District != "Dhaka" ||
 			got.PaymentMethod != "cod" {
 			t.Fatalf("fallback = %+v", got)
@@ -558,9 +533,7 @@ func TestPlanLink(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if p.Kind != c.want {
 				t.Fatalf("kind = %s, want %s", p.Kind, c.want)
 			}
@@ -624,16 +597,16 @@ func TestSeedIDsAreDeterministic(t *testing.T) {
 	if SeedLinkID(tn, "a") != SeedLinkID(tn, "a") || SeedLinkID(tn, "a") == SeedLinkID(tn, "b") || SeedLinkID(tn, "a") == SeedLinkID(uuid.New(), "a") {
 		t.Fatal("seed link ids must be a pure function of (tenant, key)")
 	}
-	if got := demoPhone(7); got != "+8801711500007" {
-		t.Errorf("demoPhone(7) = %s", got)
+	if got := seed.Phone(7); got != "+8801711500007" {
+		t.Errorf("seed.Phone(7) = %s", got)
 	}
-	if got := demoPhone(2); got != "+8801811500002" {
-		t.Errorf("demoPhone(2) = %s", got)
+	if got := seed.Phone(2); got != "+8801811500002" {
+		t.Errorf("seed.Phone(2) = %s", got)
 	}
-	if got := demoPhone(13); got != "+8801711500013" {
-		t.Errorf("demoPhone(13) = %s", got)
+	if got := seed.Phone(13); got != "+8801711500013" {
+		t.Errorf("seed.Phone(13) = %s", got)
 	}
-	if _, err := contracts.NormalizePhone(demoPhone(35)); err != nil {
+	if _, err := contracts.NormalizePhone(seed.Phone(35)); err != nil {
 		t.Errorf("demo phone is not a valid BD number: %v", err)
 	}
 }

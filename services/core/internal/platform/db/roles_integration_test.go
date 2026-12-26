@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -33,9 +34,7 @@ func TestCheckRuntimeRole(t *testing.T) {
 
 	// 2. a dedicated login role created as documented passes
 	owner, err := pgx.Connect(ctx, ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owner.Close(ctx)
 	role := "owletly_app_login_t" + strings.ToLower(strings.TrimPrefix(dbName(t, ownerURL), "owletly_t_"))
 	t.Cleanup(func() {
@@ -53,9 +52,7 @@ func TestCheckRuntimeRole(t *testing.T) {
 		}
 	}
 	const pw = "t3st-only-runtime-password"
-	if err := db.SetRolePassword(ctx, owner, role, pw); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, db.SetRolePassword(ctx, owner, role, pw))
 	loginURL := withUser(t, ownerURL, role, pw)
 	open := func() *db.DB {
 		t.Helper()
@@ -74,12 +71,9 @@ func TestCheckRuntimeRole(t *testing.T) {
 	// RESET ROLE on that pool regains nothing: the login role cannot switch RLS off (the dev superuser could)
 	rt = open()
 	conn, err := rt.Pool().Acquire(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Exec(ctx, `RESET ROLE`); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = conn.Exec(ctx, `RESET ROLE`)
+	must.NoErr(t, err)
 	if _, err := conn.Exec(ctx, `ALTER TABLE testmod.items DISABLE ROW LEVEL SECURITY`); err == nil {
 		t.Fatal("the runtime login role disabled RLS after RESET ROLE")
 	}
@@ -103,9 +97,8 @@ func TestCheckRuntimeRole(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() {
-				if _, err := owner.Exec(ctx, c.revoke); err != nil {
-					t.Fatal(err)
-				}
+				_, err := owner.Exec(ctx, c.revoke)
+				must.NoErr(t, err)
 			}()
 			d := open()
 			defer d.Close()
@@ -117,9 +110,7 @@ func TestCheckRuntimeRole(t *testing.T) {
 	}
 	// an admin (owner) pool is never checked
 	adm, err := db.Open(ctx, ownerURL, db.Options{Admin: true, MaxConns: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer adm.Close()
 	if _, err := adm.CheckRuntimeRole(ctx); err == nil {
 		t.Fatal("an admin pool was accepted by the runtime check")
@@ -129,27 +120,21 @@ func TestCheckRuntimeRole(t *testing.T) {
 func dbName(t *testing.T, raw string) string {
 	t.Helper()
 	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return strings.TrimPrefix(u.Path, "/")
 }
 
 func ownerUser(t *testing.T, raw string) string {
 	t.Helper()
 	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return u.User.Username()
 }
 
 func withUser(t *testing.T, raw, user, pw string) string {
 	t.Helper()
 	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	u.User = url.UserPassword(user, pw)
 	return u.String()
 }

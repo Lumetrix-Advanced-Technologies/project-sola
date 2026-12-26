@@ -1,7 +1,6 @@
 package messaging
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha1" //nolint:gosec // Twilio signs callbacks with HMAC-SHA1; verification must use it
@@ -16,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // --- SSL Wireless ISMS Plus (Bangladesh) ------------------------------------------------------------------------
@@ -52,21 +53,13 @@ func (p *SSLWireless) Real() bool { return true }
 // Send implements SMSProvider.
 func (p *SSLWireless) Send(ctx context.Context, m SMS) (SMSResult, error) {
 	ref := ShortRef(m.ID)
-	body, _ := json.Marshal(map[string]string{"api_token": p.cfg.APIToken, "sid": p.cfg.SID, "msisdn": nationalBD(m.To),
-		"sms": m.Text, "csms_id": ref})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.URL, bytes.NewReader(body))
+	raw, err := doOK(ctx, p.http, "sslwireless", ikit.Request{Method: http.MethodPost, URL: p.cfg.URL, Accept: ikit.JSONType, JSON: map[string]string{
+		"api_token": p.cfg.APIToken, "sid": p.cfg.SID, "msisdn": nationalBD(m.To), "sms": m.Text, "csms_id": ref}}, nil)
+	if isAnswerLost(err) {
+		return sentUnknown(p.Name(), ref, m.Text), nil
+	}
 	if err != nil {
 		return SMSResult{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return SMSResult{}, fmt.Errorf("sslwireless: %w", err)
-	}
-	raw := readBody(resp)
-	if resp.StatusCode >= 300 {
-		return SMSResult{}, httpStatusError("sslwireless", resp.StatusCode, raw)
 	}
 	var out struct {
 		Status       string `json:"status"`
@@ -137,18 +130,12 @@ func (p *AlphaSMS) Send(ctx context.Context, m SMS) (SMSResult, error) {
 	if p.cfg.SenderID != "" {
 		form.Set("sender_id", p.cfg.SenderID)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.URL+"/sendsms", strings.NewReader(form.Encode()))
+	raw, err := doOK(ctx, p.http, "alphasms", ikit.Request{Method: http.MethodPost, URL: p.cfg.URL + "/sendsms", Form: form}, nil)
+	if isAnswerLost(err) { // the request_id the poll needs was in the answer
+		return sentUnknown(p.Name(), "", m.Text), nil
+	}
 	if err != nil {
 		return SMSResult{}, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return SMSResult{}, fmt.Errorf("alphasms: %w", err)
-	}
-	raw := readBody(resp)
-	if resp.StatusCode >= 300 {
-		return SMSResult{}, httpStatusError("alphasms", resp.StatusCode, raw)
 	}
 	var out struct {
 		Error int    `json:"error"`
@@ -173,17 +160,9 @@ func (p *AlphaSMS) Send(ctx context.Context, m SMS) (SMSResult, error) {
 // Poll implements StatusPoller.
 func (p *AlphaSMS) Poll(ctx context.Context, ref string) (Receipt, error) {
 	u := p.cfg.URL + "/report/request/" + url.PathEscape(ref) + "/?api_key=" + url.QueryEscape(p.cfg.APIKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	raw, err := doOK(ctx, p.http, "alphasms", ikit.Request{Method: http.MethodGet, URL: u}, nil)
 	if err != nil {
 		return Receipt{}, err
-	}
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return Receipt{}, fmt.Errorf("alphasms: %w", err)
-	}
-	raw := readBody(resp)
-	if resp.StatusCode >= 300 {
-		return Receipt{}, httpStatusError("alphasms", resp.StatusCode, raw)
 	}
 	type rcpt struct {
 		Status string `json:"status"`
@@ -266,17 +245,14 @@ func (p *Twilio) Send(ctx context.Context, m SMS) (SMSResult, error) {
 		form.Set("StatusCallback", p.callbackURL)
 	}
 	u := p.cfg.URL + "/2010-04-01/Accounts/" + url.PathEscape(p.cfg.AccountSID) + "/Messages.json"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(form.Encode()))
+	status, raw, err := do(ctx, p.http, "twilio", ikit.Request{Method: http.MethodPost, URL: u, Form: form,
+		Header: map[string]string{"Authorization": ikit.BasicAuth(p.cfg.AccountSID, p.cfg.AuthToken)}}, nil)
+	if isAnswerLost(err) { // the SID its status callbacks name was in the answer
+		return sentUnknown(p.Name(), "", m.Text), nil
+	}
 	if err != nil {
 		return SMSResult{}, err
 	}
-	req.SetBasicAuth(p.cfg.AccountSID, p.cfg.AuthToken)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := p.http.Do(req)
-	if err != nil {
-		return SMSResult{}, fmt.Errorf("twilio: %w", err)
-	}
-	raw := readBody(resp)
 	var out struct {
 		SID         string `json:"sid"`
 		Status      string `json:"status"`
@@ -285,11 +261,11 @@ func (p *Twilio) Send(ctx context.Context, m SMS) (SMSResult, error) {
 		Message     string `json:"message"`
 	}
 	_ = json.Unmarshal(raw, &out)
-	if resp.StatusCode >= 300 {
-		if out.Code != 0 && (twilioPermanent[out.Code] || (resp.StatusCode == 400 && out.Code >= 21000 && out.Code < 22000)) {
+	if status >= 300 {
+		if out.Code != 0 && (twilioPermanent[out.Code] || (status == 400 && out.Code >= 21000 && out.Code < 22000)) {
 			return SMSResult{}, &PermanentError{Code: strconv.Itoa(out.Code), Message: "twilio: " + clip(out.Message, 200)}
 		}
-		return SMSResult{}, httpStatusError("twilio", resp.StatusCode, raw)
+		return SMSResult{}, httpStatusError("twilio", status, raw)
 	}
 	parts, _ := strconv.Atoi(out.NumSegments)
 	if parts == 0 {
@@ -389,33 +365,27 @@ func (p *Android) Send(ctx context.Context, m SMS) (SMSResult, error) {
 	if p.cfg.SIM > 0 {
 		payload["simNumber"] = p.cfg.SIM
 	}
-	body, _ := json.Marshal(payload)
-	send := func(path string) (*http.Response, []byte, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.cfg.URL+path, bytes.NewReader(body))
-		if err != nil {
-			return nil, nil, err
-		}
-		req.SetBasicAuth(p.cfg.Username, p.cfg.Password)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := p.http.Do(req)
-		if err != nil {
-			return nil, nil, fmt.Errorf("android: %w (is the phone online and the tunnel up?)", err)
-		}
-		return resp, readBody(resp), nil
+	send := func(path string) (int, []byte, error) {
+		return do(ctx, p.http, "android", ikit.Request{Method: http.MethodPost, URL: p.cfg.URL + path, JSON: payload,
+			Header: map[string]string{"Authorization": ikit.BasicAuth(p.cfg.Username, p.cfg.Password)}},
+			func(err error) error { return fmt.Errorf("android: %w (is the phone online and the tunnel up?)", err) })
 	}
-	resp, raw, err := send("/messages")
-	if err == nil && resp.StatusCode == http.StatusNotFound {
-		resp, raw, err = send("/message") // older app versions
+	status, raw, err := send("/messages")
+	if err == nil && status == http.StatusNotFound {
+		status, raw, err = send("/message") // older app versions
+	}
+	if isAnswerLost(err) { // the phone's receipts name the message by its id
+		return sentUnknown(p.Name(), m.ID, m.Text), nil
 	}
 	if err != nil {
 		return SMSResult{}, err
 	}
 	_, parts := Segments(m.Text)
 	switch {
-	case resp.StatusCode == http.StatusConflict: // this id was already queued (a retry)
+	case status == http.StatusConflict: // this id was already queued (a retry)
 		return SMSResult{Provider: p.Name(), ProviderRef: m.ID, Status: SMSAccepted, Segments: parts}, nil
-	case resp.StatusCode >= 300:
-		return SMSResult{}, httpStatusError("android", resp.StatusCode, raw)
+	case status >= 300:
+		return SMSResult{}, httpStatusError("android", status, raw)
 	}
 	var out struct {
 		ID    string `json:"id"`

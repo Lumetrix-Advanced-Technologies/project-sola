@@ -78,12 +78,6 @@ func (f *fakeTokens) Release(_ context.Context, _ uuid.UUID, action, actionID st
 	return contracts.TokenResult{Action: action, ActionID: actionID, Metered: true}, nil
 }
 
-func (f *fakeTokens) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.charges)
-}
-
 // conversationCalls are the holds and settlements of customer conversations (auto_reply, ai_chat), in order.
 func (f *fakeTokens) conversationCalls() (reserves []contracts.TokenCharge, settles []contracts.TokenSettle, releases []string) {
 	f.mu.Lock()
@@ -376,8 +370,7 @@ func TestWhatsAppBroadcastReservesAndSettlesTokens(t *testing.T) {
 	send := func(body map[string]any) closer.Broadcast {
 		t.Helper()
 		rec := h.env.Do(t, "POST", "/v1/closer/broadcasts", mk, body)
-		testkit.Status(t, rec, 201)
-		b := testkit.JSON[closer.Broadcast](t, rec)
+		b := testkit.StatusJSON[closer.Broadcast](t, rec, 201)
 		testkit.Status(t, h.env.Do(t, "POST", "/v1/closer/broadcasts/"+b.ID.String()+"/send", mk, nil), 202)
 		h.env.RunJobs(t)
 		rec = h.env.Do(t, "GET", "/v1/closer/broadcasts/"+b.ID.String(), mk, nil)
@@ -432,8 +425,7 @@ func TestWhatsAppTemplateMessagesAreMetered(t *testing.T) {
 	h.env.Clock.Advance(25 * time.Hour)
 	tmpl := map[string]any{"template_name": "order_followup", "template_params": []string{"Karim"}}
 	rec := h.env.Do(t, "POST", path, h.env.Token(t, "sales"), tmpl)
-	testkit.Status(t, rec, 201)
-	m := testkit.JSON[closer.Message](t, rec)
+	m := testkit.StatusJSON[closer.Message](t, rec, 201)
 	want := "msg:" + m.ID.String()
 	if len(tok.reserves) != 1 || tok.reserves[0].Action != contracts.ActionWhatsAppUtility || tok.reserves[0].ActionID != want || tok.reserves[0].Units != 1 {
 		t.Fatalf("reserve %+v", tok.reserves)

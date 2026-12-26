@@ -1,0 +1,154 @@
+# payment-sslcommerz: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## CreatePayment
+> POST https://sandbox.sslcommerz.com/gwprocess/v4/api.php
+>   Accept: application/json
+>   Content-Type: application/x-www-form-urlencoded
+>   [619 bytes, length 619] cancel_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&currency=BDT&cus_country=Bangladesh&cus_email=rahim%40example.test&cus_name=Rahim&cus_phone=%2B8801712345678&emi_option=0&fail_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&ipn_url=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fpayments%2Fsslcommerz&num_of_item=1&product_category=general&product_name=Jamdani&product_profile=general&shipping_method=NO&store_id=owlet6789&store_passwd=owlet6789%40ssl&success_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&total_amount=1500.00&tran_id=S069Z980001R0100000000000MC&value_a=0193f4a0-0000-7000-8000-0000000000a3
+< 200 {"status":"SUCCESS","failedreason":"","sessionkey":"SK1","GatewayPageURL":"https://sandbox.sslcommerz.com/EasyCheckOut/testcde1"}
+= {"provider":"sslcommerz","mode":"test","id":"S069Z980001R0100000000000MC","payment_id":"S069Z980001R0100000000000MC","reference":"0193f4a0-0000-7000-8000-0000000000a3","status":"requires_action","amount":{"minor":150000,"currency":"BDT"},"amount_captured":{"minor":0,"currency":"BDT"},"amount_refunded":{"minor":0,"currency":"BDT"},"next_action":{"type":"redirect","url":"https://sandbox.sslcommerz.com/EasyCheckOut/testcde1"},"metadata":{"owletly_owner":"payments","owletly_purpose":"order_prepayment","owletly_ref":"0193f4a0-0000-7000-8000-0000000000a3","owletly_tenant":"0193f4a0-0000-7000-8000-000000000042","sslcommerz_sessionkey":"SK1"},"created_at":"2026-12-20T09:30:00Z"}
+
+## CreatePayment refused
+> POST https://sandbox.sslcommerz.com/gwprocess/v4/api.php
+>   Accept: application/json
+>   Content-Type: application/x-www-form-urlencoded
+>   [619 bytes, length 619] cancel_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&currency=BDT&cus_country=Bangladesh&cus_email=rahim%40example.test&cus_name=Rahim&cus_phone=%2B8801712345678&emi_option=0&fail_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&ipn_url=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fpayments%2Fsslcommerz&num_of_item=1&product_category=general&product_name=Jamdani&product_profile=general&shipping_method=NO&store_id=owlet6789&store_passwd=owlet6789%40ssl&success_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&total_amount=1500.00&tran_id=S069Z980001R0100000000000MC&value_a=0193f4a0-0000-7000-8000-0000000000a3
+< 200 {"status":"FAILED","failedreason":"Store Credential Error Or Store is De-active"}
+! payment_rejected: sslcommerz did not open a payment session
+!   problem 422 payment_rejected "sslcommerz did not open a payment session" meta {"provider_status":"FAILED"}
+
+## CreatePayment with a foreign page
+> POST https://sandbox.sslcommerz.com/gwprocess/v4/api.php
+>   Accept: application/json
+>   Content-Type: application/x-www-form-urlencoded
+>   [619 bytes, length 619] cancel_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&currency=BDT&cus_country=Bangladesh&cus_email=rahim%40example.test&cus_name=Rahim&cus_phone=%2B8801712345678&emi_option=0&fail_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&ipn_url=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fpayments%2Fsslcommerz&num_of_item=1&product_category=general&product_name=Jamdani&product_profile=general&shipping_method=NO&store_id=owlet6789&store_passwd=owlet6789%40ssl&success_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn&total_amount=1500.00&tran_id=S069Z980001R0100000000000MC&value_a=0193f4a0-0000-7000-8000-0000000000a3
+< 200 {"status":"SUCCESS","GatewayPageURL":"https://evil.test/pay"}
+! payment_rejected: sslcommerz returned a payment page outside its configured host
+!   problem 422 payment_rejected "sslcommerz returned a payment page outside its configured host" meta null
+
+## Retrieve
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","no_of_trans_found":1,"element":[{"val_id":"VAL1","status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","amount":"1500.00","store_amount":"1462.50","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","currency":"BDT","risk_level":"0","risk_title":"Safe"}]}
+> GET https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1&val_id=VAL1
+>   Accept: application/json
+< 200 {"status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","val_id":"VAL1","amount":"1500.00","store_amount":"1462.50","currency":"BDT","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","card_no":"432155XXXXXX6789","card_brand":"VISA","risk_level":"0","APIConnect":"DONE","value_a":"0193f4a0-0000-7000-8000-0000000000a3"}
+= {"provider":"sslcommerz","mode":"test","id":"S069Z980001R0100000000000MC","payment_id":"S069Z980001R0100000000000MC","charge_id":"BT1","reference":"0193f4a0-0000-7000-8000-0000000000a3","status":"captured","amount":{"minor":150000,"currency":"BDT"},"amount_captured":{"minor":150000,"currency":"BDT"},"amount_refunded":{"minor":0,"currency":"BDT"},"fee":{"minor":3750,"currency":"BDT"},"next_action":{"type":"none"},"payment_method":{"type":"card","brand":"visa","last4":"6789"},"metadata":{"card_issuer_country":"","risk_level":"0","risk_title":""},"created_at":"0001-01-01T00:00:00Z","captured_at":"2026-12-20T09:30:00Z"}
+
+## Refund
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","no_of_trans_found":1,"element":[{"val_id":"VAL1","status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","amount":"1500.00","store_amount":"1462.50","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","currency":"BDT","risk_level":"0","risk_title":"Safe"}]}
+> GET https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1&val_id=VAL1
+>   Accept: application/json
+< 200 {"status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","val_id":"VAL1","amount":"1500.00","store_amount":"1462.50","currency":"BDT","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","card_no":"432155XXXXXX6789","card_brand":"VISA","risk_level":"0","APIConnect":"DONE","value_a":"0193f4a0-0000-7000-8000-0000000000a3"}
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?bank_tran_id=BT1&format=json&refund_amount=500.00&refund_remarks=size&refund_trans_id=R9NVG3BAYBXJE0BZA983G6EP3RC&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","status":"success","bank_tran_id":"BT1","trans_id":"S069Z980001R0100000000000MC","refund_ref_id":"RR1"}
+= {"id":"RR1","payment_id":"S069Z980001R0100000000000MC","amount":{"minor":50000,"currency":"BDT"},"status":"pending","reason":"size","created_at":"2026-12-20T09:30:00Z"}
+
+## Refund refused
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","no_of_trans_found":1,"element":[{"val_id":"VAL1","status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","amount":"1500.00","store_amount":"1462.50","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","currency":"BDT","risk_level":"0","risk_title":"Safe"}]}
+> GET https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1&val_id=VAL1
+>   Accept: application/json
+< 200 {"status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","val_id":"VAL1","amount":"1500.00","store_amount":"1462.50","currency":"BDT","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","card_no":"432155XXXXXX6789","card_brand":"VISA","risk_level":"0","APIConnect":"DONE","value_a":"0193f4a0-0000-7000-8000-0000000000a3"}
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?bank_tran_id=BT1&format=json&refund_amount=500.00&refund_remarks=Refund+by+the+merchant&refund_trans_id=R0H5RM7RD0503F46EMK96R2ZQH4&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","status":"failed","errorReason":"not allowed"}
+= {"id":"","payment_id":"S069Z980001R0100000000000MC","amount":{"minor":50000,"currency":"BDT"},"status":"failed","failure_code":"provider_refused","created_at":"2026-12-20T09:30:00Z"}
+
+## RefundStatus
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&refund_ref_id=RR1&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","status":"refunded","bank_tran_id":"BT1","tran_id":"S069Z980001R0100000000000MC","refund_ref_id":"RR1","initiated_on":"2026-12-20 16:00:00","refunded_on":"2026-12-21 10:00:00"}
+= {"id":"RR1","payment_id":"","amount":{"minor":0,"currency":"BDT"},"status":"succeeded","created_at":"2026-12-20T09:30:00Z"}
+
+## Retrieve answered HTTP 401
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 401 
+! integration_not_configured: integration payment.sslcommerz is not configured: credentials or IP rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration payment.sslcommerz is not configured: credentials or IP rejected (HTTP 401)" meta null
+
+## Retrieve answered HTTP 403
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 403 
+! integration_not_configured: integration payment.sslcommerz is not configured: credentials or IP rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration payment.sslcommerz is not configured: credentials or IP rejected (HTTP 403)" meta null
+
+## Retrieve answered HTTP 404
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 404 
+! payment_rejected: sslcommerz: HTTP 404
+!   problem 422 payment_rejected "sslcommerz: HTTP 404" meta null
+
+## Retrieve answered HTTP 429
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 429 
+! sslcommerz: integration unavailable: HTTP 429
+!   unavailable (retryable)
+
+## Retrieve answered HTTP 500
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 500 
+! sslcommerz: integration unavailable: HTTP 500
+!   unavailable (retryable)
+
+## Retrieve inactive store
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"INACTIVE"}
+! integration_not_configured: integration payment.sslcommerz is not configured: the store or its API user is inactive (APIConnect INACTIVE)
+!   problem 422 integration_not_configured "integration payment.sslcommerz is not configured: the store or its API user is inactive (APIConnect INACTIVE)" meta null
+
+## Retrieve unreadable
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 200 <html>
+! sslcommerz: integration unavailable: unexpected response (not JSON)
+!   unavailable (retryable)
+
+## Retrieve transport error
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+<   transport error: connection reset by peer
+! sslcommerz: integration unavailable: Get request failed: connection reset by peer
+!   unavailable (retryable)
+
+## Refund answer cut off part way
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","no_of_trans_found":1,"element":[{"val_id":"VAL1","status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","amount":"1500.00","store_amount":"1462.50","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","currency":"BDT","risk_level":"0","risk_title":"Safe"}]}
+> GET https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1&val_id=VAL1
+>   Accept: application/json
+< 200 {"status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","val_id":"VAL1","amount":"1500.00","store_amount":"1462.50","currency":"BDT","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","card_no":"432155XXXXXX6789","card_brand":"VISA","risk_level":"0","APIConnect":"DONE","value_a":"0193f4a0-0000-7000-8000-0000000000a3"}
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?bank_tran_id=BT1&format=json&refund_amount=500.00&refund_remarks=Refund+by+the+merchant&refund_trans_id=R490NV4GGSQPJE83P457X1SB0BC&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","status":"failed","errorReason":"not allowed"} …(the connection drops)
+= {"id":"","payment_id":"S069Z980001R0100000000000MC","amount":{"minor":50000,"currency":"BDT"},"status":"pending","failure_code":"provider_outcome_unknown","created_at":"2026-12-20T09:30:00Z"}
+
+## Refund answered with an empty body
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","no_of_trans_found":1,"element":[{"val_id":"VAL1","status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","amount":"1500.00","store_amount":"1462.50","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","currency":"BDT","risk_level":"0","risk_title":"Safe"}]}
+> GET https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1&val_id=VAL1
+>   Accept: application/json
+< 200 {"status":"VALID","tran_date":"2026-12-20 15:30:00","tran_id":"S069Z980001R0100000000000MC","val_id":"VAL1","amount":"1500.00","store_amount":"1462.50","currency":"BDT","bank_tran_id":"BT1","card_type":"VISA-Dutch Bangla","card_no":"432155XXXXXX6789","card_brand":"VISA","risk_level":"0","APIConnect":"DONE","value_a":"0193f4a0-0000-7000-8000-0000000000a3"}
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?bank_tran_id=BT1&format=json&refund_amount=500.00&refund_remarks=Refund+by+the+merchant&refund_trans_id=R5YBZAGRYP63WTG5KW7SGN3CTW8&store_id=owlet6789&store_passwd=owlet6789%40ssl&v=1
+>   Accept: application/json
+< 200 
+= {"id":"","payment_id":"S069Z980001R0100000000000MC","amount":{"minor":50000,"currency":"BDT"},"status":"pending","failure_code":"provider_outcome_unknown","created_at":"2026-12-20T09:30:00Z"}
+
+## Retrieve answer cut off part way
+> GET https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php?format=json&store_id=owlet6789&store_passwd=owlet6789%40ssl&tran_id=S069Z980001R0100000000000MC&v=1
+>   Accept: application/json
+< 200 {"APIConnect":"DONE","no_of_trans_found":0,"element":[]} …(the connection drops)
+! sslcommerz: integration unavailable: the answer was cut off: unexpected EOF
+!   unavailable (retryable)

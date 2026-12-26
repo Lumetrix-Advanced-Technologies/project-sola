@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ShopView } from '@owletly/sdk/modules/checkout'
-import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
+import { fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { LinkDrawer } from '../components/LinkDrawer'
 import { ShopSetupNotice } from '../components/ShopSetupNotice'
 import { blankWords, blanksIn, checklistSummary, inBangladesh, publishBlocker } from '../lib/shop'
@@ -221,7 +221,10 @@ describe('the link drawer', () => {
       submissions: [{ id: 's1', link_id: 'l1', outcome: 'order_created', order_id: 'o1', order_number: 'DT-1001', payment_method: 'online:bkash', payload: {}, submitted_at: '2026-12-19T06:00:00Z' }],
       consents: [
         { id: 'c1', link_id: 'l1', submission_id: 's1', order_id: 'o1', context: 'checkout_submit', payment_method: 'online:bkash',
-          policies: [{ kind: 'terms', version: 1 }, { kind: 'refund', version: 2 }], created_at: '2026-12-19T06:00:00Z' },
+          policies: [{ kind: 'terms', version: 1 }, { kind: 'refund', version: 2 }], network_notice_version: '2026-12-07', created_at: '2026-12-19T06:00:00Z' },
+        // cash on delivery with nothing to agree to: the page's fraud-check notice alone (D-1686)
+        { id: 'c2', link_id: 'l1', submission_id: 's1', order_id: 'o1', context: 'checkout_submit', payment_method: 'cod',
+          policies: [], network_notice_version: '2026-12-07', created_at: '2026-12-19T06:00:00Z' },
       ],
     }
     const api = fakeApi([
@@ -229,8 +232,12 @@ describe('the link drawer', () => {
       ({ path }) => (path === '/v1/checkout/links/l1' ? { body: detail } : undefined),
     ])
     renderAt(<LinkDrawer id="l1" onClose={() => {}} />, { path: '/checkout/l/l1', client: api.client, roles: ['owner'] })
-    const section = await screen.findByRole('region', { name: 'Agreed to your policies' })
-    expect(section).toHaveTextContent('Terms and conditions (version 1), Refund and return policy (version 2)')
+    const section = await screen.findByRole('region', { name: 'Consent record' })
+    const items = within(section).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('Agreed to Terms and conditions (version 1), Refund and return policy (version 2)')
+    expect(items[0]).toHaveTextContent('Shown the fraud-check notice (version 2026-12-07)')
+    expect(items[1]).not.toHaveTextContent('Agreed to')
+    expect(items[1]).toHaveTextContent('Shown the fraud-check notice (version 2026-12-07)')
   })
 })
 

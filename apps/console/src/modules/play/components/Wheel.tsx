@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { cn } from '@owletly/ui'
 import { textOn } from '../lib/color'
 
-export interface WheelSegment {
+interface WheelSegment {
   id: string
   label: string
   color: string

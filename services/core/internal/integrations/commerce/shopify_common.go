@@ -9,10 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,24 +60,11 @@ func decimalMinor(s, currency string) (money.Amount, error) {
 	if !ok {
 		return money.Amount{}, fmt.Errorf("invalid amount %q", truncate(s, 40))
 	}
-	scale := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(money.Exponent(cur))), nil))
-	r.Mul(r, scale)
-	n, rem := new(big.Int).QuoRem(r.Num(), r.Denom(), new(big.Int))
-	if rem.Sign() != 0 { // round half to even
-		twice := new(big.Int).Mul(new(big.Int).Abs(rem), big.NewInt(2))
-		c := twice.Cmp(r.Denom())
-		if c > 0 || c == 0 && n.Bit(0) == 1 {
-			if r.Sign() < 0 {
-				n.Sub(n, big.NewInt(1))
-			} else {
-				n.Add(n, big.NewInt(1))
-			}
-		}
-	}
-	if !n.IsInt64() {
+	n, ok := money.RatMinor(r, cur)
+	if !ok {
 		return money.Amount{}, fmt.Errorf("amount %q out of range", truncate(s, 40))
 	}
-	return money.New(n.Int64(), cur), nil
+	return money.New(n, cur), nil
 }
 
 // mustMinor is decimalMinor for display-only fields: an unparsable amount becomes zero.
@@ -93,25 +78,7 @@ func mustMinor(s, currency string) money.Amount {
 
 // minorDecimal formats minor units as a plain decimal string ("1299.50"; "-3.10"; "1200" for zero-exponent
 // currencies), the format every platform accepts for prices.
-func minorDecimal(a money.Amount) string {
-	exp := money.Exponent(a.Currency)
-	neg := a.Minor < 0
-	v := a.Minor
-	if neg {
-		v = -v
-	}
-	s := strconv.FormatInt(v, 10)
-	if exp > 0 {
-		for len(s) <= exp {
-			s = "0" + s
-		}
-		s = s[:len(s)-exp] + "." + s[len(s)-exp:]
-	}
-	if neg {
-		s = "-" + s
-	}
-	return s
-}
+func minorDecimal(a money.Amount) string { return lvDecimal(a.Minor, a.Currency) }
 
 // flexString decodes a JSON string, number, boolean or null into a string (Daraz returns "price": 32 in one API and
 // "price": "106.00" in another; WooCommerce ids are numbers, ours are strings).
@@ -179,20 +146,11 @@ func abs64(v int64) int64 {
 	return v
 }
 
-// closedOrder reports a closed status (shipped or later, cancelled, returned, refunded).
-func closedOrder(status string) bool {
-	switch status {
-	case OrderShipped, OrderDelivered, OrderCancelled, OrderReturned, OrderRefunded:
-		return true
-	}
-	return false
-}
-
 // skipHistory reports an order that was already closed before the connection's first scan began: that history
 // moved stock and money outside owletly and is never imported (re-reading it at a scan boundary included). An order
 // that closes after the connection started flows normally.
 func (s scanCursor) skipHistory(o ExternalOrder) bool {
-	if !closedOrder(o.Status) || s.ClosedBefore.IsZero() {
+	if !Closed(o.Status) || s.ClosedBefore.IsZero() {
 		return false
 	}
 	at := o.UpdatedAt
@@ -303,7 +261,7 @@ type liveResponse struct {
 // 503 with Retry-After) a *RateLimitError; every other status is returned for the adapter to classify. Error
 // messages never contain the request (its URL may carry a signed query).
 func liveDo(client *http.Client, req *http.Request, platform string, now time.Time) (liveResponse, error) {
-	resp, err := client.Do(req)
+	resp, err := ikit.Do(client, req, liveMaxBody)
 	if err != nil {
 		// never the *url.Error itself: its text carries the full request URL, and Daraz signs every call with
 		// access_token=… in the query (2026-12-05 review: a cancelled Daraz call wrote the seller's token into
@@ -319,18 +277,31 @@ func liveDo(client *http.Client, req *http.Request, platform string, now time.Ti
 		}
 		return liveResponse{}, ikit.Unavailable(platform, errors.New("request failed"))
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, liveMaxBody))
-	if err != nil {
+	if resp.ReadErr != nil {
 		return liveResponse{}, ikit.Unavailable(platform, errors.New("response unreadable"))
 	}
-	if rl := FromResponse(platform, resp, now); rl != nil {
+	if rl := rateLimited(platform, resp.Status, resp.Header, now); rl != nil {
 		return liveResponse{}, rl
 	}
-	if resp.StatusCode >= 500 {
-		return liveResponse{}, ikit.Unavailable(platform, fmt.Errorf("HTTP %d", resp.StatusCode))
+	if resp.Status >= 500 {
+		return liveResponse{}, ikit.Unavailable(platform, fmt.Errorf("HTTP %d", resp.Status))
 	}
-	return liveResponse{Status: resp.StatusCode, Header: resp.Header, Body: body}, nil
+	return liveResponse{Status: resp.Status, Header: resp.Header, Body: resp.Body}, nil
+}
+
+// liveSend builds r and sends it through liveDo (a request that cannot be built is a bug: an internal error). The
+// build error is dropped, not wrapped: on a malformed URL it is a *url.Error naming the URL, and Daraz's carries
+// access_token and sign in the query (TestDarazMalformedBaseDoesNotLeakToken). A JSON body that cannot be encoded
+// keeps its cause (json's error names a Go type, never a value).
+func liveSend(ctx context.Context, client *http.Client, platform string, now time.Time, r ikit.Request) (liveResponse, error) {
+	req, err := ikit.NewRequest(ctx, r)
+	if err != nil {
+		if _, jerr := json.Marshal(r.JSON); r.JSON != nil && jerr != nil {
+			return liveResponse{}, apperr.Internal(fmt.Errorf("%s: encode request: %w", platform, jerr))
+		}
+		return liveResponse{}, apperr.Internal(fmt.Errorf("%s: build request", platform))
+	}
+	return liveDo(client, req, platform, now)
 }
 
 // platformMessage shortens a platform error message for an apperr (never echo whole bodies).

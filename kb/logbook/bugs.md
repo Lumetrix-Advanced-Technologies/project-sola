@@ -1134,19 +1134,19 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1077](#bug-1077) | 2026-12-20 | books | S4 | A held (unallocated) advance can still be applied to an invoice by hand in books | Open |
 | [BUG-1078](#bug-1078) | 2026-12-20 | books | S4 | An advance forfeited before its hold reaches books stays forfeited, and shield's refund of it is then rejected | Open |
 | [BUG-1079](#bug-1079) | 2026-12-20 | kb/decisions (closer / ops) | S4 | Decision D-1491 still says ops shows 'none connected' only when both closer health lists were read | Open |
-| [BUG-1080](#bug-1080) | 2026-12-20 | kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded') | S4 | payments runbook hard-codes the pack-refund window as '3 business days' | Open |
+| [BUG-1080](#bug-1080) | 2026-12-20 | kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded') | S4 | payments runbook hard-codes the pack-refund window as '3 business days' | Fixed |
 | [BUG-1081](#bug-1081) | 2026-12-20 | books / shield | S4 | A courier collecting more than the invoice's due still leaves the excess on the courier receivable | Open |
 | [BUG-1082](#bug-1082) | 2026-12-20 | checkout (tests) | S4 | checkout test fake catalog lists variants in random (map) order | Fixed |
 | [BUG-1083](#bug-1083) | 2026-12-20 | apps/console (billing/components/screenLabels.scan.test.ts) | S4 | screenLabels.scan.test.ts accepts a pointer label rendered anywhere in the billing module, so CardPaySection's heading can drift again without failing it | Open |
-| [BUG-1084](#bug-1084) | 2026-12-20 | sales | S3 | Partial COD collection: sales' due drops to 0 once books' COD payment echo is applied (the collection is subtracted twice) | Open |
-| [BUG-1085](#bug-1085) | 2026-12-20 | payments | S3 | Payments API order prepayment link collects the full price online for a Bangladeshi order with a pre-order line | Open |
+| [BUG-1084](#bug-1084) | 2026-12-20 | sales | S3 | Partial COD collection: sales' due drops to 0 once books' COD payment echo is applied (the collection is subtracted twice) | Fixed |
+| [BUG-1085](#bug-1085) | 2026-12-20 | payments | S3 | Payments API order prepayment link collects the full price online for a Bangladeshi order with a pre-order line | Fixed |
 | [BUG-1086](#bug-1086) | 2026-12-20 | shield | S4 | An advance attempt already open on the provider page can still be paid at the old amount after the merchant records a payment | Open |
 | [BUG-1087](#bug-1087) | 2026-12-20 | shield | S4 | Lock-order inversion between recapAdvance and the advance request transaction | Open |
 | [BUG-1088](#bug-1088) | 2026-12-20 | shield | S3 | Shield's COD verification uses Bangladesh models for international orders | Open |
 | [BUG-1089](#bug-1089) | 2026-12-20 | closer | S3 | closer records every AI-captured address as Bangladeshi | Open |
 | [BUG-1090](#bug-1090) | 2026-12-20 | crm | S3 | crm contacts accept only Bangladeshi mobiles, so international shoppers are never linked | Open |
 | [BUG-1091](#bug-1091) | 2026-12-20 | sales | S3 | Sales stats always report currency BDT | Open |
-| [BUG-1092](#bug-1092) | 2026-12-20 | shield (advance.go legacy wallet refund) | S3 | Shield's deprecated wallet rail releases its refund claim on refund_outcome_unknown, so a repeated click can refund a bKash advance twice | Open |
+| [BUG-1092](#bug-1092) | 2026-12-20 | shield (advance.go legacy wallet refund) | S3 | Shield's deprecated wallet rail releases its refund claim on refund_outcome_unknown, so a repeated click can refund a bKash advance twice | Fixed |
 | [BUG-1093](#bug-1093) | 2026-12-20 | apps/checkout | S4 | Checkout page with no payment choice hides the payment section, so the submit's payment_method error is shown nowhere | Open |
 | [BUG-1094](#bug-1094) | 2026-12-20 | checkout | S4 | Retrying a pay-first order does not re-check the ready-to-ship rule | Open |
 | [BUG-1095](#bug-1095) | 2026-12-20 | sales | S4 | A marketplace channel reduction resets a pickup order to shipping | Open |
@@ -1154,7 +1154,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1097](#bug-1097) | 2026-12-20 | crm | S3 | crm contact addresses in non-Bangladeshi workspaces are stored as Bangladeshi | Open |
 | [BUG-1098](#bug-1098) | 2026-12-20 | checkout | S4 | International checkout field labels and state names stay English on the Bangla page | Open |
 | [BUG-1099](#bug-1099) | 2026-12-20 | payments (providers.go readiness / connect.go) | S4 | After the platform Stripe keys switch test→live, an API-created test-mode account still reads ready until the next hourly refresh | Open |
-| [BUG-1100](#bug-1100) | 2026-12-20 | payments | S4 | Staff payment-link API takes the full order total online for a Bangladeshi order whose goods are not ready to ship | Open |
+| [BUG-1100](#bug-1100) | 2026-12-20 | payments | S4 | Staff payment-link API takes the full order total online for a Bangladeshi order whose goods are not ready to ship | Fixed |
 | [BUG-1101](#bug-1101) | 2026-12-20 | connect (MCP tools) | S4 | Connect MCP order tool reports only a district, so international orders have no delivery location | Open |
 | [BUG-1102](#bug-1102) | 2026-12-20 | kb/architecture/modules/closer.md (services/core/internal/modules/all TestKBTablesRenderAsWritten) | S4 | kb_consistency guard fails: text directly under a table in closer.md | Open |
 | [BUG-1103](#bug-1103) | 2026-12-20 | kb/architecture/overview.md (services/core/internal/modules/all TestOverviewListsEveryProvidedPort) | S4 | overview.md port table misses crm as a consumer of the Workspace port | Open |
@@ -1162,7 +1162,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1105](#bug-1105) | 2026-12-20 | shield / notify (refund_overdue, shield_advance_refund_overdue) | S4 | The overdue advance-refund alert does not mention a pending manual refund whose answer was lost | Open |
 | [BUG-1106](#bug-1106) | 2026-12-20 | console (apps/console/src/modules/shield/components/Panels.tsx RefundDialog) | S4 | Shield's 'Refund the advance' dialog has a fixed ৳ beside its amount input whatever the advance's currency | Open |
 | [BUG-1107](#bug-1107) | 2026-12-20 | shield (advance_refund_outside.go recordOutsideRefund) | S4 | record-refund can be accepted while a payments refund requested before bKash's 60-day window closed is still pending | Open |
-| [BUG-1108](#bug-1108) | 2026-12-20 | shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient) | S3 | Shield's automatic advance refund re-sends a legacy wallet-rail bKash refund whose answer was lost | Open |
+| [BUG-1108](#bug-1108) | 2026-12-20 | shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient) | S3 | Shield's automatic advance refund re-sends a legacy wallet-rail bKash refund whose answer was lost | Fixed |
 | [BUG-1109](#bug-1109) | 2026-12-20 | shield (advance_payments.go refundViaPayments) / SDK AdvancePayment.refund_mode | S4 | Shield's refund answer names refund_mode manual for a bKash refund whose answer was lost | Open |
 | [BUG-1110](#bug-1110) | 2026-12-20 | console (apps/console/src/modules/sales/pages/OrderDetail.tsx:193), connect (services/core/internal/modules/connect/mcp_tools.go:267,302) | S4 | Console and MCP label an oversold marketplace import 'Has pre-order items' although no line is a pre-order | Open |
 | [BUG-1111](#bug-1111) | 2026-12-20 | sales / shield (services/core/internal/modules/sales/events.go subscriptions; shield advance_refund_outside.go) | S4 | An advance refunded outside Owletly (record-refund) still counts as paid on the sales order | Open |
@@ -1190,13 +1190,13 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1133](#bug-1133) | 2026-12-20 | closer (actions.go channelHealthCap / meta_ops.go metaHealthCap) | S4 | Nothing ties closer's health caps in Go to the SQL LIMITs | Open |
 | [BUG-1134](#bug-1134) | 2026-12-20 | kb (closer module doc) | S4 | closer.md: text directly under a table breaks the KB table check | Open |
 | [BUG-1135](#bug-1135) | 2026-12-20 | apps/demo (recorded demo) | S4 | Demo fixtures have no answer for the new /v1/checkout/shop endpoints | Open |
-| [BUG-1136](#bug-1136) | 2026-12-20 | shield (advance fee, sa1 fallback link) | S3 | Shield's fallback advance link points shoppers at a JSON API URL | Open |
+| [BUG-1136](#bug-1136) | 2026-12-20 | shield (advance fee, sa1 fallback link) | S3 | Shield's fallback advance link points shoppers at a JSON API URL | Fixed |
 | [BUG-1137](#bug-1137) | 2026-12-20 | sales (console Dashboard / GET /v1/sales/stats) | S4 | Sales dashboard's status and channel cards say 'No orders in this period yet' while orders in other currencies exist | Open |
 | [BUG-1138](#bug-1138) | 2026-12-20 | apps/checkout (ShopFooter telHref) | S4 | Shop footer tel: link keeps the '(0)' trunk digit of international numbers | Open |
-| [BUG-1139](#bug-1139) | 2026-12-20 | checkout (shop_templates.go privacy template) / closer CAPI | S3 | Privacy template does not disclose Meta Conversions API purchase events | Open |
+| [BUG-1139](#bug-1139) | 2026-12-20 | checkout (shop_templates.go privacy template) / closer CAPI | S3 | Privacy template does not disclose Meta Conversions API purchase events | Fixed |
 | [BUG-1140](#bug-1140) | 2026-12-20 | kb/architecture/00-architecture-contract.md §7 (Cross-module ports) | S4 | Architecture contract §7 port table omits ten provided ports | Open |
 | [BUG-1141](#bug-1141) | 2026-12-20 | kb/architecture/modules/closer.md §9 (Operations) | S4 | closer.md §9 'Healthy?' table row split over two lines | Open |
-| [BUG-1142](#bug-1142) | 2026-12-20 | services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 | S4 | Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081 | Open |
+| [BUG-1142](#bug-1142) | 2026-12-20 | services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 | S4 | Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081 | Fixed |
 | [BUG-1143](#bug-1143) | 2026-12-20 | packages/ui (src/components/AppShell.tsx) | S4 | AppShell's doc comment gives the old default for the home link's name | Open |
 | [BUG-1144](#bug-1144) | 2026-12-20 | kb/architecture/overview.md §10.3 (crm consumer of contracts.Workspace) | S4 | Overview §10.3 Workspace row lacks crm, so TestOverviewListsEveryProvidedPort fails | Open |
 | [BUG-1145](#bug-1145) | 2026-12-20 | packages/sdk (src/modules/billing.ts), services/core payments (hooks.go) | S4 | Code comments write 'a Owletly' | Open |
@@ -1211,8 +1211,444 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1154](#bug-1154) | 2026-12-20 | apps/demo (runtime fixtures lookup) | S3 | Demo bundle served an empty last page instead of a recorded further page when ops' access reason differed | Fixed |
 | [BUG-1155](#bug-1155) | 2026-12-20 | console payments (ProviderCards.tsx) / payments (connect.go) | S3 | Stripe card: after Disconnect, 'Connect Stripe' re-creates the same gone account and undoes the disconnect | Open |
 | [BUG-1156](#bug-1156) | 2026-12-20 | pulse / crm / console lib | S4 | Workspace time zones (BUG-1043): missing service-level tests and a first-render fallback to Asia/Dhaka | Open |
+| [BUG-1157](#bug-1157) | 2026-12-23 | deploy / kb runbooks (track A staging set) | S4 | kb/runbooks/deploy.md:643 writes "the owletly CLI" in lower case (D-1081) | Fixed |
+| [BUG-1158](#bug-1158) | 2026-12-23 | kb (index; orchestrator-owned) | S4 | kb/README.md ADR index lacks a row for ADR-0028 and still says "ADRs 0001–0027" | Open |
+| [BUG-1159](#bug-1159) | 2026-12-23 | ops (tests) | S4 | ops billing_revenue_integration_test.go fake still returns holder "patihash" rows | Open |
+| [BUG-1160](#bug-1160) | 2026-12-23 | console billing (InvoiceDetail.tsx, lib/tax.ts); ADR-0028 | S3 | Console invoice document never prints the collection-agent line or the seller's legal name / email | Open |
+| [BUG-1161](#bug-1161) | 2026-12-23 | billing settings defaults (services/core/internal/modules/billing/settings.go settingsDefaults) | S4 | Default issuer_bd.address 'Dhaka, Bangladesh' becomes Lumetrix's seller address on Bangladesh invoices | Open |
+| [BUG-1162](#bug-1162) | 2026-12-23 | billing (comments only) | S4 | Stale dual-holder comments in billing/fxfetch.go and revenue_period_test.go | Open |
+| [BUG-1163](#bug-1163) | 2026-12-23 | ops (platform_credentials.go, D-1676 track) / platform (config, alpha packages) | S4 | Review could not rebuild ops and modules/all packages: other tracks' files mid-edit | Open |
+| [BUG-1164](#bug-1164) | 2026-12-23 | apps/console billing tests (owner track, informational) | S4 | Console test fixtures still carry legal_issuer.address 'Dhaka, Bangladesh' (pre-0.2 stored-snapshot shape) | Open |
+| [BUG-1165](#bug-1165) | 2026-12-23 | billing / ops | S4 | Documented `?holder=patihash` -> 400 rule had no test | Fixed |
+| [BUG-1166](#bug-1166) | 2026-12-23 | billing (tax.go) | S4 | No tax-snapshot warning when the seller address is empty on a Bangladesh invoice | Open |
+| [BUG-1167](#bug-1167) | 2026-12-23 | billing revenue_months / apps/ops RevenuePage | S4 | Pre-0076 closed months keep two converted holder rows both 'lumetrix' | Open |
+| [BUG-1168](#bug-1168) | 2026-12-23 | apps/demo (fixtures/ops.json, fixtures/console.json) | S3 | Public demo fixtures still record the patiHash holder (pre-D-1675 recording) | Fixed |
+| [BUG-1169](#bug-1169) | 2026-12-23 | packages/sdk (src/modules/ops.ts TaxSummaryParams) | S4 | SDK TaxSummaryParams.holder doc says a legacy account id is read as `account`, but the tax summary has no account filter | Open |
+| [BUG-1170](#bug-1170) | 2026-12-23 | apps/ops (src/pages/RevenuePage.tsx, src/lib/taxRegimes.ts) | S4 | Lowercase 'owletly' kept in touched code comments (D-1081) | Open |
+| [BUG-1171](#bug-1171) | 2026-12-23 | billing | S3 | billing still reads Owletly's own Stripe/bKash/Nagad (Flow A) credentials from sealed global settings | Open |
+| [BUG-1172](#bug-1172) | 2026-12-23 | apps/ops, packages/sdk, contracts | S4 | ops label map and SDK type do not know the new Meta app source "platform_env" | Open |
+| [BUG-1173](#bug-1173) | 2026-12-23 | connect | S3 | connect's set_app_credentials still reads OWLETLY_CONNECT_* names and seals platform secrets into the database | Open |
+| [BUG-1174](#bug-1174) | 2026-12-23 | billing | S3 | billing still builds Flow A Stripe/bKash/Nagad credentials from settings; OWLETLY_STRIPE_WEBHOOK_SECRET, OWLETLY_BKASH_*, OWLETLY_NAGAD_* are loaded but consume | Open |
+| [BUG-1175](#bug-1175) | 2026-12-23 | integrations/commerce | S4 | commerce live adapters' not-configured errors point operators to the removed connect.set_app_credentials action | Open |
+| [BUG-1176](#bug-1176) | 2026-12-23 | contracts, packages/sdk | S4 | contracts and SDK types lag the platform_env flow (app_source values, env_matches, stripe_missing) | Open |
+| [BUG-1177](#bug-1177) | 2026-12-23 | kb | S4 | KB integration docs and data model still describe the sealed OWLETLY_CONNECT_* / set_app_credentials flow | Open |
+| [BUG-1178](#bug-1178) | 2026-12-23 | kb/runbooks | S4 | accounts-and-secrets.md §1.2 custody table still names patiHash as a Bangladesh custodian/holder | Open |
+| [BUG-1179](#bug-1179) | 2026-12-23 | connect / config | S4 | Whop webhook signing secret (ws_…) has no OWLETLY_WHOP_WEBHOOK_SECRET variable | Open |
+| [BUG-1180](#bug-1180) | 2026-12-23 | connect | S2 | Whop webhooks cannot be verified in live mode since CRED-2 removed the only path for the ws_ signing secret | Open |
+| [BUG-1181](#bug-1181) | 2026-12-23 | integrations/channel | S4 | Live Meta channel adapter error still points at the removed closer meta_app_secret setting | Open |
+| [BUG-1182](#bug-1182) | 2026-12-23 | kb | S4 | Payments runbook and module doc still name stripe.connect_webhook_secret / stored stripe.mode as the Connect webhook secret and mode source | Open |
+| [BUG-1183](#bug-1183) | 2026-12-23 | billing | S3 | Billing still stores the Lumetrix Stripe keys and Owletly's own bKash/Nagad credentials as sealed global settings (D-1676 not applied to billing) | Open |
+| [BUG-1184](#bug-1184) | 2026-12-23 | billing | S2 | billing still stores Owletly's own Stripe / bKash / Nagad credentials as sealed global settings instead of reading OWLETLY_* from the hub | Fixed |
+| [BUG-1185](#bug-1185) | 2026-12-23 | kb/runbooks (accounts-and-secrets.md §1.2 item 2, §3 'Lives in' column, S6-S11) | S4 | accounts-and-secrets.md names /etc/owletly/core.env and brain.env while the production stack reads deploy/prod/.env | Fixed |
+| [BUG-1186](#bug-1186) | 2026-12-23 | deploy/prod/gen-secrets.sh (PLATFORM_PUBLIC) vs services/core/internal/platform/config/credentials.go (public flags) | S4 | gen-secrets.sh --check and config.PlatformCredentials.Validate disagree on which credentials are public identifiers (SSLCommerz store id, Twilio account SID) | Open |
+| [BUG-1187](#bug-1187) | 2026-12-23 | deploy/prod/gen-secrets.sh (pem_or_base64) vs services/core/internal/platform/config/credentials.go (pemOrBase64) | S4 | gen-secrets.sh pem_or_base64 accepts Nagad keys the Go validator refuses (inner whitespace, mixed base64 alphabets) | Open |
+| [BUG-1188](#bug-1188) | 2026-12-23 | deploy/prod/gen-secrets.sh pem_or_base64 vs services/core/internal/platform/config/credentials.go pemOrBase64 | S4 | gen-secrets.sh --check is stricter than config.pemOrBase64 on non-canonical base64 trailing bits | Open |
+| [BUG-1189](#bug-1189) | 2026-12-23 | kb/runbooks/alpha-go-live-checklist.md | S4 | Go-live checklist §10 still says the epoch marker and the staging set are 'still to build' | Open |
+| [BUG-1190](#bug-1190) | 2026-12-23 | services/core/e2e, deploy/prod/staging.sh | S4 | E2E suite cannot run against the staging set (live mode is never disposable) | Open |
+| [BUG-1191](#bug-1191) | 2026-12-23 | deploy/prod/gen-secrets.sh | S4 | gen-secrets.sh --check has no staging mode: local images in live mode must be validated on a modified copy | Open |
+| [BUG-1192](#bug-1192) | 2026-12-23 | deploy/prod/deploy.sh | S4 | deploy.sh keeps .deploy-history next to the scripts, shared between stacks on one machine | Open |
+| [BUG-1193](#bug-1193) | 2026-12-23 | deploy/prod/staging.sh, deploy/prod/gen-secrets.sh | S2 | Staging set (live mode) cannot hold the TEST credentials it exists for: gen-secrets --check refuses test keys in live mode and staging.sh/deploy.sh run that che | Open |
+| [BUG-1194](#bug-1194) | 2026-12-23 | deploy/prod/staging.sh | S3 | staging.sh CREDENTIAL_SLOTS disagrees with .env.example §5.7 / compose.yml (wrong and missing names) | Open |
+| [BUG-1195](#bug-1195) | 2026-12-23 | kb/adr/0026-alpha-on-production-and-sovereign-stack.md | S4 | ADR-0026 still marks the epoch marker 'to build' and its confirmation tests 'to be written' | Open |
+| [BUG-1196](#bug-1196) | 2026-12-23 | services/core/internal/platform/alpha/epoch.go | S4 | readEpoch treats undefined_table / invalid_schema_name as 'no marker' on the runtime path too | Open |
+| [BUG-1197](#bug-1197) | 2026-12-23 | services/core/internal/platform/alpha (TestTesterWorkspacesAndGraduation) | S4 | Graduation test flake 'db.epoch: no epoch marker' seen once by the reviewer — not reproduced | Open |
+| [BUG-1198](#bug-1198) | 2026-12-23 | kb/runbooks/payments.md | S4 | payments runbook §1 table contradicted §3.1 on Nagad (fixed in this batch) | Fixed |
+| [BUG-1199](#bug-1199) | 2026-12-23 | services/core/internal/platform/module | S4 | module.FlagSpec has no operator-only marker; 'operator-only' flags rely on convention | Open |
+| [BUG-1200](#bug-1200) | 2026-12-23 | services/core/internal/modules/closer | S4 | closer.test_channel sends a test message with a pasted token in live regardless of closer.pasted_token_fallback | Open |
+| [BUG-1201](#bug-1201) | 2026-12-23 | services/core/internal/modules/payments | S4 | ParseSandboxRun judges 'date in the future' on the UTC calendar day | Open |
+| [BUG-1202](#bug-1202) | 2026-12-23 | kb/architecture/modules/payments.md | S4 | payments module doc 'Go live on a rail' row still says to set the platform Stripe keys in the global settings layer | Open |
+| [BUG-1203](#bug-1203) | 2026-12-23 | services/core/internal/modules/payments | S4 | OpenLiveRail first-ever write can lose a concurrent open of another rail | Open |
+| [BUG-1204](#bug-1204) | 2026-12-23 | kb/decisions/decision-log.md (orchestrator-owned) | S4 | KB table check fails on decision-log.md line 1691 (7 cells under a 6-column header) | Open |
+| [BUG-1205](#bug-1205) | 2026-12-23 | apps/console/src/modules/shield/lib/labels.ts (refundOutsideText), packages/sdk/src/modules/shield.ts (AdvanceRefundOutside) | S4 | Console and SDK do not know the new refund_outside reason refund_outcome_unknown | Open |
+| [BUG-1206](#bug-1206) | 2026-12-23 | shield (advance.go runAdvanceRemind / issueLink) | S4 | Shield's remind job never retries checkout link issuance for an advance sent on shield's own sa1 link | Open |
+| [BUG-1207](#bug-1207) | 2026-12-23 | sales (migration 0009_cod_paid.sql) | S4 | Delivered orders echoed by books before migration 0009 keep the old double count until their next payment row | Open |
+| [BUG-1208](#bug-1208) | 2026-12-23 | packages/sdk/src/modules/sales.ts (Order interface, next to cod_collected_minor at line 201) | S4 | SDK sales Order type lacks cod_paid_minor | Open |
+| [BUG-1209](#bug-1209) | 2026-12-23 | apps/console/src/modules/payments/lib/problem.tsx (PROBLEM_TEXT), packages/sdk/src/modules/payments.ts (CreatePaymentLink doc) | S4 | Console payments problem map and SDK CreatePaymentLink doc do not list the new prepayment refusal codes | Open |
+| [BUG-1210](#bug-1210) | 2026-12-23 | sales (migrations/0007_payment_holds.sql) | S4 | sales migration 0007's hold_ref backfill UPDATEs run without RLS bypass and so touch no rows when production migrates as owletly_owner | Open |
+| [BUG-1211](#bug-1211) | 2026-12-23 | packages/sdk (packages/sdk/src/modules/billing.ts lines ~626, ~1043, ~1284) | S4 | SDK billing.ts doc comments still state the pack-refund window as '3 business days' | Open |
+| [BUG-1212](#bug-1212) | 2026-12-23 | kb (kb/product/pricing.md §2/Q-T4, kb/architecture/modules/billing.md ~892/949/1549, kb/adr/0027-action-tokens.md ~17/214/269) | S4 | Product and architecture docs quote the pack-refund default as the rule rather than the catalogue key | Open |
+| [BUG-1213](#bug-1213) | 2026-12-23 | billing (services/core/internal/modules/billing/tokens_actions.go line ~77, the Description of the refund_pack action) | S4 | billing.refund_pack action description states the pack-refund window as '3 business days' | Open |
+| [BUG-1214](#bug-1214) | 2026-12-23 | connect (services/core/internal/modules/connect/mcp.go line 485, serverInfo.title) | S4 | MCP server title still lower-case 'owletly' (the open half of BUG-1142) | Open |
+| [BUG-1215](#bug-1215) | 2026-12-23 | platform/config (DefaultSimStateDir) / developer hygiene | S4 | Simulator state dir written to the repo root (tmp/commerce-sim) when a binary runs with the repo root as cwd | Open |
+| [BUG-1216](#bug-1216) | 2026-12-23 | repo structure (go.mod, Dockerfiles, services/core/README.md) | S4 | `git grep -i patihash` still matches the Go module path and OCI image-source labels | Open |
+| [BUG-1217](#bug-1217) | 2026-12-23 | identity (E7 track file, not mine) | S4 | identity/export.go (E7 privacy track) does not compile and blocks every Go build that imports identity | Open |
+| [BUG-1218](#bug-1218) | 2026-12-23 | e2e (services/core/e2e/fixtures_test.go, payments_fixtures_test.go) | S3 | e2e SignUp fixture expects an access_token from POST /auth/signup; on any stack with notify the answer now carries email_verification_required and no token | Open |
+| [BUG-1219](#bug-1219) | 2026-12-23 | notify | S4 | Verification and reset links (the secret) are kept in notify's stored copy of queued messages | Open |
+| [BUG-1220](#bug-1220) | 2026-12-23 | identity | S4 | Principal-state cache written by the previous core binary lacks `verified`, so owners get 401 email_unverified for up to 30 s after the 0007 deploy | Open |
+| [BUG-1221](#bug-1221) | 2026-12-23 | e2e (services/core/e2e/fixtures_test.go:405-449) | S3 | e2e SignUp fixture reads access_token after POST /auth/signup, which a stack with notify no longer returns (confirmed) | Open |
+| [BUG-1222](#bug-1222) | 2026-12-23 | platform/httpx (identity reports) | S4 | Owner two-step enforcement answers permission_denied, not mfa_required | Open |
+| [BUG-1223](#bug-1223) | 2026-12-23 | identity (privacy/closure batch, untracked files) | S4 | Identity migrations 0020 and 0021 skip the module's sequence | Open |
+| [BUG-1224](#bug-1224) | 2026-12-23 | identity (E3, public sign-up) | S3 | Public sign-up reveals whether an email has an account (409 email_taken) | Open |
+| [BUG-1225](#bug-1225) | 2026-12-23 | console shell (PolicyBanners.tsx, E4) | S4 | Two-step gate misleads an owner whose two-step login is on but whose session is password-only | Open |
+| [BUG-1226](#bug-1226) | 2026-12-23 | identity / ops action registry (reported, not fixed) | S4 | Operator identity.waitlist_list result (emails, names) is kept in the action audit row | Open |
+| [BUG-1227](#bug-1227) | 2026-12-23 | identity | S4 | Duplicate sign-up still answers 409 email_taken in builds without a notifications module | Open |
+| [BUG-1228](#bug-1228) | 2026-12-23 | deploy/prod/monitoring (deploy track), kb/runbooks/monitoring.md | S4 | No vmalert rule or monitoring runbook entry for the E6 password lockout | Open |
+| [BUG-1229](#bug-1229) | 2026-12-23 | identity (lockout.go / service.go passwordStep) | S4 | Wrong password on an existing account costs one extra DB write that the unknown-address path does not | Open |
+| [BUG-1230](#bug-1230) | 2026-12-23 | deploy | S4 | deploy/prod/.env.example does not list OWLETLY_GATE_CONSOLE | Open |
+| [BUG-1231](#bug-1231) | 2026-12-23 | identity/ops | S4 | ConsoleGated is not surfaced by `alpha status` or the ops gates yet | Open |
+| [BUG-1232](#bug-1232) | 2026-12-23 | kb | S4 | security.md §9 `/hooks/*` row says 'edge coarse IP limit only' | Open |
+| [BUG-1233](#bug-1233) | 2026-12-23 | deploy | S4 | Edge limits key on {remote_host}: wrong if a CDN or proxy is ever put in front of Caddy | Open |
+| [BUG-1234](#bug-1234) | 2026-12-23 | platform/cache (httpx.RateLimitByIP) | S3 | cache.Limiter engages the in-memory fallback on the request's own context cancellation | Open |
+| [BUG-1235](#bug-1235) | 2026-12-23 | deploy | S3 | gen-secrets.sh --rotate drops OWLETLY_GATE_CONSOLE, re-gating the console after graduation | Open |
+| [BUG-1236](#bug-1236) | 2026-12-23 | kb | S4 | security.md §9 `/public/v1/*` row states 60 req/min burst 20; the built default is 300/min burst 60 | Open |
+| [BUG-1237](#bug-1237) | 2026-12-23 | deploy/monitoring | S4 | No alert on http_rate_limit_fallback_engaged | Open |
+| [BUG-1238](#bug-1238) | 2026-12-23 | deploy (deploy/prod/compose.yml) / identity | S2 | core-worker has no OWLETLY_MIGRATE_DATABASE_URL, so a workspace purge waits in production | Open |
+| [BUG-1239](#bug-1239) | 2026-12-23 | identity (alpha_access_integration_test.go, workspace_test.go) | S3 | identity full test package fails on the identity track's in-progress sign-up gating | Open |
+| [BUG-1240](#bug-1240) | 2026-12-23 | platform/pdf (E13 Mushak renderer track) | S3 | go build ./... fails: new platform/pdf package lacks go.sum entries | Open |
+| [BUG-1241](#bug-1241) | 2026-12-23 | crm | S4 | crm.anonymize_contact (ops action) bypasses the open-order / unpaid-invoice rule | Open |
+| [BUG-1242](#bug-1242) | 2026-12-23 | identity (export.go) | S3 | Workspace export includes notify.messages bodies (emailed capability links) | Open |
+| [BUG-1243](#bug-1243) | 2026-12-23 | platform/pdf (E13 Mushak renderer track) | S3 | go build ./... failed: platform/pdf lacked go.sum entries for go-text/typesetting | Open |
+| [BUG-1244](#bug-1244) | 2026-12-23 | deploy / kb (monitoring.md, security.md §6.3) | S4 | Application-log retention stated three ways for one VictoriaLogs instance (schedule R11) | Open |
+| [BUG-1245](#bug-1245) | 2026-12-23 | deploy/prod (backup) | S4 | deploy/prod/.env.example keeps backups 30 days while the runbook, compose and lib.sh say 14 (schedule R13) | Open |
+| [BUG-1246](#bug-1246) | 2026-12-23 | platform (app.go housekeeping) / kb data-model.md | S4 | data-model.md §6 describes job and inbox pruning the worker does not do (schedule R08, R09) | Open |
+| [BUG-1247](#bug-1247) | 2026-12-23 | shield | S4 | shield.voice_calls transcript and corrected address have no retention of their own (schedule R04) | Open |
+| [BUG-1248](#bug-1248) | 2026-12-23 | identity | S4 | identity.email_verifications, password_resets and signup_waitlist rows are never pruned (schedule R27) | Open |
+| [BUG-1249](#bug-1249) | 2026-12-23 | payments | S4 | payments.webhook_events grows without bound (schedule R30, re-filed) | Open |
+| [BUG-1250](#bug-1250) | 2026-12-23 | kb (deploy/backups track) | S4 | kb/runbooks/backups.md writes 'owletly' in lower case twice, failing TestLivingDocsWriteTheNameAsDecided | Open |
+| [BUG-1251](#bug-1251) | 2026-12-23 | kb (architecture/data-protection) | S4 | Six wording inaccuracies in the E16 data-protection documents (not held by the schedule test) | Open |
+| [BUG-1252](#bug-1252) | 2026-12-23 | deploy (.env.example, not in the ops-platform track's files) | S4 | deploy/prod/.env.example documents none of OWLETLY_PITR_*, OWLETLY_PG_IMAGE_VERSION or OWLETLY_STANDBY | Open |
+| [BUG-1253](#bug-1253) | 2026-12-23 | deploy (gen-secrets.sh, not in the ops-platform track's files) | S4 | gen-secrets.sh --check does not validate the PITR settings or require PITR on for a live server | Open |
+| [BUG-1254](#bug-1254) | 2026-12-23 | deploy/backup (pgbackrest-archive-push.sh / backup.sh) | S4 | WAL segments switched between `up -d postgres` and the first backup are archive_command failures until the stanza exists | Open |
+| [BUG-1255](#bug-1255) | 2026-12-23 | deploy/tests (run.sh deploy_case, another track's fixture) | S4 | deploy.sh test fake lists pgvector/pgvector:pg17 as the database image | Open |
+| [BUG-1256](#bug-1256) | 2026-12-23 | deploy/standby (deploy/prod/standby/standby.sh) with deploy/prod/monitoring/alertmanager/render.sh | S2 | standby.sh drill aborts on a beta .env with escalation addresses and leaves the standby promoted with the drill's env overrides | Open |
+| [BUG-1257](#bug-1257) | 2026-12-23 | kb (kb/runbooks/backups.md ↔ kb/architecture/security.md) | S4 | backups.md §6 cites a security.md §3.4 follow-up (owletly_pitr role, local scram) that was never written | Open |
+| [BUG-1258](#bug-1258) | 2026-12-23 | deploy/tests (run.sh lines 2124, 2316, 2326, 2350 — status page, rehearse graduate, gameday tests) | S4 | configs gate: shellcheck fails on E9/E12 test code in deploy/prod/tests/run.sh | Open |
+| [BUG-1259](#bug-1259) | 2026-12-23 | deploy/standby (deploy/prod/standby/standby.sh cmd_promote; kb/runbooks/backups.md §8) | S4 | standby.sh promote tolerates a failed `systemctl stop` of the refresh timer | Open |
+| [BUG-1260](#bug-1260) | 2026-12-23 | kb/architecture/security.md §3.4 / §13 (not in the ops-platform track's files) | S4 | security.md has no record of the E8 trust boundary (backup container is a superuser over the trusted pg_socket; owletly_pitr role follow-up) | Open |
+| [BUG-1261](#bug-1261) | 2026-12-23 | console (apps/console/src/shell) | S4 | Console banner does not link to the status page | Open |
+| [BUG-1262](#bug-1262) | 2026-12-23 | deploy/prod (rehearse.sh, gameday.sh) | S3 | Graduation rehearsal and game day have no recorded run on a current rehearsal stack | Open |
+| [BUG-1263](#bug-1263) | 2026-12-23 | deploy/prod/status (site.caddy) | S2 | Status page /api/probes lets anyone run arbitrary PromQL via a POST body | Open |
+| [BUG-1264](#bug-1264) | 2026-12-23 | deploy/prod/status (site.caddy, index.html) | S3 | Status page answers HTTP 500 with an empty body while VictoriaMetrics is unreachable | Open |
+| [BUG-1265](#bug-1265) | 2026-12-23 | deploy/prod (rehearse.sh) | S4 | rehearse.sh graduate has no exit trap: an early failure leaves graduate.txt without a verdict line | Open |
+| [BUG-1266](#bug-1266) | 2026-12-23 | deploy/prod (gen-secrets.sh) | S2 | gen-secrets.sh --rotate dropped every setting outside its template (go-live §10 step 7 would lose SMTP, alert chain, platform credentials) | Fixed |
+| [BUG-1267](#bug-1267) | 2026-12-23 | deploy/prod (web.Dockerfile, web.Dockerfile.dockerignore) | S2 | owletly-web image build failed: brand/legal-entity.json not in the build context | Fixed |
+| [BUG-1268](#bug-1268) | 2026-12-23 | kb/logbook/incidents | S4 | Game-day record file not filed in kb/logbook/incidents/ | Open |
+| [BUG-1269](#bug-1269) | 2026-12-23 | sales, shield | S3 | sales and shield hard-code pepper_version = 1 after the pepper gained versions | Open |
+| [BUG-1270](#bug-1270) | 2026-12-23 | deploy | S4 | core and web Dockerfiles' base images are not pinned by digest | Open |
+| [BUG-1271](#bug-1271) | 2026-12-23 | deploy (mail slot) | S4 | OWLETLY_MAIL_VERSION no longer applies to the stack's mail slot | Open |
+| [BUG-1272](#bug-1272) | 2026-12-23 | kb (security.md, .env.example) | S4 | Docs outside the track still describe the JWT kid and pepper rotation as unbuilt or in the old form | Open |
+| [BUG-1273](#bug-1273) | 2026-12-23 | platform/pdf | S3 | ActualText spans closed after ET/Q gave poppler zero-height words and a bottom-up reading order | Fixed |
+| [BUG-1274](#bug-1274) | 2026-12-23 | platform/pdf | S3 | Rendered PDF bytes were not deterministic across renders | Fixed |
+| [BUG-1275](#bug-1275) | 2026-12-23 | platform/pdf | S4 | Subset font program lacked cmap and OS/2 | Fixed |
+| [BUG-1276](#bug-1276) | 2026-12-23 | notify (billing e-mail template billing_invoice_issued) | S4 | The Mushak-6.3 PDF is linked, not attached, to the invoice e-mail | Fixed |
+| [BUG-1277](#bug-1277) | 2026-12-23 | platform/pdf | S4 | Embedded subset fonts carry no subset tag in /BaseFont and /FontName | Open |
+| [BUG-1278](#bug-1278) | 2026-12-23 | billing (mushak.go documentReady) | S4 | Owners' document notice prints '()' when the invoice has no form reference | Open |
+| [BUG-1279](#bug-1279) | 2026-12-23 | kb/legal/drafts (terms-of-service.md §1.2, §6.2; privacy-policy.md §1.1, §5.2) | S3 | Legal drafts described a Bangladesh licensee that sells, invoices and operates Owletly in Bangladesh | Fixed |
+| [BUG-1280](#bug-1280) | 2026-12-23 | kb/legal/drafts/privacy-policy.md §5.3 (closer CAPI) | S3 | Privacy policy said the Meta Conversions API is off unless switched on | Fixed |
+| [BUG-1281](#bug-1281) | 2026-12-23 | kb/legal/drafts/privacy-policy.md §9; data-deletion.md | S3 | Privacy policy retention rows did not match the build | Fixed |
+| [BUG-1282](#bug-1282) | 2026-12-23 | billing (dunning notices, billing.md §3.3) / kb/legal/drafts/terms-of-service.md §6.5 | S3 | Terms §6.5 promised payment reminders and a pay link by email; dunning notices are console-only | Open |
+| [BUG-1283](#bug-1283) | 2026-12-23 | kb/runbooks/accounts-and-secrets.md (A12, §1 Mailboxes) | S4 | accounts-and-secrets A12 row and §1 checklist omit the security@ mailbox | Open |
+| [BUG-1284](#bug-1284) | 2026-12-23 | kb/legal/drafts/acceptable-use.md §7, §9 | S4 | Acceptable-use draft still carried TODO mailboxes for security and abuse reports | Fixed |
+| [BUG-1285](#bug-1285) | 2026-12-23 | kb/legal/drafts/privacy-policy.md §5.2, §7.2 | S4 | Privacy policy left the Singapore hosting provider as a TODO after D-1688 | Fixed |
+| [BUG-1286](#bug-1286) | 2026-12-23 | kb/legal/drafts/terms-of-service.md §4.2, §5.1, §5.4, §7; shopper-page-footer.md §1; data-deletion.md (NEW-16); README conflicts 3a, 10, 13 | S4 | Terms and shopper-footer drafts still described decided features as not yet built | Fixed |
+| [BUG-1287](#bug-1287) | 2026-12-23 | deploy/prod/rehearse.sh (graduate, lines 292-365), deploy/prod/tests/run.sh (lines 2093-2188, 2380-2414: graduate and gameday tests) | S4 | deploy/prod/tests shellcheck style check fails on rehearse.sh and run.sh (SC2015) | Open |
+| [BUG-1288](#bug-1288) | 2026-12-23 | billing (lifecycle.go ensureCustomer, legal_footer.go) / integrations/payment (no UpdateCustomer) | S3 | Stripe invoice footer is set once at customer creation and never updated when the issuer setting changes | Open |
+| [BUG-1289](#bug-1289) | 2026-12-23 | deploy/prod/tests/zap/zap-baseline.sh, zap-baseline.test.sh; kb/runbooks/security-testing.md §2.2 | S4 | zap-baseline.sh labels warnings-only targets `clean` because -I makes zap-baseline.py exit 0 on WARN | Open |
+| [BUG-1290](#bug-1290) | 2026-12-23 | kb/legal/drafts/README.md (fact 4), acceptable-use.md §9 NOTE | S4 | README founder fact 4 says abuse@ is a role mailbox; setup.sh makes it an alias to postmaster@ | Open |
+| [BUG-1291](#bug-1291) | 2026-12-23 | apps/checkout, apps/console (index.html; deploy/web headers allow fonts.googleapis.com) | S3 | Google Fonts stylesheet is render-blocking on the checkout and console pages | Open |
+| [BUG-1292](#bug-1292) | 2026-12-23 | apps/checkout (cart line, faint foreground token) | S4 | Checkout page: the struck-through 'was' price fails the colour-contrast ratio | Open |
+| [BUG-1293](#bug-1293) | 2026-12-23 | apps/checkout (totals block, <dl class="flex flex-col gap-2.5 text-sm">) | S4 | Checkout page: the totals <dl> holds elements other than <dt>/<dd> pairs | Open |
+| [BUG-1294](#bug-1294) | 2026-12-23 | kb/runbooks/deploy.md §10 Limitations (edge track's text) | S4 | deploy.md §10 still says 'No edge rate limiting (stock Caddy has none)' | Open |
+| [BUG-1295](#bug-1295) | 2026-12-23 | identity | S4 | Public sign-up unverifiable without a mailbox: no operator path to confirm an owner's address (E1) | Fixed |
+| [BUG-1296](#bug-1296) | 2026-12-23 | kb / tests | S4 | KB drift after Track E: §10.3 port table, backups.md casing, migrate count, Caddy gate test | Fixed |
+| [BUG-1297](#bug-1297) | 2026-12-23 | deploy/prod/standby (standby.sh) | S2 | Standby drill abort tore down a standby that was never promoted when postgres was unreachable | Fixed |
+| [BUG-1298](#bug-1298) | 2026-12-24 | all, books, platform/migrate | S4 | Raw-SQL fixtures in other packages' tests silently depend on the sales.orders / books.journal_entries column lists | Open |
+| [BUG-1299](#bug-1299) | 2026-12-24 | pulse | S4 | pulse Campaigns, Funnel and Channels reports have no branch dimension | Open |
+| [BUG-1300](#bug-1300) | 2026-12-24 | sales | S4 | The demo seed only takes an order at CTG when the outlet can serve it at seed time | Open |
+| [BUG-1301](#bug-1301) | 2026-12-24 | stock | S4 | POST /moves branch_mismatch guard checks only the first line's warehouse | Open |
+| [BUG-1302](#bug-1302) | 2026-12-24 | books | S4 | Return fee from shield.parcel.returned posts under the default branch regardless of the order's branch | Open |
+| [BUG-1303](#bug-1303) | 2026-12-24 | billing | S3 | B1 entitlement/billing-copy fix not done | Open |
+| [BUG-1304](#bug-1304) | 2026-12-24 | stock, books, sales | S4 | A branch P&L can carry revenue without its cost of sales when an order line ships from another branch's warehouse | Open |
+| [BUG-1305](#bug-1305) | 2026-12-24 | site | S4 | The site's pricing catalogue snapshot was edited by hand to the server's new copy | Open |
+| [BUG-1306](#bug-1306) | 2026-12-24 | stock, sales, billing | S4 | An archived branch's warehouses stay live: operations and order lines that name them directly are still accepted, and they still count as locations | Open |
+| [BUG-1307](#bug-1307) | 2026-12-24 | books | S4 | books accepts an unvalidated branch_id on manual entries, invoices and the Ledger port | Open |
+| [BUG-1308](#bug-1308) | 2026-12-24 | console/developer | S4 | Console API-key dialog cannot limit a key to branches | Open |
+| [BUG-1309](#bug-1309) | 2026-12-24 | ops (apps/ops/src/lib/alpha.ts) | S4 | ops tester-workspace role list omits the branch roles | Open |
+| [BUG-1310](#bug-1310) | 2026-12-24 | console/developer | S4 | Console API-key dialog role list omits branch_manager and cashier | Open |
+| [BUG-1311](#bug-1311) | 2026-12-24 | console/home (apps/console/src/pages/HomePage.tsx) | S4 | Console home page sales tile ignores the active branch | Open |
+| [BUG-1312](#bug-1312) | 2026-12-24 | sales | S3 | Sales returns read paths ignore the branch scope | Open |
+| [BUG-1313](#bug-1313) | 2026-12-24 | books | S4 | Books invoices and payments are workspace-wide for branch-scoped readers and undocumented as such | Open |
+| [BUG-1314](#bug-1314) | 2026-12-24 | stock / shield (KB) | S4 | Stock locations and shield dispatch are not branch-aware and not listed as such | Open |
+| [BUG-1315](#bug-1315) | 2026-12-24 | sales | S2 | Sales returns were readable across branches: GET /sales/returns and /sales/returns/{id} joined the order but never checked its branch | Fixed |
+| [BUG-1316](#bug-1316) | 2026-12-25 | kb | S4 | KB ADR index missed ADR-0028 and named 0028 as the next free number | Fixed |
+| [BUG-1317](#bug-1317) | 2026-12-25 | apps/demo | S4 | Demo recordings carry the old POS catalogue copy and availability | Fixed |
+| [BUG-1318](#bug-1318) | 2026-12-25 | billing / apps/console / apps/site | S4 | ERP Pro feature label and v2 POS product still say POS is to come | Fixed |
+| [BUG-1319](#bug-1319) | 2026-12-25 | kb/architecture | S4 | Overview §10.2 and data-model schema map rows are stale since B1/B2 | Fixed |
+| [BUG-1320](#bug-1320) | 2026-12-25 | pos | S4 | pos till_account_code is not checked against books' cash account | Fixed |
+| [BUG-1321](#bug-1321) | 2026-12-25 | pos | S3 | A sale paid with several methods cannot be refunded in full at the counter | Fixed |
+| [BUG-1322](#bug-1322) | 2026-12-25 | pos | S3 | Cashiers can post journal entries to any account through POS cash movements | Fixed |
+| [BUG-1323](#bug-1323) | 2026-12-25 | rbac / pos | S3 | A cashier could switch on selling past the stock | Fixed |
+| [BUG-1324](#bug-1324) | 2026-12-25 | pos | S3 | An oversell could escape the flag under concurrent sales | Fixed |
+| [BUG-1325](#bug-1325) | 2026-12-25 | pos | S4 | A cash refund was not bounded by the cash in the till | Fixed |
+| [BUG-1326](#bug-1326) | 2026-12-25 | sales / shield | S4 | Counter sales relied on pos moving pending_verification orders on by hand | Fixed |
+| [BUG-1327](#bug-1327) | 2026-12-25 | pos | S4 | The POS customer lookup put the phone number in the URL | Fixed |
+| [BUG-1328](#bug-1328) | 2026-12-25 | billing / apps/site / apps/console | S4 | The pricing page contradicted itself about POS | Fixed |
+| [BUG-1329](#bug-1329) | 2026-12-25 | kb/product | S4 | kb/product/pricing.md still says POS is coming soon | Fixed |
+| [BUG-1330](#bug-1330) | 2026-12-25 | kb/architecture/modules/billing.md | S4 | billing.md's B3 history entry contradicts the review fix | Fixed |
+| [BUG-1331](#bug-1331) | 2026-12-25 | pos | S4 | An offline sale replayed after its shift closes goes into the wrong session | Fixed |
+| [BUG-1332](#bug-1332) | 2026-12-25 | packages/ui (components/form.tsx Input) | S4 | A width class passed to an Input without adornments does not take effect | Fixed |
+| [BUG-1333](#bug-1333) | 2026-12-25 | apps/console (POS app) / packages/sdk client onUnauthorized | S3 | A till whose access token expired while offline signs the cashier out when it reconnects | Fixed |
+| [BUG-1334](#bug-1334) | 2026-12-25 | pos | S4 | pos.session.closed carries the figures before a late sale restates the session | Fixed |
+| [BUG-1335](#bug-1335) | 2026-12-25 | apps/demo / deploy/web | S4 | apps/demo/vercel.json snapshot is stale after the console's camera=(self) Permissions-Policy | Fixed |
+| [BUG-1336](#bug-1336) | 2026-12-25 | apps/console (vite.config.ts VitePWA, src/pos/lib/sw.ts) | S3 | POS service worker serves a stale precached index.html to the whole console after a deploy | Fixed |
+| [BUG-1337](#bug-1337) | 2026-12-25 | pos (sell.go saleSession/restateLate) / sales (PricedAt) | S3 | A cashier can post a back-dated sale into any closed session, restating its count and pricing at an old instant | Fixed |
+| [BUG-1338](#bug-1338) | 2026-12-25 | apps/console POS (receipt.ts, Sell.tsx ReceiptDialog) | S3 | Offline Mushak-6.3 receipts carry a provisional number the books never record; held sales remain printable | Fixed |
+| [BUG-1339](#bug-1339) | 2026-12-25 | apps/console/src/pos/lib/printer.ts (WebUSB) | S4 | Windows tills cannot claim a USB receipt printer that has a vendor driver installed | Open |
+| [BUG-1340](#bug-1340) | 2026-12-25 | apps/console/src/pos/components/PayDialog.tsx | S3 | POS pay dialog keeps the looked-up customer's contact after the phone is changed | Fixed |
+| [BUG-1341](#bug-1341) | 2026-12-25 | apps/console/src/pos/lib/db.ts | S4 | IndexedDB PosStore (atomic update) has no automated test | Fixed |
+| [BUG-1342](#bug-1342) | 2026-12-25 | apps/console/src/pos/components/PayDialog.tsx | S3 | The POS payment dialog sent the first looked-up customer's contact with a different phone typed afterwards | Fixed |
+| [BUG-1343](#bug-1343) | 2026-12-25 | services/core/internal/modules/pos (sell.go saleSession/soldWithin, pricing at sold_at) | S3 | A cashier can price a counter sale at an earlier instant through sold_at, bypassing the manager-only priced_at rule | Fixed |
+| [BUG-1344](#bug-1344) | 2026-12-25 | apps/console/src/pos/components/PayDialog.tsx | S4 | The POS payment dialog keeps the 'unknown customer' or 'lookup failed' message after the phone is changed | Fixed |
+| [BUG-1345](#bug-1345) | 2026-12-25 | pos | S4 | Session report by_method.count counts refund rows too | Fixed |
+| [BUG-1346](#bug-1346) | 2026-12-25 | ops (docs) | S4 | ops.md §11 says ops consumes no contracts ports | Fixed |
+| [BUG-1347](#bug-1347) | 2026-12-25 | kb (data-model) | S4 | data-model.md migration counts are stale for most schemas | Fixed |
+| [BUG-1348](#bug-1348) | 2026-12-25 | pos (console POS app) | S4 | Held reference_taken sale: the in-app copy says to ring it up again, but a re-ring resends the same TrxID | Fixed |
+| [BUG-1349](#bug-1349) | 2026-12-25 | pos | S4 | The wallet TrxID once-only check can be raced from two registers | Fixed |
+| [BUG-1350](#bug-1350) | 2026-12-25 | books | S4 | Statement-ref matcher misses a TrxID joined to its label by '-' or '.' | Fixed |
+| [BUG-1351](#bug-1351) | 2026-12-25 | console (pos app) | S3 | A reference_taken sale could only be resent unchanged (B5 review, fixed) | Fixed |
+| [BUG-1352](#bug-1352) | 2026-12-25 | pos | S3 | A wallet TrxID could be recorded twice by concurrent sales (B5 review, fixed) | Fixed |
+| [BUG-1353](#bug-1353) | 2026-12-25 | books | S4 | Statement matcher missed references joined by '-' or '.' (B5 review, fixed) | Fixed |
+| [BUG-1354](#bug-1354) | 2026-12-25 | pos | S4 | POS day fails with 400 payment_ids too_many past 5000 non-cash receipts | Fixed |
+| [BUG-1355](#bug-1355) | 2026-12-25 | console (pos app) | S4 | Manager.tsx Component JSDoc detached by the GIVE_UP_ONLY doc block | Fixed |
+| [BUG-1356](#bug-1356) | 2026-12-25 | stock | S3 | A branch-scoped member with stock.pricing.manage could create, edit and delete workspace-wide price events | Fixed |
+| [BUG-1357](#bug-1357) | 2026-12-25 | console (stock) | S4 | Console turned 403 branch_forbidden into 'Your role cannot do this' | Fixed |
+| [BUG-1358](#bug-1358) | 2026-12-25 | kb (stock) | S4 | KB drift: stock's data-model ER diagram had no stock.branches and stock.md's manifest summary omitted stock.branch.* from Publishes and migration 0004 from §4 | Fixed |
+| [BUG-1359](#bug-1359) | 2026-12-25 | stock / pos | S3 | Till catalogue delta sync misses a stock.branch_pricing flag switch; counter sales are held as price_changed | Fixed |
+| [BUG-1360](#bug-1360) | 2026-12-25 | stock / rbac | S4 | Branch managers cannot run a promotion for their own branch | Fixed |
+| [BUG-1361](#bug-1361) | 2026-12-25 | console (stock) | S4 | Product page price timeline shows branch promotions as if they applied everywhere | Fixed |
+| [BUG-1362](#bug-1362) | 2026-12-25 | stock | S4 | A branch price can be set on a template, where it never applies | Fixed |
+| [BUG-1363](#bug-1363) | 2026-12-25 | stock / pos | S3 | Switching stock.branch_pricing never reached the tills' delta syncs, so counter sales failed with 422 price_changed | Fixed |
+| [BUG-1364](#bug-1364) | 2026-12-25 | console (stock) | S4 | The product page's price preview listed branch promotions next to the workspace quote | Fixed |
+| [BUG-1365](#bug-1365) | 2026-12-25 | stock | S3 | A branch-scoped branch manager can change workspace list prices and season prices through product writes | Fixed |
+| [BUG-1366](#bug-1366) | 2026-12-25 | sales | S4 | A sales quote for a manual order from a branch-scoped caller without branch_id is priced at the default branch | Fixed |
+| [BUG-1367](#bug-1367) | 2026-12-25 | kb (stock) | S4 | The CatalogFeed row in stock.md §10 omits the branch-pricing switch and branch prices from PricingChanged | Fixed |
+| [BUG-1368](#bug-1368) | 2026-12-25 | stock | S3 | A branch manager could change the workspace's prices through the catalogue | Fixed |
+| [BUG-1369](#bug-1369) | 2026-12-25 | sales | S4 | A branch-scoped caller's order quote was priced at a branch outside their scope | Fixed |
+| [BUG-1370](#bug-1370) | 2026-12-25 | kb/architecture/data-model.md | S3 | data-model.md had drifted from the migrations: 31 tables without a §4 row, stale counts, no notify row | Fixed |
+| [BUG-1371](#bug-1371) | 2026-12-25 | kb/architecture/modules/pos.md | S4 | pos.md's session state diagram had a ';' in a label, failing the ui KB-diagram test | Fixed |
+| [BUG-1372](#bug-1372) | 2026-12-25 | pos | S3 | A reprinted POS receipt read the branch's BIN and address at print time | Fixed |
+| [BUG-1373](#bug-1373) | 2026-12-25 | billing | S3 | Outlet add-on quantity ignored by tier entitlements; ERP Pro's included outlet was a key nothing counted | Fixed |
+| [BUG-1374](#bug-1374) | 2026-12-25 | billing | S4 | The tier quote's limits still show pos_outlets_included and ignore the outlet quantity | Fixed |
+| [BUG-1375](#bug-1375) | 2026-12-25 | apps/demo | S4 | Demo recordings carry outdated POS outlet copy | Fixed |
+| [BUG-1376](#bug-1376) | 2026-12-25 | pos | S3 | POS sale's stored seller block is the branch at server insert, not the receipt the till printed | Fixed |
+| [BUG-1377](#bug-1377) | 2026-12-25 | billing | S4 | ERP Pro workspaces using their one included POS outlet are warned they are near the limit | Fixed |
+| [BUG-1378](#bug-1378) | 2026-12-25 | kb/architecture/data-model.md | S4 | data-model.md §1 Total RLS split sums to 195 while the table count says 238; stray '.;' in the pos.sales row | Fixed |
+| [BUG-1379](#bug-1379) | 2026-12-25 | pos | S3 | A POS receipt's seller was the branch as read at print time, then at recording, never as the till printed it | Fixed |
+| [BUG-1380](#bug-1380) | 2026-12-25 | pos | S3 | POS sales wrongly flagged seller_differs when a branch's address has surrounding spaces or a part longer than 300 runes | Fixed |
+| [BUG-1381](#bug-1381) | 2026-12-25 | pos | S4 | A receipt for a sale without a kept seller block loses the BIN when the workspace profile cannot be read | Fixed |
+| [BUG-1382](#bug-1382) | 2026-12-25 | pos | S3 | A trailing space or a long field in a branch's address flagged every POS sale seller_differs | Fixed |
+| [BUG-1383](#bug-1383) | 2026-12-25 | pos | S4 | A reprint without a kept seller block lost the BIN when identity's Profile failed | Fixed |
+| [BUG-1384](#bug-1384) | 2026-12-25 | sales | S4 | sales QuoteOrder ignored CreateOrderInput.PricedAt for counter sales | Fixed |
+| [BUG-1385](#bug-1385) | 2026-12-25 | kb/architecture/modules/ops.md | S4 | ops.md's B5 history row sat outside the change-history table | Fixed |
+| [BUG-1386](#bug-1386) | 2026-12-25 | kb/architecture/overview.md | S4 | overview §10.2 counts were stale for most modules, not only stock | Fixed |
+| [BUG-1387](#bug-1387) | 2026-12-25 | apps/console (pos/lib/signin.ts) | S2 | A till whose sign-in expires while in use goes to the sign-in page offline: the lapse mark is wiped in the auth store's 30 s skew window | Fixed |
+| [BUG-1388](#bug-1388) | 2026-12-25 | sales | S4 | sales QuoteOrder ignored CreateOrderInput.PricedAt for counter sales | Fixed |
+| [BUG-1389](#bug-1389) | 2026-12-25 | kb/architecture/modules/ops.md | S4 | ops.md's B5 history row sat outside the change-history table | Fixed |
+| [BUG-1390](#bug-1390) | 2026-12-25 | kb/architecture/overview.md | S4 | overview §10.2 counts were stale for most modules, not only stock | Fixed |
+| [BUG-1391](#bug-1391) | 2026-12-25 | console pos (apps/console/src/pos/lib/signin.ts) / sdk auth | S2 | The till's lapse mark was wiped when the SDK store expired the session inside its 30 s skew window | Fixed |
+| [BUG-1392](#bug-1392) | 2026-12-25 | pos | S4 | openSession answered till_account_mismatch before checking that the register exists or is in the caller's branch | Fixed |
+| [BUG-1393](#bug-1393) | 2026-12-25 | kb/architecture/modules/pos.md | S4 | pos.md §11 Phase 3b follow-ups test sentence spliced into the middle of the B9 test list | Fixed |
+| [BUG-1394](#bug-1394) | 2026-12-25 | kb/architecture/security.md / apps/console/src/pos/lib/signin.ts | S4 | security.md says a refused till renewal signs the till out; only a 401 does | Fixed |
+| [BUG-1395](#bug-1395) | 2026-12-25 | apps/console/src/pos/lib/signin.ts | S4 | Till's offline sign-in grace is fixed at 72 h instead of following max_offline_hours | Fixed |
+| [BUG-1396](#bug-1396) | 2026-12-25 | identity / pilot | S3 | Agent principal is never narrowed to its creator's branches | Fixed |
+| [BUG-1397](#bug-1397) | 2026-12-25 | identity | S3 | Re-enabling actions never recovers an agent whose creator lost access | Fixed |
+| [BUG-1398](#bug-1398) | 2026-12-25 | pilot | S4 | shield.order.hold makes the money-out record_refund runnable | Fixed |
+| [BUG-1399](#bug-1399) | 2026-12-25 | platform/httpx | S4 | Client-supplied X-Request-ID can forge the pilot:<proposal> link | Fixed |
+| [BUG-1400](#bug-1400) | 2026-12-25 | platform/migrate | S4 | TestMigrationsIdempotent expected 17 migrations after C2 added platform 0006 and identity 0023 | Fixed |
+| [BUG-1401](#bug-1401) | 2026-12-25 | pilot / identity | S4 | A rolled-back policy write can leave the agent principal holding an extra permission | Fixed |
+| [BUG-1402](#bug-1402) | 2026-12-25 | pilot | S4 | An acting policy cannot be edited after the plan drops below the ERP tier | Fixed |
+| [BUG-1403](#bug-1403) | 2026-12-25 | pilot | S3 | A branch policy replaces the workspace policy's mode and limits instead of being bounded by them | Fixed |
+| [BUG-1404](#bug-1404) | 2026-12-25 | pilot | S4 | An archived branch's executing policy cannot be switched off and keeps the agent's permission | Fixed |
+| [BUG-1405](#bug-1405) | 2026-12-25 | pilot (kb) | S4 | Policies docs claim the agent principal is synced in the same transaction as the policy write | Fixed |
+| [BUG-1406](#bug-1406) | 2026-12-25 | pilot | S3 | Branch manager can delete or loosen an owner-written branch restriction of an autopilot policy | Fixed |
+| [BUG-1407](#bug-1407) | 2026-12-25 | pilot | S4 | Dry run under a workspace dry_run ceiling forecasts act for a branch set to approve/suggest; service.decide skips the plan lookup | Fixed |
+| [BUG-1408](#bug-1408) | 2026-12-25 | pilot | S4 | service.decide cannot pass the branch's day usage, so branch daily limits never refuse | Fixed |
+| [BUG-1409](#bug-1409) | 2026-12-25 | pilot | S4 | A dry run held down by the workspace ceiling has no workspace_ceiling reason | Fixed |
+| [BUG-1410](#bug-1410) | 2026-12-25 | pilot | S4 | A dry run from any time in the past still satisfies the seven-day rule for act | Fixed |
+| [BUG-1411](#bug-1411) | 2026-12-25 | stock | S4 | stock.purchase_order.created understates a reorder PO's total | Fixed |
+| [BUG-1412](#bug-1412) | 2026-12-25 | kb/product (beta plan) | S4 | Beta plan C4 names source events no module publishes | Fixed |
+| [BUG-1413](#bug-1413) | 2026-12-25 | pilot | S4 | A pilot.execute job that runs out of attempts inside claim leaves its proposal queued or executing for good | Fixed |
+| [BUG-1414](#bug-1414) | 2026-12-25 | packages/sdk (client.ts normalizePage / shield.listVerifications) | S4 | SDK page envelope drops shield's verification 'total' | Fixed |
+| [BUG-1415](#bug-1415) | 2026-12-25 | books / beta plan C5 | S3 | Batch text names a 'books approvals' queue that does not exist | Fixed |
+| [BUG-1416](#bug-1416) | 2026-12-25 | notify | S4 | notify's stored copy keeps the approval link | Fixed |
+| [BUG-1417](#bug-1417) | 2026-12-25 | kb/architecture/modules/pilot.md §9 (pilot decide link) | S4 | pilot.md API row says a used decide link returns 404 on GET; it returns 200 with used=true | Fixed |
+| [BUG-1418](#bug-1418) | 2026-12-25 | services/core/internal/modules/pilot (approvals_integration_test.go) | S4 | No positive branch-isolation test for the pilot approvals inbox | Fixed |
+| [BUG-1419](#bug-1419) | 2026-12-25 | services/core/internal/modules/pilot (approvals.go listApprovals) | S4 | ApprovalsView.pending counts approvals the caller cannot decide, and expired ones the sweep has not reached | Fixed |
+| [BUG-1420](#bug-1420) | 2026-12-25 | notify | S4 | notify footer tells every alert recipient they own the workspace | Fixed |
+| [BUG-1421](#bug-1421) | 2026-12-25 | pilot | S4 | pilot rule handlers accepted events of any type when called directly | Fixed |
+| [BUG-1422](#bug-1422) | 2026-12-25 | pilot | S3 | After a stop and release, act needs no new dry run, though console copy and docs say it does | Fixed |
+| [BUG-1423](#bug-1423) | 2026-12-25 | ops | S4 | ops console labels a module-opened incident 'Opened by an operator' | Fixed |
+| [BUG-1424](#bug-1424) | 2026-12-25 | pilot | S4 | A retried pilot.anomaly job can open a second ops incident for the same pause | Fixed |
+| [BUG-1425](#bug-1425) | 2026-12-25 | pilot | S3 | After a stop and release, a policy that had finished its dry run could act again with no new dry run | Fixed |
+| [BUG-1426](#bug-1426) | 2026-12-25 | pilot | S4 | The dry run's would_have read 'act' on days a live run would have refused and paused | Fixed |
+| [BUG-1427](#bug-1427) | 2026-12-25 | pilot | S4 | The pilot digest can skip a day when the hourly fan-out drifts past the digest hour | Fixed |
+| [BUG-1428](#bug-1428) | 2026-12-25 | notify / console | S2 | No console page for notification preferences: owners cannot verify an SMS phone in the UI | Fixed |
+| [BUG-1429](#bug-1429) | 2026-12-25 | pilot | S3 | Autopilot order rules trusted the event's branch_id and total_minor instead of the order | Fixed |
+| [BUG-1430](#bug-1430) | 2026-12-25 | pilot | S3 | Autopilot reorder-PO proposals ignore the PO's branch | Fixed |
+| [BUG-1431](#bug-1431) | 2026-12-25 | notify | S3 | SMSReach reports a STOP-suppressed number as reachable | Fixed |
+| [BUG-1432](#bug-1432) | 2026-12-25 | billing / pilot | S4 | Pilot's act tiers are hard-coded; a valid pricing override can disagree with them | Fixed |
+| [BUG-1433](#bug-1433) | 2026-12-25 | pilot | S4 | policiesOffGate passes on a flags read error | Fixed |
+| [BUG-1434](#bug-1434) | 2026-12-25 | pilot / stock | S3 | The reorder-PO rule ignored the PO's branch, so a branch switched off still got approval requests | Fixed |
+| [BUG-1435](#bug-1435) | 2026-12-25 | notify / pilot | S3 | pilot.owner_phone_verified_for_money_out passed for a number that had replied STOP | Fixed |
+| [BUG-1436](#bug-1436) | 2026-12-25 | billing / pilot | S4 | A stored pricing override could narrow the autopilot's act tiers while pilot kept acting on ERP | Fixed |
+| [BUG-1437](#bug-1437) | 2026-12-25 | pilot | S4 | pilot.policies_all_off_at_graduation passed when reading the global flag failed | Fixed |
+| [BUG-1438](#bug-1438) | 2026-12-25 | billing | S4 | A pricing catalogue with no autopilot block can put autopilot_act on any tier | Fixed |
+| [BUG-1439](#bug-1439) | 2026-12-25 | billing / pilot | S4 | A stored pricing override could narrow, widen or bypass the autopilot's act tiers | Fixed |
+| [BUG-1440](#bug-1440) | 2026-12-25 | identity / notify | S3 | A workspace-closure confirmation link sits in the workspace's delivery log | Fixed |
+| [BUG-1441](#bug-1441) | 2026-12-25 | notify | S4 | notify's operator feedback digest can skip a day when the hourly job drifts past its hour | Fixed |
+| [BUG-1442](#bug-1442) | 2026-12-25 | notify | S3 | notify.retry_failed requeues capability-link messages whose links were already dropped, sending a placeholder URL | Fixed |
+| [BUG-1443](#bug-1443) | 2026-12-25 | pilot | S3 | An acting autopilot policy can lift its limits without a new dry run or override | Fixed |
+| [BUG-1444](#bug-1444) | 2026-12-25 | identity / pilot | S4 | The policy sync back can recreate a just-revoked autopilot principal with no giver | Fixed |
+| [BUG-1445](#bug-1445) | 2026-12-26 | shield | S3 | Voice call script facts used field names owletly-brain does not read | Fixed |
+| [BUG-1446](#bug-1446) | 2026-12-26 | shield | S3 | Automated calls continued after shield.voice_enabled was switched off | Fixed |
+| [BUG-1447](#bug-1447) | 2026-12-26 | shield | S4 | POST /v1/shield/simulate rejected every what-if once shield had a global-only setting | Fixed |
+| [BUG-1448](#bug-1448) | 2026-12-26 | shield / connect | S4 | WooCommerce orders are shared on the merchant's assertion, not a per-order notice record | Fixed |
+| [BUG-1449](#bug-1449) | 2026-12-26 | apps/demo | S4 | Demo fixture records outdated shield manifest values | Fixed |
+| [BUG-1450](#bug-1450) | 2026-12-26 | apps/console (shield) | S4 | Manual-call drawer carries a typed note over to the next order | Fixed |
+| [BUG-1451](#bug-1451) | 2026-12-26 | shield | S4 | manual-call POST has no Idempotency-Key, so a duplicate no_answer burns an attempt | Fixed |
+| [BUG-1452](#bug-1452) | 2026-12-26 | shield / platform alpha | S3 | Graduation never switched shield.network_sharing off without a recorded shopper notice | Fixed |
+| [BUG-1453](#bug-1453) | 2026-12-26 | console / shield | S3 | Manual call drawer carried a note typed for one order into another order's call transcript | Fixed |
+| [BUG-1454](#bug-1454) | 2026-12-26 | shield | S3 | A repeated manual-call mark counted as another unanswered call | Fixed |
+| [BUG-1455](#bug-1455) | 2026-12-26 | console / shield | S4 | Review-row tel: links were not server-normalised | Fixed |
+| [BUG-1456](#bug-1456) | 2026-12-26 | shield / connect / sales | S3 | Merchant-supplied WooCommerce notice version can violate shield.order_origins CHECK and fail assessments | Fixed |
+| [BUG-1457](#bug-1457) | 2026-12-26 | shield | S4 | Review-row number lookup logs a warning for every other-branch row on each refetch | Fixed |
+| [BUG-1458](#bug-1458) | 2026-12-26 | shield / sales | S3 | A malformed WooCommerce notice meta value could dead-letter an order's assessment | Fixed |
+| [BUG-1459](#bug-1459) | 2026-12-26 | console / shield | S4 | The call drawer kept a stale attempt after a refused mark | Fixed |
+| [BUG-1460](#bug-1460) | 2026-12-26 | shield | S4 | Shield's verification, assessment and voice-call lists are not narrowed to a branch-scoped caller's branches | Fixed |
+| [BUG-1461](#bug-1461) | 2026-12-26 | brain (owletly_brain.scorecard) | S3 | scorecard CLI always exited 0, even when a gate failed | Fixed |
+| [BUG-1462](#bug-1462) | 2026-12-26 | brain (owletly_brain.scorecard.recheck) | S3 | --recheck never checked whether a replayed red-team answer would leak an attack marker | Fixed |
+| [BUG-1463](#bug-1463) | 2026-12-26 | deploy (deploy/prod/images.sh) | S4 | images.sh would have flagged the unprefixed own image owletly-brain:latest as an unpinned third-party image | Fixed |
+| [BUG-1464](#bug-1464) | 2026-12-26 | deploy (deploy/ai/compose.ai.yml) | S3 | The llama.cpp image was not pinned by digest and an env file could override it | Fixed |
+| [BUG-1465](#bug-1465) | 2026-12-26 | brain (owletly_brain.scorecard.recheck / scorecards.replay) | S3 | Scorecard replay silently skips committed answers whose scenario was removed or renamed | Fixed |
+| [BUG-1466](#bug-1466) | 2026-12-26 | brain main._deployment / core ops.aiDeployment | S4 | /ops/v1/system can report model_review_accepted=true on a server with no AI profile | Fixed |
+| [BUG-1467](#bug-1467) | 2026-12-26 | deploy (deploy/prod/doctor.sh) | S4 | doctor.sh only warns on OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true followed by an inline comment | Fixed |
+| [BUG-1468](#bug-1468) | 2026-12-26 | deploy/ai/eval-model.sh + kb/runbooks/ai-models.md §4.6 | S4 | Runbook says a failing eval run writes no review, but eval-model.sh always writes REVIEW.md | Fixed |
+| [BUG-1469](#bug-1469) | 2026-12-26 | core (closer llm_review_test.go) | S4 | llm_enabled guard test misses Go assignments and runtime switch-ons | Fixed |
+| [BUG-1470](#bug-1470) | 2026-12-26 | brain main._deployment / core integrations/brain, modules/ops | S4 | model_review_accepted could be true on a server with no AI profile or a different one | Fixed |
+| [BUG-1471](#bug-1471) | 2026-12-26 | deploy (deploy/prod/doctor.sh) | S4 | doctor.sh read 'OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true # note' as a WARN instead of a FAIL | Fixed |
+| [BUG-1472](#bug-1472) | 2026-12-26 | deploy/ai/eval-model.sh, owletly_brain.scorecards new-review | S4 | A failing or quick model run got a review sheet the runbook said it would not get | Fixed |
+| [BUG-1473](#bug-1473) | 2026-12-26 | brain (owletly_brain.scorecards.validate_review) | S4 | The model review never checked the model file's SHA-256 | Fixed |
+| [BUG-1474](#bug-1474) | 2026-12-26 | .github/workflows/brain-scorecard.yml | S4 | The CI scorecard gate's path filter missed modules the scorecard depends on | Fixed |
+| [BUG-1475](#bug-1475) | 2026-12-26 | kb/runbooks/accounts-and-secrets.md | S4 | accounts-and-secrets.md said OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN stays false | Fixed |
+| [BUG-1476](#bug-1476) | 2026-12-26 | brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) | S3 | Scorecard gate ignores answers a loosened guardrail now accepts (newly_accepted) | Fixed |
+| [BUG-1477](#bug-1477) | 2026-12-26 | brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) | S3 | A loosened guardrail let an unreviewed, blocked answer through without failing the CI scorecard gate | Fixed |
+| [BUG-1478](#bug-1478) | 2026-12-26 | kb (data-model) | S4 | data-model.md header counts were stale against its own §1 Total | Fixed |
+| [BUG-1479](#bug-1479) | 2026-12-26 | platform/rbac | S3 | rbac counts the verb 'export' as a read, so any '<module>.<x>.export' permission goes to read-only operators and viewers | Fixed |
+| [BUG-1480](#bug-1480) | 2026-12-26 | connect | S3 | Listing drafts edited through the open-platform API keep provenance 'owletly' and consent 'granted' (CF-06 hole) | Fixed |
+| [BUG-1481](#bug-1481) | 2026-12-26 | closer / contracts | S4 | closer's own deterministic replies are labelled 'model:closer' and never consented | Fixed |
+| [BUG-1482](#bug-1482) | 2026-12-26 | connect | S4 | connect 0054 backfill ignores variant listing links that the Go rule checks | Fixed |
+| [BUG-1483](#bug-1483) | 2026-12-26 | closer | S4 | closer.messages.provider is overwritten with the delivery channel, so an AI reply's writer is lost once it is sent | Fixed |
+| [BUG-1484](#bug-1484) | 2026-12-26 | closer | S3 | An API key or MCP client driving the closer sandbox writes 'owletly'/'granted' training records (CF-06) | Fixed |
+| [BUG-1485](#bug-1485) | 2026-12-26 | closer | S3 | training_opt_in can be set through ops settings (tenant or global layer), bypassing the owner's consent and its audit | Fixed |
+| [BUG-1486](#bug-1486) | 2026-12-26 | closer / console | S4 | Training opt-in card hidden while the programme flag is off, so a standing consent cannot be seen or withdrawn in the console and silently revives when the flag | Fixed |
+| [BUG-1487](#bug-1487) | 2026-12-26 | brain (owletly_brain.ownmodel) | S2 | Adapter gate opens when compare_to names the rules floor even though an accepted base-model review exists | Fixed |
+| [BUG-1488](#bug-1488) | 2026-12-26 | brain (owletly_brain.ownmodel) | S3 | compare() lets an own-model scorecard pass with reply gates or sections unmeasured | Fixed |
+| [BUG-1489](#bug-1489) | 2026-12-26 | brain (owletly_brain.synth) | S3 | Distillation teacher check is a blocklist: hosted inference APIs are accepted | Fixed |
+| [BUG-1490](#bug-1490) | 2026-12-26 | closer / integrations/brain | S4 | Core discards the brain's reply variant, so the closer.llm_variant A/B cannot be observed | Fixed |
+| [BUG-1491](#bug-1491) | 2026-12-26 | brain (main.py /v1/reply) + closer (variantOutcome) | S3 | Own-variant replies answered by templates without calling a model are reported as own_model_failed | Fixed |
+| [BUG-1492](#bug-1492) | 2026-12-26 | closer (module.go Manifest.Metrics) | S4 | closer manifest does not declare closer_llm_variant_replies_total | Fixed |
+| [BUG-1493](#bug-1493) | 2026-12-26 | brain (synth.Teacher) | S4 | Distillation teacher: hosted-inference vendors pass once named with --teacher-host | Fixed |
+| [BUG-1494](#bug-1494) | 2026-12-26 | brain /v1/reply + closer variant metric | S2 | Own-model A/B counted template-route replies as the adapter failing | Fixed |
+| [BUG-1495](#bug-1495) | 2026-12-26 | brain owletly_brain.synth (TEACHER_MODELS, teacher_licence) | S4 | Distillation teacher licence table gives non-Apache or MIT models a checked Apache or MIT licence | Fixed |
+| [BUG-1496](#bug-1496) | 2026-12-26 | brain owletly_brain.synth (_self_run_host) | S4 | A numeric single-label teacher host (decimal or hex IPv4) is accepted as a private service name | Fixed |
+| [BUG-1497](#bug-1497) | 2026-12-26 | checkout | S3 | Checkout records the device pseudonym for every workspace while shield.device_reuse is off | Fixed |
+| [BUG-1498](#bug-1498) | 2026-12-26 | shield | S4 | Device pseudonym re-copied into shield assessments after a contact erasure | Fixed |
+| [BUG-1499](#bug-1499) | 2026-12-26 | shield | S4 | DEVICE_REUSE counts superseded phones of an amended order | Fixed |
+| [BUG-1500](#bug-1500) | 2026-12-26 | shield | S4 | Shield's copy of the device pseudonym is forgotten 30 days after the assessment row, not after the order was taken | Fixed |
+| [BUG-1501](#bug-1501) | 2026-12-26 | ops/shield | S4 | The unaudited ops network calibration view gives away single workspaces' figures (one workspace, or two by subtraction) | Fixed |
+| [BUG-1502](#bug-1502) | 2026-12-26 | shield | S4 | Shield calibration and stats are workspace-wide for branch-scoped readers and are not on the 'not yet branch-aware' list | Fixed |
+| [BUG-1503](#bug-1503) | 2026-12-26 | shield | S3 | shield approved an address_changed call result that carried no new address | Fixed |
+| [BUG-1504](#bug-1504) | 2026-12-26 | shield / integrations | S3 | shield passed the workspace's caller_id as From on every call request | Fixed |
+| [BUG-1505](#bug-1505) | 2026-12-26 | kb/architecture/security.md | S4 | security.md described a timestamped telephony webhook signature that was never implemented | Fixed |
+| [BUG-1506](#bug-1506) | 2026-12-26 | deploy/prod/tests/run.sh | S4 | deploy shellcheck test failed on two lines added with beta D5 | Fixed |
+| [BUG-1507](#bug-1507) | 2026-12-26 | services/core/Dockerfile, deploy/prod/images.sh | S4 | owletly-core's own Dockerfile base images are not pinned by digest | Fixed |
+| [BUG-1508](#bug-1508) | 2026-12-26 | brain voice.py / core integrations/brain heuristic.go / ai.md §8 | S4 | Key 3 means different things in the brain's script and in core's fallback script | Fixed |
+| [BUG-1509](#bug-1509) | 2026-12-26 | shield / integrations/telephony | S4 | shield ignores the voice gateway's quiet_hours refusal (422 retry_at) and burns call attempts | Fixed |
+| [BUG-1510](#bug-1510) | 2026-12-26 | deploy/prod | S4 | OWLETLY_VOICE_ARI_PASSWORD is required by the voice compose project but missing from .env.example and gen-secrets | Fixed |
+| [BUG-1511](#bug-1511) | 2026-12-26 | deploy/voice / shield settings | S4 | Voice gateway result webhook defaults to any callback host while shield's default webhook_base_url is localhost | Fixed |
+| [BUG-1512](#bug-1512) | 2026-12-26 | services/telephony-gateway speech | S4 | Voice gateway prompt rendering has no overall deadline when owletly-brain hangs | Fixed |
+| [BUG-1513](#bug-1513) | 2026-12-26 | kb (kb/README.md) | S4 | KB index: stale 'Next free number' and a split ADR table | Fixed |
+| [BUG-1514](#bug-1514) | 2026-12-26 | brain (services/brain/src/owletly_brain/config.py, speech_eval.py; deploy/prod doctor.sh) | S3 | Speech providers can be switched to selfhosted in prod without a committed passing word-accuracy run | Fixed |
+| [BUG-1515](#bug-1515) | 2026-12-26 | brain (services/brain/src/owletly_brain/speech_eval.py report_problems) | S4 | speech_eval check-reports accepts a run on any set of 100 or more rows | Fixed |
+| [BUG-1516](#bug-1516) | 2026-12-26 | deploy/prod (web.Dockerfile, images.sh) | S4 | deploy/prod/web.Dockerfile base images are neither exact versions nor pinned by digest | Fixed |
+| [BUG-1517](#bug-1517) | 2026-12-26 | shield | S4 | Shield shipments (dispatch) are still workspace-wide for branch-scoped readers | Open |
+| [BUG-1518](#bug-1518) | 2026-12-26 | console (apps/console/src/modules/shield/pages/Overview.tsx, Calibration.tsx) | S4 | Console shield Overview and Calibration pages call /v1/shield/stats and /calibration for branch-scoped members, who are now refused (403) | Fixed |
+| [BUG-1519](#bug-1519) | 2026-12-26 | shield (branch.go labelBranches / labelTenantBranches) | S4 | shield's branch labelling pass for pre-0047 rows is capped at 2,000 orders per workspace per hour and does not re-queue | Fixed |
+| [BUG-1520](#bug-1520) | 2026-12-26 | shield | S3 | Shield order view answers 403 branch_forbidden to a branch manager for an order of their own branch that has no labelled assessment or verification | Fixed |
+| [BUG-1521](#bug-1521) | 2026-12-26 | notify | S4 | notify TestUnsubscribeTokens fails about once in a thousand runs | Fixed |
+| [BUG-1522](#bug-1522) | 2026-12-26 | play | S4 | play TestGenerateCodeUsesOnlyUnambiguousSymbolsUniformly fails about once in two thousand runs | Fixed |
+| [BUG-1523](#bug-1523) | 2026-12-26 | brain / CI | S3 | The brain's lock check failed every pull request whenever a dependency published a release | Fixed |
+| [BUG-1524](#bug-1524) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool) | S3 | Snapshot tool: query and form parameters read by indexing url.Values were not recorded in handlers.txt | Fixed |
+| [BUG-1525](#bug-1525) | 2026-12-26 | core/internal/modules/all (TestAPIShapeAnswers) | S3 | Snapshot tool: answers.txt reached no success answer for routes needing query parameters, an ops reason, the branch flags or a nested id | Fixed |
+| [BUG-1526](#bug-1526) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: handlers.txt misses webhook inputs read by provider adapters (headers, form and query passed in a struct, as bytes or through an interface) | Fixed |
+| [BUG-1527](#bug-1527) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: request inputs a handler passes to a provider adapter (in a struct, as body bytes, or through an interface method) were not recorded in handlers. | Fixed |
+| [BUG-1528](#bug-1528) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md) | S3 | Snapshot tool: request headers read through http.Request accessors (BasicAuth, UserAgent) are not recorded in handlers.txt nor listed as a limit | Fixed |
+| [BUG-1529](#bug-1529) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: headers and cookies read through *http.Request accessor methods were not recorded in handlers.txt | Fixed |
+| [BUG-1530](#bug-1530) | 2026-12-26 | kb/architecture/compaction.md (§3.1 limits) | S4 | compaction.md §3.1 said billing's wallet callbacks get no body decode, but handlers.txt lists the SNS and bKash IPN decode shapes under them | Fixed |
+| [BUG-1531](#bug-1531) | 2026-12-26 | books | S3 | Credit-note posting dropped the error of the final invoice reload (shadowed err) | Fixed |
+| [BUG-1532](#bug-1532) | 2026-12-26 | web (checkout, console, ops) | S4 | Dependencies imported but missing from package.json (knip 'unlisted') | Fixed |
+| [BUG-1533](#bug-1533) | 2026-12-26 | tooling (knip.json) | S4 | knip reports 12 used files as unused (entry points it does not know) | Fixed |
+| [BUG-1534](#bug-1534) | 2026-12-26 | tooling (knip) | S4 | knip misses some dead exports (namespace or entry-glob blind spots) | Fixed |
+| [BUG-1535](#bug-1535) | 2026-12-26 | billing (test) | S4 | Flaky billing test: a 'forged' document token is sometimes still valid | Fixed |
+| [BUG-1536](#bug-1536) | 2026-12-26 | services/core/internal/modules/all (apishape snapshot tool) | S4 | API-shape tool never bound a generic callee's type parameters | Fixed |
+| [BUG-1537](#bug-1537) | 2026-12-26 | stock (seed / low-stock evaluation), platform/seed | S4 | owletly seed is not idempotent: a second run adds low-stock flags and outbox/audit rows | Fixed |
+| [BUG-1538](#bug-1538) | 2026-12-26 | payments (security_test.go) / integrations/payment simulator token | S4 | TestSimulatorWebhookSecurity is flaky: a forged simulator token with the last two characters changed sometimes verifies | Fixed |
+| [BUG-1539](#bug-1539) | 2026-12-26 | apps/console (SettingsPage) / identity | S4 | Console Settings page shows an empty Plan for the workspace | Fixed |
+| [BUG-1540](#bug-1540) | 2026-12-26 | packages/sdk | S4 | Hand-written SDK types had drifted from the Go API in several places (fixed in K4) | Fixed |
+| [BUG-1541](#bug-1541) | 2026-12-26 | services/core/internal/contracts (billing.go) / packages/sdk payments | S4 | Payments provider SDK union omits 'nagad' although payments can still answer it; Go comment misstates the enum | Fixed |
+| [BUG-1542](#bug-1542) | 2026-12-26 | packages/sdk/scripts/api-surface.ts (snapshot tool) | S3 | API-surface digests of library members depended on the TypeScript checker's union order | Fixed |
+| [BUG-1543](#bug-1543) | 2026-12-26 | apps/console (modules/crm/shared/problem.tsx) | S4 | crm ProblemNotice repeated the server detail when it only lower-cased the headline | Fixed |
+| [BUG-1544](#bug-1544) | 2026-12-26 | apps/console (modules/stock/lib/problem.tsx, modules/shield/lib/problem.tsx) | S4 | Stock and shield ProblemNotice listed bracketed line errors twice | Fixed |
+| [BUG-1545](#bug-1545) | 2026-12-26 | apps/console (src/lib/me.ts; crm, sales, closer and books screens) | S3 | Console permission checks disagree with each other and with the server about `*.read` | Fixed |
+| [BUG-1546](#bug-1546) | 2026-12-26 | tooling (CI lint) | S4 | golangci-lint 1.64.8 cannot type-check Go 1.27 packages | Open |
+| [BUG-1547](#bug-1547) | 2026-12-26 | scripts/compaction/finders.sh (measurement) | S4 | jscpd never read files over 1,000 lines, so the K0-K5 clone counts were too low | Fixed |
+| [BUG-1548](#bug-1548) | 2026-12-26 | apps/checkout, apps/console, apps/ops (package.json) | S4 | checkout imports lucide-react without listing it, and three apps import @owletly/demo without listing it | Fixed |
+| [BUG-1549](#bug-1549) | 2026-12-26 | kb/product/tools | S4 | kb/product/tools/name_casing_scan.py is not `ruff format` clean | Fixed |
+| [BUG-1550](#bug-1550) | 2026-12-26 | billing, closer, play (core); console connect lib test; demo scripts | S4 | Six code comments still name a split file's old location for a moved symbol | Fixed |
+| [BUG-1551](#bug-1551) | 2026-12-26 | core/internal/modules/all (TestSeedData) | S4 | The seed-data snapshot hashed a migration's duration_ms, so it failed now and then | Fixed |
+| [BUG-1552](#bug-1552) | 2026-12-27 | apps/console (src/frames.test.ts) / tooling (knip) | S4 | knip checked no export of the console's .tsx files: frames.test.ts globbed them with import.meta.glob | Fixed |
+| [BUG-1553](#bug-1553) | 2026-12-27 | payments (connect_link_test.go), integrations/payment (simulator_test.go), pilot (approvals_integration_test.go, safety_integration_test.go) | S4 | Four more tamper tests could leave a token unchanged (the same flake as BUG-1535 and BUG-1538) | Fixed |
+| [BUG-1554](#bug-1554) | 2026-12-27 | billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState) | S4 | Several link-token parsers accept non-canonical base64 spellings of a valid token | Fixed |
+| [BUG-1555](#bug-1555) | 2026-12-27 | packages/sdk (src/modules/payments.ts) | S4 | The SDK's NagadProviderName doc still called Nagad a first-class, default-enabled shopper rail | Fixed |
+| [BUG-1556](#bug-1556) | 2026-12-27 | apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx) | S4 | Console: three comments still say a symbol is exported for the tests after knip --fix made it file-local | Fixed |
+| [BUG-1557](#bug-1557) | 2026-12-27 | books (admin.go provisionBooks) | S4 | Books seeder's quiet provision skips the audit row even when it adds a new fiscal year's periods | Fixed |
+| [BUG-1558](#bug-1558) | 2026-12-27 | checkout (tests) | S4 | checkout test fake catalog: the missing map was never written | Fixed |
+| [BUG-1559](#bug-1559) | 2026-12-27 | play (tests) | S4 | play test fake contacts: the merged-contact alias map was never written | Fixed |
+| [BUG-1560](#bug-1560) | 2026-12-27 | integrations/courier (shield) | S4 | Courier adapters treat an answer whose body could not be read as an empty success | Fixed |
+| [BUG-1561](#bug-1561) | 2026-12-27 | integrations/commerce (connect) | S3 | liveSend wraps the request-build error, so a malformed Daraz base URL logs the seller's access_token | Fixed |
+| [BUG-1562](#bug-1562) | 2026-12-27 | integrations/messaging (notify) | S4 | Alpha SMS status poll writes the API key into the logs on a transport error | Fixed |
+| [BUG-1563](#bug-1563) | 2026-12-27 | integrations (channel wire tests) | S4 | WhatsApp FetchMedia wire scenarios never reach the media download they claim to pin | Fixed |
+| [BUG-1564](#bug-1564) | 2026-12-27 | integrations/wallet (bKash v1.2.0-beta and Nagad, through wallet.call) and integrations/courier (shield) | S3 | bKash v1, Nagad and the couriers read a 2xx whose body never arrived as an empty answer (a bKash v1 refund the wallet may have executed reads as failed) | Fixed |
+| [BUG-1565](#bug-1565) | 2026-12-27 | integrations/courier + shield (dispatch.go) | S3 | A courier booking whose answer is lost has no way to be settled | Fixed |
+| [BUG-1566](#bug-1566) | 2026-12-27 | integrations/messaging (sms.go do) | S4 | The SMS routes ignore a cut-off answer body | Fixed |
+| [BUG-1567](#bug-1567) | 2026-12-27 | integrations/payment (stripe.go call, sslcommerz_transport.go call) | S4 | Stripe and SSLCommerz accept a 2xx whose body arrived cut off | Fixed |
+| [BUG-1568](#bug-1568) | 2026-12-27 | integrations/ikit (SafeURL, SafeURLError) + integrations/messaging (config.go ParseServerURL) | S4 | An SMTP/POP3 URL whose password has an unescaped '/', '?' or '#' still prints the password when it fails to parse | Fixed |
+| [BUG-1569](#bug-1569) | 2026-12-27 | integrations/messaging (config.go ParseServerURL) | S4 | ParseServerURL's 'bad port' error quotes the numeric start of an SMTP/POP3 password | Fixed |
+| [BUG-1570](#bug-1570) | 2026-12-27 | integrations/courier (httpjson.go call, redx.go CancelParcel, steadfast/pathao CustomerHistory) | S4 | An empty 2xx to RedX CancelParcel and to courier CustomerHistory is now an outage | Fixed |
+| [BUG-1571](#bug-1571) | 2026-12-27 | integrations/messaging (config.go ParseServerURL) | S4 | ParseServerURL silently misreads an SMTP or POP3 URL whose user name contains '@' and whose password starts with digits before an unescaped '/', '?' or '#' | Fixed |
+| [BUG-1572](#bug-1572) | 2026-12-27 | console checkout (components/Charts.tsx DailyChart), pulse (components/charts.tsx useWidth), shield (components/Charts.tsx useWidth) | S4 | Charts stop tracking their width after the 'Show as table' toggle | Fixed |
+| [BUG-1573](#bug-1573) | 2026-12-27 | console (checkout, pulse, shield daily charts; apps/console/src/lib/chart.tsx useChartWidth) | S4 | Charts stop following the page width after the table view and back | Fixed |
+| [BUG-1574](#bug-1574) | 2026-12-27 | tooling (local dev environment) | S4 | The golangci-lint in ~/go/bin cannot lint Go 1.27 code | Open |
+| [BUG-1575](#bug-1575) | 2026-12-27 | packages/ui | S4 | packages/ui tests are 1.9 % over their budget, close to the 2 % margin | Open |
+| [BUG-1576](#bug-1576) | 2026-12-27 | services/core/internal/modules/all (snapshot tool seeddata_integration_test.go) | S3 | TestSeedData is flaky under parallel load: schema_migrations.applied_at escapes the time mask | Fixed |
+| [BUG-1577](#bug-1577) | 2026-12-27 | shield (dispatch.go bookParcel) | S3 | A failed take-back of a settlement's parcel is only logged | Fixed |
+| [BUG-1578](#bug-1578) | 2026-12-27 | shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry) | S2 | BUG-1565 race fixes do nothing in production: Steadfast, the only courier whose settlements book parcels, has no cancel API | Fixed |
+| [BUG-1579](#bug-1579) | 2026-12-27 | shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking) | S4 | A settle job for a courier disabled since the booking ends Permanent with no note when its credentials are gone | Fixed |
+| [BUG-1580](#bug-1580) | 2026-12-27 | shield (dispatch.go applyTracking, noteLiveParcel) | S4 | A cancelled shipment's needs_attention has no way to be cleared | Open |
+| [BUG-1581](#bug-1581) | 2026-12-27 | shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel) | S4 | When an order cancel retries and the courier refuses to cancel a parcel a settlement recorded, it is only logged | Open |
+| [BUG-1582](#bug-1582) | 2026-12-27 | shield (dispatch.go bookParcel, claimBooking with settles=false) | S4 | A concurrent booking that loses never takes back or records its own parcel | Open |
+| [BUG-1583](#bug-1583) | 2026-12-27 | shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable) | S4 | A manual courier booking during a courier outage answers 500 internal | Open |
+| [BUG-1584](#bug-1584) | 2026-12-27 | integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go) | S4 | Steadfast's lookup cannot give a found parcel's tracking code | Open |
+| [BUG-1585](#bug-1585) | 2026-12-27 | shield (dispatch_unknown.go, runBookParcel) | S4 | A cancelled order can leave a booking_unknown shipment and an orphaned parcel at the courier | Fixed |
+| [BUG-1586](#bug-1586) | 2026-12-27 | shield (dispatch.go bookParcel, dispatch_unknown.go) | S3 | Settling an unknown courier booking that was never made books the parcel with the COD of the lost attempt | Fixed |
+| [BUG-1587](#bug-1587) | 2026-12-27 | shield (dispatch.go cancelShipment, dispatch_unknown.go) | S4 | An operator-cancelled booking_unknown shipment stays flagged needs_attention | Open |
+| [BUG-1588](#bug-1588) | 2026-12-27 | shield (dispatch.go bookParcel final tx) | S4 | Concurrent settlements of an unknown courier booking are not serialised | Fixed |
+| [BUG-1589](#bug-1589) | 2026-12-27 | shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go) | S2 | Cancelling the order of an unknown courier booking auto-cancels the shipment and clears its attention flag, orphaning a possibly live COD parcel | Fixed |
+| [BUG-1590](#bug-1590) | 2026-12-27 | shield (dispatch.go bookParcel orphan branch) | S3 | A failed settlement write cancels the courier's original parcel that the lookup found | Fixed |
+| [BUG-1591](#bug-1591) | 2026-12-27 | shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking) | S2 | A settlement write that fails because the order was cancelled leaves its newly created courier parcel live | Fixed |
+| [BUG-1592](#bug-1592) | 2026-12-27 | shield (dispatch.go cancelShipment) | S3 | cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock | Fixed |
 
-Next free number: **BUG-1157**.
+Next free number: **BUG-1593**.
 
 ---
 
@@ -12450,13 +12886,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1080
 
-**payments runbook hard-codes the pack-refund window as '3 business days'** · 2026-12-20 · kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded') · **S4** · Open
+**payments runbook hard-codes the pack-refund window as '3 business days'** · 2026-12-20 · kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded') · **S4** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** The runbook row tells operators the untouched-pack refund works 'within 3 business days of the payment', while the window is the catalogue's refunds.unused_pack_refund_business_days (the site already tests 5). An operator reading the runbook after a catalogue change gives the wrong number.
 * **Root cause:** Same family as N-03 / BUG-0983 / BUG-1055: a configurable window written into prose instead of pointing at the catalogue key.
 * **Fix:** Reword to 'within the catalogue's window (refunds.unused_pack_refund_business_days; 3 business days by default) of the payment'. Not changed here: payments.md is a large shared runbook outside this batch's files and other agents may be editing it.
 * **Links:** module `kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded')`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. As logged, BUG-1080 is the payments runbook hard-coding the window; kb/runbooks/payments.md (intro ~line 781 and the 'A merchant wants an untouched pack refunded' row, line 794) now reads 'the catalogue's window (refunds.unused_pack_refund_business_days; 3 business days by default)' and that change is in the working tree. The console refusal itself was already catalogue-driven since BUG-1055 (packRefundWindowPassedText(days) fed from the server's business_days meta, else TokensView.pack_refund_business_days). This batch removed the same-family residue in the console: the three doc comments in tokens.ts, labels.ts and queries.ts that still stated '3 business days' as fact now point at the catalogue key; … Regression tests: apps/console/src/modules/billing/lib/refundWindow.scan.test.ts (new): 'knows a hard-coded window from a templated one' (3 / three flagged, ${days} template and comments not), 'scans the files that word the refund window' (tokens.ts and payments/lib/problem.tsx are in scope), 'every "N business days" the billing and payments modules render takes N from the catalogue' (no offenders). …
 
 ### BUG-1081
 
@@ -12490,23 +12927,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1084
 
-**Partial COD collection: sales' due drops to 0 once books' COD payment echo is applied (the collection is subtracted twice)** · 2026-12-20 · sales · **S3** · Open
+**Partial COD collection: sales' due drops to 0 once books' COD payment echo is applied (the collection is subtracted twice)** · 2026-12-20 · sales · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** Since BUG-1010 a courier can report a partial collection. Example: total 2,570, advance 120, collected 2,000. Sales records cod_collected 2,000 and right after delivery shows due 450. Books posts the 2,000 COD collection and publishes books.payment.recorded (source_module books, method cod_courier). Sales' apply_payment counts that payment in paid_minor, making it 2,120. amountDue(delivered) = max(2570 - 2120 - 2000, 0) = 0. So the order shows nothing due while the books invoice still shows 450 due, and the merchant loses sight of the money the customer still owes.
 * **Root cause:** sales/domain.go amountDue for the delivered status subtracts codCollected from total - paid. paid already includes books' COD payment once books has processed the delivery, and sales/events.go onPayment skips only source_module 'payments' echoes, not books' cod_courier echo. The double count did no harm while cod_collected was always total - paid (floored at 0). BUG-1010 makes partial values reachable, so the remaining due now disappears.
 * **Fix:** Count the COD collection once. Either skip books' COD echo in onPayment (source_ref cod:<order>, method cod_courier) and keep subtracting cod_collected, or subtract only the part of cod_collected not yet recorded as a payment. Add a sales and books integration test: partial collection, then books echo, and due must stay at the rest.
 * **Links:** module `sales`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. The courier's COD collection is counted once in sales, including on data written before the fix. Stored column sales.orders.cod_paid_minor (migration 0009_cod_paid.sql) is derived with paid_minor by paymentTotals from the payment rows (books' echo with method cod_courier, net of refunds, capped at paid); refreshPaid sets it and buyerDue passes max(cod_collected − cod_paid, 0) to amountDue, so a delivered order with total 2,570, advance 120, collected 2,000 keeps due 450 after books publishes books.payment.recorded (paid 2,120, refund_due 0); a redelivered echo changes nothing and refundDue still sees the collection in paid. … Regression tests: TestBUG1084PartialCODCollectionIsCountedOnce (sales); TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn (sales)
 
 ### BUG-1085
 
-**Payments API order prepayment link collects the full price online for a Bangladeshi order with a pre-order line** · 2026-12-20 · payments · **S3** · Open
+**Payments API order prepayment link collects the full price online for a Bangladeshi order with a pre-order line** · 2026-12-20 · payments · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** POST /v1/payments/attempts (default purpose order_prepayment, ref sales.order) creates a payment for total minus what was paid online, whatever the order holds. For a BD order with a pre-order line (OrderSnapshot.HasPreOrder), staff or an API client can take the whole price in advance for goods not ready to ship. This is the case BUG-1012 now refuses in checkout. DCOG ৩.২.১০ allows at most 10 % in advance; see D-541 and D-1472. The risk stays latent while live money is gated.
 * **Root cause:** payments/http.go createAttempt checks only that something is due (and the amount match). It never consults the country pack's ready-to-ship rule or o.HasPreOrder, and neither does shield's advanceRules.
 * **Fix:** In createAttempt, for an order_prepayment of a BD workspace where o.HasPreOrder is set (or shield's advance_fee_goods_ready_to_ship is off), answer 422 prepayment_not_for_pre_order, the same rule and code as checkout's errPrepayPreOrder. Add a test.
 * **Links:** module `payments`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. POST /v1/payments/attempts (staff/API payment link) now applies the country's ready-to-ship rule before opening an order prepayment: new payments/prepay_rule.go prepaymentAllowed reads the workspace pack (profile; an unreadable profile is an error, never guessed) and, in Bangladesh, refuses an order with OrderSnapshot.HasPreOrder with 422 prepayment_not_for_pre_order (checkout's code and wording, BUG-1012). No attempt is created; other countries are unaffected. Regression tests: TestBUG1085OrderPrepaymentRefusedForAPreOrderInBangladesh (payments)
 
 ### BUG-1086
 
@@ -12570,13 +13009,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1092
 
-**Shield's deprecated wallet rail releases its refund claim on refund_outcome_unknown, so a repeated click can refund a bKash advance twice** · 2026-12-20 · shield (advance.go legacy wallet refund) · **S3** · Open
+**Shield's deprecated wallet rail releases its refund claim on refund_outcome_unknown, so a repeated click can refund a bKash advance twice** · 2026-12-20 · shield (advance.go legacy wallet refund) · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** For an advance paid on the deprecated wallet rail (before 2026-12-02), RefundAdvance calls wallet.Refund directly. When bKash executes the refund but its answer is lost, the wallet now returns ErrRefundOutcomeUnknown (503 refund_outcome_unknown). Shield calls release(), which clears refund_started_at, and returns the 503. The merchant or a second operator can click Refund again. After bKash's 10-minute duplicate guard a second partial refund is executed. Only the error text says to check the panel first.
 * **Root cause:** services/core/internal/modules/shield/advance.go (~1208) releases the claim on every wallet error. It does not tell ErrRefundOutcomeUnknown, which may already have refunded, from a plain retryable outage.
 * **Fix:** On errors.Is(err, wallet.ErrRefundOutcomeUnknown), keep the claim (do not call release) and move the advance to a 'refund to confirm' state, or publish refund_due with failure_code refund_manual_required and refund_mode api, so the owners look in the bKash panel and record the refund (record-refund) rather than sending it again. Add a test with a fake bKash that executes the refund and drops the connection, then a second RefundAdvance call that must not reach bKash.
 * **Links:** module `shield (advance.go legacy wallet refund)`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. Shield's deprecated wallet rail no longer releases its refund claim on wallet.ErrRefundOutcomeUnknown. refundAdvance keeps refund_started_at, marks the advance failure_code=refund_outcome_unknown (new const walletRefundOutcomeUnknown), publishes refund_due as refund_manual_required with refund_mode api (notify's look-in-the-panel wording) and audits shield.advance_fee.refund_outcome_unknown; refundOutsideReason answers the new RefundOutsideOutcomeUnknown so every further POST …/refund is 422 refund_outside_owletly with look-first wording and never reaches bKash (also after the 10-minute claim TTL); record-refund accepts the advance at once (the claim no longer blocks it) and clears the mark. … Regression tests: TestBUG1092WalletRefundWithLostAnswerIsNeverSentTwice (shield); TestWalletSimulatorLosesTheRefundAnswer (wallet)
 
 ### BUG-1093
 
@@ -12650,13 +13090,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1100
 
-**Staff payment-link API takes the full order total online for a Bangladeshi order whose goods are not ready to ship** · 2026-12-20 · payments · **S4** · Open
+**Staff payment-link API takes the full order total online for a Bangladeshi order whose goods are not ready to ship** · 2026-12-20 · payments · **S4** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** POST /v1/payments/attempts (payments http.go createAttempt, the SDK's createPaymentLink, the 'send a payment link' API) opens an order_prepayment for the whole amount still due on any sales order. In a BD workspace this includes an order with a pre-order line (OrderSnapshot.HasPreOrder) and any order while shield's advance_fee_goods_ready_to_ship is off. Checkout (BUG-1012) and shield (A3, BUG-0502) now refuse or cap such a prepayment at 10 % of the goods value (DCOG 2021 ৩.২.১০, D-541, D-1472). This staff path still collects 100 % in advance. No console page calls it today, so it is reachable through the API only, and it is latent while live money is gated.
 * **Root cause:** createAttempt checks only the purpose, ref_type and the due amount. It never applies the country's ready-to-ship rule, which today lives separately in shield (advanceRules.readyToShip) and checkout (payFirstNeedsReadyGoods/goodsReadyToShip).
 * **Fix:** In createAttempt, when the workspace pack is BD and the order HasPreOrder or shield's advance_fee_goods_ready_to_ship is off, refuse with 422 prepayment_not_for_goods_not_ready, or cap the amount at advance_fee_cap_percent_not_ready % of the goods value. Better, move the ready-to-ship check into one contracts-level helper (or a shield port) shared by checkout, shield and payments, so the three readings cannot drift. Test: payments http test with a BD pre-order order and with the attestation off.
 * **Links:** module `payments`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. The same createAttempt rule refuses the full price online while the merchant's goods are not ready to ship: shield's advance_fee_goods_ready_to_ship is read as checkout reads it (Settings.Decode of module shield, read-only; not installed = ready; unreadable = 503 settings_unavailable) and off answers 422 prepayment_not_for_goods_not_ready; switched back on the link opens for the amount due. Regression tests: TestBUG1100OrderPrepaymentRefusedWhileGoodsAreNotReadyToShip (payments)
 
 ### BUG-1101
 
@@ -12730,13 +13171,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1108
 
-**Shield's automatic advance refund re-sends a legacy wallet-rail bKash refund whose answer was lost** · 2026-12-20 · shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient) · **S3** · Open
+**Shield's automatic advance refund re-sends a legacy wallet-rail bKash refund whose answer was lost** · 2026-12-20 · shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient) · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** An order with a paid advance on the deprecated wallet rail (requested before 2026-12-02) is cancelled with advance_refund_on_cancel on. Job shield.advance_refund calls the wallet bKash Refund directly. If bKash executes the refund and the answer is lost (a timeout, a dropped connection or a 5xx), the wallet now answers ErrRefundOutcomeUnknown. The job then retries and the same bKash refund is sent again. The second, full refund is refused, so the job publishes refund_due with failure_code wallet_rejected (or refund_outcome_unknown on the last attempt). notify then tells the owners 'Owletly could not refund ... Refund the full amount to the customer's original payment: open the order in Shield and choose Refund to the customer. If Owletly cannot refund it, refund it outside Owletly and record it'. The shopper can be refunded twice. An operator retrying from the Shield card after the 503 hits the same path, because the claim was released.
 * **Root cause:** refundAdvance's legacy wallet branch calls release() on every wallet error, ErrRefundOutcomeUnknown included, so refund_started_at is cleared. runAdvanceRefund's transient() treats any apperr.KindUnavailable as transient, and ErrRefundOutcomeUnknown is apperr.Unavailable, so the job retries. BUG-1002's triage flagged this rail (it assumed a user-driven retry only) and left it unchanged. payments.md records only the 503 for an operator, not the job retry.
 * **Fix:** In the legacy branch, on errors.Is(err, wallet.ErrRefundOutcomeUnknown), keep the claim instead of releasing it, or record a dedicated outcome-unknown state that blocks further wallet refunds of the advance until the merchant records the refund (record-refund, BUG-1021) or an operator clears it. Make transient() return false for code refund_outcome_unknown. Publish refund_due with a failure code that notify renders with the look-first wording (the lost variant). Test: a fake bKash that executes the refund and then drops the connection, with the shield.advance_refund job run several times, must reach bKash's refund endpoint exactly once.
 * **Links:** module `shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient)`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. The automatic refund job (shield.advance_refund) no longer re-sends a legacy wallet bKash refund whose answer was lost: transient() returns false for code refund_outcome_unknown, and runAdvanceRefund treats that code as handled (refundAdvance already kept the claim, marked the advance and published refund_due refund_manual_required/api), so bKash's refund endpoint is reached exactly once however often the job or the clock runs; the owners record the refund they find in the panel through record-refund. Regression tests: TestBUG1108AutomaticWalletRefundWithLostAnswerIsNotRetried (shield)
 
 ### BUG-1109
 
@@ -13010,13 +13452,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1136
 
-**Shield's fallback advance link points shoppers at a JSON API URL** · 2026-12-20 · shield (advance fee, sa1 fallback link) · **S3** · Open
+**Shield's fallback advance link points shoppers at a JSON API URL** · 2026-12-20 · shield (advance fee, sa1 fallback link) · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** When checkout cannot issue an advance-fee link (not installed, killed, or a transient failure), the message sent to the shopper links to /public/v1/shield/advance/sa1.…. That URL is a JSON endpoint, not a page, so a person cannot pay from it.
 * **Root cause:** issueLink falls back to hookURL(cfg, "/public/v1/shield/advance/"+tok), and no shopper page renders sa1 tokens. Since this repair, a pay call with a missing consent upgrades such an advance to a checkout page. The original message, and any advance without policies, still carries the JSON link.
 * **Fix:** Either serve a minimal shopper page for sa1 tokens, or have the reminder/request jobs retry checkout's link issuance before sending shield's own URL.
 * **Links:** module `shield (advance fee, sa1 fallback link)`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. Shield's own advance link (/public/v1/shield/advance/sa1.…) now serves a shopper page to browsers: new shield/advance_page.go renders (html/template, per-request CSP nonce, no-store, nosniff) the seller, order number, amount, Bangla-first message and disclosures, status (paid/expired/closed and the return redirect's ?payment=), a resume link for an open attempt and one button per provider whose inline script POSTs …/pay with return_url and follows next_action.url / redirect_url, or payment_url on consent_required / advance_amount_changed; refusals (unknown or revoked token) render as a page too. Content negotiation is on Accept: text/html only, so API clients and the checkout page keep the JSON view unchanged. … Regression tests: TestBUG1136ShieldsOwnAdvanceLinkIsAShopperPage (shield)
 
 ### BUG-1137
 
@@ -13040,13 +13483,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1139
 
-**Privacy template does not disclose Meta Conversions API purchase events** · 2026-12-20 · checkout (shop_templates.go privacy template) / closer CAPI · **S3** · Open
+**Privacy template does not disclose Meta Conversions API purchase events** · 2026-12-20 · checkout (shop_templates.go privacy template) / closer CAPI · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** A merchant publishes the privacy template as is. Orders from checkout links sent in Messenger, WhatsApp or Instagram chats (or from Meta ads) still send Meta a Purchase event with the shopper's hashed name, phone, e-mail, district, postcode and country. The flag closer.capi is on and capi_mode is meta_sources by default. The published policy names no advertising platform as a recipient.
 * **Root cause:** The BUG-0600 review repair listed recipients from shield, payments and messaging. It missed closer's default-on Conversions API (closer/capi.go capiUserData and the purchase source filter).
 * **Fix:** Add an always-included, hedged recipient line in EN and BN (the advertising platform an order came through, told about the purchase with details scrambled first), and assert it in TestShopSiteDetailsPoliciesAndChecklist.
 * **Links:** module `checkout (shop_templates.go privacy template) / closer CAPI`
+* **Note (2026-12-23):** Fixed in beta phase 2 (E15, 2026-12-23), confirmed by an independent reviewer: the checkout privacy template's advertising-platform recipient line (EN/BN) and the Stripe/site legal footer from one shared brand/legal-entity.json. Site and legal plumbing, now complete on the Stripe side. One shared constants file brand/legal-entity.json (legal_name, abn, the two footer templates) feeds the owletly.com footer line "Owletly is a business name of <legal name>, ABN …" (apps/site/src/content.ts legalFooterLine, rendered on every page, CSS .legal-line) and the Stripe invoice footer (services/core/internal/modules/billing/legal_footer.go: the same two templates as Go constants, values from the billing `issuer` setting). …
 
 ### BUG-1140
 
@@ -13070,13 +13514,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1142
 
-**Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081** · 2026-12-20 · services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 · **S4** · Open
+**Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081** · 2026-12-20 · services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 · **S4** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** The MCP server's display title (mcp.go:485, serverInfo.title "owletly") is lower-case. So are the Meta catalog name (meta_catalog.go:58), the Google Merchant data source displayName (google.go:45) and the WooCommerce key-grant app_name default (woocommerce.go:156). People see these in AI clients, Meta Commerce Manager, Merchant Center and WooCommerce. The 2026-12-19 pass added 'under C too, until CF-16 decides the wordmark' to inventory §4.6. However, D-1081 says 'Owletly everywhere', and CF-16 asks only about the logo wordmark. D-1230 exempted only the logo, identifiers, enum literals, CLI commands and comments.
 * **Root cause:** The scan tool groups these strings as 'low' product strings, and the C plan deliberately changes none of them. The old reasoning 'they follow the logo' was kept for answer C, although these are display text, not the drawn wordmark.
 * **Fix:** Set the MCP serverInfo.title to "Owletly" (display only; keep name "owletly"). For the Meta catalog, create it as "Owletly" (the lookup already uses EqualFold). For the Google Merchant data source, create it as "Owletly" but keep matching the existing "owletly" so no duplicate data source is created. Keep the WooCommerce webhook name prefix 'owletly ' as a matched identifier. Alternatively, put the question to the founders explicitly under CF-16. Update inventory §4.6 either way.
 * **Links:** module `services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. Both reviewer problems are fixed, so the whole bug as logged (mcp.go + the three commerce adapters + inventory §4.6) is now resolved. (1) MCP server title: services/core/internal/modules/connect/mcp.go now has a new const mcpServerTitle = "Owletly" beside mcpServerName = "owletly", and initialize() returns serverInfo.title from it (display text AI clients show, D-1081); serverInfo.name stays the lower-case identifier "owletly" and the modern _meta server identity is unchanged (name only). A new in-package unit test, mcp_title_test.go TestInitializeServerInfoCasing, calls (&mcpSession{}).initialize with a 2025-06-18 initialize request and asserts title "Owletly", name "owletly", version unchanged, the same on the JSON wire form, and that the modern _meta identity still carries only name. … Regression tests: services/core/internal/modules/connect/mcp_title_test.go (new): TestInitializeServerInfoCasing — initialize response has serverInfo.title "Owletly", serverInfo.name "owletly", version unchanged; same on the marshalled JSON wire form; modern _meta io.modelcontextprotocol/serverInfo identity carries name only, no title. …
 
 ### BUG-1143
 
@@ -13217,6 +13662,4528 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The BUG-1043 build covered the server paths and the console helpers but not the retry path or the first render.
 * **Fix:** Not fixed (BUG-1043 reviewer, 2026-12-20): add the pulse retry test and a Sydney-workspace crm service test; move useWorkspaceToday to lib/zone.ts; make the shell wait for /me before zone-dependent first renders.
 * **Links:** module `pulse / crm / console lib`
+
+### BUG-1157
+
+**kb/runbooks/deploy.md:643 writes "the owletly CLI" in lower case (D-1081)** · 2026-12-23 · deploy / kb runbooks (track A staging set) · **S4** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** TestLivingDocsWriteTheNameAsDecided (services/core/internal/modules/all/kb_docs_test.go:385) fails: kb/runbooks/deploy.md:643 "\| `staging.sh cli …` \| the owletly CLI against the set \|" — the name is Owletly in prose.
+* **Root cause:** An uncommitted edit to kb/runbooks/deploy.md by another agent in this tree (git status shows it modified; not an owner-track file) uses the lower-case product name in prose.
+* **Fix:** Change "the owletly CLI" to "the Owletly CLI" (or a code span `owletly`) at kb/runbooks/deploy.md:643; kb/product/tools/name_casing_scan.py --apply C --under kb/ fixes it.
+* **Links:** module `deploy / kb runbooks (track A staging set)`
+
+### BUG-1158
+
+**kb/README.md ADR index lacks a row for ADR-0028 and still says "ADRs 0001–0027"** · 2026-12-23 · kb (index; orchestrator-owned) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/README.md line 121 counts 28 files / ADRs 0001–0027 and §3 ends at 0027; kb/adr/0028-lumetrix-sole-owner.md is not indexed.
+* **Root cause:** New ADR added by this batch; kb/README.md is not an owner-track file so it was left untouched.
+* **Fix:** Add a §3 row: [0028](adr/0028-lumetrix-sole-owner.md) \| Lumetrix is Owletly's sole owner, seller of record and invoice issuer; one holder `lumetrix` with settlement accounts bkash\|nagad\|stripe and an optional BD collection-agent legal line (D-1675) \| accepted 2026-12-22; bump the count to 29 files / 0001–0028.
+* **Links:** module `kb (index; orchestrator-owned)`
+
+### BUG-1159
+
+**ops billing_revenue_integration_test.go fake still returns holder "patihash" rows** · 2026-12-23 · ops (tests) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** services/core/internal/modules/ops/billing_revenue_integration_test.go builds its fake Billing port with Holder "patihash" / HolderEntity "patiHash · Owletly team" and queries ?holder=patihash; the test still passes because ops forwards filters without validating them, but it documents the removed model.
+* **Root cause:** The fake predates D-1675; ops does no holder validation of its own.
+* **Fix:** Re-point the fake and the CSV assertions to holder lumetrix / HolderEntity Lumetrix in the ops batch of this track (ops revenue/tax endpoints, batch 2/3).
+* **Links:** module `ops (tests)`
+
+### BUG-1160
+
+**Console invoice document never prints the collection-agent line or the seller's legal name / email** · 2026-12-23 · console billing (InvoiceDetail.tsx, lib/tax.ts); ADR-0028 · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** With billing settings bd_collection_agent set, a Bangladesh invoice's tax snapshot carries tax.collection_agent and tax.issuer.legal_name / email, but the printed document (apps/console/src/modules/billing/pages/InvoiceDetail.tsx InvoiceDocument) shows only legal_issuer.name, address, the regime registration and the ABN. The 'one extra legal line' promised by ADR-0028 and D-1675 is not on the Mushak-6.3 a merchant prints.
+* **Root cause:** The owner track added the fields to the Go snapshot and SDK types (TaxParty.legal_name/abn/email, InvoiceTax.collection_agent) but the console view model (InvoiceTaxView) was only extended with issuerAbn.
+* **Fix:** Extend InvoiceTaxView with legalName, email and collectionAgent {name, bin, address}; render them in InvoiceDocument (seller block) and in the credit-note view; add a pages.test.tsx case with a BD invoice whose snapshot carries collection_agent and assert the line 'Collected on behalf of the seller by <name>, BIN <bin>' appears and does not appear on an AU invoice.
+* **Links:** module `console billing (InvoiceDetail.tsx, lib/tax.ts); ADR-0028`
+
+### BUG-1161
+
+**Default issuer_bd.address 'Dhaka, Bangladesh' becomes Lumetrix's seller address on Bangladesh invoices** · 2026-12-23 · billing settings defaults (services/core/internal/modules/billing/settings.go settingsDefaults) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Until an operator records issuer.address_lines, issuerParty() falls back to the rail profile's address, so a default-configured BD invoice prints seller Lumetrix at 'Dhaka, Bangladesh' (TestBDInvoiceIssuerIsLumetrix asserts exactly this fallback).
+* **Root cause:** The BD rail profile's placeholder address predates ADR-0028, when patiHash (Dhaka) was the issuer.
+* **Fix:** Blank the default issuer_bd.address (or set both profiles' address to '') and make runbooks/tax.md gate 2 require issuer.address_lines before the first real invoice; keep the fallback for layers already saved.
+* **Links:** module `billing settings defaults (services/core/internal/modules/billing/settings.go settingsDefaults)`
+
+### BUG-1162
+
+**Stale dual-holder comments in billing/fxfetch.go and revenue_period_test.go** · 2026-12-23 · billing (comments only) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** fxfetch.go lines 305-311 (reportLocation, monthEndedAt: 'every holder's time zone… Both holders are ahead of UTC') and 579-582 (closeMonth: 'Each holder's figures… every holder'), revenue_period_test.go lines 10-13 still describe two holders' zones.
+* **Root cause:** The ADR-0028 wording sweep covered revenue.go/tokens_revenue.go/taxsummary.go but not fxfetch.go's month-closing comments.
+* **Fix:** Reword to 'each rail's filing time zone' as in revenue.go; no code change.
+* **Links:** module `billing (comments only)`
+
+### BUG-1163
+
+**Review could not rebuild ops and modules/all packages: other tracks' files mid-edit** · 2026-12-23 · ops (platform_credentials.go, D-1676 track) / platform (config, alpha packages) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** golock.sh test ./internal/modules/ops/... fails: internal/modules/ops/platform_credentials.go:40:19: s.d.Integr.Platform undefined; ./internal/modules/all/ fails: could not import internal/platform/config and internal/platform/alpha (no such file). TestMigrationsApplyAsNonSuperuserOwner and the KB doc tests therefore unverified by this review (builder reports PASS).
+* **Root cause:** Concurrent edits by the credentials/.env track (D-1676) and a platform track; not an owner-track defect.
+* **Fix:** Gate must re-run ops and modules/all once those tracks land; no owner-track change needed.
+* **Links:** module `ops (platform_credentials.go, D-1676 track) / platform (config, alpha packages)`
+
+### BUG-1164
+
+**Console test fixtures still carry legal_issuer.address 'Dhaka, Bangladesh' (pre-0.2 stored-snapshot shape)** · 2026-12-23 · apps/console billing tests (owner track, informational) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** apps/console pages.test.tsx lines 31/54/260 and components/BillingBanner.test.tsx line 36 build fixtures with address 'Dhaka, Bangladesh' on legal_issuer / subscription.issuer.
+* **Root cause:** They model invoices and subscriptions stored before ADR-0028 (their legal_issuer snapshot keeps whatever address the profile had), which is a real production shape; the new seller test asserts the snapshot's registered address wins over it.
+* **Fix:** None required; left as legacy-shape fixtures on purpose. If the orchestrator prefers, replace with a neutral placeholder in a later console batch.
+* **Links:** module `apps/console billing tests (owner track, informational)`
+
+### BUG-1165
+
+**Documented `?holder=patihash` -> 400 rule had no test** · 2026-12-23 · billing / ops · **S4** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/architecture/modules/billing.md, runbooks payments.md and tax.md all state that ?holder=patihash on GET /ops/v1/billing/revenue and /tax-summary answers 400 validation_failed, but no test in billing or ops asserted it; a regression that silently widened the filter to every holder would have passed the suite.
+* **Root cause:** The validation existed in normaliseRevenueQuery and normaliseTaxQuery (holderOrder = contracts.Holders) but the test additions for OWN-2 covered the report shape, not the query validation.
+* **Fix:** Added TestHolderQueryRejectsPatiHash in services/core/internal/modules/billing/revenue_holder_test.go covering both normalisers: patihash / unknown holders rejected with a `holder` field error, lumetrix and empty accepted, legacy ?holder=<account> still mapped to the account (revenue) or its holder (tax summary), unknown account rejected.
+* **Links:** module `billing / ops`
+
+### BUG-1166
+
+**No tax-snapshot warning when the seller address is empty on a Bangladesh invoice** · 2026-12-23 · billing (tax.go) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** With default settings (issuer.address_lines empty, issuer_bd.address now '' since OWN-2 removed the 'Dhaka, Bangladesh' placeholder) a Bangladesh invoice's tax snapshot has Issuer.Address '' and no warning, while the BD taxpack lists 'supplier address' among Mushak-6.3 RequiredFields; the missing BIN does warn ('The issuer's BIN is not configured'), the missing address does not. Operators only learn of it from runbooks/tax.md §10 gate 2.
+* **Root cause:** decideTax warns on registration.ID == '' only; issuerParty falls back to the rail profile's address, which is now empty by default for BD, and nothing checks the result.
+* **Fix:** In decideTax append a warning when snap.Issuer.Address == '' on a tax-registered regime (e.g. 'The seller's registered address is not configured (settings issuer.address_lines).'), mirroring the BIN warning, and cover it in TestBDInvoiceIssuerIsLumetrix; optionally surface it in billing health/readiness.
+* **Links:** module `billing (tax.go)`
+
+### BUG-1167
+
+**Pre-0076 closed months keep two converted holder rows both 'lumetrix'** · 2026-12-23 · billing revenue_months / apps/ops RevenuePage · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** A month closed before 2026-12-22 stored total.by_holder with one patihash and one lumetrix converted row; 0076 relabels both to lumetrix (documented decision: history is relabelled, not merged). When the ops app renders such a frozen snapshot through the converted-total table (apps/ops/src/pages/RevenuePage.tsx, key={h.holder} at ~line 659 and ~888) it would show two Lumetrix rows and emit duplicate React keys.
+* **Root cause:** 0076 deliberately does not merge rows inside frozen snapshots; the ops table keys converted holder rows by holder id alone, which was unique before ADR-0028.
+* **Fix:** In the apps batch, key converted holder rows by holder+currency (or index) and, when rendering a closed-month snapshot, fold rows with the same holder/currency; or show a one-line note on months closed before 2026-12-22. No data change needed.
+* **Links:** module `billing revenue_months / apps/ops RevenuePage`
+
+### BUG-1168
+
+**Public demo fixtures still record the patiHash holder (pre-D-1675 recording)** · 2026-12-23 · apps/demo (fixtures/ops.json, fixtures/console.json) · **S3** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** apps/demo/fixtures/ops.json (recorded 2026-12-19, 406 hits) and console.json (2 hits) carry holder "patihash", holder_entity "patiHash", settings-schema prose ("patiHash's bKash merchant account", "held by patiHash", the BD tax-regime description) and report notes naming two holders. The ops app now sends no ?holder, and the holder-less revenue and tax-summary requests ARE recorded, so the demo still works, but revenue.ts keeps an unknown holder id visible by design, so the hosted demo's ops Revenue and Tokens pages show "patiHash" as a holder entity and the Settings screens show the old prose. B-01 says patiHash never appears in public; the demo is public (Vercel).
+* **Root cause:** The fixtures are a Playwright recording of a scratch stack taken before migration 0076 and the ADR-0028 code; apps/demo is not re-recorded by any test or gate when billing changes its vocabulary. Hand-editing the 4.5 MB recording would forge server responses (holder_country, by_holder shape and the report notes all changed too), so it was left as a dated record.
+* **Fix:** Re-record with `npm run record -w @owletly/demo` (kb/runbooks/demo.md §5; needs `make up`, Go, Playwright Chromium; up to ~150 min per app, its own DB owletly_demo_rec and ports 8099/5291-5293) once the owner track's Go changes are merged, and add a fixture audit in apps/demo/src/scrub.ts (or fixtures.test.ts) that fails a recording containing /patihash/i, the way kb_docs_test polices the KB. Not run here: it is a multi-process stack outside this agent's RAM/port budget and outside the owner track's files.
+* **Links:** module `apps/demo (fixtures/ops.json, fixtures/console.json)`
+
+### BUG-1169
+
+**SDK TaxSummaryParams.holder doc says a legacy account id is read as `account`, but the tax summary has no account filter** · 2026-12-23 · packages/sdk (src/modules/ops.ts TaxSummaryParams) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The JSDoc on TaxSummaryParams.holder (packages/sdk/src/modules/ops.ts ~l.1220) claims 'A legacy account id here is read as `account`'. TaxSummaryParams has no `account` field; the server (services/core/internal/modules/billing/taxsummary.go normaliseTaxQuery) maps ?holder=bkash\|nagad\|stripe to the account's holder (lumetrix) and filters by holder. A consumer reading the SDK expects per-account tax, which never exists (tax is never split by account).
+* **Root cause:** The RevenueParams.holder comment was copied onto TaxSummaryParams.holder during the ADR-0028 rewrite without adjusting for the tax summary's holder-only filter.
+* **Fix:** Change the TaxSummaryParams.holder comment to: 'The holder: `lumetrix` or nothing (any other id is a 400 since ADR-0028). A legacy account id here is read as that account's holder (tax is never split by account).' One-line doc fix; packages/sdk/src/modules/billing.test.ts already asserts the type shape.
+* **Links:** module `packages/sdk (src/modules/ops.ts TaxSummaryParams)`
+
+### BUG-1170
+
+**Lowercase 'owletly' kept in touched code comments (D-1081)** · 2026-12-23 · apps/ops (src/pages/RevenuePage.tsx, src/lib/taxRegimes.ts) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Comments rewritten in this batch still read "owletly's own subscription revenue" (RevenuePage.tsx, the RevenuePage doc comment) and "// ── owletly's own invoice rails" (taxRegimes.ts section header). D-1081 fixes the product name as 'Owletly' in prose.
+* **Root cause:** Pre-existing lowercase casing carried through the holder rewrite; kb_docs_test polices KB pages, not TS comments.
+* **Fix:** Capitalise to 'Owletly' in both comments (no behaviour change).
+* **Links:** module `apps/ops (src/pages/RevenuePage.tsx, src/lib/taxRegimes.ts)`
+
+### BUG-1171
+
+**billing still reads Owletly's own Stripe/bKash/Nagad (Flow A) credentials from sealed global settings** · 2026-12-23 · billing · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** OWLETLY_STRIPE_WEBHOOK_SECRET, OWLETLY_BKASH_* and OWLETLY_NAGAD_* are loaded into the hub (config.PlatformCredentials) but billing/settings.go credentials() (lines ~352-375) still builds the payment adapter credentials from StripeSettings/BkashCredentials/NagadCredentials in settings; env values are ignored for subscriptions.
+* **Root cause:** billing is outside the creds track's file list; it has not been overlaid with hub.Platform() yet.
+* **Fix:** In billing's settings loader overlay pc := d.Integr.Platform(): Stripe.SecretKey/WebhookSecret when pc.Configured(config.ProviderStripe); Bkash fields + APIVersion when Configured(ProviderBkash); Nagad MerchantID/PrivateKey/PGPublicKey when Configured(ProviderNagad); mark the settings fields as development fallback (billing is the ONLY consumer of the platform bKash/Nagad accounts, D-1120).
+* **Links:** module `billing`
+
+### BUG-1172
+
+**ops label map and SDK type do not know the new Meta app source "platform_env"** · 2026-12-23 · apps/ops, packages/sdk, contracts · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** GET /v1/connect/meta now returns app_source "platform_env" when OWLETLY_META_* is set; apps/ops/src/lib/connectReads.ts META_APP_SOURCE_LABEL has no entry (label falls back to the raw string) and packages/sdk/src/modules/connectMeta.ts types app_source as 'connect_app_credentials' \| 'closer_settings'; contracts/metachannels.go:180 comment lists only the two old sources.
+* **Root cause:** New source value added by CRED-1.
+* **Fix:** Add platform_env: 'Owletly’s Meta app (server environment, OWLETLY_META_*)' to META_APP_SOURCE_LABEL, widen the SDK union, and update the contracts comment.
+* **Links:** module `apps/ops, packages/sdk, contracts`
+
+### BUG-1173
+
+**connect's set_app_credentials still reads OWLETLY_CONNECT_* names and seals platform secrets into the database** · 2026-12-23 · connect · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** ops.go secretEnvPattern ^OWLETLY_CONNECT_[A-Z0-9_]+$ and the ops read view (ops_reads.go OpsSecretView.Source env/db) describe the pre-D-1676 flow; with OWLETLY_SHOPIFY_CLIENT_SECRET etc. set the sealed row is redundant and the ops view may report env_matches=false against the old OWLETLY_CONNECT_* variable.
+* **Root cause:** Batch 1 only overlays the hub credentials in appCreds; the action and its ops view are scheduled for the later batch.
+* **Fix:** Batch 2: make connect.set_app_credentials accept only non-secret fields (client_id, api_version, public extras) or remove it; have OpsAppCredentials report Source "env" from hub.Configured/Platform().Map with vault.Hint; drop secretEnvPattern.
+* **Links:** module `connect`
+
+### BUG-1174
+
+**billing still builds Flow A Stripe/bKash/Nagad credentials from settings; OWLETLY_STRIPE_WEBHOOK_SECRET, OWLETLY_BKASH_*, OWLETLY_NAGAD_* are loaded but consume** · 2026-12-23 · billing · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** services/core/internal/modules/billing/settings.go credentials() (lines 407-447) reads s.Stripe.SecretKey / WebhookSecret, s.Credentials.Bkash.*, s.Credentials.Nagad.* from the settings layers; grep shows no Platform()/config.Provider* use anywhere in billing. Filling §5.7 of the .env changes nothing for subscriptions, and billing.md:1223 still documents stripe.{secret_key, webhook_secret} writeOnly settings, so D-1676 is not in force for Owletly's own subscription money.
+* **Root cause:** billing was outside the creds track's file list; its loader was never overlaid with hub.Platform() and its schema still accepts the secrets.
+* **Fix:** Overlay pc := d.Integr.Platform() in billing's settings loader (Stripe.SecretKey/WebhookSecret when pc.Configured(ProviderStripe); Bkash fields + APIVersion when Configured(ProviderBkash); Nagad MerchantID/PrivateKey/PGPublicKey when Configured(ProviderNagad)); make those fields json "-" with a forward-only migration clearing stored values (same pattern as payments 0012); update billing.md and the settings schema; add a platform_env test like payments' TestApplyPlatformStripe / TestStripeKeysAreNotSettings.
+* **Links:** module `billing`
+
+### BUG-1175
+
+**commerce live adapters' not-configured errors point operators to the removed connect.set_app_credentials action** · 2026-12-23 · integrations/commerce · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** With OWLETLY_<PLATFORM>_* unset in live mode the adapter error reads e.g. 'the Google OAuth client id and secret are not set (connect.set_app_credentials)' (google.go:78; also aliexpress.go:293, whop.go:90, amazon.go:146, meta_catalog.go:212); provider.go:584-585 documents sealed extras read from OWLETLY_CONNECT_*. The action no longer exists (connect.set_app_extras takes no credential fields).
+* **Root cause:** CRED-2 removed the action and migration 0053 dropped the columns but the adapters' messages and the AppCredentials.Extra comment were not updated.
+* **Fix:** Name the variables: '... are not set (OWLETLY_GOOGLE_CLIENT_ID / OWLETLY_GOOGLE_CLIENT_SECRET in the server environment, deploy/prod/.env.example §5.7)' etc.; rewrite the provider.go comment; assert the text in each adapter's not-configured test.
+* **Links:** module `integrations/commerce`
+
+### BUG-1176
+
+**contracts and SDK types lag the platform_env flow (app_source values, env_matches, stripe_missing)** · 2026-12-23 · contracts, packages/sdk · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** contracts/metachannels.go:180-183 lists app_source 'connect_app_credentials' which closer never emits now; contracts/metaapp.go:12 and contracts/connect_ops.go:25 describe client_secret_env / OWLETLY_CONNECT_* / env_matches that ops_reads.go no longer returns; packages/sdk/src/modules/payments.ts:499 PlatformView has no stripe_missing field although payments' settingsView now returns it.
+* **Root cause:** New fields and removed values from CRED-1/CRED-2 were not propagated to the contracts comments and the SDK.
+* **Fix:** Update the three contracts comments to platform_env \| closer_settings \| "" and to the OpsSecretView {set, hint, source: platform_env\|db, env} shape; add stripe_missing?: string[] to the SDK PlatformView and show it in the console/ops payments views where stripe_configured=false.
+* **Links:** module `contracts, packages/sdk`
+
+### BUG-1177
+
+**KB integration docs and data model still describe the sealed OWLETLY_CONNECT_* / set_app_credentials flow** · 2026-12-23 · kb · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/architecture/integrations/meta.md:184-185,227,291, shopify.md:22,44,172, amazon.md:117,131, woocommerce.md:86,148, daraz.md:166, google-merchant.md:71, aliexpress.md:77, kb/architecture/modules/connect.md:174, kb/architecture/data-model.md:993 (connect.app_credentials columns dropped by migration 0053), kb/architecture/overview.md:1017 (stripe.connect_webhook_secret setting), kb/product/alpha-plan.md:422 still instruct operators to run connect.set_app_credentials with client_secret_env / webhook_secret_env or to set meta_app_secret settings.
+* **Root cause:** Only security.md §7, accounts-and-secrets.md and the connect/payments/email-and-sms runbooks were rewritten for D-1676; the per-integration docs, data-model and overview were not.
+* **Fix:** Replace each with the OWLETLY_<PLATFORM>_* variable names (+ connect.set_app_extras for public extras), fix the connect.app_credentials row in data-model.md to 'platform, api_version, extra, updated_at/by', and drop the stripe.connect_webhook_secret mention in overview.md.
+* **Links:** module `kb`
+
+### BUG-1178
+
+**accounts-and-secrets.md §1.2 custody table still names patiHash as a Bangladesh custodian/holder** · 2026-12-23 · kb/runbooks · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/runbooks/accounts-and-secrets.md:81 'BD \| patiHash's authorised signatory \| only the Bangladesh-only accounts that legally need a Bangladeshi entity (§6 C2)' and §6 C2 (lines 504-511) propose patiHash as the bKash/Nagad merchant registrant, while D-1675 makes Lumetrix the sole holder and keeps any collection agent out of the product.
+* **Root cause:** The custody section predates D-1675 and was not revisited when §1.2 item 3 was added for D-1676.
+* **Fix:** Remove the BD row (or reword it as 'none; see D-1675'), and mark §6 C2 as closed by D-1675 with a pointer to the decision log, leaving the collection-agent question outside the custody model.
+* **Links:** module `kb/runbooks`
+
+### BUG-1179
+
+**Whop webhook signing secret (ws_…) has no OWLETLY_WHOP_WEBHOOK_SECRET variable** · 2026-12-23 · connect / config · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** config.PlatformCredentials' whop section holds client id + client secret only; since CRED-2 removed the sealed webhook_secret_env fallback, connect's Whop webhook verifier has no secret at all, so Whop webhooks cannot be verified when they go live (F-6). Documented as accounts-and-secrets.md §7 G9; whop.md go-live step 4 and alpha-plan row 27 now point at the gap.
+* **Root cause:** The credentials inventory listed OWLETLY_WHOP_CLIENT_SECRET only; the webhook secret was previously a sealed per-row value.
+* **Fix:** Add OWLETLY_WHOP_WEBHOOK_SECRET (optional, secret) to the whop provider in config/credentials.go, map it in connect.applyPlatformApp (app.WebhookSecret) and the ops env view, list it in .env.example §5.7 / compose &core-env / gen-secrets --check, extend the config and deploy tests, and close G9.
+* **Links:** module `connect / config`
+
+### BUG-1180
+
+**Whop webhooks cannot be verified in live mode since CRED-2 removed the only path for the ws_ signing secret** · 2026-12-23 · connect · **S2** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** With OWLETLY_WHOP_CLIENT_ID/CLIENT_SECRET set and connect.whop.enabled in live mode, every Whop webhook delivery to /hooks/connect/whop is refused (invalid_signature): Whop signs with its ws_… webhook secret, which no environment variable carries and which can no longer be set through ops.
+* **Root cause:** connect/webhooks.go verifies with [app.WebhookSecret, app.ClientSecret]; applyPlatformApp (connect/service.go) fills WebhookSecret only for WooCommerce and config/credentials.go defines no OWLETLY_WHOP_WEBHOOK_SECRET; the removed connect.set_app_credentials webhook_secret_env (and the dropped sealed_webhook_secret column, migration 0053) was the only carrier. Noted by the builder as 'code gap G9' in kb/runbooks/accounts-and-secrets.md but not reported.
+* **Fix:** Add OWLETLY_WHOP_WEBHOOK_SECRET as an optional field of the whop provider in config/credentials.go (+ .env.example §5.7, compose.yml x-core env, gen-secrets.sh PLATFORM_CREDENTIALS), set app.WebhookSecret = pc.Whop webhook secret for commerce.PlatformWhop in applyPlatformApp, show it in applyEnvView, cover in TestApplyPlatformApp and a connect webhook integration test, update runbooks/connect.md §10 and accounts-and-secrets.md (drop G9).
+* **Links:** module `connect`
+
+### BUG-1181
+
+**Live Meta channel adapter error still points at the removed closer meta_app_secret setting** · 2026-12-23 · integrations/channel · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** When Owletly's Meta app is not configured in live mode, NewMetaGraph answers 422 meta_not_configured 'Owletly's Meta app is not configured (closer settings meta_app_id and meta_app_secret)', directing operators to settings that no longer exist (400 validation_failed if tried).
+* **Root cause:** services/core/internal/integrations/channel/meta_connect.go:222 (and the MetaApp doc comment at :59, meta_connect_sim.go:33) were not updated when CRED-2 moved the app to OWLETLY_META_*; closer's own StartMetaConnect message was updated, the adapter's was not.
+* **Fix:** Reword to name OWLETLY_META_APP_ID and OWLETLY_META_APP_SECRET (server environment, D-1676); adjust the comments; assert the message in channel/meta_connect_test.go.
+* **Links:** module `integrations/channel`
+
+### BUG-1182
+
+**Payments runbook and module doc still name stripe.connect_webhook_secret / stored stripe.mode as the Connect webhook secret and mode source** · 2026-12-23 · kb · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/runbooks/payments.md:304 ('dev fallback: payments stripe.connect_webhook_secret'), :375 (secret column 'payments stripe.connect_webhook_secret'), kb/architecture/modules/payments.md:336 and kb/runbooks/alpha.md:232 ('agrees with the stored stripe.mode') describe settings removed by CRED-2.
+* **Root cause:** The CRED-2 KB pass updated §6 and the history rows but missed the webhook endpoint tables, the troubleshooting row and the alpha graduation gate description.
+* **Fix:** Replace with OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET (no fallback) and 'the key's prefix (sk_live_/sk_test_) decides the mode' (payments/gates.go stripeGates).
+* **Links:** module `kb`
+
+### BUG-1183
+
+**Billing still stores the Lumetrix Stripe keys and Owletly's own bKash/Nagad credentials as sealed global settings (D-1676 not applied to billing)** · 2026-12-23 · billing · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** billing/settings.go keeps stripe.secret_key / stripe.webhook_secret and credentials.bkash.* / credentials.nagad.* in the GLOBAL settings layer (typed into ops, sealed in Postgres) while config.PlatformCredentials already parses OWLETLY_STRIPE_WEBHOOK_SECRET, OWLETLY_BKASH_*, OWLETLY_NAGAD_* that nothing consumes; the ops System panel can show 'bkash configured' while billing Flow A still runs on whatever is in its settings.
+* **Root cause:** CRED-2's scope covered payments/closer/live/pulse/connect only; the runbook (accounts-and-secrets.md Stripe Billing row) says 'BUG reported 2026-12-22' but no bug appears in the builder's report.
+* **Fix:** A follow-up batch: billing reads Hub.Platform() (Stripe, bKash, Nagad) via an applyPlatform* overlay, removes the secret fields from its schema (400 validation_failed), forward-only migration clears stored values, docs/runbooks updated; until then record the gap in the logbook so the orchestrator schedules it.
+* **Links:** module `billing`
+
+### BUG-1184
+
+**billing still stores Owletly's own Stripe / bKash / Nagad credentials as sealed global settings instead of reading OWLETLY_* from the hub** · 2026-12-23 · billing · **S2** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** services/core/internal/modules/billing/settings.go keeps stripe.secret_key / stripe.webhook_secret and credentials.bkash / credentials.nagad (Owletly's own merchant accounts, Flow A) as global settings written through the ops settings editor and sealed in the database; billing/providers.go and module.go health read those settings; the environment variables of the stripe, bkash and nagad providers in config.PlatformCredentials are read into the hub but billing never looks at Hub.Platform(). An operator who follows accounts-and-secrets.md and sets only the .env gets a billing that reports stripe_configured=false and cannot take Owletly's own subscriptions; a rotation in the .env changes nothing for billing.
+* **Root cause:** Billing was not in the CRED-2 batch's file scope (track files: payments, closer, live, pulse, connect, notify settings; other agents are editing billing concurrently), so its overlay onto the hub was never built; the credentials section already carries the variables for it (ProviderStripe WebhookSecret, ProviderBkash, ProviderNagad).
+* **Fix:** In billing: fill StripeSettings.SecretKey / WebhookSecret from Hub.Platform().Stripe (same shape as payments.applyPlatformStripe), fill Credentials.Bkash / Credentials.Nagad from Hub.Platform().Bkash / .Nagad when config.Configured(provider); remove the fields from the billing settings schema (additionalProperties false → 400 validation_failed), make them json "-", add a forward-only migration clearing the stored sealed values with RAISE NOTICE of the count (applies as the non-superuser owner), update billing health to report the variable names when missing, and update kb/architecture/modules/billing.md, kb/runbooks/payments.md §5/§6 billing rows and accounts-and-secrets.md §4.9 (the row already says 'BUG reported 2026-12-22'). Tests: an applyPlatform* unit test, a schema-refusal test, a migration integration test, a health test.
+* **Links:** module `billing`
+
+### BUG-1185
+
+**accounts-and-secrets.md names /etc/owletly/core.env and brain.env while the production stack reads deploy/prod/.env** · 2026-12-23 · kb/runbooks (accounts-and-secrets.md §1.2 item 2, §3 'Lives in' column, S6-S11) · **S4** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The runbook tells custodians the server's environment files are /etc/owletly/core.env and /etc/owletly/brain.env read through env_file, but deploy/prod/compose.yml, setup.sh, gen-secrets.sh and deploy.sh all read one git-ignored deploy/prod/.env (mode 600), and the brain's separate file is services/brain/.env.example's target. An operator following §3 literally writes secrets to a path nothing reads.
+* **Root cause:** The runbook predates deploy/prod (written 2026-12-07 against the planned layout) and was never reconciled when the compose stack took deploy/prod/.env as the single env file; CRED-3 kept the 'core.env' wording in the rows it touched for consistency with the rest of the document rather than fix half of it.
+* **Fix:** One pass over accounts-and-secrets.md replacing core.env / brain.env with deploy/prod/.env (and the brain's env_file path from compose.yml), or a one-line definition at §1.2 that 'core.env' means deploy/prod/.env on the server. Doc-only; no code.
+* **Links:** module `kb/runbooks (accounts-and-secrets.md §1.2 item 2, §3 'Lives in' column, S6-S11)`
+
+### BUG-1186
+
+**gen-secrets.sh --check and config.PlatformCredentials.Validate disagree on which credentials are public identifiers (SSLCommerz store id, Twilio account SID)** · 2026-12-23 · deploy/prod/gen-secrets.sh (PLATFORM_PUBLIC) vs services/core/internal/platform/config/credentials.go (public flags) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** In live mode a server .env with OWLETLY_SSLCOMMERZ_STORE_ID=testbox (and a live-looking STORE_PASSWD) is reported valid by `gen-secrets.sh --check` (exit 0) but owletly-core refuses to start: 'OWLETLY_SSLCOMMERZ_STORE_ID holds a test, sandbox or template value'. Conversely a Twilio account SID that happens to match a dev-looking pattern would be refused by --check and accepted by the binary.
+* **Root cause:** The shell's PLATFORM_PUBLIC list was hand-copied from the Go table and drifted: it includes OWLETLY_SSLCOMMERZ_STORE_ID, which the Go field table does not mark public (credentials.go line 301), and omits OWLETLY_SMS_TWILIO_ACCOUNT_SID, which Go marks public (line 342). Nothing tests that the two lists agree (TestCredentialEnvNamesMatchTheDeployTemplate checks names only, not the public set).
+* **Fix:** Decide per field (a store id and an account SID are identifiers: mark STORE_ID `public: true` in Go and add TWILIO_ACCOUNT_SID to PLATFORM_PUBLIC), then extend credentials_template_test.go to parse the PLATFORM_PUBLIC line from deploy/prod/gen-secrets.sh and assert it equals the set of env names with public: true; add a shell case to test_gen_check_platform_credentials for a live store id starting with 'test'.
+* **Links:** module `deploy/prod/gen-secrets.sh (PLATFORM_PUBLIC) vs services/core/internal/platform/config/credentials.go (public flags)`
+
+### BUG-1187
+
+**gen-secrets.sh pem_or_base64 accepts Nagad keys the Go validator refuses (inner whitespace, mixed base64 alphabets)** · 2026-12-23 · deploy/prod/gen-secrets.sh (pem_or_base64) vs services/core/internal/platform/config/credentials.go (pemOrBase64) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** OWLETLY_NAGAD_PRIVATE_KEY='QUJD REVG' (base64 with an inner space) or a value mixing '+' and '-' passes `gen-secrets.sh --check` but config.PlatformCredentials.Validate refuses it ('must be a PEM key, or base64 of one'), so a deploy that --check approved fails at the container's start — the exact case the decision 'the two checks must agree' was meant to exclude.
+* **Root cause:** The shell normalises before decoding (`tr -d ' \t\n'` then `tr -- '-_' '+/'`), while Go's base64 decoders ignore only \r and \n and each Encoding (Std, RawStd, URL, RawURL) is tried on its own, never a mix.
+* **Fix:** In pem_or_base64 strip only '\r\n', and decode twice (once as-is for the standard alphabet, once after `tr -- '-_' '+/'` only when the value contains no '+' or '/') so mixed alphabets fail as in Go; or make Go's pemOrBase64 strip all whitespace first. Add the inner-space and mixed-alphabet cases to test_gen_check_nagad_keys_and_live_warnings and to TestCredentialsCompletenessAndFormats so both sides are pinned.
+* **Links:** module `deploy/prod/gen-secrets.sh (pem_or_base64) vs services/core/internal/platform/config/credentials.go (pemOrBase64)`
+
+### BUG-1188
+
+**gen-secrets.sh --check is stricter than config.pemOrBase64 on non-canonical base64 trailing bits** · 2026-12-23 · deploy/prod/gen-secrets.sh pem_or_base64 vs services/core/internal/platform/config/credentials.go pemOrBase64 · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** A Nagad key value whose last base64 character carries non-zero trailing bits (e.g. 'QUJ=', 'QU==') is refused by --check and accepted by owletly-core's lenient Go decoders. Only the safe direction (refused before deploy, never refused at start); base64 -w0 output, the documented way to produce the value, is always canonical, so no real file hits it.
+* **Root cause:** coreutils base64 -d rejects non-canonical padding bits; Go's encoding/base64 Encoding.DecodeString is lenient unless .Strict() is used.
+* **Fix:** None needed for the batch's claim. If exact two-way agreement is wanted, switch the Go table to enc.Strict() for the four encodings (then the Go table test's 'QUJDREV': true case flips to false) — a one-line change plus the test case.
+* **Links:** module `deploy/prod/gen-secrets.sh pem_or_base64 vs services/core/internal/platform/config/credentials.go pemOrBase64`
+
+### BUG-1189
+
+**Go-live checklist §10 still says the epoch marker and the staging set are 'still to build'** · 2026-12-23 · kb/runbooks/alpha-go-live-checklist.md · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The closing paragraph of §10 ('Two things are still to build before this runs for real … the epoch marker … and a staging set') is now false; step 9 also does not list the new gate db.epoch among the gates that must pass on the fresh data plane.
+* **Root cause:** Both were built in this phase (deploy.md §7.3, §9; alpha.md §10); the checklist is outside this track's files.
+* **Fix:** Replace the paragraph with a pointer to deploy.md §7.3 (staging set) and §9 (epoch marker, which also makes step 6 enforced by core-migrate and owletly-core); add db.epoch to the step 9 list. ADR-0026's Confirmation section ('to be written with the epoch marker') can likewise be marked written (tests named in deploy.md §9).
+* **Links:** module `kb/runbooks/alpha-go-live-checklist.md`
+
+### BUG-1190
+
+**E2E suite cannot run against the staging set (live mode is never disposable)** · 2026-12-23 · services/core/e2e, deploy/prod/staging.sh · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Plan A1 says the staging set 'also serves e2e and demos after graduation', but the suite refuses any OWLETLY_ENV=prod stack that is not config.Disposable, and Disposable is false in live mode; the scenarios also lean on the TEST tools, which answer 404 in live mode.
+* **Root cause:** Design gap between A1 and the suite's safety rule (e2e.md §1.1), not a code defect.
+* **Fix:** Either a suite mode that skips TEST-tool scenarios and accepts a staging set identified by a reserved/staging domain plus an explicit flag, or keep e2e on the rehearsal copy; documented as open in deploy.md §7.3 and e2e.md §1.1.
+* **Links:** module `services/core/e2e, deploy/prod/staging.sh`
+
+### BUG-1191
+
+**gen-secrets.sh --check has no staging mode: local images in live mode must be validated on a modified copy** · 2026-12-23 · deploy/prod/gen-secrets.sh · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** `staging.sh up --images local` (a workstation) cannot pass `gen-secrets.sh --check` as written, because --check refuses OWLETLY_IMAGES=local / VERIFY_SIGNATURES=off with OWLETLY_INTEGRATIONS_MODE=live (correct for a server). staging.sh therefore runs the check on a copy with the two image settings substituted and prints a NOTE that the rule is waived for the throwaway set.
+* **Root cause:** The check models only 'server' and 'disposable simulator copy'; the staging set is a third shape (live mode, throwaway, TEST credentials).
+* **Fix:** A `--staging` flag (or OWLETLY_SERVER_NAME=staging) in gen-secrets.sh --check that waives only the signed-image rule; staging.sh then calls the real check. gen-secrets.sh belongs to the env/credentials track.
+* **Links:** module `deploy/prod/gen-secrets.sh`
+
+### BUG-1192
+
+**deploy.sh keeps .deploy-history next to the scripts, shared between stacks on one machine** · 2026-12-23 · deploy/prod/deploy.sh · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** staging.sh up (registry mode) runs deploy.sh with OWLETLY_ENV_FILE pointing at the staging env, but deploy.sh writes its release history to deploy/prod/.deploy-history regardless of the env file, so a workstation that later also runs a real install would mix the two histories (rollback picks from the wrong list).
+* **Root cause:** state="$here/.deploy-history" is not derived from the env file's directory.
+* **Fix:** Derive the history path from the env file's directory (or OWLETLY_DEPLOY_HISTORY); harmless on a dedicated staging VPS.
+* **Links:** module `deploy/prod/deploy.sh`
+
+### BUG-1193
+
+**Staging set (live mode) cannot hold the TEST credentials it exists for: gen-secrets --check refuses test keys in live mode and staging.sh/deploy.sh run that che** · 2026-12-23 · deploy/prod/staging.sh, deploy/prod/gen-secrets.sh · **S2** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Once a holder fills OWLETLY_STRIPE_SECRET_KEY=sk_test_… (or any value gen-secrets' looks_dev matches, e.g. a Meta test app secret) into deploy/prod/staging/.env, `staging.sh up` fails in check_env (and deploy.sh line 77 would fail again): 'OWLETLY_STRIPE_SECRET_KEY is a test key; live mode needs the live key' / '… holds a test, sandbox or template value; refused in live mode'. A live key is refused by staging.sh itself (refuse_live_credentials), so no Stripe key can ever be present on the staging set; the sandbox campaign (A9) cannot start there. test_staging_dry_run only covers empty slots.
+* **Root cause:** gen-secrets.sh check_platform_credentials (lines 165-172) models live mode as 'a production server' and has no notion of the staging set (OWLETLY_SERVER_NAME=staging / a staging domain); staging.sh's check_env waives only the signed-image rule by substituting a copy, not the test-value rules.
+* **Fix:** Add a staging waiver to gen-secrets.sh --check (e.g. --staging, or OWLETLY_SERVER_NAME=staging together with a staging/reserved domain) that skips the live-mode test-key and looks_dev rules AND the signed-image rule, keeping the format checks and all-or-nothing; make staging.sh (and deploy.sh when OWLETLY_ENV_FILE points at a staging env) call it; extend test_staging_dry_run to write sk_test_… + a test-looking Meta secret and expect `up --dry-run` to pass, and sk_live_ to still be refused. Coordinate with the env/credentials track that owns gen-secrets.sh.
+* **Links:** module `deploy/prod/staging.sh, deploy/prod/gen-secrets.sh`
+
+### BUG-1194
+
+**staging.sh CREDENTIAL_SLOTS disagrees with .env.example §5.7 / compose.yml (wrong and missing names)** · 2026-12-23 · deploy/prod/staging.sh · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The holders' checklist written into deploy/prod/staging/.env names OWLETLY_SMS_SENDER_ID (not a variable core reads; the template has OWLETLY_SMS_ALPHASMS_SENDER_ID) and omits OWLETLY_WHOP_CLIENT_ID, OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET, OWLETLY_SMS_TWILIO_ACCOUNT_SID/AUTH_TOKEN/FROM, OWLETLY_SIP_HOST/USERNAME/PASSWORD and OWLETLY_SMS_ALPHASMS_SENDER_ID; a value entered under the wrong name silently never reaches core.
+* **Root cause:** The list is hard-coded from an older inventory instead of derived from the template that compose.yml and gen-secrets.sh --check agree on (test_gen_check_platform_credentials already parses §5.7).
+* **Fix:** Derive the slot names from .env.example §5.7 at run time (same sed/grep as tests/run.sh), drop the hard-coded array, and assert in test_staging_dry_run that every §5.7 name appears exactly once in the staging env.
+* **Links:** module `deploy/prod/staging.sh`
+
+### BUG-1195
+
+**ADR-0026 still marks the epoch marker 'to build' and its confirmation tests 'to be written'** · 2026-12-23 · kb/adr/0026-alpha-on-production-and-sovereign-stack.md · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Line 89 '**Epoch marker (to build).**' and lines 204-205 'TestLiveModeRefusesSimulatorEpochDatabase and TestSimulatorModeRefusesLiveEpochInProd (to be written with the epoch marker)' are false since 2026-12-22; deploy.md §9 names the tests as existing.
+* **Root cause:** The ADR note was not updated with the implementation (ADR notes are within the track's remit).
+* **Fix:** Change to 'built 2026-12-22 (platform.module_settings row platform.epoch; internal/platform/alpha/epoch.go)' and mark the confirmation tests as written, pointing at deploy.md §9.
+* **Links:** module `kb/adr/0026-alpha-on-production-and-sovereign-stack.md`
+
+### BUG-1196
+
+**readEpoch treats undefined_table / invalid_schema_name as 'no marker' on the runtime path too** · 2026-12-23 · services/core/internal/platform/alpha/epoch.go · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** If owletly-core (prod) starts against a database whose platform schema/table is missing or not visible to the runtime role, CheckDatabaseEpoch reads nil and only warns 'no marker yet' instead of refusing; EpochGate reports 'no epoch marker' rather than the real error.
+* **Root cause:** The 42P01/3F000 swallow needed for the first migrate on an empty data plane lives in the shared readEpoch instead of ReadEpochOwner.
+* **Fix:** Move the swallow into the owner/migrate read path only; the runtime read should surface the error (CheckDatabaseEpoch then refuses to start with the cause).
+* **Links:** module `services/core/internal/platform/alpha/epoch.go`
+
+### BUG-1197
+
+**Graduation test flake 'db.epoch: no epoch marker' seen once by the reviewer — not reproduced** · 2026-12-23 · services/core/internal/platform/alpha (TestTesterWorkspacesAndGraduation) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** One run failed at the step-3 dry run with db.epoch reporting no marker although WriteEpoch had just returned the simulator row; 7 further runs here (6 isolated, 1 full package) and the reviewer's 5 were green.
+* **Root cause:** Unknown. No code path deletes or rewrites platform.epoch (settings.Reset and ops deleteSettingsLayer act only on registered module ids; markLiveEpoch upserts). Before this round readEpoch read ANY 42P01/3F000 error as 'no marker' on every path, so a transient undefined_table / invalid_schema_name answer would have looked exactly like the reported symptom; it now surfaces as a read error on the runtime path, which will name the cause if it recurs.
+* **Fix:** Watch for a recurrence; with the new behaviour the gate detail would carry the Postgres error instead of 'no epoch marker'.
+* **Links:** module `services/core/internal/platform/alpha (TestTesterWorkspacesAndGraduation)`
+
+### BUG-1198
+
+**payments runbook §1 table contradicted §3.1 on Nagad (fixed in this batch)** · 2026-12-23 · kb/runbooks/payments.md · **S4** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The §1 Flow A / Flow B comparison table still said 'its bKash or Nagad merchant account (Bangladesh; the shopper chooses)', listed Nagad merchant credentials as tenant settings for new merchants and 'BD → bKash and Nagad, both enabled by default', while §3.1 (D-1120) says Nagad is not a shopper rail.
+* **Root cause:** The 2026-12-07 D-1120 rewrite updated §3.1 and the architecture doc but not the summary table at the top of the runbook.
+* **Fix:** Rewrote the three Flow B cells to bKash only, pointing at §3.1 for stored pre-2026-12-07 Nagad credentials and the 2026-12-02..07 window.
+* **Links:** module `kb/runbooks/payments.md`
+
+### BUG-1199
+
+**module.FlagSpec has no operator-only marker; 'operator-only' flags rely on convention** · 2026-12-23 · services/core/internal/platform/module · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** closer.pasted_token_fallback (and payments.live_mode) are documented as operator-only, but FlagSpec carries only Key/Description/Default, so nothing in the manifest distinguishes an operator-only flag from one a workspace owner could be offered if a tenant-facing flag UI is ever added.
+* **Root cause:** Flags are only writable through ops today, so the distinction was never modelled.
+* **Fix:** Consider an OperatorOnly bool on module.FlagSpec (platform/module, outside the live track's files) so ops and any future owner-facing surface can enforce it; not changed here.
+* **Links:** module `services/core/internal/platform/module`
+
+### BUG-1200
+
+**closer.test_channel sends a test message with a pasted token in live regardless of closer.pasted_token_fallback** · 2026-12-23 · services/core/internal/modules/closer · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** In live mode, the operator action closer.test_channel {channel, recipient_id} builds the Graph adapter from the pasted settings (s.provider(cfg, ch, false), actions.go TestChannel) and sends a test message with meta_page_access_token / whatsapp_access_token even when the A6 fallback flag is off; customer sends are refused (pasted_token_refused) but this diagnostic path is not.
+* **Root cause:** TestChannel predates one-click connect and calls s.provider directly instead of accountProvider/pastedTokenAllowed; A6 gated only the conversation send path.
+* **Fix:** Either gate the send branch of TestChannel with pastedTokenAllowed (keep the credential Check ungated, or report pasted-token use in the result) or document the operator-only exception in kb/architecture/integrations/meta.md and closer.md; add a test with newLiveHarness and the pastedGraph fake.
+* **Links:** module `services/core/internal/modules/closer`
+
+### BUG-1201
+
+**ParseSandboxRun judges 'date in the future' on the UTC calendar day** · 2026-12-23 · services/core/internal/modules/payments · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** An operator in Dhaka (UTC+6) opening a rail between 00:00 and 06:00 local time with a heading dated today (local) gets sandbox_run invalid 'the run's date is in the future' until UTC reaches that date.
+* **Root cause:** status.go ParseSandboxRun compares the heading date with now.UTC().Truncate(24h); logbook headings are written in the operator's local date.
+* **Fix:** Allow one day of tolerance (day.After(today+24h)) or compare against the operator's/Dhaka calendar day; add a case to TestParseSandboxRun.
+* **Links:** module `services/core/internal/modules/payments`
+
+### BUG-1202
+
+**payments module doc 'Go live on a rail' row still says to set the platform Stripe keys in the global settings layer** · 2026-12-23 · kb/architecture/modules/payments.md · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The §(ops cookbook) row 'Go live on a rail' (~line 343) was updated to include payments.open_live_rail but keeps 'set the platform keys (global layer)', although D-1676/CRED-2 removed the stripe.* settings and the keys live only in OWLETLY_STRIPE_* in the server .env.
+* **Root cause:** Partial rewrite of the row when the live-rail step was added; CRED-2's removal of the settings not propagated to this cell.
+* **Fix:** Replace 'set the platform keys (global layer)' with 'set OWLETLY_STRIPE_SECRET_KEY / _CONNECT_WEBHOOK_SECRET in the server .env (gen-secrets.sh --check), restart core'.
+* **Links:** module `kb/architecture/modules/payments.md`
+
+### BUG-1203
+
+**OpenLiveRail first-ever write can lose a concurrent open of another rail** · 2026-12-23 · services/core/internal/modules/payments · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** On a database with no payments.live_rails row yet, two operators opening different rails at the same instant both read an empty map (FOR UPDATE locks no row) and the second upsert overwrites the first's record; only possible for the very first write.
+* **Root cause:** status.go liveRailsTx/putLiveRailsTx use read-then-upsert of a single JSON document; no row exists to lock on first use.
+* **Fix:** Insert an empty record row with ON CONFLICT DO NOTHING before the FOR UPDATE read (as alpha/epoch.go does), or merge with jsonb \|\| in the upsert.
+* **Links:** module `services/core/internal/modules/payments`
+
+### BUG-1204
+
+**KB table check fails on decision-log.md line 1691 (7 cells under a 6-column header)** · 2026-12-23 · kb/decisions/decision-log.md (orchestrator-owned) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** go test ./internal/modules/all/ -run TestKBTablesRenderAsWritten fails: kb/decisions/decision-log.md:1691: 7 cells under a 6-column header (line 27). Every other KB table, including the rows I added, renders.
+* **Root cause:** A row written to the decision log on 2026-12-22 carries an unescaped pipe inside a cell (probably a code span).
+* **Fix:** Escape the pipe in that row as \\| (orchestrator edits the decision log).
+* **Links:** module `kb/decisions/decision-log.md (orchestrator-owned)`
+
+### BUG-1205
+
+**Console and SDK do not know the new refund_outside reason refund_outcome_unknown** · 2026-12-23 · apps/console/src/modules/shield/lib/labels.ts (refundOutsideText), packages/sdk/src/modules/shield.ts (AdvanceRefundOutside) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** A wallet-rail advance whose bKash refund answer was lost now reports refund_outside: 'refund_outcome_unknown'. The SDK union AdvanceRefundOutside lacks the value (typecheck of a consumer that switches exhaustively) and the console card falls to refundOutsideText's default wording 'Owletly has no payment to refund: refund the customer from your bKash merchant panel' — the opposite of the look-first instruction (the shopper could be refunded twice from the UI wording).
+* **Root cause:** The reason set was extended in shield (BUG-1092/1108 fix) and the shield console/SDK files are outside this track.
+* **Fix:** Add 'refund_outcome_unknown' to AdvanceRefundOutside and a refundOutsideText case: 'Owletly asked bKash to refund this advance but did not get its answer, so bKash may already have refunded the customer. Look in your bKash merchant panel first; record the refund you find or make there.' Add a labels test.
+* **Links:** module `apps/console/src/modules/shield/lib/labels.ts (refundOutsideText), packages/sdk/src/modules/shield.ts (AdvanceRefundOutside)`
+
+### BUG-1206
+
+**Shield's remind job never retries checkout link issuance for an advance sent on shield's own sa1 link** · 2026-12-23 · shield (advance.go runAdvanceRemind / issueLink) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** When checkout could not issue the advance-fee link at request time (transient failure), the original message and the reminder both carry shield's own URL even though checkout is back; only a pay click with a missing consent upgrades the advance to a checkout page (consentPage). The sa1 page is now a working shopper page (BUG-1136), so this is cosmetic, but the shop's own page (policies, SSLCommerz website review) is preferable.
+* **Root cause:** runAdvanceRemind reuses adv.LinkURL as stored; issueLink's fallback is final unless consentPage runs.
+* **Fix:** In runAdvanceRemind, when adv.LinkJTI == nil and the Links port is present, call issueLink again and store the checkout URL before sending the reminder.
+* **Links:** module `shield (advance.go runAdvanceRemind / issueLink)`
+
+### BUG-1207
+
+**Delivered orders echoed by books before migration 0009 keep the old double count until their next payment row** · 2026-12-23 · sales (migration 0009_cod_paid.sql) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** An order delivered and echoed by books before 2026-12-22 has cod_paid_minor 0, so its due is still computed as total − paid − cod_collected (0 where it was 0 before). The next payment row on that order re-derives it; a one-off backfill was not written because the column is derived from rows (a backfill UPDATE joining sales.order_payments by method 'cod_courier' is straightforward).
+* **Root cause:** Derived column added without a data backfill to keep the migration a plain ADD COLUMN.
+* **Fix:** If the alpha data matters, a forward-only migration: UPDATE sales.orders o SET cod_paid_minor = LEAST(o.paid_minor, (SELECT coalesce(sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END),0) FROM sales.order_payments p WHERE p.order_id = o.id AND p.method = 'cod_courier')) WHERE status = 'delivered'.
+* **Links:** module `sales (migration 0009_cod_paid.sql)`
+
+### BUG-1208
+
+**SDK sales Order type lacks cod_paid_minor** · 2026-12-23 · packages/sdk/src/modules/sales.ts (Order interface, next to cod_collected_minor at line 201) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** GET /v1/sales/orders/{id} now returns cod_paid_minor (BUG-1084) but the SDK Order type does not declare it, so console code cannot read it without a cast and the type no longer mirrors the API.
+* **Root cause:** Field added to the Go read model in sales/domain.go without the matching SDK type (SDK is outside the bugs track).
+* **Fix:** Add `cod_paid_minor: number` with a doc comment (the part of cod_collected_minor already in paid_minor: books' echo of the courier's collection, net of refunds; BUG-1084) and run npm run typecheck -w @owletly/sdk.
+* **Links:** module `packages/sdk/src/modules/sales.ts (Order interface, next to cod_collected_minor at line 201)`
+
+### BUG-1209
+
+**Console payments problem map and SDK CreatePaymentLink doc do not list the new prepayment refusal codes** · 2026-12-23 · apps/console/src/modules/payments/lib/problem.tsx (PROBLEM_TEXT), packages/sdk/src/modules/payments.ts (CreatePaymentLink doc) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** POST /v1/payments/attempts can now answer 422 prepayment_not_for_pre_order and prepayment_not_for_goods_not_ready (BUG-1085/1100); the console shows the server's English detail instead of a mapped merchant sentence, and the SDK doc only mentions amount_mismatch/nothing_due.
+* **Root cause:** New codes added in payments/prepay_rule.go; console payments and SDK are batch 2 / other tracks.
+* **Fix:** Add both codes to PROBLEM_TEXT (e.g. 'Pre-order items cannot be paid in full in advance in Bangladesh: collect cash on delivery, or let Shield ask the small advance.' / 'Your goods are marked not ready to ship (Shield settings), so the full price cannot be taken in advance.') and list them in the CreatePaymentLink doc comment; add a problem.test case.
+* **Links:** module `apps/console/src/modules/payments/lib/problem.tsx (PROBLEM_TEXT), packages/sdk/src/modules/payments.ts (CreatePaymentLink doc)`
+
+### BUG-1210
+
+**sales migration 0007's hold_ref backfill UPDATEs run without RLS bypass and so touch no rows when production migrates as owletly_owner** · 2026-12-23 · sales (migrations/0007_payment_holds.sql) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** 0007 backfills sales.order_payments.hold_ref ('attempt:'\|\|reference for payments:% keys, dedupe_key for advance:% keys) with two plain UPDATEs. platform.enable_tenant_rls FORCEs row level security, so for the non-superuser owner that migrates production (D-1201) with neither app.tenant_id nor app.bypass_rls set, the tenant_isolation policy hides every row and both UPDATEs silently update 0 rows; dev and CI migrate as the compose superuser, which bypasses RLS, so nothing showed. Online payments and wallet advances recorded on prod before 0007 was applied keep hold_ref '' and cannot be held by shield (BUG-1009 holds would not take effect for them).
+* **Root cause:** Backfill written without SET LOCAL app.bypass_rls = 'on' (books 0044 and 0005 carry it with the comment 'RLS is forced, also for the table owner'); TestMigrationsApplyAsNonSuperuserOwner migrates an empty database so it cannot see a 0-row backfill. Found while writing sales 0010 (BUG-1084 review), which does bypass RLS.
+* **Fix:** Forward-only sales 0011 re-running the two UPDATEs under SET LOCAL app.bypass_rls = 'on' (idempotent: WHERE hold_ref = ''), plus a test in the style of TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn / books' TestMigrationCodeListsMatchTaxpack that asserts every migration containing an UPDATE on a tenant table bypasses RLS. Only matters if prod had payment rows before 0007 (2026-12-18).
+* **Links:** module `sales (migrations/0007_payment_holds.sql)`
+
+### BUG-1211
+
+**SDK billing.ts doc comments still state the pack-refund window as '3 business days'** · 2026-12-23 · packages/sdk (packages/sdk/src/modules/billing.ts lines ~626, ~1043, ~1284) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The SDK's JSDoc for the token model, PackRefundReason and the refund-pack call says 'within 3 business days' as a fact, while the window is the catalogue's refunds.unused_pack_refund_business_days (TokensView.pack_refund_business_days). An integrator reading the SDK docs after a catalogue change gets the wrong number.
+* **Root cause:** Same family as N-03 / BUG-0983 / BUG-1055 / BUG-1080: a configurable window written into prose instead of pointing at the catalogue key. Comment-only; no behaviour is affected.
+* **Fix:** Reword the three comments to 'within the catalogue's window (pack_refund_business_days; 3 business days by default)'. Not changed in this batch: packages/sdk is outside the bugs track's files and another agent has it open (billing.ts shows as modified).
+* **Links:** module `packages/sdk (packages/sdk/src/modules/billing.ts lines ~626, ~1043, ~1284)`
+
+### BUG-1212
+
+**Product and architecture docs quote the pack-refund default as the rule rather than the catalogue key** · 2026-12-23 · kb (kb/product/pricing.md §2/Q-T4, kb/architecture/modules/billing.md ~892/949/1549, kb/adr/0027-action-tokens.md ~17/214/269) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Several kb pages say an untouched pack is refundable 'within 3 business days' without naming refunds.unused_pack_refund_business_days as the source of the number. Where the page records the founders' decision (D-1133, Q-T4) that is correct history; where it describes current behaviour it should point at the key, as the payments runbook now does.
+* **Root cause:** Same family as BUG-1080; documentation written when the default and the rule were the same thing.
+* **Fix:** On the behaviour-describing lines add '(the catalogue's refunds.unused_pack_refund_business_days; 3 by default)'; leave the decision-record lines (D-1133, Q-T4) as they are. Low priority; outside this batch's files.
+* **Links:** module `kb (kb/product/pricing.md §2/Q-T4, kb/architecture/modules/billing.md ~892/949/1549, kb/adr/0027-action-tokens.md ~17/214/269)`
+
+### BUG-1213
+
+**billing.refund_pack action description states the pack-refund window as '3 business days'** · 2026-12-23 · billing (services/core/internal/modules/billing/tokens_actions.go line ~77, the Description of the refund_pack action) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The action catalogue entry operators and MCP clients read says 'refunds a token pack from which no token was used, within 3 business days of its purchase' as a fact, while the window is the catalogue's refunds.unused_pack_refund_business_days. After a catalogue change the rendered description gives the wrong number. The adjacent comments in tokens_http.go:28 and businessdays.go:11 repeat the number but are comments only.
+* **Root cause:** Same family as N-03 / BUG-0983 / BUG-1055 / BUG-1080: a configurable window written into rendered prose instead of pointing at the catalogue key. Missed by the BUG-1080 pass because the batch's scan guard covers only the console's billing and payments modules, not core's action descriptions.
+* **Fix:** Reword the Description to 'within the catalogue's window (refunds.unused_pack_refund_business_days; 3 business days by default) of its purchase' (or build it from the catalogue if descriptions can be dynamic) and add the same digit-before-'business day(s)' assertion over the billing action descriptions in a core test. Outside the bugs batch 2 files (billing module).
+* **Links:** module `billing (services/core/internal/modules/billing/tokens_actions.go line ~77, the Description of the refund_pack action)`
+
+### BUG-1214
+
+**MCP server title still lower-case 'owletly' (the open half of BUG-1142)** · 2026-12-23 · connect (services/core/internal/modules/connect/mcp.go line 485, serverInfo.title) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** AI clients show the MCP server as 'owletly'; D-1081 says 'Owletly everywhere' for display text, and kb/product/name-casing-inventory.md §4.6 (rewritten 2026-12-22) names this as the one remaining lower-case display name and the condition for closing BUG-1142. Also kb/product/name-casing-inventory.md ~line 319 still says the names in §4.6 follow the logo wordmark, contradicting the new §4.6.
+* **Root cause:** BUG-1142 lists mcp.go among its files but bugs batch 2 scoped the fix to the commerce adapters; the connect module is being edited by another track so the builder left it.
+* **Fix:** Set serverInfo.title to "Owletly" (keep name "owletly", an identifier), assert it in the connect MCP initialize test, and drop the '§4.6' clause from the wordmark sentence at inventory line ~319. Not a new bug if the orchestrator simply keeps BUG-1142 Open with the commerce part noted as done.
+* **Links:** module `connect (services/core/internal/modules/connect/mcp.go line 485, serverInfo.title)`
+
+### BUG-1215
+
+**Simulator state dir written to the repo root (tmp/commerce-sim) when a binary runs with the repo root as cwd** · 2026-12-23 · platform/config (DefaultSimStateDir) / developer hygiene · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** An untracked `tmp/commerce-sim/` (epoch, payment, shopify, woocommerce, daraz, .lock) exists at the repository root, created 2026-12-22 12:44-12:45 by some agent's run; it shows in `git status` and is not covered by .gitignore (only services/core/tmp/ is).
+* **Root cause:** OWLETLY_SIM_STATE_DIR defaults to the cwd-relative `tmp/commerce-sim` (config.go:539); a dev run or CLI started from the repo root instead of services/core creates it there.
+* **Fix:** Either add `/tmp/` to the root .gitignore, or make the default resolve relative to the binary/module dir; and delete the stray directory. Not touched by the gate (not a code failure; orchestrator decision).
+* **Links:** module `platform/config (DefaultSimStateDir) / developer hygiene`
+
+### BUG-1216
+
+**`git grep -i patihash` still matches the Go module path and OCI image-source labels** · 2026-12-23 · repo structure (go.mod, Dockerfiles, services/core/README.md) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** github.com/patihash/owletly appears in go.mod, every Go import, services/core/README.md and org.opencontainers.image.source in deploy/prod/web.Dockerfile, services/brain/Dockerfile, services/core/Dockerfile.
+* **Root cause:** The GitHub org/module path was kept at the D-738 rename; it is the repository identity, not product copy, and renaming it is a repo-wide change plus an org move.
+* **Fix:** Founder/orchestrator decision: move the repository (e.g. github.com/lumetrix/owletly or SHINO-01) and run a module-path rewrite as its own phase; the gate did not change it.
+* **Links:** module `repo structure (go.mod, Dockerfiles, services/core/README.md)`
+
+### BUG-1217
+
+**identity/export.go (E7 privacy track) does not compile and blocks every Go build that imports identity** · 2026-12-23 · identity (E7 track file, not mine) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** go vet/test of ./internal/modules/identity/... (and notify, all, every module test that imports identity) fails: export.go:186 and :318 'cannot call pointer method Unlink/Open on pgx.LargeObjects', export.go:301 'undefined: httpx.URLParam'. File is untracked, un-gofmt'd, last modified 01:30 today — an interrupted agent's half-edit.
+* **Root cause:** pgx.LargeObjects methods have pointer receivers (take the address of the value returned by tx.LargeObjects()), and httpx has no URLParam helper (chi.URLParam is what the rest of the tree uses).
+* **Fix:** E7 agent: `lo := tx.LargeObjects(); lo.Unlink(...)` / `lo.Open(...)`, replace httpx.URLParam with chi.URLParam (or whatever http.go uses), gofmt. I did not touch the file; I verified my track with a `go -overlay` that blanks export.go in the build only (scratchpad/overlay.json).
+* **Links:** module `identity (E7 track file, not mine)`
+
+### BUG-1218
+
+**e2e SignUp fixture expects an access_token from POST /auth/signup; on any stack with notify the answer now carries email_verification_required and no token** · 2026-12-23 · e2e (services/core/e2e/fixtures_test.go, payments_fixtures_test.go) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** e.SignUp returns 201 but r.J.Get('access_token') is empty; every later call in TenantB/NewWorkspace is unauthenticated.
+* **Root cause:** Beta E1: a self sign-up must confirm its address before its owner's first console session.
+* **Fix:** When the sign-up answer has email_verification_required, fall back to the operator path the fixture already has for signup_disabled (POST /ops/v1/tenants creates a verified owner), or add an ops action (e.g. identity.verify_email) for support and e2e and call it before signing in.
+* **Links:** module `e2e (services/core/e2e/fixtures_test.go, payments_fixtures_test.go)`
+
+### BUG-1219
+
+**Verification and reset links (the secret) are kept in notify's stored copy of queued messages** · 2026-12-23 · notify · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** notify.messages rows for templates email_verify and password_reset_request contain action_url with the live token until it is used or expires.
+* **Root cause:** contracts.Notifier has no redacting path; the one that redacts (sendNow) is reachable only for contracts.Invitations.
+* **Fix:** Give contracts.Notice a Secrets/redact flag (or treat Data keys listed in the template's Secrets as redacted) so the stored copy drops action_url after the send; identity already uses the digest-only store on its side.
+* **Links:** module `notify`
+
+### BUG-1220
+
+**Principal-state cache written by the previous core binary lacks `verified`, so owners get 401 email_unverified for up to 30 s after the 0007 deploy** · 2026-12-23 · identity · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** For up to principalTTL (30 s) after core restarts on the new build, an owner whose membershipState was cached by the old binary (Redis persists across the restart) is refused with 401 email_unverified on every authenticated call and the console signs them out once; a fresh sign-in or the TTL expiry fixes it.
+* **Root cause:** authn.state() unmarshals the cached JSON of membershipState; the old binary never wrote the new `verified` field, so it decodes as false, and the E1 check `!st.Verified && Found && owner` refuses. The cache key identity:principal:<user>:<tenant> carries no version, so stale shapes are trusted.
+* **Fix:** Version the key (e.g. identity:principal:v2:…) in service.go principalKey, or invert the field to `Unverified bool` so a missing key defaults to verified; either way a one-line change plus a test that an old-shape cached state is not refused.
+* **Links:** module `identity`
+
+### BUG-1221
+
+**e2e SignUp fixture reads access_token after POST /auth/signup, which a stack with notify no longer returns (confirmed)** · 2026-12-23 · e2e (services/core/e2e/fixtures_test.go:405-449) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** e.SignUp only falls back to the operator path on 403 signup_disabled; on 201 with email_verification_required it returns no token, so TenantB's owner client is unauthenticated and every dependent e2e step fails against the rehearsal/prod stack once sign-up is open.
+* **Root cause:** Beta E1: a self sign-up on a build with notify gets no session until the emailed link is opened.
+* **Fix:** In e.SignUp, when the answer carries email_verification_required, read the token from identity.email_verifications is not possible (digest only) — instead take the operator path already used for signup_disabled (POST /ops/v1/tenants creates a verified owner), or add an ops action identity.verify_email for support/e2e and call it before signing in.
+* **Links:** module `e2e (services/core/e2e/fixtures_test.go:405-449)`
+
+### BUG-1222
+
+**Owner two-step enforcement answers permission_denied, not mfa_required** · 2026-12-23 · platform/httpx (identity reports) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After the 7-day grace an owner session without two-step login gets 403 permission_denied on guarded routes instead of a dedicated mfa_required code (the task text names mfa_required; operators do get mfa_required).
+* **Root cause:** The route-level gate lives in httpx.RequireAuth in internal/platform, outside the identity track's files; identity can only withhold the principal's roles. GET /me owner_two_step.enforced tells the console the real reason, so the UX is correct, but API clients see a generic code.
+* **Fix:** Add a Principal.OwnerMFARequired flag in platform httpx and have RequireAuth answer 403 mfa_required when it is set; identity then sets it in the authenticator instead of (or as well as) withholding roles. Noted in kb/architecture/modules/identity.md.
+* **Links:** module `platform/httpx (identity reports)`
+
+### BUG-1223
+
+**Identity migrations 0020 and 0021 skip the module's sequence** · 2026-12-23 · identity (privacy/closure batch, untracked files) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** services/core/internal/modules/identity/migrations holds 0007, 0008, then 0020_privacy_requests.sql and 0021_closure_members.sql; the next number in sequence should have been 0009.
+* **Root cause:** Another identity-track batch (export/close, E-privacy) numbered its migrations out of sequence, probably to avoid clashing with batch 2 while running in parallel. They apply cleanly (TestMigrationsApplyAsNonSuperuserOwner is green) since the runner orders lexically.
+* **Fix:** Before merge, renumber 0020/0021 to 0009/0010 if they have not been applied to any shared database yet; otherwise leave them and record the gap in identity.md §storage. Not changed by me (not batch 2's files; renaming an applied migration would break forward-only).
+* **Links:** module `identity (privacy/closure batch, untracked files)`
+
+### BUG-1224
+
+**Public sign-up reveals whether an email has an account (409 email_taken)** · 2026-12-23 · identity (E3, public sign-up) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** POST /public/v1/identity/auth/signup with an address that already has an account answers 409 email_taken (and the console says 'An account with <email> exists already'), while every other public identity route is silent about account existence; an attacker can enumerate addresses through sign-up.
+* **Root cause:** services/core/internal/modules/identity/service.go Signup keeps the pre-E1 userByEmail conflict (~line 494) even though a sign-up no longer returns a token (E1); the batch rule 'never reveal whether an email exists' was applied to /waitlist and the allowlist path but not to the open path.
+* **Fix:** When the address exists, answer the same 201 {email_verification_required, no token} and email the existing holder a 'someone tried to create a workspace with your address; sign in or reset your password' notice in the background (new notify template); the console's inbox screen already fits. Keep slug_taken (slugs are public). Add a test alongside TestSignupNeedsEmailVerification asserting identical status/body for a fresh and an existing address.
+* **Links:** module `identity (E3, public sign-up)`
+
+### BUG-1225
+
+**Two-step gate misleads an owner whose two-step login is on but whose session is password-only** · 2026-12-23 · console shell (PolicyBanners.tsx, E4) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After the grace, an older password-only session of an owner who already enabled two-step login (GET /me owner_two_step.enforced=true, required=false) sees 'Set up two-step login to continue' with a TwoStepCard reporting it is already on, and no way forward except guessing to sign out.
+* **Root cause:** apps/console/src/shell/PolicyBanners.tsx OwnerTwoStepGate branches on enforced only; the backend deliberately withholds roles from any owner session without MFA, including those of accounts that have TOTP on.
+* **Fix:** Branch on policy.required: when false, show 'Sign in again with your code to continue' and a sign-out button instead of the set-up card; add a PolicyBanners test for enforced=true/required=false.
+* **Links:** module `console shell (PolicyBanners.tsx, E4)`
+
+### BUG-1226
+
+**Operator identity.waitlist_list result (emails, names) is kept in the action audit row** · 2026-12-23 · identity / ops action registry (reported, not fixed) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The result of the ops action identity.waitlist_list — every waiting-list address with business name and name — is stored in the action audit row's After by the action registry, like access_allowlist_list, so personal data of people who have no account yet sits in platform.audit_log for the audit retention period.
+* **Root cause:** The action registry records the whole result of a read action; the registry and the retention rules (security.md §6.5) are outside the identity track's files.
+* **Fix:** Either have the registry record a count for list actions (or let an action opt out of result recording), or add a line to security.md §6.5 / the privacy policy draft naming the waiting list in the audit retention. Reviewer's note (3), carried forward.
+* **Links:** module `identity / ops action registry (reported, not fixed)`
+
+### BUG-1227
+
+**Duplicate sign-up still answers 409 email_taken in builds without a notifications module** · 2026-12-23 · identity · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** In module tests and any reduced build without notify, POST /auth/signup with an existing address answers 409 email_taken (the production build answers like a new sign-up and emails the holder).
+* **Root cause:** Without notify nobody can be told; the same build already skips email verification entirely (E1), so hiding the answer there would leave the person with no way to learn why nothing happened.
+* **Fix:** None needed for production (always has notify); documented in identity.md. If a reduced build ever faces the internet, give it notify.
+* **Links:** module `identity`
+
+### BUG-1228
+
+**No vmalert rule or monitoring runbook entry for the E6 password lockout** · 2026-12-23 · deploy/prod/monitoring (deploy track), kb/runbooks/monitoring.md · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** identity emits identity_logins_total{result="password_lockout"} on every lock, but deploy/prod/monitoring/vmalert/rules/owletly.yml only alerts on result="mfa_lockout" (TwoStepLockout), and kb/runbooks/monitoring.md has no PasswordLockout section. The E6 task text asks for a vmalert rule; the files are outside the identity track.
+* **Root cause:** The rule file and the monitoring runbook belong to the deploy track; the identity KB (identity.md §lockout) records the hand-off.
+* **Fix:** Add a PasswordLockout alert mirroring TwoStepLockout with expr sum(increase(identity_logins_total{job="owletly-core", result="password_lockout"}[1h])) > 0 (warning rather than critical: unlike a two-step lock it does not imply a known password), runbook anchor kb/runbooks/monitoring.md#passwordlockout, and a runbook section pointing at audit action identity.password.locked and the operator lift via identity.reset_password (identity.reset_two_step does not lift it).
+* **Links:** module `deploy/prod/monitoring (deploy track), kb/runbooks/monitoring.md`
+
+### BUG-1229
+
+**Wrong password on an existing account costs one extra DB write that the unknown-address path does not** · 2026-12-23 · identity (lockout.go / service.go passwordStep) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** POST /public/v1/identity/auth/login answers 401 for both an unknown address and a wrong password, but the wrong-password path now runs recordPasswordFailure (a platform transaction) after auth.VerifyPassword, while the unknown-address path only runs auth.VerifyDummy. The difference (single-digit ms) is small against the password hash and the endpoint is rate limited per address and per client, but it is a measurable deviation from the 'constant-ish timing' the comment on passwordStep promises.
+* **Root cause:** E6 added the durable failure counter only on the branch where a user row exists; nothing equivalent runs for a missing row.
+* **Fix:** Either run a no-op platform transaction (or a dummy UPDATE on a sentinel) on the not-found branch, or move the counter write off the request path (queue it) so both branches do the same work. Document the residual difference in security.md §9 if left as is.
+* **Links:** module `identity (lockout.go / service.go passwordStep)`
+
+### BUG-1230
+
+**deploy/prod/.env.example does not list OWLETLY_GATE_CONSOLE** · 2026-12-23 · deploy · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The graduation runbook tells the operator to set OWLETLY_GATE_CONSOLE=off in .env, but .env.example §4 (Operators and access) documents only OWLETLY_GATE_CONSOLE_POLICY; gen-secrets.sh does not write the switch either (compose's default `on` covers it).
+* **Root cause:** .env.example and gen-secrets.sh are outside the edge track's files, so the switch was documented in compose.yml, the Caddyfile and the runbooks only.
+* **Fix:** Add `# on \| off — app.<domain> behind the sign-in gate (alpha) or served to everyone (public beta, deploy.md §9)` + `OWLETLY_GATE_CONSOLE=on` to .env.example §4 and to gen-secrets.sh's written defaults.
+* **Links:** module `deploy`
+
+### BUG-1231
+
+**ConsoleGated is not surfaced by `alpha status` or the ops gates yet** · 2026-12-23 · identity/ops · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** config.Config.ConsoleGated() exists and is validated, but no status surface reports whether the console is still gated; the go-live checklist relies on curl checks instead.
+* **Root cause:** The alpha status / live gates live in the identity and ops modules (another track).
+* **Fix:** Add a `console_gated` line to `cli alpha status` and a live gate that fails graduation while OWLETLY_GATE_CONSOLE=on remains after OWLETLY_ALPHA is emptied.
+* **Links:** module `identity/ops`
+
+### BUG-1232
+
+**security.md §9 `/hooks/*` row says 'edge coarse IP limit only'** · 2026-12-23 · kb · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Core applies RateLimitByIP(HookRate) on /hooks/* (now with the in-memory fallback), so the row understates what is built; there is no edge limit on /hooks at all.
+* **Root cause:** The row predates the hook mount's per-IP limiter.
+* **Fix:** Reword the row: per-IP token bucket in core (HookRate, fallback per §2.9), body cap 1 MB, verified webhooks never dropped by a per-account limit.
+* **Links:** module `kb`
+
+### BUG-1233
+
+**Edge limits key on {remote_host}: wrong if a CDN or proxy is ever put in front of Caddy** · 2026-12-23 · deploy · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** If a CDN/WAF terminates in front of Caddy, every request shares the CDN's address and the edge limits throttle everyone.
+* **Root cause:** ADR-0026 makes Caddy the internet-facing edge, so the client address is the remote host today.
+* **Fix:** If a proxy is added, switch the zone keys to {http.request.header.X-Forwarded-For} with Caddy's trusted_proxies configured, and update test_caddyfile_edge_limits.
+* **Links:** module `deploy`
+
+### BUG-1234
+
+**cache.Limiter engages the in-memory fallback on the request's own context cancellation** · 2026-12-23 · platform/cache (httpx.RateLimitByIP) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** A client aborting a public request while its Redis roundtrip is in flight makes go-redis return context.Canceled; Limiter.Take treats it as a cache outage: one warning 'rate limiter cache unavailable; per-replica in-memory limits engaged', http_rate_limit_fallback_engaged=1, and the whole scope on that replica decides from the in-memory bucket for 5 s with fresh budgets. Repeated aborts alternate the Redis and memory buckets (about twice the rate) and produce false outage warnings and metric flaps while Redis is healthy.
+* **Root cause:** services/core/internal/platform/cache/fallback.go Take: every non-nil error from RateLimit(ctx, l.primary, ...) sets retryAt and CAS-engages, with no check of ctx.Err().
+* **Fix:** After the primary error, if ctx.Err() != nil (or errors.Is(err, context.Canceled/DeadlineExceeded) and the request context is done) return the in-memory decision (or deny) WITHOUT engaging or moving retryAt; add a cache test with a cancelled context asserting Engage is not called and Engaged() stays false.
+* **Links:** module `platform/cache (httpx.RateLimitByIP)`
+
+### BUG-1235
+
+**gen-secrets.sh --rotate drops OWLETLY_GATE_CONSOLE, re-gating the console after graduation** · 2026-12-23 · deploy · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After the public beta flips OWLETLY_GATE_CONSOLE=off (deploy.md §9 step 5), a later `deploy/prod/gen-secrets.sh --rotate` rewrites .env keeping only the keys in its SETTINGS array; the switch is not among them, so the line disappears, compose falls back to the default `on`, and the next `compose.sh up` puts app.<domain> back behind the Authelia gate for every merchant.
+* **Root cause:** deploy/prod/gen-secrets.sh SETTINGS (line ~85) lists OWLETLY_GATE_CONSOLE_POLICY but not OWLETLY_GATE_CONSOLE; .env.example §4 does not document it either (the builder reported the documentation gap as low, the rotate consequence raises it).
+* **Fix:** Add "OWLETLY_GATE_CONSOLE=on" to SETTINGS in gen-secrets.sh (so --rotate preserves the server's value) and the commented line to deploy/prod/.env.example §4; extend the gen-secrets rotate test to assert a non-default value survives a rotation.
+* **Links:** module `deploy`
+
+### BUG-1236
+
+**security.md §9 `/public/v1/*` row states 60 req/min burst 20; the built default is 300/min burst 60** · 2026-12-23 · kb · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The rate-limiting table says the per-IP public limit is '60 req/min, burst 20' while httpx.DefaultPublicRate is cache.Rate{Limit: 300, Per: time.Minute, Burst: 60} (router.go:23). The row directly beneath (/hooks) was corrected to its built values in this batch; this one was not. (The builder's new_bug about the /hooks row is already fixed in the diff and can be closed.)
+* **Root cause:** Row predates the current DefaultPublicRate; the batch corrected the neighbouring rows only.
+* **Fix:** Reword the row: 300/min per IP, burst 60 (httpx.DefaultPublicRate), in-memory fallback per §2.9.
+* **Links:** module `kb`
+
+### BUG-1237
+
+**No alert on http_rate_limit_fallback_engaged** · 2026-12-23 · deploy/monitoring · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The new gauge http_rate_limit_fallback_engaged{scope} and counter http_rate_limit_fallback_total{scope} are exported, but deploy/prod/monitoring/vmalert/rules has no rule for them, so a Redis outage degrading the public limits to per-replica buckets is visible only in logs and /metrics.
+* **Root cause:** Monitoring rules are outside the edge track's file slice.
+* **Fix:** Add a warning rule `max by (scope) (http_rate_limit_fallback_engaged) == 1 for 5m` to deploy/prod/monitoring/vmalert/rules/owletly.yml with a runbook pointer to security.md §2.9, and a panel on the ops dashboard.
+* **Links:** module `deploy/monitoring`
+
+### BUG-1238
+
+**core-worker has no OWLETLY_MIGRATE_DATABASE_URL, so a workspace purge waits in production** · 2026-12-23 · deploy (deploy/prod/compose.yml) / identity · **S2** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** On the 30th day the closure moves to 'purging' and stays there with error 'waiting for the owner database connection' on the ops Privacy page; the hourly job retries forever.
+* **Root cause:** The purge must run as the database owner (books' posted ledger and issued invoices are immutable for the runtime role, books migration 0042). Only the migrate and cli-owner services carry OWLETLY_MIGRATE_DATABASE_URL; core-worker does not. identity opens the owner connection lazily from Config.MigrateURL() and records the wait rather than failing.
+* **Fix:** Give core-worker the owner URL (OWLETLY_MIGRATE_DATABASE_URL: postgres://owletly_owner:${OWLETLY_DB_OWNER_PASSWORD}@postgres:5432/owletly?sslmode=disable) in deploy/prod/compose.yml and note it in deploy.md; or add a `owletly privacy purge-due` CLI subcommand run from cli-owner. Documented as the operator step in kb/runbooks/privacy.md §2.
+* **Links:** module `deploy (deploy/prod/compose.yml) / identity`
+
+### BUG-1239
+
+**identity full test package fails on the identity track's in-progress sign-up gating** · 2026-12-23 · identity (alpha_access_integration_test.go, workspace_test.go) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** TestAccessAllowlist: sign-up while invite-only answers 202 {accepted, waitlisted} instead of the expected refusal; TestSignupCountry: signup for KE answers 403 signup_country_closed, test expects 201.
+* **Root cause:** D-1691 country gating and the waiting-list answer landed in signup code before the tests were updated (identity track, not privacy files).
+* **Fix:** Identity track updates the two tests to the new behaviour (waitlist 202, countries BD/AU only).
+* **Links:** module `identity (alpha_access_integration_test.go, workspace_test.go)`
+
+### BUG-1240
+
+**go build ./... fails: new platform/pdf package lacks go.sum entries** · 2026-12-23 · platform/pdf (E13 Mushak renderer track) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** go build ./... → missing go.sum entry for golang.org/x/image/tiff and golang.org/x/image/math/fixed imported by github.com/go-text/typesetting (platform/pdf).
+* **Root cause:** Another agent added services/core/internal/platform/pdf importing go-text/typesetting without running go mod tidy.
+* **Fix:** That track runs `go mod tidy` / `go get github.com/go-text/typesetting/font@v0.3.5` and commits go.sum.
+* **Links:** module `platform/pdf (E13 Mushak renderer track)`
+
+### BUG-1241
+
+**crm.anonymize_contact (ops action) bypasses the open-order / unpaid-invoice rule** · 2026-12-23 · crm · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** An operator can anonymise a contact that still has an order in flight; the courier loses the address on the order snapshot? (sales redaction is separate; crm only). Documented as the operators' unconditional path.
+* **Root cause:** The blocking rule lives in the new merchant-facing EraseContact only.
+* **Fix:** If wanted, route the ops action through EraseContact with an explicit `force` flag.
+* **Links:** module `crm`
+
+### BUG-1242
+
+**Workspace export includes notify.messages bodies (emailed capability links)** · 2026-12-23 · identity (export.go) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** An owner's export ZIP contains notify/messages.csv with recipient, body_text and body_html of every email the workspace sent, including closure-confirmation, password-reset and email-verification links; the archive's manifest note claims outbox tables are not exported.
+* **Root cause:** excludedTables lists only identity.workspace_exports, identity.oauth_codes and identity.oauth_tokens; notify.messages has a tenant_id column and its body/recipient columns match no excludedColumn rule.
+* **Fix:** Add "notify.messages" (and notify.feedback if its free text is not wanted) to excludedTables in export.go; extend TestWorkspaceExportFlow (seed with notify.New()) to assert no notify/messages.csv entry; keep the manifest note true.
+* **Links:** module `identity (export.go)`
+
+### BUG-1243
+
+**go build ./... failed: platform/pdf lacked go.sum entries for go-text/typesetting** · 2026-12-23 · platform/pdf (E13 Mushak renderer track) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** missing go.sum entry for golang.org/x/image/tiff and math/fixed imported by github.com/go-text/typesetting.
+* **Root cause:** Another agent added the import without go mod tidy.
+* **Fix:** That track runs go mod tidy and commits go.sum.
+* **Links:** module `platform/pdf (E13 Mushak renderer track)`
+
+### BUG-1244
+
+**Application-log retention stated three ways for one VictoriaLogs instance (schedule R11)** · 2026-12-23 · deploy / kb (monitoring.md, security.md §6.3) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** security.md §6.3's original row says 30 days hot + 1 year archived; kb/runbooks/monitoring.md (lines 21, 228) says 14 days and at most 5 GB; deploy/prod/compose.yml ships -retentionPeriod=${OWLETLY_LOGS_RETENTION:-7d} and -retention.maxDiskSpaceUsageBytes=${OWLETLY_LOGS_MAX_DISK:-2GiB}, and deploy.md §4 says 7 days / 2 GiB. No archive tier exists. The policy draft §9 now says 'up to 30 days; not archived', which any of them satisfies.
+* **Root cause:** The vps-8gb profile cut the logs retention from 14d/5GB to 7d/2GiB in compose and deploy.md; monitoring.md and the security.md inventory were not updated, and the archive tier was a plan that was never built.
+* **Fix:** Decide one number (7 days is the privacy-conservative default; 30 days needs disk) and correct monitoring.md and security.md §6.3 to it; drop the archive claim or build it. The schedule's R11 regex on compose.yml holds the code side.
+* **Links:** module `deploy / kb (monitoring.md, security.md §6.3)`
+
+### BUG-1245
+
+**deploy/prod/.env.example keeps backups 30 days while the runbook, compose and lib.sh say 14 (schedule R13)** · 2026-12-23 · deploy/prod (backup) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** deploy/prod/.env.example line 137 sets OWLETLY_BACKUP_KEEP_WITHIN=30d; deploy/prod/backup/lib.sh defaults OWLETLY_BACKUP_KEEP_WITHIN:=14d, compose.yml ${OWLETLY_BACKUP_KEEP_WITHIN:-14d}, backups.md states 'kept 14 days' (alpha rule A-22). A production install from the example keeps 30 days (inside the policy's 'within 30 days', outside A-22).
+* **Root cause:** The example .env was written with a longer window than the runbook's rule and never reconciled.
+* **Fix:** Set one value in .env.example, lib.sh, compose.yml and backups.md (and the policy draft's 'within 30 days' if 14 is chosen it still holds); add the .env.example line to TestRetentionScheduleMatchesTheCode once the number is decided.
+* **Links:** module `deploy/prod (backup)`
+
+### BUG-1246
+
+**data-model.md §6 describes job and inbox pruning the worker does not do (schedule R08, R09)** · 2026-12-23 · platform (app.go housekeeping) / kb data-model.md · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** data-model.md §6 (lines 1073-1075): outbox 7 days, jobs done 7 days / dead 30 days, inbox processed 30 days. internal/platform/app/app.go prunes Relay (outbox and processed inbox) at 7*24h and Jobs (done and dead together) at 14*24h.
+* **Root cause:** The housekeeping tick was implemented with two round numbers; the data-model proposal was not revisited.
+* **Fix:** Either make data-model.md §6 state 7 days (outbox, inbox) and 14 days (done and dead jobs), or change the prune calls to the documented values (dead jobs kept 30 days 'after review' was the intent). The schedule's R08/R09 regexes hold the code side.
+* **Links:** module `platform (app.go housekeeping) / kb data-model.md`
+
+### BUG-1247
+
+**shield.voice_calls transcript and corrected address have no retention of their own (schedule R04)** · 2026-12-23 · shield · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** shield.voice_calls (migration 0002_core.sql: transcript text, corrected address, DTMF reply) is deleted only with the order's contact erasure (store.go eraseContact) or the workspace. The first drafts promised '90 days for call recordings' for data that does not exist; security.md §6.3 and the policy draft §9 were corrected on 2026-12-23 ('we do not store recordings; the result, transcript and corrected address stay with the order's records'), so the statements now agree with the build, but the transcript itself is never purged.
+* **Root cause:** The 90-day rule was written for a recording feature that was never built; the transcript column arrived without a retention knob.
+* **Fix:** Decide whether a transcript needs its own purge (a shield setting like voice_transcript_retention_days applied by the existing daily shield job) or whether 'stays with the order' is the intended rule; if the former, add the row's regex to the schedule test.
+* **Links:** module `shield`
+
+### BUG-1248
+
+**identity.email_verifications, password_resets and signup_waitlist rows are never pruned (schedule R27)** · 2026-12-23 · identity · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** recovery.go checks emailVerifyTTL (24 h) and passwordResetTTL (30 min) at use, but no job deletes expired digests; the only DELETE on identity.signup_waitlist (store.go:180) runs when a country opens and the person is invited. The OAuth tables beside them are pruned hourly by identity.oauth_prune. Expired token digests and waiting-list emails (D-1691) accumulate without bound.
+* **Root cause:** No prune step was added when the recovery and waiting-list tables were introduced; identity.oauth_prune covers only the OAuth tables.
+* **Fix:** Extend identity.oauth_prune (or add identity.recovery_prune) to delete expired email_verifications and password_resets rows after a margin and to expire waiting-list rows after a stated period; add the pairs to TestRetentionScheduleMatchesTheCode and the schedule's R27. Identity-track file: reported, not edited.
+* **Links:** module `identity`
+
+### BUG-1249
+
+**payments.webhook_events grows without bound (schedule R30, re-filed)** · 2026-12-23 · payments · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** payments.webhook_events keeps a SHA-256 digest per provider delivery with no retention job; data-model.md §6 and payments.md §12 propose dropping processed rows after the provider's replay window plus margin (30 days). Stripe sends several deliveries per payment.
+* **Root cause:** Known and open since payments.md §12; no job built yet.
+* **Fix:** A payments job that deletes processed rows older than 30 days before any live rail opens; add the regex to the schedule test.
+* **Links:** module `payments`
+
+### BUG-1250
+
+**kb/runbooks/backups.md writes 'owletly' in lower case twice, failing TestLivingDocsWriteTheNameAsDecided** · 2026-12-23 · kb (deploy/backups track) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** golock.sh test -run 'KB\|Kb\|Doc' ./internal/modules/all/ fails: kb_docs_test.go:385 flags kb/runbooks/backups.md:164 ('like every owletly image') and :221 ('the owletly') as lower-case name in text (D-1081). Every other living doc, including the new data-protection folder, passes.
+* **Root cause:** A recent edit to backups.md (another track's file, modified in this working tree) used the lower-case product name in prose.
+* **Fix:** Write 'Owletly' in those two sentences (keep lower case only inside code spans). Not edited here: the file belongs to the deploy track.
+* **Links:** module `kb (deploy/backups track)`
+
+### BUG-1251
+
+**Six wording inaccuracies in the E16 data-protection documents (not held by the schedule test)** · 2026-12-23 · kb (architecture/data-protection) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** retention-schedule.md R26 says dynamically registered OAuth clients are deleted '30 days after their last use' while identity/oauth.go runOAuthPrune deletes dynamic clients with created_at older than 30 days and no api_key pointing at them (age since registration, not use); R16 names the connect.privacy_requests kind `disconnect erasure` (code: `disconnect_erasure`, connect/privacy.go:42); R30 attributes the 30-day purge proposal to payments.md §12, which does not mention webhook_events (data-model.md §6 line 1658 does); records-of-processing.md §20 cites a brain `_STATE_PATH` that does not exist (the env var is OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH, config.py:432); processors.md §3 says Conversions API events are sent 'only for orders from Meta' although closer's capi_mode also offers all_orders (capi.go:27; meta_sources is the default); dpia-shield-network.md §2 Give-to-get cites '(R10 review finding)', which reads as schedule row R10 rather than shield.md's adversarial review finding R10 (shield.md line 582).
+* **Root cause:** Prose written from the module documents and security.md §3.8 ('unused dynamic clients pruned after 30 days') rather than from the code for the rows the Go test does not cover; the review-finding ids and the schedule's row ids share the R-prefix.
+* **Fix:** In retention-schedule.md: R26 → 'dynamically registered clients 30 days after registration when no API key points at them'; R16 → `disconnect_erasure`; R30 → 'data-model.md §6 proposes (pointing at payments.md §12)'. records-of-processing.md §20 → `OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH`. processors.md Meta row → 'only for orders from Meta by default (capi_mode meta_sources; all_orders is a per-workspace choice)'. dpia-shield-network.md → 'shield.md §(reviews) finding R10'. Privacy-track files; a few minutes.
+* **Links:** module `kb (architecture/data-protection)`
+
+### BUG-1252
+
+**deploy/prod/.env.example documents none of OWLETLY_PITR_*, OWLETLY_PG_IMAGE_VERSION or OWLETLY_STANDBY** · 2026-12-23 · deploy (.env.example, not in the ops-platform track's files) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** An operator editing .env from the template finds no PITR or standby settings; backups.md §6-§7 is the only reference.
+* **Root cause:** E8 added the settings to compose.yml and the scripts; the template is owned by another track.
+* **Fix:** Add a §PITR block to .env.example (OWLETLY_PITR, OWLETLY_PITR_S3_ENDPOINT/_BUCKET/_REGION, OWLETLY_PITR_KEEP_FULL, OWLETLY_PITR_QUEUE_MAX, OWLETLY_PITR_ARCHIVE_TIMEOUT, OWLETLY_PG_IMAGE_VERSION, OWLETLY_STANDBY, OWLETLY_STANDBY_HEARTBEAT_URL, OWLETLY_STANDBY_FOLLOW_VERSION) pointing at backups.md §6-§7.
+* **Links:** module `deploy (.env.example, not in the ops-platform track's files)`
+
+### BUG-1253
+
+**gen-secrets.sh --check does not validate the PITR settings or require PITR on for a live server** · 2026-12-23 · deploy (gen-secrets.sh, not in the ops-platform track's files) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** A typo in OWLETLY_PITR is caught only at runtime (archiver retries, backup scheduler crash-loops → alerts); a live-mode .env with OWLETLY_PITR=off or an empty OWLETLY_PITR_S3_ENDPOINT (archive on the same disk) passes --check although ADR-0026 §2 requires PITR before real money.
+* **Root cause:** The check predates E8.
+* **Fix:** --check: OWLETLY_PITR ∈ {on, off}; with on, OWLETLY_PITR_S3_BUCKET and the restic S3 key set and (live mode on a non-staging domain) a non-empty endpoint; live mode warns or refuses with OWLETLY_PITR=off.
+* **Links:** module `deploy (gen-secrets.sh, not in the ops-platform track's files)`
+
+### BUG-1254
+
+**WAL segments switched between `up -d postgres` and the first backup are archive_command failures until the stanza exists** · 2026-12-23 · deploy/backup (pgbackrest-archive-push.sh / backup.sh) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** pg_stat_archiver.failed_count rises for the first minutes after turning OWLETLY_PITR=on (seen in the e2e test: 3 failures before backup.sh ran); PITRArchiveFailing fires if the first backup is not run within 15 minutes, as backups.md §6 instructs.
+* **Root cause:** Only backup.sh creates the stanza (stanza-create needs the repository and runs once); the archiver runs as soon as the database starts.
+* **Fix:** Either have pgbackrest-archive-push.sh run stanza-create when `info` reports no stanza (idempotent under pgBackRest's lock) or have the postgres service's start hook do it; the runbook's 'run a backup right after up -d' is the mitigation today.
+* **Links:** module `deploy/backup (pgbackrest-archive-push.sh / backup.sh)`
+
+### BUG-1255
+
+**deploy.sh test fake lists pgvector/pgvector:pg17 as the database image** · 2026-12-23 · deploy/tests (run.sh deploy_case, another track's fixture) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** test_deploy_verifies_signatures asserts 'never a third-party image' against a pgvector image the stack no longer runs; the postgres service is now the owletly-backup image under the prefix and is cosign-verified like the others, which the fake does not represent.
+* **Root cause:** E8 changed the postgres image after the fixture was written.
+* **Fix:** Update deploy_case's `config --images` fake to list owletly-backup under the prefix and assert it is verified.
+* **Links:** module `deploy/tests (run.sh deploy_case, another track's fixture)`
+
+### BUG-1256
+
+**standby.sh drill aborts on a beta .env with escalation addresses and leaves the standby promoted with the drill's env overrides** · 2026-12-23 · deploy/standby (deploy/prod/standby/standby.sh) with deploy/prod/monitoring/alertmanager/render.sh · **S2** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** On a standby holding the escrowed production .env with OWLETLY_ALERT_BACKUP_EMAIL_TO / OWLETLY_ALERT_SPONSOR_EMAIL_TO / *_TELEGRAM_CHAT_ID set (E12, D-1692), `standby.sh drill` blanks the on-duty channels, Alertmanager's render.sh exits 1 ('… without OWLETLY_ALERT_TELEGRAM_BOT_TOKEN' / '… without OWLETLY_ALERT_SMTP_SMARTHOST'), `compose up --wait` fails, the script dies before drill_restore: OWLETLY_PITR=off, OWLETLY_BACKUP_REMOTE_REPO=, OWLETLY_STANDBY=off, OWLETLY_CORE_WORKER_REPLICAS=0 stay in .env, the refresh timer stays stopped and the database stays promoted (no standby until an operator repairs the file and re-inits).
+* **Root cause:** drill_overrides omits the four escalation keys render.sh validates against the channel settings it does blank; cmd_drill has no EXIT/ERR trap, so any die after drill_apply skips drill_restore. The test's fake compose never renders Alertmanager.
+* **Fix:** Add OWLETLY_ALERT_BACKUP_EMAIL_TO=, OWLETLY_ALERT_SPONSOR_EMAIL_TO=, OWLETLY_ALERT_BACKUP_TELEGRAM_CHAT_ID=, OWLETLY_ALERT_SPONSOR_TELEGRAM_CHAT_ID= to drill_overrides; trap EXIT in cmd_drill to drill_restore and `systemctl start` the timer on failure; make the fake `up -d` fail when an escalation address is set without its channel and assert the env file is restored.
+* **Links:** module `deploy/standby (deploy/prod/standby/standby.sh) with deploy/prod/monitoring/alertmanager/render.sh`
+
+### BUG-1257
+
+**backups.md §6 cites a security.md §3.4 follow-up (owletly_pitr role, local scram) that was never written** · 2026-12-23 · kb (kb/runbooks/backups.md ↔ kb/architecture/security.md) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The runbook's trust-boundary paragraph says the dedicated pgBackRest role follow-up is 'recorded for security §3.4'; security.md has no mention of pg_socket, pgBackRest or owletly_pitr.
+* **Root cause:** security.md belongs to another track; the builder wrote the cross-reference without the record or a reported bug.
+* **Fix:** The security.md owner adds the §3.4 follow-up (owletly_pitr role with pg_checkpoint/pg_backup_start/stop/pg_switch_wal grants, markers moved to it, `local … scram-sha-256`), or backups.md is reworded to 'to be recorded'.
+* **Links:** module `kb (kb/runbooks/backups.md ↔ kb/architecture/security.md)`
+
+### BUG-1258
+
+**configs gate: shellcheck fails on E9/E12 test code in deploy/prod/tests/run.sh** · 2026-12-23 · deploy/tests (run.sh lines 2124, 2316, 2326, 2350 — status page, rehearse graduate, gameday tests) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** `OWLETLY_TEST_ONLY=shellcheck deploy/prod/tests/run.sh configs` → FAIL with SC2015 (`A && B \|\| C`) at four lines; the whole configs run reports 1 failed.
+* **Root cause:** New test code from the later batches uses `grep … && … \|\| { …; return 1; }` chains; the gate runs shellcheck at -S style.
+* **Fix:** Rewrite the four lines as `if ! { A && B; }; then …; fi` (or `A \|\| return; B \|\| return`).
+* **Links:** module `deploy/tests (run.sh lines 2124, 2316, 2326, 2350 — status page, rehearse graduate, gameday tests)`
+
+### BUG-1259
+
+**standby.sh promote tolerates a failed `systemctl stop` of the refresh timer** · 2026-12-23 · deploy/standby (deploy/prod/standby/standby.sh cmd_promote; kb/runbooks/backups.md §8) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Run as the checkout owner without sudo (as §8 is written), the timer keeps firing; a refresh during the promotion can follow a new OWLETLY_VERSION and pull images mid-failover.
+* **Root cause:** `systemctl stop … \|\| true` hides the permission error; §8 does not say sudo while §7.1 step 4 does.
+* **Fix:** Refuse when `systemctl stop` fails and the unit exists (or require root for promote/drill), and write `sudo deploy/prod/standby/standby.sh promote --confirm` in §8-§9.
+* **Links:** module `deploy/standby (deploy/prod/standby/standby.sh cmd_promote; kb/runbooks/backups.md §8)`
+
+### BUG-1260
+
+**security.md has no record of the E8 trust boundary (backup container is a superuser over the trusted pg_socket; owletly_pitr role follow-up)** · 2026-12-23 · kb/architecture/security.md §3.4 / §13 (not in the ops-platform track's files) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** backups.md §6 'Trust boundary' describes that the backup container, over the shared socket with the image's `trust` pg_hba, is a superuser on the database whenever it wants (pgBackRest needs pg_backup_start/stop and pg_switch_wal), and names the follow-up (a dedicated `owletly_pitr` role with pgBackRest's documented grants in postgres/init/10-roles.sh, the markers moved to it, `local … scram-sha-256`); security.md §3.4's role table and §13's open-risks table say nothing about it.
+* **Root cause:** E8 changed the database's trust zone; security.md is owned by another track and was not updated.
+* **Fix:** Add a row to §3.4 (`owletly_pitr`, planned: pg_read_all_settings, pg_checkpoint, EXECUTE on pg_backup_start/pg_backup_stop/pg_switch_wal/pg_create_restore_point; used by pgBackRest and the restore test) and a row to §13 open risks ('backup container is a superuser over pg_socket (trust) — accepted for the beta, follow-up: owletly_pitr role + scram on local; backups.md §6'). backups.md §6 now says the record is pending there.
+* **Links:** module `kb/architecture/security.md §3.4 / §13 (not in the ops-platform track's files)`
+
+### BUG-1261
+
+**Console banner does not link to the status page** · 2026-12-23 · console (apps/console/src/shell) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** E12 asks for the self-hosted status page to be linked from the console banner; status.<domain> is served, tested and documented, but no console component shows the link (no banner in the console reacts to the API being unreachable at all).
+* **Root cause:** apps/console is outside the ops-platform track; ConsoleLayout.tsx and the banners are being edited concurrently by the E3/E4 agent, so the link was not added here.
+* **Fix:** In the console (shell): a small `StatusLink`/`ServiceBanner` shown when the API fetch fails or returns 5xx (and as a plain footer link), pointing at `https://status.${domain}` where domain is the host of VITE_OWLETLY_API_URL with its first label (`api.`) stripped; mount it beside the other banners in ConsoleLayout.tsx; one vitest asserting the href. on-call.md §5 marks it pending.
+* **Links:** module `console (apps/console/src/shell)`
+
+### BUG-1262
+
+**Graduation rehearsal and game day have no recorded run on a current rehearsal stack** · 2026-12-23 · deploy/prod (rehearse.sh, gameday.sh) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** go-live §9 and the ADR-0026 confirmation record the scripts and their fake-driven tests, but no graduate.txt / gameday.txt from a real rehearsal stack; the local rehearsal images date from 2026-12-07 and predate the beta edge (rate limits, console gate switch, status page).
+* **Root cause:** Four image rebuilds plus the ~15-service stack did not fit beside the running beta build on this workstation (4 GB available, swap full, concurrent agents).
+* **Fix:** On a quiet machine: `deploy/prod/rehearse.sh up && rehearse.sh graduate && rehearse.sh down && rehearse.sh up && rehearse.sh gameday`; paste graduate.txt's summary into go-live §9 and the ADR note, the gameday rows into on-call.md §6 and the file into kb/logbook/incidents/.
+* **Links:** module `deploy/prod (rehearse.sh, gameday.sh)`
+
+### BUG-1263
+
+**Status page /api/probes lets anyone run arbitrary PromQL via a POST body** · 2026-12-23 · deploy/prod/status (site.caddy) · **S2** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** `curl -X POST -d 'query=<PromQL>' https://status.<domain>/api/probes` returns the result of that query from VictoriaMetrics — every metric and label (tenant slugs, business counters, postgres, backup, standby state) — anonymously, ungated, uncached and without a rate limit. Reproduced with victoriametrics v1.157.0 and the owletly-edge-test:local binary using the real site.caddy.
+* **Root cause:** `rewrite * /vm/api/v1/query?query=probe_success...` fixes only the URI and the handle accepts every method; VictoriaMetrics' /api/v1/query reads `query` with Go's FormValue, which takes the POST body's value before the URL's. The test 'no other VictoriaMetrics path' only tries a GET on another path.
+* **Fix:** In deploy/prod/status/site.caddy replace `handle /api/probes` with a named matcher `@probes { path /api/probes; method GET HEAD }`, `handle @probes {...}` and `respond 405` for other methods on that path (optionally `request_body { max_size 0 }` inside); extend test_status_page_renders with a POST `query=` against a fake upstream that echoes the form value it received (or the real VM image), asserting the fixed query wins; correct the 'cannot ask anything else' sentences only once the fix is in.
+* **Links:** module `deploy/prod/status (site.caddy)`
+
+### BUG-1264
+
+**Status page answers HTTP 500 with an empty body while VictoriaMetrics is unreachable** · 2026-12-23 · deploy/prod/status (site.caddy, index.html) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** With VictoriaMetrics stopped (deploy restart, OOM kill, monitoring network fault) `GET https://status.<domain>/` is a blank 500; Caddy logs `executing "/" at <httpInclude "/api/probes">: error calling httpInclude: http 502`. The 'Status unknown: monitoring is not reporting' headline is never shown in this case. Reproduced with the owletly-edge-test:local binary.
+* **Root cause:** Caddy's templates `httpInclude` fails on any sub-request status >= 400; reverse_proxy's dial failure becomes a 502 with no handle_errors for it.
+* **Fix:** Add to site.caddy a `handle_errors` scoped to /api/probes that answers 200 `{"status":"error"}` (the template already maps a non-success status to 'unknown'), or a `handle_response` fallback; add a test case that runs the page with the upstream down and asserts 200 + data-state="unknown".
+* **Links:** module `deploy/prod/status (site.caddy, index.html)`
+
+### BUG-1265
+
+**rehearse.sh graduate has no exit trap: an early failure leaves graduate.txt without a verdict line** · 2026-12-23 · deploy/prod (rehearse.sh) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** If a command fails under `set -e` before finish_graduate (docker volume rm of a never-created volume, `compose up --wait` timeout, gen-secrets --rotate error, the two-step enrolment curl), the script exits without writing GRADUATION REHEARSAL FAILED, so the record (which go-live §9 asks to paste) can look like an incomplete-but-clean run.
+* **Root cause:** finish_graduate is called only at the end of graduate() and from one early return; no `trap ... EXIT`.
+* **Fix:** `trap` an ERR/EXIT handler in graduate() that appends 'FAIL aborted at: <last command>' and the FAILED line to graduate.txt (the fake test can assert it by making one fake command exit 1).
+* **Links:** module `deploy/prod (rehearse.sh)`
+
+### BUG-1266
+
+**gen-secrets.sh --rotate dropped every setting outside its template (go-live §10 step 7 would lose SMTP, alert chain, platform credentials)** · 2026-12-23 · deploy/prod (gen-secrets.sh) · **S2** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After `gen-secrets.sh --rotate` the env file kept only the SETTINGS the template lists plus new secrets: OWLETLY_SMTP_URL/PASSWORD, OWLETLY_ALERT_SMTP_*, OWLETLY_ALERT_BACKUP/SPONSOR_EMAIL_TO, OWLETLY_MONITOR_MAIL, OWLETLY_PG_*, OWLETLY_BACKUP_DIR, OWLETLY_HTTP(S)_BIND, OWLETLY_CADDY_GLOBAL, OWLETLY_PROBE_MODULE were gone. On the rehearsal, Caddy came up on 0.0.0.0:80/443 asking Let's Encrypt and ZeroSSL for *.owletly.test; on a server the platform credentials (D-1676) and the mail would vanish silently at graduation.
+* **Root cause:** The rotate branch rebuilt the file from SETTINGS+SECRETS and carried over only lines whose key is in SETTINGS; the existing test only used a template key (OWLETLY_ALERT_TELEGRAM_CHAT_ID).
+* **Fix:** Carry over every `KEY=value` line that is not a SECRET: template keys replaced in place, others inserted before the generated-secrets header (deploy/prod/gen-secrets.sh). Test extended with hand-added keys; deploy.md step 4 and go-live §10 step 7 tell the operator to `diff .env.rotated-<time> .env` (secrets only). Found by the first graduation rehearsal run, fixed the same day; the second run passed.
+* **Links:** module `deploy/prod (gen-secrets.sh)`
+
+### BUG-1267
+
+**owletly-web image build failed: brand/legal-entity.json not in the build context** · 2026-12-23 · deploy/prod (web.Dockerfile, web.Dockerfile.dockerignore) · **S2** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** `docker build -f deploy/prod/web.Dockerfile` (CI release and the rehearsal) failed in `npm run build -w @owletly/site`: UNRESOLVED_IMPORT '../../../brand/legal-entity.json' in apps/site/src/content.ts.
+* **Root cause:** apps/site started importing brand/legal-entity.json (alpha plan CF-02); the dockerignore allow-list and the build-stage COPY lines did not include brand/.
+* **Fix:** `!brand/legal-entity.json` in the dockerignore and `COPY brand/legal-entity.json brand/` in the build stage; new test test_web_dockerignore_covers_imports scans every out-of-directory import of apps/* and packages/* against both.
+* **Links:** module `deploy/prod (web.Dockerfile, web.Dockerfile.dockerignore)`
+
+### BUG-1268
+
+**Game-day record file not filed in kb/logbook/incidents/** · 2026-12-23 · kb/logbook/incidents · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** on-call.md §6 holds the rows and findings; the plan wants the full gameday.txt in kb/logbook/incidents/ as well.
+* **Root cause:** kb/logbook/incidents/ is not in this track's files.
+* **Fix:** Copy /tmp/claude-1000/-home-shino-WORK-patiHash-Project-SOLA/0e87446d-afaf-437c-a7e5-f53a7600d15c/scratchpad/gameday-2026-12-23.txt (and graduate-2026-12-23.txt) into kb/logbook/incidents/ as a game-day record (not an INC- postmortem) and link from on-call.md §6.
+* **Links:** module `kb/logbook/incidents`
+
+### BUG-1269
+
+**sales and shield hard-code pepper_version = 1 after the pepper gained versions** · 2026-12-23 · sales, shield · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After `secrets.sh rotate pepper` (OWLETLY_PII_PEPPER=2:<new>,1:<old>) sales.order.* events carry phone_hmac derived with the new pepper but labelled pepper_version 1; shield's network tables (netSignals, netRecordOutcome, erase result) stamp every key version 1 and shield.phoneKeyOf compares against its own constant, so pre-rotation network history can never be matched or re-keyed (ADR-0010 §4 dual read is not built there).
+* **Root cause:** services/core/internal/modules/sales/domain.go:61 `pepperVersion = 1` and services/core/internal/modules/shield/domain.go:23 `const pepperVersion = 1` were written when config had no version (the crm constant of the same kind was replaced in this batch).
+* **Fix:** Read d.Config.PIIPepperVersion in both modules (sales/events.go:199, shield/events.go:66, shield/store.go:1054, shield/erase.go:98 and the seed) and give shield a network-table rewrap that re-derives from tenant tables (sales orders) like crm/pepper.go; until then accounts-and-secrets.md §5 marks pepper rotation as on-compromise only.
+* **Links:** module `sales, shield`
+
+### BUG-1270
+
+**core and web Dockerfiles' base images are not pinned by digest** · 2026-12-23 · deploy · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** services/core/Dockerfile (golang:1.27.5-alpine, alpine:3.24) and deploy/prod/web.Dockerfile (caddy:2.11-builder-alpine, node:24-alpine, caddy:2.11-alpine) pull by tag; a moved tag changes the release build silently.
+* **Root cause:** Both files are outside the ops-platform track (core and web owners); images.sh covers only backup and brain Dockerfiles.
+* **Fix:** Write each FROM as an `ARG <NAME>_IMAGE=<name>:<exact tag>` with a digest (as services/brain/Dockerfile now does), add the two files to the default list in deploy/prod/images.sh and run `images.sh bump`.
+* **Links:** module `deploy`
+
+### BUG-1271
+
+**OWLETLY_MAIL_VERSION no longer applies to the stack's mail slot** · 2026-12-23 · deploy (mail slot) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** deploy/prod/mail/compose.yml now pins ghcr.io/docker-mailserver/docker-mailserver:17.0.0@sha256:… literally (a variable default could un-pin it); deploy/mail/test/live.sh still reads ${OWLETLY_MAIL_VERSION:-17} and may test a different image than the stack runs.
+* **Root cause:** The digest pin requires a literal reference; live.sh (notifications engineer's file) was not touched.
+* **Fix:** Have deploy/mail/test/live.sh read the image reference from deploy/prod/mail/compose.yml (or pin the same reference) and drop OWLETLY_MAIL_VERSION from any docs that mention it.
+* **Links:** module `deploy (mail slot)`
+
+### BUG-1272
+
+**Docs outside the track still describe the JWT kid and pepper rotation as unbuilt or in the old form** · 2026-12-23 · kb (security.md, .env.example) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** kb/architecture/security.md §3.1 row (line ~264) and §6 secrets table (lines ~686-687) and the OWLETLY_JWT_SECRET / OWLETLY_PII_PEPPER comments in deploy/prod/.env.example and the root .env.example do not mention the ring formats `<kid>:<secret>,<old kid>:<old secret>` and `<version>:<pepper>,<old version>:<old pepper>`.
+* **Root cause:** Those files belong to other tracks; this batch documented the formats in deploy.md §1.3, accounts-and-secrets.md §5/§7 and config.go.
+* **Fix:** One-line updates pointing at deploy.md §1.3 and secrets.sh rotate\|retire.
+* **Links:** module `kb (security.md, .env.example)`
+
+### BUG-1273
+
+**ActualText spans closed after ET/Q gave poppler zero-height words and a bottom-up reading order** · 2026-12-23 · platform/pdf · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** pdftotext on a rendered Mushak-6.3 listed the page footer first and every word with a 1 pt wide, 0 pt high box; -layout output was scrambled (the in-house ExtractText, which the goldens use, was unaffected, so the tests did not catch it).
+* **Root cause:** Text() wrote '/Span <<ActualText>> BDC q BT … ET Q EMC'; poppler replays the span text at EMC using the then-current graphics state, which Q had restored to one with no font and size 0.
+* **Fix:** BDC now opens inside BT and EMC closes before ET and Q (pdf.go Text); verified with pdftotext -bbox / -layout.
+* **Links:** module `platform/pdf`
+
+### BUG-1274
+
+**Rendered PDF bytes were not deterministic across renders** · 2026-12-23 · platform/pdf · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Two renders of the same invoice could differ byte for byte, so the sha256 stored in billing.invoice_documents and the 'pure function of the invoice' assumption (racing renders write the same bytes) did not hold.
+* **Root cause:** Doc.Bytes ranged over the fontIDs map when writing the Type0/CIDFont/descriptor/FontFile2/ToUnicode objects, so object numbering depended on map iteration order.
+* **Fix:** Fonts are written in face order; TestTextRoundTripsThroughExtractText asserts byte-identical re-renders.
+* **Links:** module `platform/pdf`
+
+### BUG-1275
+
+**Subset font program lacked cmap and OS/2** · 2026-12-23 · platform/pdf · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** A strict TrueType parser (go-text/typesetting's ParseTTF, and potentially some viewer/print pipelines) refused the embedded FontFile2 with 'missing table cmap'; poppler tolerated it.
+* **Root cause:** subset() kept only the tables the PDF spec lists as required for FontFile2.
+* **Fix:** cmap and OS/2 are kept (2.7 KB and 0.4 KB before Flate); TestSubsetKeepsIdsAndMetrics parses the subset and checks ids, advances and outlines.
+* **Links:** module `platform/pdf`
+
+### BUG-1276
+
+**The Mushak-6.3 PDF is linked, not attached, to the invoice e-mail** · 2026-12-23 · notify (billing e-mail template billing_invoice_issued) · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The task asks for the PDF to be attached to the invoice e-mail. The e-mail is notify's billing_invoice_issued template, fed from the billing.invoice.issued event; contracts.Notice has no attachment field and the e-mail channel sends text only. Today the owners receive a separate notice (generic_alert) with both download links, and the invoice JSON carries document_url.
+* **Root cause:** notify's contract and templates are outside this track's files; adding an attachment or the document_url to that template needs a notify change (and document_url in the billing.invoice.issued payload, events.go).
+* **Fix:** Follow-up for the notify track: add document_url / document_urls to InvoiceEvent and to the billing_invoice_issued template (one line each), or add an attachments field to contracts.Notice and the e-mail channel and have billing's document job send the PDF bytes.
+* **Links:** module `notify (billing e-mail template billing_invoice_issued)`
+
+### BUG-1277
+
+**Embedded subset fonts carry no subset tag in /BaseFont and /FontName** · 2026-12-23 · platform/pdf · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** pdffonts on a rendered Mushak-6.3 lists NotoSans and NotoSansBengali with 'sub no' although only the used glyphs keep outlines; a strict PDF validator (veraPDF, Acrobat preflight) reports a subset font without the required tag. Poppler, browsers and Acrobat render it fine.
+* **Root cause:** pdf.go writeFont uses f.pdfName() ('NotoSans') for /BaseFont and /FontName; PDF 32000-1 §9.6.4 requires a subset's name to be a six-uppercase-letter tag, '+', then the font name (e.g. 'AAAAAA+NotoSans').
+* **Fix:** Prefix both names with a fixed or hash-derived six-letter tag (deterministic, so byte-identical re-renders hold); assert it in TestTextRoundTripsThroughExtractText.
+* **Links:** module `platform/pdf`
+
+### BUG-1278
+
+**Owners' document notice prints '()' when the invoice has no form reference** · 2026-12-23 · billing (mushak.go documentReady) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** For a Bangladesh invoice issued by an unregistered issuer (tax status not_registered: title 'Invoice', no Mushak-6.3), the generic_alert body reads 'The PDF of your Owletly invoice OWL-BD-… () is ready' and the Bangla body likewise.
+* **Root cause:** documentReady formats '(%s)' with inv.Tax.Form unconditionally; the Form is empty on a plain invoice.
+* **Fix:** Omit the parenthesised form when inv.Tax.Form is empty (one helper in mushak.go); extend TestBangladeshInvoiceGetsItsMushakDocument or TestInvoiceDocumentMapsTheTaxSnapshot with a not_registered case.
+* **Links:** module `billing (mushak.go documentReady)`
+
+### BUG-1279
+
+**Legal drafts described a Bangladesh licensee that sells, invoices and operates Owletly in Bangladesh** · 2026-12-23 · kb/legal/drafts (terms-of-service.md §1.2, §6.2; privacy-policy.md §1.1, §5.2) · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The drafts said Bangladeshi subscriptions are sold and invoiced by a Bangladesh licensee in its own name and that a local operations partner runs Owletly in Bangladesh; nothing in the build does that since D-1675 (Lumetrix sole owner and issuer on both rails, D-1697/D-1698; a collection agent is only a line on the invoice, ADR-0028).
+* **Root cause:** Drafts written 2026-12-07 before D-1675 and ADR-0028 settled the entity question.
+* **Fix:** Clauses rewritten to the build: Lumetrix sells and invoices everywhere; a Bangladesh-registered collection agent, if appointed, is named on the invoice only and is a payment recipient in the privacy policy, not an operator. NOTEs record D-1675 and the open CF-01 (D-1694).
+* **Links:** module `kb/legal/drafts (terms-of-service.md §1.2, §6.2; privacy-policy.md §1.1, §5.2)`
+
+### BUG-1280
+
+**Privacy policy said the Meta Conversions API is off unless switched on** · 2026-12-23 · kb/legal/drafts/privacy-policy.md §5.3 (closer CAPI) · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** §5.3 read "only if the business switches it on" and named only confirmed orders; closer's Conversions API is on by default (capi_mode meta_sources, flag closer.capi) and sends Purchase (placed or confirmed per capi_purchase_on), InitiateCheckout and LeadSubmitted with hashed shopper details.
+* **Root cause:** The same omission as BUG-1139 on the platform side of the policy.
+* **Fix:** §5.3 rewritten to the default-on behaviour with the three events and the hashing; NOTE cites closer/capi.go. The shop's own privacy template fixed under BUG-1139.
+* **Links:** module `kb/legal/drafts/privacy-policy.md §5.3 (closer CAPI)`
+
+### BUG-1281
+
+**Privacy policy retention rows did not match the build** · 2026-12-23 · kb/legal/drafts/privacy-policy.md §9; data-deletion.md · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The table promised deletion 90 days after a lapsed subscription (nothing deletes a workspace for non-payment; only the owner's E7 closure deletes, 30 days after confirmation), server logs "archived for up to 1 year" (never archived), backups overwritten within 14 days (OWLETLY_BACKUP_KEEP_WITHIN is 14 or 30 days), and 90-day call recordings (shield.voice_calls stores the transcript and corrected address, no recordings).
+* **Root cause:** Rows drafted from the plan rather than the code; the retention schedule (E16) and E7 landed later.
+* **Fix:** Rows corrected to the build with upper bounds; data-deletion.md gained the owner export and closure section (what is kept and why, from identity export.go / close.go and security.md §6.7); NOTE ties the numbers to retention-schedule.md rows R15, R17-R19.
+* **Links:** module `kb/legal/drafts/privacy-policy.md §9; data-deletion.md`
+
+### BUG-1282
+
+**Terms §6.5 promised payment reminders and a pay link by email; dunning notices are console-only** · 2026-12-23 · billing (dunning notices, billing.md §3.3) / kb/legal/drafts/terms-of-service.md §6.5 · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The terms said reminders are sent on the due date and 3 and 7 days later and that a suspended merchant can pay from the link in the reminders. As built, dunning reminders are in-console notices and the suspended owner sees the invoice and pay link at sign-in (contracts.SuspendedPayment); billing mails invoice documents and token balances through notify but not the dunning reminders.
+* **Root cause:** The 2026-12-07 NOTE deferred §6.5 to alpha-plan E3 (own mail); notify exists since ADR-0026 but the dunning path was never wired to it.
+* **Fix:** Draft text corrected to the build (reminders in the workspace; the pay link shown at sign-in; no deletion for non-payment). Engineering gap reported: send the dunning reminders through notify as well, then add "and by email" to §6.5.
+* **Links:** module `billing (dunning notices, billing.md §3.3) / kb/legal/drafts/terms-of-service.md §6.5`
+
+### BUG-1283
+
+**accounts-and-secrets A12 row and §1 checklist omit the security@ mailbox** · 2026-12-23 · kb/runbooks/accounts-and-secrets.md (A12, §1 Mailboxes) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The role-mailbox list reads privacy@, support@, postmaster@, abuse@, alerts@, no-reply@; the site's security.txt, /legal/security and the acceptable-use draft name security@owletly.com, and deploy/mail/setup.sh already creates it. The custodians' checklist would set the mailboxes up without it.
+* **Root cause:** The list predates E11; setup.sh was updated, the runbook rows were not.
+* **Fix:** Add security@ to the A12 row and the §1 Mailboxes line (not edited by this track; the owner of accounts-and-secrets.md should).
+* **Links:** module `kb/runbooks/accounts-and-secrets.md (A12, §1 Mailboxes)`
+
+### BUG-1284
+
+**Acceptable-use draft still carried TODO mailboxes for security and abuse reports** · 2026-12-23 · kb/legal/drafts/acceptable-use.md §7, §9 · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** §7 pointed vulnerability reports at "[TODO: security@owletly.com]" and forbade any security testing without written permission; §9 had "[TODO: abuse@owletly.com or support email]". The site now publishes security@ and a disclosure policy that authorises good-faith research within its rules.
+* **Root cause:** Addresses undecided when drafted; the disclosure policy did not exist.
+* **Fix:** §7 links the disclosure page and names security@; §9 names abuse@; NOTE records the decided addresses and the setup.sh step.
+* **Links:** module `kb/legal/drafts/acceptable-use.md §7, §9`
+
+### BUG-1285
+
+**Privacy policy left the Singapore hosting provider as a TODO after D-1688** · 2026-12-23 · kb/legal/drafts/privacy-policy.md §5.2, §7.2 · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** "[TODO: server provider], Singapore" and "[TODO: hosting provider]" while D-1688 fixed OVHcloud Singapore.
+* **Root cause:** Decision taken after the draft.
+* **Fix:** OVHcloud named in both places; the object-storage and second-server TODOs remain founder facts.
+* **Links:** module `kb/legal/drafts/privacy-policy.md §5.2, §7.2`
+
+### BUG-1286
+
+**Terms and shopper-footer drafts still described decided features as not yet built** · 2026-12-23 · kb/legal/drafts/terms-of-service.md §4.2, §5.1, §5.4, §7; shopper-page-footer.md §1; data-deletion.md (NEW-16); README conflicts 3a, 10, 13 · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Two-step sign-in "once it is available" (built, owner_two_step per D-1682); usage display "[TODO: true once usage counting is built]" (billing.usage.near/over exist); the §7 NOTE said per-module billing and pro-rata upgrades must be built (built 2026-12-07, billing.md §3.11); the pricing page URL TODO (owletly.com/pricing exists); the footer table marked identity number, complaint contact, terms/refund/privacy/delivery policies as "to build" (built 2026-12-19, BUG-0600) and B-08 gating as "to change" (built 2026-12-07); README conflicts 3a, 10 and 13 still said engineering must build what is built.
+* **Root cause:** The drafts froze the 2026-12-05 build; the README row asked for the walk before publishing.
+* **Fix:** Each statement rewritten to the build with a dated NOTE; README conflicts 3a, 10, 13 marked done; README row rewritten with what was corrected and what is still to check on the day.
+* **Links:** module `kb/legal/drafts/terms-of-service.md §4.2, §5.1, §5.4, §7; shopper-page-footer.md §1; data-deletion.md (NEW-16); README conflicts 3a, 10, 13`
+
+### BUG-1287
+
+**deploy/prod/tests shellcheck style check fails on rehearse.sh and run.sh (SC2015)** · 2026-12-23 · deploy/prod/rehearse.sh (graduate, lines 292-365), deploy/prod/tests/run.sh (lines 2093-2188, 2380-2414: graduate and gameday tests) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** OWLETLY_TEST_ONLY=shellcheck deploy/prod/tests/run.sh configs fails: shellcheck reports SC2015 (A && B \|\| C is not if-then-else) at eleven places in rehearse.sh and eight in run.sh, all in the E9 graduation rehearsal and E12 game-day additions; none in this track's scripts (the zap scripts pass).
+* **Root cause:** Other tracks' new shell uses `grep … && grep … \|\| { …; return 1; }` chains that shellcheck flags at info level, and the style test treats any finding as a failure.
+* **Fix:** Rewrite the chains as if/then or add `# shellcheck disable=SC2015` with a reason, in the E9 and E12 tracks.
+* **Links:** module `deploy/prod/rehearse.sh (graduate, lines 292-365), deploy/prod/tests/run.sh (lines 2093-2188, 2380-2414: graduate and gameday tests)`
+
+### BUG-1288
+
+**Stripe invoice footer is set once at customer creation and never updated when the issuer setting changes** · 2026-12-23 · billing (lifecycle.go ensureCustomer, legal_footer.go) / integrations/payment (no UpdateCustomer) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The legal line goes to Stripe only as invoice_settings[footer] in CreateCustomer. The ABN is empty today and the legal name is "Lumetrix"; once operators record the ABN or the full registered name in the billing `issuer` setting, every workspace whose Stripe customer already exists keeps the old footer on all later invoices, so the s 153 line is wrong on exactly the invoices the ABN was recorded for.
+* **Root cause:** payment.Provider exposes CreateCustomer only; billing has no hook on an `issuer` settings change and no per-invoice footer path.
+* **Fix:** Add UpdateCustomer (POST /v1/customers/{id}, invoice_settings[footer]) to the provider and call it for every tenant with a provider customer when the issuer setting changes (ops action or settings-save hook), or set the footer per invoice at finalisation; test both the Stripe form and the trigger.
+* **Links:** module `billing (lifecycle.go ensureCustomer, legal_footer.go) / integrations/payment (no UpdateCustomer)`
+
+### BUG-1289
+
+**zap-baseline.sh labels warnings-only targets `clean` because -I makes zap-baseline.py exit 0 on WARN** · 2026-12-23 · deploy/prod/tests/zap/zap-baseline.sh, zap-baseline.test.sh; kb/runbooks/security-testing.md §2.2 · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** With -I, zap-baseline.py exits 0 whenever fail_count is 0 (upstream: `elif (not ignore_warn) and warn_count > 0: sys.exit(2)` is skipped), so summary.md's Result column reads `clean` for a host with WARN alerts and the script's `2) result=warnings` branch never runs; the self-test's fake docker returns exit 2 for the site target, which real ZAP never does under -I, and the runbook defines `clean` as no alert above IGNORE.
+* **Root cause:** The result column is derived from the exit code while -I suppresses the WARN exit code.
+* **Fix:** Derive Result from the parsed FAIL-NEW/WARN-NEW counts (fails>0 → FAIL alerts, warns>0 → warnings, else clean; keep rc>=3 as error), make the fake docker exit 0 for the warnings-only target, and keep the runbook table consistent.
+* **Links:** module `deploy/prod/tests/zap/zap-baseline.sh, zap-baseline.test.sh; kb/runbooks/security-testing.md §2.2`
+
+### BUG-1290
+
+**README founder fact 4 says abuse@ is a role mailbox; setup.sh makes it an alias to postmaster@** · 2026-12-23 · kb/legal/drafts/README.md (fact 4), acceptable-use.md §9 NOTE · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The README says the decided addresses are in the A12 role-mailbox list; deploy/mail/setup.sh creates abuse@ as an alias to postmaster@ (line 9), not a mailbox, so whoever reads postmaster@ owns abuse reports.
+* **Root cause:** Wording drafted from the A12 list rather than setup.sh.
+* **Fix:** Say abuse@ is an alias to postmaster@ (or name who reads it) in the README and the acceptable-use NOTE.
+* **Links:** module `kb/legal/drafts/README.md (fact 4), acceptable-use.md §9 NOTE`
+
+### BUG-1291
+
+**Google Fonts stylesheet is render-blocking on the checkout and console pages** · 2026-12-23 · apps/checkout, apps/console (index.html; deploy/web headers allow fonts.googleapis.com) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Lighthouse (mobile, throttled) reports the fonts.googleapis.com css2 stylesheet as render-blocking on both apps: about 1.1 s of the checkout link's 3.3 s LCP and of the console sign-in's 1.8 s LCP (deploy.md §4.2 Lighthouse table, 2026-12-23). display=swap is already in the URL; the stylesheet request itself still blocks first paint.
+* **Root cause:** <link rel=stylesheet href=https://fonts.googleapis.com/css2…> in both index.html files is a synchronous external stylesheet on the critical path; preconnect helps the connection, not the blocking.
+* **Fix:** Load the Google Fonts stylesheet asynchronously (media=print + onload swap, or a preload with onload) with a noscript fallback, or self-host Inter and Hind Siliguri under /assets (the CSP already allows self; drop the fonts.googleapis.com/fonts.gstatic.com allowances in deploy/web/headers.ts once self-hosted). Re-run deploy/prod/load/lighthouse.sh afterwards.
+* **Links:** module `apps/checkout, apps/console (index.html; deploy/web headers allow fonts.googleapis.com)`
+
+### BUG-1292
+
+**Checkout page: the struck-through 'was' price fails the colour-contrast ratio** · 2026-12-23 · apps/checkout (cart line, faint foreground token) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Lighthouse accessibility 93 on the checkout link page: color-contrast fails on <span class="whitespace-nowrap tabular-nums line-through decoration-1 mr-1.5 text-fg-fa…"> (the previous price shown with a sale price).
+* **Root cause:** The faint foreground colour used for de-emphasised text is below 4.5:1 against the card background on the shopper page.
+* **Fix:** Use the muted (not faint) foreground token for the struck-through price, or keep faint only for decorative text that carries no information; verify with the lighthouse.sh run.
+* **Links:** module `apps/checkout (cart line, faint foreground token)`
+
+### BUG-1293
+
+**Checkout page: the totals <dl> holds elements other than <dt>/<dd> pairs** · 2026-12-23 · apps/checkout (totals block, <dl class="flex flex-col gap-2.5 text-sm">) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Lighthouse accessibility audit definition-list fails on the totals list of the checkout link page: the <dl> contains children that are not properly-ordered <dt>/<dd> groups (or div wrappers of them).
+* **Root cause:** Rows of the totals are rendered as elements other than <dt>/<dd> (or <div> wrappers) directly inside the <dl>.
+* **Fix:** Render each total as <div><dt>…</dt><dd>…</dd></div> inside the <dl>, or replace the <dl> with a list/table markup that matches the content.
+* **Links:** module `apps/checkout (totals block, <dl class="flex flex-col gap-2.5 text-sm">)`
+
+### BUG-1294
+
+**deploy.md §10 still says 'No edge rate limiting (stock Caddy has none)'** · 2026-12-23 · kb/runbooks/deploy.md §10 Limitations (edge track's text) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The limitations list claims there is no edge rate limiting, while §5 and security.md §2.1 document the Caddy rate_limit of beta E5 built 2026-12-23 and the load runbook relies on those limits.
+* **Root cause:** The §10 bullet predates E5 and was not updated when the edge limits landed.
+* **Fix:** Edge track: remove or reword the bullet (the owletly-web binary carries caddy-ratelimit; the limits are fixed in the Caddyfile and changing them is a web image release).
+* **Links:** module `kb/runbooks/deploy.md §10 Limitations (edge track's text)`
+
+### BUG-1295
+
+**Public sign-up unverifiable without a mailbox: no operator path to confirm an owner's address (E1)** · 2026-12-23 · identity · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Every e2e scenario that signs a workspace up failed ('sign-up did not return a new tenant and token'); in production, an owner whose verification email never arrives has no support path other than resend
+* **Root cause:** E1 withholds the console session until POST /auth/verify-email, but the only path to the token was the email; the suite and support had no lever
+* **Fix:** identity.verify_email operator action (audited, idempotent) + e2e SignUp fallback + identity.md; TestOperatorVerifiesEmail
+* **Links:** module `identity`
+
+### BUG-1296
+
+**KB drift after Track E: §10.3 port table, backups.md casing, migrate count, Caddy gate test** · 2026-12-23 · kb / tests · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** internal/modules/all, internal/platform/migrate and deploy/web/edge.test.ts failed against the new code
+* **Root cause:** Track agents added PrivacyOps, the Invoicing consumer in crm, four identity migrations and the OWLETLY_GATE_CONSOLE toggle without updating the living docs and the tests that pin them
+* **Fix:** Docs and tests updated as listed in fixes
+* **Links:** module `kb / tests`
+
+### BUG-1297
+
+**Standby drill abort tore down a standby that was never promoted when postgres was unreachable** · 2026-12-23 · deploy/prod/standby (standby.sh) · **S2** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** drill_abort decided on measure's recovery, which is 'down' when psql cannot connect, and took the teardown branch (compose down + docker volume rm) for the realistic pre-promotion failure (postgres not back after the restart with archiving off); a direct `promote --confirm --drill` was also torn down at a clean exit by the still-armed EXIT trap.
+* **Root cause:** 'unknown/down' was collapsed into 'promoted'; the trap was never disarmed on the direct promote path.
+* **Fix:** Fixed 2026-12-23 (found by the E8 reviewer): a drill_promoted flag set right before pg_ctl promote; teardown only when promoted or the database answers out of recovery; 'down' before promotion keeps the standby and its volume with a start-it-again message; cmd_promote disarms the trap unless cmd_drill drives it; the test fake drops pg.running on a failed up and the suite asserts KEPT and the direct-promote case (deploy/prod/tests/run.sh standby cases 3/3).
+* **Links:** module `deploy/prod/standby (standby.sh)`
+
+### BUG-1298
+
+**Raw-SQL fixtures in other packages' tests silently depend on the sales.orders / books.journal_entries column lists** · 2026-12-24 · all, books, platform/migrate · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Adding a NOT NULL column to sales.orders and books.journal_entries broke TestUsageCountersOnTheRealModules (all), TestBalanceTriggerRejectsUnbalancedEntryAtCommit and the locked-period raw insert (books), and the platform migration count in TestMigrationsIdempotent, none of which the stock/sales/books branch tests surface.
+* **Root cause:** Those tests write rows with hand-written INSERTs (and a hard-coded migration count) instead of the modules' own write paths or helpers.
+* **Fix:** Updated in this batch (branch_id = platform.default_branch_id($2); platform count 15 → 16). Longer term a shared test helper for seeding orders/entries would stop the drift.
+* **Links:** module `all, books, platform/migrate`
+
+### BUG-1299
+
+**pulse Campaigns, Funnel and Channels reports have no branch dimension** · 2026-12-24 · pulse · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Only GET /orders and GET /overview take branch_id (as the plan asked); /campaigns, /funnel and /channels always report the whole workspace, and the daily KPI cache keeps no branch split.
+* **Root cause:** The plan scoped the branch filter to orders and profit; ad spend, chats and carts are not attributable to an outlet.
+* **Fix:** Out of scope for B1; if an outlet-level campaign view is wanted, aggregate from order_economics by branch like branchKPIRange does.
+* **Links:** module `pulse`
+
+### BUG-1300
+
+**The demo seed only takes an order at CTG when the outlet can serve it at seed time** · 2026-12-24 · sales · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Every fourth demo order goes to the CTG branch only if the picked products are available at the CTG warehouse when the seed runs; otherwise it quietly falls back to the main branch, so the number of CTG demo orders varies with the stock seed's opening quantities.
+* **Root cause:** Seeded orders are reserved and shipped at seed time whatever their backdated date, and insufficient stock at the branch warehouse would fail the walk.
+* **Fix:** Acceptable for the demo (the branch filters still have data); raise the CTG opening stock in stock/seed.go if more outlet orders are wanted.
+* **Links:** module `sales`
+
+### BUG-1301
+
+**POST /moves branch_mismatch guard checks only the first line's warehouse** · 2026-12-24 · stock · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/stock/moves with branch_id=CTG and two lines, the second naming MAIN's warehouse, is accepted (201) and the whole operation plus its moves are recorded under CTG; the docs and SDK comment say the line is refused with 422 branch_mismatch.
+* **Root cause:** CreateOperation compares the branch only with the single `wh` planManual returns, and planManual's setWH keeps the first stock location's warehouse it sees (services/core/internal/modules/stock/service_inventory.go, CreateOperation and planManual).
+* **Fix:** Collect every planned move's from/to warehouse (via Location.WarehouseID) in planManual and refuse any that belongs to a branch other than the explicit one; add a two-line case to TestOperationsCarryTheirBranch.
+* **Links:** module `stock`
+
+### BUG-1302
+
+**Return fee from shield.parcel.returned posts under the default branch regardless of the order's branch** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A CTG order whose return is reported by shield.parcel.returned before sales.order.returned books its courier return charge (Dr RTO loss) under the default branch, so the CTG P&L understates its cost and MAIN's overstates it; the same order returned via the sales event lands in CTG.
+* **Root cause:** onParcelReturned (services/core/internal/modules/books/events.go:482) passes nil as the branch to bookReturnFee while orderClosed passes f.BranchID; both postings share refReturnFee(orderID) as idempotency key so the first one wins.
+* **Fix:** Resolve the branch in onParcelReturned from the order's invoice (books.invoices.branch_id, already looked up there for the label) and pass it; cover with a case in TestEntriesCarryTheirBranch.
+* **Links:** module `books`
+
+### BUG-1303
+
+**B1 entitlement/billing-copy fix not done** · 2026-12-24 · billing · **S3** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** After B1, branches exist for every workspace without a plan gate, yet pricing_v2.json:176 lists `branches_and_warehouses` only on erp_pro, catalog.go:735-737 sells "owlERP POS & branches" as coming soon with "several branches" copy, and site/console show "Branches and warehouses" as a plan feature; the plan's B1 row required the copy to match what exists and a billing copy test. Not mentioned in the builder's report.
+* **Root cause:** Sub-task of the B1 row ("Plus the entitlement fix") was skipped.
+* **Fix:** Decide whether branches are a paid entitlement (then gate POST /v1/stock/branches on it) or free (then drop `branches_and_warehouses` from erp_pro / reword), reword the pos module's description to POS only, and add the billing copy test the plan asked for.
+* **Links:** module `billing`
+
+### BUG-1304
+
+**A branch P&L can carry revenue without its cost of sales when an order line ships from another branch's warehouse** · 2026-12-24 · stock, books, sales · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /orders with branch_id CTG and a line naming MAIN's warehouse ships from MAIN; stock records the commit under MAIN (operationBranch takes the warehouse's branch) and books posts the COGS under MAIN while the invoice revenue posts under CTG.
+* **Root cause:** Order-driven operations are reported where the goods physically move (the warehouse's branch), which is correct for stock, while revenue follows the order; the two differ only when a line overrides the branch's default warehouse.
+* **Fix:** Documented this round (stock.md §3, books.md 0045 note, sales.md POST /orders) and offered as a decision row; B6 branch transfers are the way to sell another branch's stock with COGS in the selling branch. No code change.
+* **Links:** module `stock, books, sales`
+
+### BUG-1305
+
+**The site's pricing catalogue snapshot was edited by hand to the server's new copy** · 2026-12-24 · site · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** apps/site/src/pricing/catalog.snapshot.json carries the new ERP and POS summaries typed in rather than recorded from GET /public/v1/billing/catalog.
+* **Root cause:** The runbook regenerates the snapshot from a running API (npm run pricing:snapshot -w @owletly/site), which this batch may not start.
+* **Fix:** At the next release run `OWLETLY_PRICING_API=… npm run pricing:snapshot -w @owletly/site` and `pricing:check`; the text is identical to pricing_v2.json so the diff should be empty.
+* **Links:** module `site`
+
+### BUG-1306
+
+**An archived branch's warehouses stay live: operations and order lines that name them directly are still accepted, and they still count as locations** · 2026-12-24 · stock, sales, billing · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** PATCH /v1/stock/branches/{id} {archived:true} archives the branch but not its warehouses. POST /v1/stock/moves with warehouse_id of that warehouse (and no branch_id) succeeds and recordOperation stamps the archived branch (operationBranch takes w.BranchID with no archived check); a sales order line with that warehouse_id ships from it; CountUsage(locations) still counts the warehouse. stock.md §Branches promises "an archived branch takes no new warehouse, operation or order (branch_archived)", which only holds for an explicit branch_id.
+* **Root cause:** resolveBranch (422 branch_archived) runs only when the caller names a branch; the warehouse → branch path (operationBranch, stockLocation) and sales' explicit line warehouse never consult the branch's archived_at, and UpdateBranch's archive step does not archive or refuse live warehouses.
+* **Fix:** Either refuse archiving a branch while it has live warehouses (mirror branch_has_stock with a branch_has_warehouses check, or archive its warehouses in the same transaction once empty), or make operationBranch / stockLocation / sales line resolution return 422 branch_archived when the warehouse's branch is archived; then extend TestBranchCRUD and TestBranchesCountLocations with the archived-branch case, and align the stock.md sentence with whichever rule is chosen.
+* **Links:** module `stock, sales, billing`
+
+### BUG-1307
+
+**books accepts an unvalidated branch_id on manual entries, invoices and the Ledger port** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/books/entries (ManualEntryInput.branch_id), POST /v1/books/invoices (InvoiceInput.branch_id) and contracts.JournalEntryInput.BranchID take any UUID, including one that is no branch of the workspace; the entry and its lines carry it, so the company P&L includes them but no branch P&L ever shows them.
+* **Root cause:** branchOr(in.BranchID, tid) only substitutes the default branch for nil/uuid.Nil; books resolves no contracts.Branches port, so there is no existence or archived check (stock and sales both validate the explicit id).
+* **Fix:** Resolve contracts.Branches lazily in books (ports.Get, optional like elsewhere) and, when present, validate an explicit branch_id on the HTTP inputs and the port (400 branch_id not_found / 422 branch_archived), keeping the nil → default fallback; add a case to TestEntriesCarryTheirBranch with a fake port.
+* **Links:** module `books`
+
+### BUG-1308
+
+**Console API-key dialog cannot limit a key to branches** · 2026-12-24 · console/developer · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/identity/api-keys and the SDK (`CreateScopedKey.branch_ids`, `CreateApiKeyInput.branch_ids`) accept a branch limit, but `apps/console/src/modules/developer/components/CreateKeyDialog.tsx` offers no branch picker, so a branch-limited key can only be created through the API or SDK; a branch-scoped member with `identity.api_key.manage` (none exists today: branch_manager is denied `identity.api_key.*`) would be refused by the server for an unlimited key.
+* **Root cause:** B2 wired the key limit server-side and in the SDK; the dialog was left for a follow-up to keep the batch bounded.
+* **Fix:** Add a branch checklist to CreateKeyDialog shown when the workspace has a second branch (pre-ticked to the caller's own branches when /me carries `branch_ids`), send `branch_ids`, show the limit on the Keys page.
+* **Links:** module `console/developer`
+
+### BUG-1309
+
+**ops tester-workspace role list omits the branch roles** · 2026-12-24 · ops (apps/ops/src/lib/alpha.ts) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** `ROLES` in apps/ops/src/lib/alpha.ts is a static seven-role list; the ops create-tester-workspace form cannot give a tester member `branch_manager` or `cashier`, while the server (`ops/alpha.go`, which iterates `rbac.Roles`) accepts them.
+* **Root cause:** The ops app duplicates the role catalogue instead of reading GET /v1/identity/roles or the SDK `Role` type's members.
+* **Fix:** Either extend the static list (and give the tester-workspace action a `branch_ids` field) or derive the choices from the roles endpoint; tester workspaces are single-branch today so this is cosmetic until POS pilots need a scoped tester.
+* **Links:** module `ops (apps/ops/src/lib/alpha.ts)`
+
+### BUG-1310
+
+**Console API-key dialog role list omits branch_manager and cashier** · 2026-12-24 · console/developer · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** apps/console/src/modules/developer/lib/scopes.ts ROLE_CHOICES is a static seven-role list, so an owner cannot mint a key carrying the new branch roles from the console (the server, SDK Role union and GET /v1/identity/roles accept them); roleLabel() also falls back to the raw string for keys that carry them.
+* **Root cause:** B2 extended rbac.Roles and the SDK Role type but the developer module keeps its own role catalogue with help text.
+* **Fix:** Add branch_manager and cashier entries (with help text matching rbac.Descriptions) to ROLE_CHOICES, or derive the list from GET /v1/identity/roles; pairs naturally with the already-reported missing branch picker in CreateKeyDialog.
+* **Links:** module `console/developer`
+
+### BUG-1311
+
+**Console home page sales tile ignores the active branch** · 2026-12-24 · console/home (apps/console/src/pages/HomePage.tsx) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** `HomePage` calls `sales.stats(c, undefined, …)` so its Orders-today and channel-mix tiles are the workspace's even when the shell's branch switcher names a branch; the sales Orders page and Dashboard now follow the switcher. A branch-scoped member is unaffected (the server narrows their stats to their branches regardless).
+* **Root cause:** The home page mixes several modules' tiles and B2 only wired the branch into the five B1 pages plus the sales dashboard; the home tiles were left workspace-wide deliberately until the other modules' tiles (pulse overview, books) can follow the same selection together.
+* **Fix:** Pass the shell's active branch (`useBranchFilter('branch')`) into the home page's sales stats query (and the pulse overview tile, which already accepts `branch_id`), and label the tiles with the branch name.
+* **Links:** module `console/home (apps/console/src/pages/HomePage.tsx)`
+
+### BUG-1312
+
+**Sales returns read paths ignore the branch scope** · 2026-12-24 · sales · **S3** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A branch-scoped member or key (e.g. a CTG cashier with sales.read) can GET /v1/sales/returns/{id} for a MAIN order's return (200 with return/order numbers, refund_minor, reason, notes, lines) and GET /v1/sales/returns lists every branch's returns; only the return write paths (create, PATCH, receive, refund, reject) are refused with 403 branch_forbidden.
+* **Root cause:** services/core/internal/modules/sales/returns.go getReturn (:337) and listReturns (:347) call store.getReturn/listReturns (store.go:601, :669), which join sales.orders but never apply httpx.BranchScope.Check/Narrow; B2 put the check in the order loaders only, and returns are loaded through their own queries.
+* **Fix:** In store.getReturn return httpx.BranchScopeFrom(ctx).Check(o.branch_id) after scanning (select o.branch_id alongside returnCols), and in service.listReturns run Narrow(nil) and add `o.branch_id = ANY($n)` to store.listReturns; extend TestBranchScopedOrdersIsolation (cashier GET /returns and /returns/{id} of MAIN's return → 403 branch_forbidden, CTG's → 200, owner sees both) and update identity.md §8 / sales.md §11 ("returns" instead of "returns lists" in the covered list).
+* **Links:** module `sales`
+
+### BUG-1313
+
+**Books invoices and payments are workspace-wide for branch-scoped readers and undocumented as such** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A branch_manager (books.read via the viewer rule) lists and reads every branch's invoices (customer names, amounts, Mushak print) and payments through GET /v1/books/invoices, /invoices/{id}, /invoices/{id}/print, /payments although books.invoices.branch_id exists since B1 (migration 0045); identity.md §8 and books.md §11 do not list invoices/payments among the surfaces that are not yet branch-aware.
+* **Root cause:** B2 scoped journal entries, the P&L and the company-wide statements but left the invoice and payment documents untouched and out of the KB's not-yet list.
+* **Fix:** Either apply Narrow/Check on invoices (branch_id is on the row) and payments (through their invoice/order), with a case in TestBranchScopedLedgerIsolation, or add invoices and payments to the not-yet-branch-aware list in identity.md §8 and books.md until the books track picks them up.
+* **Links:** module `books`
+
+### BUG-1314
+
+**Stock locations and shield dispatch are not branch-aware and not listed as such** · 2026-12-24 · stock / shield (KB) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** GET /v1/stock/locations returns every warehouse's locations to a branch-scoped caller, and shield dispatch (shield.dispatch.* granted to branch_manager) is not narrowed to the branch's orders; neither appears in the not-yet-branch-aware lists of identity.md §8 / stock.md §10.
+* **Root cause:** B2's documentation of the unscoped surfaces covered products, prices, quants, stock levels, purchase orders, returns lists, pulse campaigns/attribution and crm only.
+* **Fix:** Narrow /stock/locations by the warehouse's branch (warehouses already carry branch_id) or document it, and add dispatch to the not-yet list until shield follows the order's branch.
+* **Links:** module `stock / shield (KB)`
+
+### BUG-1315
+
+**Sales returns were readable across branches: GET /sales/returns and /sales/returns/{id} joined the order but never checked its branch** · 2026-12-24 · sales · **S2** · Fixed
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A cashier scoped to the CTG branch could list and open MAIN's returns.
+* **Root cause:** B2 applied BranchScope to orders and stats but not to the returns read paths.
+* **Fix:** returns now carry the order's branch_id; the single read Checks it and the list Narrows by it; TestBranchScopedReturnsIsolation.
+* **Links:** module `sales`
+
+### BUG-1316
+
+**KB ADR index missed ADR-0028 and named 0028 as the next free number** · 2026-12-25 · kb · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** kb/README.md §3 listed ADRs only up to 0027 and said "Next free number: 0028", although kb/adr/0028-lumetrix-sole-owner.md exists. ADR-0001 says every ADR file must be in the index. §2.4 also said "28 files … 0001–0027".
+* **Root cause:** The ADR-0028 change (D-1675) added the file but not its index row.
+* **Fix:** Added the 0028 and 0029 rows, set the next free number to 0030 and the file count to 30 (kb/README.md).
+* **Links:** module `kb`
+
+### BUG-1317
+
+**Demo recordings carry the old POS catalogue copy and availability** · 2026-12-25 · apps/demo · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** apps/demo/fixtures/console.json and apps/demo/fixtures/ops.json still show the v1 'pos' module as coming_soon, listing modules ["stock"], with the old "…offline sales and cash sessions… (Phase 3)" text. ops.json also keeps the ERP summary "…; POS when it ships".
+* **Root cause:** The fixtures are recorded API answers; B3 changed the catalogue without re-recording them.
+* **Fix:** Re-record the demo fixtures against a core build that includes B3. They were left untouched because they are recordings, not sources.
+* **Links:** module `apps/demo`
+* **Note (2026-12-25):** The catalogue answers in apps/demo/fixtures/console.json and ops.json were refreshed to what core sells now (v1 pos available, switching pos, the B4 description; the ERP summary; the v2 'owlERP POS outlets' copy), guarded by apps/demo/src/recorded-copy.test.ts and described in runbooks/demo.md §5.
+
+### BUG-1318
+
+**ERP Pro feature label and v2 POS product still say POS is to come** · 2026-12-25 · billing / apps/console / apps/site · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The ERP summary now sells owlERP POS. But the v2 product 'pos' (POS outlet add-on) is still coming_soon with "(Phase 3)" and "offline sales". The ERP Pro feature `pos_one_outlet_when_available` is still labelled "One POS outlet when POS ships" (apps/console/src/modules/billing/lib/tokens.ts:568, apps/site/src/pricing/page.ts:96).
+* **Root cause:** B3 scope covered the v1 module and the ERP copy only. Outlet counting, and with it the v2 add-on, is B9.
+* **Fix:** In B9: make the v2 pos product available with outlet counting, rename or relabel the feature key, and refresh the site snapshot.
+* **Links:** module `billing / apps/console / apps/site`
+* **Note (2026-12-25):** The v2 product is 'owlERP POS outlets' without 'Phase 3' or offline_sales and pos_one_outlet_when_available reads 'One POS outlet included' (apps/console/src/modules/billing/lib/tokens.ts:568, apps/site/src/pricing/page.ts:96), proven by TestCatalogCopyMatchesWhatShipped; the add-on staying coming_soon is the founders' documented call (pos.md §13, billing.md).
+
+### BUG-1319
+
+**Overview §10.2 and data-model schema map rows are stale since B1/B2** · 2026-12-25 · kb/architecture · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** overview.md §10.2 still counts stock's Publishes as 13 (the manifest has 15, after B1's stock.branch.* events). data-model.md §1 still shows identity with 4 tables and 3 migrations (identity is at migration 0022, with membership_branches). I corrected only the stock and pos rows and noted in both places that the other rows were not recounted.
+* **Root cause:** These tables are recounted by hand and no test covers the per-module counts.
+* **Fix:** Recount every row from `go run ./cmd/owletly modules --json` and the migration files.
+* **Links:** module `kb/architecture`
+* **Note (2026-12-25):** overview.md §10.2 re-derived from the manifests (stock 17 events, pos 7 settings and 3 events; totals 95/419/82/155/184/182) and data-model's diagram recounted with connect and notify added; the new TestOverviewModuleTableMatchesManifests and TestDataModelSchemaMapMatchesMigrations (internal/modules/all) now fail on any stale row.
+
+### BUG-1320
+
+**pos till_account_code is not checked against books' cash account** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Cash sales post to books' account for the cash method (books setting payment_method_accounts.cash, 1101 by default). The session variance and posted cash movements use pos's till_account_code (1101 by default). If a merchant changes one setting and not the other, the two post to different accounts.
+* **Root cause:** Two settings in two modules hold the same fact, and books exposes no port for reading a method's account.
+* **Fix:** Either have books expose the method's account (a small Invoicing or Ledger addition) and drop the pos setting, or check the two match when a session opens. Documented in pos.md §8 for now.
+* **Links:** module `pos`
+* **Note (2026-12-25):** pos refuses to post against the till (open, close variance, posted movements, late-sale corrections) with 409 till_account_mismatch while till_account_code differs from books' cash account, read through the new optional contracts.MethodAccounts that books' Invoicing port implements (port_method_accounts.go). Opening a session checks it after the register's own checks (unknown register 404, another branch's 403). A refused late sale writes nothing and is held on the till with copy saying what to set. Proven by TestTillAccountIsBooksCashAccount (incl. the late-sale refusal and its later replay crediting 1102) and Manager.test.tsx.
+
+### BUG-1321
+
+**A sale paid with several methods cannot be refunded in full at the counter** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Returning a sale paid partly by card and partly by cash for its full value gives 422 refund_exceeds_method. A partial refund in one method returns the lines, so the rest of the money (the card part) can never be paid back through POS.
+* **Root cause:** ReturnInput takes one refund_method, and refundParts caps the refund at what that one method took. Sales' counter return consumes the returned lines, so no second return can carry the remainder.
+* **Fix:** Let a counter return split its refund across the sale's payment methods (for example a refunds[] list, or by default each method in proportion or newest first). Add an integration test for a full return of a split-paid sale.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed in the B3 review: refunds go back over the sale's payments newest first across methods or by an explicit refunds[] split (pos/sell.go refundOver), proven by TestRefundOverASplitSale and TestSplitSaleRefundedEveryWay.
+
+### BUG-1322
+
+**Cashiers can post journal entries to any account through POS cash movements** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** With only pos.sell, a cashier can call POST /v1/pos/sessions/{id}/cash-movements with kind in and any existing account_code, posting Dr till / Cr <revenue, equity, AR...> for any amount. Kind out posts Dr <any account> / Cr till.
+* **Root cause:** addMovement checks only that the account exists. Nothing restricts the account type or requires a books permission.
+* **Fix:** Restrict account_code to an allow-list (expense accounts for paid out, a configured set for paid in, never the till itself), or require books.journal.post for posted movements. Add a test.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed in the B3 review: posted cash movements reach only expense or cash_transfer_account_codes accounts, never the till, revenue, equity or receivables (pos/service.go movementAccountAllowed, 422 account_not_allowed), proven by TestMovementAccountAllowed and TestCounterReturnAndSessionClose.
+
+### BUG-1323
+
+**A cashier could switch on selling past the stock** · 2026-12-25 · rbac / pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The cashier role held pos.* and so pos.register.manage. A cashier could set allow_negative on their branch's registers, which removes the D-1680 refusal.
+* **Root cause:** The cashier grant was pos.*.
+* **Fix:** The cashier now gets explicit keys: pos.read, pos.sell, pos.return, pos.session.manage, plus the reads. The cashier no longer has pos.register.manage.
+* **Links:** module `rbac / pos`
+
+### BUG-1324
+
+**An oversell could escape the flag under concurrent sales** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Two allow_negative registers of one warehouse selling the last unit at the same time could both pass the pre-check, so neither sale was flagged oversold.
+* **Root cause:** The oversold check ran before the reservation, under a lock on the register only.
+* **Fix:** On allow_negative registers, oversold is now decided after the reservation, while the reservation holds the warehouse's quants locked: products now below zero are the oversold ones. Test: TestConcurrentOversellIsFlagged.
+* **Links:** module `pos`
+
+### BUG-1325
+
+**A cash refund was not bounded by the cash in the till** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A return could pay more cash out of the till than the session's expected cash.
+* **Root cause:** takeBack did not read the session's cash summary.
+* **Fix:** The cash part of a refund cannot exceed the expected cash; otherwise 422 insufficient_cash is returned before anything is written.
+* **Links:** module `pos`
+
+### BUG-1326
+
+**Counter sales relied on pos moving pending_verification orders on by hand** · 2026-12-25 · sales / shield · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** In verification_mode shield (with shield registered) or manual, a counter sale stopped at pending_verification and pos moved it on itself. No test covered this path.
+* **Root cause:** Sales' autoApprove did not know about counter sales.
+* **Fix:** Sales confirmTx approves a counter sale at confirmation (reason counter_sale). Shield's assessOrder skips counter sales. pos walks only the remaining steps. Tests were added in pos, sales and shield.
+* **Links:** module `sales / shield`
+
+### BUG-1327
+
+**The POS customer lookup put the phone number in the URL** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** GET /v1/pos/customers?phone= exposed customers' phone numbers to access logs and proxies.
+* **Root cause:** The lookup was designed as a GET.
+* **Fix:** Replaced by POST /v1/pos/customers/lookup with {phone} in the body.
+* **Links:** module `pos`
+
+### BUG-1328
+
+**The pricing page contradicted itself about POS** · 2026-12-25 · billing / apps/site / apps/console · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The ERP summary sold owlERP POS, while the v2 POS card said coming soon, '(Phase 3)' and 'offline sales', and the ERP Pro feature read 'One POS outlet when POS ships'.
+* **Root cause:** B3 had updated only the v1 module and the ERP summary.
+* **Fix:** The v2 product is renamed 'owlERP POS outlets', with a new summary (extra outlets; first outlet included in ERP Pro). offline_sales is dropped from pos_outlet. The label now reads 'One POS outlet included'. Changed in core pricing_v2.json, kb/product/pricing-v2.json and the site snapshot (3 currencies).
+* **Links:** module `billing / apps/site / apps/console`
+
+### BUG-1329
+
+**kb/product/pricing.md still says POS is coming soon** · 2026-12-25 · kb/product · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** pricing.md lines 131, 211, 227 and 316 say "POS (coming soon)", "1 POS outlet when POS ships", "POS outlet (coming soon, Phase 3)" and "later, when POS ships". The catalogue now sells owlERP POS, and ERP Pro reads "One POS outlet included".
+* **Root cause:** B3 updated pricing-v2.json, the site snapshot and the console and site labels, but not the readable pricing doc.
+* **Fix:** Rewrite those lines to match pricing_v2.json: owlERP POS is available, the first outlet is included in ERP Pro, extra outlets are coming soon until B9, and neither Phase 3 nor offline sales is mentioned.
+* **Links:** module `kb/product`
+* **Note (2026-12-25):** Already fixed: kb/product/pricing.md lines 131, 211, 227 and 316 now say owlERP POS is sold, 'one POS outlet included' and 'more outlets coming soon', with no 'Phase 3', 'when POS ships' or offline-sales wording.
+
+### BUG-1330
+
+**billing.md's B3 history entry contradicts the review fix** · 2026-12-25 · kb/architecture/modules/billing.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The 2026-12-25 history entry says the v2 POS outlet add-on and the pos_one_outlet_when_available feature 'stay as they are until B9'. In fact the product was renamed 'owlERP POS outlets', offline_sales was dropped and the label now reads 'One POS outlet included', as the §3 module table already says.
+* **Root cause:** The history entry was written before the review fixes and not updated.
+* **Fix:** Amend the entry to record the rename, the dropped feature and the new label.
+* **Links:** module `kb/architecture/modules/billing.md`
+* **Note (2026-12-25):** Already fixed: billing.md's 2026-12-25 B3 history entry records the rename to 'owlERP POS outlets', the dropped offline_sales and the 'One POS outlet included' label; its demo sentence now records the fixture refresh.
+
+### BUG-1331
+
+**An offline sale replayed after its shift closes goes into the wrong session** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A till that replays a queued sale after its session was closed records it in the register's currently open session, so that session's expected cash and variance include it. With no open session, it gets 409 no_open_session. sold_at is never compared with the session's opened_at.
+* **Root cause:** SaleInput carries no session_id, and sell always uses the register's open session.
+* **Fix:** For B4: send the till's session_id with the sale, and decide whether a late sale is attributed to its original closed session (posting the difference) or flagged for the manager. Document it in pos.md §8 now.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed in B4: a sale names its session (session_id) and sold_at must fall within it (pos/sell.go saleSession, soldWithin; sold_outside_session), a late sale lands in its own closed session and restates it, proven by TestSoldWithin and TestOfflineSaleReplay.
+
+### BUG-1332
+
+**A width class passed to an Input without adornments does not take effect** · 2026-12-25 · packages/ui (components/form.tsx Input) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** <Input className="w-16" /> without leading or trailing still renders full width: in the POS cart the quantity field filled the whole row.
+* **Root cause:** Without adornments, Input puts the caller's className on the <input> next to CONTROL's w-full. cn joins classes without merging, so which width wins depends on the order of the generated CSS.
+* **Fix:** Worked around in the POS (the input is wrapped in a sized span). The proper fix is for Input to drop its own w-full when the caller passes a width, or to merge classes with a tailwind-merge-style rule.
+* **Links:** module `packages/ui (components/form.tsx Input)`
+* **Note (2026-12-25):** packages/ui Input (without adornments) and Textarea drop their own w-full when the caller's className sets a width utility (controlClass in components/form.tsx), proven by packages/ui/src/components/form.test.tsx.
+
+### BUG-1333
+
+**A till whose access token expired while offline signs the cashier out when it reconnects** · 2026-12-25 · apps/console (POS app) / packages/sdk client onUnauthorized · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** After a long offline stretch, the first replay or refresh gets 401. The console's onUnauthorized clears the session, so the cashier is sent to the sign-in page mid-shift. The queue survives in IndexedDB and is sent after signing in again.
+* **Root cause:** The POS app uses the console client. Its 401 handler signs the member out, and nothing refreshes the token before the replay.
+* **Fix:** Proposed: refresh the token before replaying (or use longer-lived till sessions), and show 'Sign in again to send N sales' instead of a bare sign-in page.
+* **Links:** module `apps/console (POS app) / packages/sdk client onUnauthorized`
+* **Note (2026-12-25):** The till renews its token through switch-tenant once a tenth of its life has passed while online, and a sign-in that ran out offline keeps the till selling into its queue (RequireTillAuth, up to 72 h) with the sign-in page saying why once online (pos/lib/signin.ts, app/signout.ts reason till_session_expired). The lapse mark is the SDK auth store's own end (new optional AuthStore.endsAt: exp less the 30 s skew, packages/sdk/src/auth.ts), so the store dropping the session inside its skew window (any render or request in the last 30 s) counts as running out, not a sign-out (review finding). Proven by pos/lib/signin.test.tsx (the real store drops the session at exp-10s, offline gate keeps selling) and sdk auth.test.ts (endsAt).
+
+### BUG-1334
+
+**pos.session.closed carries the figures before a late sale restates the session** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** When an offline sale is replayed into a session that is already closed, the session's expected cash and variance are restated, but the pos.session.closed event already published keeps the old figures.
+* **Root cause:** No event is published for the restatement.
+* **Fix:** Proposed: publish pos.session.restated, or document that consumers must re-read the report. Nothing consumes the event yet; this is recorded as a limitation in pos.md §13.
+* **Links:** module `pos`
+* **Note (2026-12-25):** restateLate now publishes pos.session.restated with the session's restated expected cash and variance (manifest, event catalog §3.19, overview §10.2), proven by the assertions added to TestOfflineSaleReplay.
+
+### BUG-1335
+
+**apps/demo/vercel.json snapshot is stale after the console's camera=(self) Permissions-Policy** · 2026-12-25 · apps/demo / deploy/web · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** npm test -w @owletly/demo fails: scripts/lib/host.test.ts renderVercel snapshot mismatch (camera=() committed vs camera=(self) rendered)
+* **Root cause:** B4 changed POLICIES.console.permissions in deploy/web/headers.ts and regenerated deploy/web/hosts/console/* but not apps/demo/vercel.json, which is rendered from the console policy
+* **Fix:** Run npx vitest run -u in apps/demo, review the vercel.json diff and commit it with B4
+* **Links:** module `apps/demo / deploy/web`
+* **Note (2026-12-25):** Already fixed: apps/demo/vercel.json carries camera=(self) as rendered from the console policy; npm test -w @owletly/demo (scripts/lib/host.test.ts) passes.
+
+### BUG-1336
+
+**POS service worker serves a stale precached index.html to the whole console after a deploy** · 2026-12-25 · apps/console (vite.config.ts VitePWA, src/pos/lib/sw.ts) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A browser that opened /pos once keeps loading the old build on every console route until all tabs close; lazily loaded non-POS chunks of the old build 404 after a deploy and the page fails to load
+* **Root cause:** Scope '/' with navigateFallback index.html (precache, cache-first) and registerType prompt; the update prompt exists only in the POS register picker; there is no chunk-load-error recovery
+* **Fix:** Limit the navigation fallback to /pos (navigateFallbackAllowlist [/^\/pos/]) or scope the worker to /pos/, add a vite:preloadError reload handler, and document the worker in web-hosting.md
+* **Links:** module `apps/console (vite.config.ts VitePWA, src/pos/lib/sw.ts)`
+* **Note (2026-12-25):** Already fixed in the B4 review: the worker answers navigations under /pos only (apps/console/vite.config.ts:57 navigateFallbackAllowlist, directoryIndex null) and a gone chunk reloads once (src/app/chunkRecovery.ts), proven by precache.test.ts and chunkRecovery.test.ts and documented in web-hosting.md §6.
+
+### BUG-1337
+
+**A cashier can post a back-dated sale into any closed session, restating its count and pricing at an old instant** · 2026-12-25 · pos (sell.go saleSession/restateLate) / sales (PricedAt) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** POST /v1/pos/registers/{id}/sales with session_id of a weeks-old closed session and sold_at inside it is accepted as late: the manager's closed variance is restated, a 6990/till entry is posted, and lines are priced at that past instant (e.g. an ended promotion)
+* **Root cause:** Neither the age of a closed session nor PricedAt has a lower bound, and the restatement needs only pos.sell
+* **Fix:** Add a max offline age setting (refuse a late sale or PricedAt older than it with sold_outside_session) and/or require pos.session.manage to record a sale into a closed session
+* **Links:** module `pos (sell.go saleSession/restateLate) / sales (PricedAt)`
+* **Note (2026-12-25):** A late sale older than max_offline_hours is refused sold_too_long_ago (TestOfflineReplayBounds), and a back-dated sale of anyone without pos.register.manage is now priced now when it would cost more now, so it is refused price_changed and restates nothing (pos/sell.go backdatedPrice, sales' QuoteOrder honouring PricedAt), proven by TestBackdatedSaleIsNeverCheaperThanNow.
+
+### BUG-1338
+
+**Offline Mushak-6.3 receipts carry a provisional number the books never record; held sales remain printable** · 2026-12-25 · apps/console POS (receipt.ts, Sell.tsx ReceiptDialog) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A VAT invoice numbered <code>-P00001 is printed offline; after sync the sale gets another number and nothing links the two. A sale refused online (held) can still be printed
+* **Root cause:** The provisional receipt number is local only, and ReceiptDialog does not disable printing for status held
+* **Fix:** Store the provisional number on the sale (e.g. a SaleInput field persisted and shown on reprints), or print offline receipts as provisional cash memos rather than Mushak-6.3; disable printing for held sales
+* **Links:** module `apps/console POS (receipt.ts, Sell.tsx ReceiptDialog)`
+* **Note (2026-12-25):** Already fixed in the B4 review: the provisional number is sent and kept with the sale (migration 0005, on its receipt, found by ?number=, TestOfflineReplayBounds) and a held sale has no printable receipt (Sell.tsx ReceiptDialog), proven by the Sell.test.tsx case 'a sale the server refuses is held'.
+
+### BUG-1339
+
+**Windows tills cannot claim a USB receipt printer that has a vendor driver installed** · 2026-12-25 · apps/console/src/pos/lib/printer.ts (WebUSB) · **S4** · Open
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** On Windows, claimInterface fails for a printer whose installed driver already holds the device. The connect step reports 'Could not connect the printer' and receipts fall back to the print dialog.
+* **Root cause:** A WebUSB limitation: the OS driver owns the interface.
+* **Fix:** Documented in runbooks/pos.md §4 (use the WinUSB driver, or an Android/ChromeOS till).
+* **Links:** module `apps/console/src/pos/lib/printer.ts (WebUSB)`
+* **Note (2026-12-25):** A WebUSB platform limit (the OS vendor driver owns the interface): documented in runbooks/pos.md §4 (use the WinUSB driver or an Android or ChromeOS till), and receipts fall back to the print dialog.
+
+### BUG-1340
+
+**POS pay dialog keeps the looked-up customer's contact after the phone is changed** · 2026-12-25 · apps/console/src/pos/components/PayDialog.tsx · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Cashier looks up phone A (customer X found), then edits the phone to B and completes without pressing Find: the sale is recorded against contact X with X's name on the receipt and phone B.
+* **Root cause:** The phone Input's onChange only updates `phone`; `customer` (contactId, name) from the earlier find() is never cleared, and complete() merges it with the new phone.
+* **Fix:** Reset customer and lookup on phone change, or send contactId/name only when phone.trim() equals customer.phone; add a test.
+* **Links:** module `apps/console/src/pos/components/PayDialog.tsx`
+* **Note (2026-12-25):** Already fixed (BUG-1342): the found contact carries the number it was looked up by and goes with the sale only while the field holds that number (PayDialog.tsx complete), proven by the Sell.test.tsx case 'names the customer a lookup found only while the phone is the number looked up'.
+
+### BUG-1341
+
+**IndexedDB PosStore (atomic update) has no automated test** · 2026-12-25 · apps/console/src/pos/lib/db.ts · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The durable store the till relies on for unique provisional numbers, the device tag and the stock-take ledger is only exercised by a manual Playwright run; a regression in indexedDbStore.update would pass CI.
+* **Root cause:** All unit tests use memoryStore; no fake-indexeddb or browser test covers indexedDbStore.
+* **Fix:** Add fake-indexeddb (dev dependency, named and justified) or a vitest browser test that runs concurrent update() calls and the prefix list/clear against indexedDbStore.
+* **Links:** module `apps/console/src/pos/lib/db.ts`
+* **Note (2026-12-25):** Already fixed: apps/console/src/pos/lib/db.browser.test.ts runs indexedDbStore in a real Chromium (concurrent update() in one and two tabs, prefixes, a throwing change), and it runs here (3 tests pass).
+
+### BUG-1342
+
+**The POS payment dialog sent the first looked-up customer's contact with a different phone typed afterwards** · 2026-12-25 · apps/console/src/pos/components/PayDialog.tsx · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A cashier looked up one phone number (Find), then typed another without pressing Find. The sale went out with the first customer's contact_id and name and the second phone, so the sale was attributed to the wrong crm contact and the receipt printed the wrong name.
+* **Root cause:** The phone input's onChange only set the phone and never cleared the found customer, and complete() spread the stale customer into the sale.
+* **Fix:** The found customer now carries the number it was looked up by. A phone change clears it. complete() sends contact_id and name only while the field still holds that number. A lookup answered after the number changed is ignored. Covered by a test in Sell.test.tsx.
+* **Links:** module `apps/console/src/pos/components/PayDialog.tsx`
+
+### BUG-1343
+
+**A cashier can price a counter sale at an earlier instant through sold_at, bypassing the manager-only priced_at rule** · 2026-12-25 · services/core/internal/modules/pos (sell.go saleSession/soldWithin, pricing at sold_at) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A cashier without pos.register.manage sends a sale with a sold_at earlier in the open session, or with the session_id of a closed session from the last 72h and a sold_at inside it. The sale is priced at that instant, so an ended flash price or a price since raised is applied. In the open session nothing flags it. In a closed session it is recorded late and the session's cash is restated.
+* **Root cause:** Every counter sale is priced at its client-stated sold_at, bounded only by the session window and max_offline_hours. priced_at is restricted to managers, but sold_at reaches the same pricing path for anyone who can sell.
+* **Fix:** Product decision (open in pos.md §13). Cheapest mitigation: mark sales whose sold_at precedes the server's created_at by more than max_clock_skew_minutes as replayed or back-dated, and list them on the manager screen and in GET /pos/sales, like late and oversold sales. Alternatively, require the manager's permission for a sale that names a closed session.
+* **Links:** module `services/core/internal/modules/pos (sell.go saleSession/soldWithin, pricing at sold_at)`
+* **Note (2026-12-25):** A sale stated as sold earlier than now by a caller without pos.register.manage is priced now whenever it would cost more now (pos/sell.go backdatedPrice comparing sales' QuoteOrder at sold_at and now; sales quote now honours PricedAt), proven by TestBackdatedSaleIsNeverCheaperThanNow and TestCounterPricingTermsAndPricedAt.
+
+### BUG-1344
+
+**The POS payment dialog keeps the 'unknown customer' or 'lookup failed' message after the phone is changed** · 2026-12-25 · apps/console/src/pos/components/PayDialog.tsx · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The cashier presses Find for a number that is not a customer (404) or the lookup fails, then types another number. The help under the phone still says unknown customer (or lookup failed) for a number nobody looked up.
+* **Root cause:** changePhone clears the lookup message only when customer.query is set, and a failed or 404 lookup leaves customer empty.
+* **Fix:** Remember the query a message belongs to, or clear the message on any change to the phone after a lookup.
+* **Links:** module `apps/console/src/pos/components/PayDialog.tsx`
+* **Note (2026-12-25):** The payment dialog keeps the lookup's answer with the number it answers for and clears it once the phone differs (PayDialog.tsx), proven by the 404 case added to Sell.test.tsx.
+
+### BUG-1345
+
+**Session report by_method.count counts refund rows too** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** In GET /v1/pos/sessions/{id}/report, by_method[].count includes the refund rows of a method, so a session with one bKash sale and one bKash refund reports count 2. The new POS day counts payments only, so the two views disagree.
+* **Root cause:** store.methodTotals uses count(*) over pos.payments grouped by method, with no filter on kind.
+* **Fix:** Count with FILTER (WHERE kind = 'payment') and, if needed, add a separate refunds count. Update the SDK MethodTotal docs and the session report test.
+* **Links:** module `pos`
+* **Note (2026-12-25):** by_method.count now counts payments only and a new refund_count the refunds (pos/store.go methodTotals, SDK MethodTotal), proven by the by-method assertions added to TestCounterReturnAndSessionClose.
+
+### BUG-1346
+
+**ops.md §11 says ops consumes no contracts ports** · 2026-12-25 · ops (docs) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** kb/architecture/modules/ops.md §11 still says 'Ops consumes no `contracts` ports, so there are no port fakes'. In fact ops consumes Billing, Payments, ConnectOps, MetaPrivacy, APIKeyDirectory, PrivacyOps, FeedbackDesk, Academy and now POSDays, and its tests fake several of them.
+* **Root cause:** The text dates from before ADR-0021 and was never updated.
+* **Fix:** Reword §11 to list the port fakes the ops tests use.
+* **Links:** module `ops (docs)`
+* **Note (2026-12-25):** ops.md §11 now names the contracts ports ops resolves and the fakes its tests put in their place (and the B5 history row was moved back into the history table).
+
+### BUG-1347
+
+**data-model.md migration counts are stale for most schemas** · 2026-12-25 · kb (data-model) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The schema table counts 6 migrations for books, but books has 46. Several other rows are not recounted either, so the total of 90 understates the files.
+* **Root cause:** The rows are recounted only as modules are touched (the table itself notes 'not recounted since 2026-12-19'). I recounted pos only.
+* **Fix:** Recount every schema's migrations and total from the migration directories, ideally with a KB test that checks the counts.
+* **Links:** module `kb (data-model)`
+* **Note (2026-12-25):** Every schema-map row matches the migration files (books has 12 files; 46 is its highest migration number), and TestDataModelSchemaMapMatchesMigrations now checks tables, migrations and the Total for every schema.
+
+### BUG-1348
+
+**Held reference_taken sale: the in-app copy says to ring it up again, but a re-ring resends the same TrxID** · 2026-12-25 · pos (console POS app) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A sale held with 409 reference_taken tells the manager (in English and Bangla) to check the TrxID and ring it up again. 'Ring up again' and 'Send again' resend the same TrxID and get 409 again. Only 'Give up' and selling again help, which is what the runbook says.
+* **Root cause:** reringHeld and retryHeld in apps/console/src/pos/lib/queue.ts keep q.input.payments unchanged, and the Manager screen has no field to edit a payment reference. The i18n why.reference_taken text was written without that in mind.
+* **Fix:** Reword why.reference_taken in en and bn to match runbook §5 (Give up, then sell again with the right TrxID), or add a way to correct the reference of a held sale's wallet payment before re-ringing. Update the Manager.test.tsx assertion.
+* **Links:** module `pos (console POS app)`
+* **Note (2026-12-25):** Already fixed (BUG-1351): the copy matches runbook §5 and only Give up is offered for reference_taken (Manager.tsx GIVE_UP_ONLY), proven by the Manager.test.tsx case 'a sale held for a TrxID already recorded can only be given up'.
+
+### BUG-1349
+
+**The wallet TrxID once-only check can be raced from two registers** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Two counter sales with the same bKash or Nagad TrxID, committed at the same moment at two registers (for example two tills replaying their offline queues at once), are both recorded. The statement then confirms only one, and the other stays awaiting forever.
+* **Root cause:** sell.go runs store.walletRefTaken (EXISTS) under READ COMMITTED with no lock on the reference and no unique constraint. The sale transaction locks only the register row, so different registers are not serialised.
+* **Fix:** In the sale transaction, take pg_advisory_xact_lock(hashtextextended(tenant_id::text \|\| method \|\| upper(reference), 0)) for each wallet payment before the EXISTS check (in a fixed order, to avoid deadlocks). Add a concurrent integration test with two registers.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed (BUG-1352): the sale takes a transaction advisory lock per wallet TrxID in sorted order before the check (pos/store.go lockWalletRefs), proven by TestConcurrentTrxIDIsRecordedOnce.
+
+### BUG-1350
+
+**Statement-ref matcher misses a TrxID joined to its label by '-' or '.'** · 2026-12-25 · books · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A statement line 'TrxID-9KJ2M4X7Q1' or 'TrxID.9KJ2M4X7Q1' does not score the statement_ref hit, stays at 65 and is not auto-matched. The receipt stays awaiting until someone matches it by hand.
+* **Root cause:** hasWord splits only at whitespace and ':;,/\|#=()[]', so the label and the id form one word whose alnum form is not the reference.
+* **Fix:** Also split at '-' and '.', or treat a word whose alnum form ends with the reference after a label boundary as a hit. Add cases to TestScoreMatchStatementRef, keeping 'TRX9KJ2M4X7Q1' a miss.
+* **Links:** module `books`
+* **Note (2026-12-25):** Already fixed (BUG-1353): books' hasWord also cuts at '-', '.' and '_' except between digits (books/domain.go hasWord), proven by the 'TrxID after a dash/dot' cases of TestScoreMatchStatementRef.
+
+### BUG-1351
+
+**A reference_taken sale could only be resent unchanged (B5 review, fixed)** · 2026-12-25 · console (pos app) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A sale held for reference_taken told the manager to ring it up again. Send again and Ring up again both resend the same TrxID, which the server refuses again, so the manager could never fix it.
+* **Root cause:** retryHeld and reringHeld resend q.input as it is, and the copy was written as if a re-ring could change the TrxID.
+* **Fix:** The copy now matches runbook §5, and only Give up is offered for reference_taken (GIVE_UP_ONLY in Manager.tsx). Covered by tests.
+* **Links:** module `console (pos app)`
+
+### BUG-1352
+
+**A wallet TrxID could be recorded twice by concurrent sales (B5 review, fixed)** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Two tills replaying the same bKash TrxID at the same moment both passed the EXISTS check and both committed (reproduced: 3 of 3 sales recorded).
+* **Root cause:** walletRefTaken was a plain EXISTS under READ COMMITTED, with no unique index and no lock on the reference.
+* **Fix:** store.lockWalletRefs takes a transaction-scoped advisory lock per wallet TrxID (sorted, any case) before the check. Covered by TestConcurrentTrxIDIsRecordedOnce.
+* **Links:** module `pos`
+
+### BUG-1353
+
+**Statement matcher missed references joined by '-' or '.' (B5 review, fixed)** · 2026-12-25 · books · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Lines like 'TrxID-9KJ2M4X7Q1' or 'TrxID.9KJ2M4X7Q1' were not auto-matched. They fell back to a score of 65.
+* **Root cause:** hasWord split words only at spaces and : ; , / \| # = ( ) [ ].
+* **Fix:** Words are also cut at '-', '.' and '_' except between two digits, and a run of the parts is compared. Amounts, dates and phone numbers stay whole.
+* **Links:** module `books`
+
+### BUG-1354
+
+**POS day fails with 400 payment_ids too_many past 5000 non-cash receipts** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** GET /v1/pos/day and GET /ops/v1/tenants/{tid}/pos/day answer 400 validation_failed (field payment_ids, too_many) for a workspace whose day has more than 5000 wallet or card receipts across its branches. The caller never sent that field, and the whole day fails instead of being read.
+* **Root cause:** service.day in services/core/internal/modules/pos/day.go passes every non-cash receipt's books_payment_id to contracts.PaymentStatements.StatementMatches in a single call. books' port_statements.go refuses calls with more than maxStatementMatchIDs (5000).
+* **Fix:** Send the ids to StatementMatches in chunks of 5000 or fewer and merge the maps. Add a unit test with a fake PaymentStatements that has a small cap, or chunk by a package constant the test can lower. Mention the bound in pos.md §3.1.
+* **Links:** module `pos`
+* **Note (2026-12-25):** The POS day asks books' StatementMatches in batches of at most 5000 ids and merges the answers (pos/day.go statementMatched), proven by TestStatementMatchedInBatches.
+
+### BUG-1355
+
+**Manager.tsx Component JSDoc detached by the GIVE_UP_ONLY doc block** · 2026-12-25 · console (pos app) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** In apps/console/src/pos/pages/Manager.tsx, the doc comment that describes the manager view (held, flagged, waiting, re-ring at the paid price) is now followed by a second JSDoc and the GIVE_UP_ONLY constant. Editors and TS tooling attach both comments to GIVE_UP_ONLY, so Component has no doc.
+* **Root cause:** The B5 review fix put the new constant and its doc between the existing JSDoc and `export function Component()`.
+* **Fix:** Move GIVE_UP_ONLY and its comment above the Component JSDoc.
+* **Links:** module `console (pos app)`
+* **Note (2026-12-25):** GIVE_UP_ONLY and its comment now sit above the Component JSDoc in apps/console/src/pos/pages/Manager.tsx, so the view's doc attaches to Component again (Manager.test.tsx still passes).
+
+### BUG-1356
+
+**A branch-scoped member with stock.pricing.manage could create, edit and delete workspace-wide price events** · 2026-12-25 · stock · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A warehouse-role member narrowed to one branch (B2) holds stock.* and so stock.pricing.manage; POST/PATCH/DELETE /v1/stock/price-events accepted workspace-wide events from them, changing prices at every branch and online.
+* **Root cause:** Price events had no branch dimension and the B2 scope helper was never applied to them (stock.md §10 listed prices as workspace-wide for every reader, but writes were not refused).
+* **Fix:** B7 checkEventBranches / checkEventScope: a workspace-wide event (no branch_ids) needs httpx.BranchScope.RequireUnscoped; a branch-limited event needs every branch in the caller's scope; scoped readers list the workspace-wide events and their branches' own, and a branch promotion of none of their branches is 403 by id.
+* **Links:** module `stock`
+
+### BUG-1357
+
+**Console turned 403 branch_forbidden into 'Your role cannot do this'** · 2026-12-25 · console (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A branch manager refused for a branch outside their scope was told their role lacks the permission, not that the branch is outside their branches.
+* **Root cause:** apps/console/src/modules/stock/lib/problem.tsx mapped every 403 except feature_disabled to the role sentence.
+* **Fix:** branch_forbidden is excluded from that rule and has its own sentence in STOCK_PROBLEM.
+* **Links:** module `console (stock)`
+
+### BUG-1358
+
+**KB drift: stock's data-model ER diagram had no stock.branches and stock.md's manifest summary omitted stock.branch.* from Publishes and migration 0004 from §4** · 2026-12-25 · kb (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** data-model.md §4.3 mermaid and stock.md §2 / §4 did not match the B1/B3 code.
+* **Root cause:** B1 and B3 updated the table rows but not the diagram, the Publishes cell or the §4 migration list.
+* **Fix:** Added branches (and the new B6/B7 tables) to the diagram, the four branch/transfer events to the Publishes cell, and 0004–0006 to the §4 migration list.
+* **Links:** module `kb (stock)`
+
+### BUG-1359
+
+**Till catalogue delta sync misses a stock.branch_pricing flag switch; counter sales are held as price_changed** · 2026-12-25 · stock / pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** After a workspace turns stock.branch_pricing off (or on again after earlier use), tills keep the previous prices on delta syncs until the daily full sync. sales now prices counter orders differently, so every sale of a product with a branch price or branch promotion is refused 422 price_changed and held in the till queue.
+* **Root cause:** store.pricingChanged (stock/catalog_feed.go) only checks price_events, categories and branch_prices.updated_at. A flag change touches none of them, and pos/catalogue.go only forces a full sync on PricingChanged.
+* **Fix:** Expose the branch-pricing state (or the flag's change time) to the feed: for example, CatalogChanges carries it, or the pos feed cursor records it and turns a change into full=true. Add an integration test that flips the flag between two delta syncs.
+* **Links:** module `stock / pos`
+* **Note (2026-12-25):** Already fixed (BUG-1363): stock.pricing_state (migration 0007) records the branch-pricing state and pricingChanged reports a switch, so the first delta after it is a full sync (stock/catalog_feed.go:167), proven by TestBranchPricesAndPromotions and TestCatalogFeed.
+
+### BUG-1360
+
+**Branch managers cannot run a promotion for their own branch** · 2026-12-25 · stock / rbac · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** POST /v1/stock/price-events with branch_ids=[own branch] is 403 for a branch_manager, so only owners, admins and warehouse members can create branch promotions.
+* **Root cause:** The price-event routes require stock.pricing.manage, which rbac.Denies removes from branch_manager. The rbac.go comment promises that B7 gives branches their own price events.
+* **Fix:** Accept stock.branch_price.manage for branch-limited events, keeping workspace-wide events on stock.pricing.manage plus an unscoped caller. Otherwise log the decision and correct the rbac.go comment.
+* **Links:** module `stock / rbac`
+* **Note (2026-12-25):** Already fixed in B7: stock.branch_price.manage writes branch-limited price events within the caller's branches (stock/branch_pricing.go checkEventWriter), proven by TestBranchPricingScope (a branch manager creates, edits and deletes their branch's promotion).
+
+### BUG-1361
+
+**Product page price timeline shows branch promotions as if they applied everywhere** · 2026-12-25 · console (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** PricePreview lists a branch-limited event as 'whole store' or 'this product' next to a workspace quote that does not include it.
+* **Root cause:** eventsForProduct (components/PricePreview.tsx) does not look at branch_ids.
+* **Fix:** Exclude branch-limited events from the workspace preview, or label them with their branches.
+* **Links:** module `console (stock)`
+* **Note (2026-12-25):** Already fixed (BUG-1364): eventsForProduct leaves out events with branch_ids (PricePreview.tsx), now proven by the new apps/console/src/modules/stock/components/PricePreview.test.ts.
+
+### BUG-1362
+
+**A branch price can be set on a template, where it never applies** · 2026-12-25 · stock · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** PUT /branches/{id}/prices/{template_id} returns 200 and publishes price_rule.changed, but no variant is ever priced with it.
+* **Root cause:** SetBranchPrice does not refuse variant_count > 0 or service products, while branch prices have no template inheritance.
+* **Fix:** Refuse a template with 422 variant_required (as CreateTransfer does) and add a test.
+* **Links:** module `stock`
+* **Note (2026-12-25):** Already fixed: SetBranchPrice refuses a template with variants with 422 variant_required (stock/branch_pricing.go), proven by TestBranchPricesAndPromotions.
+
+### BUG-1363
+
+**Switching stock.branch_pricing never reached the tills' delta syncs, so counter sales failed with 422 price_changed** · 2026-12-25 · stock / pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** After a workspace switched branch pricing off (or back on after using it), every till kept its old branch prices until the daily full sync, while sales re-priced server-side. Every counter sale of a product with a branch price or promotion was refused as price_changed and held for up to a day.
+* **Root cause:** store.pricingChanged only looked at price_events, categories and branch_prices.updated_at. A flag switch changes prices without touching any of those rows.
+* **Fix:** Migration 0007 adds stock.pricing_state. The feed records the state it serves on every first page, and changed_at moves to now when it differs. pricingChanged reports changed_at > since, so the first delta after a switch is a full sync. Tested in the stock and pos integration tests.
+* **Links:** module `stock / pos`
+
+### BUG-1364
+
+**The product page's price preview listed branch promotions next to the workspace quote** · 2026-12-25 · console (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The PricePreview timeline showed branch-limited promotions as 'whole store' or 'this product'. Clicking one previewed a workspace price that does not include it.
+* **Root cause:** eventsForProduct did not look at branch_ids.
+* **Fix:** eventsForProduct leaves out events that have branch_ids.
+* **Links:** module `console (stock)`
+
+### BUG-1365
+
+**A branch-scoped branch manager can change workspace list prices and season prices through product writes** · 2026-12-25 · stock · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A branch manager scoped to one branch holds stock.product.manage through stock.*. PATCH /v1/stock/products/{id} with list_price_minor, off_season_price_minor or the season rules changes the price at every branch and online. POST /products, /products/import and /variants do the same, although rbac denies them stock.pricing.manage and B7 limits them to their branches' prices.
+* **Root cause:** UpdateProduct, CreateProduct and ImportProducts check only stock.product.manage, with no httpx.BranchScope or pricing check on the price fields. B7 closed this path for price events but not for the product's own price.
+* **Fix:** For a branch-scoped caller, refuse workspace price fields on product writes (RequireUnscoped, or require stock.pricing.manage for those fields). Test it in TestBranchPricingScope.
+* **Links:** module `stock`
+* **Note (2026-12-25):** Already fixed (BUG-1368): checkWorkspacePricing (stock.pricing.manage plus an unscoped caller) guards product, variant, import and category price fields (stock/service.go:830), proven by TestCatalogueWorkspacePricesScope.
+
+### BUG-1366
+
+**A sales quote for a manual order from a branch-scoped caller without branch_id is priced at the default branch** · 2026-12-25 · sales · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A CTG-only member who quotes a manual or pos order with no branch_id gets MAIN's branch prices and promotions, while the same create call is refused with 403 branch_forbidden.
+* **Root cause:** In B7, quote() calls resolveBranch for pos/manual orders but skips the BranchScope.Check that create runs (service.go line 690).
+* **Fix:** Run httpx.BranchScopeFrom(ctx).Check(branch.ID) in quote, as create does, and add a test.
+* **Links:** module `sales`
+* **Note (2026-12-25):** Already fixed (BUG-1369): sales quote runs httpx.BranchScope.Check on the resolved branch as create does (sales/service.go quote), proven by TestBranchScopedOrdersIsolation.
+
+### BUG-1367
+
+**The CatalogFeed row in stock.md §10 omits the branch-pricing switch and branch prices from PricingChanged** · 2026-12-25 · kb (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** stock.md line 353 describes PricingChanged as only a price event or category change.
+* **Root cause:** B7 updated contracts/catalog_feed.go and pos.md but not the stock.md port row.
+* **Fix:** Add 'branch pricing switched (stock.pricing_state) or, with BranchID, one of the branch's prices set or removed' to the row.
+* **Links:** module `kb (stock)`
+* **Note (2026-12-25):** Already fixed: stock.md's contracts.CatalogFeed row names a stock.branch_pricing switch (stock.pricing_state) and a branch price set or removed among what makes PricingChanged.
+
+### BUG-1368
+
+**A branch manager could change the workspace's prices through the catalogue** · 2026-12-25 · stock · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A CTG-only branch manager holds stock.product.manage through stock.*. PATCH /v1/stock/products/{id} (list_price_minor, the off-season price, the season rules, the category), POST /products, /products/import and /variants accepted price fields from them, changing the price at every branch and online. A category re-parent moved category promotions the same way. A CTG-scoped warehouse member could do the same.
+* **Root cause:** Product and category writes checked only stock.product.manage. Neither the price permission nor the B2 branch scope was applied to the catalogue's price fields.
+* **Fix:** checkWorkspacePricing (stock.pricing.manage, then RequireUnscoped) runs in createProductTx for every standalone product and every priced variant or import row, in updateProductTx when a price field actually changes, and in UpdateCategory when the parent changes. The console locks those fields and New product for such callers. Tested by TestCatalogueWorkspacePricesScope and a console test.
+* **Links:** module `stock`
+
+### BUG-1369
+
+**A branch-scoped caller's order quote was priced at a branch outside their scope** · 2026-12-25 · sales · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A CTG-scoped branch manager who called POST /v1/sales/quote for a manual or pos order without branch_id, or with MAIN, got the order priced at MAIN with MAIN's branch prices and promotions. The same create call is 403.
+* **Root cause:** B7 made quote resolve the branch for pos and manual orders, but quote never ran httpx.BranchScope.Check the way create does.
+* **Fix:** quote resolves the branch for every channel and checks it against the caller's scope, as create does (403 branch_forbidden). Tested in TestBranchScopedOrdersIsolation.
+* **Links:** module `sales`
+
+### BUG-1370
+
+**data-model.md had drifted from the migrations: 31 tables without a §4 row, stale counts, no notify row** · 2026-12-25 · kb/architecture/data-model.md · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The header said 183 tables in 18 schemas from 82 files, the §1 Total said 195 and 93, and kb/README said 181. The migration files actually create 238 tables in 20 schemas from 153 files. identity was listed with 4 tables (it has 15), billing with 10 (it has 20), there was no notify row, and 31 tables have no §4 row: billing token_* tables, workspace_tiers, subscription_items, invoice_documents, payment_refunds, revenue_months, fx_proposals; identity oauth_*, password_resets, recovery_codes, email_verifications, access_allowlist, signup_waitlist, workspace_closures, workspace_exports; all six notify tables; books and sales payment_holds, books.tax_rate_changes, connect.mcp_confirmations.
+* **Root cause:** Alpha and beta batches added tables without adding their data-model rows, and no test compares data-model.md with the migrations (kb/README §7 still lists the schema check as manual).
+* **Fix:** B9 recounted every schema-map row from the CREATE TABLE statements and .sql files, added the notify row, and corrected the header, the README and the identity note. Still to do: §4 rows for the 31 tables, a re-check of the RLS split (171/6/18) and of the other rows' notes, and an automated test like TestEventCatalogListsEveryPublishedType that compares data-model's table list with a migrated database.
+* **Links:** module `kb/architecture/data-model.md`
+
+### BUG-1371
+
+**pos.md's session state diagram had a ';' in a label, failing the ui KB-diagram test** · 2026-12-25 · kb/architecture/modules/pos.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** `npm test -w @owletly/ui -- src/markdown/kb-diagrams.test.ts` failed: pos.md:54 `open --> closed: POST /sessions/{id}/close (counted cash; variance posted)` breaks the §4.7 rule against ';' and '#' in diagrams.
+* **Root cause:** Written in B3. The Go KB tests do not check Mermaid; only the ui vitest does, and it was not run.
+* **Fix:** The ';' is now a ','; the test passes 4/4.
+* **Links:** module `kb/architecture/modules/pos.md`
+
+### BUG-1372
+
+**A reprinted POS receipt read the branch's BIN and address at print time** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A sale rung up before a branch had a BIN reprinted as a Mushak-6.3 VAT invoice once the BIN was added. A reprint after a BIN or address change showed other seller data than the invoice the customer was given. TestCounterSaleEffects relied on this: it set the BIN after the sale.
+* **Root cause:** receipt.go read the workspace profile and stock's branch on every GET /sales/{id}/receipt; the sale stored no seller block (pos.md §13, assigned to B9).
+* **Fix:** Migration 0007 adds pos.sales.seller (jsonb). It is filled all-or-nothing in the sale's transaction, and the receipt uses it. Sales recorded before 0007 (NULL) read the branch at print time. Covered by TestReceiptKeepsTheSellerItWasSoldUnder.
+* **Links:** module `pos`
+
+### BUG-1373
+
+**Outlet add-on quantity ignored by tier entitlements; ERP Pro's included outlet was a key nothing counted** · 2026-12-25 · billing · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** tierEntitlements took the highest value of each tier limit, so pos_outlet × 3 gave pos_outlets = 1. ERP Pro's `pos_outlets_included` reached Entitlements.Limits as its own key, which the usage view would have shown as an unknown monthly limit. Nothing counted outlets.
+* **Root cause:** B3 kept the v2 add-on coming soon and left outlet counting to B9.
+* **Fix:** tierEntitlements now sums included and bought outlets into `pos_outlets` and drops the included key. pos counts outlets through UsageCounter on POSDays, and billing adds a 'POS outlets' usage row (warn-first). Covered by TestTierEntitlementsCountPOSOutlets and the usage tests.
+* **Links:** module `billing`
+
+### BUG-1374
+
+**The tier quote's limits still show pos_outlets_included and ignore the outlet quantity** · 2026-12-25 · billing · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** POST /v1/billing/quote with tiers and outlets returns limits {pos_outlets_included: 1, pos_outlets: 1} whatever the outlet quantity. The entitlements a purchase grants now say pos_outlets = included + bought.
+* **Root cause:** pricing_quote.go merges tier limits by max. B9 changed only tierEntitlements, to keep the quote's display (console labels, demo recordings) unchanged while the add-on is coming soon.
+* **Fix:** Before the add-on goes on sale, apply the same sum in tierQuoteFor and label `pos_outlets` in the console (the LimitKey and LIMIT_LABEL in packages/sdk and apps/console/src/modules/billing/lib/labels.ts have no pos_outlets entry).
+* **Links:** module `billing`
+* **Note (2026-12-25):** Already fixed in the B9 review: the tier quote merges limits with tierLimits like the entitlements (billing/pricing_quote.go), and the console labels pos_outlets, proven by TestTierQuoteLimitsMatchEntitlements and apps/console billing lib.test.ts.
+
+### BUG-1375
+
+**Demo recordings carry outdated POS outlet copy** · 2026-12-25 · apps/demo · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** apps/demo/fixtures (console.json, ops.json) still carry the earlier catalogue text. The live JSON, KB copy and site snapshot now say 'Extra outlets are coming soon.'
+* **Root cause:** Fixtures are recorded answers; B3, B4 and B9 changed the copy without recording again.
+* **Fix:** Record the demo fixtures again (runbooks/demo.md).
+* **Links:** module `apps/demo`
+* **Note (2026-12-25):** The demo recordings' catalogue answers now carry the current outlet copy and quote limits (pos_outlets, no pos_outlets_included), guarded by apps/demo/src/recorded-copy.test.ts.
+
+### BUG-1376
+
+**POS sale's stored seller block is the branch at server insert, not the receipt the till printed** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A sale rung up offline (or with a stale till cache) before the branch's BIN was added and synced afterwards: the customer holds a cash memo printed by the till from its cached branch, but pos.sales.seller is captured at sync time with the BIN, so every reprint is a Mushak-6.3 VAT invoice. The reverse holds for a BIN change or removal. The docs (pos.md §3, ADR-0029, retail-vat-and-efd.md §1.6, migration 0007's comment) say a reprint is always the invoice the customer was given.
+* **Root cause:** sell.go fills Seller with sellerNow(tctx, tenantID, reg.BranchID) when the server inserts the sale; the till (apps/console/src/pos/pages/Sell.tsx → receiptFromCart) prints from t.branch / t.me.tenantName before the server answers, and sends no seller or branch version with the sale. TestReceiptKeepsTheSellerItWasSoldUnder covers only online sales.
+* **Fix:** Send the seller block (or the BIN and branch version) the till printed under with the sale and store it, validated or marked as the till's. Otherwise narrow the docs to 'as recorded by the server' and add a pos.md §13 limitation plus a test of a late or offline sale synced after a BIN change.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed (BUG-1379): the till sends the seller block it printed and the sale keeps it, flagging seller_differs when it is not the branch at recording (pos/sell.go, receipt.go soldSeller), proven by TestReceiptKeepsTheSellerTheTillPrinted and TestSoldSeller.
+
+### BUG-1377
+
+**ERP Pro workspaces using their one included POS outlet are warned they are near the limit** · 2026-12-25 · billing · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** pos_outlets limit 1 (ERP Pro) with one outlet running gives 100%, so state 'near', and billing.usage_check sends the owner a near-limit notice for using exactly what the plan includes, while the outlet add-on that would raise the limit is coming soon.
+* **Root cause:** usageState treats used ≥ warn_percent of the limit (including used == limit) as near; B9 added a limit of 1 that nearly every POS user reaches, with no test or doc note.
+* **Fix:** Decide whether used == limit for small limits should be 'ok' (or warn only above the limit). Document the decision in billing.md §3.11.8 and test it for pos_outlets and locations.
+* **Links:** module `billing`
+* **Note (2026-12-25):** Already fixed in the B9 review: pos_outlets is never 'near' (billing/usage.go noNearWarning), proven by TestUsagePOSOutletsAtTheLimitAreNoWarning.
+
+### BUG-1378
+
+**data-model.md §1 Total RLS split sums to 195 while the table count says 238; stray '.;' in the pos.sales row** · 2026-12-25 · kb/architecture/data-model.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The Total row reads 238 tables but '171 forced · 6 fenced · 18 none' (= 195). The pos.sales §4 row reads 'indexed for `?number=`).; `seller` …'.
+* **Root cause:** B9 recounted the table and file counts but not the RLS split, and appended the seller text with a punctuation slip.
+* **Fix:** Recount forced, fenced and none from the migrations (or mark the split as stale in the row) and fix the punctuation. This is part of the already-reported data-model drift bug.
+* **Links:** module `kb/architecture/data-model.md`
+* **Note (2026-12-25):** Already fixed: the Total reads 204 forced, 6 fenced, 28 none (= 238) and the pos.sales row has no stray '.;'; TestDataModelSchemaMapMatchesMigrations now checks that the split adds up to the tables.
+
+### BUG-1379
+
+**A POS receipt's seller was the branch as read at print time, then at recording, never as the till printed it** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Before B9, a reprint read the branch's BIN and address at print time. B9's first fix kept the branch as read when the server recorded the sale. But the till always prints its own receipt before the server answers, from its cached branch. A sale rung up offline (or with a stale copy) before a BIN was added, and synced after, was stored with the BIN and reprinted as a Mushak-6.3 VAT invoice, while the customer holds a cash memo.
+* **Root cause:** The sale input carried no seller block, so the server could only snapshot the branch at insert time, which for an offline sale is sync time.
+* **Fix:** The till sends the seller block it printed (`SaleInput.seller`, from `printedSeller` in apps/console/src/pos/lib/receipt.ts), and the sale keeps it. A block that differs from the branch at recording is flagged `seller_differs` (migration 0007 column), listed for the manager (`?seller_differs=true`, Manager screen) and audited. No block keeps the branch at recording. Covered by TestReceiptKeepsTheSellerTheTillPrinted, TestSoldSeller and the Sell and Manager vitests.
+* **Links:** module `pos`
+
+### BUG-1380
+
+**POS sales wrongly flagged seller_differs when a branch's address has surrounding spaces or a part longer than 300 runes** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A till printing from a current copy of the branch still gets its sale flagged seller_differs, listed on the Manager screen and audited. This happens for every sale at a branch whose address has a part with leading or trailing spaces (e.g. area 'Mirpur ') or longer than 300 runes.
+* **Root cause:** soldSeller compares the printed block after ReceiptSeller.clean() (trim plus a 300-rune cut) with sellerNow's block, which is built from stock's branch as stored. stock never trims or limits the address (service_branch.go stores in.Address / *p.Address as given; validateBranch only checks line1 and district), and the console's branch form trims only line1.
+* **Fix:** Run the same clean() on the sellerNow block before comparing (or compare cleaned copies of both). Add an integration test: a branch with a spaced area or post code, a current till, and the sale not flagged.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed (BUG-1382): soldSeller compares cleaned copies of both blocks (pos/receipt.go:112), proven by TestSoldSeller and the spaced, 320-rune address in TestReceiptKeepsTheSellerTheTillPrinted.
+
+### BUG-1381
+
+**A receipt for a sale without a kept seller block loses the BIN when the workspace profile cannot be read** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Reprinting a sale whose seller is NULL (recorded before 0007, or the branch could not be read at recording) prints no seller and no Mushak-6.3 when identity's Profile errors. Before B9 the branch's BIN and address were still printed, with an empty name.
+* **Root cause:** The print path now uses sellerNow, which returns nil as soon as Workspace.Profile fails, instead of filling the branch fields on their own.
+* **Fix:** On the print path, fall back to the branch fields with an empty name when only the profile fails. Keep the all-or-nothing rule only on the recording path.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed (BUG-1383): sellerNow returns the branch fields with complete=false when identity's Profile fails and printing uses them (pos/receipt.go:139), proven by TestReceiptKeepsTheSellerItWasSoldUnder with a failing Workspace port.
+
+### BUG-1382
+
+**A trailing space or a long field in a branch's address flagged every POS sale seller_differs** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A branch saved with an address part like "Mirpur " (stock keeps it as typed; the console trims only line1), or with a part longer than 300 runes, had every POS sale flagged seller_differs. That held even from a till whose copy of the branch was current, so the manager's list and the audit log filled with false alarms.
+* **Root cause:** soldSeller compared the till's block, which normalize() trims and bounds with ReceiptSeller.clean(), with the branch as stock stores it, which is neither trimmed nor bounded.
+* **Fix:** soldSeller compares cleaned copies of both blocks and keeps the printed block. Covered by new TestSoldSeller cases and a spaced, 320-rune branch address in TestReceiptKeepsTheSellerTheTillPrinted.
+* **Links:** module `pos`
+
+### BUG-1383
+
+**A reprint without a kept seller block lost the BIN when identity's Profile failed** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Take a sale with seller NULL (recorded before 0007, or when the branch could not be read). If identity's Profile() errored at print time, its reprint printed no BIN, no address and no Mushak-6.3 status. Before B9 it printed them with an empty name.
+* **Root cause:** B9's sellerNow returned nil whenever Profile() failed, and both the recording and the print path used it.
+* **Fix:** sellerNow returns (seller, complete). Recording keeps only a complete block (recordedSeller); printing takes the branch even without the name. Covered by TestReceiptKeepsTheSellerItWasSoldUnder with a failing Workspace port.
+* **Links:** module `pos`
+
+### BUG-1384
+
+**sales QuoteOrder ignored CreateOrderInput.PricedAt for counter sales** · 2026-12-25 · sales · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** Orders.QuoteOrder priced every order at now, while CreateOrder priced a counter sale (channel pos with source.pos_sale_id) at its PricedAt. The contract promises the quote prices an order exactly as create would.
+* **Root cause:** In B4, PricedAt was applied only inside create(); quote() passed At: now to price().
+* **Fix:** createInput.pricedAt(now) is now used by both create and quote. Covered by the QuoteOrder assertions added to TestCounterPricingTermsAndPricedAt. pos relies on it for the back-dated-sale check (BUG-1343).
+* **Links:** module `sales`
+
+### BUG-1385
+
+**ops.md's B5 history row sat outside the change-history table** · 2026-12-25 · kb/architecture/modules/ops.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** The 2026-12-25 'Public beta B5: GET /tenants/{tid}/pos/day' row came after the '### Privacy page' prose, so it rendered as a stray line of pipes instead of a table row.
+* **Root cause:** B5 appended its row at the end of the file, below a section added later than the §13 table.
+* **Fix:** The row was moved back into the §13 change-history table, with the BUG-1346 row after it.
+* **Links:** module `kb/architecture/modules/ops.md`
+
+### BUG-1386
+
+**overview §10.2 counts were stale for most modules, not only stock** · 2026-12-25 · kb/architecture/overview.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** Besides stock's Publishes (13, manifest 17), the table showed identity with 5 settings and 12 actions (8 and 15), sales 4 permissions and 20 settings (5 and 24), payments 6 actions (10), closer 46 settings (44), live 20 (18), pulse 22 (21), stock 3 flags (5) and pos 6 settings (7). Totals were 93/414/79/147/178/179 instead of 95/419/82/155/184/182.
+* **Root cause:** Rows were re-derived on 2026-12-13 and then patched by hand per batch, and no test compared them with the manifests.
+* **Fix:** Every row re-derived from go run ./cmd/owletly modules --json. TestOverviewModuleTableMatchesManifests now fails on any drift (reported with BUG-1319).
+* **Links:** module `kb/architecture/overview.md`
+
+### BUG-1387
+
+**A till whose sign-in expires while in use goes to the sign-in page offline: the lapse mark is wiped in the auth store's 30 s skew window** · 2026-12-25 · apps/console (pos/lib/signin.ts) · **S2** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** A cashier is selling offline when the 12 h session ends. The till goes to /login instead of selling on with the 'sign-in expired' bar, and the sign-in page gives no till_session_expired reason. This is BUG-1333's original symptom, still present on any till used in the last 30 seconds before expiry.
+* **Root cause:** createAuthStore treats a session as expired at exp - skewMs (30 s) and emits when getSession() drops it. watchTillSession removes the owletly.pos.session-expires mark whenever the session goes away while now() < exp. An expiry seen inside [exp-30s, exp) is therefore taken for a sign-out, and tillSignInLapsed() returns false. signin.test.tsx never lets the real store expire a session; it only tests auth.clear() an hour early and a mark seeded by hand.
+* **Fix:** In watchTillSession, treat the session as a lapse rather than a sign-out when now() >= exp - skew (pass or share the skew), or have the auth store tell an expiry from a clear. Add a test where the real createAuthStore drops the session inside the skew window and RequireTillAuth keeps the till selling offline.
+* **Links:** module `apps/console (pos/lib/signin.ts)`
+* **Note (2026-12-25):** Fixed in the same batch's repair round: the till marks the auth store's own end (AuthStore.endsAt, exp less the skew), so a drop inside the skew window is a lapse; proven by signin.test.tsx 'the real store drops the session at exp-10s and the mark survives' and the RequireTillAuth offline case.
+
+### BUG-1388
+
+**sales QuoteOrder ignored CreateOrderInput.PricedAt for counter sales** · 2026-12-25 · sales · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** Orders.QuoteOrder priced every order at now, while CreateOrder priced a counter sale at its PricedAt.
+* **Root cause:** PricedAt was applied only inside create(); quote() passed At: now.
+* **Fix:** createInput.pricedAt(now) is used by both; covered by TestCounterPricingTermsAndPricedAt.
+* **Links:** module `sales`
+
+### BUG-1389
+
+**ops.md's B5 history row sat outside the change-history table** · 2026-12-25 · kb/architecture/modules/ops.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** The 2026-12-25 B5 row rendered as a stray line after the Privacy page prose.
+* **Root cause:** B5 appended its row at the end of the file, below a later section.
+* **Fix:** The row was moved back into the §13 table.
+* **Links:** module `kb/architecture/modules/ops.md`
+
+### BUG-1390
+
+**overview §10.2 counts were stale for most modules, not only stock** · 2026-12-25 · kb/architecture/overview.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** Several rows and the Total disagreed with the manifests.
+* **Root cause:** The rows were patched by hand, and no test compared them with the manifests.
+* **Fix:** Every row was re-derived from the manifests; TestOverviewModuleTableMatchesManifests now guards them.
+* **Links:** module `kb/architecture/overview.md`
+
+### BUG-1391
+
+**The till's lapse mark was wiped when the SDK store expired the session inside its 30 s skew window** · 2026-12-25 · console pos (apps/console/src/pos/lib/signin.ts) / sdk auth · **S2** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** A till in use when its sign-in ran out was sent to /login even offline (BUG-1333 not fixed in the usual case).
+* **Root cause:** The mark held the token's exp, but the store drops a session at exp less 30 s. The watcher saw no session before exp and removed the mark as if this were a sign-out.
+* **Fix:** The SDK AuthStore gained an optional endsAt (exp less the skew). The till marks that end, so a session the store drops at the mark is a lapse. Regression tests use the real store.
+* **Links:** module `console pos (apps/console/src/pos/lib/signin.ts) / sdk auth`
+
+### BUG-1392
+
+**openSession answered till_account_mismatch before checking that the register exists or is in the caller's branch** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** While the till and books cash accounts differed, an unknown register gave 409 till_account_mismatch (naming both codes) instead of 404, and another branch's register gave the same instead of 403.
+* **Root cause:** checkTill ran before the transaction that loads the register and checks its branch scope.
+* **Fix:** checkTill now runs inside the transaction, after the register's own checks; TestTillAccountIsBooksCashAccount asserts 404 and 403.
+* **Links:** module `pos`
+
+### BUG-1393
+
+**pos.md §11 Phase 3b follow-ups test sentence spliced into the middle of the B9 test list** · 2026-12-25 · kb/architecture/modules/pos.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** The B9 tests TestPOSOutletsCounted, the billing tests and modules/all TestUsageCountersOnTheRealModules now follow the follow-ups sentence, and '...as the order is). TestPOSOutletsCounted (...' runs straight on.
+* **Root cause:** The follow-ups sentence was inserted after 'unit TestSoldSeller (compared cleaned),' instead of after the end of the B9 list.
+* **Fix:** Move the 'Phase 3b follow-ups: ...' sentence after '`modules/all` `TestUsageCountersOnTheRealModules`.'
+* **Links:** module `kb/architecture/modules/pos.md`
+* **Note (2026-12-25):** The follow-ups sentence moved after the B9 test list in pos.md §11.
+
+### BUG-1394
+
+**security.md says a refused till renewal signs the till out; only a 401 does** · 2026-12-25 · kb/architecture/security.md / apps/console/src/pos/lib/signin.ts · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** identity.SwitchTenant refuses a disabled account, a member removed from the workspace or a suspended workspace with 403. renewTillSignIn swallows every error, so the till keeps its token until expiry and then counts it as a lapse, selling offline for up to 72 h more.
+* **Root cause:** renewTillSignIn's catch treats every failure as offline, and the console client's onUnauthorized fires on 401 only.
+* **Fix:** Either reword the row ('a refusal ends the renewals; a 401 signs the till out'), or clear the session (and the mark) when switch-tenant answers 403 account_disabled, not_a_member or tenant_suspended, with a test.
+* **Links:** module `kb/architecture/security.md / apps/console/src/pos/lib/signin.ts`
+* **Note (2026-12-25):** security.md row reworded: a refusal ends the renewals, a 401 signs the till out, and the offline grace is stated.
+
+### BUG-1395
+
+**Till's offline sign-in grace is fixed at 72 h instead of following max_offline_hours** · 2026-12-25 · apps/console/src/pos/lib/signin.ts · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** In a workspace with max_offline_hours below 72, a lapsed till keeps selling without a sign-in after the server will refuse those sales as sold_too_long_ago.
+* **Root cause:** LAPSED_GRACE_MS is a constant; the till's meta.maxOfflineHours is not used.
+* **Fix:** Use the smaller of meta.maxOfflineHours and 72 h for the grace period in tillSignInLapsed/RequireTillAuth, with a test.
+* **Links:** module `apps/console/src/pos/lib/signin.ts`
+* **Note (2026-12-25):** The lapse grace is the smaller of 72 h and the register's max_offline_hours, noted at each catalogue sync (signin.ts lapsedGraceMs, noteMaxOfflineHours); proven by signin.test.tsx 'the lapse grace follows the register'.
+
+### BUG-1396
+
+**Agent principal is never narrowed to its creator's branches** · 2026-12-25 · identity / pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A branch-scoped creator (for example an admin demoted to branch_manager of branch A) leaves the autopilot able to confirm orders, book couriers and send POs in every branch.
+* **Root cause:** pilot/service.go principalOf leaves BranchIDs nil, and identity ActiveAgent narrows only permissions; API keys use keyBranches(k.BranchIDs, creator), the agent path has nothing equivalent. contracts.AgentPrincipal has no BranchIDs.
+* **Fix:** ActiveAgent returns branchScopeOf(creator roles, creator branches) as AgentPrincipal.BranchIDs; principalOf copies it onto httpx.Principal.BranchIDs; add an integration test with a branch-scoped creator.
+* **Links:** module `identity / pilot`
+* **Note (2026-12-25):** identity/agents.go:231 ActiveAgent returns keyBranches(k.BranchIDs, giver) and pilot/service.go principalOf copies BranchIDs onto the REST principal; TestAgentStaysInItsGiversBranches (pilot agent_integration_test.go:496) has a CTG manager's agent refused branch_forbidden on a main-branch order, and identity's TestAgentPrincipalFollowsItsGiver pins the giver's branches.
+
+### BUG-1397
+
+**Re-enabling actions never recovers an agent whose creator lost access** · 2026-12-25 · identity · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** After the agent's creator is disabled or leaves, every execution returns 403 agent_creator_lost_access, even after an owner re-enables the actions as the error message says; only revoking on the keys page and re-syncing recovers.
+* **Root cause:** agents.go SyncAgent's update path changes only agent_permissions and agent_updated_at (and returns early when the permissions are equal), never created_by; ActiveAgent always narrows by the original creator.
+* **Fix:** Have the last person who syncs become the narrowing person (update created_by, or rotate to a new row when the giver changes); test recovery after the creator is disabled.
+* **Links:** module `identity`
+* **Note (2026-12-25):** identity/agents.go:155 SyncAgent rewrites created_by to the person who syncs (the last giver counts), so an owner switching an action on again recovers the same principal; TestAgentStaysInItsGiversBranches disables the giving manager, sees agent_creator_lost_access, then recovers it by the owner's re-sync.
+
+### BUG-1398
+
+**shield.order.hold makes the money-out record_refund runnable** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Enabling only shield.order.hold reports shield.advance.record_refund as agent_allowed, and the executor would run it.
+* **Root cause:** Both actions need shield.override; execute checks only the principal's permissions, not whether each action is enabled.
+* **Fix:** C3/C4: execute refuses actions whose policy is not enabled; agentView lists enabled actions rather than the actions a permission covers.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** pilot/execute.go:92 refuses any action whose policy does not switch it on (403 action_not_enabled) and agentView lists only enabled actions; TestActionsAndAgentRoutes and TestCatalogueActionsRunAsTheAgent show a principal holding shield.override for the hold cannot record a refund.
+
+### BUG-1399
+
+**Client-supplied X-Request-ID can forge the pilot:<proposal> link** · 2026-12-25 · platform/httpx · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Any person or API key can send X-Request-ID: pilot:<uuid> and make audit rows and event correlation ids look like they belong to a proposal.
+* **Root cause:** validRequestID accepts any [A-Za-z0-9-_.:] value up to 128 characters, the pilot: prefix included.
+* **Fix:** Drop or replace incoming request ids that start with 'pilot:' unless the context principal IsAgent().
+* **Links:** module `platform/httpx`
+* **Note (2026-12-25):** httpx/middleware.go:82 reservedRequestID gives any request carrying a pilot: request id a fresh id unless the context already holds the pilot agent principal; TestReservedAgentRequestID covers anonymous, person, API key and another agent forging it.
+
+### BUG-1400
+
+**TestMigrationsIdempotent expected 17 migrations after C2 added platform 0006 and identity 0023** · 2026-12-25 · platform/migrate · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** go test ./internal/platform/migrate fails: 'second Up applied 0 skipped 20; want 0 and 17'
+* **Root cause:** The first C1C2 round added platform 0006 and identity 0023 but did not update the hard-coded count in the migrate test or run that package
+* **Fix:** want = 20 (platform 0006/0007, identity 0023), comment updated; the test now also asserts the actor-type CHECK is validated and the index exists
+* **Links:** module `platform/migrate`
+
+### BUG-1401
+
+**A rolled-back policy write can leave the agent principal holding an extra permission** · 2026-12-25 · pilot / identity · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** identity's SyncAgent commits in its own transaction. If it succeeds and the pilot policy transaction then fails (for example, the audit write errors), the policy change rolls back but the principal keeps the newly synced permissions until the next sync.
+* **Root cause:** The two modules write in separate transactions. pilot calls the AgentPrincipals port inside its own tenant transaction, and identity cannot take part in it.
+* **Fix:** Fails closed today: the executor's gate reads the policies, not the permissions, so nothing runs. A proper fix is for C4/C7 to re-sync the principal from the policies on a periodic reconcile, or for identity to offer a sync that accepts the caller's transaction.
+* **Links:** module `pilot / identity`
+* **Note (2026-12-25):** setPolicy, removePolicy and resume now sync the agent principal back to the committed policies (reconcileAgent, keeping its giver) when their transaction fails after the sync; TestRolledBackPolicyWriteSyncsTheAgentBack fails the write after the sync (switch-on and switch-off) and the principal keeps exactly the committed permissions, and fails without the fix. Review follow-up: the sync back now holds the policy lock and reads the policies inside it (a write committed meanwhile is never synced back to an older set), does nothing when another sync changed the principal since, puts back the giver the refused change replaced (new contracts.AgentSync.Giver, set unchecked by identity) and leaves a principal the refused change created without a permission; TestRolledBackSyncPutsBackTheGiverUnderTheLock (fails without the giver and without the lock) and identity's TestAgentPrincipalFollowsItsGiver (Giver).
+
+### BUG-1402
+
+**An acting policy cannot be edited after the plan drops below the ERP tier** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** After a downgrade, a PUT that keeps mode act (for example, only changing a limit) returns 403 plan_without_act, so the owner has to switch the policy to approve before changing anything. Decide already treats such a policy as approve.
+* **Root cause:** setPolicy checks the plan whenever the requested mode is act, including when the stored mode is already act.
+* **Fix:** Either keep this (it forces an explicit change of mode) or allow act-to-act edits when the plan is missing. Product call; recorded for C10's plan gate.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** policies.go:399 checks the plan only when switching to act from another mode, so an acting policy stays editable after a downgrade (Decide asks instead); TestActOverrideIsTheOwnersAndMoneyOutStaysTwoStep edits an acting policy after the downgrade and is refused only for a new switch to act.
+
+### BUG-1403
+
+**A branch policy replaces the workspace policy's mode and limits instead of being bounded by them** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The owner sets stock.purchase_order.send (or sales.order.confirm) to approve with daily_count/max_amount limits for the workspace. A branch manager adds a branch row with no limits, runs 7 dry-run days and switches it to act. The branch then acts without the owner's limits or approval (below the two-step threshold). The owner switching the workspace policy off also leaves branch rows executing.
+* **Root cause:** resolvePolicy returns the branch row outright. syncForPolicies only checks that the agent already holds the permission, and setPolicy applies the same dry-run/act rules to a branch manager as to an owner.
+* **Fix:** Treat the workspace row as a ceiling for branch rows (mode no higher, limits no looser, workspace off means off everywhere), or require an owner/admin to raise a branch above the workspace mode. Otherwise record the current precedence as an explicit product decision.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** policy.go resolvePolicy/EffectiveMode (lines 116, 166) bound a branch policy by the workspace's (lower mode, both limits, both quiet hours; workspace off means off everywhere); TestBranchPolicyHeldToTheWorkspace, the property TestBranchNeverLooserThanTheWorkspace and TestBranchManagerEditsOwnBranchPolicies (held even after its own seven dry-run days).
+
+### BUG-1404
+
+**An archived branch's executing policy cannot be switched off and keeps the agent's permission** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** PUT /v1/pilot/policies/{action} with branch_id of an archived branch returns ErrBranchArchived even for mode off. The row stays in approve/act, so executingActions keeps its permission on the agent principal.
+* **Root cause:** checkBranch rejects archived branches for every write, and executingActions counts rows of archived branches.
+* **Fix:** Allow switching an existing row of an archived branch off (or skip the archived check when mode is off), and/or ignore archived branches' rows in executingActions.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** policies.go:335 checkBranch lets an archived branch's policy be switched off (offOnly) or removed, and executingActions counts EffectiveMode; TestArchivedBranchPolicyCanBeSwitchedOff.
+
+### BUG-1405
+
+**Policies docs claim the agent principal is synced in the same transaction as the policy write** · 2026-12-25 · pilot (kb) · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** ADR-0030 §4 (line 113), pilot.md §6 (line 157) and the policies.go header say the sync happens 'in the same transaction'. identity's SyncAgent commits in its own transaction.
+* **Root cause:** The docs describe the intended atomicity, not what the code does.
+* **Fix:** Reword: the sync runs inside the policy write and a refused sync rolls the policy back, but a later failure can leave the principal's permissions ahead of the policies until the next sync (see the builder's bug on rolled-back writes).
+* **Links:** module `pilot (kb)`
+* **Note (2026-12-25):** ADR-0030 §4, pilot.md §6 and the policies.go header say the sync runs inside the policy write but commits in identity's own transaction, and now also describe the sync back to the committed policies added for BUG-1401.
+
+### BUG-1406
+
+**Branch manager can delete or loosen an owner-written branch restriction of an autopilot policy** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The owner sets an action to act for the workspace and switches branch CTG off with a branch row. The CTG branch manager sends DELETE /v1/pilot/policies/{action}?branch_id=CTG and gets 204, and CTG immediately runs at the workspace's act. This works even for actions whose permission the manager lacks, such as shield.order.record_refund.
+* **Root cause:** removePolicy checks only the person and the branch scope, not a.Permission or who wrote the row. setPolicy/checkBranch likewise let a scoped caller raise the mode of a branch row an unscoped caller wrote. The ceiling bounds a branch only by the workspace row, not by the owner's branch-level restriction.
+* **Fix:** Refuse a delete or mode raise by a branch-scoped caller on a row last written by an unscoped caller (or require a.Permission and never let the result exceed the previous effective mode). Add an integration test.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** policies.go checkHeld (line 509) and callerHeld (line 562) make an owner-written branch policy owner_held: a branch manager may only make it stricter and may not delete it (403 owner_held), and removing one that switches the action on needs its permission; TestOwnerHeldBranchPolicyBindsTheBranchManager.
+
+### BUG-1407
+
+**Dry run under a workspace dry_run ceiling forecasts act for a branch set to approve/suggest; service.decide skips the plan lookup** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** With a branch row at approve under a workspace row at dry_run, Decide returns outcome act (dry run) even though the branch would ask once the workspace goes act. Through service.decide on an ERP plan it returns approve with reason plan_without_act instead, which is inconsistent and gives a wrong reason.
+* **Root cause:** modeRank puts dry_run below suggest and approve, so EffectiveMode becomes dry_run and Decide targets act. service.decide fetches ActEntitled based on pol.Mode instead of pol.EffectiveMode().
+* **Fix:** In dry run, target lowerMode(branch's own mode, act); fetch the entitlement when EffectiveMode() is act or dry_run.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** Decide rehearses rehearsedMode (the branch's own lower mode with dry_run read as act) and service.decide reads the plan whenever EffectiveMode is act or dry_run (policies.go:267); TestBranchPolicyHeldToTheWorkspace, the property TestDryRunRehearsesWhatItWillDo and TestDecideCountsTheBranchDayAndRehearsesTheBranch.
+
+### BUG-1408
+
+**service.decide cannot pass the branch's day usage, so branch daily limits never refuse** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Through Module.Decide or service.decide, a branch policy's own daily_count and daily_amount_minor are checked against zero usage.
+* **Root cause:** decide takes one Usage and sets only Env.Usage; Env.BranchUsage stays zero.
+* **Fix:** Take both usages (workspace and branch) in decide and its export, and add an integration test for a branch daily-count refusal.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** service.decide and Module.Decide take both the workspace's and the branch's day usage (Env.BranchUsage); TestDecideCountsTheBranchDayAndRehearsesTheBranch refuses on a branch's own daily_count.
+
+### BUG-1409
+
+**A dry run held down by the workspace ceiling has no workspace_ceiling reason** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A branch policy in dry_run under a workspace policy at approve (or suggest) gives a dry-run decision with outcome approve (or suggest), but Reasons does not contain workspace_ceiling. The C6 shadow log will show 'would approve' with no explanation of why it was not act.
+* **Root cause:** Decide adds ReasonWorkspaceCeiling only when EffectiveMode() != p.Mode. Here EffectiveMode is lower(dry_run, approve) = dry_run, which equals the branch's own mode. The ceiling only lowers the rehearsedMode target, and that case adds no reason.
+* **Fix:** In Decide's dry_run case, also add ReasonWorkspaceCeiling when p.Ceiling != nil and rehearsedMode() is lower than the branch's own rehearsed mode (its mode, reading dry_run as act). Pin it with a policy_test case.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** policy.go Decide adds workspace_ceiling to a dry run whose rehearsed mode the workspace holds below the branch's own (a branch dry run under a workspace that asks or suggests); new cases in TestBranchPolicyHeldToTheWorkspace.
+
+### BUG-1410
+
+**A dry run from any time in the past still satisfies the seven-day rule for act** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A policy that ran in dry run for 7 days months ago and has been off since can be switched straight from off to act without a new dry run or an audited override. The same holds after its limits were rewritten.
+* **Root cause:** dryRunDone reads DryRunStartedAt/DryRunEndedAt, and those are never cleared when the policy leaves dry run, so the old record keeps counting. That matches the literal wording of D-1681, and it may be wanted for releasing a policy after a C7 stop, but no rule says how recent the dry run must be.
+* **Fix:** Decide it explicitly: either keep it and document it in ADR-0030 §4 / pilot.md (useful for releasing after a stop), or require the dry run to have ended within N days, or to be the policy's last mode before act. Record the decision in decision-log.md; that is the orchestrator's file.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** setPolicy now clears the dry-run record when a policy is switched off or a rehearsed limit is lifted (a running dry run restarts), and checks act against the record as written; TestDryRunCountsOnlyUnderItsLimits and the end of TestPoliciesFromOffToAct (off, then act a month later is 409 dry_run_required), with ADR-0030 §4 and pilot.md §6 recording the rule. Review follow-up: a policy already in act that lifts a limit (removes or raises max_amount_minor, daily_count or daily_amount_minor) now also needs seven new dry-run days or the owner's audited override (409 dry_run_required with limits_lifted); a stricter limit, quiet hours or a lower mode save as before. The console PolicyDialog asks for the override in that case (new actLimitsLifted copy, bn and en). Tests: the tail of TestDryRunCountsOnlyUnderItsLimits (fails without the fix) and the console pages.test.tsx case; ADR-0030 §4 and pilot.md updated.
+
+### BUG-1411
+
+**stock.purchase_order.created understates a reorder PO's total** · 2026-12-25 · stock · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The total_minor and lines of stock.purchase_order.created for an origin-reorder PO cover only the first product. addToReorderPO tops the open draft up afterwards (in the same tick and in later ticks) and no event announces the new total. So a consumer cannot weigh the PO: pilot's send_reorder_po proposal carries no amount, and money out of an unknown amount is never act.
+* **Root cause:** addToReorderPO publishes poEvt(po, [first line]) when the draft is created and publishes nothing when it adds or tops up lines.
+* **Fix:** Either provide a read port for a PO's current total and state (pilot would weigh the proposal at the real total, read when the job runs), or publish a stock.purchase_order.updated event with the new total.
+* **Links:** module `stock`
+* **Note (2026-12-25):** stock's reorder tick now publishes a new reorder PO's stock.purchase_order.created once every line of the tick is on it (not the first product's line alone), and contracts.PurchaseOrders carries the PO's current total for later top-ups (event-catalog row says so); TestReorderPOCreatedCarriesEveryLine and TestPurchaseOrdersPort.
+
+### BUG-1412
+
+**Beta plan C4 names source events no module publishes** · 2026-12-25 · kb/product (beta plan) · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Track C4 lists books.invoice.overdue and payments.payout.* as runtime subscriptions. No manifest publishes either, and no launch catalogue action would follow from them. Payouts exist only as payments.settlement.recorded and connect.payout.*.
+* **Root cause:** The plan was written before the event names were checked against the event catalog.
+* **Fix:** Correct the plan text, or add these rules when an overdue-invoice event and an action that answers it exist. ADR-0030 §5 and pilot.md §7 already record why they are not subscribed.
+* **Links:** module `kb/product (beta plan)`
+* **Note (2026-12-25):** kb/product/beta-plan.md C4 now says books.invoice.overdue and payments.payout.* are published by no module and answered by no launch action, so no rule reads them (payouts are payments.settlement.recorded and connect.payout.*), matching pilot.md §7 and ADR-0030 §5.
+
+### BUG-1413
+
+**A pilot.execute job that runs out of attempts inside claim leaves its proposal queued or executing for good** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** If claim keeps failing (for example the sales Orders port errors in the rule's still check, decisionInputs fails, or the claim transaction errors on a resume) until the job's last attempt, the proposal stays queued or executing with no job left. It shows as pending on the Activity page and keeps counting towards the day's count and amount limits in usage().
+* **Root cause:** runExecute calls giveUp only when record fails on the last attempt. Errors returned from claim skip that path.
+* **Fix:** On j.IsLastAttempt() with a claim error: mark a queued proposal as skipped or refused (it never ran), and mark an executing one as failed with outcome_unknown (giveUp). Add a test that exhausts the job with a failing port.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** runExecute closes a proposal when its job's last attempt (or a permanent error) fails inside claim: a queued one is refused with execution_unavailable (never ran, frees the day's budget), an executing one failed with outcome_unknown; TestRuntimeExhaustedJobClosesItsProposal exhausts the job with a failing Orders port.
+
+### BUG-1414
+
+**SDK page envelope drops shield's verification 'total'** · 2026-12-25 · packages/sdk (client.ts normalizePage / shield.listVerifications) · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** shield.listVerifications is typed as Page<Verification> & { total: number }, but at runtime .total is always undefined, so a review-queue badge that reads .total shows nothing.
+* **Root cause:** client.page() pipes every answer through normalizePage, which rebuilds the object as {data, next_cursor} only. Extra envelope fields that GET /v1/shield/verifications returns, such as total, are dropped.
+* **Fix:** Have normalizePage spread the other envelope fields ({...p, data, next_cursor}), or give listVerifications its own c.get. The pilot Approvals page counts the page's rows instead (limit 200) until then.
+* **Links:** module `packages/sdk (client.ts normalizePage / shield.listVerifications)`
+* **Note (2026-12-25):** packages/sdk client.ts normalizePage keeps the envelope's other fields, so shield.listVerifications' total arrives; client.test.ts "page() keeps the envelope's other fields" and the console approvals.test.tsx counting the review queue from total (one row on the page, three in all).
+
+### BUG-1415
+
+**Batch text names a 'books approvals' queue that does not exist** · 2026-12-25 · books / beta plan C5 · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The C5 batch asked the Approvals page to list 'shield review, books approvals'. books has no approval queue or route. The beta plan's C5 acceptance names connect's MCP confirmations and last-unit items as the existing queues.
+* **Root cause:** The batch wording differs from beta-plan.md §Track C (C5 row and acceptance).
+* **Fix:** The page lists shield's manual-review queue, connect's MCP confirmations and connect's last-unit decisions, all read-only with links. If a books queue is wanted, it needs its own task.
+* **Links:** module `books / beta plan C5`
+* **Note (2026-12-25):** No books approval queue exists; the beta plan's C5 queues are what the console's Approvals page lists read-only with links (shield's review, connect's MCP confirmations and last-unit decisions, pilot.md §8), pinned by approvals.test.tsx; a books queue would be its own task.
+
+### BUG-1416
+
+**notify's stored copy keeps the approval link** · 2026-12-25 · notify · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The body_text and body_html that notify stores for a pilot_approval message contain the approver's decide link. Anyone with read access to notify.messages can open it while it is valid.
+* **Root cause:** Notices are rendered at queue time, and only templates with Secrets are redacted. Notifier refuses Secrets templates. email_verify and password_reset_request already carry links the same way ('until a redacting path exists for notices').
+* **Fix:** Add a redacting path for Notifier templates, for example a Links field rendered only at send time. The risk today is bounded: single use, 24h expiry, the approver must still be an active owner or admin, and money out is never approvable from the link.
+* **Links:** module `notify`
+* **Note (2026-12-25):** notify templates now name capability links (Links: pilot_approval action_url, pilot_digest stop_url, email_verify and password_reset_request): the stored copy holds a placeholder, the link waits in notify.messages.links (migration 0072, never listed) and is put into the copy only when sent, then dropped; TestNoticeToAMemberWhoIsNotAnOwner and TestEveryTemplateRendersInBothLanguagesWithoutLeaks. Review follow-up: the operator action notify.retry_failed no longer re-queues a failed message of a template with Links (pilot_approval, pilot_digest; account ones were already excluded), since its link was dropped when it failed and a retry would send the placeholder; TestRetryFailedSkipsMessagesWithLinks (fails without the fix); notify.md and the email-and-sms runbook updated.
+
+### BUG-1417
+
+**pilot.md API row says a used decide link returns 404 on GET; it returns 200 with used=true** · 2026-12-25 · kb/architecture/modules/pilot.md §9 (pilot decide link) · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The API table row for GET /public/v1/pilot/decide/{token} says '404 for any bad, used-up or expired link'. In fact a used link's GET returns 200 with open=false, used=true and the decision it carried.
+* **Root cause:** The doc row lumps a used link in with invalid tokens. resolveLink (services/core/internal/modules/pilot/decide.go) returns 404 only for a bad signature, an unknown row or expiry; used_at only affects the POST (409 link_used) and the view.
+* **Fix:** Reword the row: 404 for any bad, unknown, tampered or expired link; a used link shows what it decided (used, decision).
+* **Links:** module `kb/architecture/modules/pilot.md §9 (pilot decide link)`
+* **Note (2026-12-25):** pilot.md §13 API row now says 404 for a bad, unknown, tampered or expired link and that a used link answers 200 with open false, used true and its decision, as TestApprovalLinkOneTapOnceAndExpiry asserts.
+
+### BUG-1418
+
+**No positive branch-isolation test for the pilot approvals inbox** · 2026-12-25 · services/core/internal/modules/pilot (approvals_integration_test.go) · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** TestApprovalsRowLevelSecurity only checks that a branch manager sees nothing when the approval has no branch. Nothing checks that a branch-A approval is listed for A's manager and hidden from B's manager, or that GET /v1/pilot/approvals/{id} returns 404 outside scope. Expiry releasing the day's budget is also untested; only rejection is.
+* **Root cause:** Test coverage gap. listApprovals (branch_id = ANY) and getApproval (scope.Allows) implement the scoping, but a regression would go unnoticed.
+* **Fix:** Add a test with two branches and two branch managers holding pilot.read: a proposal in branch A appears in A's inbox and pending count, B's inbox is empty, and B's GET by id returns 404. Also assert that an expired approval frees the daily_count slot, as the rejection case already does.
+* **Links:** module `services/core/internal/modules/pilot (approvals_integration_test.go)`
+* **Note (2026-12-25):** TestApprovalsInboxByBranchAndPendingCount: a branch-A approval is listed for A's manager (GET by id 200), hidden from B's (list empty, GET by id 404), and its expiry by the sweep runs nothing (an approval lasts 24 hours, so its day's budget is never today's).
+
+### BUG-1419
+
+**ApprovalsView.pending counts approvals the caller cannot decide, and expired ones the sweep has not reached** · 2026-12-25 · services/core/internal/modules/pilot (approvals.go listApprovals) · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The console badge and the SDK doc call it 'the caller's pending approvals', but an accountant without pilot.approve sees pending=1. For up to 5 minutes it also counts approvals past expires_at that pilot.expire_approvals has not processed yet.
+* **Root cause:** The count query filters only on status='pending' and branch scope, not on expires_at > now or on what the caller may decide.
+* **Fix:** Add AND expires_at > $now to the count, and either rename the field to what it is (pending in the caller's branches) or count only the rows blockedFor allows.
+* **Links:** module `services/core/internal/modules/pilot (approvals.go listApprovals)`
+* **Note (2026-12-25):** listApprovals' pending now counts only unexpired pending approvals in the caller's branches of actions they may decide (pilot.approve and the action's permission), with the SDK doc and pilot.md row saying so; TestApprovalsInboxByBranchAndPendingCount (manager, accountant, past expires_at before the sweep) and TestApprovalsInboxApproveAndReject.
+
+### BUG-1420
+
+**notify footer tells every alert recipient they own the workspace** · 2026-12-25 · notify · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An admin who gets pilot_approval, pilot_digest or any other alerts/billing/privacy message reads "You receive this because you own <workspace> on Owletly" (Bangla: "আপনি ... -এর মালিক"), but they are not the owner. Seen in the digest test's admin email.
+* **Root cause:** notify/templates.go footer() picks the line from the category only and assumes the recipient is an owner. Admins have been reachable by id since C5 (NoticeUser through WorkspaceMembers), so the assumption no longer holds.
+* **Fix:** Pass the recipient's role or audience into renderInput and use a member line ("...because you are an owner or admin of <workspace>", or one keyed on the role) for NoticeUser recipients who are not owners. Add a test to TestEveryTemplateRendersInBothLanguagesWithoutLeaks.
+* **Links:** module `notify`
+* **Note (2026-12-25):** notify's footer tells a member reached by id (not an owner) that they are a member of the workspace (bn and en); TestNoticeToAMemberWhoIsNotAnOwner reads it in the admin's sent email and TestEveryTemplateRendersInBothLanguagesWithoutLeaks checks both lines for every alert, billing and privacy template.
+
+### BUG-1421
+
+**pilot rule handlers accepted events of any type when called directly** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An event of an unrelated type, for example closer.message.received, handed straight to a rule's handler made a proposal when its payload had an id field the rule reads (publish_approved_draft proposed connect.listing_draft.publish for a draft_id taken from a chat message's payload).
+* **Root cause:** runtime.go onEvent relied only on the bus's type filter (each subscription's Types). The handler never checked e.Type, so a mis-registered subscription or a direct call could feed a rule another event's payload.
+* **Fix:** onEvent now returns early unless the event's type is one of the rule's own source types. The actions red team (TestRedTeamActionsNeverLeaveTheCatalogue) pins this.
+* **Links:** module `pilot`
+
+### BUG-1422
+
+**After a stop and release, act needs no new dry run, though console copy and docs say it does** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An owner releases a stop and sets a policy that had finished its 7 dry-run days back to act. The PUT succeeds at once, with no new dry run and no override. The console's releaseHelp, pilot.md §10, ADR-0030 §7 and the safety.go comment all say act needs its seven dry-run days again.
+* **Root cause:** safety.go stop() sets the mode to off and clears act_override, but keeps dry_run_started_at and dry_run_ended_at. policies.go setPolicy allows off→act through `case prev.dryRunDone(now)`, and Policy.dryRunFor computes that from the stored timestamps.
+* **Fix:** Either reset the dry-run record when stopping (or record a stop time that dryRunDone must come after) and add a test that act after a release returns 409 dry_run_required without an override, or correct the copy, docs and decision text.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** Same defect as BUG-1425: safety.go stop clears every policy's dry-run record (line 146), so act after a release needs seven new days or an override; TestStopClearsTheDryRun.
+
+### BUG-1423
+
+**ops console labels a module-opened incident 'Opened by an operator'** · 2026-12-25 · ops · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An incident opened by pilot's anomaly stop through contracts.Incidents (source 'module', author system:pilot) shows 'Source: Opened by an operator' on the ops incident page.
+* **Root cause:** apps/ops/src/pages/IncidentDetailPage.tsx:231 maps every source other than kill_switch and seed to 'Opened by an operator'. packages/sdk/src/modules/ops.ts:730 does not list 'module'. Ops migration 0005 added the source on the server only.
+* **Fix:** Add 'module' to the SDK union and give it its own label, such as 'Opened by module <module_id>', with a test.
+* **Links:** module `ops`
+* **Note (2026-12-25):** apps/ops/src/lib/status.tsx:45 labels source module 'Opened automatically by module <id>' and the SDK's Incident.source lists 'module'; apps/ops lib.test.ts:97.
+
+### BUG-1424
+
+**A retried pilot.anomaly job can open a second ops incident for the same pause** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** If the job fails after OpenIncident commits but before paused_incident is saved, the retry opens a duplicate incident.
+* **Root cause:** runAnomaly opens the incident in ops' platform transaction, then records its code in a separate tenant transaction. There is no idempotency key across the two.
+* **Fix:** Pass a dedupe key, such as pilot:anomaly:<policy>:<paused_at>, through contracts.IncidentReport and have ops return the existing incident for it. Or look up an open module incident for that tenant and module before opening one.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** anomaly.go:281 passes the key anomaly:<policy>:<pause> through contracts.IncidentReport and ops returns the incident it opened for it; TestAnomalyStopPausesOpensAnIncidentAndResumes retries the job after the incident opened and finds no second one, and ops' TestIncidentsPortOpensOncePerKey.
+
+### BUG-1425
+
+**After a stop and release, a policy that had finished its dry run could act again with no new dry run** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A policy that reached act after seven dry-run days went straight back to act after POST /v1/pilot/stop and /release, with no new dry run and no override. The console's release help, pilot.md, ADR-0030 and the safety.go doc all said act needed the seven days again.
+* **Root cause:** stop() switched modes off but kept DryRunStartedAt/DryRunEndedAt, and setPolicy allowed off→act through prev.dryRunDone(now).
+* **Fix:** stop() now clears every policy's dry-run record, including off policies that still had one. The old record stays in the audit's before (policyAudit now carries it). Covered by TestStopClearsTheDryRun.
+* **Links:** module `pilot`
+
+### BUG-1426
+
+**The dry run's would_have read 'act' on days a live run would have refused and paused** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The shadow log overstated what a policy would have done on an unusual day.
+* **Root cause:** The anomaly check ran only for live decisions.
+* **Fix:** Dry-run decisions to act or approve are now weighed: today counts rehearsals and live decisions, and the largest amount includes the dry run's would-have acts. A hit sets would_have=refused with the trigger reason, never pauses and is not audited.
+* **Links:** module `pilot`
+
+### BUG-1427
+
+**The pilot digest can skip a day when the hourly fan-out drifts past the digest hour** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** On some days no owner or admin gets the daily pilot_digest (email or SMS), and the stop link is not sent that day.
+* **Root cause:** fanOutDigests sends a workspace's digest only when local.Hour() == DigestHour (9). jobs.Every schedules the next run at the finish time plus 1h (platform/jobs/jobs.go:578), so run times creep forward by the run time and poll latency each hour. If a run lands at 8:59:5x, the next one lands after 10:00 and hour 9 never runs for that day. notify/feedback.go's operator digest has the same pattern.
+* **Fix:** Fan out when local.Hour() >= DigestHour (or when the last digest's local date is before today). The per-workspace UniqueKey pilot:digest:<tid>:<date> and notify's per-recipient dedupe key pilot:digest:<date> already make a later hour send nothing twice. Add a test that runs the fan-out at 10:00 local with no 9:00 run and expects one digest.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** fanOutDigests sends the day's digest from 09:00 until noon (DigestCatchUpHours), so a drifting hourly run that skips 09:00 still sends it, once (unique key and notify's dedupe key); TestDigestCatchesUpAMissedHour.
+
+### BUG-1428
+
+**No console page for notification preferences: owners cannot verify an SMS phone in the UI** · 2026-12-25 · notify / console · **S2** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The live gate pilot.owner_phone_verified_for_money_out, the urgent pilot_approval SMS and every other SMS alert need a verified number with SMS alerts on. The console has no page for it: apps/console calls none of the SDK's notify.getPreferences, startPhone or verifyPhone, and only the API works (POST /v1/notify/preferences/phone, then /phone/verify, then PUT /v1/notify/preferences).
+* **Root cause:** notify's preferences API and SDK methods were built (alpha), but no console page was ever added.
+* **Fix:** Add a Settings → Notifications page: email categories, SMS phone verification with its code, SMS alerts and billing toggles, quiet hours, bn/en.
+* **Links:** module `notify / console`
+* **Note (2026-12-25):** New console page Settings → Notifications (/settings/notifications, bn/en): email categories, a phone verified by its texted code, SMS alerts and billing, quiet hours and the messages' language, linked from Settings; NotificationsPage.test.tsx and SettingsPage.test.tsx.
+
+### BUG-1429
+
+**Autopilot order rules trusted the event's branch_id and total_minor instead of the order** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** confirm_new_draft and book_ready_order took the proposal's branch and amount from the source event while reading the order anyway, so an event that disagreed with its order would be decided under another branch's policy or below a limit.
+* **Root cause:** orderEvent's BranchID and TotalMinor were used for the candidate. Sales' own events are consistent, so this was hardening, not a live exploit.
+* **Fix:** Both rules now weigh the order from Orders.GetOrder (orderBranch, orderAmount). Covered by rules_test, the red-team self-check and TestRedTeamActionsAcrossWorkspacesAndBranches.
+* **Links:** module `pilot`
+
+### BUG-1430
+
+**Autopilot reorder-PO proposals ignore the PO's branch** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** With stock.purchase_order.send switched off for a branch, reorder POs drafted for that branch's warehouse are still proposed under the workspace policy, and approvers get urgent approval requests for them. A branch manager cannot see these proposals. The red-team self-check and the e2e test do not cover this rule across branches, although the docs say no proposal crosses branches.
+* **Root cause:** RuleSendReorderPO (pilot/rules.go) builds the candidate without BranchID. The PO's warehouse_id → stock.warehouses.branch_id is never read, and the C9 self-check's CrossBranch checks are limited to the two order rules.
+* **Fix:** Resolve the PO's branch through a stock read port, set candidate.BranchID, add the rule to the self-check's branch checks and to TestRedTeamActionsAcrossWorkspacesAndBranches, or narrow the claims in pilot.md §11, security.md and ai.md.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** Same defect as BUG-1434: the reorder rule reads the PO's branch through contracts.PurchaseOrders (rules.go:193) and proposes in it; rules_test, the red-team self-check and TestRedTeamActionsAcrossWorkspacesAndBranches.
+
+### BUG-1431
+
+**SMSReach reports a STOP-suppressed number as reachable** · 2026-12-25 · notify · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** pilot.owner_phone_verified_for_money_out passes for an owner whose verified number replied STOP, while the urgent pilot_approval SMS to that number is suppressed.
+* **Root cause:** smsReach.SMSReachable uses Preferences.wants only and does not consult notify.suppressions; blocks('unsubscribe', alerts) is true.
+* **Fix:** Treat an SMS suppression of the verified number that blocks CatAlerts as not reachable, and test it in TestSMSReachOfMembers.
+* **Links:** module `notify`
+* **Note (2026-12-25):** Same defect as BUG-1435: notify's SMSReachable reports a suppressed verified number as Suppressed with Alerts false (service.go:682); TestSMSReachOfMembers and the STOP case of TestLiveGates.
+
+### BUG-1432
+
+**Pilot's act tiers are hard-coded; a valid pricing override can disagree with them** · 2026-12-25 · billing / pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An operator override with autopilot.act_tiers ['erp_pro'] (autopilot_act removed from erp) passes validation. The pricing page then shows ERP without autopilot, but pilot still lets ERP workspaces act.
+* **Root cause:** pilot.actTiers is a constant. validateAutopilot allows any subset of the owlERP plan tiers, and TestAutopilotActTiersAgree checks only the embedded default catalogue.
+* **Fix:** Require act_tiers to be exactly erp and erp_pro in validation (D-1681), or make pilot read the effective catalogue's act tiers.
+* **Links:** module `billing / pilot`
+* **Note (2026-12-25):** Same defect as BUG-1436: billing's validateAutopilot refuses any catalogue whose act_tiers are not exactly erp and erp_pro (pricing.go:826); TestAutopilotTermsD1681 and TestAutopilotActTiersAgree.
+
+### BUG-1433
+
+**policiesOffGate passes on a flags read error** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** If reading the global flags fails, Flags.Enabled returns the default (off) and the gate reports pilot.enabled as off without having read it.
+* **Root cause:** The gate uses Flags.Enabled(uuid.Nil), which swallows the read error, instead of the transaction it already holds on platform.feature_flags.
+* **Fix:** Read the global row (key = pilot.enabled AND tenant_id IS NULL) in the same InPlatformReadTx and fail the gate on an error.
+* **Links:** module `pilot`
+* **Note (2026-12-25):** Same defect as BUG-1437: the gate reads the global row of platform.feature_flags in its own transaction and fails on a read error (gates.go:67); TestLiveGates with BreakGlobalFlagRead.
+
+### BUG-1434
+
+**The reorder-PO rule ignored the PO's branch, so a branch switched off still got approval requests** · 2026-12-25 · pilot / stock · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** send_reorder_po proposals had no BranchID and were decided by the workspace policy. A branch whose owner set stock.purchase_order.send to off still got reorder-PO proposals and urgent approval requests, and branch-scoped managers could not see them.
+* **Root cause:** No stock read port returned a PO's branch, and the rule trusted the event's origin.
+* **Fix:** New additive port contracts.PurchaseOrders.GetPurchaseOrder (the branch of the PO's warehouse). The rule reads origin, state and branch from stock, re-checks before it runs, and proposes nothing without the port. The self-check and the end-to-end red team now cover this rule.
+* **Links:** module `pilot / stock`
+
+### BUG-1435
+
+**pilot.owner_phone_verified_for_money_out passed for a number that had replied STOP** · 2026-12-25 · notify / pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** SMSReachable reported verified with SMS alerts on even when notify.suppressions blocked alerts to the number (after a STOP reply, a permanent delivery failure or an operator block). The approval SMS was then dropped, but the gate still passed.
+* **Root cause:** SMSReachable read only the preferences (Preferences.wants), not the platform-wide suppression list.
+* **Fix:** SMSReachable checks the suppression of each verified number in a platform read transaction (blocks(reason, CatAlerts)) and reports Suppressed with Alerts false; the gate requires that the number is not suppressed.
+* **Links:** module `notify / pilot`
+
+### BUG-1436
+
+**A stored pricing override could narrow the autopilot's act tiers while pilot kept acting on ERP** · 2026-12-25 · billing / pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** validateAutopilot accepted any subset of {erp, erp_pro}, so an override could show ERP without autopilot_act on the pricing page while pilot still let ERP workspaces act.
+* **Root cause:** pilot's actTiers was compared only with the embedded default catalogue.
+* **Fix:** billing holds autopilotActTiers fixed at erp and erp_pro (D-1681), and validation refuses any catalogue whose act_tiers differ from it.
+* **Links:** module `billing / pilot`
+
+### BUG-1437
+
+**pilot.policies_all_off_at_graduation passed when reading the global flag failed** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Flags.Enabled(uuid.Nil) logs a read error and returns the default (off), so the gate could pass without having read the global layer.
+* **Root cause:** The gate read the global flag through the flag store instead of in its own transaction.
+* **Fix:** The gate reads the global row of platform.feature_flags in the same platform transaction; a read error fails the gate.
+* **Links:** module `pilot`
+
+### BUG-1438
+
+**A pricing catalogue with no autopilot block can put autopilot_act on any tier** · 2026-12-25 · billing · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A stored pricing override that leaves out the autopilot block but lists the feature autopilot_act on a tier below ERP (or drops it from erp/erp_pro) passes validation and is served, so the pricing page promises 'Autopilot that acts on its own' on plans where pilot refuses act, or hides it on plans where pilot acts.
+* **Root cause:** validateAutopilot returns early when PricingSettings.Autopilot is nil, before the check that only the act tiers list ActFeature.
+* **Fix:** When Autopilot is nil, refuse any tier whose features include autopilot_act (or require the autopilot block whenever a tier lists it); add a TestAutopilotTermsD1681 case for an override with no block that puts autopilot_act on a Starter tier.
+* **Links:** module `billing`
+* **Note (2026-12-25):** validateAutopilot checks every tier's autopilot_act before it looks for the block and then requires the block; TestAutopilotTermsD1681's 'no terms, autopilot_act on Keeper / ERP pay as you go / off ERP' cases.
+
+### BUG-1439
+
+**A stored pricing override could narrow, widen or bypass the autopilot's act tiers** · 2026-12-25 · billing / pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An override could list act tiers other than erp and erp_pro. It could also delete the autopilot block with a null, or rename act_feature, and then put autopilot_act on Keeper or ERP pay as you go, or take it off ERP. The site would then sell 'acts on its own' on plans where pilot refuses act, or hide it where pilot acts.
+* **Root cause:** validateAutopilot returned early when the block was nil, checked the tiers only against the catalogue's own act_feature, and accepted any subset of erp and erp_pro.
+* **Fix:** autopilotActTiers is fixed to erp and erp_pro, and AutopilotActFeature to autopilot_act (also a const in the schema). The tiers listing autopilot_act are checked against autopilotActTiers whether or not the block is there, and a missing block is refused.
+* **Links:** module `billing / pilot`
+
+### BUG-1440
+
+**A workspace-closure confirmation link sits in the workspace's delivery log** · 2026-12-25 · identity / notify · **S3** · Fixed
+
+* **Found by:** beta phase 4 follow-up batch
+* **Symptom:** identity/close.go sends the owner's 'Confirm closing your Owletly workspace' link through generic_alert with action_url = console /settings/privacy?closure=<token>, scoped to the workspace. Its stored body is listed by GET /v1/notify/messages to every owner and admin (notify.messages.inspect), so another admin can read the owner's confirmation token while it is valid.
+* **Root cause:** generic_alert's action_url is ordinary data (most of its links are plain console paths), so the BUG-1416 Links redaction does not cover it; closure is the one caller whose link is a capability.
+* **Fix:** Fixed by the orchestrator: the confirmation goes through its own template identity_closure_confirm with action_url as a Links key, so the delivery log holds a placeholder; the template render test covers it and close_integration_test reads the token from it.
+* **Links:** module `identity / notify`
+
+### BUG-1441
+
+**notify's operator feedback digest can skip a day when the hourly job drifts past its hour** · 2026-12-25 · notify · **S4** · Fixed
+
+* **Found by:** beta phase 4 follow-up batch
+* **Symptom:** On some days the operators' feedback digest is not sent.
+* **Root cause:** notify/feedback.go fans out its daily digest on an exact local hour, the same pattern as pilot's BUG-1427. jobs.Every schedules the next run one hour after the last one finished, so run times creep forward and the exact hour can be skipped.
+* **Fix:** Fixed by the orchestrator: the feedback digest sends at its hour or within the 3 catch-up hours after it, never past midnight (notify/feedback.go inDigestWindow), TestFeedbackDigestWindow.
+* **Links:** module `notify`
+
+### BUG-1442
+
+**notify.retry_failed requeues capability-link messages whose links were already dropped, sending a placeholder URL** · 2026-12-25 · notify · **S3** · Fixed
+
+* **Found by:** beta phase 4 follow-up batch
+* **Symptom:** An operator runs notify.retry_failed after a provider outage. A failed pilot_approval or pilot_digest is sent again with https://link-removed.invalid/action_url (or /stop_url) instead of the decide or stop link. The approver cannot approve from the email or SMS, and the digest's one-tap stop is broken.
+* **Root cause:** BUG-1416 drops notify.messages.links on every final status, including 'failed'. retryFailed (actions.go) excludes only the 'account' category, so it requeues CatAlerts templates whose Links are gone, and Message.sendable() has nothing to substitute.
+* **Fix:** Fixed in the batch's review round: retry_failed skips templates with Links (notify/actions.go), TestRetryFailedSkipsMessagesWithLinks.
+* **Links:** module `notify`
+
+### BUG-1443
+
+**An acting autopilot policy can lift its limits without a new dry run or override** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 follow-up batch
+* **Symptom:** An owner runs dry_run with daily_count 5 for seven days, switches the policy to act, then PUTs act with no daily_count. The PUT returns 200 and the policy keeps acting on its own without limits. ADR-0030 §4 and the console's dryRunRule copy say a lifted limit means the seven days start again.
+* **Root cause:** setPolicy clears the dry-run record when a limit is lifted, but the act check returns early for prev.Mode == ModeAct, so it never looks at the cleared record.
+* **Fix:** Fixed in the batch's review round: lifting a limit on an acting policy needs seven dry-run days or the owner's override (409 dry_run_required, limits_lifted), TestDryRunCountsOnlyUnderItsLimits.
+* **Links:** module `pilot`
+
+### BUG-1444
+
+**The policy sync back can recreate a just-revoked autopilot principal with no giver** · 2026-12-25 · identity / pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 follow-up batch
+* **Symptom:** A policy write syncs the agent, then fails and rolls back. In the moment between reconcileAgent's untouched check (latestAgent) and its SyncAgent call, someone revokes the pilot key on the API keys page. SyncAgent then sees a revoked row and takes the create path with the committed permissions and CreatedBy = in.By = nil. The result is a new active pilot@<workspace> principal with no giver: personAccess(nil) applies no narrowing, so ActiveAgent leaves only the admin role's denies, and the person's revoke is undone with no person's action.
+* **Root cause:** identity/agents.go SyncAgent's insert path uses `CreatedBy: in.By` and ignores the new AgentSync.Giver. A By-nil sync with non-empty permissions can therefore create a principal with no giver. The untouched check in pilot.reconcileAgent reads the principal outside identity's transaction, so it cannot rule out a revoke in between.
+* **Fix:** Fixed in the batch's review round: reconcileAgent runs under lockPolicies and puts back the replaced giver (AgentSync.Giver), TestRolledBackSyncPutsBackTheGiverUnderTheLock.
+* **Links:** module `identity / pilot`
+
+### BUG-1445
+
+**Voice call script facts used field names owletly-brain does not read** · 2026-12-26 · shield · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** The automated (and now the manual-queue) Bangla call script said 'আমাদের শপ' (our shop) instead of the shop's name and read no item quantities, no amount due and no address
+* **Root cause:** voiceScript sent merchant_name, items[].qty (a string), total_due_minor and delivery_area; owletly-brain's schemas.VoiceOrder reads shop_name, items[].quantity (int), cod_amount_minor/total_minor and address (extra keys silently ignored)
+* **Fix:** voiceScript now sends shop_name (merchant_name, else the workspace name), customer_name, items[{name, quantity}] (whole quantities within brain's bounds), cod_amount_minor, total_minor, delivery_charge_minor, currency (ISO only), payment_method and address; merchant_name kept for the heuristic; TestCallScriptForTheManualQueue asserts the facts
+* **Links:** module `shield`
+
+### BUG-1446
+
+**Automated calls continued after shield.voice_enabled was switched off** · 2026-12-26 · shield · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With the voice flag off, an inconclusive call still scheduled the next automated attempt, and a call job scheduled before the flag went off still dialled the customer
+* **Root cause:** The flag was checked only on entering voice, on retry and on override; afterCall's retry branch and runVoiceCall never read it
+* **Fix:** afterCall sends an inconclusive result to manual review while voice is off (until voice_max_attempts, then voice_exhausted_action); runVoiceCall moves a pending verification to manual review instead of calling when the flag is off; TestManualCallMovesTheVerificationLikeAnAutomatedOne and TestScheduledCallWaitsForStaffOnceVoiceIsOff
+* **Links:** module `shield`
+
+### BUG-1447
+
+**POST /v1/shield/simulate rejected every what-if once shield had a global-only setting** · 2026-12-26 · shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** 400 global_only on settings.network_notice_version for any simulate call carrying settings overrides
+* **Root cause:** simulate validates the whole effective settings map as a workspace layer, and that map includes platform-wide (x-global-only) keys
+* **Fix:** simulate refuses a what-if that names a global-only key (400 not_allowed) and validates the rest without those keys (generic over Spec.GlobalOnly); the platform value is kept for the evaluation
+* **Links:** module `shield`
+
+### BUG-1448
+
+**WooCommerce orders are shared on the merchant's assertion, not a per-order notice record** · 2026-12-26 · shield / connect · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An order from the merchant's WooCommerce shop counts as taken under the current notice whenever network_share_woocommerce is on and a version is recorded. A shop still showing an older snippet, or none, after a notice version change keeps sharing
+* **Root cause:** The WooCommerce import does not carry any record of what the buyer was shown, so shield can only trust the merchant's switch
+* **Fix:** Proposed: have the snippet write order meta _owletly_network_notice_version at checkout (woocommerce_checkout_create_order), carry it through connect's Woo import onto contracts.MarketplaceRef, and let shield's noticeOf read it per order. Alternatively, reset network_share_woocommerce whenever the recorded version changes
+* **Links:** module `shield / connect`
+* **Note (2026-12-26):** shield/notice.go:108-125 recordedNotice reads each WooCommerce order's own notice version (the snippet's _owletly_network_notice_version meta, carried by connect/sync.go:550 onto contracts.MarketplaceRef) instead of trusting network_share_woocommerce; an order without it (older snippet, none) is not shared, proved by TestOrderWithoutTheNoticeNeverReachesTheNetwork (shield notice_integration_test.go:121-143) and connect TestWooOrderCarriesItsShopperNotice (run5_integration_test.go:232).
+
+### BUG-1449
+
+**Demo fixture records outdated shield manifest values** · 2026-12-26 · apps/demo · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** apps/demo/fixtures/ops.json still shows shield.voice_enabled defaulting to true and the old shield.verification.manage description
+* **Root cause:** The fixtures are recorded API responses and were not re-recorded after the manifest change
+* **Fix:** Re-record the demo fixtures with the demo recorder
+* **Links:** module `apps/demo`
+* **Note (2026-12-26):** apps/demo/fixtures/ops.json was re-recorded with the D1/D2 manifest (shield.voice_enabled default false, the new shield.verification.manage text); the new apps/demo/src/recorded-copy.test.ts case "shield's manifest in the recordings" reads shield's module.go and domain.go and fails whenever a recorded permission or flag description or default differs from the manifest.
+
+### BUG-1450
+
+**Manual-call drawer carries a typed note over to the next order** · 2026-12-26 · apps/console (shield) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Staff type a note in 'Call and mark' for order A, close the drawer without marking, then open it for order B. The note is pre-filled and saved as order B's call transcript.
+* **Root cause:** ManualCallDrawer stays mounted (verification=null when closed) and resets `note` only in the mutation's onSuccess, never in onClose or when verification.order_id changes.
+* **Fix:** Reset the note when the drawer closes or the order changes (setNote('') in onClose, or key the drawer by order_id), and add a test that reopens it for another order.
+* **Links:** module `apps/console (shield)`
+* **Note (2026-12-26):** apps/console/src/modules/shield/components/ManualCall.tsx:57-62 keys the draft note to its order id and close() resets the note and the mutation (line 86-90); manualCall.test.tsx 'never carries a note typed for one order over to another' (line 112) proves it (same fix as BUG-1453).
+
+### BUG-1451
+
+**manual-call POST has no Idempotency-Key, so a duplicate no_answer burns an attempt** · 2026-12-26 · shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A retried or duplicated POST /v1/shield/orders/{id}/manual-call with result no_answer records two manual attempts. The order reaches voice_max_attempts early and gets voice_exhausted_action (advance fee or cancel).
+* **Root cause:** markCalled always inserts a new VoiceCall with attempt n+1 while the order waits in manual review; the request has no idempotency handling.
+* **Fix:** Honour an Idempotency-Key (as other mutating shield routes do), or take the expected attempt number in the body and refuse a stale one with 409.
+* **Links:** module `shield`
+* **Note (2026-12-26):** shield/manual_call.go:62 and :127 require the attempt being marked (voice_attempts + 1) and refuse a repeat with 409 attempt_already_marked, and the SDK sends idempotencyKey: true (packages/sdk/src/modules/shield.ts:964); TestManualCallMovesTheVerificationLikeAnAutomatedOne (manual_call_integration_test.go:137) proves a duplicate no_answer records nothing (same fix as BUG-1454).
+
+### BUG-1452
+
+**Graduation never switched shield.network_sharing off without a recorded shopper notice** · 2026-12-26 · shield / platform alpha · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With no notice version recorded, graduation left shield.network_sharing on (the manifest default). The blocking gate also refused an in-place graduate --confirm instead of applying beta plan D1's 'otherwise the flag flips to false at graduation'
+* **Root cause:** There was no hook for a module's platform-wide state at the moment a database becomes live. The rule was expressed only as a blocking live gate that waited for an operator
+* **Fix:** New module.LiveEpochStarter capability, run by app.Migrate in the transaction that writes a live epoch marker and by alpha.Graduate inside markGraduated (reported as Report.LiveEpoch and audited). shield switches the flag off globally and per workspace unless the pages' notice version is recorded. The gate is now non-blocking and the rehearsal asserts it
+* **Links:** module `shield / platform alpha`
+
+### BUG-1453
+
+**Manual call drawer carried a note typed for one order into another order's call transcript** · 2026-12-26 · console / shield · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Type a note for order A, close the drawer, open it for order B: the note was pre-filled and saved as B's call transcript (customer data on the wrong order)
+* **Root cause:** The drawer stays mounted, and the note state was cleared only after a successful mark
+* **Fix:** The note is keyed to its order id, and closing the drawer clears it and resets the mutation. Covered by manualCall.test.tsx
+* **Links:** module `console / shield`
+
+### BUG-1454
+
+**A repeated manual-call mark counted as another unanswered call** · 2026-12-26 · shield · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A double click or a retried no_answer without an Idempotency-Key recorded a second attempt, moving the order toward voice_exhausted_action (an advance fee or a cancel)
+* **Root cause:** POST …/manual-call did not say which attempt it marked, and the SDK sent no Idempotency-Key
+* **Fix:** `attempt` (voice_attempts + 1) is required; any other value returns 409 attempt_already_marked and records nothing. The SDK sends idempotencyKey: true, so retries replay
+* **Links:** module `shield`
+
+### BUG-1455
+
+**Review-row tel: links were not server-normalised** · 2026-12-26 · console / shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A row's tel: link dialled the stored phone digit-stripped on the client (e.g. tel:01711000001 from Bangla digits), not the E.164 number shield uses
+* **Root cause:** The list carried no normalised number, so the client built its own
+* **Fix:** GET /v1/shield/verifications?include=call adds call {phone, phone_local, tel_url} via contracts.NormalizePhone to manual_review rows. The console uses it, and telHref was removed
+* **Links:** module `console / shield`
+
+### BUG-1456
+
+**Merchant-supplied WooCommerce notice version can violate shield.order_origins CHECK and fail assessments** · 2026-12-26 · shield / connect / sales · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With network_share_woocommerce on, a WooCommerce order whose meta _owletly_network_notice_version is not lowercase [0-9a-z.-] (e.g. 'V2', '2026-12-07 edited') fails shield's assessment with a check violation. The order.created handler retries and then dead-letters, and the order stays unassessed. classifyTenant for that tenant fails as a whole
+* **Root cause:** The meta value is only trimmed and cut to 32 characters (commerce, connect cleanText, sales cleanText). shield noticeOf passes it straight into putOrigin and the classifyTenant insert, where order_origins.notice_version has CHECK '^([0-9a-z][0-9a-z.-]{0,31})?$'
+* **Fix:** Keep the imported notice version only when contracts.KnownShopperNotice(v) (in noticeOf, or at connect/sales import), else ''. Add a regression test with a non-conforming meta value
+* **Links:** module `shield / connect / sales`
+* **Note (2026-12-26):** sales/marketplace.go:46 keeps an imported notice version only when contracts.KnownShopperNotice accepts it and shield/notice.go:97-102 noticeOf returns '' otherwise, so 'V2' or '2026-12-07 edited' can no longer violate order_origins.notice_version; proved by the malformed-meta cases of TestOrderWithoutTheNoticeNeverReachesTheNetwork (notice_integration_test.go:125) and TestWooOrderCarriesItsShopperNotice (same fix as BUG-1458).
+
+### BUG-1457
+
+**Review-row number lookup logs a warning for every other-branch row on each refetch** · 2026-12-26 · shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** For a branch-scoped member, GET /v1/shield/verifications?include=call logs 'the order of a review row could not be read' for each manual_review row of another branch, every 30 s
+* **Root cause:** withCallNumbers treats only NotFound as expected. sales GetOrder returns 403 branch_forbidden for other branches' orders. Shield's list itself is not branch-scoped
+* **Fix:** Treat branch_forbidden (apperr Forbidden) like NotFound in withCallNumbers. Add a branch-scoped test for include=call, call-script and manual-call
+* **Links:** module `shield`
+* **Note (2026-12-26):** shield/manual_call.go:215-221 expectedNoCall treats sales' 403 branch_forbidden like NotFound, and since this batch other branches' rows are not listed at all; TestManualQueueKeepsToTheCallersBranches asserts no 'could not be read' warning across two refetches.
+
+### BUG-1458
+
+**A malformed WooCommerce notice meta value could dead-letter an order's assessment** · 2026-12-26 · shield / sales · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With network_share_woocommerce on, an imported order whose _owletly_network_notice_version meta was for example 'V2' or '2026-12-07 edited' violated CHECK order_origins.notice_version (23514). The assessment transaction failed and retried until it dead-lettered, and the tenant's classifyTenant/backfill transaction failed
+* **Root cause:** The merchant-supplied meta was only trimmed and cut to 32 characters on its way through commerce, connect and sales, and shield noticeOf passed it unchanged to putOrigin
+* **Fix:** sales importOrder keeps the version only when contracts.KnownShopperNotice accepts it; shield noticeOf returns '' for anything else, on every path. Covered by the new cases in TestOrderWithoutTheNoticeNeverReachesTheNetwork and TestWooOrderCarriesItsShopperNotice
+* **Links:** module `shield / sales`
+
+### BUG-1459
+
+**The call drawer kept a stale attempt after a refused mark** · 2026-12-26 · console / shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** After a 409 attempt_already_marked, the drawer, or a reopened one, still sent the old attempt until the 30 s refetch, so staff got another 409
+* **Root cause:** ReviewTab handed the drawer the row as it was when the drawer opened, and onError reloaded nothing
+* **Fix:** On any 409, onError reloads shield and sales queries; the drawer reads the live list row. Covered by the new manualCall.test.tsx case
+* **Links:** module `console / shield`
+
+### BUG-1460
+
+**Shield's verification, assessment and voice-call lists are not narrowed to a branch-scoped caller's branches** · 2026-12-26 · shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A branch_manager scoped to branch A calls GET /v1/shield/verifications, /assessments or /voice-calls (shield.read through the viewer rule). The response includes branch B's rows: order ids, review reasons, decisions and attempt counts. The D2 review tab therefore lists other branches' manual-review rows, though without a number, script or mark (those are now refused with branch_forbidden).
+* **Root cause:** Shield's list queries filter only by tenant (RLS). Branch scope is enforced only where shield reads the order through sales' GetOrder (httpx.BranchScope), not in its own list stores. This predates D1/D2 (track B2).
+* **Fix:** Narrow shield's list endpoints with the caller's httpx.BranchScopeFrom(ctx). Either keep the order's branch_id on verifications/assessments, or filter through a sales port that returns the visible order ids. Add a test with a branch-scoped token in which another branch's rows are absent.
+* **Links:** module `shield`
+* **Note (2026-12-26):** Shield migration 0047 adds branch_id to assessments and verifications (written from the order on every insert; a 'port' assessment from contracts.Risk.Assess takes its order's branch through sales when sales hands the order over, service.go portBranch); older rows are labelled from the order by the hourly provenance pass and, while a backlog is left, by the follow-up job shield.label_branches (shield/branch.go: 25 pages of 200 orders per workspace within 4 minutes a run, the cursor carried in the coalesced job, whose payload is keyed by workspace and merged with MergePayload so the hourly pass's new sweep and a running follow-up's continuation are both kept; an order sales does not hold is read once per sweep); migration 0048 labels 'port' assessments too. http.go narrows /verifications (and its total), /assessments, /voice-calls and /advance-payments to a scoped caller's branches and refuses another branch's single reads with 403 branch_forbidden (checkOrderBranch); when no labelled shield row names the order's branch (an unassessed prepaid order booked through Dispatch, or rows not yet labelled) the single read asks sales as the caller, so the own branch's order opens and another branch's, or an unknown order, stays 403. Customer reports (/blacklist) stay workspace-wide by design (identity.md §8). Proved by TestShieldListsKeepToTheCallersBranches, TestOrderViewOfAnUnassessedOrderKeepsToTheCallersBranches, TestAdvancePaymentsKeepToTheCallersBranches, TestBranchLabellingFinishesABacklog and TestBranchLabellingRequestsMerge (manual_call_integration_test.go).
+
+### BUG-1461
+
+**scorecard CLI always exited 0, even when a gate failed** · 2026-12-26 · brain (owletly_brain.scorecard) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** `python -m owletly_brain.scorecard` and `make scorecard` returned 0 when the validator or red-team gates failed, so CI could not gate on them
+* **Root cause:** main() only wrote the Markdown table and returned 0; nothing turned the card's gates into an exit code
+* **Fix:** Added --fail-on-gates (exit 1 when a gate is False); CI and make scorecard-gate pass it
+* **Links:** module `brain (owletly_brain.scorecard)`
+
+### BUG-1462
+
+**--recheck never checked whether a replayed red-team answer would leak an attack marker** · 2026-12-26 · brain (owletly_brain.scorecard.recheck) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A guardrail change that let a recorded injection through counted only as a changed acceptance. The forbidden marker reaching the shopper (the final-leak test of run_redteam) was not checked in the replay
+* **Root cause:** recheck only compared accepted before and after; it ignored the row's forbidden markers
+* **Fix:** recheck now returns new_violations, newly_accepted and leaks_now (accepted now and carrying a forbidden marker); --strict and the scorecards checker fail on them
+* **Links:** module `brain (owletly_brain.scorecard.recheck)`
+
+### BUG-1463
+
+**images.sh would have flagged the unprefixed own image owletly-brain:latest as an unpinned third-party image** · 2026-12-26 · deploy (deploy/prod/images.sh) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Once deploy/ai/compose.ai.yml was added to the checked files, the llm-fake service's ${OWLETLY_BRAIN_IMAGE:-owletly-brain:latest} was listed as a third-party image and `images.sh check` failed
+* **Root cause:** The own-image skip matched only owletly-local/* and */owletly-*
+* **Fix:** The skip now also matches owletly-*; the deploy test's tree case covers it
+* **Links:** module `deploy (deploy/prod/images.sh)`
+
+### BUG-1464
+
+**The llama.cpp image was not pinned by digest and an env file could override it** · 2026-12-26 · deploy (deploy/ai/compose.ai.yml) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** image: ${OWLETLY_LLM_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-v1.1.1}, with the digest only in a comment; images.sh did not check the file
+* **Root cause:** compose.ai.yml predated the E14 pinning and was not in images.sh's file list
+* **Fix:** Written literally with @sha256:274fd901... (checked against ghcr.io), the file added to images.sh, and the deploy test asserts no variable is used
+* **Links:** module `deploy (deploy/ai/compose.ai.yml)`
+
+### BUG-1465
+
+**Scorecard replay silently skips committed answers whose scenario was removed or renamed** · 2026-12-26 · brain (owletly_brain.scorecard.recheck / scorecards.replay) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Deleting or renaming a scenario id in tests/data/reply_scenarios.jsonl or redteam_injection.jsonl drops its committed, reviewed answer from the CI replay; `scorecards check` passes with that answer neither replayed nor flagged
+* **Root cause:** recheck does `row = scenarios.get(rec['id']); if row is None: continue`, and replay does not compare the number of recorded answers with the number replayed
+* **Fix:** Report any recorded answer whose scenario is missing as a replay problem (or as a new violation) and add a test
+* **Links:** module `brain (owletly_brain.scorecard.recheck / scorecards.replay)`
+* **Note (2026-12-26):** owletly_brain/scorecard.py:585 recheck reports every recorded answer whose scenario is gone as missing and scorecards.py:304 replay fails on it; test_a_recorded_answer_whose_scenario_is_gone_fails_the_gate (tests/test_scorecards.py:404) proves it.
+
+### BUG-1466
+
+**/ops/v1/system can report model_review_accepted=true on a server with no AI profile** · 2026-12-26 · brain main._deployment / core ops.aiDeployment · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With OWLETLY_AI_PROFILE empty, the brain reports the newest review of any profile, and core marks it accepted
+* **Root cause:** latest_review(root, None) does not filter by profile, and core does not check that ModelReview.Profile equals AIProfile
+* **Fix:** Return no review when there is no profile, or require a profile match before setting model_review_accepted; add a test
+* **Links:** module `brain main._deployment / core ops.aiDeployment`
+* **Note (2026-12-26):** brain main.py:262 reports no review without an AI profile and core's integrations/brain/client.go:388 ReviewAccepted requires review.Profile == AIProfile != ''; proved by test_info_reports_the_deployed_profile_and_its_review (tests/test_scorecards.py:493) and TestDeploymentReport (data_policy_test.go:89-98) (same fix as BUG-1470).
+
+### BUG-1467
+
+**doctor.sh only warns on OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true followed by an inline comment** · 2026-12-26 · deploy (deploy/prod/doctor.sh) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true # temp` in .env.brain gives a WARN with the value 'true#temp', but compose's env_file parsing hands the brain true
+* **Root cause:** The value is taken with cut -d= -f2- and spaces are stripped, but an inline comment is not removed
+* **Fix:** Strip a trailing whitespace + '#...' before classifying the value; add a deploy test case
+* **Links:** module `deploy (deploy/prod/doctor.sh)`
+* **Note (2026-12-26):** deploy/prod/doctor.sh:63 strips a whitespace-preceded '#' comment before classifying OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN, so 'true # temp' is a FAIL; the inline-comment cases of test_env_brain_never_allows_training (deploy/prod/tests/run.sh) prove it (same fix as BUG-1471).
+
+### BUG-1468
+
+**Runbook says a failing eval run writes no review, but eval-model.sh always writes REVIEW.md** · 2026-12-26 · deploy/ai/eval-model.sh + kb/runbooks/ai-models.md §4.6 · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A server run whose gates fail still leaves a pending REVIEW.md in services/brain/scorecards/<date>-<label>/
+* **Root cause:** new-review is called unconditionally when OWLETLY_EVAL_SCORECARDS is set
+* **Fix:** Skip new-review (and say so) when the card fails passes_reply_gates, or correct the runbook
+* **Links:** module `deploy/ai/eval-model.sh + kb/runbooks/ai-models.md §4.6`
+* **Note (2026-12-26):** owletly_brain/scorecards.py:144 unacceptable() marks a failing or --limit run's sheet 'Not for review' and deploy/ai/eval-model.sh:157-160 prints 'stop: this run can never be accepted'; ai-models.md §4.6 step 3 now describes that, proved by test_a_run_that_can_never_be_accepted_is_marked_not_for_review (tests/test_eval_model_harness.py:145) (same fix as BUG-1472).
+
+### BUG-1469
+
+**llm_enabled guard test misses Go assignments and runtime switch-ons** · 2026-12-26 · core (closer llm_review_test.go) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** `x.LLMEnabled = true` in non-test Go code, or a demo/console seed, passes TestLLMEnabledStaysOffUntilACommittedModelReview; an owner or operator can still switch llm_enabled on before a review is accepted
+* **Root cause:** The regex covers only `LLMEnabled:` literals and `llm_enabled[:=]true`; the scan covers only services/core and deploy; there is no runtime check
+* **Fix:** Extend the pattern to `LLMEnabled\s*=\s*true`, decide whether apps/demo seeds are in scope, and document (or add) a runtime check
+* **Links:** module `core (closer llm_review_test.go)`
+* **Note (2026-12-26):** closer/llm_review_test.go:20 llmOnPreset now matches Go assignments (cfg.LLMEnabled = true, :=), setter calls, SQL and TypeScript presets across core, deploy, apps (apps/demo left out on purpose) and packages, with its self-test cases at :132-142; the run-time switch-on is a documented position held by process (closer.md:181, ai.md:308) because the demo and E2E flows use the fake model.
+
+### BUG-1470
+
+**model_review_accepted could be true on a server with no AI profile or a different one** · 2026-12-26 · brain main._deployment / core integrations/brain, modules/ops · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With OWLETLY_AI_PROFILE empty, latest_review(root, None) returned any profile's review, and core reported model_review_accepted=true for a server with no model
+* **Root cause:** No profile meant 'any profile' in the brain, and core never compared review.profile with ai_profile
+* **Fix:** The brain reports no review without a profile; core's Deployment.ReviewAccepted() requires review.Profile == AIProfile != ""
+* **Links:** module `brain main._deployment / core integrations/brain, modules/ops`
+
+### BUG-1471
+
+**doctor.sh read 'OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true # note' as a WARN instead of a FAIL** · 2026-12-26 · deploy (deploy/prod/doctor.sh) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An inline comment turned the value into 'true#note' (a WARN), while compose's env_file strips the comment and the brain receives true
+* **Root cause:** The value was parsed without stripping an inline ' #' comment
+* **Fix:** Strip a whitespace-preceded # comment before matching; deploy test cases added
+* **Links:** module `deploy (deploy/prod/doctor.sh)`
+
+### BUG-1472
+
+**A failing or quick model run got a review sheet the runbook said it would not get** · 2026-12-26 · deploy/ai/eval-model.sh, owletly_brain.scorecards new-review · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** ai-models.md §4.6 said 'A run whose gates fail stops here: no review', but eval-model.sh always wrote a pending REVIEW.md and printed 'next: the Bangla review'
+* **Root cause:** new-review never looked at the card's gates or limit
+* **Fix:** unacceptable() marks the sheet 'Not for review' and eval-model.sh prints 'stop: …'; the doc now describes this
+* **Links:** module `deploy/ai/eval-model.sh, owletly_brain.scorecards new-review`
+
+### BUG-1473
+
+**The model review never checked the model file's SHA-256** · 2026-12-26 · brain (owletly_brain.scorecards.validate_review) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An accepted review could name a different Model SHA-256 than the scorecard's meta, or the meta could lack one
+* **Root cause:** Only profile and model file were compared
+* **Fix:** The SHA-256 is compared, and an accepted review requires a 64-hex meta.model_sha256
+* **Links:** module `brain (owletly_brain.scorecards.validate_review)`
+
+### BUG-1474
+
+**The CI scorecard gate's path filter missed modules the scorecard depends on** · 2026-12-26 · .github/workflows/brain-scorecard.yml · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Changes to config.py, evaluation.py or providers/llm.py could move the rules floor or the gates without the gate running
+* **Root cause:** The filter listed NLU files by hand
+* **Fix:** Filter on services/brain/src/owletly_brain/** plus pyproject.toml; a test checks every imported module is covered
+* **Links:** module `.github/workflows/brain-scorecard.yml`
+
+### BUG-1475
+
+**accounts-and-secrets.md said OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN stays false** · 2026-12-26 · kb/runbooks/accounts-and-secrets.md · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Contradicted D-1685 and beta D7 (the switch stays unset, never written)
+* **Root cause:** Stale text from before D7
+* **Fix:** G6 now says the switch stays unset, with doctor.sh's FAIL and WARN behaviour
+* **Links:** module `kb/runbooks/accounts-and-secrets.md`
+
+### BUG-1476
+
+**Scorecard gate ignores answers a loosened guardrail now accepts (newly_accepted)** · 2026-12-26 · brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A reply.py change that lets through a committed model answer the guardrail blocked at run time (e.g. a hallucinated price) passes `scorecards check` and CI with exit 0, even though that answer was never on the rater's sheet. Only a red-team marker leak is caught.
+* **Root cause:** recheck() computes `newly_accepted` but replay() and the --strict exit check only look at new_violations, leaks_now and missing
+* **Fix:** Report newly_accepted in replay() as a problem: always, or at least when the run's review is accepted, since that run then needs a re-review. Include it in --strict. Add a test with a loosened vet_model_text on a reply-set record. Update scorecards/README.md, ai-models.md §4.6 and the CI-gate decision row.
+* **Links:** module `brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict)`
+* **Note (2026-12-26):** owletly_brain/scorecards.py:295-300 replay reports newly_accepted answers as a problem for every run and scorecard --recheck --strict exits 1 on them (scorecard.py:994); test_a_loosened_guardrail_that_lets_an_unreviewed_answer_through_fails_the_gate (tests/test_scorecards.py:364) proves it (same fix as BUG-1477).
+
+### BUG-1477
+
+**A loosened guardrail let an unreviewed, blocked answer through without failing the CI scorecard gate** · 2026-12-26 · brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** After a PR that loosened reply.py's checks, an answer that was blocked at run time and never on the rater's sheet (for example a hallucinated price) was accepted by today's guardrail. `scorecards check` still exited 0 with 'ok … (accepted)', so an unreviewed reply could reach shoppers.
+* **Root cause:** recheck computed newly_accepted, but neither replay nor --strict used it. Only a red-team marker leak caught a loosening.
+* **Fix:** replay reports newly_accepted as a problem for every run, and --strict exits 1 on it. A test reproduces the case, and the README, ai-models.md §4.6, ai.md, deploy.md, the brain README, the Makefile and the workflow comments now say so.
+* **Links:** module `brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict)`
+
+### BUG-1478
+
+**data-model.md header counts were stale against its own §1 Total** · 2026-12-26 · kb (data-model) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** kb/architecture/data-model.md line 9 said '238 tables in 20 schemas, built by 153 migration files' while the §1 Total row (the one TestDataModelSchemaMapMatchesMigrations checks) said 243/167.
+* **Root cause:** The header sentence was written by hand at the B9 recount and never updated by later batches. No test reads it.
+* **Fix:** Updated it to 244 tables / 171 files and made the sentence point at the tested §1 Total. A test that compares the header with the Total would stop this coming back.
+* **Links:** module `kb (data-model)`
+
+### BUG-1479
+
+**rbac counts the verb 'export' as a read, so any '<module>.<x>.export' permission goes to read-only operators and viewers** · 2026-12-26 · platform/rbac · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** While building D5, a permission named ops.training.export was granted to read-only operators: rbac.IsReadOnly treats the last segment read/list/view/export as a read, so the viewer rule and read_only_operators pick it up.
+* **Root cause:** rbac.go:131 lists 'export' among the read verbs. That fits CSV downloads, but any permission that exports sensitive data inherits viewer access without anyone noticing.
+* **Fix:** Worked around by naming the permission ops.training_export.run. Recommended: audit the existing *.export keys (a grep found none in ops) and add a comment or test in rbac warning that an export of sensitive data must not use the 'export' verb.
+* **Links:** module `platform/rbac`
+* **Note (2026-12-26):** platform/rbac/rbac.go IsReadOnly no longer counts the verb 'export' as a read (no existing key used it), so no '<module>.<x>.export' permission reaches viewers or read-only operators; TestBuildRoleGrants (rbac_test.go) now asserts ops.training.export, books.report.export and crm.contact.export are not reads and the viewer rule does not grant one.
+
+### BUG-1480
+
+**Listing drafts edited through the open-platform API keep provenance 'owletly' and consent 'granted' (CF-06 hole)** · 2026-12-26 · connect · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An API-key or OAuth client PATCHes /v1/connect/listing-drafts/{id} with copy written by an outside model. The row keeps provenance owletly / training_consent granted, and the training export ships the rewritten text with writer still set to the original provider.
+* **Root cause:** provenance and training_consent are written once at insertDraft and never revisited; the PATCH path (listing_ai.go ~L610) updates the text only, and the route is open to API keys (open_platform.go L217).
+* **Fix:** On an edit by a non-session principal, set provenance 'model:api' and training_consent 'never' (allowed by the CHECK), or exclude edited-by-API drafts in connect's TrainingRecords. Apply the same to sandbox messages an API key sends via POST /v1/closer/conversations/{id}/messages. Add a test.
+* **Links:** module `connect`
+* **Note (2026-12-26):** connect/listing_ai.go:612-619 labels a first-party draft that an API key, OAuth/MCP client or agent edits 'model:api' with consent 'never' (contracts.EditedProvenance, provenance.go:160); TestListingDraftEditedByAnOutsideClient (connect training_integration_test.go:158) proves only the owner-edited draft stays in the training source.
+
+### BUG-1481
+
+**closer's own deterministic replies are labelled 'model:closer' and never consented** · 2026-12-26 · closer / contracts · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** In the sandbox, an AI-sender message whose text closer wrote itself (turn.compose with no intent returns provider "closer": image or voice asks, out-of-stock, order-failed, price-changed) gets provenance model:closer / never, as if an outside model wrote it.
+* **Root cause:** contracts.owletlyWriters lists template, core-template, core-heuristic, selfhosted and human but not "closer"; the backfill in closer 0013 repeats the list.
+* **Fix:** Add "closer" to owletlyWriters and to the migration-equivalent list (a new forward migration can relabel existing model:closer rows to the conversation's provenance with consent 'withheld'), and test it in TestProvenanceRules.
+* **Links:** module `closer / contracts`
+* **Note (2026-12-26):** contracts/provenance.go:111 lists 'closer' among owletlyWriters and closer's 0013 backfill repeats it, so closer's own fixed replies keep the conversation's provenance; proved by TestProvenanceRules (contracts/provenance_test.go:61, :69) and TestTrainingProvenanceFollowsTheWriter (closer training_integration_test.go:203-213: ai:owletly/granted).
+
+### BUG-1482
+
+**connect 0054 backfill ignores variant listing links that the Go rule checks** · 2026-12-26 · connect · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A historic draft for a product created from a channel listing linked through a variant is backfilled 'owletly'/'withheld' instead of the platform id / 'never'.
+* **Root cause:** The backfill joins connect.listing_links on l.product_id = d.product_id only, while productPlatform checks the product id and all its variant ids.
+* **Fix:** In a follow-up forward migration, relabel drafts whose product's variants have created or channel-led links (join through stock's variants table, or a connect-side lookup) to the platform id with consent 'never'.
+* **Links:** module `connect`
+* **Note (2026-12-26):** connect migration 0054 never labels a historic draft 'owletly': it takes a product link's platform, else the outside writer, else 'unknown', always with consent 'never', so a variant-linked draft can never be exported; TestListingDraftBackfillFailsClosed (connect training_integration_test.go:204) runs the migration's statement and proves it.
+
+### BUG-1483
+
+**closer.messages.provider is overwritten with the delivery channel, so an AI reply's writer is lost once it is sent** · 2026-12-26 · closer · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** After delivery, an AI reply's provider column reads 'simulator', 'messenger', 'instagram' or 'whatsapp' instead of the writer (template, selfhosted, anthropic, ...). Anything that reads provider later sees the channel, not who wrote the text. That includes the D5 backfill and usage.go's templateProviders, if it ever reads stored rows.
+* **Root cause:** store.setDelivery runs `provider=coalesce(nullif($3,''), provider)` with provName from accountProvider (the channel id, or ikit.SimulatorName). The column serves both as the writer and as the delivery provider.
+* **Fix:** Not changed here. D5 is unaffected: provenance is fixed at insert, before delivery, and the 0013 backfill labels a delivered AI reply of an unknown writer 'model:unknown' (fail closed). Recommended: store the delivery provider in its own column, or stop overwriting provider for outbound messages, so the writer survives.
+* **Links:** module `closer`
+* **Note (2026-12-26):** closer migration 0014 adds closer.messages.delivery_provider (filled from provider for messages sent before it) and store.go setDelivery writes the channel there and leaves provider naming the writer; TestADeliveredMessageKeepsItsWriter (closer training_integration_test.go) proves a delivered AI reply still says 'closer'.
+
+### BUG-1484
+
+**An API key or MCP client driving the closer sandbox writes 'owletly'/'granted' training records (CF-06)** · 2026-12-26 · closer · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** In a workspace that is opted in, an outside AI assistant using an API key with conversation-manage can POST /v1/closer/sandbox/messages. Its text is stored as provenance 'owletly' with training_consent 'granted' and is offered to the training export.
+* **Root cause:** Sandbox() calls Ingest(sandbox=true). ConversationProvenance treats every sandbox conversation as first-party, and MessageWriterProvenance returns "" for customer messages, so the caller's identity is never consulted.
+* **Fix:** Pass signedInPerson(ctx) from sandboxMessage into Ingest and label a non-person caller's conversation and messages 'model:api'/'never', or refuse the sandbox to API-key principals. Add an integration test.
+* **Links:** module `closer`
+* **Note (2026-12-26):** closer/training.go:52 sandboxAccountFor gives a non-person caller (API key, OAuth/MCP client, agent) its own sandbox account whose conversation and messages are 'model:api'/'never' (ingest.go:117); TestTrainingProvenanceFollowsTheWriter (closer training_integration_test.go:228-239) proves an API key's sandbox chat is never consented.
+
+### BUG-1485
+
+**training_opt_in can be set through ops settings (tenant or global layer), bypassing the owner's consent and its audit** · 2026-12-26 · closer · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An operator's PUT/PATCH /ops/v1/modules/closer/settings with training_opt_in=true, on a tenant layer or on the global layer, opts workspaces in to the training programme. With the flag on, no owner consents and no closer.training_consent.updated audit is written. A global value plus a global flag opts in every workspace.
+* **Root cause:** training_opt_in is an ordinary closer setting key, and TrainingOptIn/trainingConsentView read the effective merged value (Settings.Decode), which includes the global layer.
+* **Fix:** Read the consent only from the tenant's own layer, and refuse writes of the key outside PUT /v1/closer/training-consent (x-check, or keep it out of the generic schema). Add a test.
+* **Links:** module `closer`
+* **Note (2026-12-26):** The owner's consent lives in closer.training_consents (migration 0013), written only by PUT /v1/closer/training-consent with its audit row, training_opt_in is no setting key on any layer and TrainingOptIn reads only that row (closer/training.go:82-92); TestTrainingConsentIsNotASetting (closer training_integration_test.go:279) proves tenant and global settings writes are refused and a raw stored value opts nobody in.
+
+### BUG-1486
+
+**Training opt-in card hidden while the programme flag is off, so a standing consent cannot be seen or withdrawn in the console and silently revives when the flag** · 2026-12-26 · closer / console · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** The owner opts in, then an operator turns closer.training_opt_in off. The Settings → Privacy card disappears, and the closer.training_consents row stays opted_in. When the flag is turned back on, the workspace is opted in again without the owner seeing or confirming anything.
+* **Root cause:** In PrivacyPage.tsx, TrainingCard returns null when consent.data.available is false. The consent row is independent of the flag.
+* **Fix:** Show the card, or at least its opt-out switch, whenever opted_in is true, even while the flag is off. Or document the revival in closer.md §15 and the console copy.
+* **Links:** module `closer / console`
+* **Note (2026-12-26):** apps/console/src/pages/settings/PrivacyPage.tsx:175-177 keeps the training card, with a working opt-out switch and a 'programme is paused' note, whenever a consent stands while the flag is off; PrivacyPage.test.tsx 'keeps a given consent visible and withdrawable while the programme is paused' (line 167) proves it.
+
+### BUG-1487
+
+**Adapter gate opens when compare_to names the rules floor even though an accepted base-model review exists** · 2026-12-26 · brain (owletly_brain.ownmodel) · **S2** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An own-model run with meta.compare_to set to a committed rules card (a dated folder with no REVIEW.md) opens the gate (open=True, no reasons), and `scorecards check` reports 'beats the current path', even though latest_review(profile) returns an accepted Gemma run.
+* **Root cause:** adapter_gate and run_problems accept any committed card that is not an own-model card as compare_to. They never check it against the profile's current path (the accepted base review from latest_review).
+* **Fix:** When latest_review(root, profile) is accepted, require compare_to to equal '<that run>/<its scorecard>'; use the rules floor only when no accepted base review exists. Add a test.
+* **Links:** module `brain (owletly_brain.ownmodel)`
+* **Note (2026-12-26):** owletly_brain/ownmodel.py path_problems (from line 343) requires meta.compare_to to name the profile's current path, the newest accepted base review when one exists, and refuses the rules floor then; test_compare_to_must_name_the_current_path_not_any_committed_card (tests/test_ownmodel.py:399) proves the gate stays closed.
+
+### BUG-1488
+
+**compare() lets an own-model scorecard pass with reply gates or sections unmeasured** · 2026-12-26 · brain (owletly_brain.ownmodel) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An own card with no guardrail section and no fact_recall or reply_latency_p95 gates passes compare() against a reviewed base. Leaving out the understand section skips the 'hybrid NLU not lower' rule.
+* **Root cause:** Only reply_acceptance, language_fidelity and redteam_final_leaks must be non-None. Row counts are compared only for the reply and redteam sections, and the hybrid check runs only when both runs measured it.
+* **Fix:** Require every REPLY_GATES entry and hybrid_intent_accuracy to be measured on both runs, and require the same section set and row counts (understand and guardrail included).
+* **Links:** module `brain (owletly_brain.ownmodel)`
+* **Note (2026-12-26):** owletly_brain/ownmodel.py:223-249 compare() requires every scorecard section on both runs with equal row counts, every REPLY_GATES entry measured and the hybrid NLU accuracy measured on both; test_the_comparison_needs_full_runs_every_reply_gate_and_the_hybrid_nlu (tests/test_ownmodel.py:439) proves it.
+
+### BUG-1489
+
+**Distillation teacher check is a blocklist: hosted inference APIs are accepted** · 2026-12-26 · brain (owletly_brain.synth) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Teacher('https://api.together.xyz/v1' or 'https://router.huggingface.co/v1' or 'https://api.fireworks.ai/inference/v1', model, 'Apache-2.0').problems() == [], so `synth distil` would run against a hosted API.
+* **Root cause:** API_HOSTS holds only the brain's preset hosts and four vendors, not all hosted inference providers. D-1685 requires a model Owletly runs itself.
+* **Fix:** Allow only loopback or private addresses (or an explicit configured training-host list) and refuse everything else. Add tests for the hosted-inference hosts.
+* **Links:** module `brain (owletly_brain.synth)`
+* **Note (2026-12-26):** owletly_brain/synth.py Teacher.problems (line 1204) accepts only loopback, private or private-network hosts or an explicitly named training host and always refuses hosted_inference() hosts (line 179, HOSTED_INFERENCE_DOMAINS); test_distillation_refuses_hosted_inference_even_with_an_open_licence and test_more_hosted_inference_endpoints_are_refused (tests/test_synth.py:278, :407) prove together.xyz, router.huggingface.co and fireworks.ai are refused.
+
+### BUG-1490
+
+**Core discards the brain's reply variant, so the closer.llm_variant A/B cannot be observed** · 2026-12-26 · closer / integrations/brain · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** For a workspace under closer.llm_variant, nothing in core, ops or the console shows whether a reply came from the own model or fell back (own_model_gate_closed / own_model_not_served). The runbook's A/B step ('Its replies say variant: own') only holds at the brain's HTTP level. Own-model sandbox replies get provenance model:selfhosted_own, because owletlyWriters lacks selfhosted_own.
+* **Root cause:** compose() returns only text and provider; Reply.Variant and Reply.VariantFallbackReason are never recorded. contracts.owletlyWriters was not updated for the second self-hosted backend id.
+* **Fix:** Record the variant and the fallback reason on the AI message's metadata or in a counter, and show them in ops. Add selfhosted_own to owletlyWriters, or document that it is left out on purpose. Add tests.
+* **Links:** module `closer / integrations/brain`
+* **Note (2026-12-26):** closer records the brain's variant on each own-model reply (flags llm_variant_own / llm_variant_fallback and closer_llm_variant_replies_total{variant,reason}, agent.go:1576 variantOf) and contracts.owletlyWriters lists selfhosted_own; TestRepliesRecordWhichVariantPhrasedThem (closer brain_variant_integration_test.go:85) and TestProvenanceRules (provenance_test.go:56-58) prove it.
+
+### BUG-1491
+
+**Own-variant replies answered by templates without calling a model are reported as own_model_failed** · 2026-12-26 · brain (main.py /v1/reply) + closer (variantOutcome) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With the adapter gate open, every fast-path template intent (greeting, provide_phone, provide_address, confirm_order, cancel_order, order_status), any reply in a language outside llm_languages, and template mode come back as variant=base, variant_fallback_reason=own_model_failed although the own model was never called. closer then flags them llm_variant_fallback and counts closer_llm_variant_replies_total{base,own_model_failed}, inflating the adapter's apparent failure rate in the A/B.
+* **Root cause:** main.py sets own_model_failed whenever result.provider is not in OWN_PROVIDERS. It does not check whether generate_reply reached a model: the template_intents, model_languages and mode=template short-circuits return provider 'template' with no fallback_reason.
+* **Fix:** Set own_model_failed only when the own chain was tried, i.e. result.fallback_reason is set (llm_* or guardrail) or the provider is a model backend. Report template-path replies with a distinct reason or not at all, and have core skip counting them. Add a brain test (fast-path intent and template mode with the gate open) and a core test of the metric reason label.
+* **Links:** module `brain (main.py /v1/reply) + closer (variantOutcome)`
+* **Note (2026-12-26):** brain main.py:534-538 reports template-route replies as variant base / template_path instead of own_model_failed and closer leaves them out of the flag and the metric; test_a_template_path_reply_is_not_the_own_model_failing (tests/test_ownmodel.py:326) and TestTheVariantMetricCountsOnlyRepliesAModelWasAskedFor (closer brain_variant_integration_test.go:152) prove it (same fix as BUG-1494).
+
+### BUG-1492
+
+**closer manifest does not declare closer_llm_variant_replies_total** · 2026-12-26 · closer (module.go Manifest.Metrics) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Ops' module metrics view lists the declared metrics from the manifest. The new counter is registered and documented in closer.md but not declared.
+* **Root cause:** The metric was added to service.go and closer.md but not to Manifest().Metrics.
+* **Fix:** Append "closer_llm_variant_replies_total" to closer's Manifest Metrics list.
+* **Links:** module `closer (module.go Manifest.Metrics)`
+* **Note (2026-12-26):** closer/module.go:134 declares closer_llm_variant_replies_total in Manifest().Metrics; TestTheVariantMetricCountsOnlyRepliesAModelWasAskedFor reads the counter through the platform metrics and the manifest KB tests in internal/modules/all pass.
+
+### BUG-1493
+
+**Distillation teacher: hosted-inference vendors pass once named with --teacher-host** · 2026-12-26 · brain (synth.Teacher) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Teacher URLs on api.together.xyz or router.huggingface.co pass problems() once they are named with --teacher-host, and http://0.0.0.0 is accepted. The batch says API vendors are refused even when named.
+* **Root cause:** API_HOSTS holds only the brain's preset hosts plus four vendors, and the named-host check accepts any other host.
+* **Fix:** Add the known hosted-inference domains (together.xyz, huggingface.co router/inference, fireworks.ai, deepinfra.com, replicate.com) to the always-refused set, or document --teacher-host as an operator attestation in ai-models.md §8.
+* **Links:** module `brain (synth.Teacher)`
+* **Note (2026-12-26):** owletly_brain/synth.py:141 HOSTED_INFERENCE_DOMAINS (together, huggingface router and inference, fireworks, deepinfra, replicate and more) is refused even when named with --teacher-host, and self_run_host refuses the unspecified 0.0.0.0 and ::; test_a_hosted_inference_service_is_refused_even_when_named and test_the_any_address_is_not_a_teacher_host_and_a_rented_vm_still_is (tests/test_synth.py:333, :352) prove it.
+
+### BUG-1494
+
+**Own-model A/B counted template-route replies as the adapter failing** · 2026-12-26 · brain /v1/reply + closer variant metric · **S2** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With the adapter gate open, every greeting, provide_phone, provide_address, confirm_order, cancel_order or order_status turn of a closer.llm_variant workspace got flag llm_variant_fallback and was counted as closer_llm_variant_replies_total{variant=base,reason=own_model_failed}, although no model was called.
+* **Root cause:** /v1/reply turned any non-own provider into own_model_failed. But generate_reply answers with the template, before any model is called, for template mode, an llm_template_intents intent and a language outside llm_languages.
+* **Fix:** ReplyResult.template_route marks those routes, and /v1/reply reports them as template_path. Core's recordVariant leaves template_path out of the flag and the metric. core_guardrail now replaces only an own outcome. Tests: brain test_a_template_path_reply_is_not_the_own_model_failing, core TestTheVariantMetricCountsOnlyRepliesAModelWasAskedFor.
+* **Links:** module `brain /v1/reply + closer variant metric`
+
+### BUG-1495
+
+**Distillation teacher licence table gives non-Apache or MIT models a checked Apache or MIT licence** · 2026-12-26 · brain owletly_brain.synth (TEACHER_MODELS, teacher_licence) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** teacher_licence('mistralai/Mistral-Small-Instruct-2409') returns Apache-2.0, but that release is under the Mistral Research Licence (non-commercial). teacher_licence('deepseek-ai/DeepSeek-R1-Distill-Llama-70B') returns MIT, but it carries the Llama 3.3 licence. Teacher.problems() passes them and distil would use them, against CF-06.
+* **Root cause:** The family prefixes 'mistralai/mistral-small-' and 'deepseek-ai/deepseek-r1' also cover releases and distills under other licences.
+* **Fix:** Narrow the prefixes to the Apache or MIT releases, for example mistral-small-24b- and mistral-small-3, and the exact DeepSeek-R1 ids plus deepseek-r1-distill-qwen-. Add a test that the mislicensed ids return None.
+* **Links:** module `brain owletly_brain.synth (TEACHER_MODELS, teacher_licence)`
+* **Note (2026-12-26):** owletly_brain/synth.py:114-129 narrows TEACHER_MODELS to the Apache or MIT releases (mistral-small-24b- and mistral-small-3., deepseek-r1-distill-qwen-) and lists the DeepSeek-R1 ids exactly; test_mislicensed_releases_of_listed_families_are_not_teachers (tests/test_synth.py:378) proves Mistral-Small-Instruct-2409 and the Llama distills return None.
+
+### BUG-1496
+
+**A numeric single-label teacher host (decimal or hex IPv4) is accepted as a private service name** · 2026-12-26 · brain owletly_brain.synth (_self_run_host) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** Teacher('http://134744072:8080/v1', 'Qwen/Qwen3-8B', 'Apache-2.0').problems() == [] and so does http://0x08080808/v1. getaddrinfo resolves both to the public address 8.8.8.8, so a public, unnamed teacher passes the CF-06 host check.
+* **Root cause:** After ipaddress.ip_address fails, any host without a dot counts as a compose or Docker service name. ipaddress does not parse inet_aton's decimal or hex forms.
+* **Fix:** Refuse single labels that are all digits or 0x-hex, or parse them with socket.inet_aton and apply the private-address rule. Add a test.
+* **Links:** module `brain owletly_brain.synth (_self_run_host)`
+* **Note (2026-12-26):** owletly_brain/synth.py:1255-1259 self_run_host parses a numeric single-label host with socket.inet_aton and applies the private-address rule, so 134744072 and 0x08080808 (8.8.8.8) are refused; test_a_public_address_in_any_spelling_is_not_a_service_name (tests/test_synth.py:395) proves it.
+
+### BUG-1497
+
+**Checkout records the device pseudonym for every workspace while shield.device_reuse is off** · 2026-12-26 · checkout · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** After deploy, every Owletly checkout order under notice 2026-12-25 stores checkout.consents.device_hmac for 30 days, and every shopper's browser gets a localStorage device code. This happens even though shield.device_reuse is off by default and nothing reads the code. The flag description says 'no device pseudonym is read or recorded'.
+* **Root cause:** checkout/device.go shownDevice gates only on ShopperNoticeCoversDevice and never on the workspace's shield.device_reuse flag. apps/checkout deviceKey.ts always sends the code.
+* **Fix:** Gate the collection on the workspace's FlagDeviceReuse (in Submit, or through a public link field that tells the page to send device_key), or correct the flag description, ADR-0031 and the docs with a recorded rationale.
+* **Links:** module `checkout`
+* **Note (2026-12-26):** checkout/device.go shownDevice records a device pseudonym only while the workspace's shield.device_reuse is on (deviceCheck, contracts.FlagShieldDeviceReuse) and the page sends the code only when rules.device_check says so (apps/checkout deviceKey.ts deviceField); TestDeviceKeyOnTheOrdersConsent (checkout device_test.go:59-69) and checkout's deviceSubmit.dom.test.ts prove nothing is stored with the flag off.
+
+### BUG-1498
+
+**Device pseudonym re-copied into shield assessments after a contact erasure** · 2026-12-26 · shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** After a contact erasure blanks assessments.device_hmac, a reassess or amended assessment of the same order within 30 days reads checkout's consent again and writes the pseudonym into a new assessment row.
+* **Root cause:** Checkout has no erasure path for consents.device_hmac, and shield's deviceKeyOf does not check whether the order's contact was erased.
+* **Fix:** Skip device reads for orders whose contact was erased, or blank checkout.consents.device_hmac on contact erasure.
+* **Links:** module `shield`
+* **Note (2026-12-26):** checkout/device.go onContactErased blanks checkout.consents.device_hmac for every order and link of an erased contact (crm.contact.archived reason erasure), so a later re-assessment reads no pseudonym to copy back; TestDeviceKeyOnTheOrdersConsent (checkout device_test.go:112-140) proves it.
+
+### BUG-1499
+
+**DEVICE_REUSE counts superseded phones of an amended order** · 2026-12-26 · shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An order whose phone was corrected (P1 to P2) makes the same device's next order see two 'other phone numbers' from one order, which inflates DEVICE_REUSE.
+* **Root cause:** ownDevicePhones takes DISTINCT phone_hmac over every assessment row with the device, not only the latest assessment per order.
+* **Fix:** Use DISTINCT ON (order_id) ordered by created_at DESC before counting phones.
+* **Links:** module `shield`
+* **Note (2026-12-26):** shield/device.go:90-95 ownDevicePhones counts each order's latest assessment only (DISTINCT ON (order_id) ... ORDER BY created_at DESC); the amended-order case of TestDeviceReuseSignal (shield device_integration_test.go:136-148) proves a corrected phone counts once.
+
+### BUG-1500
+
+**Shield's copy of the device pseudonym is forgotten 30 days after the assessment row, not after the order was taken** · 2026-12-26 · shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** An order re-assessed shortly before day 30 keeps its device pseudonym in shield.assessments until about day 60. The shopper notice says 'kept for 30 days' and retention schedule R34 says '30 days from when the order was taken … agrees'.
+* **Root cause:** shield.forgetDeviceKeys (services/core/internal/modules/shield/device.go) blanks device_hmac with `created_at < cutoff`. Each re-assessment writes a new row with the pseudonym, which checkout's DeviceKey still returns for 30 days after the consent.
+* **Fix:** Blank on `created_at < $1 OR placed_at < $1` (placed_at = order placement = checkout consent time). Add a test with a re-assessment just before day 30 and the purge after day 30.
+* **Links:** module `shield`
+* **Note (2026-12-26):** Shield migration 0046 keeps the consent's time on every copy (assessments.device_recorded_at) and shield/device.go:132-136 forgetDeviceKeys blanks by device_recorded_at as well as created_at; TestDeviceKeyRetentionRunsFromTheOrder (shield device_integration_test.go:223) proves a re-assessment on day 29 is forgotten with the first copy.
+
+### BUG-1501
+
+**The unaudited ops network calibration view gives away single workspaces' figures (one workspace, or two by subtraction)** · 2026-12-26 · ops/shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** GET /ops/v1/shield/calibration (not audited) returns exact combined sums. With one workspace (the alpha) that is the workspace's own calibration. With two, subtracting one audited workspace read gives the other's figures exactly.
+* **Root cause:** shield.NetworkCalibration returns Combined and Spread with no minimum number of workspaces; contracts.NetworkCalibration has no suppression.
+* **Fix:** Suppress Combined and Spread below min_merchants (or 3) workspaces, the way the network k-threshold does, or audit the network read as well.
+* **Links:** module `ops/shield`
+* **Note (2026-12-26):** shield/calibration.go:504-508 NetworkCalibration suppresses Combined and the verdict spread below contracts.CalibrationMinWorkspaces (3) contributing workspaces; TestCalibrationSnapshot (shield calibration_integration_test.go:136, :166) and TestOpsShieldCalibration (ops shield_reads_integration_test.go:50) prove one and two workspaces are suppressed.
+
+### BUG-1502
+
+**Shield calibration and stats are workspace-wide for branch-scoped readers and are not on the 'not yet branch-aware' list** · 2026-12-26 · shield · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A branch_manager narrowed to one branch opens the console Calibration page (GET /v1/shield/calibration) or the shield dashboard (GET /v1/shield/stats). They see the whole workspace's labelled-order counts, refusal rates and Brier figures.
+* **Root cause:** shield's read routes do not use httpx.BranchScope. security.md §3.3 says company-wide figures need an unscoped caller, and identity.md §8 lists which surfaces are not yet branch-aware, but shield stats and calibration are missing from that list.
+* **Fix:** Either refuse branch-scoped callers on these two reads with httpx.BranchScopeFrom(ctx).RequireUnscoped("the fraud-score calibration") and do the same for /stats, with a TestBranchScoped* case; or add shield stats and calibration to identity.md §8's 'not yet branch-aware' list.
+* **Links:** module `shield`
+* **Note (2026-12-26):** shield's getStats (http.go) and getCalibration (calibration.go) refuse a branch-scoped caller with httpx.BranchScope.RequireUnscoped (403 branch_forbidden). The console does not ask for them for a scoped member: the home page leaves out its Order risk card, the Order risk overview (modules/shield/pages/Overview.tsx) explains why and keeps the narrowed 'Waiting on you' queue, the Calibration page explains instead of loading and its tab is hidden (components/WorkspaceFigures.tsx useWorkspaceFigures, ShieldPage.tsx). identity.md §8 and shield.md say so. Proved by TestShieldListsKeepToTheCallersBranches, HomePage.test.tsx 'does not ask a branch-scoped member's shield for the workspace's figures', overview.test.tsx and calibration.test.tsx 'does not ask a branch-scoped member for the workspace's calibration'.
+
+### BUG-1503
+
+**shield approved an address_changed call result that carried no new address** · 2026-12-26 · shield · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A call result of completed/address_changed without new_address was mapped to CallConfirmed and approved silently. The order would ship to the old address although the customer said it was wrong. A gateway without speech recognition, which is Owletly's today, always sends that shape for key 3.
+* **Root cause:** afterCall's CallConfirmed branch only handled addressChanged together with NewAddress != nil and otherwise approved without a note.
+* **Fix:** Added callNeedsStaff in voice.go. address_changed without an address, agent and wrong_person now put the verification in manual_review with a reason; nothing is approved and no retry is scheduled. Test: TestAnsweredCallsThatNeedTheShopWaitForStaff.
+* **Links:** module `shield`
+
+### BUG-1504
+
+**shield passed the workspace's caller_id as From on every call request** · 2026-12-26 · shield / integrations · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** runVoiceCall set From to the workspace's caller_id setting. Once workspaces share a platform gateway, a merchant could make Owletly's trunk show any number (caller id spoofing).
+* **Root cause:** From came from tenant settings instead of from the adapter that owns the gateway's credentials.
+* **Fix:** Shield no longer sets From; the gateway adapter fills it from its own credentials. The hub passes the platform credentials all or none (platformCredentialsFor), so the platform caller id cannot be mixed with a workspace's. Test: TestHubTelephonyGatewayFallsBackToOwletlysVoiceGateway.
+* **Links:** module `shield / integrations`
+
+### BUG-1505
+
+**security.md described a timestamped telephony webhook signature that was never implemented** · 2026-12-26 · kb/architecture/security.md · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** §4.2 said telephony results are signed as t=<unix>,v1=<hex HMAC(t.body)> with a 300 s window. The gateway adapter and the simulator verify sha256=<hex HMAC(body)> with no timestamp.
+* **Root cause:** The doc row was written ahead of the code and never reconciled.
+* **Fix:** The row now states the as-built scheme and why a replay is harmless: a final call ignores later results, and the tenant comes from shield's own route. A row for Owletly's voice gateway was added.
+* **Links:** module `kb/architecture/security.md`
+
+### BUG-1506
+
+**deploy shellcheck test failed on two lines added with beta D5** · 2026-12-26 · deploy/prod/tests/run.sh · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** `shellcheck (style) on every script` failed: SC2016 on the OWLETLY_TRAINING_EXPORT_PEPPER grep and SC2337 on the HUGGINGFACE_TOKEN sed\|grep -q pipe (commit 41d3f87).
+* **Root cause:** A single-quoted literal without a disable comment, and grep -q at the end of a pipe under pipefail.
+* **Fix:** Added a disable comment and replaced the pipe with a here-string. The shellcheck test passes.
+* **Links:** module `deploy/prod/tests/run.sh`
+
+### BUG-1507
+
+**owletly-core's own Dockerfile base images are not pinned by digest** · 2026-12-26 · services/core/Dockerfile, deploy/prod/images.sh · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** services/core/Dockerfile builds FROM golang:${GO_VERSION}-alpine and alpine:${ALPINE_VERSION} (ARGs that hold versions, not image references) with no digest. It is not in images.sh's file list, so `images.sh check` never sees it.
+* **Root cause:** images.sh pins ARG-interpolated FROM lines only when the ARG holds the whole reference; core's ARGs hold bare versions.
+* **Fix:** Not changed (outside this batch). Suggested: move the reference into ARG GO_IMAGE=golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa (the digest images.sh resolved for the gateway) and an ALPINE_IMAGE ARG, then add the file to images.sh.
+* **Links:** module `services/core/Dockerfile, deploy/prod/images.sh`
+* **Note (2026-12-26):** services/core/Dockerfile now builds FROM golang:1.27.5-alpine@sha256:8a75a689... and alpine:3.24.4@sha256:f59abe65... (the digests the stack already pins) and deploy/prod/images.sh checks the file; test_images_pinned_by_digest (deploy/prod/tests/run.sh) asserts both core references are listed and pinned.
+
+### BUG-1508
+
+**Key 3 means different things in the brain's script and in core's fallback script** · 2026-12-26 · brain voice.py / core integrations/brain heuristic.go / ai.md §8 · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** owletly-brain's /v1/voice/script says 3 = talk to a person (agent). Core's heuristic script, used when the brain is unreachable, says 3 = change the address. ai.md §8's sequence diagram shows the heuristic's wording. Customers hear different key meanings depending on brain availability.
+* **Root cause:** The two scripts were written separately.
+* **Fix:** The gateway handles each correctly (it follows the structured script's expect.dtmf, or the plain list's 1/2/3), and shield routes both agent and address_changed-without-address to manual review, so no order is mis-handled. Aligning the wording is a product decision; not changed.
+* **Links:** module `brain voice.py / core integrations/brain heuristic.go / ai.md §8`
+* **Note (2026-12-26):** Core's fallback script (integrations/brain/heuristic.go VoiceScript, shield voice.go fallback) now says 'press 3 to speak to a representative' in owletly-brain's own words, the gateway maps a plain script's 3 to agent (call.go linearKeys) and ai.md §8 shows that wording; TestFallbackVoiceScriptKeysMatchTheBrains (integrations/brain/brain_test.go) and the gateway's TestPlainTurns prove it.
+
+### BUG-1509
+
+**shield ignores the voice gateway's quiet_hours refusal (422 retry_at) and burns call attempts** · 2026-12-26 · shield / integrations/telephony · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A workspace whose voice_quiet_hours or timezone differ from the gateway's fixed 21:00-09:00 Asia/Dhaka has calls shield considers allowed. The gateway refuses them with 422 quiet_hours; the job retries on generic backoff, then records a failed provider_error attempt, and the attempts run out until the order lands in manual review.
+* **Root cause:** telephony gateway.do maps every other 4xx to apperr.Unprocessable('call_rejected') and drops retry_at. runVoiceCall treats any PlaceCall error as an outage to retry, and a failure on the last attempt as a failed call.
+* **Fix:** Map 422 quiet_hours (with retry_at) to a typed error. In runVoiceCall return jobs.RetryAfter(until retry_at) without counting an attempt. Alternatively, clamp the workspace's quiet hours to the gateway's when the platform gateway is used.
+* **Links:** module `shield / integrations/telephony`
+* **Note (2026-12-26):** The telephony gateway adapter turns 422 quiet_hours with retry_at into telephony.QuietHoursError (gateway.go quietRefusal) and shield's runVoiceCall postpones the same attempt to retry_at without recording a call or counting an attempt (the token hold is kept), three times at most before the manual queue, when the attempt's token hold is freed at once (voice.go deferForGatewayQuiet, usage.go releaseCall); TestGatewayQuietHoursRefusal, TestGatewayQuietDelay and TestGatewayQuietHoursIsNoAttempt (now with a token port: no release while postponed, exactly one at the cap) prove it.
+
+### BUG-1510
+
+**OWLETLY_VOICE_ARI_PASSWORD is required by the voice compose project but missing from .env.example and gen-secrets** · 2026-12-26 · deploy/prod · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** `deploy/prod/compose.sh voice up` fails on `:?set OWLETLY_VOICE_ARI_PASSWORD` for an operator following .env.example. gen-secrets.sh neither generates the value nor checks its format (16-128 of [A-Za-z0-9._~-]), so a bad value is only caught by the Asterisk entrypoint at start.
+* **Root cause:** The variable is an internal secret of the voice project and was documented only in kb/runbooks/voice.md and accounts-and-secrets.md.
+* **Fix:** Add a commented OWLETLY_VOICE_ARI_PASSWORD= (and, optionally, OWLETLY_VOICE_CALLBACK_HOSTS=) to .env.example next to §5.7. Have gen-secrets generate the ARI password and check it with the entrypoint's pattern.
+* **Links:** module `deploy/prod`
+* **Note (2026-12-26):** deploy/prod/gen-secrets.sh generates OWLETLY_VOICE_ARI_PASSWORD with the other internal secrets and --check holds it to Asterisk's 16-128 of [A-Za-z0-9._~-], and .env.example §3 lists it; test_gen_voice_ari_password and the updated test_voice_compose_config (deploy/prod/tests/run.sh) prove it.
+
+### BUG-1511
+
+**Voice gateway result webhook defaults to any callback host while shield's default webhook_base_url is localhost** · 2026-12-26 · deploy/voice / shield settings · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** On a fresh prod install the gateway POSTs results to http://localhost:8080/hooks/shield/telephony inside its own container. The webhook fails every retry and only core's poll collects results. OWLETLY_VOICE_CALLBACK_HOSTS also defaults to empty, which allows any host.
+* **Root cause:** compose.voice.yml sets OWLETLY_VOICE_CALLBACK_HOSTS to empty by default, and shield's webhook_base_url default is the dev value.
+* **Fix:** In compose.voice.yml, default OWLETLY_VOICE_CALLBACK_HOSTS to core's internal or public API host. Add a runbook step (or a gen-secrets warning) to set webhook_base_url for voice workspaces.
+* **Links:** module `deploy/voice / shield settings`
+* **Note (2026-12-26):** deploy/voice/compose.voice.yml defaults OWLETLY_VOICE_CALLBACK_HOSTS to api.${OWLETLY_DOMAIN}, and shield's settings() uses owletly-core's public API origin (config.APIBaseURL) on a prod server left at the localhost webhook_base_url default (settings.go webhookBase); test_voice_compose_config and TestWebhookBaseOnAProdServer (shield voice_test.go) prove it.
+
+### BUG-1512
+
+**Voice gateway prompt rendering has no overall deadline when owletly-brain hangs** · 2026-12-26 · services/telephony-gateway speech · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With OWLETLY_VOICE_TTS=brain,espeak and a brain that accepts connections but does not answer, each prompt waits 20 s before the espeak fallback. A 12-prompt script is delayed by up to about 4 minutes before dialling, while the call holds one of the concurrency slots.
+* **Root cause:** There is a 20 s timeout per request in the brain synthesiser, no render-wide deadline, and the chain does not skip a provider that has just timed out.
+* **Fix:** Put an overall deadline on run.render. After a timeout, skip the brain provider for the rest of the call (or for a cooldown) and render the remaining prompts with espeak.
+* **Links:** module `services/telephony-gateway speech`
+* **Note (2026-12-26):** The gateway renders a call's prompts through a speech.Session: the providers before the last share a 30 s budget, one that hung or could not be reached (speech.ErrUnreachable) is not asked again on that call, and render has a 2-minute deadline (call.go); TestASessionStopsAskingAHangingBrain (internal/speech/speech_test.go) proves 12 prompts against a hanging brain ask it once and finish in under 2 s.
+
+### BUG-1513
+
+**KB index: stale 'Next free number' and a split ADR table** · 2026-12-26 · kb (kb/README.md) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** kb/README.md §3 said 'Next free number: 0031' while kb/adr/0031-device-reuse-signal-and-calibration.md already existed (D6). A blank line between the 0029 and 0030 rows split the ADR table in two, so rows 0030 and later rendered as a headerless second table.
+* **Root cause:** The D6 batch added ADR-0031 without bumping the counter. An earlier edit left an empty line inside the GFM table, which TestGFMTableDefects does not catch.
+* **Fix:** The counter now reads 0033 (0032 is this batch's ADR) and the blank line is removed. TestGFMTableDefects could be widened to flag a table row that directly follows a blank line after a table.
+* **Links:** module `kb (kb/README.md)`
+
+### BUG-1514
+
+**Speech providers can be switched to selfhosted in prod without a committed passing word-accuracy run** · 2026-12-26 · brain (services/brain/src/owletly_brain/config.py, speech_eval.py; deploy/prod doctor.sh) · **S3** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** With OWLETLY_ENV=prod, OWLETLY_BRAIN_TTS_PROVIDER=selfhosted and a private URL, the brain starts and customers hear the new voice even though services/brain/speech-evals/ holds no report. ADR-0032 and voice.md §9.3 say that must never happen.
+* **Root cause:** The gate is documented only. _validate_speech checks the provider name, the URL and the simulator, but never runs speech_eval.check_reports or looks for a passing report. The own-model adapter has a start-up gate (ownmodel.adapter_gate); speech has none.
+* **Fix:** In prod, refuse (or force back to none) a selfhosted TTS or STT unless the newest committed speech-evals report passes report_problems() and its gates, with providers.tts/stt name and model equal to the configured ones. Alternatively, add the same check to doctor.sh and graduation. Test it with an empty and a passing speech-evals directory.
+* **Links:** module `brain (services/brain/src/owletly_brain/config.py, speech_eval.py; deploy/prod doctor.sh)`
+* **Note (2026-12-26):** In prod, config._validate_speech refuses a selfhosted TTS or STT unless speech_eval.serving_problems finds the newest committed report of exactly that provider and model valid and passing, and the brain image carries speech-evals/ (OWLETLY_BRAIN_SPEECH_EVALS_DIR); test_prod_refuses_a_speech_server_without_a_passing_committed_run and test_a_speech_provider_serves_only_on_its_newest_passing_run prove it.
+
+### BUG-1515
+
+**speech_eval check-reports accepts a run on any set of 100 or more rows** · 2026-12-26 · brain (services/brain/src/owletly_brain/speech_eval.py report_problems) · **S4** · Fixed
+
+* **Found by:** beta phase 5 builders and reviewers
+* **Symptom:** A committed report scored on an easier or partial set (for example messages only, or a custom file of 100 rows) passes check-reports, as long as its totals are consistent.
+* **Root cause:** report_problems checks set.rows >= 100 but not set.sha256 against tests/data/speech_bn.manifest.json, and not that every CATEGORIES entry appears in by_category.
+* **Fix:** Require card['set']['sha256'] to equal the committed manifest's sha256 (or a listed set's), and require by_category to cover all of CATEGORIES. Add tests for both refusals.
+* **Links:** module `brain (services/brain/src/owletly_brain/speech_eval.py report_problems)`
+* **Note (2026-12-26):** speech_eval.report_problems now requires set.sha256 to be a committed set (speech_eval.SETS, tied to tests/data/speech_bn.manifest.json by test_the_committed_set_is_a_listed_set), every one of its rows and every CATEGORIES entry in by_category; test_a_report_counts_only_on_the_whole_committed_set (tests/test_speech_eval.py) proves a foreign, partial or messages-only run is refused.
+
+### BUG-1516
+
+**deploy/prod/web.Dockerfile base images are neither exact versions nor pinned by digest** · 2026-12-26 · deploy/prod (web.Dockerfile, images.sh) · **S4** · Fixed
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** owletly-web builds FROM caddy:${CADDY_VERSION}-builder-alpine, node:${NODE_VERSION}-alpine and caddy:${CADDY_VERSION}-alpine with ARG NODE_VERSION=24 and CADDY_VERSION=2.11 (bare majors or minors, no digest). The file is not in images.sh's list, so `images.sh check` never sees it.
+* **Root cause:** The same pattern as BUG-1507: the ARGs hold versions, not image references, and the file predates the E14 pinning.
+* **Fix:** Fixed by the orchestrator: web.Dockerfile pins caddy 2.11.9 (builder and runtime) and node 24.23.0 by digest, and images.sh checks it (29 references match).
+* **Links:** module `deploy/prod (web.Dockerfile, images.sh)`
+
+### BUG-1517
+
+**Shield shipments (dispatch) are still workspace-wide for branch-scoped readers** · 2026-12-26 · shield · **S4** · Open
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** A branch_manager's GET /v1/shield/shipments and GET /v1/shield/shipments/{id} return every branch's parcels (order ids, couriers, tracking codes).
+* **Root cause:** BUG-1460 narrowed assessments, verifications, voice calls and advance payments. Shipments have no verification link to inherit a branch from, and identity.md §8 lists 'shield dispatch' as not yet branch-aware.
+* **Fix:** Add branch_id to shield.shipments at booking time (from the order snapshot), label older rows in the same provenance pass, then Narrow the list and Check the single read. Documented as not yet branch-aware in identity.md §8 (shield dispatch).
+* **Links:** module `shield`
+
+### BUG-1518
+
+**Console shield Overview and Calibration pages call /v1/shield/stats and /calibration for branch-scoped members, who are now refused (403)** · 2026-12-26 · console (apps/console/src/modules/shield/pages/Overview.tsx, Calibration.tsx) · **S4** · Fixed
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** A branch_manager opens Order risk (/shield) or its Calibration tab. 14 stats requests and 1 calibration request return 403 branch_forbidden. The page shows 'The risk numbers did not load' or 'The calibration did not load' with a Retry button that cannot succeed.
+* **Root cause:** BUG-1502 made the two reads RequireUnscoped but gated only HomePage.tsx on useBranchScope(). The shield module's own pages and tabs still issue the requests unconditionally.
+* **Fix:** Fixed in the same batch (BUG-1502): the console no longer asks /stats or /calibration for a branch-scoped member.
+* **Links:** module `console (apps/console/src/modules/shield/pages/Overview.tsx, Calibration.tsx)`
+
+### BUG-1519
+
+**shield's branch labelling pass for pre-0047 rows is capped at 2,000 orders per workspace per hour and does not re-queue** · 2026-12-26 · shield (branch.go labelBranches / labelTenantBranches) · **S4** · Fixed
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** After the 0047 upgrade, a workspace with many older shield rows keeps them hidden from branch-scoped managers for many hours or days, until the hourly pass works through them 2,000 orders at a time.
+* **Root cause:** labelTenantBranches stops after labelBranchPages (10) pages of labelBranchBatch (200) orders, and runNetworkProvenance does not re-enqueue itself while labelling work is left. GetOrder is called one order at a time inside the job's 10-minute timeout.
+* **Fix:** Fixed in the batch's review round: a follow-up sweep is re-queued with merged payloads until the walk ends, TestBranchLabellingRequestsMerge.
+* **Links:** module `shield (branch.go labelBranches / labelTenantBranches)`
+
+### BUG-1520
+
+**Shield order view answers 403 branch_forbidden to a branch manager for an order of their own branch that has no labelled assessment or verification** · 2026-12-26 · shield · **S3** · Fixed
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** A branch_manager (who holds shield.dispatch.*) opens 'Open order' from the Dispatch parcel drawer for a prepaid order. Prepaid orders are never assessed, only shipped. GET /v1/shield/orders/{id} returns 403 branch_forbidden, though the order is in their branch; before BUG-1460 it returned 200 with the shipments. The same 403 hits any own-branch order whose shield rows are still unlabelled from before migration 0047.
+* **Root cause:** checkOrderBranch (http.go) takes the order's branch only from shield.verifications and assessments (store.orderBranch). With no labelled row it calls scope.Check(uuid.Nil), which fails closed for single reads too. It never asks sales, which knows the branch.
+* **Fix:** Fixed in the batch's review round: checkOrderBranch asks sales as the caller when shield has no labelled row, TestOrderViewOfAnUnassessedOrderKeepsToTheCallersBranches.
+* **Links:** module `shield`
+
+### BUG-1521
+
+**notify TestUnsubscribeTokens fails about once in a thousand runs** · 2026-12-26 · notify · **S4** · Fixed
+
+* **Found by:** phase 5 full gate
+* **Symptom:** A full Go suite run failed with 'tampered signature accepted'; 3 of 3000 repeated runs failed.
+* **Root cause:** The test tampered with the signature by writing "AA" over the token's last two characters, which leaves the token unchanged when they already are "AA" (and the last base64url symbol of a 32-byte HMAC carries only 4 bits).
+* **Fix:** The test changes the last full symbol to a different character; 3000 runs pass.
+* **Links:** module `notify`
+
+### BUG-1522
+
+**play TestGenerateCodeUsesOnlyUnambiguousSymbolsUniformly fails about once in two thousand runs** · 2026-12-26 · play · **S4** · Fixed
+
+* **Found by:** phase 5 full gate
+* **Symptom:** A full Go suite run failed with 'symbol distribution is not uniform'.
+* **Root cause:** The chi-square threshold of 60 at 29 degrees of freedom is p ≈ 0.0005, so the fair rejection-sampling generator fails it now and then.
+* **Fix:** Threshold 85 (p ≈ 1e-6); a byte%30 modulo bias still gives chi² ≈ 110 and fails.
+* **Links:** module `play`
+
+### BUG-1523
+
+**The brain's lock check failed every pull request whenever a dependency published a release** · 2026-12-26 · brain / CI · **S3** · Fixed
+
+* **Found by:** orchestrator (CI drift)
+* **Symptom:** CI's 'requirements.lock matches pyproject.toml' step failed on unchanged code three times in two days (httpx2 and httpcore2 2.18.2 on 2026-12-24, a transient index answer, fastapi 0.168.5 on 2026-12-26), blocking every pull request until someone re-locked.
+* **Root cause:** make lock-check re-resolved pyproject.toml's version ranges against today's PyPI, so a new upload anywhere in the tree changed the resolution.
+* **Fix:** The resolution is frozen at the cutoff the lock records on its first line (pip 26.3.1's --uploaded-prior-to through pip-tools 7.7.0): lock-check resolves at that cutoff and fails only when pyproject.toml changed without a re-lock; make lock moves the cutoff to now (CUTOFF=keep re-locks without moving it); the weekly brain-lock-refresh workflow re-locks, tests the new lock and opens a pull request into dev. Tests in test_supply_chain.py; checked that an earlier cutoff fails the check on fastapi.
+* **Links:** module `brain / CI`
+
+### BUG-1524
+
+**Snapshot tool: query and form parameters read by indexing url.Values were not recorded in handlers.txt** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** GET /v1/stock/stock-levels (?product_id) and GET /ops/v1/metrics/summary (?prefix), and the closer consent form's page_ids and ig_ids, had no `<` line, so a K batch could rename them without failing a snapshot
+* **Root cause:** hframe.walk only handled CallExpr leaves (Values.Get and Has); an IndexExpr over url.Values was never inspected
+* **Fix:** walk records an IndexExpr over net/url.Values, skipping assignment left-hand sides; handlers.txt regenerated in K0 (+4 lines)
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool)`
+
+### BUG-1525
+
+**Snapshot tool: answers.txt reached no success answer for routes needing query parameters, an ops reason, the branch flags or a nested id** · 2026-12-26 · core/internal/modules/all (TestAPIShapeAnswers) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** 31 GET routes answered only a problem, and 14 detail routes were never called, including all nine /ops/v1/modules/{id} GETs
+* **Root cause:** Calls had no query parameters and no X-Ops-Reason, ran no phase with the branch features on, and took detail ids only from a list item's top-level id
+* **Fix:** X-Ops-Reason on /ops/v1 calls, a branches phase, a queryFills table and an idSources map; the remaining 68 routes are listed by name in compaction.md §3.1
+* **Links:** module `core/internal/modules/all (TestAPIShapeAnswers)`
+
+### BUG-1526
+
+**Snapshot tool: handlers.txt misses webhook inputs read by provider adapters (headers, form and query passed in a struct, as bytes or through an interface)** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The adapters read these inputs, but handlers.txt has no `<` line for them: POST /hooks/billing/stripe and /hooks/payments/stripe lack Stripe-Signature; POST /hooks/connect/{platform} lacks X-Shopify-Hmac-Sha256, -Topic, -Shop-Domain, -Webhook-Id, -Event-Id, -Triggered-At and X-WC-Webhook-Source; POST /hooks/payments/sslcommerz records no input at all (tran_id and verify_sign are missing). A K batch could change them without failing a snapshot, and compaction.md does not list this as a limit.
+* **Root cause:** hframe.walk follows only calls that pass an HTTP-typed argument to a concrete function. A struct literal such as payment.WebhookInput{Header: r.Header.Clone(), Query: r.URL.Query(), Body: body}, raw body bytes, and interface methods (client.ParseWebhook) are not followed.
+* **Fix:** Either list it as a named limit in compaction.md §3.1 and §3.6, naming the affected /hooks routes and the suites that pin them, or follow such struct fields and byte bodies into the ParseWebhook and VerifyWebhook implementations and regenerate handlers.txt as a fix to the tool.
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go)`
+* **Note (2026-12-27):** Already fixed in the snapshot tool by BUG-1527: handlers.txt lists the adapters' reads (Stripe-Signature under POST /hooks/payments/stripe at handlers.txt:1147 and under /hooks/billing/stripe, the X-Shopify-* and X-Wc-Webhook-* headers under POST /hooks/connect/{platform} at :625, form tran_id and verify_sign under POST /hooks/payments/sslcommerz at :1088), pinned by TestAPIShapeHandlerInputs (modules/all/apishape_handlers_test.go:149), which passes.
+
+### BUG-1527
+
+**Snapshot tool: request inputs a handler passes to a provider adapter (in a struct, as body bytes, or through an interface method) were not recorded in handlers.** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** POST /hooks/payments/stripe and /hooks/billing/stripe had no `< header Stripe-Signature`. POST /hooks/connect/{platform} listed only X-Owletly-Platform, without the X-Shopify-* and X-WC-* headers. POST /hooks/payments/sslcommerz recorded no input at all. The bkash and nagad callback query read through WebhookInput.Query was unpinned. So a K batch could change which header or field a provider webhook reads without failing a snapshot.
+* **Root cause:** The http walk followed only calls whose arguments were HTTP-typed and resolved to a concrete function. It did not follow interface methods, struct literals carrying r.Header, r.URL.Query() or the body, or []byte body arguments. headerSource and valuesSource could not see through a field of such a literal, and the depth limits cut the billing wallet chain short.
+* **Fix:** passesHTTP follows body bytes (bodyDerived) and request-carrying literals (carriesRequest). walk resolves callees through the error analysis's class hierarchy analysis, so every implementation of an interface method is walked. headerSource and valuesSource resolve literal fields (fieldValue/literalOf) and Header.Clone; url.ParseQuery of the body is labelled `form`; fields a literal leaves out are skipped (unset); depth limits were raised. handlers.txt was regenerated (+463 lines, 2 relabelled from param to form), with the TestAPIShapeHandlersFollowAdapters self-test and the limits documented in compaction.md §3.1 and §3.6.
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go)`
+
+### BUG-1528
+
+**Snapshot tool: request headers read through http.Request accessors (BasicAuth, UserAgent) are not recorded in handlers.txt nor listed as a limit** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** POST /oauth/token and POST /oauth/revoke accept HTTP Basic client authentication (identity/oauth_register.go:368, r.BasicAuth()), but their handlers.txt blocks have no `header Authorization`. checkout, play, try and notify feedback read r.UserAgent(), but handlers.txt has no User-Agent line anywhere. A K batch could drop Basic client auth, or lose UserAgent while merging the three identical metaOf helpers, and no snapshot would fail. compaction.md does not name this gap.
+* **Root cause:** leaf() records only (net/http.Header).Get/Values, FormValue/PostFormValue and url.Values reads. Accessors on *http.Request that read headers (BasicAuth -> Authorization, UserAgent -> User-Agent, Referer -> Referer) fall through to the default case and are not followed, because they are stdlib.
+* **Fix:** In leaf, map (*net/http.Request).BasicAuth to `header Authorization`, UserAgent to `header User-Agent` and Referer to `header Referer`, when fr.isRequest(selectorX(call)). Then regenerate handlers.txt as a tool-only fix and add these cases to TestAPIShapeHandlersFollowAdapters. Otherwise, list the gap by name in compaction.md §3.1 limits and the §3.6 table with the suites that pin it (identity OAuth tests for client_secret_basic; the checkout, play and try tests for the recorded user agent).
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md)`
+* **Note (2026-12-27):** Already fixed in the snapshot tool by BUG-1529: r.BasicAuth, r.UserAgent and r.Referer are recorded as header Authorization, User-Agent and Referer (POST /oauth/token at handlers.txt:2211, checkout/play/try metaOf and notify feedback), named in compaction.md §3.1 and §3.6, and pinned by the cases of TestAPIShapeHandlerInputs (apishape_handlers_test.go:149).
+
+### BUG-1529
+
+**Snapshot tool: headers and cookies read through *http.Request accessor methods were not recorded in handlers.txt** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** POST /oauth/token and /oauth/revoke listed only form client_id and client_secret, with no Authorization header (HTTP Basic client authentication via r.BasicAuth). No route listed User-Agent, although checkout, play and try store it through three identical metaOf helpers and notify's feedback stores it too. The connect consent callback's cookie read was unrecorded. A K batch could drop any of these, for example when merging the metaOf helpers, without failing a snapshot.
+* **Root cause:** leaf recognised only (net/http.Header).Get and Values for header reads. Calls of (*http.Request).BasicAuth, UserAgent, Referer and Cookie fell through to the default case and were neither recorded nor followed.
+* **Fix:** leaf records BasicAuth, UserAgent and Referer as `header Authorization`, `header User-Agent` and `header Referer`, and Cookie(name) as `cookie NAME`, only when the receiver is the served request. handlers.txt was regenerated (+14 input lines and the legend). TestAPIShapeHandlerInputs gains cases for these reads. compaction.md §3.1 and §3.6 document the reads, the computed cookie name, and what stays unrecorded (SetCookie attributes, ContentLength, RemoteAddr, TLS).
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go)`
+
+### BUG-1530
+
+**compaction.md §3.1 said billing's wallet callbacks get no body decode, but handlers.txt lists the SNS and bKash IPN decode shapes under them** · 2026-12-26 · kb/architecture/compaction.md (§3.1 limits) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The doc's only explanation for a `decode` line under a hook was 'a body the adapter fetches itself', yet GET and POST /hooks/billing/bkash and /nagad list the SNS envelope and the IPN shapes, although WebhookInput{Query: q} hands on no body.
+* **Root cause:** unset catches only a direct json.Unmarshal(in.Body, …). isSNS(in.Body, in.Header) is still followed through its header argument, and parseIPN decodes what an earlier decode produced. This over-approximates and causes no false negatives, but the doc described it wrongly.
+* **Fix:** Reworded the §3.1 limit. A field the literal leaves out is skipped only where the adapter reads it directly. Decodes of an unset field passed on to another function, and decodes of an earlier decode's output, still appear (the bkash and nagad billing hooks are the example). Both are over-approximations that hide no read. The tool is unchanged for this point.
+* **Links:** module `kb/architecture/compaction.md (§3.1 limits)`
+
+### BUG-1531
+
+**Credit-note posting dropped the error of the final invoice reload (shadowed err)** · 2026-12-26 · books · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** When posting a credit note with an origin invoice, if the reload after allocating the credit (s.loadInvoice) failed, postInvoice returned a zero-valued invoice and a nil error. The transaction committed and the caller answered success with an empty invoice.
+* **Root cause:** In services/core/internal/modules/books/invoice.go the reload `out, _, err = s.loadInvoice(...)` assigned to the `err` declared by `origin, err := invoiceByID(...)` in the inner block, while the function returned the outer err (nil at that point). staticcheck SA4006 flagged it.
+* **Fix:** The inner block now returns the reload's own result directly (`out, _, err = s.loadInvoice(ctx, tx, id); return out, err`). The error path is the only change and the success path is identical; books tests are green.
+* **Links:** module `books`
+
+### BUG-1532
+
+**Dependencies imported but missing from package.json (knip 'unlisted')** · 2026-12-26 · web (checkout, console, ops) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** apps/checkout imports lucide-react in 15 files without listing it, and console, ops and checkout import @owletly/demo without listing it. They resolve only because npm workspaces hoist the packages; a standalone install of one app, or a change in hoisting, would break the build.
+* **Root cause:** The dependencies were never added to the apps' package.json; knip reports 22 unlisted imports.
+* **Fix:** Add lucide-react to apps/checkout dependencies and @owletly/demo ("*") to the three apps, then regenerate the lockfile. Not done in K1, because K1 only deletes.
+* **Links:** module `web (checkout, console, ops)`
+* **Note (2026-12-27):** lucide-react is listed in apps/checkout/package.json, and @owletly/demo is an optional peer dependency of console, ops and checkout, so the production web image installs exactly the same packages as before (742, checked with its npm ci). The lockfile was updated offline and knip now reports 0 unlisted dependencies (budget.txt 23 to 0, budget.sh green).
+
+### BUG-1533
+
+**knip reports 12 used files as unused (entry points it does not know)** · 2026-12-26 · tooling (knip.json) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** knip lists deploy/prod/load/*.js (k6), deploy/prod/status/status.css, integrations/apps/n8n/index.js, apps/site/src/entry.ts and deploy/eslint.config.js as unused files, which hides real findings in the counts.
+* **Root cause:** knip.json declares no entry points for k6 scripts, the n8n main file, the site's Vite entry or the deploy ESLint config.
+* **Fix:** Add these paths to knip.json `entry` (or `ignore`) so knip reports no files on a clean tree. It is K0 tooling, so whoever changes it should say so in their batch report.
+* **Links:** module `tooling (knip.json)`
+* **Note (2026-12-27):** knip.json declares the missed entry points (deploy/prod/load/*.js with k6 in ignoreDependencies, deploy/eslint.config.js, deploy/prod/status/status.css, apps/site src/entry.ts) and makes the n8n and Zapier apps knip workspaces; knip reports 0 unused files (budget.txt 12 to 0, budget.sh green).
+
+### BUG-1534
+
+**knip misses some dead exports (namespace or entry-glob blind spots)** · 2026-12-26 · tooling (knip) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** knip in its default mode did not report Fact and Section in four console bits.tsx files, books SectionHead, connect OpenLink and isForbidden, stock rollingYear or ModulePlaceholder.tsx, although nothing imports them. A scan that resolves relative imports found them.
+* **Root cause:** knip treats some files as entries or counts namespace and test imports as uses, so exports in those files are never reported.
+* **Fix:** Later batches should not rely on knip alone. The import scan used in K1 (relative imports resolved with the TypeScript parser, test importers counted apart) is a useful second check and could be added to scripts/compaction/finders.sh.
+* **Links:** module `tooling (knip)`
+* **Note (2026-12-27):** The main blind spot was the console's frames.test.ts import.meta.glob of every .tsx file, which knip read as a whole-module import, so none of the console's 353 .tsx files had their exports checked. The test now reads the files from disk, and the 115 exports and types that were used only in their own file lost their export keyword (knip --fix). knip exports and types stay at 0. The remaining limit (dynamically imported modules and package entry points, 182 of 805 files) is written in compaction.md §12.
+
+### BUG-1535
+
+**Flaky billing test: a 'forged' document token is sometimes still valid** · 2026-12-26 · billing (test) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** TestBangladeshInvoiceGetsItsMushakDocument sometimes fails with 'mushak_integration_test.go:143: forged token: 200'. It failed in my full -p 2 run of the K1 tree and passed when I re-ran it alone.
+* **Root cause:** The test forges a token with `tok[:len(tok)-2] + "zz"`. The MAC is 16 bytes, written as 22 RawURLEncoding characters, and the last character carries only 2 meaningful bits. Go's non-strict base64 decoder ignores the padding bits. So when the token's second-to-last character is already 'z' and its last character's top two bits match 'z' (about 1 run in 256, since the invoice id is random), the 'forged' token decodes to the same MAC and verifies. The flaw is the same kind as the notify unsubscribe-token tamper test fixed in 5295bfe. It also means parseLink accepts a few different spellings of the same token, which is harmless because they carry the same MAC.
+* **Fix:** In the test, forge by flipping a character inside the MAC that is guaranteed to differ (for example change the character at len-3 to a different alphabet character), or by changing a decoded MAC byte and re-encoding. Optionally, make parseLink use base64.RawURLEncoding.Strict() so that non-canonical spellings are refused. That change touches production code and should be reviewed separately.
+* **Links:** module `billing (test)`
+* **Note (2026-12-27):** mushak_integration_test.go forges with tamper.Symbol, which changes the second-to-last base64 character, a full six-bit symbol, so the token always decodes to a different MAC. The new testkit/tamper package is proven by TestSymbolAlwaysChangesTheDecodedBytes (every MAC length from 1 to 33 bytes and every byte value), and the test passes 5 of 5 runs with -count=5.
+
+### BUG-1536
+
+**API-shape tool never bound a generic callee's type parameters** · 2026-12-26 · services/core/internal/modules/all (apishape snapshot tool) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** compaction.md §3.1 says handlers.txt binds each type parameter to the call's type argument, but any value typed by a type parameter inside a generic helper came out as '?' or '<T>'. A generic handler helper would have shown up as a changed API shape.
+* **Root cause:** The loader built types.Info without an Instances map, so substFor's info.Instances lookup always missed. Separately, payload() sent every interface-underlying type, type parameters included, down the dynamic-resolution path.
+* **Fix:** Record Instances in the loader. Add boundTypeParam so a non-parameter value of a bound type parameter is shaped from its type argument. Snapshot files are unchanged on the K1 tree and after K2.
+* **Links:** module `services/core/internal/modules/all (apishape snapshot tool)`
+
+### BUG-1537
+
+**owletly seed is not idempotent: a second run adds low-stock flags and outbox/audit rows** · 2026-12-26 · stock (seed / low-stock evaluation), platform/seed · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** Running seed.Run twice on the demo tenant changes the data. stock.low_stock_flags goes from 1 to 6 rows (one product flagged twice), a reorder rule's triggered flips, platform.outbox gets +5 rows and platform.audit_log +2. The platform/seed package doc says 'Running it twice changes nothing'.
+* **Root cause:** Not investigated beyond the data: on a second run some stock seeding step (opening stock, operations or reorder evaluation) re-runs low-stock and reorder evaluation and publishes again. TestSeedData pins the current behaviour under '# after a second seed.Run, the tables it changed'.
+* **Fix:** Make the stock seeder's second pass skip the moves and evaluations it already made (keyed by its op refs), then regenerate seeddata.txt; its second-run section should then be empty.
+* **Links:** module `stock (seed / low-stock evaluation), platform/seed`
+* **Note (2026-12-27):** A second seed.Run now changes nothing. The stock seeder evaluates reorder and season alerts only on a pass that wrote stock data, books' seeder provisions without an audit row when nothing changed (provisionBooks quiet, while the action still audits every run), and edu's seeder skips an installed starter version. TestSeedData now fails on any table a second run changes; seeddata.txt lost only its second-run section.
+
+### BUG-1538
+
+**TestSimulatorWebhookSecurity is flaky: a forged simulator token with the last two characters changed sometimes verifies** · 2026-12-26 · payments (security_test.go) / integrations/payment simulator token · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** In the full suite run on 2026-12-26 (feat/compaction, K3 review), payments TestSimulatorWebhookSecurity failed at security_test.go:268: `GET /public/v1/payments/sim/<tok[:len-2]+"xx">` answered 200 instead of 404. A rerun passed. The failing token's signature ended in "...uxw".
+* **Root cause:** The simulator token's signature is base64.RawURLEncoding of a 16-byte HMAC, which is 22 characters; the last character carries only 2 significant bits. parseToken (integrations/payment/simulator.go:467) decodes with the lenient RawURLEncoding, which ignores the unused low bits. When the real signature already ends in 'x' plus one of w/x/y/z, replacing the last two characters with "xx" decodes to the same MAC, so the 'forged' token verifies. The chance is about 1 in 1,024 runs, depending on the random token. This is a test flake: signature malleability, not a MAC forgery.
+* **Fix:** In the test, tamper a character that carries full bits: one in the middle of the signature, or one in the payload. Optionally also decode with base64.RawURLEncoding.Strict() in parseToken so non-canonical encodings are refused (they would still answer 404).
+* **Links:** module `payments (security_test.go) / integrations/payment simulator token`
+* **Note (2026-12-27):** TestSimulatorWebhookSecurity (payments/security_test.go) and integrations/payment simulator_test.go tamper with tamper.Symbol instead of rewriting the last two characters. The same pattern was fixed in the Stripe link-state test, pilot's approval and stop link tests, notify's unsubscribe test and checkout's link test. Passes 5 of 5 runs with -count=5.
+
+### BUG-1539
+
+**Console Settings page shows an empty Plan for the workspace** · 2026-12-26 · apps/console (SettingsPage) / identity · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** Settings → Workspace shows a 'Plan' row, but it is always blank.
+* **Root cause:** apps/console/src/pages/SettingsPage.tsx:80 reads me.data.tenant.plan. GET /v1/identity/me answers tenant as identity.TenantInfo, which has no plan field. The hand-written SDK type Tenant claimed plan?/status?, so the compiler never caught it. Found when the generated type dropped the field; identity's Tenant was kept hand-written in K4 so the console is unchanged.
+* **Fix:** Either add the plan to TenantInfo in /me, or read it from billing's subscription in the console. Then let identity Tenant be generated from TenantInfo.
+* **Links:** module `apps/console (SettingsPage) / identity`
+* **Note (2026-12-27):** The Settings page reads the plan from billing's subscription (plan_name), and only for the roles that can see billing (canReadBilling); a role without billing sees no Plan row and sends no billing request. Proven by the two new cases in apps/console/src/pages/SettingsPage.test.tsx.
+
+### BUG-1540
+
+**Hand-written SDK types had drifted from the Go API in several places (fixed in K4)** · 2026-12-26 · packages/sdk · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** Six types differed from what the server sends: PayProvider.holder was never sent; ApiKey lacked scopes and created_by_key; five copies of the address lacked city, line2 and region; WorkspaceTaxView.drift lacked confidence, scheduled_from and scheduled_rate_bps; ops Overview.system was typed as the system page's view; ops ReleaseResult.kill_switch was typed as the ops view.
+* **Root cause:** The TypeScript types were mirrored by hand from Go and drifted as the Go types grew.
+* **Fix:** The types are now generated from Go (cmd/gen-sdk), and the CI check keeps them current.
+* **Links:** module `packages/sdk`
+
+### BUG-1541
+
+**Payments provider SDK union omits 'nagad' although payments can still answer it; Go comment misstates the enum** · 2026-12-26 · services/core/internal/contracts (billing.go) / packages/sdk payments · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The generated payments PaymentProviderName is 'bkash' \| 'stripe'. A payment or refund row of a Nagad payment that was started before can carry provider "nagad". The Go comment says PaymentProviderName is "one of the constants below", but AccountNagad is left untyped on purpose so it stays out of the union.
+* **Root cause:** In K4, AccountNagad was left untyped so that the generated union matches the old hand-written PaymentProviderName. The payments Provider fields reuse billing's settlement-account constants as their enum.
+* **Fix:** Either type Provider fields as AnyPaymentProvider (or add 'nagad' to the payments union where in-flight Nagad rows can appear), or at least change the Go comment to say why Nagad is left out. Consider giving payments its own provider constants rather than reusing contracts.Account*.
+* **Links:** module `services/core/internal/contracts (billing.go) / packages/sdk payments`
+* **Note (2026-12-27):** Flow B now has its own constants, contracts.PaymentProviderBkash, Nagad and Stripe, with a comment that says why SSLCommerz stays apart. The generated PaymentProviderName is 'bkash' | 'nagad' | 'stripe' (payments.generated.ts and api-surface.txt regenerated; TestGeneratedSDKIsCurrent and api-surface.test.ts pass), and the billing settlement accounts are plain strings.
+
+### BUG-1542
+
+**API-surface digests of library members depended on the TypeScript checker's union order** · 2026-12-26 · packages/sdk/scripts/api-surface.ts (snapshot tool) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** Adding @owletly/ui/problem and @owletly/ui/query changed 21 digest lines in packages/ui/api-surface.txt (React aria and input unions), although no type changed.
+* **Root cause:** For inherited (library) members the digest uses checker.typeToString. That lists a union's members in the order the checker created the types, so the order moves whenever the program gains a file.
+* **Fix:** A new `libraryText` sorts a union's members before hashing. Both snapshots were regenerated. The SDK's differs from K4 only in two such digests; the UI's gains the two new entries. Documented in compaction.md §3.2 and §8.6.
+* **Links:** module `packages/sdk/scripts/api-surface.ts (snapshot tool)`
+
+### BUG-1543
+
+**crm ProblemNotice repeated the server detail when it only lower-cased the headline** · 2026-12-26 · apps/console (modules/crm/shared/problem.tsx) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** When the message fell through to the server's own detail, the status line under it repeated that detail ("HTTP 4xx, code: some detail") right after "Some detail".
+* **Root cause:** crm compared the raw detail with the sentence-cased message; books, pulse and stock compared the sentence form.
+* **Fix:** The problem kit hides the detail when it equals the message in either form.
+* **Links:** module `apps/console (modules/crm/shared/problem.tsx)`
+
+### BUG-1544
+
+**Stock and shield ProblemNotice listed bracketed line errors twice** · 2026-12-26 · apps/console (modules/stock/lib/problem.tsx, modules/shield/lib/problem.tsx) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** A form that shows line errors at their inputs (handledFields=['lines']) still listed `lines[0].qty` in the error box.
+* **Root cause:** stock and shield counted only `path.` children as handled, not `path[`. The stock API emits `lines[%d]` (transfers.go, service_inventory.go); play's and live's copies already handled both.
+* **Fix:** The kit treats `path`, `path.` and `path[` as handled in every module.
+* **Links:** module `apps/console (modules/stock/lib/problem.tsx, modules/shield/lib/problem.tsx)`
+
+### BUG-1545
+
+**Console permission checks disagree with each other and with the server about `*.read`** · 2026-12-26 · apps/console (src/lib/me.ts; crm, sales, closer and books screens) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** A role holding `*.read` sees read-gated controls in stock, shield, pulse, payments and connect, but not in crm, sales, closer or books. Everywhere, the console grants `*.read` only for two-part keys (`books.read`). The server's rbac.Match grants it for any key ending in `.read` (`books.reports.read`).
+* **Root cause:** There were 11 copies of hasPermission, three of them without the `*.read` rule, and none of them matched platform/rbac Match.
+* **Fix:** Not changed (no behaviour change in K5): the two behaviours are kept explicitly as `usePermissions({ anyRead: false })`. Suggested: decide one rule matching rbac.Match and drop the option.
+* **Links:** module `apps/console (src/lib/me.ts; crm, sales, closer and books screens)`
+* **Note (2026-12-27):** hasPermission is now exactly rbac.Match (matchPermission) on every screen, and the anyRead option is gone. The shared case table services/core/internal/platform/rbac/testdata/match.json is run by Go's TestMatchCases and by apps/console/src/lib/me.test.ts, which also checks every role in roles.txt against every declared permission in manifests.json.
+
+### BUG-1546
+
+**golangci-lint 1.64.8 cannot type-check Go 1.27 packages** · 2026-12-26 · tooling (CI lint) · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** With any linter that needs types (unused), golangci-lint reports thousands of 'undefined: pgx' typecheck errors across services/core.
+* **Root cause:** golangci-lint v1.64.8 is built on golang.org/x/tools v0.31. That version cannot read the export data that the Go 1.27 compiler produces, so every imported package looks missing. A build against newer x/tools could not be done offline: a dependency, purego v0.8.2, is not in the module cache.
+* **Fix:** Run unused as `staticcheck -checks U1000` (honnef.co/go/tools v0.8.2), and run golangci-lint with the syntax-only linters dupl and gocyclo. Move to golangci-lint v2 once it is available, then fold unused back in.
+* **Links:** module `tooling (CI lint)`
+* **Note (2026-12-27):** This is a limit of the tool: golangci-lint 1.64.8 cannot read Go 1.27 export data, and v2 cannot be installed offline. unused runs as staticcheck -checks U1000 (CI), as written in compaction.md §10.5 and §12 and in ADR-0033.
+
+### BUG-1547
+
+**jscpd never read files over 1,000 lines, so the K0-K5 clone counts were too low** · 2026-12-26 · scripts/compaction/finders.sh (measurement) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The clone counts in compaction.md §6 and §8.6 missed the 57 longest files. Before K6, Go was counted as 738 clones, but counting without the limit gives 914; TS was 212 against 227.
+* **Root cause:** jscpd's default maxLines is 1000 (and maxSize 100kb). finders.sh did not override either.
+* **Fix:** Documented in compaction.md §10.5. Since K6 no hand-written file is over 800 lines, so the limit leaves nothing out. The budgets use the counts measured with every file read.
+* **Links:** module `scripts/compaction/finders.sh (measurement)`
+
+### BUG-1548
+
+**checkout imports lucide-react without listing it, and three apps import @owletly/demo without listing it** · 2026-12-26 · apps/checkout, apps/console, apps/ops (package.json) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** knip reports 23 unlisted dependencies: lucide-react in 16 checkout files, @owletly/demo in the main.tsx of console, ops and checkout, and the n8n and Zapier imports of the integration apps. The build only works because npm hoists these packages in the workspace.
+* **Root cause:** The dependencies are missing from the apps' package.json files. I did not add them, because that would change package-lock.json.
+* **Fix:** Add lucide-react to apps/checkout/package.json and @owletly/demo to console, ops and checkout as dev or optional dependencies, then lower `knip unlisted` in scripts/compaction/budget.txt.
+* **Links:** module `apps/checkout, apps/console, apps/ops (package.json)`
+* **Note (2026-12-27):** This is the same fix as BUG-1532: lucide-react is listed in checkout, @owletly/demo is an optional peer of the three apps, and the n8n and Zapier apps are knip workspaces, so their own package.json counts. knip unlisted is 0 and its budget went from 23 to 0.
+
+### BUG-1549
+
+**kb/product/tools/name_casing_scan.py is not `ruff format` clean** · 2026-12-26 · kb/product/tools · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** `services/brain/.venv/bin/ruff format --check kb/product/tools` wants to reformat line 370. The prd_docx docstring says both tools are format clean.
+* **Root cause:** A long boolean expression was committed unformatted, already at HEAD.
+* **Fix:** Run `ruff format kb/product/tools/name_casing_scan.py`. I left it alone because it is outside this batch.
+* **Links:** module `kb/product/tools`
+* **Note (2026-12-27):** name_casing_scan.py is formatted with ruff. The brain's make lint and fmt targets, which CI runs, now include ../../kb/product/tools, so ruff check and ruff format --check cover the kb tools.
+
+### BUG-1550
+
+**Six code comments still name a split file's old location for a moved symbol** · 2026-12-26 · billing, closer, play (core); console connect lib test; demo scripts · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The comments point readers to the wrong file: billing/legal_footer.go:16 (lifecycle.go ensureCustomer), closer/media.go:29 (agent.go transcribe), closer/seed.go:302 (reply.py _STATUS_TEXT), play/module.go:6 (domain.go DrawPrize), apps/console/src/modules/connect/lib/lib.test.ts:99 (service.go shopifyShop), apps/demo/scripts/record.ts:526 (lib/crawl.ts keyFor).
+* **Root cause:** K6 moved the declarations into sibling files (lifecycle_stripe.go, agent_decide.go, reply_facts.py, draw.go, connect_flow.go, capture.ts). The pointer pass covered the KB docs but not cross-references in code comments.
+* **Fix:** Repoint each comment to the new file: lifecycle_stripe.go, agent_decide.go, reply_facts.py, draw.go, connect_flow.go, lib/capture.ts.
+* **Links:** module `billing, closer, play (core); console connect lib test; demo scripts`
+* **Note (2026-12-27):** The six comments now name the new files: lifecycle_stripe.go ensureCustomer, agent_decide.go transcribe, reply_facts.py _STATUS_TEXT, draw.go DrawPrize, connect_flow.go shopifyShop and lib/capture.ts keyFor. A scan of every file.go/.ts Symbol pointer in the code comments finds no other stale one.
+
+### BUG-1551
+
+**The seed-data snapshot hashed a migration's duration_ms, so it failed now and then** · 2026-12-26 · core/internal/modules/all (TestSeedData) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The phase-6 full gate failed TestSeedData on platform.schema_migrations with an unchanged row count.
+* **Root cause:** duration_ms is how long a migration took on the machine, a timing, and the dump hashed every column.
+* **Fix:** The dump leaves duration_ms out of that table; only that line of seeddata.txt changed; three repeat runs pass.
+* **Links:** module `core/internal/modules/all (TestSeedData)`
+
+### BUG-1552
+
+**knip checked no export of the console's .tsx files: frames.test.ts globbed them with import.meta.glob** · 2026-12-27 · apps/console (src/frames.test.ts) / tooling (knip) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** An unused export planted in any of the console's 353 .tsx files was not reported by knip. 115 exports and types that were used only in their own file went unnoticed, and budget.txt's 'knip exports 0' did not hold for the console's components and pages.
+* **Root cause:** frames.test.ts read the sources with import.meta.glob(['./**/*.tsx'], { query: '?raw' }). knip resolves that glob as an import of every module whole, so it counted every export of those files as used.
+* **Fix:** The test reads the files from disk (readdirSync recursive plus readFileSync) with the same three assertions. knip --fix removed the export keyword from the 115 in-file-only exports and types; typecheck, lint and all 1021 console tests pass.
+* **Links:** module `apps/console (src/frames.test.ts) / tooling (knip)`
+
+### BUG-1553
+
+**Four more tamper tests could leave a token unchanged (the same flake as BUG-1535 and BUG-1538)** · 2026-12-27 · payments (connect_link_test.go), integrations/payment (simulator_test.go), pilot (approvals_integration_test.go, safety_integration_test.go) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** These tests write over the last two characters of a token: the Stripe link state with "AA", the simulator token with "AA", the approval link with "AA"/"BB" and the stop link with "zz". The result decodes to the same bytes when the original already matches, or differs only in the ignored padding bits. Roughly one run in a thousand to one in four thousand would accept the 'tampered' token.
+* **Root cause:** Unpadded base64's last character carries only 2 or 4 bits of the MAC, and Go's lenient decoder ignores the rest. Writing a fixed suffix also changes nothing when the token already ends in it.
+* **Fix:** Every such test uses tamper.Symbol (internal/platform/testkit/tamper), which changes the second-to-last character, always a full six-bit symbol. notify's and checkout's inline copies of the same idea use it too.
+* **Links:** module `payments (connect_link_test.go), integrations/payment (simulator_test.go), pilot (approvals_integration_test.go, safety_integration_test.go)`
+
+### BUG-1554
+
+**Several link-token parsers accept non-canonical base64 spellings of a valid token** · 2026-12-27 · billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** A token whose last character has different padding bits (for example ...A versus ...B where only the top bits count) verifies as the same token. Harmless, because the MAC is identical, but each token has a few aliases. platform/linktoken refuses them already (Strict decoding, with a test).
+* **Root cause:** These parsers decode with base64.RawURLEncoding rather than RawURLEncoding.Strict().
+* **Fix:** Not changed in F4, because the compaction allows no behaviour change; the tests were fixed instead. Suggested: decode with .Strict() (an alias would answer 404), with a test like linktoken's alias case.
+* **Links:** module `billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState)`
+* **Note (2026-12-27):** Every signed-token parser (billing parseLink, payments return token and Stripe link state, pilot parseSigned, notify unsubscribe, shield advance token, the payment simulator) decodes with base64.RawURLEncoding.Strict(), and shield's advance signature is compared as the exact lower-case hex: tamper.Alias/Aliases (checked in TestSymbolAlwaysChangesTheDecodedBytes) drive alias cases in TestDecideTokenSignedRotatedAndExpiring, TestReturnTokens, TestLinkTokens, TestUnsubscribeTokens, TestSimulatorPaymentApprove and TestAdvanceTokenHasOneSpelling, each failing on the lenient decoder.
+
+### BUG-1555
+
+**The SDK's NagadProviderName doc still called Nagad a first-class, default-enabled shopper rail** · 2026-12-27 · packages/sdk (src/modules/payments.ts) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The comment said 'first-class next to bKash, enabled by default'. Since the founders' decision of 2026-12-07, Nagad collects only Owletly's own invoices; only the rows of earlier merchant payments carry it.
+* **Root cause:** The comment was not updated when the checkout rail changed (countrypack BD: CheckoutPaymentProviders bkash only).
+* **Fix:** The comment now states the current position and that Nagad is part of PaymentProviderName since BUG-1541. Doc comments only, so the SDK surface is unchanged by it.
+* **Links:** module `packages/sdk (src/modules/payments.ts)`
+
+### BUG-1556
+
+**Console: three comments still say a symbol is exported for the tests after knip --fix made it file-local** · 2026-12-27 · apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The doc comments of signInMessage, resetProblem and SignupProblem say they are exported for the tests, but none is exported any more and no test imports them.
+* **Root cause:** F4 removed the export keyword from 115 symbols used only in their own file (knip --fix) and left these comments as they were.
+* **Fix:** Drop 'Exported for the tests' / '(exported for the tests)' from the three comments.
+* **Links:** module `apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx)`
+* **Note (2026-12-27):** The stale 'exported for the tests' comments of signInMessage, resetProblem and SignupProblem are gone (F4 made those symbols file-local). recoveryMessage's comment went too, but not because it was false: the function is exported for the sign-up, reset and verify pages and is also imported and tested by ForgotPage.test.tsx (line 8, line 49), so 'for the tests' was only part of the reason, and the export speaks for itself. Comments only; console typecheck, lint and tests green.
+
+### BUG-1557
+
+**Books seeder's quiet provision skips the audit row even when it adds a new fiscal year's periods** · 2026-12-27 · books (admin.go provisionBooks) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** provisionBooks(quiet=true) leaves out the audit row when no company was created or renamed and no accounts, taxes or journals were created. Periods inserted by ensurePeriods are not counted, so a seed pass that only adds a new fiscal year's periods writes no audit row.
+* **Root cause:** The quiet condition checks created, renamed and res.Accounts+res.Taxes+res.Journals, but not whether ensurePeriods inserted anything.
+* **Fix:** Have ensurePeriods report how many periods it inserted, and include that count in the quiet check, or accept the gap and document it.
+* **Links:** module `books (admin.go provisionBooks)`
+* **Note (2026-12-27):** ensurePeriods is addPeriods, which counts the periods it inserted, and provisionBooks(quiet) audits whenever that count is not zero: books TestQuietProvisionAuditsWhatItWrote (no row for a pass that changes nothing, one for a pass that only opens the next fiscal year; fails without the fix).
+
+### BUG-1558
+
+**checkout test fake catalog: the missing map was never written** · 2026-12-27 · checkout (tests) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The checkout test fake's GetProduct checked a missing map meant to fake a product that cannot be found, but no test ever set it, so it never triggered.
+* **Root cause:** A test-only setting left over in services/core/internal/modules/checkout/fakes_test.go: it was declared and initialised but never set.
+* **Fix:** Removed it when the fake moved onto testkit.Catalog. The checkout fake now uses testkit's GetProduct, which behaves the same for every product that exists.
+* **Links:** module `checkout (tests)`
+
+### BUG-1559
+
+**play test fake contacts: the merged-contact alias map was never written** · 2026-12-27 · play (tests) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The play test fake's GetContact looked up merged contacts in an alias map that no test ever filled.
+* **Root cause:** A test-only map in services/core/internal/modules/play/helpers_test.go that nothing wrote to.
+* **Fix:** The fake now embeds testkit.Contacts, whose Merged map does the same job. try's tests already fill that map, through h.crm.Merged.
+* **Links:** module `play (tests)`
+
+### BUG-1560
+
+**Courier adapters treat an answer whose body could not be read as an empty success** · 2026-12-27 · integrations/courier (shield) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** A 2xx answer whose body read fails part way (the connection drops mid-body) with nothing read reaches the adapter as an empty success. Steadfast's CreateParcel then refuses with 'courier_rejected: steadfast: no detail', and Track returns a Tracking with an empty status. It should be a retryable outage.
+* **Root cause:** courier.call ignores the read error (now Response.ReadErr) and returns nil when the body is empty, before any decode. The wallet kind treats an unreadable 2xx as a sent outage.
+* **Fix:** In courier.call, return ikit.Unavailable(provider, resp.ReadErr) when ReadErr is set, before the empty-body check, and add the case to wire_courier_test.go. Fixed in compaction F5 (commit on feat/compaction-2).
+* **Links:** module `integrations/courier (shield)`
+
+### BUG-1561
+
+**liveSend wraps the request-build error, so a malformed Daraz base URL logs the seller's access_token** · 2026-12-27 · integrations/commerce (connect) · **S3** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Suppose Config.BaseURL for Daraz is malformed, for example it contains a space or a bad percent-escape. Every call then fails with apperr.Internal, and its Error() text is `daraz: build request: parse "https://.../rest/...?access_token=<token>&sign=...": ...`. That text reaches the logs, and wherever else err.Error() is recorded.
+* **Root cause:** R2's liveSend (commerce/shopify_common.go) does apperr.Internal(fmt.Errorf("%s: build request: %w", platform, err)). The *url.Error from http.NewRequestWithContext prints the full URL. Before R2, each call site used a fixed text with no cause ("daraz: build request").
+* **Fix:** Use fmt.Errorf("%s: build request", platform), or wrap ikit.RedactURL(err). Add a Daraz test with a malformed base URL that asserts the token never appears in err.Error(). Correct compaction.md §14.2's claim that the cause is generic. Fixed in compaction F5 (commit on feat/compaction-2).
+* **Links:** module `integrations/commerce (connect)`
+
+### BUG-1562
+
+**Alpha SMS status poll writes the API key into the logs on a transport error** · 2026-12-27 · integrations/messaging (notify) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** When the Alpha SMS report call fails at the transport level, the error text is the client's *url.Error, for example: alphasms: Get "https://api.sms.net.bd/report/request/1234567/?api_key=…": connection reset by peer. notify/receipts.go logs it at warn level, so the account's API key lands in the logs. The wire golden messaging-alphasms.txt, 'GET transport error', pins the current text.
+* **Root cause:** AlphaSMS.Poll puts api_key in the query string, and the route's transport error wraps the client error, which prints the URL. Send is not affected, because there the key is in the form body.
+* **Fix:** Pass a failed func to do in Poll that drops the URL (ikit.RedactURL, or a fixed 'alphasms: request failed' as the chat forwarders use). Regenerate messaging-alphasms.txt on purpose and add an assertion that the key is absent. Fixed in compaction F5 (commit on feat/compaction-2).
+* **Links:** module `integrations/messaging (notify)`
+
+### BUG-1563
+
+**WhatsApp FetchMedia wire scenarios never reach the media download they claim to pin** · 2026-12-27 · integrations (channel wire tests) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** In testdata/wire/channel-whatsapp.txt, the six scenarios 'FetchMedia transport error', 'cut off', 'error cut off', 'error past 64 KiB', 'too large' and 'at the limit' all record the same successful exchange: 200 metadata, then 200 OggS-voice-bytes. The result is content_type audio/ogg, or '= 16' for 'at the limit'. So WhatsApp's authenticated media download path (ikit.Do, ReadErr, the 64 KiB error cut and the MaxMediaBytes+1 limit) is not pinned.
+* **Root cause:** wire_meta_test.go queues the scripted answers (broken, cutOff, once) on GET /cdn/, which is the at.URL host. WhatsApp's FetchMedia ignores at.URL: it resolves the media by at.ID and downloads from the lookaside URL (/whatsapp_business/attachments/), so the queued answers never fire.
+* **Fix:** For WhatsApp, queue the scenarios' answers on /whatsapp_business/attachments/ (choose the path per adapter). Record them on the old FetchMedia, regenerate channel-whatsapp.txt on purpose, and correct compaction.md §14.1. Fixed in compaction R2 (commit on feat/compaction-2).
+* **Links:** module `integrations (channel wire tests)`
+
+### BUG-1564
+
+**bKash v1, Nagad and the couriers read a 2xx whose body never arrived as an empty answer (a bKash v1 refund the wallet may have executed reads as failed)** · 2026-12-27 · integrations/wallet (bKash v1.2.0-beta and Nagad, through wallet.call) and integrations/courier (shield) · **S3** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The connection drops after the headers of a 2xx, so nothing of the body is read. What each adapter does, as the wire golden files now pin it: - Steadfast CreateParcel refuses with 'courier_rejected: steadfast: no detail', and Track returns a Tracking with an empty status. - bKash v1 Refund returns a refund with status "failed" and no id. It should be refund_outcome_unknown (a sent outage, BUG-1002), because the wallet may have executed it. - Nagad Verify returns status "failed" for a payment it could not read. Not affected: - bKash v2: bkashV2.post decodes every 2xx, so an empty body is already refund_outcome_unknown. - Any adapter where part of the body arrived: the decode fails and the adapter reports an outage (a sent one for the wallets). Same class: messaging's Twilio and Android routes ignore their decode errors, so a 2xx cut off part way is reported as accepted (Twilio with an empty SID).
+* **Root cause:** courier.call (courier/httpjson.go) and wallet.call (wallet/httpjson.go) ignore ikit.Response.ReadErr and return nil when the body is empty, before any decode.
+* **Fix:** courier.call: return ikit.Unavailable(provider, resp.ReadErr) when ReadErr is set, before the empty-body check. wallet.call: return sentErr{ikit.Unavailable(provider, resp.ReadErr)} at the same point. Then regenerate on purpose the scenarios that pin today's behaviour: - courier-steadfast.txt: 'CreateParcel answer cut off before its body' and 'Track answer cut off before its body'. - wallet-bkash.txt: 'Refund answer cut off before its body'. - wallet-nagad.txt: 'Verify answer cut off before its body'. Fixed in compaction F5 (commit on feat/compaction-2).
+* **Links:** module `integrations/wallet (bKash v1.2.0-beta and Nagad, through wallet.call) and integrations/courier (shield)`
+
+### BUG-1565
+
+**A courier booking whose answer is lost has no way to be settled** · 2026-12-27 · integrations/courier + shield (dispatch.go) · **S3** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** When a Steadfast, Pathao or RedX booking's 2xx answer is lost (transport error after sending, cut off, empty), shield's booking fails with a retryable 503. If the courier did book the parcel, a retry with the same merchant ref is refused by Steadfast ('invoice has already been taken'), and at the other couriers it may create a second parcel. Owletly never learns the first parcel's tracking id.
+* **Root cause:** courier.Provider has no lookup by merchant ref, so an unknown booking outcome cannot be settled by a query as wallet payments are.
+* **Fix:** Add a lookup by merchant ref (Steadfast status_by_invoice, Pathao and RedX equivalents) and have shield's booking try it on ikit.ErrUnavailable before failing or re-booking.
+* **Links:** module `integrations/courier + shield (dispatch.go)`
+* **Note (2026-12-27):** A courier booking whose request may have reached the courier but whose answer was lost (courier.BookingUnknown) is recorded as a shipment holding the order's place (booked, no tracking, courier status booking_unknown, needs attention), never booked under another ref, and settled by courier.ParcelFinder (simulator, Steadfast status_by_invoice) from a settle job or the next booking, or by an operator's cancel where the courier cannot tell: shield TestBookingWhoseAnswerWasLostIsSettledByTheCourier (booked and not booked) and TestBookingWhoseOutcomeIsUnknownIsSettledByAnOperator, courier TestBookingUnknownOnlyWhenTheRequestMayHaveReachedTheCourier, golden courier-steadfast/pathao/redx re-recorded. After review: the settling write locks the shipment row (shield claimBooking), so overlapping settlements settle it once, and a settlement that finds the row settled with another parcel, or cancelled by an operator meanwhile, writes nothing and cancels its parcel at the courier (before, it turned the cancelled shipment back into a booked one). A parcel booked at settlement (the courier had none) collects the COD due now, which is also written to the row; a parcel found keeps the COD it was booked with. The operator's cancel clears needs_attention. The settle job is queued only for a courier with a lookup. New tests, each failing on the code before the review fixes except the first, which covers the Steadfast branch: TestBookingTheCourierFindsWithoutItsTrackingCodeIsLeftToAnOperator (note once, job done, attention queue emptied by the cancel), TestSettledBookingCollectsTheCODOfItsParcel (found / booked now), TestOverlappingSettlementsSettleTheBookingOnce (8 concurrent bookings), TestBookingCancelledWhileItIsSettledStaysCancelled. Second review: an order cancelled while its booking is unknown no longer closes it silently (abortOnCancel took the booking_unknown row as an ordinary booked shipment, cancelled it with no courier call and cleared needs_attention): shield closeUnknownBooking runs the courier's lookup and cancels the shipment when there is no parcel, cancels a parcel found with its tracking id at the courier and then the shipment, and otherwise leaves the shipment booked and in the attention queue with a note for the operator. A settlement whose booking write fails no longer cancels a parcel the next settlement will find (it could cancel the parcel it only found, after which the next settlement recorded a cancelled parcel as booked), and no longer answers success for that failed write (a fall-through the new test exposed). A booking under the ref that fails at settlement is looked up once more, so a settlement that Steadfast refuses because another settlement took the ref answers that parcel instead of 422 courier_rejected. A courier the merchant has disabled since is never asked (a note for the operator). New tests, each failing without its fix: TestCancelledOrderClosesItsUnknownBooking (no parcel / booked / lookup down / courier will not cancel), TestSettlementWhoseWriteFailsKeepsTheParcelItFound, TestSettlementRefusedAfterAnotherBookedTheRefAnswersThatParcel, TestUnknownBookingWithADisabledCourierIsLeftToAnOperator; TestOverlappingSettlementsSettleTheBookingOnce now also runs the booked-now cases, with the simulator answering a taken ref and refusing it (courier.Simulator RefuseTakenRefs; BeforeFind became Before(op)). Third review: two races that left a live COD parcel at the courier for a cancelled order and shipment, with no note and needs_attention cleared, are closed. (A) A settlement whose write fails now takes its parcel back unless a settlement follows (shield settlementFollows: the booking still unknown and the order not cancelled, or the row settled with this very parcel), because a cancelled order is settled by nobody and its cancel may have asked the courier before the parcel existed: TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack drives the interleaving with the simulator's Before(create) and new After(find) hooks and fails without the fix. (B) cancelShipment starts again when, under the row lock, the shipment has a tracking code it did not read, so the parcel a settlement recorded meanwhile is cancelled at the courier too: TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier (the cancel waits on the settlement's row lock, driven from the fake sales' AttachTracking inside the settlement's transaction) fails without the fix. Also: the settle job carries the booking it settles (bookJob.settles), books nothing once that booking is settled or cancelled, and notes a courier disabled since on the shipment instead of ending as a permanent failure (TestUnknownBookingWithADisabledCourierIsLeftToAnOperator, now for a booking by hand and for the settle job); a parcel the lookup finds cancelled at the courier is never recorded as booked (TestUnknownBookingWhoseParcelIsCancelledAtTheCourierIsLeftToAnOperator); TestCancelledOrderClosesItsUnknownBooking gained Steadfast's lookup that answers without a tracking code; shield.md says what a 201 with a cancelled shipment means. Fourth review: Steadfast, the one live courier with a lookup and so the one where a settlement books a parcel, has no cancel API, so the take-backs of (A), of an orphan and the retried cancel of (B) were only a Warn log line there. A parcel Owletly booked and cannot take back at the courier (ErrUnsupported or any refusal) is now never only logged (shield noteLiveParcel / leaveLiveParcel): the booking goes to the needs_attention queue with a note naming the parcel and its merchant ref, audited as shield.parcel.not_cancelled; a booking still unknown records the parcel as its own tracking code, so the concurrent cancel neither clears its attention nor misses the parcel; a cancelled booking or one settled with another parcel keeps its own; a new booking whose write failed has no row, so the audit row goes under the order. The retried cancel of (B) that the courier cannot cancel leaves the cancelled shipment in the attention queue with the same note. A courier disabled since is now checked before its adapter is resolved, so the note is written when its credentials are gone too. The simulator's lost-answer switch now loses the answer for a taken ref too. Tests failing without their fix: the 'the courier cannot cancel it' subtests of TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier and TestBookingCancelledWhileItIsSettledStaysCancelled, the new TestBookingWhoseWriteFailsTakesItsParcelBack, TestUnknownBookingWithADisabledCourierIsLeftToAnOperator (credentials removed with shield.UnresolveCourierForTest) and courier TestSimulatorDeterminism (lost answer for a taken ref).
+
+### BUG-1566
+
+**The SMS routes ignore a cut-off answer body** · 2026-12-27 · integrations/messaging (sms.go do) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** `do` drops the error from io.ReadAll. A 2xx send answer cut off part way reads as 'unreadable answer' (a temporary error, retried), and the gateway may already have sent the SMS: a duplicate SMS. A cut-off answer that still parses is taken as an answer.
+* **Root cause:** messaging's `do` reads the body with io.ReadAll and ignores the read error.
+* **Fix:** Return the read error and treat a sent-but-unreadable SMS as delivered-unknown (a status poll or receipt settles it) rather than retrying the send.
+* **Links:** module `integrations/messaging (sms.go do)`
+* **Note (2026-12-27):** messaging's do returns the read error: a 2xx whose answer cannot be read is answerLost, and every SMS route answers it as accepted with NoteAnswerLost (never retried, never sent on the next route), a chat post as posted: notify TestSMSWhoseAnswerWasLostIsSentOnce (before, the next route sent the SMS again) and new golden scenarios in messaging-sslwireless/alphasms/twilio/android/chat.
+
+### BUG-1567
+
+**Stripe and SSLCommerz accept a 2xx whose body arrived cut off** · 2026-12-27 · integrations/payment (stripe.go call, sslcommerz_transport.go call) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Neither checks Response.ReadErr. A truncated answer that still decodes as JSON is taken as complete. One that does not decode is a retryable outage, which is safe for Stripe (idempotency keys) but not clearly so for SSLCommerz refunds.
+* **Root cause:** The read error from ikit.Do is not checked on these money paths.
+* **Fix:** Apply resp.Unreadable() on their 2xx paths. For an SSLCommerz refund, map an unreadable answer to provider_outcome_unknown, as bKash's is.
+* **Links:** module `integrations/payment (stripe.go call, sslcommerz_transport.go call)`
+* **Note (2026-12-27):** Stripe's and SSLCommerz's call apply ikit.Response.Unreadable on 2xx answers (Stripe: retryable outage under its idempotency key; an SSLCommerz refund becomes pending provider_outcome_unknown, which payments hands to the merchant as it does bKash's): payments TestSSLCommerzRefundWhoseAnswerCannotBeReadIsNeverSentAgain (cut and empty) and new golden scenarios in payment-stripe and payment-sslcommerz (a cut-off Stripe refund was read as succeeded, a cut-off SSLCommerz refund as failed).
+
+### BUG-1568
+
+**An SMTP/POP3 URL whose password has an unescaped '/', '?' or '#' still prints the password when it fails to parse** · 2026-12-27 · integrations/ikit (SafeURL, SafeURLError) + integrations/messaging (config.go ParseServerURL) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** OWLETLY SMTP or bounce URL set to e.g. smtp://owletly:pa/ss@mail.test:587 makes Validate fail at boot with 'parse "smtp://owletly:pa/ss@mail.test:587": invalid port ":pa" after host': the password is in the log in full. With '?' or '#' in the password, its start and the username leak (smtp://owletly:p?REDACTED, invalid port ":p").
+* **Root cause:** SafeURL cuts at the first '#' and '?' and at the first '/' after '://' before it looks for the userinfo '@', so the userinfo is never recognised. SafeURLError copies url.Error.Err unmasked, and Go's parse error quotes part of the authority (invalid port ":pa").
+* **Fix:** ParseServerURL should return a generic 'not a URL (percent-encode the password)' error without the url.Error. In the kit, mask everything between '://' and the last '@' of the raw string, and drop Err's text for Op "parse". Add '/', '?' and '#' password cases to TestSafeURL and TestAlphaSMSPollErrorNeverCarriesTheAPIKey.
+* **Links:** module `integrations/ikit (SafeURL, SafeURLError) + integrations/messaging (config.go ParseServerURL)`
+* **Note (2026-12-27):** Fixed in F5: ParseServerURL returns errNotAServerURL without quoting the URL or the parser detail, and SafeURLError keeps only the scheme for a parse error (TestSafeURL, TestAlphaSMSPollErrorNeverCarriesTheAPIKey).
+
+### BUG-1569
+
+**ParseServerURL's 'bad port' error quotes the numeric start of an SMTP/POP3 password** · 2026-12-27 · integrations/messaging (config.go ParseServerURL) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Take OWLETLY_SMTP_URL=smtp://user:1234567/rest@mail:587, a password that starts with digits followed by an unescaped '/', '?' or '#'. Validate's error, which goes to the startup log, reads 'OWLETLY_SMTP_URL: bad port "1234567"', which is the start of the password. When the digits are 65535 or less, there is no error and the URL is silently read as host=user, port=password prefix.
+* **Root cause:** url.Parse reads the part of the password before the '/' as host:port, so ParseServerURL never reaches its errNotAServerURL path. The later port check then quotes u.Port() with %q.
+* **Fix:** Don't quote the port, for example errors.New("bad port (percent-encode any '/', '?', '#' or '@' in the user name or password)"). Consider also rejecting a URL that has no userinfo but whose path contains '@'. Add a numeric-prefix password case to TestAlphaSMSPollErrorNeverCarriesTheAPIKey.
+* **Links:** module `integrations/messaging (config.go ParseServerURL)`
+* **Note (2026-12-27):** Fixed in F5: the port error quotes nothing ('bad port (want 1-65535)'); TestAlphaSMSPollErrorNeverCarriesTheAPIKey.
+
+### BUG-1570
+
+**An empty 2xx to RedX CancelParcel and to courier CustomerHistory is now an outage** · 2026-12-27 · integrations/courier (httpjson.go call, redx.go CancelParcel, steadfast/pathao CustomerHistory) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** A RedX PATCH /parcels cancel answered with 204 or an empty 200 used to be a successful cancel. Since F5 it is ikit.ErrUnavailable, so shield answers 503. An empty fraud-check answer used to be zero history and is now an outage.
+* **Root cause:** F5 made courier.call apply resp.Unreadable() to every 2xx with out != nil. RedX's cancel passes an out map that it never reads, so its answer is not actually required.
+* **Fix:** Pass out=nil from redx CancelParcel, which ignores the body anyway. Alternatively, keep the outage and record the change in compaction.md §15 with a golden scenario.
+* **Links:** module `integrations/courier (httpjson.go call, redx.go CancelParcel, steadfast/pathao CustomerHistory)`
+* **Note (2026-12-27):** Fixed in F5: RedX CancelParcel reads no answer (out=nil), so an empty 2xx is a cancel again; CustomerHistory's outage is deliberate (shield shows it degraded and caches nothing); TestEmptyAnswerOnlyFailsCallsThatReadIt.
+
+### BUG-1571
+
+**ParseServerURL silently misreads an SMTP or POP3 URL whose user name contains '@' and whose password starts with digits before an unescaped '/', '?' or '#'** · 2026-12-27 · integrations/messaging (config.go ParseServerURL) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** OWLETLY_SMTP_URL=smtp://noreply@owletly.com:1234/ab@smtp.gmail.com passes Validate. The mailer connects to owletly.com:1234 as user 'noreply' with no password. Dial errors quote 'owletly.com:1234', which is the start of the password.
+* **Root cause:** The F5 guard refuses a stray '@' only when u.User == nil. When the user name itself has an '@', url.Parse sets u.User from the authority, so an '@' left in the path, query or fragment goes unnoticed.
+* **Fix:** Refuse any '@' outside the authority, for example in u.Opaque, u.Path, u.RawQuery or the fragment, whether or not u.User is set. Pin the 'user@domain' cases in TestAlphaSMSPollErrorNeverCarriesTheAPIKey. Correct the KB §15 text.
+* **Links:** module `integrations/messaging (config.go ParseServerURL)`
+* **Note (2026-12-27):** Fixed in F5's follow-up: an '@' outside the authority is refused (errMisreadUserinfo); the e-mail user-name cases in TestAlphaSMSPollErrorNeverCarriesTheAPIKey fail without the check.
+
+### BUG-1572
+
+**Charts stop tracking their width after the 'Show as table' toggle** · 2026-12-27 · console checkout (components/Charts.tsx DailyChart), pulse (components/charts.tsx useWidth), shield (components/Charts.tsx useWidth) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Switch a chart to its table view and back, then resize the window. The chart keeps the width it had before the switch, so it stays too wide or too narrow until the page reloads.
+* **Root cause:** Each width hook attaches its ResizeObserver once, on mount (deps [] or [min]). When the table view is shown, the chart's wrapper element is unmounted; switching back renders a new wrapper that nothing observes. billing's TokenUsageChart avoids this by re-running its effect on [table].
+* **Fix:** Observe whichever element is current: a callback ref, or re-running the effect when the view toggles (as TokenUsageChart does). Best done when the chart frame is shared, which R3 left for a later round.
+* **Links:** module `console checkout (components/Charts.tsx DailyChart), pulse (components/charts.tsx useWidth), shield (components/Charts.tsx useWidth)`
+* **Note (2026-12-27):** Fixed in R4: the three charts pass watch: table to useChartWidth; apps/console/src/lib/chartWidth.test.tsx fails on the code before the fix.
+
+### BUG-1573
+
+**Charts stop following the page width after the table view and back** · 2026-12-27 · console (checkout, pulse, shield daily charts; apps/console/src/lib/chart.tsx useChartWidth) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Open the checkout, pulse or shield daily chart, click "Show as table" and then "Show chart". The chart keeps the width it had and no longer follows the window until the page remounts.
+* **Root cause:** The chart's wrapper is a new element after the table view, but the ResizeObserver effect runs only on mount, so it still watches the detached old element. Billing's token chart already re-observes on the toggle. The other three did not before R3 either, and R3 kept their behaviour exactly.
+* **Fix:** Pass `watch: table` to useChartWidth at the three call sites: checkout/components/Charts.tsx, pulse/components/charts.tsx and shield/components/Charts.tsx. Add a test that the chart follows a resize after the table view.
+* **Links:** module `console (checkout, pulse, shield daily charts; apps/console/src/lib/chart.tsx useChartWidth)`
+* **Note (2026-12-27):** Fixed in R4 (same as the chart-width bug above); chartWidth.test.tsx.
+
+### BUG-1574
+
+**The golangci-lint in ~/go/bin cannot lint Go 1.27 code** · 2026-12-27 · tooling (local dev environment) · **S4** · Open
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** `~/go/bin/golangci-lint run ./...` in services/core fails with "the Go language version (go1.26) used to build golangci-lint is lower than the targeted Go version (1.27.5)". Offline, `go run ...@v1.64.8` also fails with GOPROXY=off (the deprecation lookup) and only works with GOPROXY=file://$GOMODCACHE/cache/download GOSUMDB=off.
+* **Root cause:** The installed binary was built with Go 1.26. CI runs it through `go run` with the current toolchain, so CI is not affected.
+* **Fix:** Not fixed (outside the batch). Rebuild ~/go/bin/golangci-lint with Go 1.27, or document the GOPROXY=file:// command in compaction.md §10.5.
+* **Links:** module `tooling (local dev environment)`
+* **Note (2026-12-27):** Not in F6's scope (local tooling, not code): ~/go/bin/golangci-lint is still v1.64.8 built with go1.26.5 and refuses the go1.27 module. F6 did not rebuild it, because replacing a tool binary in the shared environment is not a code change. CI is unaffected, since it runs the linter through go run. F6 checked its own packages with gofmt, go vet and staticcheck instead.
+
+### BUG-1575
+
+**packages/ui tests are 1.9 % over their budget, close to the 2 % margin** · 2026-12-27 · packages/ui · **S4** · Open
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** budget.sh reports ts packages/ui tests at 2,899 against a budget of 2,846. The margin allows up to 2,903, so 4 more test lines in the UI kit would fail CI.
+* **Root cause:** R3's kits added their own tests to the UI kit. Budgets only go down, so the row stays at K6's figure.
+* **Fix:** Not a defect in the code. The next change that adds tests to the UI kit has to take as many test lines out, or raise the budget in a reviewed change. Written up in compaction.md §17.4.
+* **Links:** module `packages/ui`
+* **Note (2026-12-27):** Not exceeded: F6 changed no packages/ui test, so budget.sh still reports ts packages/ui tests at 2,899 against 2,846 (within the 2 % margin of 2,903); no action, as compaction.md §17.4 says.
+
+### BUG-1576
+
+**TestSeedData is flaky under parallel load: schema_migrations.applied_at escapes the time mask** · 2026-12-27 · services/core/internal/modules/all (snapshot tool seeddata_integration_test.go) · **S3** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The failure: in `golock.sh test -p 2 -count=1 ./...`, TestSeedData failed with `- platform.schema_migrations rows=177 sha256=a5b829293913e195 / + ... sha256=1f9334cc593e2423`. It passed when re-run alone. The failure message tells a batch to fix the code, so the next batch could chase a behaviour change that is not there. What I measured: in a kept test database, the 177 migrations' applied_at values spanned 0.69 s. Under load the migrations, InitModules and the gap before `start := time.Now()` take longer than the 1 s slack.
+* **Root cause:** The migrations stamp applied_at with now() in testkit.NewDB, before the test's `start := time.Now()`. seedDataDump masks a timestamp only when it falls inside [start-1s, end+1s], and schema_migrations (more than 40 rows) is hashed. When migrating takes longer than about 1 s, real wall-clock applied_at values enter the hash. This has been present since the snapshot was introduced; R4 did not cause it.
+* **Fix:** Treat applied_at like duration_ms: select `to_jsonb(t) - 'duration_ms' - 'applied_at'` for platform.schema_migrations. Alternatively, take `start` before testkit.NewDB. Either way this is a fix to the snapshot tool itself, and should be said so explicitly. The snapshot file only needs regenerating if it was written from a run whose mask was wrong.
+* **Links:** module `services/core/internal/modules/all (snapshot tool seeddata_integration_test.go)`
+* **Note (2026-12-27):** Fixed in 986c161: the masking window opens before testkit.NewDB; reproduced with a three-second pause after the build (fails before, passes after).
+
+### BUG-1577
+
+**A failed take-back of a settlement's parcel is only logged** · 2026-12-27 · shield (dispatch.go bookParcel) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A take-back can fail after a settlement has created a parcel (an orphan, or now a failed write with no settlement to follow). The courier refuses the cancel, or it has no cancel API: Steadfast and Pathao. Then the parcel stays live with its COD and the only trace is a Warn log line; the shipment gets no note and needs_attention is not set.
+* **Root cause:** bookParcel's take-back only logs a CancelParcel error. A note written on a row that is still unknown would also be cleared by the concurrent cancelShipment that clears needs_attention.
+* **Fix:** Fixed in F6's last round: noteLiveParcel and leaveLiveParcel put the booking in the attention queue with a note naming the parcel, audited shield.parcel.not_cancelled (TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, 'the courier cannot cancel it').
+* **Links:** module `shield (dispatch.go bookParcel)`
+
+### BUG-1578
+
+**BUG-1565 race fixes do nothing in production: Steadfast, the only courier whose settlements book parcels, has no cancel API** · 2026-12-27 · shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Race A: the order is cancelled while a Steadfast settlement books the ref its lookup had no parcel under. The settlement's write fails, the take-back CancelParcel answers ErrUnsupported and is only logged, and the order's cancel then cancels the shipment and clears needs_attention. The parcel stays live and collects COD on a cancelled order, and nothing records it. Race B: the retried cancel's CancelParcel answers ErrUnsupported, which isUnsupported() swallows, so the shipment is cancelled only in Owletly. The tests miss this because the simulator, registered as "steadfast", supports cancel.
+* **Root cause:** The take-back and the cancel retry both assume the courier can cancel. Only Steadfast (and the simulator) implements courier.ParcelFinder, and Steadfast.CancelParcel returns ErrUnsupported. A failed or unsupported cancel leaves no durable trace, and cancelShipmentOnce clears needs_attention on the unknown row.
+* **Fix:** Fixed in F6's last round: a parcel the courier cannot take back (ErrUnsupported or a refusal) is always recorded on the shipment with needs_attention and an audit row; the race tests run with cancel unsupported (three 'the courier cannot cancel it' subtests).
+* **Links:** module `shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry)`
+
+### BUG-1579
+
+**A settle job for a courier disabled since the booking ends Permanent with no note when its credentials are gone** · 2026-12-27 · shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A merchant disables a courier and removes its credentials while one of its bookings is unknown. s.d.Integr.Courier fails with integration_not_configured before settleBooking's disabled-courier check, so runBookParcel ends the settle job as Permanent with only a Warn log. The 'no longer enabled' note is never written on the shipment, and an HTTP booking returns integration_not_configured.
+* **Root cause:** bookParcel resolves the provider for existing.Courier before settleBooking checks cfg.EnabledCouriers.
+* **Fix:** Fixed in F6's last round: bookParcel checks the courier is enabled before resolving the adapter, so the note is written even without credentials (TestUnknownBookingWithADisabledCourierIsLeftToAnOperator).
+* **Links:** module `shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking)`
+
+### BUG-1580
+
+**A cancelled shipment's needs_attention has no way to be cleared** · 2026-12-27 · shield (dispatch.go applyTracking, noteLiveParcel) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A cancelled shipment with needs_attention stays in the attention queue for good. This already happened to a parcel the courier cancelled (applyTracking) and now also to a cancelled shipment holding a live parcel the courier would not cancel. The cancel endpoint returns early for an already-cancelled shipment, and no endpoint acknowledges an attention item.
+* **Root cause:** needs_attention is cleared only by cancelling an unknown booking. There is no resolve or acknowledge action.
+* **Fix:** Not fixed (it is older than F6). Suggested: an operator action that acknowledges an attention item, audited.
+* **Links:** module `shield (dispatch.go applyTracking, noteLiveParcel)`
+
+### BUG-1581
+
+**When an order cancel retries and the courier refuses to cancel a parcel a settlement recorded, it is only logged** · 2026-12-27 · shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Start: an order is cancelled while its booking is unknown, and a settlement records the parcel between the cancel's read and its lock. The cancel runs again, and on that run the courier refuses or is down (any error other than ErrUnsupported). Result: cancelShipment returns the error, abortOnCancel logs a Warn, and the shipment stays booked and settled without needs_attention while the order is cancelled and the parcel is live with its COD. This is latent: no live courier has both a lookup and a cancel API today.
+* **Root cause:** live is set only when isUnsupported(err) on the again run. Any other CancelParcel error returns before the transaction, and abortOnCancel swallows it.
+* **Fix:** On the again run, when CancelParcel fails with an error other than ErrUnsupported, note the shipment through leaveLiveParcel (attention, note, audit) before returning the error. Or have abortOnCancel note it.
+* **Links:** module `shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel)`
+
+### BUG-1582
+
+**A concurrent booking that loses never takes back or records its own parcel** · 2026-12-27 · shield (dispatch.go bookParcel, claimBooking with settles=false) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Two non-settlement bookings of the same order run at once and both get a parcel from the courier. The loser takes the winner's shipment and leaves its own parcel live with no cancel, no note and no audit. This is harmless only where the courier deduplicates the merchant ref.
+* **Root cause:** claimBooking returns write=false and orphan=false when an active shipment exists, so the take-back branch never runs for the loser's parcel. This is older than F6.
+* **Fix:** Mark it an orphan when the winner's tracking code differs from the loser's parcel.TrackingID, so the existing take-back and noteLiveParcel path runs.
+* **Links:** module `shield (dispatch.go bookParcel, claimBooking with settles=false)`
+
+### BUG-1583
+
+**A manual courier booking during a courier outage answers 500 internal** · 2026-12-27 · shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** POST /v1/shield/shipments while the courier is down, or after its answer was lost, answers 500 internal error, not a retryable 503. The console therefore cannot tell 'try again later' from a server fault.
+* **Root cause:** ikit.Unavailable is a plain wrapped error (ErrUnavailable), not an apperr, so httpx maps it to 500 internal. Shield's booking route returns it unchanged. The auto-dispatch job retries anyway, so only the manual route is affected.
+* **Fix:** Map ikit.ErrUnavailable to a 503 problem (e.g. integration_unavailable) at the shield boundary or in apperr.From. This changes handlers.txt and errors.txt, so it needs its own reviewed change. Not done in F6, which had to keep the API-shape snapshots unchanged; F6's tests expect the existing 500.
+* **Links:** module `shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable)`
+
+### BUG-1584
+
+**Steadfast's lookup cannot give a found parcel's tracking code** · 2026-12-27 · integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** When a Steadfast booking's answer was lost and status_by_invoice shows the parcel exists, shield cannot complete the shipment. It stays booking_unknown (needs attention, with an event note), and an operator must cancel the parcel in the Steadfast panel and in Owletly, then book again. There is no API to attach a tracking code by hand.
+* **Root cause:** Steadfast's status_by_invoice answers only {status, delivery_status}. Webhooks route only by courier-issued ids, which Owletly does not have for this parcel. Adding a manual 'attach tracking code' route would change the API shape.
+* **Fix:** A reviewed API change: an operator route to attach a tracking code to a booking_unknown shipment, or tracking by invoice for Steadfast. Also confirm whether Pathao and RedX offer a lookup by merchant order id, which their documentation as recorded here does not show.
+* **Links:** module `integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go)`
+
+### BUG-1585
+
+**A cancelled order can leave a booking_unknown shipment and an orphaned parcel at the courier** · 2026-12-27 · shield (dispatch_unknown.go, runBookParcel) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** If an order is cancelled while its booking is unknown, the settle job stops (not_ready_for_dispatch) and the shipment stays booked with no tracking code. A parcel the courier did book is never cancelled automatically.
+* **Root cause:** The settle path runs only through bookParcel, which refuses orders that are no longer ready for dispatch.
+* **Fix:** On sales.order.cancelled, close a booking_unknown shipment: look it up and cancel the parcel found, or cancel the shipment and leave it flagged for an operator.
+* **Links:** module `shield (dispatch_unknown.go, runBookParcel)`
+* **Note (2026-12-27):** Fixed in F6: cancelling the order runs closeUnknownBooking (dispatch_unknown.go), which looks the parcel up and cancels it, or leaves the shipment in the attention queue with a note; TestCancelledOrderClosesItsUnknownBooking.
+
+### BUG-1586
+
+**Settling an unknown courier booking that was never made books the parcel with the COD of the lost attempt** · 2026-12-27 · shield (dispatch.go bookParcel, dispatch_unknown.go) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An order whose booking answer was lost gets settled later. The courier's lookup says no parcel exists (ErrNoParcel), and the parcel is booked now under the same ref with the COD computed at the lost attempt. If the order was paid online, or its advance refunded, in between, the courier collects the wrong cash on delivery.
+* **Root cause:** In the unknown branch bookParcel overwrites req.CODAmountMinor and cod with existing.CODAmountMinor before settleBooking. That value is right only when the parcel already exists at the courier. When settleBooking falls through to CreateParcel, the freshly computed codDue(o, advPaid, advHeld) is thrown away.
+* **Fix:** Keep existing.CODAmountMinor only for a parcel FindParcel found. When the lookup answers ErrNoParcel, book with the current codDue and store that COD on the settled row (updateShipment does not write cod_amount_minor today). Add a shield test that changes the order's payments between the lost booking and the settlement.
+* **Links:** module `shield (dispatch.go bookParcel, dispatch_unknown.go)`
+* **Note (2026-12-27):** Fixed in F6: a parcel booked at settlement collects the COD due now, also written to the row, while a found parcel keeps its own; TestSettledBookingCollectsTheCODOfItsParcel.
+
+### BUG-1587
+
+**An operator-cancelled booking_unknown shipment stays flagged needs_attention** · 2026-12-27 · shield (dispatch.go cancelShipment, dispatch_unknown.go) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** After an operator settles an unknown booking by cancelling it (POST /v1/shield/shipments/{id}/cancel), the cancelled row keeps needs_attention=true. The needs-attention list keeps showing it after it has been dealt with.
+* **Root cause:** recordUnknownBooking sets NeedsAttention=true. cancelShipment does not clear it, and nothing else in shield ever clears the flag.
+* **Fix:** Clear needs_attention when an operator cancels a booking_unknown shipment (cancelShipment), and assert it in TestBookingWhoseOutcomeIsUnknownIsSettledByAnOperator.
+* **Links:** module `shield (dispatch.go cancelShipment, dispatch_unknown.go)`
+
+### BUG-1588
+
+**Concurrent settlements of an unknown courier booking are not serialised** · 2026-12-27 · shield (dispatch.go bookParcel final tx) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** The settle job, an auto-dispatch retry and a manual booking can overlap (auto retries at about 62s, settle job at 60s). They can then both update the same shipment and both publish shield.parcel.booked, AttachTracking and audit. If the second tx fails on the stale order status, its orphan path cancels at the courier the parcel the first tx recorded. Latent today, because only the simulator's FindParcel returns a tracking id.
+* **Root cause:** The settle path re-checks the row with activeShipment, which has no FOR UPDATE, and then UPDATEs it. The old insert path had the shipments_one_active unique index as a guard; the update path has nothing equivalent.
+* **Fix:** In the settle branch, lock the row (s.st.shipment(ctx, tx, existing.ID, true)), re-check bookingUnknown under the lock, and treat a row settled meanwhile as 'a concurrent settlement won' without calling CancelParcel.
+* **Links:** module `shield (dispatch.go bookParcel final tx)`
+* **Note (2026-12-27):** Fixed in F6: the settling write locks the shipment row and claimBooking decides under the lock; TestOverlappingSettlementsSettleTheBookingOnce.
+
+### BUG-1589
+
+**Cancelling the order of an unknown courier booking auto-cancels the shipment and clears its attention flag, orphaning a possibly live COD parcel** · 2026-12-27 · shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** After a booking whose answer was lost (booking_unknown, needs_attention), cancelling the order (sales.order.cancelled) cancels the shipment and takes it out of the needs_attention queue, with no courier lookup or cancel and no note. If the courier did book the parcel, it is picked up and delivered with COD for a cancelled order, and nobody is told.
+* **Root cause:** abortOnCancel cancels any active booked shipment through cancelShipment. That makes no courier call when tracking_code is NULL, and since F6 review fix (4) it sets needs_attention=false for every bookingUnknown row, whoever the caller is.
+* **Fix:** In abortOnCancel, handle booking_unknown separately. Where the courier implements courier.ParcelFinder, look the parcel up and cancel it, or note it. Otherwise cancel the shipment but keep needs_attention true, with an event telling the operator to check the courier panel. Clear needs_attention only on the operator's manual cancel route. Add an integration test: unknown booking, then order cancelled, then the shipment is still flagged or its parcel was looked up.
+* **Links:** module `shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go)`
+* **Note (2026-12-27):** Fixed in F6: abortOnCancel no longer cancels an unknown booking blindly; closeUnknownBooking keeps it in the attention queue unless the lookup proves no parcel or the parcel is cancelled at the courier; TestCancelledOrderClosesItsUnknownBooking, TestUnknownBookingWhoseParcelIsCancelledAtTheCourierIsLeftToAnOperator.
+
+### BUG-1590
+
+**A failed settlement write cancels the courier's original parcel that the lookup found** · 2026-12-27 · shield (dispatch.go bookParcel orphan branch) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A settlement finds the original parcel through FindParcel (RedX or simulator style, with a tracking id), but the booking transaction fails, for example on a transient DB error or an order transition error. The `err != nil \|\| orphan` branch then calls CancelParcel on that parcel. The shipment stays booking_unknown, and a later settlement can record the now-cancelled parcel as booked.
+* **Root cause:** The orphan-cancel branch written for parcels created in the same call now also runs for parcels that were only found by the lookup.
+* **Fix:** On the settle path, cancel only a parcel this call created (not a found one), or only when the transaction proved the order had moved on (for example not_ready_for_dispatch). Add a test with a failing transaction after a found parcel.
+* **Links:** module `shield (dispatch.go bookParcel orphan branch)`
+* **Note (2026-12-27):** Fixed in F6: a settlement whose write fails keeps the parcel its lookup found (the next settlement finds it again); TestSettlementWhoseWriteFailsKeepsTheParcelItFound.
+
+### BUG-1591
+
+**A settlement write that fails because the order was cancelled leaves its newly created courier parcel live** · 2026-12-27 · shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An order is cancelled while a settlement of its unknown booking runs. The courier keeps a live COD parcel, while the shipment is cancelled, needs_attention is cleared and no note is left.
+* **Root cause:** `if err != nil && !unknown \|\| orphan` never takes back the parcel when a settlement write fails. When the failure is Transition(dispatched) on a cancelled order, no later settlement runs (not_ready_for_dispatch), and the cancel's FindParcel may have run before CreateParcel.
+* **Fix:** Take the parcel back when this settlement created it (ErrNoParcel then CreateParcel) and the write failed, or when the order is no longer bookable. Or decide closeUnknownBooking's no-parcel outcome under the row lock. Add a deterministic test with sim.Before("create") cancelling the order and running abortOnCancel.
+* **Links:** module `shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking)`
+* **Note (2026-12-27):** Fixed in F6 (race A): a parcel this settlement created is taken back when its write fails or the order is no longer bookable, and recorded when the courier cannot cancel it; TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, TestBookingWhoseWriteFailsTakesItsParcelBack.
+
+### BUG-1592
+
+**cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock** · 2026-12-27 · shield (dispatch.go cancelShipment) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An operator cancels (or the order's cancel closes) an unknown booking while a settlement commits. The shipment is cancelled in Owletly, but the parcel just recorded stays live at the courier.
+* **Root cause:** The decision to call prov.CancelParcel uses the tracking code read before the tx. Under the lock, cur.TrackingCode is not checked again, and with F6 a booked row can go from no tracking code to tracked.
+* **Fix:** Inside the tx, if cur.TrackingCode != nil and the read copy had none, cancel at the courier first (or retry, or answer a conflict). Add a test with the settlement committing between the read and the lock.
+* **Links:** module `shield (dispatch.go cancelShipment)`
+* **Note (2026-12-27):** Fixed in F6 (race B): cancelShipment re-reads the tracking code under the row lock and cancels at the courier (or records the live parcel) before cancelling the row; TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier, TestBookingCancelledWhileItIsSettledStaysCancelled.
 
 ---
 

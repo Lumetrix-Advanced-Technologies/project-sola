@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // testEnv is a books-only integration environment (throw-away database, Deps, router, one tenant).
@@ -34,29 +34,22 @@ func (e *testEnv) today() Date { return e.s.today() }
 func (e *testEnv) company(t *testing.T) Company {
 	t.Helper()
 	var c Company
-	if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+	must.NoErr(t, e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		c, err = e.s.company(ctx, tx, e.Tenant, uuid.Nil)
 		return err
-	}); err != nil {
-		t.Fatalf("company: %v", err)
-	}
+	}), "company")
 	return c
 }
 
 // publish writes an event to the outbox (as another module would) in its own tenant transaction.
 func (e *testEnv) publish(t *testing.T, typ string, occurred time.Time, data any) uuid.UUID {
 	t.Helper()
-	ev, err := events.New(e.Tenant, typ, "", data)
-	if err != nil {
-		t.Fatalf("event: %v", err)
-	}
+	ev := testkit.Event(t, e.Tenant, typ, "", data)
 	if !occurred.IsZero() {
 		ev.OccurredAt = occurred
 	}
-	if err := e.DB.InTenantTx(e.ctx, e.Tenant, func(tx pgx.Tx) error { return e.Deps.Bus.PublishTx(e.ctx, tx, ev) }); err != nil {
-		t.Fatalf("publish %s: %v", typ, err)
-	}
+	e.Publish(t, ev)
 	return ev.ID
 }
 
@@ -67,9 +60,7 @@ func (e *testEnv) balance(t *testing.T, code string, asOf Date) int64 {
 		asOf = e.today()
 	}
 	tb, err := e.s.TrialBalance(e.ctx, e.Tenant, uuid.Nil, NewDate(2020, 1, 1), asOf, true)
-	if err != nil {
-		t.Fatalf("trial balance: %v", err)
-	}
+	must.NoErr(t, err, "trial balance")
 	for _, r := range tb.Rows {
 		if r.Code == code {
 			return r.BalanceMinor
@@ -83,23 +74,17 @@ func (e *testEnv) balance(t *testing.T, code string, asOf Date) int64 {
 func (e *testEnv) assertBooksSound(t *testing.T) {
 	t.Helper()
 	tb, err := e.s.TrialBalance(e.ctx, e.Tenant, uuid.Nil, NewDate(2020, 1, 1), e.today().AddDays(400), false)
-	if err != nil {
-		t.Fatalf("trial balance: %v", err)
-	}
+	must.NoErr(t, err, "trial balance")
 	if !tb.Balanced || tb.Totals.DebitMinor != tb.Totals.CreditMinor {
 		t.Fatalf("trial balance not balanced: %+v", tb.Totals)
 	}
 	bs, err := e.s.BalanceSheet(e.ctx, e.Tenant, uuid.Nil, e.today().AddDays(400))
-	if err != nil {
-		t.Fatalf("balance sheet: %v", err)
-	}
+	must.NoErr(t, err, "balance sheet")
 	if !bs.Balanced || bs.TotalAssetsMinor != bs.LiabilitiesEquityMinor {
 		t.Fatalf("balance sheet identity broken: assets %d ≠ liabilities+equity %d", bs.TotalAssetsMinor, bs.LiabilitiesEquityMinor)
 	}
 	rep, err := e.s.VerifyIntegrity(e.ctx, e.Tenant, Date{}, Date{})
-	if err != nil {
-		t.Fatalf("verify integrity: %v", err)
-	}
+	must.NoErr(t, err, "verify integrity")
 	if !rep.OK || len(rep.Anomalies) > 0 {
 		t.Fatalf("integrity anomalies: %+v", rep.Anomalies)
 	}
@@ -115,4 +100,11 @@ func (e *testEnv) count(t *testing.T, sql string, args ...any) int {
 	return n
 }
 
-func i64(v int64) *int64 { return &v }
+// MustDate parses or panics.
+func MustDate(s string) Date {
+	d, err := ParseDate(s)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}

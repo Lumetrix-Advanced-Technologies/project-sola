@@ -3,7 +3,7 @@ import type { Banner, BannerState, Subscription } from '@owletly/sdk/modules/bil
 // ── global banner ────────────────────────────────────────────────────────────────────────────────
 
 /** States the console shows on EVERY page (the billing page shows all states itself). */
-export const GLOBAL_BANNER_STATES: readonly BannerState[] = ['trial_ending', 'invoice_due', 'past_due', 'grace', 'suspended']
+const GLOBAL_BANNER_STATES: readonly BannerState[] = ['trial_ending', 'invoice_due', 'past_due', 'grace', 'suspended']
 
 /** Grace and suspension cannot be dismissed: the workspace is about to stop (or has stopped) working. */
 export function bannerDismissible(b: Pick<Banner, 'state' | 'severity'>): boolean {
@@ -21,7 +21,7 @@ export function showGlobalBanner(b: Banner | undefined, pathname: string, dismis
   return !(bannerDismissible(b) && dismissed(bannerKey(b)))
 }
 
-export type BannerTone = 'info' | 'degraded' | 'down'
+type BannerTone = 'info' | 'degraded' | 'down'
 
 export function bannerTone(b: Pick<Banner, 'state' | 'severity'>): BannerTone {
   if (b.severity === 'critical' || b.state === 'grace' || b.state === 'suspended') return 'down'
@@ -68,7 +68,7 @@ export function bannerText(b: Banner, fmtDate: (iso: string) => string): string 
 
 // ── dunning track ────────────────────────────────────────────────────────────────────────────────
 
-export interface DunningStage {
+interface DunningStage {
   key: 'due' | 'overdue' | 'final' | 'suspended'
   label: string
   /** ISO time the stage starts (or started), when known. */
@@ -97,7 +97,7 @@ export function dunningStages(s: Pick<Subscription, 'banner' | 'past_due_since' 
 
 // ── billing period ───────────────────────────────────────────────────────────────────────────────
 
-export interface PeriodProgress {
+interface PeriodProgress {
   /** 0..1 of the period elapsed. */
   elapsed: number
   /** Whole days left (0 on the last day). */

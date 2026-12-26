@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, ShieldCheck, X } from 'lucide-react'
@@ -12,7 +12,7 @@ import {
   type MetaWhatsAppComplete,
 } from '@owletly/sdk/modules/connectMeta'
 import { connectKeys } from '@owletly/sdk/modules/connect'
-import { Button, Dialog, Field, IconButton, Input, SuccessBurst, buttonClass, cn, formatDateTime } from '@owletly/ui'
+import { Button, Field, FormDialog, IconButton, Input, SuccessBurst, buttonClass, cn, formatDateTime } from '@owletly/ui'
 import { canOpenPopupNow, loadedFacebookSdk, openLiveConsent, preloadFacebookSdk } from '../lib/metaSdk'
 import { useMetaStatus } from '../lib/queries'
 import { browser, META_RETURN_PATH, safeConsentUrl, type ReturnParams } from '../lib/returns'
@@ -27,7 +27,7 @@ export function pinError(pin: string): string | null {
 /** A consent state is single use: never complete the same one twice (React's strict mode runs effects twice). */
 const completed = new Set<string>()
 
-export interface WhatsAppPending {
+interface WhatsAppPending {
   state: string
   code: string
   waba_id: string
@@ -183,75 +183,69 @@ export function WhatsAppPinDialog({ api }: { api: MetaConnectApi }) {
   if (!p) return null
   const err = mode === 'mine' && touched ? pinError(pin) : null
   const busy = api.completing === 'whatsapp'
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  function submit() {
     setTouched(true)
     if (!p) return
     if (mode === 'mine' && pinError(pin)) return
     api.completeWhatsApp({ ...p, pin: mode === 'mine' ? pin : undefined })
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !busy && api.setPendingWa(null)}
       title="Finish connecting WhatsApp"
       description="WhatsApp protects every business number with a 6-digit two-step verification PIN."
       size="sm"
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => api.setPendingWa(null)} disabled={busy}>
-            Not now
-          </Button>
-          <Button type="submit" form="wa-pin" loading={busy}>
-            Connect WhatsApp
-          </Button>
-        </>
-      }
+      tone="secondary"
+      cancelLabel="Not now"
+      onCancel={() => api.setPendingWa(null)}
+      noValidate
+      bodyClassName="flex flex-col gap-3 pb-2"
+      submitLabel="Connect WhatsApp"
+      pending={busy}
+      onSubmit={submit}
     >
-      <form id="wa-pin" onSubmit={submit} noValidate className="flex flex-col gap-3 pb-2">
-        <fieldset className="flex flex-col gap-2">
-          <legend className="sr-only">PIN</legend>
-          {(
-            [
-              { id: 'owletly', title: 'Let Owletly create the PIN (recommended)', text: 'Owletly makes 6 random digits and keeps them sealed. You can reset the PIN any time in WhatsApp Manager.' },
-              { id: 'mine', title: 'Use my own PIN', text: 'If this number already has a two-step PIN, it must be that one.' },
-            ] as const
-          ).map((o) => (
-            <label
-              key={o.id}
-              className={cn(
-                'flex cursor-pointer gap-2.5 rounded-lg border p-3 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus',
-                mode === o.id ? 'border-accent bg-accent-soft' : 'border-line hover:border-line-strong',
-              )}
-            >
-              <input type="radio" name="pin-mode" checked={mode === o.id} onChange={() => setMode(o.id)} className="mt-1 accent-[var(--color-accent-fill)]" />
-              <span>
-                <span className="block font-medium text-fg">{o.title}</span>
-                <span className="text-fg-muted">{o.text}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {mode === 'mine' ? (
-          <Field label="6-digit PIN" required error={err}>
-            <Input
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={6}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              onBlur={() => setTouched(true)}
-              autoFocus
-            />
-          </Field>
-        ) : null}
-        <p className="flex items-start gap-2 text-xs text-fg-subtle">
-          <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          The number stays in your own WhatsApp Business account; Meta bills your business for conversations. Owletly never pays for or holds any of it.
-        </p>
-      </form>
-    </Dialog>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="sr-only">PIN</legend>
+        {(
+          [
+            { id: 'owletly', title: 'Let Owletly create the PIN (recommended)', text: 'Owletly makes 6 random digits and keeps them sealed. You can reset the PIN any time in WhatsApp Manager.' },
+            { id: 'mine', title: 'Use my own PIN', text: 'If this number already has a two-step PIN, it must be that one.' },
+          ] as const
+        ).map((o) => (
+          <label
+            key={o.id}
+            className={cn(
+              'flex cursor-pointer gap-2.5 rounded-lg border p-3 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus',
+              mode === o.id ? 'border-accent bg-accent-soft' : 'border-line hover:border-line-strong',
+            )}
+          >
+            <input type="radio" name="pin-mode" checked={mode === o.id} onChange={() => setMode(o.id)} className="mt-1 accent-[var(--color-accent-fill)]" />
+            <span>
+              <span className="block font-medium text-fg">{o.title}</span>
+              <span className="text-fg-muted">{o.text}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {mode === 'mine' ? (
+        <Field label="6-digit PIN" required error={err}>
+          <Input
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={6}
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            onBlur={() => setTouched(true)}
+            autoFocus
+          />
+        </Field>
+      ) : null}
+      <p className="flex items-start gap-2 text-xs text-fg-subtle">
+        <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        The number stays in your own WhatsApp Business account; Meta bills your business for conversations. Owletly never pays for or holds any of it.
+      </p>
+    </FormDialog>
   )
 }
 

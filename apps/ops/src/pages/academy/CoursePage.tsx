@@ -7,33 +7,29 @@ import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyCourseInput, type A
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   ConfirmDialog,
   DateTime,
   EmptyState,
   Field,
   IconButton,
   Input,
-  PageContainer,
   PageHeader,
-  Select,
-  Skeleton,
+  SectionCard,
+  SelectField,
   SuccessBurst,
   Switch,
-  Textarea,
+  TextField,
+  TextareaField,
   Tooltip,
-  buttonClass,
   cn,
   useToast,
 } from '@owletly/ui'
-import { PageSkeleton, ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { ProblemNotice, TitledSection } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
-import { DIFFICULTIES, EDU_PRODUCTS, LIMITS, SLUG_RE, moveItem } from '../../lib/academy'
+import { DIFFICULTIES, EDU_PRODUCTS, LIMITS, SLUG_RE } from '../../lib/academy'
 import { count, plural } from '../../lib/format'
-import { fromPointer, useFlip } from '../../lib/useFlip'
-import { AcademyCrumbs, Bn, EDU_STYLE, NewLessonDialog, ProductTag, StatusBadge, serverFieldErrors, useAcademyRefresh } from './parts'
+import { fromPointer } from '../../lib/useFlip'
+import { AcademyCrumbs, AcademyItemFrame, Bn, NewLessonDialog, ProductTag, StatusBadge, serverFieldErrors, useAcademyRefresh, useReorder } from './parts'
 
 /** One course: its lessons in order (publish, reorder, open the editor) and the course's own details. */
 export function CoursePage() {
@@ -41,38 +37,10 @@ export function CoursePage() {
   const q = useOwletlyQuery(eduOpsKeys.course(cid), (c, { signal }) => eduOps.getCourse(c, cid, { signal }))
   const stats = useOwletlyQuery(eduOpsKeys.stats(), (c, { signal }) => eduOps.stats(c, { signal }), { staleTime: 30_000 })
 
-  if (q.isError && q.error instanceof ProblemError && (q.error.status === 404 || q.error.status === 400)) {
-    return (
-      <PageContainer width="narrow">
-        <EmptyState
-          size="lg"
-          title="This course is not in the academy"
-          description="It may have been deleted. The academy lists every course, drafts included."
-          action={
-            <Link to="/academy" className={buttonClass({ variant: 'primary' })}>
-              Back to the academy
-            </Link>
-          }
-        />
-      </PageContainer>
-    )
-  }
-
   return (
-    <PageContainer width="wide">
-      <div style={EDU_STYLE}>
-        {q.isPending ? (
-          <>
-            <PageHeader crumbs={<AcademyCrumbs>Course</AcademyCrumbs>} title={<Skeleton className="h-8 w-72" />} />
-            <PageSkeleton tiles={0} />
-          </>
-        ) : !q.data ? (
-          <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
-        ) : (
-          <CourseBody course={q.data.course} lessons={q.data.lessons} perLesson={stats.data?.per_lesson ?? []} />
-        )}
-      </div>
-    </PageContainer>
+    <AcademyItemFrame q={q} crumb="Course" missing="This course is not in the academy" missingText="It may have been deleted. The academy lists every course, drafts included." titleWidth="w-72">
+      {(d) => <CourseBody course={d.course} lessons={d.lessons} perLesson={stats.data?.per_lesson ?? []} />}
+    </AcademyItemFrame>
   )
 }
 
@@ -148,20 +116,19 @@ function CourseBody({ course, lessons, perLesson }: { course: AcademyCourse; les
       />
 
       <div className="grid items-start gap-8 2xl:grid-cols-[minmax(0,1fr)_400px]">
-        <section aria-labelledby="lessons-h" className="min-w-0">
-          <SectionTitle
-            id="lessons-h"
-            description="Lessons in the order learners take them. A lesson reaches workspaces when it and this course are published."
-            aside={
-              <Tooltip content={canWrite ? 'Added at the end of the course, as a draft' : NO_PERMISSION}>
-                <Button size="sm" icon={<Plus />} disabled={!canWrite} onClick={() => setAdding(true)}>
-                  New lesson
-                </Button>
-              </Tooltip>
-            }
-          >
-            Lessons
-          </SectionTitle>
+        <TitledSection
+          id="lessons-h"
+          className="min-w-0"
+          title="Lessons"
+          description="Lessons in the order learners take them. A lesson reaches workspaces when it and this course are published."
+          aside={
+            <Tooltip content={canWrite ? 'Added at the end of the course, as a draft' : NO_PERMISSION}>
+              <Button size="sm" icon={<Plus />} disabled={!canWrite} onClick={() => setAdding(true)}>
+                New lesson
+              </Button>
+            </Tooltip>
+          }
+        >
           {lessons.length ? (
             <LessonList course={course} lessons={lessons} perLesson={perLesson} canWrite={canWrite} />
           ) : (
@@ -177,7 +144,7 @@ function CourseBody({ course, lessons, perLesson }: { course: AcademyCourse; les
               />
             </div>
           )}
-        </section>
+        </TitledSection>
         <CourseDetails course={course} canWrite={canWrite} />
       </div>
 
@@ -210,23 +177,10 @@ function CourseBody({ course, lessons, perLesson }: { course: AcademyCourse; les
 /** The lessons, in order: status (with a publish switch), length, quiz, what learners did, reorder and open. */
 function LessonList({ course, lessons, perLesson, canWrite }: { course: AcademyCourse; lessons: AcademyLesson[]; perLesson: AcademyLessonStats[]; canWrite: boolean }) {
   const listRef = useRef<HTMLOListElement>(null)
-  const [order, setOrder] = useState<string[] | null>(null)
   const { toast } = useToast()
   const refresh = useAcademyRefresh()
-  const byId = new Map(lessons.map((l) => [l.id, l]))
-  const shown = (order ?? lessons.map((l) => l.id)).map((id) => byId.get(id)).filter((l): l is AcademyLesson => Boolean(l))
-  const capture = useFlip(listRef, shown.map((l) => l.id))
+  const { shown, move, saving } = useReorder(lessons, listRef, (c, ids) => eduOps.reorderLessons(c, course.id, ids))
   const stat = new Map(perLesson.map((s) => [s.lesson_id, s]))
-  const save = useOwletlyMutation((c, ids: string[]) => eduOps.reorderLessons(c, course.id, ids), {
-    onSuccess: () => {
-      refresh()
-      setOrder(null)
-    },
-    onError: (e) => {
-      setOrder(null)
-      toast({ tone: 'down', title: 'The new order was not saved', description: e.detail || e.title })
-    },
-  })
   const status = useOwletlyMutation((c, v: { id: string; status: 'draft' | 'published' }) => eduOps.updateLesson(c, v.id, { status: v.status }), {
     onSuccess: (l) => {
       refresh()
@@ -238,15 +192,8 @@ function LessonList({ course, lessons, perLesson, canWrite }: { course: AcademyC
     },
     onError: (e) => toast({ tone: 'down', title: 'The lesson was not changed', description: e.detail || e.title }),
   })
-  const move = (index: number, delta: -1 | 1, animate: boolean) => {
-    const ids = moveItem(shown, index, delta).map((l) => l.id)
-    capture(animate)
-    setOrder(ids)
-    save.mutate(ids)
-  }
-
   return (
-    <ol ref={listRef} className="overflow-hidden rounded-lg border border-line bg-surface" aria-busy={save.isPending || undefined}>
+    <ol ref={listRef} className="overflow-hidden rounded-lg border border-line bg-surface" aria-busy={saving || undefined}>
       {shown.map((l, i) => {
         const s = stat.get(l.id)
         const busy = status.isPending && status.variables?.id === l.id
@@ -294,10 +241,10 @@ function LessonList({ course, lessons, perLesson, canWrite }: { course: AcademyC
               <div className="col-start-2 flex items-center gap-1 lg:col-start-auto">
                 {canWrite ? (
                   <>
-                    <IconButton size="sm" aria-label={`Move “${l.title_en}” up`} disabled={i === 0 || save.isPending} onClick={(e) => move(i, -1, fromPointer(e))}>
+                    <IconButton size="sm" aria-label={`Move “${l.title_en}” up`} disabled={i === 0 || saving} onClick={(e) => move(i, -1, fromPointer(e))}>
                       <ArrowUp />
                     </IconButton>
-                    <IconButton size="sm" aria-label={`Move “${l.title_en}” down`} disabled={i === shown.length - 1 || save.isPending} onClick={(e) => move(i, 1, fromPointer(e))}>
+                    <IconButton size="sm" aria-label={`Move “${l.title_en}” down`} disabled={i === shown.length - 1 || saving} onClick={(e) => move(i, 1, fromPointer(e))}>
                       <ArrowDown />
                     </IconButton>
                   </>
@@ -362,63 +309,48 @@ function CourseDetails({ course, canWrite }: { course: AcademyCourse; canWrite: 
   }
 
   return (
-    <Card className="2xl:sticky 2xl:top-[calc(var(--topbar-h)+16px)]">
-      <CardHeader title="Course details" description={`Last changed by ${course.updated_by || 'unknown'}`} />
-      <CardBody>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit()
-          }}
-        >
-          <fieldset disabled={!canWrite} className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Product" error={fe.product}>
-                <Select value={form.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
-              </Field>
-              <Field label="Level" error={fe.difficulty}>
-                <Select value={form.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
-              </Field>
-            </div>
-            <Field label="Title in Bangla" required error={fe.title_bn}>
-              <Input lang="bn" className="font-bengali" value={form.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
-            </Field>
-            <Field label="Title in English" required error={fe.title_en}>
-              <Input value={form.title_en} maxLength={LIMITS.title} onChange={(e) => set('title_en', e.target.value)} />
-            </Field>
-            <Field label="Summary in Bangla" error={fe.summary_bn}>
-              <Textarea lang="bn" className="font-bengali" rows={3} value={form.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
-            </Field>
-            <Field label="Summary in English" error={fe.summary_en}>
-              <Textarea rows={3} value={form.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
-            </Field>
-            <Field label="Slug" error={fe.slug ?? (slugBad ? 'Use 2-80 lowercase letters, digits and dashes' : undefined)} help="Changing it breaks links that use the old slug.">
-              <Input className="font-mono" value={form.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
-            </Field>
-          </fieldset>
-          {save.error && !Object.keys(fe).length ? <ProblemNotice error={save.error} compact /> : null}
-          <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
-            <span className="text-xs text-fg-subtle">
-              {changed.length ? `${plural(changed.length, 'unsaved change')}` : (
-                <>
-                  Saved <DateTime value={course.updated_at} format="relative" />
-                </>
-              )}
-            </span>
-            <div className="flex gap-2">
-              {changed.length ? (
-                <Button variant="ghost" size="sm" onClick={() => setForm(base)}>
-                  Discard
-                </Button>
-              ) : null}
-              <Button type="submit" size="sm" variant="primary" disabled={!canWrite || !changed.length || slugBad} loading={save.isPending}>
-                Save course
-              </Button>
-            </div>
+    <SectionCard className="2xl:sticky 2xl:top-[calc(var(--topbar-h)+16px)]" title="Course details" description={`Last changed by ${course.updated_by || 'unknown'}`}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <fieldset disabled={!canWrite} className="flex flex-col gap-4">
+          <div className="grid grid-cols-2 gap-3">
+            <SelectField label="Product" error={fe.product} value={form.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
+            <SelectField label="Level" error={fe.difficulty} value={form.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
           </div>
-        </form>
-      </CardBody>
-    </Card>
+          <TextField label="Title in Bangla" required error={fe.title_bn} lang="bn" className="font-bengali" value={form.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
+          <TextField label="Title in English" required error={fe.title_en} value={form.title_en} maxLength={LIMITS.title} onChange={(e) => set('title_en', e.target.value)} />
+          <TextareaField label="Summary in Bangla" error={fe.summary_bn} lang="bn" className="font-bengali" rows={3} value={form.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
+          <TextareaField label="Summary in English" error={fe.summary_en} rows={3} value={form.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
+          <Field label="Slug" error={fe.slug ?? (slugBad ? 'Use 2-80 lowercase letters, digits and dashes' : undefined)} help="Changing it breaks links that use the old slug.">
+            <Input className="font-mono" value={form.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
+          </Field>
+        </fieldset>
+        {save.error && !Object.keys(fe).length ? <ProblemNotice error={save.error} compact /> : null}
+        <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
+          <span className="text-xs text-fg-subtle">
+            {changed.length ? `${plural(changed.length, 'unsaved change')}` : (
+              <>
+                Saved <DateTime value={course.updated_at} format="relative" />
+              </>
+            )}
+          </span>
+          <div className="flex gap-2">
+            {changed.length ? (
+              <Button variant="ghost" size="sm" onClick={() => setForm(base)}>
+                Discard
+              </Button>
+            ) : null}
+            <Button type="submit" size="sm" variant="primary" disabled={!canWrite || !changed.length || slugBad} loading={save.isPending}>
+              Save course
+            </Button>
+          </div>
+        </div>
+      </form>
+    </SectionCard>
   )
 }

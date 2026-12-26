@@ -168,11 +168,13 @@ export const MODULE_PRODUCT: Record<string, BrandProductId> = {
   stock: 'erp',
   shield: 'erp',
   pulse: 'erp',
+  pos: 'erp', // owlERP POS (public beta B3/B4)
   crm: 'keeper',
   sales: 'keeper',
   closer: 'keeper',
   checkout: 'keeper',
   play: 'keeper',
+  pilot: 'keeper', // the owlKEEPER autopilot (public beta track C)
   live: 'live',
   edu: 'edu',
   try: 'xr',
@@ -185,11 +187,6 @@ export function productOf(moduleId: string): ProductInfo {
 /** True for family ids and for the legacy aliases (both are valid `PRODUCTS` keys and `<Wordmark product>`). */
 export function isProductId(v: string): v is ProductId {
   return Object.prototype.hasOwnProperty.call(PRODUCTS, v)
-}
-
-/** Resolve any accepted id (family or legacy) to its family id. */
-export function resolveProduct(id: ProductId): BrandProductId {
-  return PRODUCTS[id].id
 }
 
 export function isFamilyProduct(id: string): id is FamilyProductId {

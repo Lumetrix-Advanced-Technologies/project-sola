@@ -3,7 +3,8 @@
 > **Status: Approved by the founders on 2026-12-11** (Q-T1 to Q-T7, decision log D-1130 to D-1136; §8) **and fixed by them on
 > 2026-12-12** (the Zatiq anchor, the SMS price, the per-conversation wording, auto-replies against AI chats; §8.1). Owner:
 > billing (engineering) for the catalogue, Founders for the decision · Version 2.2, 2026-12-12 (v2.1 of 2026-12-11 was the
-> approval; v2 the proposal of the same day; v1 of 2026-12-07, the per-module price list, is replaced; §9) ·
+> approval; v2 the proposal of the same day; v1 of 2026-12-07, the per-module price list, is replaced; §9); updated
+> 2026-12-25 with the autopilot's terms (D-1681, §8.2; no price changed) ·
 > Drives: D-1121 (premium, not far above comparable apps; its Zatiq anchor corrected on 2026-12-12, §1.1), D-1124 (action tokens), D-1123 (Nagad only for Owletly's own
 > billing), B-10 / D-1084, NEW-7 / D-1104, P2-05 / D-1058, P2-14 / D-1059, P2-09 / D-1060, Q-7 / D-1086, P1-03 / D-1049 ·
 > Design: [ADR-0027 action tokens](../adr/0027-action-tokens.md) (Accepted) ·
@@ -128,7 +129,7 @@ amounts are quoted as shown):
 
 ## 2. The model in brief (full design: [ADR-0027](../adr/0027-action-tokens.md))
 
-* **Products and tiers.** owlKEEPER, owlERP, Owletly connect, owlLIVE, owlXR, owlEDU (free) and POS (coming soon) each
+* **Products and tiers.** owlKEEPER, owlERP, Owletly connect, owlLIVE, owlXR, owlEDU (free) and owlERP POS each
   have Free start, Pay as you go (where the product has a metered action) and plans. Each tier switches on catalogue
   modules (entitlements), so **modules say what you may use and tokens pay for what you do** (NEW-7: every new suite is
   a product with its own tiers).
@@ -175,7 +176,9 @@ amounts are quoted as shown):
   never quote a per-reply price. (How it is metered: [ADR-0027](../adr/0027-action-tokens.md) §2 and §5.)
 * **Never metered:** taking and shipping orders, order pages, stock and catalog sync, order import, the basic fraud
   check, replies typed by the merchant's staff and the saved quick replies they send, API and MCP actions by the merchant's
-  own tools, email, Owletly's own notices, owlEDU, try-on views, books and reports.
+  own tools, email, Owletly's own notices, owlEDU, try-on views, books and reports, and the **autopilot's own work** (its
+  proposals, the approvals inbox, the dry run and the daily digest; an action it takes costs only what the same action
+  costs a person, D-1681, §8.2).
 * **At zero:** a conversation already paid for keeps answering at its type (an order in progress completes); a new
   conversation that the balance cannot pay as an AI chat is answered with auto-replies when it pays those (no AI model is
   called), otherwise it goes to the merchant's team with a short holding reply (the team's quick replies are one click away;
@@ -207,8 +210,8 @@ yearly plan costs **10 months** (tokens still arrive monthly).
 |---|---|---|---|---|---|---|
 | Free start | 0 | 0 | 0 | 500 once (62 SMS) | 1 | orders, stock, customers, books, payments into your own accounts, basic fraud check; 100 products, 1 location |
 | Pay as you go | 0 | 0 | 0 | buy packs | 2 | as Free start, plus full Shield Tk 1 per routed order, shopper SMS |
-| **ERP** ★ | **990** | 39 | 59 | 2,000 a month | 3 | unlimited products, full Shield, profit per order/product/channel, VAT reports, suppliers and purchases |
-| **ERP Pro** | **2,490** | 99 | 149 | 5,000 a month | 10 | + up to 3 branches or warehouses, approvals, 1 POS outlet when POS ships, priority support |
+| **ERP** ★ | **990** | 39 | 59 | 2,000 a month | 3 | unlimited products, full Shield, profit per order/product/channel, VAT reports, suppliers and purchases, an autopilot that acts on its own within your rules |
+| **ERP Pro** | **2,490** | 99 | 149 | 5,000 a month | 10 | + up to 3 branches or warehouses, one POS outlet included, priority support |
 
 ### 3.3 Owletly connect, owlLIVE, owlXR, owlEDU, POS
 
@@ -224,7 +227,7 @@ yearly plan costs **10 months** (tokens still arrive monthly).
 | owlXR · Free start | 0 | 0 | 0 | — | 1 | 3 products in 3D / try-on |
 | owlXR · **XR** | **790** | 29 | 45 | — | 3 | unlimited products, face and wrist AR when ready, conversion reports (no metered action yet, so no Pay as you go) |
 | owlEDU | free | free | free | — | — | lessons, quizzes, staff progress; on by default, switch off if not needed (B-10) |
-| POS outlet (coming soon, Phase 3) | 690 per outlet | 39 | 59 | — | — | needs ERP or ERP Pro; the first outlet is included in ERP Pro |
+| owlERP POS outlets (more outlets coming soon; Owletly counts the outlets in use since the public beta, warn-first) | 690 per outlet | 39 | 59 | — | — | needs ERP or ERP Pro; the first outlet is included in ERP Pro |
 | Extra seat | 190 per seat | 4 | 6 | — | +1 | any plan (D-1134) |
 
 **Seats** are the highest of the workspace's tiers (not added up across products), plus extra seats. **Tokens** from
@@ -313,7 +316,7 @@ cost on purpose: merchants compare them with the aggregator's own price.
 
 Keeper Pro instead of Keeper (no bundle: Tk 2,990 + 990 + 990 = Tk 4,970) is worth it from about 2,500 chats a month.
 
-**C. Store with branches (later, when POS ships)** (3 branches with a till each, 12 staff, 2,000 chats, 150 calls).
+**C. Store with branches** (3 branches with a till each, 12 staff, 2,000 chats, 150 calls).
 
 | Line | Monthly |
 |---|---|
@@ -361,6 +364,15 @@ The founder's numbers were already in the right place: the evidence moved defini
 | 2 | **SMS 5 → 8 tokens (৳0.80).** Our SMS cost is ৳0.31–0.64, so 5 tokens (৳0.50) can lose money. | `pricing-v2.json` `actions[sms]`: 8 tokens, `country_tokens.BD` 8 (Australia 10 and elsewhere 20 unchanged); the branded SMS stays 8 (never cheaper than an SMS); §2, §5, §6 |
 | 3 | **Per-conversation wording.** ৳1.5 per customer conversation (one customer, up to 24 hours or 20 replies). Never quote a per-reply price. | here, the catalogue's definitions, the console, ops and the public pricing page |
 | 4 | **Auto-reply against AI chat.** An auto-reply (rules and templates, no AI model) is 3 tokens per conversation; an AI chat (Gemma or another model) 15 tokens, as before. A conversation is charged at the highest type used in it, never both; billing history and the seller's inbox label each conversation "Auto-reply" or "AI chat"; a conversation answered only by templates is never charged 15 tokens. | action `auto_reply` (3 tokens, everywhere) and `ai_chat.supersedes` = `auto_reply`; closer meters each conversation as the type its replies were, upgrades charge only the difference (ADR-0027 §2, §5; billing.md §3.14.4) |
+
+### 8.2 The autopilot (D-1681, 2026-12-25; decision 5 of the public beta plan)
+
+| # | Rule | What the product does |
+|---|---|---|
+| 1 | **No token per autopilot action.** A command the autopilot runs costs what it costs a person (an SMS, a WhatsApp update, a confirmation call, a full Shield check on Pay as you go); the autopilot adds nothing. | `pricing-v2.json` `autopilot.tokens_per_action` 0; no action is `metered_by` pilot; a `never_metered` line; billing refuses a catalogue that breaks it ([ADR-0030](../adr/0030-agent-runtime-and-owner-policies.md) §8) |
+| 2 | **The approvals inbox on every plan.** Suggestions, the dry run, approvals and the digest need no plan. | `autopilot.approvals_inbox` `every_plan`; ERP Pro's former line "approvals" is removed (§3.2) |
+| 3 | **Acting on its own on ERP and above.** | the feature `autopilot_act` on the ERP and ERP Pro plans (and the Business bundles that hold them), `autopilot.act_tiers`, which billing holds to exactly `erp` and `erp_pro` in the default and in any stored override (the block is required, and the tiers listing `autopilot_act` are checked even without it); pilot gates `act` on the same tiers ([pilot.md](../architecture/modules/pilot.md) §12) |
+| 4 | **Money out above Tk 5,000 needs two steps; every action ships off and needs seven dry-run days before acting.** | pilot's policies (pilot.md §6, §10); no price changed |
 
 Still open: a Bangladeshi public-holiday calendar for the refund window (an operator fills `refunds.public_holidays`; until then
 only the Friday-Saturday weekend is skipped); counsel items CF-T1 to CF-T4 (ADR-0027) before tokens are enforced with real money.

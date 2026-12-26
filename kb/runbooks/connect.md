@@ -246,10 +246,19 @@ amounts and books stay. The Amazon PII role (`pii_role`) is never used without t
 For each platform, after its gate (F-1 Shopify, F-3 Amazon, F-4 Daraz, F-5 Google, F-6 Whop; AliExpress app approval):
 
 1. Register Owletly's app with the platform; set `callback_base_url` (global connect setting) to the public origin.
-2. Put the secrets in `OWLETLY_CONNECT_*` environment variables on owletly-core and run `connect.set_app_credentials
-   {platform, client_id, client_secret_env, webhook_secret_env?, extra?, extra_secret_env?}` (Amazon: `extra`
-   `application_id`, `version` beta|"", `pii_role` true only with the granted role; Daraz: client_id = the App Key —
-   the webhook verifier receives it as `WebhookRequest.ClientID`).
+2. Put the app's id and secrets in the server's `.env` as `OWLETLY_<PLATFORM>_*` (D-1676; the exact names and words:
+   `deploy/prod/.env.example` §5.7 — Shopify `CLIENT_ID` / `CLIENT_SECRET`, Daraz and AliExpress `APP_KEY` / `APP_SECRET`,
+   Amazon `APP_ID` / `CLIENT_ID` / `CLIENT_SECRET`, Whop and Google `CLIENT_ID` / `CLIENT_SECRET` (Whop also the `ws_…`
+   `WEBHOOK_SECRET` shown once when its webhook is created, optional until then), WooCommerce `WEBHOOK_SECRET`, Meta
+   `APP_ID` / `APP_SECRET` / `VERIFY_TOKEN`), run `deploy/prod/gen-secrets.sh --check` and restart `core-api` and
+   `core-worker`. `GET /ops/v1/connect/app-credentials` then shows the platform as `source: platform_env` and
+   `GET /ops/v1/credentials` the whole environment's presence. Public extras, where a platform has them, go
+   through `connect.set_app_extras {platform, extra?, api_version?}` (Amazon: `application_id` is the environment's
+   `OWLETLY_AMAZON_APP_ID`, `version` beta|"", `pii_role` true only with the granted role; Meta: `config_id`,
+   `whatsapp_config_id`). The action has no credential field at all: `client_id` and every `*_env` field are refused by
+   its schema (400 `validation_failed`). The pre-D-1676 sealing flow (`connect.set_app_credentials` reading
+   `OWLETLY_CONNECT_*` variables) was removed on 2026-12-22 (CRED-2); migration connect 0053 dropped the columns that
+   held a client id or a sealed secret.
 3. Register `<callback_base_url>/public/v1/connect/oauth/callback` as the redirect URI. Webhooks: Shopify compliance
    topics in the app configuration (`shopify.app.toml`) pointing at `<callback_base_url>/hooks/connect/shopify`; the
    order / product / inventory / uninstall topics are created per shop by connect; WooCommerce webhooks are created per
@@ -258,19 +267,24 @@ For each platform, after its gate (F-1 Shopify, F-3 Amazon, F-4 Daraz, F-5 Googl
 
 ## 11. Secrets: app credentials, rewrap, API keys
 
-- Secrets never pass through ops input or the audit log: `*_env` names variables only; the action answers hints.
-  Since 2026-12-05 the variable names are kept with the app (`secret_envs`, names only): `GET
-  /ops/v1/connect/app-credentials` shows each secret's hint, the variable it came from and whether the variable still
-  holds that value (`env_matches`).
+- **Owletly's app at each platform lives in the server's `.env`** (D-1676, 2026-12-22): `OWLETLY_<PLATFORM>_*`, read once
+  at start, never sealed, never typed into ops. `GET /ops/v1/connect/app-credentials` shows such an app as `source:
+  platform_env` with each secret's variable name and hint (no vault key: nothing is sealed), and `GET
+  /ops/v1/credentials` every provider's presence (System page → Platform credentials). Rotation: change the
+  value in the file, `gen-secrets.sh --check`, restart both core containers; nothing to re-seal.
+- There is no sealed fallback any more (CRED-2, 2026-12-22): `connect.app_credentials` keeps a platform's public extras
+  and `api_version` only (`connect.set_app_extras`); nothing of the app itself is in the database, so a vault key
+  rotation never touches it.
 - Vault key rotation: move the old key to `OWLETLY_VAULT_OLD_KEYS`, set a new `OWLETLY_VAULT_KEY`, restart, run
-  **`connect.rewrap_secrets`** — since 2026-12-04 the one platform-wide rewrap: connection credentials, app secrets
-  and extras, webhook-endpoint secrets, closer's Meta login / asset tokens and WhatsApp PINs, and payments' provider
-  credentials (the same sweep as `payments.seal_credentials`). Check the answer: `modules` lists `closer` and
+  **`connect.rewrap_secrets`** — since 2026-12-04 the one platform-wide rewrap: connection credentials,
+  webhook-endpoint secrets, closer's Meta login / asset tokens and WhatsApp PINs, and merchants' payment
+  credentials (the same sweep as the job `payments.seal_credentials`). Check the answer: `modules` lists `closer` and
   `payments` with `installed: true` and no `error`; the action **fails** if any value cannot be opened — then keep
   the old key, find the value (the error names the module) and run it again. Drop the old key only after a clean run;
   a second run answers `rewrapped: 0` everywhere.
-- Payments provider credentials are stored sealed too (`payments.seal_credentials`, run at worker start and every 10
-  minutes for values written through the ops settings editor).
+- Merchants' payment credentials are stored sealed too (the job `payments.seal_credentials`, run at worker start and
+  every 10 minutes for values written through the ops settings editor; the ops action of that name went with CRED-2,
+  since no platform secret is stored any more).
 - Pasted API keys (Whop): sealed like tokens; disconnecting deletes them; the owner revokes the key in Whop.
 - Owletly API keys and webhook signing secrets are shown once and never kept anywhere else — not even by the
   idempotency layer (a repeated create with the same `Idempotency-Key` answers 409 `idempotent_secret_not_replayable`;
@@ -339,9 +353,12 @@ A console on another *site* than the API binds consent only in browsers that acc
 
 ## 17. Meta: one app, data deletion requests
 
-- **One Meta app**: configure it once with `connect.set_app_credentials` for `meta_catalog` (app id, secret,
-  `config_id`, `whatsapp_config_id`, `verify_token`; [meta.md](../architecture/integrations/meta.md) §12 step 3).
-  `GET /v1/connect/meta` → `app_source` must say `connect_app_credentials` (`closer_settings` = the dev fallback).
+- **One Meta app**: `OWLETLY_META_APP_ID`, `OWLETLY_META_APP_SECRET` and `OWLETLY_META_VERIFY_TOKEN` in the server's
+  `.env` (D-1676), plus the public configuration ids with `connect.set_app_extras {platform: meta_catalog, extra:
+  {config_id, whatsapp_config_id}}` ([meta.md](../architecture/integrations/meta.md) §12 step 3). `GET /v1/connect/meta`
+  → `app_source` must say `platform_env` (`closer_settings` = closer's own development `meta_app_id`, never ready without
+  the environment's secret). closer, live, pulse and the catalog all read the one environment app for every workspace:
+  since CRED-2 (2026-12-22) no settings layer carries a Meta app secret or verify token.
 - **Data deletion requests** arrive at `/public/v1/closer/meta/data-deletion` (and `/deauthorize`); each has a
   confirmation code and a public status page `/public/v1/closer/meta/data-deletion/{code}`. `status: failed` (the
   page says "needs attention") = the erasure job ran out of attempts: read the job's `last_error` in ops
@@ -372,7 +389,7 @@ A console on another *site* than the API binds consent only in browsers that acc
   it is configured; closer is **degraded** from 30 days before. On the 90-day notice: add Meta's newer version to the
   table (`metaapi/versions.go`, [meta.md §2](../architecture/integrations/meta.md)), move the pin in code, and move the
   platform-wide overrides (closer `graph_api_version` and `marketing_api_version`, pulse `meta_graph_api_version`, the
-  `api_version` of `connect.set_app_credentials` for `meta_catalog`). The settings refuse an unknown version and one
+  `api_version` of `connect.set_app_extras` for `meta_catalog`). The settings refuse an unknown version and one
   whose announced expiry passed (400 naming the date and the newest version), so a workspace can no longer be set to
   a dead version; an override that expires later is reported (with a workspace count) by the health and the event.
   Symptoms of a missed move: CAPI events, catalog pushes and pulse ad spend fail together while messaging works.
@@ -452,9 +469,10 @@ All under `/ops/v1`, read-only, every workspace read audited with your access re
   `…/connections/{cid}` (health, counts, `last_error_code`) → `…/{cid}/runs?status=failed` (the error text) →
   `…/{cid}/webhooks?status=failed` / `…/{cid}/dead-letters` (replay with `connect.replay_webhook`, retry a dead job with
   `POST /jobs/{id}/retry`).
-- **Going live / a secret rotated**: `GET /connect/platforms` (live adapter registered? flag? app configured?) and
-  `GET /connect/app-credentials` (`env_matches: false` = the variable changed since `connect.set_app_credentials`: run it
-  again; `error` = the value cannot be opened with the current vault keys: check `OWLETLY_VAULT_OLD_KEYS`).
+- **Going live / a secret rotated**: `GET /connect/platforms` (live adapter registered? flag? app configured?),
+  `GET /credentials` (which `OWLETLY_<PLATFORM>_*` variables the environment holds) and
+  `GET /connect/app-credentials` (`source: platform_env` = the environment's app, each secret with its variable name
+  and hint; `source: none` = not set — a half-set section lists the missing variable in `env`).
 - **Meta**: `GET /tenants/{tid}/connect/meta` (token expiry, subscription and WhatsApp registration state per asset),
   `GET /connect/meta/data-deletions` (requests and the catalogs they flagged).
 - **API keys of a workspace**: `GET /tenants/{tid}/api-keys` (prefix, scopes, last used, revoked).

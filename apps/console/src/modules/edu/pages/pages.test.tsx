@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { CourseDetail, Lesson, LessonSummary, QuizResult, Summary } from '@owletly/sdk/modules/edu'
-import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
+import { fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { Component as LessonPage } from './Lesson'
 import { Component as AcademyPage } from './Academy'
 import { LearnTip } from '../components/LearnTip'
@@ -244,6 +244,7 @@ describe('owlEDU team progress (B-10, P2s)', () => {
     created_at: '',
     last_login_at: null,
     disabled_at: disabled ? '2026-12-01' : null,
+    branch_ids: null,
   })
 
   it('joins progress with names, lists who has not started, and leaves out disabled members', () => {

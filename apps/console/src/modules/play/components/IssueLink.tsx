@@ -1,21 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link2, Search } from 'lucide-react'
 import { keepPreviousData } from '@tanstack/react-query'
 import { crm, type Contact } from '@owletly/sdk/modules/crm'
 import { play, type Campaign, type IssuedLink } from '@owletly/sdk/modules/play'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, CodeBlock, DateTime, Dialog, Field, Input, cn } from '@owletly/ui'
+import { useDebounced } from '../../../lib/hooks'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { Bn } from './bits'
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
 
 function ContactPicker({ value, onPick }: { value: Contact | null; onPick: (c: Contact | null) => void }) {
   const [q, setQ] = useState('')

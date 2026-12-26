@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cn, formatMoney, formatMoneyCompact } from '@owletly/ui'
 import { monthLabel } from '../lib/revenue'
 
-export interface ColumnSeries {
+interface ColumnSeries {
   key: string
   /** Legend and table header ("bKash"). */
   label: string
@@ -10,14 +10,14 @@ export interface ColumnSeries {
   color: string
 }
 
-export interface MonthPoint {
+interface MonthPoint {
   /** YYYY-MM */
   month: string
   /** Minor units of `currency`, one per series (same order as `series`). */
   values: number[]
 }
 
-export interface MonthlyColumnsProps {
+interface MonthlyColumnsProps {
   points: MonthPoint[]
   /** One series = plain columns; more = columns stacked in series order with a legend. */
   series: ColumnSeries[]

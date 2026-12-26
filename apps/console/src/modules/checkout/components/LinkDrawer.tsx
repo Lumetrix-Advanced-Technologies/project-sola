@@ -5,7 +5,7 @@ import { Ban, CircleCheck, CircleX, ExternalLink, MessagesSquare } from 'lucide-
 import { checkout, checkoutKeys, type CheckoutLink, type CheckoutLinkDetail } from '@owletly/sdk/modules/checkout'
 import { stock, stockKeys } from '@owletly/sdk/modules/stock'
 import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Drawer, EmptyState, Field, Input, KeyValue, Money, Skeleton, Tooltip, useToast } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Drawer, EmptyState, KeyValue, Money, Skeleton, TextField, Tooltip, useToast } from '@owletly/ui'
 import { ContactName } from '../../closer/components/ContactName'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 import { PERM, usePermissions } from '../../closer/lib/permissions'
@@ -209,13 +209,19 @@ export function LinkDrawer({ id, onClose }: { id: string | null; onClose: () => 
             )}
           </section>
           {link.consents?.length ? (
-            // the shopper's agreement to the shop's policies before paying online: the dispute record (BUG-0600)
-            <section aria-label="Agreed to your policies" className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium text-fg">Agreed to your policies</h3>
+            // the shopper's agreement to the shop's policies before paying online (BUG-0600) and the fraud-check notice the
+            // page showed (D-1686): the dispute record
+            <section aria-label="Consent record" className="flex flex-col gap-2">
+              <h3 className="text-sm font-medium text-fg">Consent record</h3>
               <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
                 {link.consents.map((c) => (
                   <li key={c.id} className="px-3 py-2.5 text-sm">
-                    <p className="text-fg">{c.policies.map((p) => `${POLICY_LABEL[p.kind] ?? p.kind} (version ${p.version})`).join(', ')}</p>
+                    {c.policies.length ? (
+                      <p className="text-fg">Agreed to {c.policies.map((p) => `${POLICY_LABEL[p.kind] ?? p.kind} (version ${p.version})`).join(', ')}</p>
+                    ) : null}
+                    {c.network_notice_version ? (
+                      <p className="text-fg-muted">Shown the fraud-check notice (version {c.network_notice_version})</p>
+                    ) : null}
                     <p className="text-xs text-fg-subtle">
                       <DateTime value={c.created_at} />
                       {c.context === 'advance_pay' ? ', before paying the advance' : c.payment_method ? `, ${paymentLabel(c.payment_method)}` : ''}
@@ -241,9 +247,7 @@ export function LinkDrawer({ id, onClose }: { id: string | null; onClose: () => 
         cancelLabel="Keep it"
         onConfirm={() => revoke.mutateAsync(reason.trim()).then(() => setReason(''))}
       >
-        <Field label="Reason" help="Optional. Shown in the link history.">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Posted in a public comment by mistake" maxLength={200} />
-        </Field>
+        <TextField label="Reason" help="Optional. Shown in the link history." value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Posted in a public comment by mistake" maxLength={200} />
       </ConfirmDialog>
     </Drawer>
   )

@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // 2026-12-05 last connect leftovers.
@@ -48,13 +49,11 @@ func TestSimulatedOrdersUseTheLinkedProductPrice(t *testing.T) {
 		t.Fatal("no stub listing")
 	}
 	// and a catalog pull re-read connect's link from that stub
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.listing_links SET external_variant_id=$2, external_listing_id=$3, external_title=$4,
 			external_price_minor=0, external_sku='' WHERE id=$1`, l.ID, vid, stub, commerce.SimStubTitle)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	connect.ForgetSimRestore(m) // owletly-core restarts
 	o := testkit.JSON[struct {
@@ -108,7 +107,7 @@ func TestRestoredListingTakesTheTemplateName(t *testing.T) {
 	lost := acct + "-L-0a1b2c3d4e"
 	xl := ""
 	p := w.simCtlProvider(daraz)
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		for _, size := range []string{"M", "L", "XL"} {
 			l := linkFor(t, links, vars[size])
 			vid := acct + "-V-" + uuid.NewString()[:10]
@@ -123,9 +122,7 @@ func TestRestoredListingTakesTheTemplateName(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	connect.ForgetSimRestore(m) // owletly-core restarts
 	o := testkit.JSON[struct {
@@ -175,9 +172,7 @@ func TestOrderLinkRecordsChannelRemittedTax(t *testing.T) {
 	var page struct {
 		Data []map[string]any `json:"data"`
 	}
-	if err := json.Unmarshal(raw.Body.Bytes(), &page); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw.Body.Bytes(), &page))
 	byExt := map[string]map[string]any{}
 	for _, o := range page.Data {
 		byExt[o["external_order_id"].(string)] = o

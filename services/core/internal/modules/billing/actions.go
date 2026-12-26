@@ -48,7 +48,7 @@ func baseActionSpecs() []module.ActionSpec {
 				"invoice_id": uuidProp,
 				"reference":  map[string]any{"type": "string", "minLength": 3, "maxLength": 120},
 				"account": map[string]any{"type": "string", "enum": []any{payment.NameBkash, payment.NameNagad, payment.NameStripe},
-					"description": "Settlement account the money was checked in (Bangladeshi invoices: bkash or nagad, both held by patiHash). Default: the invoice's account."},
+					"description": "Settlement account the money was checked in (Bangladeshi invoices: bkash or nagad, both Lumetrix's). Default: the invoice's account."},
 			})},
 		{Key: ActionVoidInvoice, Title: "Void invoice", Scope: module.ScopeTenant, Dangerous: true,
 			Description: "Voids an open invoice (its number stays used). Voiding the unpaid renewal ends dunning and lifts a billing suspension: the debt is forgiven.",

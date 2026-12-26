@@ -14,8 +14,8 @@ type Stats struct {
 	To       time.Time      `json:"to"`
 	Currency string         `json:"currency"` // the workspace currency: the money figures below are in it (BUG-1048)
 	Assessed int            `json:"assessed"` // orders assessed in the window (latest assessment per order)
-	Decision map[string]int `json:"decisions"`
-	Basis    map[string]int `json:"decision_basis"`
+	Decision map[string]int `json:"decisions" ts:"Record<Decision, number>"`
+	Basis    map[string]int `json:"decision_basis" ts:"Partial<Record<DecisionBasis, number>>"`
 	AvgScore float64        `json:"avg_score"`
 	// outcomes of orders finished in the window (merchant-local ledger)
 	Delivered   int     `json:"delivered"`
@@ -25,10 +25,10 @@ type Stats struct {
 	// refusal rate per decision band (calibration at a glance)
 	Bands []BandStat `json:"bands"`
 	// verification funnel
-	Verification map[string]int `json:"verification_states"`
-	Calls        map[string]int `json:"voice_calls"`
+	Verification map[string]int `json:"verification_states" ts:"Partial<Record<VerificationState, number>>"`
+	Calls        map[string]int `json:"voice_calls" ts:"Partial<Record<CallStatus, number>>"`
 	Advance      AdvanceStats   `json:"advance_fees"`
-	Shipments    map[string]int `json:"shipments"`
+	Shipments    map[string]int `json:"shipments" ts:"Partial<Record<ShipmentStatus, number>>"`
 	// savings estimate = prevented RTO × average return cost
 	PreventedRTO          float64 `json:"prevented_rto"`          // Σ p over orders shield stopped before dispatch
 	ReturnCostMinor       int64   `json:"return_cost_minor"`      // setting savings_return_cost_minor (or measured)
@@ -39,7 +39,7 @@ type Stats struct {
 
 // BandStat is the outcome mix of one decision.
 type BandStat struct {
-	Decision    string  `json:"decision"`
+	Decision    string  `json:"decision" ts:"Decision"`
 	Finished    int     `json:"finished"`
 	Refused     int     `json:"refused"`
 	RefusalRate float64 `json:"refusal_rate"`

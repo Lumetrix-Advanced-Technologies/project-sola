@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -205,7 +206,7 @@ func (s *service) newChallenge(ctx context.Context, u userRow, tenantSlug string
 
 // MFAInput is POST /public/v1/identity/auth/mfa: the challenge token and exactly one of a TOTP code or a recovery code.
 type MFAInput struct {
-	MFAToken     string `json:"mfa_token"`
+	MFAToken     string `json:"mfa_token" ts:"!"`
 	Code         string `json:"code,omitempty"`
 	RecoveryCode string `json:"recovery_code,omitempty"`
 }
@@ -389,13 +390,7 @@ func (s *service) selfUser(ctx context.Context, p httpx.Principal) (userRow, err
 	if p.IsAPIKey() || p.UserID == uuid.Nil {
 		return userRow{}, apperr.Forbidden("api_key_not_allowed", "two-step login belongs to a person: sign in with your account")
 	}
-	var u userRow
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		u, err = s.st.userByID(ctx, tx, p.UserID)
-		return err
-	})
-	return u, err
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) (userRow, error) { return s.st.userByID(ctx, tx, p.UserID) })
 }
 
 // reauth checks the current password again (rate limited like sign-in).
@@ -424,9 +419,16 @@ func (s *service) MFAStatusOf(ctx context.Context, p httpx.Principal) (MFAStatus
 	}); err != nil {
 		return MFAStatus{}, err
 	}
+	// required for operators (A-13) and for the owners of a workspace under the required policy (E4): the console then
+	// offers no "Turn off"
+	required := u.IsPlatformAdmin && s.d.Config.OperatorMFARequiredNow()
+	if !required {
+		if required, err = s.ownerTwoStepRequiredAnywhere(ctx, u.ID); err != nil {
+			return MFAStatus{}, err
+		}
+	}
 	return MFAStatus{TwoStepEnabled: u.TOTPEnabledAt != nil, EnabledAt: u.TOTPEnabledAt, SetupPending: pending,
-		RecoveryCodesLeft: s.recoveryCodesLeft(ctx, u.ID), SessionMFA: p.MFA,
-		Required: u.IsPlatformAdmin && s.d.Config.OperatorMFARequiredNow()}, nil
+		RecoveryCodesLeft: s.recoveryCodesLeft(ctx, u.ID), SessionMFA: p.MFA, Required: required}, nil
 }
 
 // SetupTOTP starts (or restarts) a set-up: a new secret, sealed and pending until EnableTOTP.
@@ -545,6 +547,12 @@ func (s *service) DisableTOTP(ctx context.Context, p httpx.Principal, in MFAPass
 	if u.IsPlatformAdmin && s.d.Config.OperatorMFARequiredNow() {
 		return apperr.Conflict("two_step_required", "operators keep two-step login; another operator can reset it (identity.reset_two_step)")
 	}
+	// E4: nor can the owner of a workspace whose policy requires it (twostep_policy.go)
+	if required, err := s.ownerTwoStepRequiredAnywhere(ctx, u.ID); err != nil {
+		return err
+	} else if required {
+		return apperr.Conflict("two_step_required", "two-step login is required for the owners of your workspace; the Owletly team can reset it after a lost phone")
+	}
 	if err := s.reauth(ctx, u, in.Password); err != nil {
 		return err
 	}
@@ -616,8 +624,8 @@ func (s *service) RegenerateRecoveryCodes(ctx context.Context, p httpx.Principal
 
 // ChangePasswordInput is POST /v1/identity/auth/change-password.
 type ChangePasswordInput struct {
-	CurrentPassword string `json:"current_password"`
-	NewPassword     string `json:"new_password"`
+	CurrentPassword string `json:"current_password" ts:"!"`
+	NewPassword     string `json:"new_password" ts:"!"`
 }
 
 // ChangePassword replaces the caller's password (and clears a one-time password's change request).

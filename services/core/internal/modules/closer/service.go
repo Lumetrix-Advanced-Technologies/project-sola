@@ -16,11 +16,13 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 type metrics struct {
@@ -30,6 +32,7 @@ type metrics struct {
 	webhooks   *prometheus.CounterVec   // channel, result
 	brainFalls *prometheus.CounterVec   // op
 	guardrail  *prometheus.CounterVec   // reason
+	variants   *prometheus.CounterVec   // variant, reason (replies that asked for Owletly's own model)
 	broadcasts *prometheus.CounterVec   // result
 	orders     *prometheus.CounterVec   // via
 	turnTime   *prometheus.HistogramVec // outcome
@@ -55,6 +58,8 @@ func newService(d *module.Deps) *service {
 			webhooks:   d.Metrics.Counter(ModuleID, "webhooks_total", "Provider webhook requests", "channel", "result"),
 			brainFalls: d.Metrics.Counter(ModuleID, "brain_fallback_total", "Brain calls answered by the local heuristic", "op"),
 			guardrail:  d.Metrics.Counter(ModuleID, "guardrail_rejections_total", "AI replies replaced by templates (core guardrail)", "reason"),
+			variants: d.Metrics.Counter(ModuleID, "llm_variant_replies_total",
+				"Replies that asked for Owletly's own model, by the variant that phrased them and why own did not", "variant", "reason"),
 			broadcasts: d.Metrics.Counter(ModuleID, "broadcast_messages_total", "Broadcast recipients by result", "result"),
 			orders:     d.Metrics.Counter(ModuleID, "orders_total", "Orders and checkout links produced by the agent", "via"),
 			turnTime: d.Metrics.Histogram(ModuleID, "agent_turn_seconds", "Agent turn latency", []float64{.05, .1, .25, .5, 1, 2, 4, 8, 16},
@@ -64,11 +69,7 @@ func newService(d *module.Deps) *service {
 	return s
 }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 func (s *service) now() time.Time { return s.d.Clock.Now().UTC() }
 
@@ -268,7 +269,7 @@ type Overview struct {
 	Counts          map[string]int   `json:"counts"`
 	Agent           AgentState       `json:"agent"`
 	Accounts        []ChannelAccount `json:"channel_accounts"`
-	IntegrationMode string           `json:"integrations_mode"`
+	IntegrationMode string           `json:"integrations_mode" ts:"'simulator' | 'live' | (string & {})"`
 	Autopilot       bool             `json:"autopilot_flag"`
 	BrainProvider   string           `json:"brain"`
 }
@@ -468,7 +469,7 @@ type QuickReplyInput struct {
 	Shortcut *string  `json:"shortcut"`
 	Title    *string  `json:"title"`
 	Body     *string  `json:"body"`
-	Language *string  `json:"language"`
+	Language *string  `json:"language" ts:"'' | 'banglish' | 'bn' | 'en'"`
 	Tags     []string `json:"tags"`
 }
 
@@ -514,13 +515,9 @@ func (in QuickReplyInput) apply(q *QuickReply) error {
 
 // ListQuickReplies returns quick replies (most used first).
 func (s *service) ListQuickReplies(ctx context.Context, tenantID uuid.UUID, search string) ([]QuickReply, error) {
-	var out []QuickReply
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listQuickReplies(ctx, tx, strings.TrimSpace(search))
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]QuickReply, error) {
+		return s.st.listQuickReplies(ctx, tx, strings.TrimSpace(search))
 	})
-	return out, err
 }
 
 // CreateQuickReply adds a quick reply (409 when the shortcut exists).
@@ -589,8 +586,8 @@ func (s *service) DeleteQuickReply(ctx context.Context, tenantID, id uuid.UUID) 
 
 // ConnectInput connects a Meta page / IG account / WhatsApp number.
 type ConnectInput struct {
-	Channel   string `json:"channel"`
-	AccountID string `json:"account_id"`
+	Channel   string `json:"channel" ts:"! CloserChannel"`
+	AccountID string `json:"account_id" ts:"!"`
 	Name      string `json:"name"`
 }
 
@@ -608,14 +605,14 @@ func (s *service) ListAccounts(ctx context.Context, tenantID uuid.UUID) ([]Chann
 }
 
 // ConnectAccount connects (or refreshes) a channel account: claims the webhook
-// route and records sha256(meta_verify_token) for the subscription handshake.
+// route and records sha256(the verify token in use) for the subscription handshake.
 func (s *service) ConnectAccount(ctx context.Context, tenantID uuid.UUID, in ConnectInput) (ChannelAccount, error) {
 	in.Channel, in.AccountID, in.Name = strings.TrimSpace(in.Channel), strings.TrimSpace(in.AccountID), strings.TrimSpace(in.Name)
 	var fes []apperr.FieldError
 	if !ValidChannel(in.Channel) {
 		fes = append(fes, apperr.Field("channel", "invalid", "use messenger, instagram or whatsapp"))
 	}
-	if in.AccountID == "" || len(in.AccountID) > 128 || in.AccountID == sandboxAccount {
+	if in.AccountID == "" || len(in.AccountID) > 128 || in.AccountID == sandboxAccount || in.AccountID == sandboxAPIAccount {
 		fes = append(fes, apperr.Field("account_id", "invalid", "the page id, Instagram account id or WhatsApp phone number id"))
 	}
 	if len(in.Name) > 120 {

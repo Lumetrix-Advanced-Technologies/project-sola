@@ -189,7 +189,9 @@ tunnel and its `sms_data` volume, closes UDP 51820, restarts core). `gen-secrets
 
 ## 6. Settings and variables
 
-Server variables (only in `deploy/prod/.env`, mode 600; full list with comments: `deploy/mail/notify.env.example`):
+Server variables (only in `deploy/prod/.env`, mode 600; full list with comments: `deploy/mail/notify.env.example`; the
+SMS aggregators' variables are also platform credentials under D-1676 — `deploy/prod/.env.example` §5.7 lists them,
+`gen-secrets.sh --check` refuses a half-set route, and `GET /ops/v1/credentials` shows their presence):
 `OWLETLY_SMTP_URL` (+ `?tls=starttls|implicit|none&server_name=&ca_file=&helo=`), `OWLETLY_SMTP_PASSWORD`,
 `OWLETLY_MAIL_BOUNCE_URL`, `OWLETLY_MAIL_BOUNCE_PASSWORD`, `OWLETLY_SMS_SSLWIRELESS_*`, `OWLETLY_SMS_ALPHASMS_*`,
 `OWLETLY_SMS_TWILIO_*`, `OWLETLY_SMS_ANDROID_*`, `OWLETLY_SMS_ALLOW_REAL_IN_DEV`, `OWLETLY_FEEDBACK_TELEGRAM_BOT_TOKEN`,
@@ -231,7 +233,9 @@ invitation timeout, attempts, feedback addresses and digest hour, retention. Fla
   (globally or for one workspace). Queued messages wait and resume when it is back on; nothing is lost. Invitations then
   show passwords to operators. The module kill switch stops everything, including new feedback.
 * **Failures**: after fixing the server or a route, `notify.retry_failed {since_hours: 24}` (dry run first). Account
-  messages are never re-sent (their passwords and codes were not stored): re-run the invitation instead.
+  messages are never re-sent (their passwords and codes were not stored): re-run the invitation instead. Nor are the
+  autopilot's approval and digest messages (their signed link is dropped when they fail): the approval stays in the
+  console's Approvals inbox, and the next digest carries a fresh stop link.
 * **Bounces and complaints** come back to `no-reply@` and are read every 2 minutes; hard bounces and complaints block the
   address (`notify.suppression_list`). Unblock only when you know why (`notify.suppression_remove`, dangerous).
 * **Retention**: delivery records 180 days, screenshots 90, closed reports 365 (job `notify.maintenance`; action

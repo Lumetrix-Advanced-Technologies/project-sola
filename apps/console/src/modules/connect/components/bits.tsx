@@ -12,7 +12,7 @@ import { infoOf } from '../lib/platforms'
  */
 export const CONNECT_STYLE = { ...productStyle('platform') } as CSSProperties
 
-export interface ConnectPageProps {
+interface ConnectPageProps {
   title: ReactNode
   description?: ReactNode
   actions?: ReactNode

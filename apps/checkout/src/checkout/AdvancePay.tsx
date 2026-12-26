@@ -11,6 +11,7 @@ import { isDeadLink } from '../components/States'
 import { fmtFor, type Lang } from '../lib/lang'
 import { navigate } from '../lib/navigate'
 import { appPathOf, parseRoute } from '../lib/route'
+import { NETWORK_NOTICE_VERSION } from '../lib/networkNotice'
 import { advanceChoices, disclosureLines, isSimulatorUrl, lastTryFailed, payRefusalOf, payStartUrl, providerName, type AdvanceChoice, type PayRefusal } from './advance'
 import { ConsentBox } from './ConsentBox'
 import { isConsentStale, needsConsent, payAfterConsent } from './consent'
@@ -140,7 +141,7 @@ export function AdvancePay({
     const step = await payAfterConsent({
       site,
       ticked: consent,
-      record: (accepted) => checkout.consent(client, token, accepted),
+      record: (accepted) => checkout.consent(client, token, accepted, { networkNoticeVersion: NETWORK_NOTICE_VERSION }),
       pay: () => (c.resumeUrl ? window.location.assign(c.resumeUrl) : pay.mutate(c.provider)),
     }).finally(() => setRecording(null))
     switch (step.kind) {

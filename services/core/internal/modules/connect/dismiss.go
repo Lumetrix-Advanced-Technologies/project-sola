@@ -81,18 +81,11 @@ func (s *service) DismissImport(ctx context.Context, tid, linkID uuid.UUID, reas
 }
 
 func (m *Module) dismissImport(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	l, requested, err := m.svc.DismissImport(r.Context(), tid, id, strings.TrimSpace(in.Reason), audit.ActorFrom(r.Context()).String(), false)

@@ -74,11 +74,11 @@ func parseLink(secrets []string, token, kind string, now time.Time) (linkClaims,
 	if !ok {
 		return linkClaims{}, errBadLink
 	}
-	body, err := base64.RawURLEncoding.DecodeString(b64)
+	body, err := base64.RawURLEncoding.Strict().DecodeString(b64)
 	if err != nil {
 		return linkClaims{}, errBadLink
 	}
-	got, err := base64.RawURLEncoding.DecodeString(sig)
+	got, err := base64.RawURLEncoding.Strict().DecodeString(sig)
 	if err != nil {
 		return linkClaims{}, errBadLink
 	}

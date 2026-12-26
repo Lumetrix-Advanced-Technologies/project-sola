@@ -2,6 +2,7 @@ package all
 
 import (
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -14,7 +15,7 @@ import (
 	"testing"
 )
 
-// portUses is who provides (ports.Provide / ProvideAs) and who resolves (ports.Get / MustGet / Has / Lazy) each port in
+// portUses is who provides (ports.Provide / ProvideAs) and who resolves (ports.Get / MustGet / Has) each port in
 // the modules' code, tests left out. The key is the port as §10.3 names it: contracts.X is X, httpx.X stays httpx.X, and
 // an unqualified port (identity's APIKeyScopesFunc, which connect declares again as apiKeyScopesFunc) is matched without
 // case. Only real calls count, never a comment that names one.
@@ -78,16 +79,14 @@ func scanPortUses(t *testing.T) portUses {
 				add(u.providers, key, module)
 				u.name[key] = strings.TrimPrefix(port, "contracts.")
 				u.contracts[key] = strings.HasPrefix(port, "contracts.")
-			case "Get", "MustGet", "Has", "Lazy":
+			case "Get", "MustGet", "Has":
 				add(u.consumer, key, module)
 			}
 			return true
 		})
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return u
 }
 

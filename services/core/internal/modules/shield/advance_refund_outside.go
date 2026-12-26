@@ -23,17 +23,24 @@ import (
 // Books never sees the money move (it books advance refunds from payments, or from shield on the deprecated wallet rail
 // once per advance), so the merchant records it in Books as well.
 
+// RefundOutside is one of the constants below.
+type RefundOutside = string
+
 // Why the money still held on an advance can only go back outside Owletly (AdvancePayment.RefundOutside).
 const (
 	// RefundOutsideNoOnlinePayment: paid without a payments attempt (the demo seed's historical advances, BUG-0523).
-	RefundOutsideNoOnlinePayment = "no_online_payment"
+	RefundOutsideNoOnlinePayment RefundOutside = "no_online_payment"
 	// RefundOutsideWindowClosed: the provider refunds a payment only within its refund window (bKash: 60 days).
-	RefundOutsideWindowClosed = "refund_window_closed"
+	RefundOutsideWindowClosed RefundOutside = "refund_window_closed"
 	// RefundOutsideWalletRest: the deprecated wallet rail refunds a paid advance once; the rest after a partial refund.
-	RefundOutsideWalletRest = "wallet_rest"
+	RefundOutsideWalletRest RefundOutside = "wallet_rest"
 	// RefundOutsideNoRefundAPI: the deprecated wallet rail's provider has no refund call (Nagad: refunds are made in the
 	// Nagad merchant panel). Added 2026-12-19 (BUG-1021 review).
-	RefundOutsideNoRefundAPI = "no_refund_api"
+	RefundOutsideNoRefundAPI RefundOutside = "no_refund_api"
+	// RefundOutsideOutcomeUnknown: the deprecated wallet rail sent the refund and lost the wallet's answer, so the wallet
+	// may have made it (walletRefundOutcomeUnknown): Owletly never sends it again; the merchant looks in the wallet's
+	// merchant panel and records the refund found or made there. Added 2026-12-22 (BUG-1092, BUG-1108).
+	RefundOutsideOutcomeUnknown RefundOutside = "refund_outcome_unknown"
 )
 
 // walletRefundsOnline says whether the deprecated wallet rail refunds a payment of provider through the wallet: bKash
@@ -50,6 +57,8 @@ func refundOutsideReason(adv AdvancePayment, rules advanceRules, now time.Time) 
 	}
 	if adv.Rail == RailWallet {
 		switch {
+		case adv.Status == PayPaid && adv.FailureCode != nil && *adv.FailureCode == walletRefundOutcomeUnknown:
+			return RefundOutsideOutcomeUnknown // the wallet may have refunded it already (BUG-1092)
 		case adv.Status == PayRefunded: // refundAdvance's wallet path refunds a paid advance once
 			return RefundOutsideWalletRest
 		case adv.ProviderPaymentID == nil:
@@ -86,6 +95,10 @@ func refundOutsideErr(adv AdvancePayment, why string, rules advanceRules, now ti
 	case RefundOutsideNoRefundAPI:
 		return apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("%s has no refund call on the earlier wallet connection, so Owletly "+
 			"cannot refund this advance: refund the customer from your %s merchant panel to the same account, %s", label, label, record))
+	case RefundOutsideOutcomeUnknown:
+		return apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("Owletly asked %s to refund this advance but did not get its answer, so "+
+			"%s may already have refunded the customer; Owletly will not send this refund again. Look for the refund in your %s merchant panel "+
+			"first: if it is there, %s; if it is not, refund the customer there to the same account, %s", label, label, label, record, record))
 	}
 	return apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("this advance has no wallet payment Owletly can refund: refund the "+
 		"customer from your %s merchant panel, %s", label, record))
@@ -94,8 +107,8 @@ func refundOutsideErr(adv AdvancePayment, why string, rules advanceRules, now ti
 // RecordRefundInput is POST /v1/shield/advance-payments/{id}/record-refund.
 type RecordRefundInput struct {
 	AmountMinor *int64 `json:"amount_minor,omitempty"` // default: everything still held
-	Reference   string `json:"reference"`              // the refund's transaction id at the provider (3–100 characters)
-	Reason      string `json:"reason"`
+	Reference   string `json:"reference" ts:"!"`       // the refund's transaction id at the provider (3–100 characters)
+	Reason      string `json:"reason" ts:"!"`
 }
 
 func (in RecordRefundInput) validate() error {
@@ -129,12 +142,9 @@ func (s *service) recordOutsideRefund(ctx context.Context, tenantID, advanceID u
 	rules := s.rulesFor(ctx, tenantID, cfg)
 	var out AdvancePayment
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, advanceID, true)
+		cur, err := s.refundable(ctx, tx, advanceID)
 		if err != nil {
 			return err
-		}
-		if (cur.Status != PayPaid && cur.Status != PayRefunded) || cur.NetPaid() <= 0 {
-			return apperr.Conflict("not_refundable", "only paid advances with money left can be refunded")
 		}
 		now := s.now()
 		why := refundOutsideReason(cur, rules, now)
@@ -143,8 +153,10 @@ func (s *service) recordOutsideRefund(ctx context.Context, tenantID, advanceID u
 				"(POST /v1/shield/advance-payments/%s/refund). A refund made outside Owletly is recorded only for an advance Owletly cannot refund", cur.ID))
 		}
 		// a refund payments or the wallet may still be making (claimed before bKash's window closed); the wallet rail
-		// keeps its claim after a refund it completed, and never refunds the rest anyway
-		inFlight := cur.Rail != RailWallet || cur.Status == PayPaid
+		// keeps its claim after a refund it completed, and never refunds the rest anyway, nor after a refund whose
+		// answer it lost: that claim only keeps the refund from being sent again, the merchant records what the panel
+		// shows at once (BUG-1092)
+		inFlight := cur.Rail != RailWallet || (cur.Status == PayPaid && why != RefundOutsideOutcomeUnknown)
 		if inFlight && cur.RefundStartedAt != nil && now.Sub(*cur.RefundStartedAt) < refundClaimTTL {
 			return apperr.Conflict("refund_in_progress", "a refund of this advance is already being processed")
 		}
@@ -159,6 +171,9 @@ func (s *service) recordOutsideRefund(ctx context.Context, tenantID, advanceID u
 		}
 		total := *cur.PaidAmountMinor - held + amount // everything refunded of the advance so far
 		cur.Status, cur.RefundedAt, cur.RefundRef, cur.RefundedAmountMinor, cur.RefundStartedAt = PayRefunded, &now, &ref, &total, nil
+		if why == RefundOutsideOutcomeUnknown {
+			cur.FailureCode = nil // the lost refund is accounted for by what the merchant recorded
+		}
 		if cur.NetPaid() == 0 { // nothing owed back any more: stop the refund clock and its overdue alert
 			cur.RefundDueAt, cur.RefundDueReason = nil, nil
 		}

@@ -3,14 +3,46 @@
  * stays the lower-case wordmark until CF-16), the public company line is "Lumetrix · Owletly team" (B-01, NEW-1) and no
  * other entity is named; the alpha is invite-only (A-14: allow-listed testers, self-registration later); the waitlist and
  * contact go to the support mailbox on Owletly's own mail server (P2-12); support hours 10:00-22:00 Dhaka time (A-20).
- * D-587: Owletly is a dashboard for business owners and never takes their buyers' money.
+ * D-587: Owletly is a dashboard for business owners and never takes their buyers' money. D-1675 (2026-12-22): Lumetrix
+ * is Owletly's sole owner, so the footer carries the legal line "Owletly is a business name of <legal name>, ABN …"
+ * (alpha plan CF-02) from brand/legal-entity.json, the file billing's Stripe invoice footer follows too (beta E15).
  */
+import legalEntity from '../../../brand/legal-entity.json'
 import { PRODUCTS, PRODUCT_ORDER } from '../../../packages/ui/src/brand/products.js'
 
 export const COMPANY = 'Lumetrix · Owletly team'
 export const SUPPORT_EMAIL = 'support@owletly.com'
 export const PRIVACY_EMAIL = 'privacy@owletly.com'
+/** Security reports (RFC 9116 security.txt and /legal/security/; beta E11). */
+export const SECURITY_EMAIL = 'security@owletly.com'
 export const SUPPORT_HOURS = '10:00 to 22:00 Dhaka time'
+/** The day the disclosure policy (/legal/security/) last changed. */
+export const SECURITY_POLICY_UPDATED = '2026-12-23'
+
+interface LegalEntity {
+  /** The registered legal name behind the brand ("Lumetrix" until the founders record the full name). */
+  legalName: string
+  /** The ABN, 11 digits, spaces allowed; "" until recorded. */
+  abn: string
+}
+
+/** The one legal entity (brand/legal-entity.json; founder fact 1 of kb/legal/drafts/README.md). */
+export const LEGAL_ENTITY: LegalEntity = { legalName: legalEntity.legal_name, abn: legalEntity.abn }
+
+/** An 11-digit ABN the way the Australian Business Register prints it (12 345 678 901); another length as entered. */
+const formatAbn = (abn: string): string => (abn.length === 11 ? `${abn.slice(0, 2)} ${abn.slice(2, 5)} ${abn.slice(5, 8)} ${abn.slice(8)}` : abn)
+
+/**
+ * The legal footer line: with the ABN once recorded, the legal name alone until then (an empty ABN is never printed),
+ * '' without a legal name. Same templates and rules as billing's legalFooter (services/core, legal_footer.go).
+ */
+export function legalFooterLine(e: LegalEntity = LEGAL_ENTITY): string {
+  const name = e.legalName.trim()
+  const abn = e.abn.replace(/\s+/g, '')
+  if (!name) return ''
+  if (!abn) return legalEntity.footer_line_without_abn.replace('{legal_name}', name)
+  return legalEntity.footer_line.replace('{legal_name}', name).replace('{abn}', formatAbn(abn))
+}
 
 export const mailto = (to: string, subject?: string, body?: string): string => {
   const q = [subject ? `subject=${encodeURIComponent(subject)}` : '', body ? `body=${encodeURIComponent(body)}` : ''].filter(Boolean).join('&')
@@ -23,7 +55,7 @@ export const WAITLIST_HREF = mailto(
   'Hello Owletly team,\n\nPlease add my business to the waitlist.\n\nBusiness name:\nWhat we sell:\nWhere we sell (Facebook, Instagram, WhatsApp, a shop, a website):\nCity:\n',
 )
 
-export interface FamilyCard {
+interface FamilyCard {
   id: 'erp' | 'keeper' | 'live' | 'edu' | 'xr'
   /** "owl" + the coloured suffix */
   suffix: string
@@ -48,7 +80,7 @@ export const FAMILY: FamilyCard[] = PRODUCT_ORDER.map((id) => {
   return { id: id as FamilyCard['id'], suffix: p.word, name: p.name, tagline: p.tagline, taglineBn: p.taglineBn, does: DOES[id as FamilyCard['id']] }
 })
 
-export interface Principle {
+interface Principle {
   title: string
   text: string
 }

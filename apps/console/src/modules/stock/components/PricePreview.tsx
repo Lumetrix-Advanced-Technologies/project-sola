@@ -11,7 +11,11 @@ import { dhakaDate, dhakaDayStart, dhakaMonth, monthStart } from '../lib/dates'
 import { QuotePrice, RuleBadge, sentenceCase } from './QuoteBits'
 import { YearTimeline, type TimelineBar } from './YearTimeline'
 
-/** Price events that can apply to a product: its own, its template's, its category (and ancestors'), store-wide. */
+/**
+ * Price events that can apply to a product's workspace price: its own, its template's, its category (and ancestors'),
+ * store-wide. Promotions limited to branches (B7) are left out: the preview is the workspace quote, which never
+ * includes them (the branch prices card is where a branch's price shows).
+ */
 export function eventsForProduct(events: PriceEvent[], p: Pick<ProductDetail, 'id' | 'parent_id' | 'category_id'>, categories: Map<string, Category>): PriceEvent[] {
   const cats = new Set<string>()
   let c = p.category_id ? categories.get(p.category_id) : undefined
@@ -24,6 +28,7 @@ export function eventsForProduct(events: PriceEvent[], p: Pick<ProductDetail, 'i
   return events.filter(
     (e) =>
       !e.archived_at &&
+      !e.branch_ids?.length &&
       (e.scope === 'all' ||
         (e.scope === 'product' && (e.product_id === p.id || (p.parent_id && e.product_id === p.parent_id))) ||
         (e.scope === 'category' && e.category_id && cats.has(e.category_id))),
@@ -62,7 +67,7 @@ function quickDates(events: PriceEvent[], months: number[], seasonal: boolean, n
   return out.sort((a, b) => a.date.localeCompare(b.date))
 }
 
-export interface PricePreviewProps {
+interface PricePreviewProps {
   product: ProductDetail
   events: PriceEvent[]
   eventsLoading?: boolean

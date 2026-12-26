@@ -6,15 +6,15 @@ import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type AttemptDetail } from '@owletly/sdk/modules/payments'
 import { salesKeys } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type AdvancePayment, type Shipment, type VoiceCall } from '@owletly/sdk/modules/shield'
-import { Button, CopyButton, DateTime, Dialog, Field, Input, Money, Textarea, cn, currencySymbol, formatMoney, parseMoneyInput, useToast } from '@owletly/ui'
+import { Button, CopyButton, DateTime, Field, FormDialog, Input, Money, TextField, Textarea, cn, currencySymbol, formatMoney, parseMoneyInput, useToast } from '@owletly/ui'
 import { ADVANCE_PROVIDER, ADVANCE_STATUS, CALL_STATUS, SHIPMENT_STATUS, VOICE_OUTCOME, courierLabel, courierStatusLabel, refundOutsideText } from '../lib/labels'
 import { duration } from '../lib/format'
 import { ProblemNotice, fieldError } from '../lib/problem'
-import { useNow } from '../lib/time'
 import { Bn, LabelPill } from './bits'
 import { ModeBadge, PaymentStatusPill, RefundStatusPill } from '../../payments/components/bits'
 import { providerLabel } from '../../payments/lib/labels'
 import { manualRef } from '../../payments/lib/refunds'
+import { useNow } from '../../../lib/hooks'
 
 /** One call attempt: status, outcome, timing, and on demand the Bengali script, keys pressed and transcript. */
 export function CallAttempt({ call, max }: { call: VoiceCall; max?: number }) {
@@ -156,7 +156,7 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
   const [refund, setRefund] = useState(false)
   const [record, setRecord] = useState(false)
   const st = ADVANCE_STATUS[payment.status]
-  const now = useNow()
+  const now = useNow(60_000)
   const open = payment.status === 'initiated'
   // a closed link would only confuse: show it while the customer can still pay
   const link = open ? (payment.link_url ?? payment.payment_url) : null
@@ -176,6 +176,9 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
   // what is still held can only be refunded outside Owletly, from the wallet's merchant panel
   const restOutside = outside || (!viaPayments && payment.status === 'refunded') || Boolean(payment.refund_outside)
   const recordable = restOutside && advanceHeld(payment) > 0
+  // the earlier wallet connection sent the refund to bKash and lost its answer (BUG-1092): bKash may have made it, so
+  // the card must never tell the merchant to refund outright (a second refund); look in the panel first, then record
+  const lookFirst = payment.refund_outside === 'refund_outcome_unknown'
   const overdue = refundOverdue(payment, now)
   const attempt = useOwletlyQuery(
     paymentsKeys.attempt(payment.payment_attempt_id ?? ''),
@@ -223,7 +226,12 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
             {overdue ? 'Refund overdue since ' : 'Refund due by '}
             <DateTime value={payment.refund_due_at} />
             {payment.refund_due_reason ? `: ${refundDueText(payment.refund_due_reason)}` : ''}.{' '}
-            {restOutside ? (
+            {lookFirst ? (
+              <>
+                {advanceWallet(payment)} may already have refunded it: look in your {advanceWallet(payment)} merchant panel first, then record the refund you
+                find there, or make it there{overdue ? ' now' : ''} and record it here.
+              </>
+            ) : restOutside ? (
               <>
                 {overdue ? 'Refund it now' : 'Refund it'} from your {advanceWallet(payment)} merchant panel to the customer&rsquo;s same account (Owletly
                 cannot refund it), then record the refund here.
@@ -408,8 +416,7 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
     refund.mutate({ reason: reason.trim(), ...(minor ? { amount_minor: Number(minor) } : {}) })
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !refund.isPending && onClose()}
       title="Refund the advance"
       description={
@@ -418,45 +425,34 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
           : `${paidLine} Refunds go back to the same wallet and cannot be undone.`
       }
       size="sm"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={refund.isPending}>
-            Keep the payment
-          </Button>
-          <Button variant="primary" onClick={submit} loading={refund.isPending}>
-            {manual ? 'Record refund of' : 'Refund'} {formatMoney(minor && !amountBad ? minor : left, { currency: payment.currency, fraction: 'auto' })}
-          </Button>
-        </>
-      }
+      cancelLabel="Keep the payment"
+      onCancel={onClose}
+      form="detached"
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={`${manual ? 'Record refund of' : 'Refund'} ${formatMoney(minor && !amountBad ? minor : left, { currency: payment.currency, fraction: 'auto' })}`}
+      pending={refund.isPending}
+      onSubmit={submit}
     >
-      <form
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
+      <Field
+        label="Amount"
+        help={`Leave empty to refund everything left (${formatMoney(left, { currency: payment.currency, fraction: 'auto' })}).`}
+        error={
+          fieldError(refund.error, 'amount_minor') ??
+          (touched && amountBad ? `Enter up to ${formatMoney(left, { currency: payment.currency, fraction: 'auto' })}.` : undefined)
+        }
       >
-        <Field
-          label="Amount"
-          help={`Leave empty to refund everything left (${formatMoney(left, { currency: payment.currency, fraction: 'auto' })}).`}
-          error={
-            fieldError(refund.error, 'amount_minor') ??
-            (touched && amountBad ? `Enter up to ${formatMoney(left, { currency: payment.currency, fraction: 'auto' })}.` : undefined)
-          }
-        >
-          <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} leading={<span className="text-fg-subtle">৳</span>} />
-        </Field>
-        <Field
-          label="Why"
-          required
-          error={fieldError(refund.error, 'reason') ?? (touched && reasonBad ? 'Write at least 3 characters.' : undefined)}
-          help="Saved in the audit log."
-        >
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: out of stock, cannot ship" />
-        </Field>
-        {refund.error ? <ProblemNotice error={refund.error} compact handledFields={['reason', 'amount_minor']} /> : null}
-      </form>
-    </Dialog>
+        <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} leading={<span className="text-fg-subtle">৳</span>} />
+      </Field>
+      <Field
+        label="Why"
+        required
+        error={fieldError(refund.error, 'reason') ?? (touched && reasonBad ? 'Write at least 3 characters.' : undefined)}
+        help="Saved in the audit log."
+      >
+        <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: out of stock, cannot ship" />
+      </Field>
+      {refund.error ? <ProblemNotice error={refund.error} compact handledFields={['reason', 'amount_minor']} /> : null}
+    </FormDialog>
   )
 }
 
@@ -500,61 +496,50 @@ function RecordRefundDialog({ payment, onClose }: { payment: AdvancePayment; onC
     recordRefund.mutate({ reference: reference.trim(), reason: reason.trim(), ...(minor ? { amount_minor: Number(minor) } : {}) })
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !recordRefund.isPending && onClose()}
       title="Record a refund made outside Owletly"
-      description={`Owletly cannot refund this advance: refund the customer from your ${wallet} merchant panel to the same account first, then record it here. ${money(left)} is still held. Owletly moves no money, and Books does not see this refund: record it there too.`}
+      description={`${
+        payment.refund_outside === 'refund_outcome_unknown'
+          ? `Owletly asked ${wallet} to refund this advance and lost its answer, so ${wallet} may already have refunded the customer: look in your ${wallet} merchant panel first, and record the refund you find or make there.`
+          : `Owletly cannot refund this advance: refund the customer from your ${wallet} merchant panel to the same account first, then record it here.`
+      } ${money(left)} is still held. Owletly moves no money, and Books does not see this refund: record it there too.`}
       size="sm"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={recordRefund.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={submit} loading={recordRefund.isPending}>
-            Record refund of {money(minor && !amountBad ? minor : left)}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form="detached"
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={`Record refund of ${money(minor && !amountBad ? minor : left)}`}
+      pending={recordRefund.isPending}
+      onSubmit={submit}
     >
-      <form
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
+      <TextField
+        label="Amount refunded"
+        help={`Leave empty if you refunded everything left (${money(left)}).`}
+        error={fieldError(recordRefund.error, 'amount_minor') ?? (touched && amountBad ? `Enter up to ${money(left)}.` : undefined)}
+        inputMode="decimal"
+        value={amount}
+        onChange={(e) => setAmount(e.target.value)}
+        leading={<span className="text-fg-subtle">{currencySymbol(payment.currency).trim()}</span>}
+      />
+      <TextField
+        label={`${wallet} refund transaction ID`}
+        required
+        error={fieldError(recordRefund.error, 'reference') ?? (touched && referenceBad ? 'Enter the refund’s transaction ID (3–100 characters).' : undefined)}
+        help={`As your ${wallet} merchant panel shows it.`}
+        value={reference}
+        onChange={(e) => setReference(e.target.value)}
+        maxLength={100}
+      />
+      <Field
+        label="Why"
+        required
+        error={fieldError(recordRefund.error, 'reason') ?? (touched && reasonBad ? 'Write at least 3 characters.' : undefined)}
+        help="Saved in the audit log."
       >
-        <Field
-          label="Amount refunded"
-          help={`Leave empty if you refunded everything left (${money(left)}).`}
-          error={fieldError(recordRefund.error, 'amount_minor') ?? (touched && amountBad ? `Enter up to ${money(left)}.` : undefined)}
-        >
-          <Input
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            leading={<span className="text-fg-subtle">{currencySymbol(payment.currency).trim()}</span>}
-          />
-        </Field>
-        <Field
-          label={`${wallet} refund transaction ID`}
-          required
-          error={fieldError(recordRefund.error, 'reference') ?? (touched && referenceBad ? 'Enter the refund’s transaction ID (3–100 characters).' : undefined)}
-          help={`As your ${wallet} merchant panel shows it.`}
-        >
-          <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} />
-        </Field>
-        <Field
-          label="Why"
-          required
-          error={fieldError(recordRefund.error, 'reason') ?? (touched && reasonBad ? 'Write at least 3 characters.' : undefined)}
-          help="Saved in the audit log."
-        >
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: order cancelled, refunded from the merchant panel" />
-        </Field>
-        {recordRefund.error ? <ProblemNotice error={recordRefund.error} compact handledFields={['reference', 'reason', 'amount_minor']} /> : null}
-      </form>
-    </Dialog>
+        <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: order cancelled, refunded from the merchant panel" />
+      </Field>
+      {recordRefund.error ? <ProblemNotice error={recordRefund.error} compact handledFields={['reference', 'reason', 'amount_minor']} /> : null}
+    </FormDialog>
   )
 }
 

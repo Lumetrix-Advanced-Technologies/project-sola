@@ -22,8 +22,8 @@ export const LIMITS = {
 } as const
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/
-export const CONTEXT_RE = /^[a-z][a-z0-9_]{0,39}$/
-export const QUIZ_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
+const CONTEXT_RE = /^[a-z][a-z0-9_]{0,39}$/
+const QUIZ_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
 
 /** Course / lesson product tags, in family order, with what an author recognises. */
 export const EDU_PRODUCTS: { value: EduProduct; label: string; hint: string }[] = [

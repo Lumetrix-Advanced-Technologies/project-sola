@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react
 import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
 import { books, booksKeys, type Invoice, type InvoiceInput, type InvoiceKind, type InvoiceLineKind, type Tax } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, Checkbox, EmptyState, Field, IconButton, Input, Money, Select, SkeletonText, Textarea, cn, useToast } from '@owletly/ui'
+import { Button, Checkbox, EmptyState, Field, IconButton, Input, Money, Select, SelectField, SkeletonText, TextField, TextareaField, cn, useToast } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BackLink, BooksPage, Panel, TOTAL_ROW } from '../components/ui'
 import { amountToMinor, minorToInput } from '../lib/amounts'
@@ -286,9 +286,7 @@ function InvoiceFormBody({ invoice, taxes, crumbs }: { invoice: Invoice | null; 
           >
             <Input type="date" value={due} min={issue || undefined} onChange={(e) => setDue(e.target.value)} />
           </Field>
-          <Field label="Reference" help={scope === 'purchase' ? 'The supplier’s bill number' : 'PO or challan number'} error={fieldError(save.error, 'ref')}>
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} autoComplete="off" />
-          </Field>
+          <TextField label="Reference" help={scope === 'purchase' ? 'The supplier’s bill number' : 'PO or challan number'} error={fieldError(save.error, 'ref')} value={ref} onChange={(e) => setRef(e.target.value)} autoComplete="off" />
           <div className="sm:col-span-2 lg:col-span-3">
             <Checkbox
               checked={inclusive}
@@ -382,21 +380,18 @@ function InvoiceFormBody({ invoice, taxes, crumbs }: { invoice: Invoice | null; 
                   </div>
                   {l.open ? (
                     <div className="mt-2 grid gap-2 sm:grid-cols-3 xl:ml-[36px]">
-                      <Field label="Kind">
-                        <Select
-                          size="sm"
-                          value={l.kind}
-                          onChange={(e) =>
-                            update(i, {
-                              kind: e.target.value as InvoiceLineKind,
-                            })
-                          }
-                          options={LINE_KINDS}
-                        />
-                      </Field>
-                      <Field label="SKU">
-                        <Input size="sm" value={l.sku} onChange={(e) => update(i, { sku: e.target.value })} className="font-mono" />
-                      </Field>
+                      <SelectField
+                        label="Kind"
+                        size="sm"
+                        value={l.kind}
+                        onChange={(e) =>
+                          update(i, {
+                            kind: e.target.value as InvoiceLineKind,
+                          })
+                        }
+                        options={LINE_KINDS}
+                      />
+                      <TextField label="SKU" size="sm" value={l.sku} onChange={(e) => update(i, { sku: e.target.value })} className="font-mono" />
                       <Field label={scope === 'sales' ? 'Income account' : 'Expense or asset account'} help="Empty: the usual account for the kind.">
                         <AccountSelect
                           size="sm"
@@ -455,9 +450,7 @@ function InvoiceFormBody({ invoice, taxes, crumbs }: { invoice: Invoice | null; 
           </div>
         </Panel>
 
-        <Field label="Notes" help="Printed on the document." error={fieldError(save.error, 'notes')}>
-          <Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
+        <TextareaField label="Notes" help="Printed on the document." error={fieldError(save.error, 'notes')} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
 
         <div className={cn('flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4')}>
           {tried && !valid ? (

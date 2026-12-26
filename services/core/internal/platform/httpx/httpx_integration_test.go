@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -31,8 +32,7 @@ func TestAuthAndRBAC(t *testing.T) {
 	if rec := env.Do(t, "GET", "/v1/testmod/items", "garbage", nil); rec.Code != 401 {
 		t.Fatalf("bad token: %d", rec.Code)
 	}
-	rec := env.Do(t, "GET", "/v1/testmod/items", env.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, 200)
+	rec := env.Expect(t, "GET", "/v1/testmod/items", env.Token(t, "viewer"), nil, 200)
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
 		t.Fatalf("content-type %q", ct)
 	}
@@ -78,28 +78,21 @@ func TestModuleGuard(t *testing.T) {
 	if c, _ := get(); c != 200 {
 		t.Fatalf("enabled: %d", c)
 	}
-	if err := ten.SetModuleEnabled(ctx, env.Tenant, testmod.ID, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ten.SetModuleEnabled(ctx, env.Tenant, testmod.ID, false, "test"))
 	if c, code := get(); c != 403 || code != "module_disabled" {
 		t.Fatalf("disabled: %d %s", c, code)
 	}
-	if err := ten.SetModuleEnabled(ctx, env.Tenant, testmod.ID, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ten.SetModuleEnabled(ctx, env.Tenant, testmod.ID, true, "test"))
 	tid := env.Tenant
-	if _, err := ten.Kill(ctx, testmod.ID, &tid, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := ten.Kill(ctx, testmod.ID, &tid, "incident", "test")
+	must.NoErr(t, err)
 	if c, code := get(); c != 503 || code != "module_killed" {
 		t.Fatalf("tenant kill: %d %s", c, code)
 	}
-	if _, err := ten.Revive(ctx, testmod.ID, &tid); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ten.Kill(ctx, testmod.ID, nil, "global", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ten.Revive(ctx, testmod.ID, &tid)
+	must.NoErr(t, err)
+	_, err = ten.Kill(ctx, testmod.ID, nil, "global", "test")
+	must.NoErr(t, err)
 	if c, code := get(); c != 503 || code != "module_killed" {
 		t.Fatalf("global kill: %d %s", c, code)
 	}
@@ -107,9 +100,8 @@ func TestModuleGuard(t *testing.T) {
 	if rec := env.Do(t, "GET", "/public/v1/testmod/ping", "", nil); rec.Code != 503 {
 		t.Fatalf("public while killed: %d", rec.Code)
 	}
-	if _, err := ten.Revive(ctx, testmod.ID, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ten.Revive(ctx, testmod.ID, nil)
+	must.NoErr(t, err)
 	if c, _ := get(); c != 200 {
 		t.Fatalf("revived: %d", c)
 	}
@@ -220,12 +212,10 @@ func TestIdempotencyNeverStoresSecrets(t *testing.T) {
 		t.Fatalf("first answer %d %v %s", first.Code, first.Header(), first.Body)
 	}
 	var stored int
-	if err := d.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, d.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.idempotency_keys
 			WHERE response_body IS NOT NULL AND position(convert_to('owletly_sk_', 'UTF8') IN response_body) > 0`).Scan(&stored)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if stored != 0 {
 		t.Fatalf("the secret was stored in platform.idempotency_keys (%d rows)", stored)
 	}
@@ -307,9 +297,7 @@ func TestActionInvoke(t *testing.T) {
 		t.Fatal("tenant action without tenant accepted")
 	}
 	res, err := reg.Invoke(ctx, module.ActionCall{Key: "testmod.purge", TenantID: &tid, Confirm: true}, env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res.(map[string]any)["deleted"].(int64) != 1 {
 		t.Fatalf("result %v", res)
 	}

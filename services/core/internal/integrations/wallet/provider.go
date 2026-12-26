@@ -149,19 +149,7 @@ type RefundLister interface {
 }
 
 // Factory builds an adapter.
-type Factory func(cfg ikit.Config) (Provider, error)
+type Factory = ikit.Factory[Provider]
 
-var registry ikit.Registry[Factory]
-
-// Register adds a live adapter factory.
-func Register(name string, f Factory) { registry.Register(name, f) }
-
-// Lookup finds an adapter factory.
-func Lookup(name string) (Factory, bool) { return registry.Lookup(name) }
-
-// Names lists registered adapters.
-func Names() []string { return registry.Names() }
-
-func init() {
-	Register(ikit.SimulatorName, func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg), nil })
-}
+// Adapters are the kind's adapter factories by name (ikit.NewRegistry).
+var Adapters = ikit.NewRegistry[Factory](func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg), nil })

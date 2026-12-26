@@ -119,11 +119,6 @@ func outOfStockNow(lang, name string) string {
 		"Sorry, "+name+" is out of stock right now. Tell me if you'd like another size or product.")
 }
 
-func rateLimitedNote(lang string) string {
-	return phrase(lang, "একটু অপেক্ষা করুন, আপনার মেসেজগুলো দেখছি।", "Ektu wait korun, apnar message gulo dekhchi.",
-		"One moment please, I'm going through your messages.")
-}
-
 func orderNotification(lang, status, number string, totalMinor int64, currency, courier, tracking string) string {
 	n := ""
 	if number != "" {

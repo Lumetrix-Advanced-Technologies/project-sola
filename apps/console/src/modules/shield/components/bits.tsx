@@ -4,7 +4,8 @@ import type { Order } from '@owletly/sdk/modules/sales'
 import type { Decision } from '@owletly/sdk/modules/shield'
 import { Badge, Skeleton, Tooltip, cn } from '@owletly/ui'
 import { DECISION, type Label } from '../lib/labels'
-import { hasBengali, readablePhone, shortId } from '../lib/format'
+import { hasBengali } from '../../../lib/bengali'
+import { readablePhone, shortId } from '../lib/format'
 import { decisionForScore } from '../lib/score'
 
 /**
@@ -111,38 +112,6 @@ export function Phone({ value }: { value: string | null | undefined }) {
   return <span className="font-mono text-xs tabular-nums">{readablePhone(value)}</span>
 }
 
-/** Quiet section: a title row and content, no box (pages decide when a card is needed). */
-export function Section({
-  title,
-  description,
-  actions,
-  children,
-  className,
-  id,
-}: {
-  title: ReactNode
-  description?: ReactNode
-  actions?: ReactNode
-  children: ReactNode
-  className?: string
-  id?: string
-}) {
-  return (
-    <section aria-labelledby={id} className={cn('flex min-w-0 flex-col gap-3', className)}>
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <h2 id={id} className="font-display text-md font-medium text-fg">
-            {title}
-          </h2>
-          {description ? <p className="mt-0.5 max-w-prose text-sm text-fg-muted">{description}</p> : null}
-        </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-      </div>
-      {children}
-    </section>
-  )
-}
-
 /** A disabled control with the reason on hover/focus (permission-aware actions). */
 export function Gate({ allowed, reason, children }: { allowed: boolean; reason: string; children: ReactNode }) {
   if (allowed) return children
@@ -161,16 +130,6 @@ export function FilterBar({ children, aside }: { children: ReactNode; aside?: Re
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 flex-wrap items-end gap-2.5">{children}</div>
       {aside ? <div className="flex items-center gap-2 text-sm text-fg-subtle">{aside}</div> : null}
-    </div>
-  )
-}
-
-/** Small label + value pair used in dense headers. */
-export function Fact({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <div className={cn('flex min-w-0 flex-col gap-0.5', className)}>
-      <span className="text-xs text-fg-subtle">{label}</span>
-      <span className="min-w-0 text-sm text-fg">{children}</span>
     </div>
   )
 }

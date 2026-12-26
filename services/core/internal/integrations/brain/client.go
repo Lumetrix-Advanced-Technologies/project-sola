@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Languages.
@@ -29,22 +31,25 @@ const (
 	LangMixed    = "mixed"
 )
 
+// Intent is one of the intents (closed set, contract §9) below.
+type Intent = string
+
 // Intents (closed set, contract §9).
 const (
-	IntentGreeting       = "greeting"
-	IntentProductInquiry = "product_inquiry"
-	IntentPriceInquiry   = "price_inquiry"
-	IntentAvailability   = "availability"
-	IntentOrderIntent    = "order_intent"
-	IntentProvidePhone   = "provide_phone"
-	IntentProvideAddress = "provide_address"
-	IntentConfirmOrder   = "confirm_order"
-	IntentCancelOrder    = "cancel_order"
-	IntentOrderStatus    = "order_status"
-	IntentComplaint      = "complaint"
-	IntentHumanHandoff   = "human_handoff"
-	IntentSmalltalk      = "smalltalk"
-	IntentUnknown        = "unknown"
+	IntentGreeting       Intent = "greeting"
+	IntentProductInquiry Intent = "product_inquiry"
+	IntentPriceInquiry   Intent = "price_inquiry"
+	IntentAvailability   Intent = "availability"
+	IntentOrderIntent    Intent = "order_intent"
+	IntentProvidePhone   Intent = "provide_phone"
+	IntentProvideAddress Intent = "provide_address"
+	IntentConfirmOrder   Intent = "confirm_order"
+	IntentCancelOrder    Intent = "cancel_order"
+	IntentOrderStatus    Intent = "order_status"
+	IntentComplaint      Intent = "complaint"
+	IntentHumanHandoff   Intent = "human_handoff"
+	IntentSmalltalk      Intent = "smalltalk"
+	IntentUnknown        Intent = "unknown"
 )
 
 // Providers reported in results.
@@ -120,6 +125,9 @@ type ReplyRequest struct {
 	// WorkspaceID keys owletly-brain's per-workspace daily LLM budget (an opaque tenant id, never PII).
 	// Empty: the call counts toward a shared "unknown workspace" budget.
 	WorkspaceID string `json:"workspace_id,omitempty"`
+	// Variant asks for Owletly's own model ("own", closer's flag closer.llm_variant; beta D5, D-1693). Empty: the base.
+	// The brain serves it only while its adapter gate is open and says otherwise in VariantFallbackReason.
+	Variant string `json:"variant,omitempty"`
 }
 
 // Reply is the /v1/reply response.
@@ -130,6 +138,12 @@ type Reply struct {
 	Model               string   `json:"model,omitempty"`
 	FallbackReason      string   `json:"fallback_reason,omitempty"`
 	GuardrailViolations []string `json:"guardrail_violations,omitempty"`
+	// Variant is the variant that phrased it: own only when Owletly's own model wrote the text, else base (the base
+	// chain or the templates). VariantFallbackReason says why own was asked for and did not phrase it
+	// (own_model_not_served, own_model_gate_closed, own_model_failed), or template_path when the brain's routing
+	// answered with the template and no model was asked. closer records both on the message, except template_path.
+	Variant               string `json:"variant,omitempty"`
+	VariantFallbackReason string `json:"variant_fallback_reason,omitempty"`
 }
 
 // Embeddings is the /v1/embed response.
@@ -261,15 +275,6 @@ const LiveDataHeader = "X-Owletly-Data"
 // when OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN was left on from the alpha.
 func WithLiveData(live bool) Option { return func(c *HTTPClient) { c.liveData = live } }
 
-// WithReplyTimeout overrides DefaultReplyTimeout for POST /v1/reply (<= 0 keeps the default).
-func WithReplyTimeout(d time.Duration) Option {
-	return func(c *HTTPClient) {
-		if d > 0 {
-			c.replyHTTP = &http.Client{Timeout: d}
-		}
-	}
-}
-
 // HTTPClient calls owletly-brain and falls back to heuristics on any error.
 type HTTPClient struct {
 	baseURL   string
@@ -286,8 +291,8 @@ type HTTPClient struct {
 }
 
 // New returns a client for baseURL ("" = heuristics only). timeout bounds
-// every call except POST /v1/reply (default 4s); replies use DefaultReplyTimeout
-// (or WithReplyTimeout), never less than timeout.
+// every call except POST /v1/reply (default 4s); replies use DefaultReplyTimeout,
+// never less than timeout.
 func New(baseURL string, timeout time.Duration, log *slog.Logger, opts ...Option) *HTTPClient {
 	if timeout <= 0 {
 		timeout = 4 * time.Second
@@ -334,36 +339,100 @@ var ErrNoDataPolicy = errors.New("brain: /v1/info has no data_policy (owletly-br
 
 // DataPolicy implements DataPolicyReporter (GET /v1/info with the shared secret).
 func (c *HTTPClient) DataPolicy(ctx context.Context) (DataPolicy, error) {
-	if c.baseURL == "" {
-		return DataPolicy{}, ErrNotConfigured
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
-	if err != nil {
-		return DataPolicy{}, err
-	}
-	c.authorize(req)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return DataPolicy{}, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return DataPolicy{}, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return DataPolicy{}, &httpStatusError{path: "/v1/info", status: resp.StatusCode, body: truncate(string(body), 200)}
-	}
 	var info struct {
 		DataPolicy *DataPolicy `json:"data_policy"`
 	}
-	if err := json.Unmarshal(body, &info); err != nil {
-		return DataPolicy{}, fmt.Errorf("brain /v1/info: %w", err)
+	if err := c.info(ctx, &info); err != nil {
+		return DataPolicy{}, err
 	}
 	if info.DataPolicy == nil {
 		return DataPolicy{}, ErrNoDataPolicy
 	}
 	return *info.DataPolicy, nil
+}
+
+// Deployment is what owletly-brain reports it runs (GET /v1/info, deployment; beta D4): the server's AI profile, whether
+// the self-hosted model is in its backend chain, and the newest committed model review for that profile
+// (services/brain/scorecards, carried by the brain image). ops' System page shows it; closer's llm_enabled waits for
+// a review that is accepted and valid (kb/runbooks/ai-models.md §4.6).
+type Deployment struct {
+	// AIProfile is OWLETLY_AI_PROFILE (deploy/ai/profiles, e.g. vps-16gb); "" = no local model (the 8 GB default).
+	AIProfile string `json:"ai_profile" ts:"?"`
+	// SelfHosted: the self-hosted model (llama.cpp on the private network) is a backend of the chain.
+	SelfHosted bool `json:"selfhosted" ts:"?"`
+	// ModelReview is nil when no review is committed for the profile.
+	ModelReview *ModelReview `json:"model_review" ts:"?"`
+}
+
+// ModelReview is one committed review (services/brain/scorecards/<run>/REVIEW.md): never the rater's name.
+type ModelReview struct {
+	Run             string `json:"run"`    // the run folder, <YYYY-MM-DD>-<label>
+	Status          string `json:"status"` // pending | accepted | rejected
+	Valid           bool   `json:"valid"`  // the folder passes `python -m owletly_brain.scorecards check`
+	Date            string `json:"date,omitempty"`
+	Profile         string `json:"profile,omitempty"`
+	ModelFile       string `json:"model_file,omitempty"`
+	AcceptedReplies int    `json:"accepted_replies"`
+	RejectedReplies int    `json:"rejected_replies"`
+}
+
+// Accepted reports a review that lets the model phrase replies for consenting workspaces on its profile.
+func (r *ModelReview) Accepted() bool { return r != nil && r.Valid && r.Status == "accepted" }
+
+// ReviewAccepted reports an accepted, valid review for the profile this server runs. A server without a profile (the
+// 8 GB default: no local model) or a review of another profile never counts, whatever the brain sends.
+func (d Deployment) ReviewAccepted() bool {
+	return d.AIProfile != "" && d.ModelReview.Accepted() && d.ModelReview.Profile == d.AIProfile
+}
+
+// DeploymentReporter is implemented by HTTPClient (optional, like DataPolicyReporter).
+type DeploymentReporter interface {
+	Deployment(ctx context.Context) (Deployment, error)
+}
+
+// ErrNoDeployment: owletly-brain answered GET /v1/info without a deployment block (older than beta D4).
+var ErrNoDeployment = errors.New("brain: /v1/info has no deployment (owletly-brain older than beta D4)")
+
+// Deployment implements DeploymentReporter (GET /v1/info with the shared secret).
+func (c *HTTPClient) Deployment(ctx context.Context) (Deployment, error) {
+	var info struct {
+		Deployment *Deployment `json:"deployment"`
+	}
+	if err := c.info(ctx, &info); err != nil {
+		return Deployment{}, err
+	}
+	if info.Deployment == nil {
+		return Deployment{}, ErrNoDeployment
+	}
+	return *info.Deployment, nil
+}
+
+// info decodes GET /v1/info into out.
+func (c *HTTPClient) info(ctx context.Context, out any) error {
+	if c.baseURL == "" {
+		return ErrNotConfigured
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
+	if err != nil {
+		return ikit.SafeURLError(err)
+	}
+	c.authorize(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return ikit.SafeURLError(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return &httpStatusError{path: "/v1/info", status: resp.StatusCode, body: truncate(string(body), 200)}
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("brain /v1/info: %w", err)
+	}
+	return nil
 }
 
 // httpStatusError is a non-2xx answer from owletly-brain.
@@ -387,7 +456,7 @@ func (c *HTTPClient) post(ctx context.Context, path string, in, out any) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	c.authorize(req)
@@ -397,7 +466,7 @@ func (c *HTTPClient) post(ctx context.Context, path string, in, out any) error {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -509,11 +578,11 @@ func (c *HTTPClient) Health(ctx context.Context) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/healthz", nil)
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

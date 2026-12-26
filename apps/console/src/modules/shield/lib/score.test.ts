@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { AssessmentInputs } from '@owletly/sdk/modules/shield'
 import { bands, basisNote, breakdown, confidenceWord, decisionForScore, evidenceOf } from './score'
 import { addDays, pct, readablePhone, signedPoints, weeklyWindows } from './format'
-import { hasPermission } from './permissions'
 import { allowedOverrides } from '../components/OverrideDialog'
 
 const inputs = (over: Partial<AssessmentInputs> = {}): AssessmentInputs =>
@@ -121,14 +120,6 @@ describe('day windows', () => {
 })
 
 describe('permissions and overrides', () => {
-  it('matches exact, wildcard and module grants', () => {
-    expect(hasPermission(['*'], 'shield.override')).toBe(true)
-    expect(hasPermission(['shield.*'], 'shield.dispatch.manage')).toBe(true)
-    expect(hasPermission(['shield.dispatch.*'], 'shield.dispatch.manage')).toBe(true)
-    expect(hasPermission(['shield.dispatch.*'], 'shield.override')).toBe(false)
-    expect(hasPermission(['*.read'], 'shield.read')).toBe(true)
-    expect(hasPermission([], 'shield.read')).toBe(false)
-  })
   it('offers only the overrides the server accepts from the order status', () => {
     expect(allowedOverrides('voice_confirming')).toEqual(['auto_approve', 'voice_confirm', 'advance_fee', 'cancel'])
     expect(allowedOverrides('advance_required')).toEqual(['auto_approve', 'advance_fee', 'cancel'])

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo catalog of "Dhaka Threads Ltd." (seed.go). Coordination keys for other modules' seeders
@@ -22,16 +23,9 @@ import (
 // SeedNamespace is the UUIDv5 namespace of stock's deterministic demo ids.
 var SeedNamespace = uuid.MustParse("5d0c3a71-9b2e-5f4a-8c17-73746f636b00")
 
-// crmSeedNamespace is crm's documented namespace (crm.md §4.1); stock never imports crm, it only derives the id.
-var crmSeedNamespace = uuid.MustParse("6f0c7f4e-2c1b-5a7d-9e1f-63726d736565")
-
 // SeedProductID is the deterministic id of a seeded product (template or variant) by SKU.
 func SeedProductID(tenantID uuid.UUID, sku string) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(fmt.Sprintf("%s:stock-product:%s", tenantID, NormalizeSKU(sku))))
-}
-
-func seedCRMContactID(tenantID uuid.UUID, n int) uuid.UUID {
-	return uuid.NewSHA1(crmSeedNamespace, []byte(fmt.Sprintf("%s:%s:%v", tenantID, "contact", n)))
+	return seed.ID(SeedNamespace, tenantID, "stock-product", NormalizeSKU(sku))
 }
 
 type seedCategory struct{ code, name, nameBN string }

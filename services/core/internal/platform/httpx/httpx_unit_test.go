@@ -3,12 +3,14 @@ package httpx
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -310,5 +312,34 @@ func TestRequireAuthOneTimePassword(t *testing.T) {
 	}
 	if got := do(Principal{UserID: uuid.New()}, "GET", "/v1/sales/orders"); got != 204 {
 		t.Errorf("ordinary session %d", got)
+	}
+}
+
+func TestReadBody(t *testing.T) {
+	b, err := ReadBody(httptest.NewRequest("POST", "/x", strings.NewReader("12345")), 5)
+	if err != nil || string(b) != "12345" {
+		t.Fatalf("at the limit: %q %v", b, err)
+	}
+	if _, err := ReadBody(httptest.NewRequest("POST", "/x", strings.NewReader("123456")), 5); !apperr.HasCode(err, "body_too_large") {
+		t.Fatalf("over the limit: %v", err)
+	}
+	if _, err := ReadBody(httptest.NewRequest("POST", "/x", iotest.ErrReader(errors.New("reset"))), 5); !apperr.HasCode(err, "invalid_body") {
+		t.Fatalf("unreadable: %v", err)
+	}
+}
+
+func TestMemWriter(t *testing.T) {
+	w := NewMemWriter()
+	_, _ = w.Write([]byte("a"))
+	w.WriteHeader(http.StatusTeapot) // too late: the body came first
+	w.Header().Set("X-K", "v")
+	if w.Status != http.StatusOK || w.Body.String() != "a" || w.H.Get("X-K") != "v" {
+		t.Fatalf("body first: %d %q %v", w.Status, w.Body.String(), w.H)
+	}
+	w = NewMemWriter()
+	w.WriteHeader(http.StatusCreated)
+	w.WriteHeader(http.StatusTeapot)
+	if w.Status != http.StatusCreated {
+		t.Fatalf("first status kept: %d", w.Status)
 	}
 }

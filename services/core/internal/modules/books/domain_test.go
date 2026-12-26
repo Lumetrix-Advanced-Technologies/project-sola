@@ -2,6 +2,7 @@ package books
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,34 +12,15 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
-	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValid(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatalf("manifest invalid: %v", err)
-	}
 	sch, err := jsonschemax.Compile("settings/books", m.Settings.Schema)
-	if err != nil {
-		t.Fatalf("settings schema: %v", err)
-	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
-	props := m.Settings.Schema["properties"].(map[string]any)
-	for k := range m.Settings.Defaults {
-		if _, ok := props[k]; !ok {
-			t.Errorf("default %q is not in the schema", k)
-		}
-	}
-	for k := range props {
-		if _, ok := m.Settings.Defaults[k]; !ok {
-			t.Errorf("schema property %q has no default", k)
-		}
-	}
+	must.NoErr(t, err, "settings schema")
 	want := map[string]any{"base_currency": "BDT", "default_sales_tax_bps": 1500, "vat_inclusive_prices": false,
 		"revenue_recognition": RecognizeOnDispatch, "auto_invoice_on_delivery": true, "invoice_prefix": "INV",
 		"cod_receivable_account_code": "1131", "lock_date": ""}
@@ -48,12 +30,12 @@ func TestManifestIsValid(t *testing.T) {
 		}
 	}
 	// invalid values are rejected
-	bad := settingsDefaults()
+	bad := settingsSpec().Defaults
 	bad["revenue_recognition"] = "on_payment"
 	if err := sch.Validate(bad); err == nil {
 		t.Error("revenue_recognition on_payment should be rejected")
 	}
-	bad = settingsDefaults()
+	bad = settingsSpec().Defaults
 	bad["lock_date"] = "2026/07/31"
 	if err := sch.Validate(bad); err == nil {
 		t.Error("malformed lock_date should be rejected")
@@ -162,9 +144,7 @@ func TestComputeLines(t *testing.T) {
 			{Qty: q(1), UnitPriceMinor: 10, RateBps: 1500, TaxKey: "VAT15"},    // 10 → 2 (1.5)
 			{Qty: q(2), UnitPriceMinor: 5000, DiscountMinor: 1000, RateBps: 500, TaxKey: "VAT5"},
 		}, false, RoundPerLine)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if tot.Lines[0].TaxMinor != 15000 || tot.Lines[1].TaxMinor != 2 || tot.Lines[2].NetMinor != 9000 || tot.Lines[2].TaxMinor != 450 {
 			t.Fatalf("lines: %+v", tot.Lines)
 		}
@@ -183,9 +163,7 @@ func TestComputeLines(t *testing.T) {
 		}
 		per, _ := ComputeLines(in, false, RoundPerLine)
 		glob, err := ComputeLines(in, false, RoundGlobal)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if per.TaxMinor != 6 || glob.TaxMinor != 5 {
 			t.Fatalf("per-line tax %d (want 6), global %d (want 5)", per.TaxMinor, glob.TaxMinor)
 		}
@@ -203,9 +181,7 @@ func TestComputeLines(t *testing.T) {
 			{Qty: q(8), UnitPriceMinor: 65000, RateBps: 1500, TaxKey: "VAT15"},   // 520,000
 			{Qty: q(5), UnitPriceMinor: 99000, RateBps: 1500, TaxKey: "VAT15"},   // 495,000
 		}, true, RoundPerLine)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if tot.TotalMinor != 2220000+520000+495000 {
 			t.Fatalf("inclusive total %d ≠ gross", tot.TotalMinor)
 		}
@@ -223,9 +199,7 @@ func TestComputeLines(t *testing.T) {
 			{Qty: q(1), UnitPriceMinor: 115, RateBps: 1500, TaxKey: "A"},
 			{Qty: q(1), UnitPriceMinor: 116, RateBps: 1500, TaxKey: "A"},
 		}, true, RoundGlobal)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if tot.TotalMinor != 231 || tot.TaxMinor != 30 { // 231/1.15 = 200.87 → net 201, tax 30
 			t.Fatalf("totals %+v", tot)
 		}
@@ -366,9 +340,7 @@ func MustRate(s string) Rate {
 
 func TestValidateLines(t *testing.T) {
 	ok := []PostLine{{AccountCode: "1101", Debit: 100}, {AccountCode: "4100", Credit: 100}}
-	if err := ValidateLines(ok); err != nil {
-		t.Fatalf("balanced entry rejected: %v", err)
-	}
+	must.NoErr(t, ValidateLines(ok), "balanced entry rejected")
 	cases := map[string]struct {
 		lines []PostLine
 		code  string
@@ -396,9 +368,7 @@ func TestBaseAmountsKeepsEntriesBalanced(t *testing.T) {
 	rate := MustRate("122.33333333")
 	lines := []PostLine{{AccountCode: "a", Debit: 333}, {AccountCode: "b", Debit: 333}, {AccountCode: "c", Debit: 334}, {AccountCode: "d", Credit: 1000}}
 	dr, cr, err := BaseAmounts(lines, rate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var sd, sc int64
 	for i := range lines {
 		sd += dr[i]
@@ -446,6 +416,62 @@ func TestScoreMatch(t *testing.T) {
 	c5 := MatchCandidate{AmountMinor: -6500050, Date: d}
 	if !ScoreMatch(-6500000, d, "", "", "", &c5, 5, 100) {
 		t.Fatal("within tolerance must match")
+	}
+}
+
+// B5: a counter payment's statement reference (the bKash TrxID, the card approval code the cashier recorded) named as a
+// whole word of a statement line's reference or description lifts the match over the auto-match threshold and tells
+// two equal receipts of a day apart; a part of a longer id, or a reference shorter than four characters, does not.
+func TestScoreMatchStatementRef(t *testing.T) {
+	d := MustDate("2026-12-25")
+	pay := func(ref string) MatchCandidate {
+		return MatchCandidate{AmountMinor: 145_000, Date: d, Ref: "pos:0193f0c2-0000-7000-8000-000000000001:1",
+			Memo: "owlERP POS sale MAIN-1-000002 at Counter 1", StatementRef: ref}
+	}
+	for _, tc := range []struct {
+		name, lineRef, lineText, sref string
+		hit                           bool
+	}{
+		{"TrxID in the description", "", "Payment received from 01711000000 TrxID:9KJ2M4X7Q1", "9KJ2M4X7Q1", true},
+		{"TrxID as the line's ref, other case", "9kj2m4x7q1", "", "9KJ2M4X7Q1", true},
+		{"approval code with a dash", "", "POS purchase APPR-77 terminal 0042", "APPR-77", true},
+		{"approval code written without its dash", "", "Auth appr77 batch 12", "APPR-77", true},
+		{"TrxID after a dash", "", "Cash In TrxID-9KJ2M4X7Q1 01711XXXXXX", "9KJ2M4X7Q1", true},
+		{"TrxID after a dot", "", "Cash In TrxID.9KJ2M4X7Q1", "9KJ2M4X7Q1", true},
+		{"TrxID before a dot ending the line", "", "Received TrxID 9KJ2M4X7Q1.", "9KJ2M4X7Q1", true},
+		{"TrxID after an underscore", "", "CASHIN_9KJ2M4X7Q1_MERCHANT", "9KJ2M4X7Q1", true},
+		{"approval code after a dash", "", "AUTH-482913 batch 12", "482913", true},
+		{"inside a longer id", "", "TrxID TRX9KJ2M4X7Q1", "9KJ2M4X7Q1", false},
+		{"inside a longer id after a dash", "", "TrxID-TRX9KJ2M4X7Q1", "9KJ2M4X7Q1", false},
+		{"inside an amount", "", "Settled 4821.00 BDT", "4821", false},
+		{"inside a date", "", "Batch 2026-12-25", "2026", false},
+		{"inside a phone number", "", "From 01711-482913", "482913", false},
+		{"inside a longer number", "", "Batch 1048213 settled", "4821", false},
+		{"shorter than four characters", "", "Code 77 approved", "77", false},
+		{"another TrxID", "", "TrxID:7HH1Q2W3E4", "9KJ2M4X7Q1", false},
+		{"no statement ref", "", "TrxID:9KJ2M4X7Q1", "", false},
+	} {
+		c := pay(tc.sref)
+		if !ScoreMatch(145_000, d, tc.lineRef, tc.lineText, "", &c, 5, 0) {
+			t.Fatalf("%s: the amount matches, the candidate must stay", tc.name)
+		}
+		hit := slices.Contains(c.Reasons, "statement_ref")
+		if hit != tc.hit {
+			t.Fatalf("%s: statement_ref hit %v, want %v (score %d %v)", tc.name, hit, tc.hit, c.Score, c.Reasons)
+		}
+		if tc.hit && c.Score < 80 {
+			t.Fatalf("%s: a statement-reference hit scores %d, below the auto-match default 80", tc.name, c.Score)
+		}
+		if !tc.hit && c.Score >= 80 {
+			t.Fatalf("%s: without the reference the match scores %d, which would auto-match one of two equal receipts", tc.name, c.Score)
+		}
+	}
+	// two equal receipts of the day: only the one whose TrxID the line names wins
+	a, b := pay("9KJ2M4X7Q1"), pay("7HH1Q2W3E4")
+	ScoreMatch(145_000, d, "", "Cash in TrxID 7HH1Q2W3E4", "", &a, 5, 0)
+	ScoreMatch(145_000, d, "", "Cash in TrxID 7HH1Q2W3E4", "", &b, 5, 0)
+	if b.Score <= a.Score {
+		t.Fatalf("the named receipt scores %d, the other %d", b.Score, a.Score)
 	}
 }
 
@@ -504,17 +530,13 @@ func TestOrderPayloadToInvoiceLines(t *testing.T) {
 	    "unit_cost_minor":52000,"discount_minor":0,"order_discount_minor":0,"tax_rule_code":"VAT15","tax_rate_bp":1500,"tax_minor":32609,
 	    "line_total_minor":217391}]}`
 	var p salesOrderPayload
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(raw), &p))
 	f := p.facts(time.Now())
 	if f.Date.String() != "2026-11-18" { // 20:00 UTC = 02:00 next day in Dhaka
 		t.Fatalf("date = %s", f.Date)
 	}
 	lines, err := f.invoiceLines(st)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var total int64
 	for _, l := range lines {
 		total += l.fixed.NetMinor + l.fixed.TaxMinor
@@ -529,9 +551,7 @@ func TestOrderPayloadToInvoiceLines(t *testing.T) {
 	// mismatching lines fall back to one aggregate line that still equals the order total
 	f.Lines[0].NetMinor = 1
 	lines, err = f.invoiceLines(st)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	total = 0
 	for _, l := range lines {
 		total += l.fixed.NetMinor + l.fixed.TaxMinor
@@ -555,9 +575,7 @@ func TestContractValidate(t *testing.T) {
 	bdt := func(m int64) money.Amount { return money.New(m, "BDT") }
 	in := contracts.JournalEntryInput{SourceModule: "pulse", SourceRef: "x", Currency: "BDT",
 		Lines: []contracts.JournalLine{{AccountCode: "6210", Debit: bdt(100)}, {AccountCode: "1110", Credit: bdt(100)}}}
-	if err := in.Validate(); err != nil {
-		t.Fatalf("valid entry rejected: %v", err)
-	}
+	must.NoErr(t, in.Validate(), "valid entry rejected")
 	in.Lines[1].Credit = bdt(99)
 	if err := in.Validate(); !apperr.HasCode(err, contracts.ErrUnbalanced.Code) {
 		t.Fatalf("unbalanced: %v", err)

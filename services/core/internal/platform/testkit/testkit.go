@@ -50,7 +50,6 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/platform/app"
-	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/db"
@@ -83,6 +82,64 @@ func URL(database *db.DB) string {
 	v, _ := urls.Load(database)
 	s, _ := v.(string)
 	return s
+}
+
+// PlatformScalar is the one value a query reads across the platform (InPlatformReadTx), failing the test on error.
+func PlatformScalar[T any](t testing.TB, database *db.DB, sql string, args ...any) T {
+	t.Helper()
+	var v T
+	ctx := context.Background()
+	if err := database.InPlatformReadTx(ctx, func(tx pgx.Tx) error { return tx.QueryRow(ctx, sql, args...).Scan(&v) }); err != nil {
+		t.Fatalf("testkit: %s: %v", sql, err)
+	}
+	return v
+}
+
+// PlatformColumn is the values a one-column query reads across the platform, in its order, failing the test on error.
+func PlatformColumn[T any](t testing.TB, database *db.DB, sql string, args ...any) []T {
+	t.Helper()
+	ctx := context.Background()
+	out, err := db.PlatformRead(ctx, database, func(tx pgx.Tx) ([]T, error) { return db.All(ctx, tx, db.Column[T], sql, args...) })
+	if err != nil {
+		t.Fatalf("testkit: %s: %v", sql, err)
+	}
+	return out
+}
+
+// TenantScalar is the one value a query reads in tenant's scope (InTenantReadTx: RLS applies), failing the test on
+// error.
+func TenantScalar[T any](t testing.TB, database *db.DB, tenant uuid.UUID, sql string, args ...any) T {
+	t.Helper()
+	var v T
+	ctx := context.Background()
+	if err := database.InTenantReadTx(ctx, tenant, func(tx pgx.Tx) error { return tx.QueryRow(ctx, sql, args...).Scan(&v) }); err != nil {
+		t.Fatalf("testkit: %s: %v", sql, err)
+	}
+	return v
+}
+
+// OwnerDB is a pool on database as its owner (one connection, superuser in dev), closed when the test ends: for the
+// migration tests, which read and write platform.schema_migrations as the migration runner does.
+func OwnerDB(t testing.TB, database *db.DB) *db.DB {
+	t.Helper()
+	owner, err := db.Open(context.Background(), URL(database), db.Options{Admin: true, MaxConns: 1, Log: Logger()})
+	if err != nil {
+		t.Fatalf("testkit: owner pool: %v", err)
+	}
+	t.Cleanup(owner.Close)
+	return owner
+}
+
+// OwnerConn is a connection as the owner of database (superuser in dev: RLS bypassed), closed when the test ends: for
+// a test that writes what the runtime role may not (fixtures in a fenced table, a trigger that makes a write fail).
+func OwnerConn(t testing.TB, database *db.DB) *pgx.Conn {
+	t.Helper()
+	conn, err := pgx.Connect(context.Background(), URL(database))
+	if err != nil {
+		t.Fatalf("testkit: owner connection: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
 }
 
 // Logger returns a silent logger (or a text logger to stderr when OWLETLY_TEST_VERBOSE=1).
@@ -124,31 +181,10 @@ func AdminURL(t testing.TB) string {
 // NewDB creates an isolated, migrated database (see package doc).
 func NewDB(t testing.TB, mods ...module.Module) *db.DB {
 	t.Helper()
-	admin := AdminURL(t)
 	reg := Registry(t, mods...)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-
-	name := "owletly_t_" + randomSuffix()
-	if err := adminExec(ctx, admin, `CREATE DATABASE `+pgx.Identifier{name}.Sanitize()+` TEMPLATE template1`); err != nil {
-		t.Fatalf("testkit: create database: %v", err)
-	}
-	keep := os.Getenv(EnvKeepDB) == "1"
-	t.Cleanup(func() {
-		if keep {
-			t.Logf("testkit: kept database %s", name)
-			return
-		}
-		cctx, ccancel := context.WithTimeout(context.Background(), time.Minute)
-		defer ccancel()
-		if err := adminExec(cctx, admin, `DROP DATABASE IF EXISTS `+pgx.Identifier{name}.Sanitize()+` WITH (FORCE)`); err != nil {
-			t.Logf("testkit: drop database %s: %v", name, err)
-		}
-	})
-	dbURL, err := withDatabase(admin, name)
-	if err != nil {
-		t.Fatalf("testkit: %v", err)
-	}
+	dbURL := scratchDB(t)
 	log := Logger()
 	owner, err := db.Open(ctx, dbURL, db.Options{Admin: true, MaxConns: 2, AppName: "testkit-migrate", Log: log})
 	if err != nil {
@@ -172,6 +208,36 @@ func NewDB(t testing.TB, mods ...module.Module) *db.DB {
 	registries.Store(database, reg)
 	urls.Store(database, dbURL)
 	return database
+}
+
+// scratchDB creates database owletly_t_<random> from template1 (which has the extensions), drops it on cleanup unless
+// OWLETLY_TEST_KEEP_DB=1, and returns its owner URL. Skips the test without OWLETLY_TEST_DATABASE_URL.
+func scratchDB(t testing.TB) string {
+	t.Helper()
+	admin := AdminURL(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	name := "owletly_t_" + randomSuffix()
+	if err := adminExec(ctx, admin, `CREATE DATABASE `+pgx.Identifier{name}.Sanitize()+` TEMPLATE template1`); err != nil {
+		t.Fatalf("testkit: create database: %v", err)
+	}
+	keep := os.Getenv(EnvKeepDB) == "1"
+	t.Cleanup(func() {
+		if keep {
+			t.Logf("testkit: kept database %s", name)
+			return
+		}
+		cctx, ccancel := context.WithTimeout(context.Background(), time.Minute)
+		defer ccancel()
+		if err := adminExec(cctx, admin, `DROP DATABASE IF EXISTS `+pgx.Identifier{name}.Sanitize()+` WITH (FORCE)`); err != nil {
+			t.Logf("testkit: drop database %s: %v", name, err)
+		}
+	})
+	dbURL, err := withDatabase(admin, name)
+	if err != nil {
+		t.Fatalf("testkit: %v", err)
+	}
+	return dbURL
 }
 
 // withDatabase swaps the database name in a postgres URL.
@@ -208,9 +274,7 @@ func adminExec(ctx context.Context, admin, sql string) error {
 
 type options struct {
 	reg     *module.Registry
-	clk     *clock.Fixed
 	cfg     func(*config.Config)
-	cache   cache.Cache
 	modules []module.Module
 	mode    string // integrations hub mode ("" = simulator)
 }
@@ -218,18 +282,12 @@ type options struct {
 // Option customises NewDeps / New.
 type Option func(*options)
 
-// WithClock uses c instead of a Fixed clock at Epoch.
-func WithClock(c *clock.Fixed) Option { return func(o *options) { o.clk = c } }
-
 // WithConfig mutates the test config (e.g. SeedPassword, CORSOrigins).
 func WithConfig(fn func(*config.Config)) Option { return func(o *options) { o.cfg = fn } }
 
 // WithIntegrationsMode builds the integrations hub in mode (config.ModeSimulator by default; config.ModeLive for
 // tests of live-only refusals such as the TEST tools answering 404, D-851). The config's IntegrationsMode follows.
 func WithIntegrationsMode(mode string) Option { return func(o *options) { o.mode = mode } }
-
-// WithCache replaces the memory cache.
-func WithCache(c cache.Cache) Option { return func(o *options) { o.cache = c } }
 
 // WithModules overrides the module set (default: the modules given to NewDB).
 func WithModules(mods ...module.Module) Option { return func(o *options) { o.modules = mods } }
@@ -257,9 +315,7 @@ func NewDeps(t testing.TB, database *db.DB, opts ...Option) *module.Deps {
 	} else {
 		o.reg = Registry(t)
 	}
-	if o.clk == nil {
-		o.clk = clock.NewFixed(Epoch)
-	}
+	clk := clock.NewFixed(Epoch)
 	cfg := Config()
 	if o.cfg != nil {
 		o.cfg(&cfg)
@@ -269,9 +325,9 @@ func NewDeps(t testing.TB, database *db.DB, opts ...Option) *module.Deps {
 	if o.mode != "" {
 		mode, cfg.IntegrationsMode = o.mode, o.mode
 	}
-	hub := integrations.NewHub(integrations.Options{Mode: mode, WebhookSecret: cfg.LinkSecret, Clock: o.clk, Log: log})
+	hub := integrations.NewHub(integrations.Options{Mode: mode, WebhookSecret: cfg.LinkSecret, Clock: clk, Log: log})
 	d, err := app.BuildDeps(app.DepsOptions{
-		Config: cfg, DB: database, Registry: o.reg, Clock: o.clk, Log: log, Cache: o.cache, Hub: hub,
+		Config: cfg, DB: database, Registry: o.reg, Clock: clk, Log: log, Hub: hub,
 		SettingsTTL: time.Millisecond, FlagsTTL: time.Millisecond, TenancyTTL: time.Millisecond, StoreClock: clock.Real{},
 		Relay: events.RelayOptions{BackoffBase: time.Second, BackoffMax: time.Minute},
 	})
@@ -298,6 +354,14 @@ func InitModules(t testing.TB, d *module.Deps) {
 	if err := app.InitModules(context.Background(), d); err != nil {
 		t.Fatalf("testkit: init modules: %v", err)
 	}
+}
+
+// Start initialises d's modules over database and returns the Env serving them, with a fresh tenant: the end of a
+// test that built its own Deps (a live hub, its own logger).
+func Start(t testing.TB, database *db.DB, d *module.Deps) *Env {
+	t.Helper()
+	InitModules(t, d)
+	return &Env{DB: database, Deps: d, Clock: Clock(d), Tenant: NewTenant(t, database), Handler: app.NewHandler(d, nil)}
 }
 
 // NewTenant creates an active tenant with every module of database's

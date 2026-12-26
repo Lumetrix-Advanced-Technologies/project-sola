@@ -196,12 +196,28 @@ func FromLookup(get func(string) string) Config {
 	return c
 }
 
+var (
+	errNotAServerURL = errors.New("not a URL (percent-encode any '/', '?', '#' or '@' in the user name or password)")
+	// an '@' that url.Parse did not read as the end of a user name and password: an unescaped '/', '?' or '#' in the
+	// password moved it into the path, query or fragment, and what it read as host and port is the user name and the
+	// start of the password (smtp://owletly:1234/abc@mail.test parses as host "owletly", port 1234)
+	errMisreadUserinfo = errors.New("the user name or password is not where a URL expects it (percent-encode any '/', '?', '#' or '@' in them, and any '@' elsewhere)")
+)
+
 // ParseServerURL parses smtp://, smtps://, pop3:// or pop3s:// URLs. Query parameters: tls=starttls|implicit|none,
 // server_name=<certificate name>, ca_file=<path>, helo=<name>. kind is "smtp" or "pop3".
 func ParseServerURL(raw, kind string) (ServerConfig, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return ServerConfig{}, fmt.Errorf("not a URL: %w", err)
+		// neither the URL nor the parser's detail is quoted: both may carry the password (Validate's errors reach the
+		// startup log)
+		return ServerConfig{}, errNotAServerURL
+	}
+	// an '@' url.Parse did not take as the end of the userinfo, or one left outside the authority (a user name that is
+	// an e-mail address with a password holding an unescaped '/', '?' or '#': smtp://a@b.test:1234/x@mail.test parses
+	// as user "a", host "b.test", port 1234), is refused before anything quotes a part of the URL (R2 F5 reviews)
+	if (u.User == nil && strings.Contains(raw, "@")) || strings.ContainsRune(u.Opaque+u.EscapedPath()+u.RawQuery+u.EscapedFragment(), '@') {
+		return ServerConfig{}, errMisreadUserinfo
 	}
 	var s ServerConfig
 	defPort := 0
@@ -225,7 +241,7 @@ func ParseServerURL(raw, kind string) (ServerConfig, error) {
 	if p := u.Port(); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 1 || n > 65535 {
-			return ServerConfig{}, fmt.Errorf("bad port %q", p)
+			return ServerConfig{}, errors.New("bad port (want 1-65535)") // not quoted: it may be the start of a password
 		}
 		s.Port = n
 	}

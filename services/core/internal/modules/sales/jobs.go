@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -83,10 +84,8 @@ func (s *service) sweepStale(ctx context.Context, tenantID uuid.UUID, dryRun boo
 	}
 	confirmedBefore := now.Add(-time.Duration(res.UnverifiedHours) * time.Hour)
 	var idsList []uuid.UUID
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		idsList, err = s.st.staleOrders(ctx, tx, statuses, confirmedBefore, draftsBefore, sweepBatch)
-		return err
+	idsList, err = db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return s.st.staleOrders(ctx, tx, statuses, confirmedBefore, draftsBefore, sweepBatch)
 	})
 	// stillStale re-checks the selection on the locked order: it may have been
 	// paid, verified or edited since the list was read.
@@ -171,12 +170,21 @@ type Stats struct {
 	OpenByStatus   []StatusCount  `json:"open_by_status"`
 	Currency       string         `json:"currency"` // the workspace's operating currency: every window figure is in it
 	GeneratedAt    time.Time      `json:"generated_at"`
-	Timezone       string         `json:"timezone"`        // IANA zone the business days are counted in (the workspace's)
+	Timezone       string         `json:"timezone" ts:"?"` // IANA zone the business days are counted in (the workspace's)
 	BusinessDate   string         `json:"business_date"`   // today in Timezone, YYYY-MM-DD
 	DeliveryCharge DeliveryCharge `json:"delivery_charge"` // by the workspace's model (shipping.go, BUG-0490)
+	// BranchIDs are the branches the figures cover (public beta B2): the ?branch_id asked for, else a branch-scoped
+	// caller's branches; absent for the whole workspace.
+	BranchIDs []uuid.UUID `json:"branch_ids,omitempty"`
 }
 
-func (s *service) stats(ctx context.Context, tenantID uuid.UUID) (Stats, error) {
+// stats is GET /stats: the dashboard of the whole workspace, of one branch (branchID) or — for a branch-scoped
+// caller — of their branches only (httpx.BranchScope.Narrow; a branch outside the scope is 403 branch_forbidden).
+func (s *service) stats(ctx context.Context, tenantID uuid.UUID, branchID *uuid.UUID) (Stats, error) {
+	branches, err := httpx.BranchScopeFrom(ctx).Narrow(branchID) // B2: a cashier's dashboard is their branch's
+	if err != nil {
+		return Stats{}, err
+	}
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return Stats{}, err
@@ -186,20 +194,20 @@ func (s *service) stats(ctx context.Context, tenantID uuid.UUID) (Stats, error) 
 	local := now.In(loc)
 	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
 	tomorrow := today.AddDate(0, 0, 1) // AddDate keeps local midnight across a daylight-saving change
-	st := Stats{Currency: cur, GeneratedAt: now, Timezone: zone, BusinessDate: local.Format("2006-01-02")}
+	st := Stats{Currency: cur, GeneratedAt: now, Timezone: zone, BusinessDate: local.Format("2006-01-02"), BranchIDs: branches}
 	st.DeliveryCharge = deliveryChargeOf(cfg)
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		if st.Today, err = s.st.window(ctx, tx, today, tomorrow, cur); err != nil {
+		if st.Today, err = s.st.window(ctx, tx, today, tomorrow, cur, branches); err != nil {
 			return err
 		}
-		if st.Last7Days, err = s.st.window(ctx, tx, today.AddDate(0, 0, -6), tomorrow, cur); err != nil {
+		if st.Last7Days, err = s.st.window(ctx, tx, today.AddDate(0, 0, -6), tomorrow, cur, branches); err != nil {
 			return err
 		}
-		if st.Last30Days, err = s.st.window(ctx, tx, today.AddDate(0, 0, -29), tomorrow, cur); err != nil {
+		if st.Last30Days, err = s.st.window(ctx, tx, today.AddDate(0, 0, -29), tomorrow, cur, branches); err != nil {
 			return err
 		}
-		st.OpenByStatus, err = s.st.openByStatus(ctx, tx)
+		st.OpenByStatus, err = s.st.openByStatus(ctx, tx, branches)
 		return err
 	})
 	return st, err

@@ -1,17 +1,14 @@
 package books
 
 import (
-	"errors"
 	"fmt"
 	"math/big"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
@@ -65,7 +62,6 @@ const (
 	EvParcelReturned    = "shield.parcel.returned"
 	EvParcelSettled     = "shield.parcel.settled"
 	EvCompanyCreated    = "identity.company.created"
-	JobIntegrityCheck   = "books.integrity_check"
 	JobIntegrityDaily   = "books.integrity_daily"
 	sourceBooks         = "books"
 	defaultJournalMisc  = "MISC"
@@ -77,13 +73,16 @@ const (
 	reportCacheEpochKey = "books:report_epoch:"
 )
 
+// AccountType is one of the account types below.
+type AccountType = string
+
 // Account types.
 const (
-	TypeAsset     = "asset"
-	TypeLiability = "liability"
-	TypeEquity    = "equity"
-	TypeIncome    = "income"
-	TypeExpense   = "expense"
+	TypeAsset     AccountType = "asset"
+	TypeLiability AccountType = "liability"
+	TypeEquity    AccountType = "equity"
+	TypeIncome    AccountType = "income"
+	TypeExpense   AccountType = "expense"
 )
 
 // AccountTypes in statement order.
@@ -102,33 +101,42 @@ func ValidAccountType(t string) bool {
 // DebitNormal reports whether accounts of type t carry a debit balance.
 func DebitNormal(t string) bool { return t == TypeAsset || t == TypeExpense }
 
+// JournalType is one of the journal types below.
+type JournalType = string
+
 // Journal types.
 const (
-	JournalSale     = "sale"
-	JournalPurchase = "purchase"
-	JournalBank     = "bank"
-	JournalCash     = "cash"
-	JournalWallet   = "wallet"
-	JournalCOD      = "cod"
-	JournalGeneral  = "general"
+	JournalSale     JournalType = "sale"
+	JournalPurchase JournalType = "purchase"
+	JournalBank     JournalType = "bank"
+	JournalCash     JournalType = "cash"
+	JournalWallet   JournalType = "wallet"
+	JournalCOD      JournalType = "cod"
+	JournalGeneral  JournalType = "general"
 )
+
+// InvoiceKind is an invoice's kind: a customer invoice or refund, a vendor bill or refund.
+type InvoiceKind = string
 
 // Invoice kinds.
 const (
-	KindOutInvoice = "out_invoice"
-	KindOutRefund  = "out_refund"
-	KindInInvoice  = "in_invoice"
-	KindInRefund   = "in_refund"
+	KindOutInvoice InvoiceKind = "out_invoice"
+	KindOutRefund  InvoiceKind = "out_refund"
+	KindInInvoice  InvoiceKind = "in_invoice"
+	KindInRefund   InvoiceKind = "in_refund"
 )
+
+// InvoiceState is one of the invoice states below.
+type InvoiceState = string
 
 // Invoice states.
 const (
-	InvDraft     = "draft"
-	InvPosted    = "posted"
-	InvPartial   = "partial"
-	InvPaid      = "paid"
-	InvCredited  = "credited"
-	InvCancelled = "cancelled"
+	InvDraft     InvoiceState = "draft"
+	InvPosted    InvoiceState = "posted"
+	InvPartial   InvoiceState = "partial"
+	InvPaid      InvoiceState = "paid"
+	InvCredited  InvoiceState = "credited"
+	InvCancelled InvoiceState = "cancelled"
 )
 
 // Payment methods (catalog spelling; contracts.PayCOD "cod" is accepted as an alias of cod_courier).
@@ -239,273 +247,6 @@ var (
 	ErrNoFXRate        = apperr.Unprocessable("fx_rate_missing", "no exchange rate for this currency and date")
 	ErrBankRecDisabled = apperr.Forbidden("bank_reconciliation_disabled", "bank reconciliation is disabled (flag books.bank_reconciliation)")
 )
-
-// --- dates and fiscal calendar ------------------------------------------------------------------------------
-
-// Date is a business date (YYYY-MM-DD, Asia/Dhaka calendar day). The zero value is "unset".
-type Date struct{ t time.Time }
-
-// DateOf returns the Dhaka calendar day of t.
-func DateOf(t time.Time) Date {
-	d := t.In(clock.Dhaka)
-	return Date{time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)}
-}
-
-// NewDate builds a date.
-func NewDate(y int, m time.Month, d int) Date { return Date{time.Date(y, m, d, 0, 0, 0, 0, time.UTC)} }
-
-// ParseDate parses YYYY-MM-DD.
-func ParseDate(s string) (Date, error) {
-	t, err := time.Parse("2006-01-02", strings.TrimSpace(s))
-	if err != nil {
-		return Date{}, fmt.Errorf("invalid date %q (want YYYY-MM-DD)", s)
-	}
-	return Date{t}, nil
-}
-
-// MustDate parses or panics (tests, seed).
-func MustDate(s string) Date {
-	d, err := ParseDate(s)
-	if err != nil {
-		panic(err)
-	}
-	return d
-}
-
-// IsZero reports an unset date.
-func (d Date) IsZero() bool { return d.t.IsZero() }
-
-// Time returns midnight UTC of the date (for pgx date columns).
-func (d Date) Time() time.Time { return d.t }
-
-// String renders YYYY-MM-DD.
-func (d Date) String() string {
-	if d.IsZero() {
-		return ""
-	}
-	return d.t.Format("2006-01-02")
-}
-
-// AddDays returns d + n days.
-func (d Date) AddDays(n int) Date { return Date{d.t.AddDate(0, 0, n)} }
-
-// Before / After / Equal compare calendar days.
-func (d Date) Before(o Date) bool { return d.t.Before(o.t) }
-func (d Date) After(o Date) bool  { return d.t.After(o.t) }
-func (d Date) Equal(o Date) bool  { return d.t.Equal(o.t) }
-
-// DaysUntil returns o − d in days.
-func (d Date) DaysUntil(o Date) int { return int(o.t.Sub(d.t).Hours() / 24) }
-
-// Year / Month / Day accessors.
-func (d Date) Year() int         { return d.t.Year() }
-func (d Date) Month() time.Month { return d.t.Month() }
-func (d Date) Day() int          { return d.t.Day() }
-func (d Date) EndOfMonth() Date {
-	return Date{time.Date(d.Year(), d.Month()+1, 0, 0, 0, 0, 0, time.UTC)}
-}
-func (d Date) StartOfMonth() Date { return NewDate(d.Year(), d.Month(), 1) }
-
-// MarshalJSON renders "YYYY-MM-DD" or null.
-func (d Date) MarshalJSON() ([]byte, error) {
-	if d.IsZero() {
-		return []byte("null"), nil
-	}
-	return []byte(`"` + d.String() + `"`), nil
-}
-
-// UnmarshalJSON accepts "YYYY-MM-DD", "" and null.
-func (d *Date) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(strings.TrimSpace(string(b)), `"`)
-	if s == "" || s == "null" {
-		*d = Date{}
-		return nil
-	}
-	p, err := ParseDate(s)
-	if err != nil {
-		return err
-	}
-	*d = p
-	return nil
-}
-
-// FiscalYear returns the start year of the fiscal year containing d for a fiscal year starting in
-// startMonth (BD: July → FY 2026-27 is labelled 2026).
-func FiscalYear(d Date, startMonth int) int {
-	if startMonth < 1 || startMonth > 12 {
-		startMonth = 1
-	}
-	if int(d.Month()) >= startMonth {
-		return d.Year()
-	}
-	return d.Year() - 1
-}
-
-// FiscalYearRange returns the first and last day of fiscal year fy.
-func FiscalYearRange(fy, startMonth int) (Date, Date) {
-	if startMonth < 1 || startMonth > 12 {
-		startMonth = 1
-	}
-	start := NewDate(fy, time.Month(startMonth), 1)
-	end := Date{start.t.AddDate(1, 0, -1)}
-	return start, end
-}
-
-// FiscalYearLabel renders "2026-27" (or "2026" for calendar fiscal years).
-func FiscalYearLabel(fy, startMonth int) string {
-	if startMonth == 1 {
-		return fmt.Sprint(fy)
-	}
-	return fmt.Sprintf("%d-%02d", fy, (fy+1)%100)
-}
-
-// Period is one monthly accounting period.
-type Period struct {
-	FiscalYear int
-	Name       string // "2026-11"
-	Start, End Date
-}
-
-// MonthlyPeriods returns the twelve monthly periods of fiscal year fy.
-func MonthlyPeriods(fy, startMonth int) []Period {
-	start, _ := FiscalYearRange(fy, startMonth)
-	out := make([]Period, 0, 12)
-	for i := 0; i < 12; i++ {
-		s := Date{start.t.AddDate(0, i, 0)}
-		out = append(out, Period{FiscalYear: fy, Name: s.t.Format("2006-01"), Start: s, End: s.EndOfMonth()})
-	}
-	return out
-}
-
-// FormatNumber renders a document number "SAL/2026/000123".
-func FormatNumber(series string, fy int, n int64, pad int) string {
-	if pad < 1 || pad > 12 {
-		pad = defaultSequencePad
-	}
-	return fmt.Sprintf("%s/%d/%0*d", series, fy, pad, n)
-}
-
-// --- money arithmetic ---------------------------------------------------------------------------------------
-
-// errOverflow is returned when an amount does not fit int64.
-var errOverflow = errors.New("books: amount overflow")
-
-// divRoundHalfAway returns round(n/d) with halves rounded away from zero (D-035). d must be > 0.
-func divRoundHalfAway(n, d *big.Int) (int64, error) {
-	if d.Sign() <= 0 {
-		return 0, errors.New("books: non-positive divisor")
-	}
-	q, r := new(big.Int).QuoRem(n, d, new(big.Int))
-	r2 := new(big.Int).Abs(r)
-	r2.Lsh(r2, 1)
-	if r2.Cmp(d) >= 0 {
-		if n.Sign() < 0 {
-			q.Sub(q, big.NewInt(1))
-		} else {
-			q.Add(q, big.NewInt(1))
-		}
-	}
-	if !q.IsInt64() {
-		return 0, errOverflow
-	}
-	return q.Int64(), nil
-}
-
-// MulDiv returns round(a × num / den), half away from zero.
-func MulDiv(a, num, den int64) (int64, error) {
-	n := new(big.Int).Mul(big.NewInt(a), big.NewInt(num))
-	return divRoundHalfAway(n, big.NewInt(den))
-}
-
-// TaxExclusive returns the tax on a tax-exclusive net amount: round(net × rate / 10000).
-func TaxExclusive(net int64, rateBps int) (int64, error) {
-	if rateBps <= 0 {
-		return 0, nil
-	}
-	return MulDiv(net, int64(rateBps), 10000)
-}
-
-// SplitInclusive splits a tax-inclusive gross amount into net and tax so that net + tax = gross exactly:
-// net = round(gross × 10000 / (10000 + rate)), tax = gross − net.
-func SplitInclusive(gross int64, rateBps int) (net, tax int64, err error) {
-	if rateBps <= 0 {
-		return gross, 0, nil
-	}
-	net, err = MulDiv(gross, 10000, int64(10000+rateBps))
-	if err != nil {
-		return 0, 0, err
-	}
-	return net, gross - net, nil
-}
-
-// Rate is an exchange rate with 8 decimal places (numeric(18,8)); 1 unit of the foreign currency = Rate
-// units of the base currency.
-type Rate int64
-
-// RateScale is the fixed-point scale of Rate.
-const RateScale = 100000000
-
-// RateOne is a 1:1 rate.
-const RateOne Rate = RateScale
-
-// ParseRate parses "110.25" (max 8 decimals, > 0).
-func ParseRate(s string) (Rate, error) {
-	s = strings.TrimSpace(s)
-	whole, frac, _ := strings.Cut(s, ".")
-	if whole == "" {
-		whole = "0"
-	}
-	if len(frac) > 8 {
-		if strings.TrimRight(frac[8:], "0") != "" {
-			return 0, fmt.Errorf("rate %q has more than 8 decimals", s)
-		}
-		frac = frac[:8]
-	}
-	for len(frac) < 8 {
-		frac += "0"
-	}
-	n, ok := new(big.Int).SetString(whole+frac, 10)
-	if !ok || n.Sign() <= 0 || !n.IsInt64() {
-		return 0, fmt.Errorf("invalid rate %q", s)
-	}
-	return Rate(n.Int64()), nil
-}
-
-// String renders the rate with 8 decimals trimmed ("110.25").
-func (r Rate) String() string {
-	w, f := int64(r)/RateScale, int64(r)%RateScale
-	if f == 0 {
-		return fmt.Sprint(w)
-	}
-	return strings.TrimRight(fmt.Sprintf("%d.%08d", w, f), "0")
-}
-
-// MarshalJSON encodes the rate as a decimal string (D-063: rates are decimal strings).
-func (r Rate) MarshalJSON() ([]byte, error) { return []byte(`"` + r.String() + `"`), nil }
-
-// UnmarshalJSON accepts "110.25" or 110.25.
-func (r *Rate) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(strings.TrimSpace(string(b)), `"`)
-	if s == "" || s == "null" {
-		*r = 0
-		return nil
-	}
-	p, err := ParseRate(s)
-	if err != nil {
-		return err
-	}
-	*r = p
-	return nil
-}
-
-// ToBase converts an amount in the foreign currency to base minor units (half away from zero). Both
-// currencies are assumed to have the same minor-unit exponent (BDT/USD/EUR: 2).
-func (r Rate) ToBase(amountMinor int64) (int64, error) {
-	if r <= 0 {
-		return 0, errors.New("books: rate must be positive")
-	}
-	return MulDiv(amountMinor, int64(r), RateScale)
-}
 
 // --- tax computation ------------------------------------------------------------------------------------------
 
@@ -726,6 +467,7 @@ type PostInput struct {
 	FXRate       Rate   // 0 = look up books.fx_rates (base currency: 1)
 	ReversalOf   *uuid.UUID
 	CreatedBy    string
+	BranchID     *uuid.UUID // the branch the entry is reported under; nil = the default branch (beta B1)
 	Lines        []PostLine
 	// Automated marks postings created by event handlers/ports: a locked date moves to the first open day
 	// (setting late_posting_policy = next_open_date) instead of failing.
@@ -822,109 +564,4 @@ func BaseAmounts(lines []PostLine, rate Rate) (debits, credits []int64, err erro
 		}
 	}
 	return debits, credits, nil
-}
-
-// --- aged buckets --------------------------------------------------------------------------------------------
-
-// AgeBucket names the aged-receivables bucket of an item `days` past due (≤ 0 = current).
-func AgeBucket(days int) string {
-	switch {
-	case days <= 0:
-		return "current"
-	case days <= 30:
-		return "1_30"
-	case days <= 60:
-		return "31_60"
-	case days <= 90:
-		return "61_90"
-	default:
-		return "90_plus"
-	}
-}
-
-// AgeBuckets in display order.
-var AgeBuckets = []string{"current", "1_30", "31_60", "61_90", "90_plus"}
-
-// --- bank matching -------------------------------------------------------------------------------------------
-
-// MatchCandidate is a ledger line that may match a statement line.
-type MatchCandidate struct {
-	JournalLineID uuid.UUID  `json:"journal_line_id"`
-	EntryID       uuid.UUID  `json:"entry_id"`
-	EntryNumber   string     `json:"entry_number"`
-	Date          Date       `json:"date"`
-	AmountMinor   int64      `json:"amount_minor"` // signed: + money in (debit on the bank account)
-	Ref           string     `json:"ref"`
-	Memo          string     `json:"memo"`
-	PartnerName   string     `json:"partner_name"`
-	PaymentID     *uuid.UUID `json:"payment_id,omitempty"`
-	Score         int        `json:"score"`
-	Reasons       []string   `json:"reasons"`
-}
-
-// ScoreMatch scores how well a ledger candidate matches a statement line (0–100). Amount equality (within
-// tolerance) is required; reference and partner hits and date proximity add confidence.
-func ScoreMatch(lineAmount int64, lineDate Date, lineRef, lineText, linePartner string, c *MatchCandidate, windowDays int, tolerance int64) bool {
-	diff := lineAmount - c.AmountMinor
-	if diff < 0 {
-		diff = -diff
-	}
-	if diff > tolerance || (lineAmount > 0) != (c.AmountMinor > 0) {
-		return false
-	}
-	days := lineDate.DaysUntil(c.Date)
-	if days < 0 {
-		days = -days
-	}
-	if days > windowDays {
-		return false
-	}
-	score := 50
-	c.Reasons = []string{"amount"}
-	if diff == 0 {
-		score += 5
-	}
-	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
-	ref := norm(c.Ref)
-	hay := norm(lineRef + " " + lineText)
-	if ref != "" && len(ref) >= 4 && strings.Contains(hay, ref) {
-		score += 30
-		c.Reasons = append(c.Reasons, "reference")
-	} else if nr := norm(lineRef); nr != "" && len(nr) >= 4 && strings.Contains(norm(c.Ref+" "+c.Memo+" "+c.EntryNumber), nr) {
-		score += 25
-		c.Reasons = append(c.Reasons, "reference")
-	}
-	if p := norm(c.PartnerName); p != "" && len(p) >= 3 && (strings.Contains(norm(linePartner+" "+lineText), p)) {
-		score += 5
-		c.Reasons = append(c.Reasons, "partner")
-	}
-	if windowDays > 0 {
-		score += 10 * (windowDays - days) / windowDays
-	} else {
-		score += 10
-	}
-	if days == 0 {
-		c.Reasons = append(c.Reasons, "same_day")
-	}
-	if score > 100 {
-		score = 100
-	}
-	c.Score = score
-	return true
-}
-
-// orDate returns d, or def when d is unset.
-func orDate(d, def Date) Date {
-	if d.IsZero() {
-		return def
-	}
-	return d
-}
-
-// max of two dates.
-func maxDate(a, b Date) Date {
-	if a.After(b) {
-		return a
-	}
-	return b
 }

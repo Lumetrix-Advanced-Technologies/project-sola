@@ -14,6 +14,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func fieldCodes(rec *httptest.ResponseRecorder) map[string]string {
@@ -36,9 +38,7 @@ func (h *harness) lastPayload(t *testing.T) string {
 		return tx.QueryRow(context.Background(), `SELECT payload::text, coalesce(phone_hmac, '') FROM checkout.submissions
 			ORDER BY submitted_at DESC, id DESC LIMIT 1`).Scan(&payload, &hmac)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return payload + " phone_hmac=" + hmac
 }
 
@@ -70,7 +70,7 @@ func setupAU(t *testing.T) (*onlineHarness, *fakeShipping) {
 func TestInternationalCheckoutPage(t *testing.T) {
 	h, _ := setupAU(t)
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if len(page.Districts) != 0 || len(page.Divisions) != 0 || page.Delivery != nil {
 		t.Fatalf("an AU page lists Bangladesh's districts / Dhaka zones: %d districts, delivery %+v", len(page.Districts), page.Delivery)
 	}
@@ -87,11 +87,11 @@ func TestInternationalCheckoutPage(t *testing.T) {
 	}
 
 	// the quote knows the delivery without an address: the flat rate, or nothing for pickup
-	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{}), 200)
+	q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{}), 200)
 	if !q.DeliveryKnown || q.Totals.DeliveryMinor != 995 || q.Totals.TotalMinor != 189000+995 || q.DeliveryMethod != "ship" || q.District != "" {
 		t.Fatalf("ship quote = %+v", q)
 	}
-	q = mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"delivery_method": "pickup"}), 200)
+	q = testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"delivery_method": "pickup"}), 200)
 	if !q.DeliveryKnown || q.Totals.DeliveryMinor != 0 || q.DeliveryMethod != "pickup" {
 		t.Fatalf("pickup quote = %+v", q)
 	}
@@ -107,7 +107,7 @@ func TestInternationalCheckoutPage(t *testing.T) {
 	// Bangladesh is unchanged: districts, Dhaka zones, a required mobile, no pickup
 	h.inCountry("BD")
 	_, tok = h.issue(t, h.cart(cl(h.hoodie, 1)))
-	page = mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page = testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if len(page.Districts) != 64 || page.Delivery == nil || page.Shipping != nil || page.AddressForm == nil ||
 		page.AddressForm.Model != "bd_district" || !page.AddressForm.PhoneRequired || len(page.AddressForm.Countries) != 0 {
 		t.Fatalf("BD page = %d districts, delivery %+v, shipping %+v, form %+v", len(page.Districts), page.Delivery, page.Shipping, page.AddressForm)
@@ -130,7 +130,7 @@ func TestInternationalPageOffersPickupBeforeAVariantIsPicked(t *testing.T) {
 	h, _ := setupAU(t)
 	tpl, vs := h.cat.addTemplate("AU-KURTI-030", "Cotton Kurti", 9500, "S", "M")
 	_, tok := h.issue(t, h.cart(cl(tpl, 1)))
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if len(page.Lines) != 1 || !page.Lines[0].VariantRequired {
 		t.Fatalf("template line = %+v", page.Lines)
 	}
@@ -138,7 +138,7 @@ func TestInternationalPageOffersPickupBeforeAVariantIsPicked(t *testing.T) {
 		sh.Currency != "AUD" || sh.Method != "" {
 		t.Fatalf("shipping before the variant is picked = %+v", page.Shipping)
 	}
-	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"delivery_method": "pickup",
+	q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"delivery_method": "pickup",
 		"lines": []any{map[string]any{"product_id": vs[1].ID, "qty": "1"}}}), 200)
 	if !q.DeliveryKnown || q.DeliveryMethod != "pickup" || q.Totals.DeliveryMinor != 0 {
 		t.Fatalf("pickup quote after the pick = %+v", q)
@@ -146,7 +146,7 @@ func TestInternationalPageOffersPickupBeforeAVariantIsPicked(t *testing.T) {
 
 	// over the free-shipping threshold, the page's own estimate is already free (the quote has the last word)
 	_, tok = h.issue(t, h.cart(cl(tpl, 3)))
-	if sh := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200).Shipping; sh == nil || sh.ShipMinor != 0 {
+	if sh := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200).Shipping; sh == nil || sh.ShipMinor != 0 {
 		t.Fatalf("shipping over the threshold before the pick = %+v", sh)
 	}
 }
@@ -161,13 +161,13 @@ func TestInternationalPageWithoutTheShippingPolicy(t *testing.T) {
 	sh.err = apperr.Unavailable("workspace_unavailable", "the workspace's address and delivery model could not be read; try again")
 	sh.mu.Unlock()
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	f := page.AddressForm
 	if len(page.Districts) != 0 || page.Delivery != nil || f == nil || f.Model != "international" || f.Country != "AU" ||
 		len(f.Countries) != 1 || f.Countries[0].Country != "AU" || page.Shipping == nil || page.Shipping.Pickup {
 		t.Fatalf("AU page without the shipping policy: %d districts, form %+v, shipping %+v", len(page.Districts), f, page.Shipping)
 	}
-	mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", auSubmit()), 201)
+	testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", auSubmit()), 201)
 	if a := h.ord.created[len(h.ord.created)-1].In.ShippingAddress; a.Country != "AU" || a.City != "Sydney" {
 		t.Fatalf("AU order input = %+v", a)
 	}
@@ -211,7 +211,7 @@ func TestInternationalCheckoutSubmit(t *testing.T) {
 	}
 
 	// no phone: the order is placed, shipped to the Australian address, the state stored as its code
-	res := mustJSON[checkout.SubmitResult](t, post(auSubmit()), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, post(auSubmit()), 201)
 	call := h.ord.created[len(h.ord.created)-1].In
 	a := call.ShippingAddress
 	if a.Country != "AU" || a.Line1 != "1 George Street" || a.Line2 != "Level 3" || a.City != "Sydney" || a.Region != "NSW" || a.PostCode != "2000" ||
@@ -225,7 +225,7 @@ func TestInternationalCheckoutSubmit(t *testing.T) {
 	if p := h.lastPayload(t); !strings.Contains(p, `"region": "NSW"`) || strings.Contains(p, "George") || !strings.HasSuffix(p, "phone_hmac=") {
 		t.Fatalf("payload = %s", h.lastPayload(t))
 	}
-	st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+	st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 	if st.DeliveryMethod != "ship" || st.DeliveryCity != "Sydney" || st.DeliveryRegion != "NSW" || st.DeliveryCountry != "AU" || st.DeliveryDistrict != "" {
 		t.Fatalf("status = %+v", st)
 	}
@@ -233,20 +233,20 @@ func TestInternationalCheckoutSubmit(t *testing.T) {
 	// New Zealand is shipped to (no known rules: free-text region); a phone in the international form is kept as given
 	nz := with(auSubmit(), map[string]any{"phone": "+61 412 345 678",
 		"address": map[string]any{"country": "NZ", "line1": "1 Queen Street", "city": "Auckland", "post_code": "1010"}})
-	mustJSON[checkout.SubmitResult](t, post(nz), 201)
+	testkit.StatusJSON[checkout.SubmitResult](t, post(nz), 201)
 	if c := h.ord.created[len(h.ord.created)-1].In; c.Customer.Phone != "+61412345678" || c.ShippingAddress.Country != "NZ" {
 		t.Fatalf("NZ order input = %+v", c)
 	}
 
 	// pickup: no address is asked for; the order is collected and free; a phone in its national form is read in the
 	// workspace's country
-	res = mustJSON[checkout.SubmitResult](t, post(map[string]any{"name": "Olivia Brown", "payment_method": "cod", "delivery_method": "pickup",
+	res = testkit.StatusJSON[checkout.SubmitResult](t, post(map[string]any{"name": "Olivia Brown", "payment_method": "cod", "delivery_method": "pickup",
 		"phone": "0412 345 678"}), 201)
 	if c := h.ord.created[len(h.ord.created)-1].In; c.DeliveryMethod != contracts.DeliveryPickup || !c.ShippingAddress.IsZero() ||
 		res.Totals.DeliveryMinor != 0 || c.Customer.Phone != "+61412345678" {
 		t.Fatalf("pickup order input = %+v (totals %+v)", c, res.Totals)
 	}
-	st = mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+	st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 	if st.DeliveryMethod != "pickup" || st.DeliveryCity != "" {
 		t.Fatalf("pickup status = %+v", st)
 	}
@@ -270,16 +270,16 @@ func TestInternationalDraftKeepsItsDeliveryMethod(t *testing.T) {
 	o.ShippingAddress, o.DeliveryMethod, o.Totals.Delivery = contracts.Address{}, contracts.DeliveryPickup, money.BDT(0)
 	h.ord.mu.Unlock()
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkCheckout, OrderID: &d.ID, Channel: contracts.ChannelMessenger})
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if page.Shipping == nil || page.Shipping.Method != "pickup" || !page.Shipping.Pickup || page.QuoteErr != nil {
 		t.Fatalf("pickup draft page: shipping %+v, problem %+v", page.Shipping, page.QuoteErr)
 	}
-	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"delivery_method": "ship"}), 200)
+	q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"delivery_method": "ship"}), 200)
 	if q.DeliveryMethod != "pickup" || !q.DeliveryKnown {
 		t.Fatalf("pickup draft quote = %+v", q)
 	}
 	before := len(h.ord.addrs)
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", map[string]any{}), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", map[string]any{}), 201)
 	if res.Outcome != checkout.OutcomeUpdated || len(h.ord.addrs) != before {
 		t.Fatalf("pickup draft confirm: %+v (address updates %d → %d)", res, before, len(h.ord.addrs))
 	}
@@ -297,7 +297,7 @@ func TestInternationalSavedDetailsAndDraftWithoutPhone(t *testing.T) {
 		in := h.cart(cl(h.hoodie, 1))
 		in.ContactID = &ct.ID
 		_, tok := h.issue(t, in)
-		return mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200).Prefill, tok
+		return testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200).Prefill, tok
 	}
 	if p, _ := prefill(&contracts.Address{Line1: "Flat 4B, Green Road", Area: "Farmgate", District: "Dhaka"}); p == nil || p.HasAddress || p.Address != nil || !p.HasPhone {
 		t.Fatalf("a saved Bangladeshi address on an AU page: %+v", p)
@@ -310,7 +310,7 @@ func TestInternationalSavedDetailsAndDraftWithoutPhone(t *testing.T) {
 		strings.Contains(p.Address.Line1Hint, "Pitt") {
 		t.Fatalf("a saved Australian address: %+v", p)
 	}
-	mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", map[string]any{"payment_method": "cod"}), 201)
+	testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", map[string]any{"payment_method": "cod"}), 201)
 	if c := h.ord.created[len(h.ord.created)-1].In; c.ShippingAddress.Line1 != "5 Pitt Street" || c.ShippingAddress.Country != "AU" || c.Customer.Phone != "+61412345678" {
 		t.Fatalf("kept saved details = %+v", c)
 	}
@@ -321,11 +321,11 @@ func TestInternationalSavedDetailsAndDraftWithoutPhone(t *testing.T) {
 		t.Fatalf("staff link for a phone-less AU draft: %d %s", rec.Code, rec.Body)
 	}
 	_, tok = h.issue(t, contracts.LinkInput{Purpose: contracts.LinkCheckout, OrderID: &d.ID, Channel: contracts.ChannelMessenger})
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if page.QuoteErr != nil || page.Shipping == nil || page.Prefill == nil || page.Prefill.HasAddress {
 		t.Fatalf("phone-less AU draft page: problem %+v, shipping %+v, prefill %+v", page.QuoteErr, page.Shipping, page.Prefill)
 	}
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", auSubmit()), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", auSubmit()), 201)
 	if res.Outcome != checkout.OutcomeUpdated || h.ord.addrs[len(h.ord.addrs)-1].Addr.City != "Sydney" {
 		t.Fatalf("phone-less AU draft confirm: %+v (address %+v)", res, h.ord.addrs[len(h.ord.addrs)-1])
 	}
@@ -337,7 +337,7 @@ func TestInternationalSavedDetailsAndDraftWithoutPhone(t *testing.T) {
 		t.Fatalf("staff link for a phone-less BD draft: %d %s", rec.Code, rec.Body)
 	}
 	_, tok = h.issue(t, contracts.LinkInput{Purpose: contracts.LinkCheckout, OrderID: &d.ID, Channel: contracts.ChannelMessenger})
-	if page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200); page.QuoteErr == nil || page.QuoteErr.Code != "order_phone_missing" {
+	if page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200); page.QuoteErr == nil || page.QuoteErr.Code != "order_phone_missing" {
 		t.Fatalf("phone-less BD draft page: %+v", page.QuoteErr)
 	}
 }

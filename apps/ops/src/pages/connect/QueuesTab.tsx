@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRightLeft, Ban, CheckCircle2, Hand, Landmark, RefreshCw, XCircle } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, DataTable, DateTime, Field, IconButton, Select, Tooltip, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, DataTable, DateTime, IconButton, SelectField, Tooltip, useToast, type Column } from '@owletly/ui'
 import { ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { deskKeys, runAction, useReadAction } from '../../lib/actions'
@@ -104,9 +104,7 @@ function AssistRequests() {
         description="Merchants who asked the team to help connect a shop (WooCommerce self-serve first, NEW-22). Contact the owner, connect with them, then mark it done with a note the merchant reads. To connect a WooCommerce shop for them by hand, switch the workspace’s woocommerce_shop_code setting off for that session."
         aside={
           <div className="flex items-end gap-2">
-            <Field label="Show" className="w-36">
-              <Select size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={ASSIST_FILTERS} />
-            </Field>
+            <SelectField label="Show" fieldClassName="w-36" size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={ASSIST_FILTERS} />
             <Tooltip content="Read the requests again (an audited action)">
               <IconButton aria-label="Refresh the assist requests" loading={q.isFetching} disabled={!canRun} onClick={() => void q.refetch()}>
                 <RefreshCw />

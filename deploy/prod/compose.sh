@@ -9,7 +9,8 @@
 #   deploy/prod/sms/compose.yml    the SMS gateway
 # The local model server (deploy/ai/compose.ai.yml, the AI engineer's) is its OWN compose project on this stack's
 # backend network (OWLETLY_NETWORK): `deploy/prod/compose.sh ai up -d llm` runs it with the profile named by
-# OWLETLY_AI_PROFILE in the env file (deploy/ai/profiles/<profile>.env).
+# OWLETLY_AI_PROFILE in the env file (deploy/ai/profiles/<profile>.env). The voice gateway (deploy/voice/compose.voice.yml,
+# beta A13) is one too: `deploy/prod/compose.sh voice build && deploy/prod/compose.sh voice up -d` (kb/runbooks/voice.md).
 # The server profile (OWLETLY_SERVER_PROFILE in the env file: small, the default, or large; deploy/prod/profiles/) is read
 # BEFORE the env file: it sets the memory limits and Postgres settings, and any value in the env file wins over it.
 # OWLETLY_ENV_FILE picks another env file and OWLETLY_COMPOSE_PROJECT another project name (the rehearsal uses both,
@@ -51,6 +52,13 @@ if [ "${1:-}" = ai ]; then
   network="$(get OWLETLY_NETWORK)"
   export OWLETLY_NETWORK="${network:-owletly}"
   exec docker compose --project-name "${project}-ai" --env-file "$ai_env" -f "$here/../ai/compose.ai.yml" "$@"
+fi
+
+if [ "${1:-}" = voice ]; then
+  shift
+  network="$(get OWLETLY_NETWORK)"
+  export OWLETLY_NETWORK="${network:-owletly}"
+  exec docker compose --project-name "${project}-voice" --env-file "$env_file" -f "$here/../voice/compose.voice.yml" "$@"
 fi
 
 server_profile="$(get OWLETLY_SERVER_PROFILE || true)"

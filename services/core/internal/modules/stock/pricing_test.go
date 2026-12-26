@@ -298,3 +298,103 @@ func TestValidUntilOfAHiddenProductSkipsStoreWideEvents(t *testing.T) {
 		t.Fatalf("priced off-season product: valid_until=%v", q.ValidUntil)
 	}
 }
+
+// Branch precedence vectors (public beta B7): at a branch its price is the regular price (season, off-season and
+// events apply on top of it), only workspace-wide events and those limited to the branch apply, a quote without a
+// branch (the online channels) never sees a branch price or a branch event, and between events of the same priority
+// and scope specificity the branch-limited one wins at its branches.
+func TestBranchQuotePrecedence(t *testing.T) {
+	jan := dhaka(2027, 1, 15, 12)
+	jun := dhaka(2027, 6, 15, 12)
+	gulshan := uuid.MustParse("00000000-0000-7000-8000-0000000000b1")
+	ctg := uuid.MustParse("00000000-0000-7000-8000-0000000000b2")
+	notSeasonal := pricingProduct{ID: pid, ParentID: &parentID, CategoryPath: []uuid.UUID{catID, catRoot}, ListPriceMinor: 245000,
+		Currency: "BDT", OffSeasonBehavior: contracts.OffSeasonPrice}
+	at := func(ids ...uuid.UUID) func(PriceEvent) PriceEvent {
+		return func(e PriceEvent) PriceEvent { e.BranchIDs = ids; return e }
+	}
+	eidStart, eidEnd := dhaka(2027, 6, 1, 0), dhaka(2027, 6, 20, 0)
+	bp := func(v int64) *int64 { return &v }
+	cases := []struct {
+		name        string
+		p           pricingProduct
+		branch      *uuid.UUID
+		branchPrice *int64
+		events      []PriceEvent
+		at          time.Time
+		price, list int64
+		rule        string
+		detail      string
+	}{
+		{"no branch: list price", notSeasonal, nil, bp(199000), nil, jun, 245000, 245000, contracts.RuleBase, "regular price"},
+		{"branch price beats the product price", notSeasonal, &gulshan, bp(199000), nil, jun, 199000, 199000, contracts.RuleBase, "branch price"},
+		{"branch without a price: the product price", notSeasonal, &ctg, nil, nil, jun, 245000, 245000, contracts.RuleBase, "regular price"},
+		{"in season at a branch: the branch price", winter(contracts.OffSeasonPrice), &gulshan, bp(139000), nil, jan, 139000, 139000,
+			contracts.RuleSeason, ""},
+		{"off season at a branch: the off-season price still applies", winter(contracts.OffSeasonPrice), &gulshan, bp(139000), nil, jun,
+			115000, 139000, contracts.RuleOffSeason, ""},
+		{"percent event applies on the branch price", notSeasonal, &gulshan, bp(200000),
+			[]PriceEvent{ev("eid", ScopeAll, nil, 0, eidStart, eidEnd, 1000)}, jun, 180000, 200000, "event:eid", ""},
+		{"branch event applies at its branch", notSeasonal, &gulshan, nil,
+			[]PriceEvent{at(gulshan)(ev("gulshan_week", ScopeAll, nil, 0, eidStart, eidEnd, 2000))}, jun, 196000, 245000, "event:gulshan_week", ""},
+		{"branch event skipped at another branch", notSeasonal, &ctg, nil,
+			[]PriceEvent{at(gulshan)(ev("gulshan_week", ScopeAll, nil, 0, eidStart, eidEnd, 2000))}, jun, 245000, 245000, contracts.RuleBase, ""},
+		{"branch event never reaches an online quote", notSeasonal, nil, nil,
+			[]PriceEvent{at(gulshan, ctg)(ev("outlets", ScopeAll, nil, 50, eidStart, eidEnd, 2000))}, jun, 245000, 245000, contracts.RuleBase, ""},
+		{"same priority and scope: the branch event wins", notSeasonal, &gulshan, nil, []PriceEvent{
+			ev("eid", ScopeAll, nil, 0, eidStart, eidEnd, 1000),
+			at(gulshan)(ev("gulshan_eid", ScopeAll, nil, 0, eidStart, eidEnd, 1500))}, jun, 208300, 245000, "event:gulshan_eid", ""},
+		{"same priority: a more specific workspace event beats a branch store-wide one", notSeasonal, &gulshan, nil, []PriceEvent{
+			ev("panjabi", ScopeProduct, &pid, 0, eidStart, eidEnd, 500),
+			at(gulshan)(ev("gulshan_all", ScopeAll, nil, 0, eidStart, eidEnd, 3000))}, jun, 232800, 245000, "event:panjabi", ""},
+		{"higher priority workspace event beats the branch event", notSeasonal, &gulshan, nil, []PriceEvent{
+			ev("mega", ScopeAll, nil, 10, eidStart, eidEnd, 3000),
+			at(gulshan)(ev("gulshan_eid", ScopeProduct, &pid, 0, eidStart, eidEnd, 1500))}, jun, 171500, 245000, "event:mega", ""},
+		{"fixed-price branch event over a branch price", notSeasonal, &gulshan, bp(199000), []PriceEvent{func() PriceEvent {
+			e := at(gulshan)(ev("flash", ScopeProduct, &pid, 0, eidStart, eidEnd, 1))
+			e.PercentOffBPS, e.PriceMinor = nil, bp(149000)
+			return e
+		}()}, jun, 149000, 199000, "event:flash", ""},
+		{"store-wide branch event does not un-hide", winter(contracts.OffSeasonHide), &gulshan, bp(139000),
+			[]PriceEvent{at(gulshan)(ev("gulshan_all", ScopeAll, nil, 0, eidStart, eidEnd, 1000))}, jun, 139000, 139000, contracts.RuleOffSeason, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			q := computeBranchQuote(c.p, c.branch, c.branchPrice, c.events, c.at, clock.Dhaka, 100)
+			if q.Price.Minor != c.price || q.ListPrice.Minor != c.list || q.Rule != c.rule || (c.detail != "" && q.Detail != c.detail) {
+				t.Fatalf("got price=%d list=%d rule=%q detail=%q; want %d %d %q %q", q.Price.Minor, q.ListPrice.Minor, q.Rule, q.Detail,
+					c.price, c.list, c.rule, c.detail)
+			}
+			if (c.branch == nil) != (q.BranchID == nil) || (c.branch != nil && *q.BranchID != *c.branch) {
+				t.Fatalf("quote branch = %v, want %v", q.BranchID, c.branch)
+			}
+		})
+	}
+}
+
+// A branch event's boundaries bound a branch quote's valid_until; they never bound an online quote.
+func TestBranchQuoteValidUntil(t *testing.T) {
+	gulshan := uuid.MustParse("00000000-0000-7000-8000-0000000000b1")
+	p := pricingProduct{ID: pid, ListPriceMinor: 100000, Currency: "BDT", OffSeasonBehavior: contracts.OffSeasonPrice}
+	e := ev("gulshan_week", ScopeAll, nil, 0, dhaka(2027, 6, 1, 0), dhaka(2027, 6, 8, 0), 1000)
+	e.BranchIDs = []uuid.UUID{gulshan}
+	now := dhaka(2027, 5, 20, 12)
+	if q := computeBranchQuote(p, &gulshan, nil, []PriceEvent{e}, now, clock.Dhaka, 100); q.ValidUntil == nil || !q.ValidUntil.Equal(e.StartsAt) {
+		t.Fatalf("branch quote valid_until = %v, want %v", q.ValidUntil, e.StartsAt)
+	}
+	if q := computeBranchQuote(p, nil, nil, []PriceEvent{e}, now, clock.Dhaka, 100); q.ValidUntil != nil {
+		t.Fatalf("online quote valid_until = %v, want none", q.ValidUntil)
+	}
+}
+
+func TestNormalizeBranchIDs(t *testing.T) {
+	a := uuid.MustParse("00000000-0000-7000-8000-0000000000b2")
+	b := uuid.MustParse("00000000-0000-7000-8000-0000000000b1")
+	got := normalizeBranchIDs([]uuid.UUID{a, b, a, uuid.Nil})
+	if len(got) != 2 || got[0] != b || got[1] != a {
+		t.Fatalf("normalizeBranchIDs = %v", got)
+	}
+	if got := normalizeBranchIDs(nil); got == nil || len(got) != 0 {
+		t.Fatalf("nil = %#v, want an empty list", got)
+	}
+}

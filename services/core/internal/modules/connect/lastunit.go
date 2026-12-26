@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -55,37 +56,40 @@ import (
 //     where owletly hears of the order first. A product reaching its safety buffer or 0 is pushed at once, no
 //     debounce, to every channel in one transaction (ProductsChanged).
 
+// luStatus is one of the constants below.
+type luStatus = string
+
 const (
 	JobCancelLosing        = "connect.cancel_losing_order"
 	FlagLastUnitAutoCancel = "connect.last_unit_auto_cancel"
 
-	luPending    = "pending_approval"
-	luCancelling = "cancelling"
-	luCancelled  = "cancelled"
-	luKept       = "kept"
-	luFailed     = "failed"
+	luPending    luStatus = "pending_approval"
+	luCancelling luStatus = "cancelling"
+	luCancelled  luStatus = "cancelled"
+	luKept       luStatus = "kept"
+	luFailed     luStatus = "failed"
 )
 
 // LastUnitDecision is one contest for a last unit.
 type LastUnitDecision struct {
-	ID                uuid.UUID `json:"id"`
-	ProductID         uuid.UUID `json:"product_id"`
-	WinnerOrderID     uuid.UUID `json:"winner_order_id"`
-	LoserOrderID      uuid.UUID `json:"loser_order_id"`
-	LoserLinkID       uuid.UUID `json:"loser_link_id"`
-	LoserConnectionID uuid.UUID `json:"loser_connection_id"`
-	LoserPlatform     string    `json:"loser_platform"`
-	LoserExternalID   string    `json:"loser_external_order_id"`
+	ID                uuid.UUID         `json:"id"`
+	ProductID         uuid.UUID         `json:"product_id"`
+	WinnerOrderID     uuid.UUID         `json:"winner_order_id"`
+	LoserOrderID      uuid.UUID         `json:"loser_order_id"`
+	LoserLinkID       uuid.UUID         `json:"loser_link_id"`
+	LoserConnectionID uuid.UUID         `json:"loser_connection_id"`
+	LoserPlatform     commerce.Platform `json:"loser_platform"`
+	LoserExternalID   string            `json:"loser_external_order_id"`
 	// LoserNumber is the losing order's number on its channel (what the owner looks up there; "" when the channel
 	// has none); Winner* name the order that kept the unit the same way.
-	LoserNumber      string     `json:"loser_order_number"`
-	WinnerPlatform   string     `json:"winner_platform"`
-	WinnerExternalID string     `json:"winner_external_order_id"`
-	WinnerNumber     string     `json:"winner_order_number"`
-	Rule             string     `json:"rule"`   // arrival | channel_time | channel_order
-	Action           string     `json:"action"` // auto_cancel | owner_approval
-	Status           string     `json:"status"` // pending_approval | cancelling | cancelled | kept | failed
-	CancelOnChannel  string     `json:"cancel_on_channel,omitempty"`
+	LoserNumber      string     `json:"loser_order_number" ts:"?"`
+	WinnerPlatform   string     `json:"winner_platform" ts:"? '' | 'aliexpress' | 'amazon' | 'daraz' | 'google_merchant' | 'meta_catalog' | 'shopify' | 'whop' | 'woocommerce'"`
+	WinnerExternalID string     `json:"winner_external_order_id" ts:"?"`
+	WinnerNumber     string     `json:"winner_order_number" ts:"?"`
+	Rule             string     `json:"rule" ts:"'arrival' | 'channel_order' | 'channel_time'"` // arrival | channel_time | channel_order
+	Action           string     `json:"action" ts:"'auto_cancel' | 'owner_approval'"`           // auto_cancel | owner_approval
+	Status           luStatus   `json:"status"`                                                 // pending_approval | cancelling | cancelled | kept | failed
+	CancelOnChannel  string     `json:"cancel_on_channel,omitempty" ts:"'' | 'by_hand' | 'done' | 'failed'"`
 	Error            string     `json:"error,omitempty"`
 	DecidedBy        string     `json:"decided_by,omitempty"`
 	DecidedAt        *time.Time `json:"decided_at,omitempty"`
@@ -178,25 +182,17 @@ func (s *service) contestLastUnit(ctx context.Context, tid uuid.UUID, c Connecti
 		lookback := time.Duration(cfg.lastUnitLookbackHours()) * time.Hour
 		// only ANOTHER channel's orders: an earlier order of the same connection holding the product is not a second
 		// channel selling the last unit (the shortfall has another cause; the owner decides)
-		rows, err := tx.Query(ctx, `SELECT l.id, l.connection_id, l.order_id, coalesce(l.placed_at, l.created_at), l.created_at,
+		cands, err = db.All(ctx, tx, func(row pgx.Row) (k contender, err error) {
+			err = row.Scan(&k.LinkID, &k.ConnectionID, &k.OrderID, &k.PlacedAt, &k.ArrivedAt, &k.ExternalID, &k.Platform, &k.Number)
+			return k, err
+		}, `SELECT l.id, l.connection_id, l.order_id, coalesce(l.placed_at, l.created_at), l.created_at,
 				l.external_order_id, cn.platform, l.external_number
 			FROM connect.order_links l JOIN connect.connections cn ON cn.id = l.connection_id
 			WHERE l.state = 'imported' AND l.order_id IS NOT NULL AND l.order_id <> $1 AND l.created_at BETWEEN $2 AND $3
 			  AND l.connection_id <> $4
 			  AND NOT EXISTS (SELECT 1 FROM connect.last_unit_decisions d WHERE d.loser_order_id = l.order_id)
 			ORDER BY l.created_at DESC, l.id LIMIT 50`, orderID, self.CreatedAt.Add(-lookback), self.CreatedAt, c.ID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var k contender
-			if err := rows.Scan(&k.LinkID, &k.ConnectionID, &k.OrderID, &k.PlacedAt, &k.ArrivedAt, &k.ExternalID, &k.Platform, &k.Number); err != nil {
-				return err
-			}
-			cands = append(cands, k)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		return err
 	}
@@ -324,12 +320,10 @@ func (s *service) runCancelLosing(ctx context.Context, j jobs.Job) error {
 	}
 	tid := *j.TenantID
 	ctx = audit.WithActor(ctx, audit.System("connect:last_unit"))
-	var d LastUnitDecision
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		d, err = scanLU(tx.QueryRow(ctx, `SELECT `+luCols+luFrom+` WHERE d.id=$1`, in.DecisionID))
-		return err
-	}); err != nil {
+	d, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (LastUnitDecision, error) {
+		return scanLU(tx.QueryRow(ctx, `SELECT `+luCols+luFrom+` WHERE d.id=$1`, in.DecisionID))
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -450,24 +444,10 @@ func (s *service) failLastUnit(ctx context.Context, tid uuid.UUID, d LastUnitDec
 
 // ListLastUnit lists the workspace's last-unit decisions (newest first; status filter optional).
 func (s *service) ListLastUnit(ctx context.Context, tid uuid.UUID, status string) ([]LastUnitDecision, error) {
-	out := []LastUnitDecision{}
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+luCols+luFrom+` WHERE ($1 = '' OR d.status = $1)
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]LastUnitDecision, error) {
+		return db.AllOrEmpty(ctx, tx, scanLU, `SELECT `+luCols+luFrom+` WHERE ($1 = '' OR d.status = $1)
 			ORDER BY d.created_at DESC, d.id DESC LIMIT 200`, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			d, err := scanLU(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, d)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // DecideLastUnit is the owner's answer on a decision waiting for approval: approve (cancel the losing order) or keep.
@@ -634,12 +614,10 @@ func (s *service) lastUnitsReached(ctx context.Context, tid uuid.UUID, pids []uu
 	if err != nil {
 		return false
 	}
-	var safety map[uuid.UUID]int64
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		safety, err = safetyBuffers(ctx, tx, pids)
-		return err
-	}); err != nil {
+	safety, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (map[uuid.UUID]int64, error) {
+		return safetyBuffers(ctx, tx, pids)
+	})
+	if err != nil {
 		return false
 	}
 	for _, p := range pids {
@@ -664,60 +642,34 @@ func (m *Module) listLastUnit(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid status", apperr.Field("status", "invalid", "pending_approval, cancelling, cancelled, kept or failed"))
 	}
 	v, err := m.svc.ListLastUnit(r.Context(), tid, st)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }
 
 func (m *Module) decideLastUnit(approve bool) func(w http.ResponseWriter, r *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, err := tenant(r)
-		if err != nil {
-			return err
-		}
-		id, err := idParam(r)
-		if err != nil {
-			return err
-		}
 		var in struct {
 			Note string `json:"note"`
 		}
-		if r.ContentLength != 0 {
-			if err := httpx.Decode(r, &in); err != nil {
-				return err
-			}
-		}
-		v, err := m.svc.DecideLastUnit(r.Context(), tid, id, approve, in.Note)
+		tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
 		if err != nil {
 			return err
 		}
-		return httpx.OK(w, v)
+		v, err := m.svc.DecideLastUnit(r.Context(), tid, id, approve, in.Note)
+		return httpx.Reply(w, v, err)
 	}
 }
 
 func (m *Module) getSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.URLParamUUID(r, "product_id")
+	tid, pid, err := httpx.TenantAndParam(r, "product_id")
 	if err != nil {
 		return err
 	}
 	v, err := m.svc.GetSafetyBuffer(r.Context(), tid, pid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) putSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.URLParamUUID(r, "product_id")
+	tid, pid, err := httpx.TenantAndParam(r, "product_id")
 	if err != nil {
 		return err
 	}
@@ -728,8 +680,5 @@ func (m *Module) putSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.SetSafetyBuffer(r.Context(), tid, pid, in.SafetyQty)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

@@ -10,12 +10,15 @@ import (
 	"time"
 )
 
+// Status is one of the status values below.
+type Status = string
+
 // Status values.
 const (
-	StatusOK       = "ok"
-	StatusDegraded = "degraded"
-	StatusDown     = "down"
-	StatusDisabled = "disabled" // dependency not configured (e.g. no NATS URL)
+	StatusOK       Status = "ok"
+	StatusDegraded Status = "degraded"
+	StatusDown     Status = "down"
+	StatusDisabled Status = "disabled" // dependency not configured (e.g. no NATS URL)
 )
 
 // Info is static process information.
@@ -37,7 +40,7 @@ type Probe struct {
 
 // Component is one probe's result.
 type Component struct {
-	Status    string `json:"status"`
+	Status    Status `json:"status"`
 	Critical  bool   `json:"critical"`
 	LatencyMS int64  `json:"latency_ms"`
 	Error     string `json:"error,omitempty"`
@@ -45,7 +48,7 @@ type Component struct {
 
 // Report is the aggregated result.
 type Report struct {
-	Status        string               `json:"status"` // ok | degraded | down
+	Status        string               `json:"status" ts:"HealthStatus"` // ok | degraded | down
 	Info          Info                 `json:"info"`
 	UptimeSeconds int64                `json:"uptime_seconds"`
 	Components    map[string]Component `json:"components"`

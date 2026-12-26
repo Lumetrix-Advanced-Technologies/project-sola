@@ -2,6 +2,7 @@ package all
 
 import (
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,9 +25,7 @@ func readKBModuleDoc(t *testing.T, name string) string {
 	if os.IsNotExist(err) && name == "README.md" {
 		t.Skip("kb/architecture/modules not in this checkout")
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -85,9 +84,7 @@ func TestModuleIndexMatchesManifests(t *testing.T) {
 		}
 	}
 	docs, err := filepath.Glob(filepath.Join(kbModulesDir, "*.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, d := range docs {
 		if id := strings.TrimSuffix(filepath.Base(d), ".md"); id != "README" && !registered[id] {
 			t.Errorf("kb/architecture/modules/%s.md documents no registered module", id)
@@ -141,9 +138,7 @@ func TestModuleDocsQuoteTheirManifest(t *testing.T) {
 		}
 	}
 	docs, err := filepath.Glob(filepath.Join(kbModulesDir, "*.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, d := range docs {
 		name := filepath.Base(d)
 		for i, l := range strings.Split(readKBModuleDoc(t, name), "\n") {
@@ -174,9 +169,7 @@ func missingModuleDocs(dir string, ids []string) []string {
 
 func TestMissingModuleDocsNamesTheModule(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "books.md"), []byte("# books — owlERP · Books\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "books.md"), []byte("# books — owlERP · Books\n"), 0o600))
 	if got := missingModuleDocs(dir, []string{"books", "notify"}); len(got) != 1 || got[0] != "notify" {
 		t.Errorf("missing docs %v, want [notify]", got)
 	}

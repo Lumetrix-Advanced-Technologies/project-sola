@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // port implements contracts.Billing for ops, the console backend and other modules. It only reads: a workspace
@@ -21,6 +22,7 @@ var (
 	_ contracts.Billing          = port{}
 	_ contracts.SuspendedPayLink = port{}
 	_ contracts.BillingInvoices  = port{}
+	_ contracts.ProductTiers     = port{}
 )
 
 // Subscription implements contracts.Billing.
@@ -54,6 +56,11 @@ func (p port) Entitlements(ctx context.Context, tenantID uuid.UUID) (contracts.E
 		return contracts.Entitlements{}, err
 	}
 	return p.s.entitlementsOf(ctx, cfg, sub)
+}
+
+// ProductTiers implements contracts.ProductTiers (productTiers).
+func (p port) ProductTiers(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
+	return p.s.productTiers(ctx, tenantID)
 }
 
 // Revenue implements contracts.Billing (platform-wide; callers authorise platform administrators).
@@ -94,12 +101,10 @@ func (p port) SuspendedPayment(ctx context.Context, tenantID uuid.UUID) (contrac
 	if !sub.owletlyCollected() {
 		kind = KindProvider
 	}
-	var open []Invoice
-	if err := p.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		open, err = p.s.st.openInvoices(ctx, tx, tenantID, kind)
-		return err
-	}); err != nil {
+	open, err := db.TenantRead(ctx, p.s.d.DB, tenantID, func(tx pgx.Tx) ([]Invoice, error) {
+		return p.s.st.openInvoices(ctx, tx, tenantID, kind)
+	})
+	if err != nil {
 		return none, false, err
 	}
 	of := func(inv Invoice, url, via string) (contracts.SuspendedPayment, bool, error) {
@@ -145,12 +150,10 @@ func (p port) SuspendedPayment(ctx context.Context, tenantID uuid.UUID) (contrac
 // tenant's latest invoices, newest first (limit clamped to 1..50); more reports that older ones exist.
 func (p port) RecentInvoices(ctx context.Context, tenantID uuid.UUID, limit int) ([]contracts.InvoiceSummary, bool, error) {
 	limit = min(max(limit, 1), 50)
-	var rows []Invoice
-	if err := p.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		rows, err = p.s.st.listInvoices(ctx, tx, tenantID, false, time.Time{}, uuid.Nil, limit+1)
-		return err
-	}); err != nil {
+	rows, err := db.TenantRead(ctx, p.s.d.DB, tenantID, func(tx pgx.Tx) ([]Invoice, error) {
+		return p.s.st.listInvoices(ctx, tx, tenantID, false, time.Time{}, uuid.Nil, limit+1)
+	})
+	if err != nil {
 		return nil, false, err
 	}
 	more := len(rows) > limit

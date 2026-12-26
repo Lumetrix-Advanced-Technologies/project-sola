@@ -1,10 +1,13 @@
 package messaging
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
+	"log/slog"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -28,9 +31,7 @@ func testEmail() Email {
 
 func TestBuildMIMEIsValidMultipartWithEncodedHeaders(t *testing.T) {
 	raw, id, err := BuildMIME(testEmail())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if id != "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b@owletly.com" {
 		t.Fatalf("message id %q", id)
 	}
@@ -38,9 +39,7 @@ func TestBuildMIMEIsValidMultipartWithEncodedHeaders(t *testing.T) {
 		t.Fatal("bare LF in message")
 	}
 	msg, err := mail.ReadMessage(strings.NewReader(string(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	dec := new(mime.WordDecoder)
 	subj, err := dec.DecodeHeader(msg.Header.Get("Subject"))
 	if err != nil || subj != "আপনার Owletly আমন্ত্রণ" {
@@ -64,9 +63,7 @@ func TestBuildMIMEIsValidMultipartWithEncodedHeaders(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		b, _ := io.ReadAll(p) // multipart decodes quoted-printable
 		types = append(types, p.Header.Get("Content-Type"))
 		if strings.HasPrefix(p.Header.Get("Content-Type"), "text/plain") && !strings.Contains(string(b), "Line two") {
@@ -98,19 +95,13 @@ func TestSMTPMailerStartTLSAuthAndClassification(t *testing.T) {
 	cert, pool := testCert(t)
 	srv := newFakeSMTP(t, &cert, "no-reply@owletly.com", "s3cret")
 	cfg, err := ParseServerURL("smtp://no-reply%40owletly.com@127.0.0.1:"+strconv.Itoa(srv.port())+"?server_name=mail.test&helo=core.test", "smtp")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg.Password = "s3cret"
 	m, err := NewSMTPMailer(cfg, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m.WithRoots(pool)
 	res, err := m.Send(context.Background(), testEmail())
-	if err != nil {
-		t.Fatalf("send: %v", err)
-	}
+	must.NoErr(t, err, "send")
 	got := srv.mails()
 	if len(got) != 1 || got[0].To != "mina@example.com" || got[0].From != "bounces+0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b@owletly.com" {
 		t.Fatalf("server got %+v", got)
@@ -186,9 +177,7 @@ func TestParseServerURLAndValidate(t *testing.T) {
 	}
 	env[EnvAndroidWebhookKey] = "k"
 	c = FromLookup(func(k string) string { return env[k] })
-	if err := c.Validate("dev", "simulator"); err != nil {
-		t.Fatalf("dev config: %v", err)
-	}
+	must.NoErr(t, c.Validate("dev", "simulator"), "dev config")
 	err = c.Validate("prod", "live")
 	if err == nil || !strings.Contains(err.Error(), "tls=none") || !strings.Contains(err.Error(), "alpha only") {
 		t.Fatalf("prod live: %v", err)
@@ -297,9 +286,7 @@ func TestBounceReaderDrainsAndDeletesOnlyHandled(t *testing.T) {
 	cfg, _ := ParseServerURL("pop3://bounces%40owletly.com@127.0.0.1:"+strconv.Itoa(srv.port())+"?server_name=mail.test", "pop3")
 	cfg.Password = "secret"
 	r, err := NewBounceReader(cfg, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r.WithRoots(pool)
 	var seen []string
 	n, err := r.Drain(context.Background(), 10, func(raw []byte) error {
@@ -389,6 +376,84 @@ func TestAlphaSMSAdapterSendAndPoll(t *testing.T) {
 	bad := NewAlphaSMS(AlphaSMSConfig{APIKey: "nope", URL: srv.URL}, nil)
 	if _, err := bad.Send(context.Background(), SMS{ID: "x", To: "+8801711000123", Text: "hi"}); !IsPermanent(err) {
 		t.Fatalf("bad key must be permanent: %v", err)
+	}
+}
+
+// Compaction F5 (R2's review): Alpha SMS's status poll takes the API key in the query, and a transport error quoted
+// the URL, so notify's "sms status poll failed" warning wrote the key into the logs. The error, and the log line notify
+// writes with it, carry the URL with its query masked; so does an SMTP URL that does not parse (its password), and a
+// chat forwarder's URL that does not parse is never quoted.
+func TestAlphaSMSPollErrorNeverCarriesTheAPIKey(t *testing.T) {
+	const key = "alpha-k3y-s3cret"
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close() // connection refused
+	var log bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&log, nil))
+	_, err := NewAlphaSMS(AlphaSMSConfig{APIKey: key, URL: closed.URL}, nil).Poll(context.Background(), "4711")
+	if err == nil || !strings.Contains(err.Error(), "/report/request/4711/?api_key=REDACTED") {
+		t.Fatalf("poll error: %v", err)
+	}
+	logger.Warn("notify: sms status poll failed", "provider", ProviderAlphaSMS, "err", err) // notify/receipts.go's line
+	// an SMTP or bounce URL that does not parse quotes neither itself nor the parser's detail: a password with an
+	// unescaped '/', '?' or '#' (R2's review) would otherwise reach the startup log whole or in part
+	var cfgErrs []string
+	for _, pw := range []string{"a/" + key, "a?" + key, "a#" + key} {
+		_, smtpErr := ParseServerURL("smtp://owl3tly:"+pw+"@mail.test:587", "smtp")
+		_, popErr := ParseServerURL("pop3s://owl3tly:"+pw+"@mail.test", "pop3")
+		_, hostErr := ParseServerURL("smtp://owl3tly:"+key+"@mail host:587", "smtp")
+		for _, e := range []error{smtpErr, popErr, hostErr} {
+			if e == nil || !strings.HasPrefix(e.Error(), "not a URL") {
+				t.Fatalf("%q: %v", pw, e)
+			}
+			cfgErrs = append(cfgErrs, e.Error())
+		}
+	}
+	// R2's second review: a password that starts with digits before the unescaped '/', '?' or '#' parses, as host
+	// "owl3tly" and its digits as the port, and the port error quoted them; within 1-65535 it was silently misread. Any
+	// '@' that url.Parse did not take as the end of the userinfo is refused before a part of the URL is quoted, and so
+	// is a URL missing its "//" (whose scheme is the user name)
+	const digits = "1234567"
+	for _, raw := range []string{"smtp://owl3tly:" + digits + "/" + key + "@mail.test:587", "smtp://owl3tly:1234/" + key + "@mail.test:587",
+		"smtp://owl3tly:12?" + key + "@mail.test", "pop3s://owl3tly:995#" + key + "@mail.test", "owl3tly:" + key + "@mail.test:587",
+		// a user name that is an e-mail address: url.Parse takes its '@' as the end of the userinfo (third review)
+		"smtp://noreply@owletly.com:1234/" + key + "@smtp.mail.test", "smtp://a@b.test:1234?" + key + "@mail.test",
+		"smtp://a@b.test:1234#" + key + "@mail.test"} {
+		s, e := ParseServerURL(raw, "smtp")
+		if !errors.Is(e, errMisreadUserinfo) || s != (ServerConfig{}) {
+			t.Fatalf("%q: %+v %v", raw, s, e)
+		}
+		cfgErrs = append(cfgErrs, e.Error())
+	}
+	if _, e := ParseServerURL("smtp://mail.test:99999", "smtp"); e == nil || e.Error() != "bad port (want 1-65535)" {
+		t.Fatalf("a bad port is refused without quoting it: %v", e)
+	}
+	if s, e := ParseServerURL("smtp://mail.test?ca_file=/etc/ssl/ca%40mail.test", "smtp"); e != nil || s.CAFile != "/etc/ssl/ca@mail.test" {
+		t.Fatalf("an escaped '@' outside the userinfo: %+v %v", s, e)
+	}
+	c := FromLookup(func(k string) string {
+		return map[string]string{EnvSMTPURL: "smtp://owl3tly:a/" + key + "@mail.test:587", EnvBounceURL: "pop3://owl3tly:" + digits + "/" + key + "@mail.test"}[k]
+	})
+	verr := c.Validate("prod", "live")
+	if verr == nil || !strings.Contains(verr.Error(), errMisreadUserinfo.Error()) || !strings.Contains(verr.Error(), errNotAServerURL.Error()) {
+		t.Fatalf("Validate accepted malformed server URLs: %v", verr)
+	}
+	logger.Warn("messaging: config", "err", verr)
+	cfgErrs = append(cfgErrs, verr.Error())
+	// a chat forwarder's URL is its secret (the bot token in the path, the Slack webhook): one that cannot even be
+	// built is the forwarder's own "request failed", never the URL
+	var chatErrs []string
+	for _, f := range ChatForwarders(FeedbackForwardConfig{TelegramBotToken: key, TelegramChatID: "1", TelegramURL: "https://bad host",
+		SlackWebhookURL: "https://bad host/services/" + key}, nil) {
+		cerr := f.Post(context.Background(), "hi")
+		if cerr == nil || cerr.Error() != f.Name()+": request failed" {
+			t.Fatalf("%s: %v", f.Name(), cerr)
+		}
+		chatErrs = append(chatErrs, cerr.Error())
+	}
+	for _, got := range append(append([]string{err.Error(), log.String()}, cfgErrs...), chatErrs...) {
+		if strings.Contains(got, key) || strings.Contains(got, "owl3tly") || strings.Contains(got, "12345") {
+			t.Fatalf("the key leaks: %s", got)
+		}
 	}
 }
 

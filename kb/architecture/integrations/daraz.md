@@ -131,7 +131,7 @@ Configured in the App Console (Message Service: callback URL, verify, subscribe 
 - **Signature:** header `Authorization` = hex(HMAC-SHA256(key = app secret, message = app key + raw body)) [P: D8]; the documentation's worked example
   (`f3d2ca94…` for app key `123456`) is a known-answer test. Verified in constant time before the body is parsed.
 - **The app key.** Since 2026-12-04 (run 2) connect passes the app client id with the webhook (`WebhookRequest.ClientID` = Owletly's Daraz **App Key**); the
-  process registry and the App-Key-in-the-webhook-secret-slot workaround are removed. Operators set `client_id` = App Key and `client_secret_env` = App Secret.
+  process registry and the App-Key-in-the-webhook-secret-slot workaround are removed. Operators set `OWLETLY_DARAZ_APP_KEY` (the client id) and `OWLETLY_DARAZ_APP_SECRET` in the server's `.env` (D-1676).
 - **Body:** `{"seller_id", "message_type", "data": {"trade_order_id", "status", …}, "timestamp", "site": "daraz_bd"}`; account = `bd:<seller_id>`. A message with a
   `trade_order_id` (trade and reverse order messages, fulfilment updates) → `order.updated` (the order is pulled again); with an `item_id` → `listing.updated`; others
   are recorded as `unhandled.daraz_<type>`.
@@ -163,8 +163,8 @@ day; low success rates can lead to limited calls (1,000 per day) or no new selle
    **penetration test, at most 3 attempts per app** [P: D7, D10]. Without it, amounts are masked and orders cannot import (`daraz_data_masked`).
 3. Webhooks: an **OV/EV** certificate on the public hooks origin; App Console → Message Service → callback `https://<origin>/hooks/connect/daraz`, verify, subscribe
    the trade order, reverse order and fulfilment messages [P: D8].
-4. Operators: `connect.set_app_credentials` for `daraz` (client id = **App Key**, `client_secret_env` = App Secret, `webhook_secret_env` = a variable holding the App
-   Key, see §8); switch `connect.daraz.enabled` on (live mode).
+4. Operators: `OWLETLY_DARAZ_APP_KEY` (the **App Key**, also what signs webhooks, §8) and `OWLETLY_DARAZ_APP_SECRET` in the server's `.env` (D-1676;
+   `deploy/prod/.env.example` §5.7, `gen-secrets.sh --check`, restart `core-api` and `core-worker`); switch `connect.daraz.enabled` on (live mode).
 5. Accept the Developer Agreement, Data Protection Policy and Authorization Notification; buyer data serves the seller only and is never used to train models
    (D-746).
 6. Before the first live seller: one BD test seller end to end (authorize, product link by SKU, stock push, a COD order, Daraz-logistics pack + ready to ship, a

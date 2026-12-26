@@ -171,7 +171,7 @@ describe('ops → Revenue → Prepaid action tokens', () => {
       <TokenRevenueSection
         tokens={{
           rows: [
-            { holder: 'patihash', account: 'bkash', currency: 'BDT', deferred_in_minor: 85_714, usage_revenue_minor: 20_000, breakage_minor: 5_000, refunded_minor: 0, liability_minor: 60_714, tokens_sold: 10_000, tokens_used: 2_333, tokens_expired: 583 },
+            { holder: 'lumetrix', account: 'bkash', currency: 'BDT', deferred_in_minor: 85_714, usage_revenue_minor: 20_000, breakage_minor: 5_000, refunded_minor: 0, liability_minor: 60_714, tokens_sold: 10_000, tokens_used: 2_333, tokens_expired: 583 },
           ],
           promotional: [{ source: 'grant', grant_kind: 'alpha', buckets: 3, tokens: 300_000 }],
           notes: ['Prepaid action tokens are deferred revenue until spent.'],
@@ -182,7 +182,7 @@ describe('ops → Revenue → Prepaid action tokens', () => {
     expect(screen.getByRole('heading', { name: 'Prepaid action tokens' })).toBeInTheDocument()
     expect(screen.getByText('Liability at period end')).toBeInTheDocument()
     const table = screen.getByRole('table', { name: 'Prepaid tokens by settlement account' })
-    expect(within(table).getByRole('rowheader', { name: /patiHash · bKash/ })).toBeInTheDocument()
+    expect(within(table).getByRole('rowheader', { name: /Lumetrix · bKash/ })).toBeInTheDocument()
     expect(within(table).getByText('10,000 / 2,333 / 583')).toBeInTheDocument()
     expect(screen.getByText(/Ops grant · Alpha testing: 3,00,000 tokens in 3 buckets/)).toBeInTheDocument()
     expect(screen.getByText('Prepaid action tokens are deferred revenue until spent.')).toBeInTheDocument()

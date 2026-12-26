@@ -10,10 +10,11 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
-// Flow A providers (founders, 2026-12-02): the Bangladesh rail is collected by bKash or Nagad, both settlement
-// accounts of patiHash; the international rail by Stripe, held by Lumetrix.
+// Flow A providers (founders, 2026-12-02; one holder since D-1675, ADR-0028): the Bangladesh rail is collected by bKash or
+// Nagad, the international rail by Stripe; every settlement account is Lumetrix's.
 func TestRailsProvidersAndHolders(t *testing.T) {
 	if got := railProviders(countrypack.RailBkash); !slices.Equal(got, []string{"bkash", "nagad"}) {
 		t.Fatalf("BD rail providers %v", got)
@@ -24,16 +25,16 @@ func TestRailsProvidersAndHolders(t *testing.T) {
 	if railProviders("simulator")[0] != "simulator" || defaultProvider(countrypack.RailBkash) != "bkash" {
 		t.Fatal("unknown rail / default provider")
 	}
-	if holderOf(countrypack.RailBkash) != contracts.HolderPatiHash || holderOf(countrypack.RailStripe) != contracts.HolderLumetrix {
-		t.Fatal("rail holders")
+	if holderOf(countrypack.RailBkash) != contracts.HolderLumetrix || holderOf(countrypack.RailStripe) != contracts.HolderLumetrix || holderOf("simulator") != "simulator" {
+		t.Fatal("rail holders: Lumetrix on every rail (ADR-0028)")
 	}
 	for _, a := range []string{"bkash", "nagad", "stripe"} {
 		if contracts.HolderOfAccount(a) != holderOf(railOf(a)) {
 			t.Errorf("account %s: contract holder %s ≠ billing holder %s", a, contracts.HolderOfAccount(a), holderOf(railOf(a)))
 		}
 	}
-	if !slices.Equal(contracts.AccountsOf(contracts.HolderPatiHash), []string{"bkash", "nagad"}) || railOf("paypal") != "" {
-		t.Fatal("accounts of patiHash")
+	if railOf("paypal") != "" {
+		t.Fatal("an unknown account has no rail")
 	}
 	// an invoice's account: the provider recorded on it when it is one of its rail's, else the rail's default
 	cases := []struct{ rail, provider, want string }{
@@ -53,7 +54,7 @@ func TestBuildPayProvidersReadinessAndKillFlags(t *testing.T) {
 	// simulator mode: both wallets ready without credentials
 	ps := buildPayProviders(cfg, countrypack.RailBkash, true, payment.ModeSimulator, on)
 	if len(ps) != 2 || ps[0].Name != "bkash" || !ps[0].Default || ps[1].Name != "nagad" || ps[1].Default || !ps[1].Usable ||
-		ps[1].Holder != contracts.HolderPatiHash || ps[1].HolderEntity != "Lumetrix · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
+		ps[1].Holder != contracts.HolderLumetrix || ps[1].HolderEntity != "Lumetrix · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
 		ps[1].LabelBN != "নগদ" || ps[1].Mode != payment.ModeSimulator {
 		t.Fatalf("simulator providers %+v", ps)
 	}
@@ -104,9 +105,7 @@ func TestPayProvidersJSONNeverNamesTheInternalHolder(t *testing.T) {
 			t.Fatalf("%s: the internal holder is still known in Go", rail)
 		}
 		raw, err := json.Marshal(ps)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if strings.Contains(strings.ToLower(string(raw)), "patihash") || strings.Contains(string(raw), `"holder"`) {
 			t.Fatalf("%s: merchant-facing pay providers carry the holder: %s", rail, raw)
 		}
@@ -139,17 +138,13 @@ func TestPaymentLimitPerProvider(t *testing.T) {
 	cfg := decodeDefaults(t)
 	inv := Invoice{Number: "OWL-BD-2026-000001", AmountMinor: 499_000, Currency: "BDT"}
 	cfg.Bkash.MaxPaymentMinor, cfg.Nagad.MaxPaymentMinor = 0, 100_000
-	if err := checkPaymentLimit(cfg, inv, payment.NameBkash); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, checkPaymentLimit(cfg, inv, payment.NameBkash))
 	err := checkPaymentLimit(cfg, inv, payment.NameNagad)
 	if e := apperr.From(err); e.Code != "payment_amount_over_limit" || !strings.Contains(e.Message, "Nagad payment limit") {
 		t.Fatalf("Nagad cap %+v", e)
 	}
 	inv.VDSWithheldMinor = 400_000 // the amount due is what counts
-	if err := checkPaymentLimit(cfg, inv, payment.NameNagad); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, checkPaymentLimit(cfg, inv, payment.NameNagad))
 	// Nagad's rules default to unknown (no refund window enforced) and unverified
 	if cfg.Nagad.RefundWindowDays != 0 || cfg.Nagad.VerifiedByAdviser || !strings.Contains(cfg.Nagad.SourceNote, "not researched") {
 		t.Fatalf("Nagad rules %+v", cfg.Nagad)

@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func opsResync(tid, conn uuid.UUID) module.ActionCall {
@@ -51,12 +52,10 @@ func TestResyncWhileRunningQueuesOneFollowUp(t *testing.T) {
 	ordersRuns := func() int {
 		t.Helper()
 		n := 0
-		for _, r := range testkit.JSON[struct {
-			Data []struct {
-				Kind    string `json:"kind"`
-				Trigger string `json:"trigger"`
-			} `json:"data"`
-		}](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/runs", nil, 200)).Data {
+		for _, r := range testkit.Data[struct {
+			Kind    string `json:"kind"`
+			Trigger string `json:"trigger"`
+		}](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/runs", nil, 200)) {
 			if r.Kind == "orders_pull" && r.Trigger == "manual" {
 				n++
 			}
@@ -86,10 +85,9 @@ func TestResyncWhileRunningQueuesOneFollowUp(t *testing.T) {
 	// a pull waiting for its retry (backoff) runs now when the owner asks, instead of the request being dropped
 	runs = nil
 	syncNow(map[string]any{"streams": []string{"orders"}})
-	if _, err := w.env.DB.Pool().Exec(w.ctx, `UPDATE platform.jobs SET status='failed', attempts=1, run_at=$2
-		WHERE unique_key=$1 AND status='pending'`, "connect:orders:"+conn.String(), w.env.Clock.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.DB.Pool().Exec(w.ctx, `UPDATE platform.jobs SET status='failed', attempts=1, run_at=$2
+		WHERE unique_key=$1 AND status='pending'`, "connect:orders:"+conn.String(), w.env.Clock.Now().Add(time.Hour))
+	must.NoErr(t, err)
 	w.settle()
 	if len(runs) != 0 {
 		t.Fatalf("a retrying job ran before its backoff: %+v", runs)
@@ -109,9 +107,8 @@ func TestResyncWhileRunningQueuesOneFollowUp(t *testing.T) {
 	runs = nil
 	syncNow(map[string]any{"streams": []string{"orders"}})
 	during = func() {
-		if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, opsResync(w.tid, conn), nil); err != nil {
-			t.Fatal(err)
-		}
+		_, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, opsResync(w.tid, conn), nil)
+		must.NoErr(t, err)
 	}
 	w.settle()
 	if len(runs) != 2 || runs[1].Trigger != "ops" {

@@ -27,17 +27,27 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
+// ActorType is one of the actor types below.
+type ActorType = string
+
 // Actor types.
 const (
-	ActorUser          = "user"
-	ActorAPIKey        = "api_key"
-	ActorSystem        = "system"
-	ActorPlatformAdmin = "platform_admin"
+	ActorUser          ActorType = "user"
+	ActorAPIKey        ActorType = "api_key"
+	ActorSystem        ActorType = "system"
+	ActorPlatformAdmin ActorType = "platform_admin"
+	// ActorAgent is the owner-controlled autopilot (pilot, ADR-0030): a workspace's agent principal acting through the
+	// same REST routes and permission checks as a person. ID is the principal's id; the request id of every row the
+	// agent's call writes is "pilot:<proposal id>".
+	ActorAgent ActorType = "agent"
 )
+
+// ActorTypes lists every actor type (platform.audit_log.actor_type).
+var ActorTypes = []string{ActorUser, ActorAPIKey, ActorAgent, ActorSystem, ActorPlatformAdmin}
 
 // Actor identifies who performed an action.
 type Actor struct {
-	Type string `json:"type"` // user | api_key | system | platform_admin
+	Type string `json:"type"` // user | api_key | agent | system | platform_admin
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
@@ -74,7 +84,7 @@ type Entry struct {
 type Record struct {
 	ID         uuid.UUID       `json:"id"`
 	TenantID   *uuid.UUID      `json:"tenant_id"`
-	Actor      Actor           `json:"actor"`
+	Actor      Actor           `json:"actor" ts:"{ id: string; name: string; type: 'agent' | 'api_key' | 'platform_admin' | 'system' | 'user' | (string & {}) }"`
 	Action     string          `json:"action"`
 	Resource   string          `json:"resource"`
 	ResourceID string          `json:"resource_id"`
@@ -197,6 +207,7 @@ func toJSON(v any) ([]byte, error) {
 // Filter narrows Query. Zero values are ignored.
 type Filter struct {
 	TenantID     *uuid.UUID
+	ActorType    string // one of ActorTypes
 	ActorID      string
 	ActionPrefix string // "books." or "ops.settings"
 	Resource     string
@@ -229,6 +240,9 @@ func (l *Logger) Query(ctx context.Context, f Filter) ([]Record, string, error) 
 	}
 	if f.TenantID != nil {
 		add("tenant_id = $%d", *f.TenantID)
+	}
+	if f.ActorType != "" {
+		add("actor_type = $%d", f.ActorType)
 	}
 	if f.ActorID != "" {
 		add("actor_id = $%d", f.ActorID)

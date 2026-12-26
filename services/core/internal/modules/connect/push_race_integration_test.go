@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A stock change that lands while an inventory push runs must not be lost (BUG found by the E2E scenario TestConnect,
@@ -29,7 +30,7 @@ func TestInventoryPushKeepsAChangeThatLandedDuringIt(t *testing.T) {
 	c := Connection{ID: ids.New(), Platform: "shopify", Mode: "simulator", Status: StatusActive, DisplayName: "Race",
 		ExternalAccountID: "shopify-bdt-race", Capabilities: []string{"inventory.write"}, ConnectedAt: now, APIVersion: "2026-10"}
 	var l Link
-	if err := env.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		if err := insertConn(ctx, tx, tid, &c); err != nil {
 			return err
 		}
@@ -37,26 +38,20 @@ func TestInventoryPushKeepsAChangeThatLandedDuringIt(t *testing.T) {
 		l, err = upsertLink(ctx, tx, tid, Link{ConnectionID: c.ID, ExternalListingID: "L1", ExternalVariantID: "V1", ProductID: &pid,
 			Status: LinkLinked, MatchMethod: MatchPublished, PushDirty: true}, true, now)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	read := func() Link {
 		t.Helper()
 		var out Link
-		if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 			var err error
 			out, err = getLink(ctx, tx, l.ID)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return out
 	}
 	tx := func(fn func(pgx.Tx) error) {
 		t.Helper()
-		if err := env.DB.InTenantTx(ctx, tid, fn); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, env.DB.InTenantTx(ctx, tid, fn))
 	}
 
 	// 1. the push reads the link (and the quantity, 5)
@@ -86,18 +81,14 @@ func TestInventoryPushKeepsAChangeThatLandedDuringIt(t *testing.T) {
 
 	// 5. a link still dirty after its batch gets another push queued (never left to the reconcile)
 	cfg, err := s.settings(ctx, tid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pending := func() int {
 		t.Helper()
 		var n int
-		if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2 AND status = 'pending'
 				AND unique_key LIKE $3`, JobPushInventory, tid, "connect:push:"+c.ID.String()+":again:%").Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return n
 	}
 	s.pushAgainIfDirty(ctx, tid, c, []Link{l}, cfg)

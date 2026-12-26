@@ -312,14 +312,23 @@ func taxByRate(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, scope string
 // --- fiscal periods ------------------------------------------------------------------------------------------
 
 func ensurePeriods(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Company, fy int, now time.Time) error {
+	_, err := addPeriods(ctx, tx, tid, c, fy, now)
+	return err
+}
+
+// addPeriods is ensurePeriods, telling how many of the year's periods it inserted (the rest existed).
+func addPeriods(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Company, fy int, now time.Time) (int64, error) {
+	var added int64
 	for _, p := range MonthlyPeriods(fy, c.FiscalYearStartMonth) {
-		if _, err := tx.Exec(ctx, `INSERT INTO books.fiscal_periods (id, tenant_id, company_id, fiscal_year, name, starts_on, ends_on,
+		tag, err := tx.Exec(ctx, `INSERT INTO books.fiscal_periods (id, tenant_id, company_id, fiscal_year, name, starts_on, ends_on,
 			created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) ON CONFLICT DO NOTHING`,
-			uuid.Must(uuid.NewV7()), tid, c.ID, p.FiscalYear, p.Name, p.Start, p.End, now); err != nil {
-			return err
+			uuid.Must(uuid.NewV7()), tid, c.ID, p.FiscalYear, p.Name, p.Start, p.End, now)
+		if err != nil {
+			return added, err
 		}
+		added += tag.RowsAffected()
 	}
-	return nil
+	return added, nil
 }
 
 func listPeriods(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, fy *int) ([]FiscalPeriod, error) {
@@ -397,13 +406,13 @@ func listFXRates(ctx context.Context, tx pgx.Tx, currency string, limit int) ([]
 
 const entryCols = `e.id, e.company_id, e.journal_id, j.code, e.number, e.entry_date, e.ref, e.memo, e.source_module, e.source_type,
 	e.source_id, e.source_ref, e.state, e.reversal_of, e.reversed_by, e.reversed_at, e.currency, e.fx_rate::text, e.total_minor,
-	e.created_by, e.posted_at`
+	e.created_by, e.posted_at, e.branch_id`
 
 func scanEntry(row pgx.Row) (Entry, error) {
 	var e Entry
 	err := row.Scan(&e.ID, &e.CompanyID, &e.JournalID, &e.JournalCode, &e.Number, &e.Date, &e.Ref, &e.Memo, &e.SourceModule,
 		&e.SourceType, &e.SourceID, &e.SourceRef, &e.State, &e.ReversalOf, &e.ReversedBy, &e.ReversedAt, &e.Currency, &e.FXRate,
-		&e.TotalMinor, &e.CreatedBy, &e.PostedAt)
+		&e.TotalMinor, &e.CreatedBy, &e.PostedAt, &e.BranchID)
 	return e, err
 }
 
@@ -465,19 +474,11 @@ type EntryFilter struct {
 	AfterDate    Date
 	AfterID      uuid.UUID
 	Limit        int
+	BranchIDs    []uuid.UUID // the caller's branches (httpx.BranchScope.Narrow; nil = every branch; B2)
 }
 
 func listEntries(ctx context.Context, tx pgx.Tx, f EntryFilter) ([]Entry, error) {
-	var from, to, after *Date
-	if !f.From.IsZero() {
-		from = &f.From
-	}
-	if !f.To.IsZero() {
-		to = &f.To
-	}
-	if !f.AfterDate.IsZero() {
-		after = &f.AfterDate
-	}
+	from, to, after := f.From.orNil(), f.To.orNil(), f.AfterDate.orNil()
 	rows, err := tx.Query(ctx, `SELECT `+entryCols+` FROM books.journal_entries e JOIN books.journals j ON j.id = e.journal_id
 		WHERE e.company_id = $1
 		  AND ($2 = '' OR j.code = $2)
@@ -490,8 +491,9 @@ func listEntries(ctx context.Context, tx pgx.Tx, f EntryFilter) ([]Entry, error)
 		  AND ($9::date IS NULL OR (e.entry_date, e.id) < ($9, $10))
 		  AND ($11 = '' OR e.source_type = $11)
 		  AND ($12::uuid IS NULL OR e.source_id = $12)
+		  AND ($14::uuid[] IS NULL OR e.branch_id = ANY($14))
 		ORDER BY e.entry_date DESC, e.id DESC LIMIT $13`,
-		f.CompanyID, f.JournalCode, f.AccountID, f.SourceModule, f.State, from, to, f.Q, after, f.AfterID, f.SourceType, f.SourceID, f.Limit)
+		f.CompanyID, f.JournalCode, f.AccountID, f.SourceModule, f.State, from, to, f.Q, after, f.AfterID, f.SourceType, f.SourceID, f.Limit, f.BranchIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -513,10 +515,11 @@ type lineRow struct {
 
 func insertEntry(ctx context.Context, tx pgx.Tx, tid uuid.UUID, e Entry, sourceRef *string, lines []lineRow, now time.Time) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO books.journal_entries (id, tenant_id, company_id, journal_id, number, entry_date, ref, memo,
-		source_module, source_type, source_id, source_ref, state, reversal_of, currency, fx_rate, total_minor, created_by, posted_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'posted',$13,$14,$15::text::numeric,$16,$17,$18,$18)`,
+		source_module, source_type, source_id, source_ref, state, reversal_of, currency, fx_rate, total_minor, created_by, posted_at, created_at,
+		branch_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'posted',$13,$14,$15::text::numeric,$16,$17,$18,$18,$19)`,
 		e.ID, tid, e.CompanyID, e.JournalID, e.Number, e.Date, e.Ref, e.Memo, e.SourceModule, e.SourceType, e.SourceID, sourceRef,
-		e.ReversalOf, e.Currency, e.FXRate.String(), e.TotalMinor, e.CreatedBy, now); err != nil {
+		e.ReversalOf, e.Currency, e.FXRate.String(), e.TotalMinor, e.CreatedBy, now, e.BranchID); err != nil {
 		return mapPgErr(err)
 	}
 	batch := &pgx.Batch{}

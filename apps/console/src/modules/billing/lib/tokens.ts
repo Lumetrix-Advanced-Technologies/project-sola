@@ -28,7 +28,7 @@ import { humanize } from './labels'
  */
 
 /** An AI chat costs 15 tokens unless the catalogue says otherwise. */
-export const AI_CHAT_TOKENS = 15
+const AI_CHAT_TOKENS = 15
 
 const grouping = new Intl.NumberFormat('en-US')
 
@@ -61,7 +61,7 @@ export function aiChatsText(tokens: number, perChat = AI_CHAT_TOKENS): string {
 // only the difference. Prices are quoted per customer conversation, never per reply.
 
 /** The actions a customer conversation is charged as, lowest first. */
-export const CONVERSATION_ACTIONS = ['auto_reply', 'ai_chat'] as const
+const CONVERSATION_ACTIONS = ['auto_reply', 'ai_chat'] as const
 
 /** The conversation unit in the founders' words; every per-conversation price carries it, no price is ever per reply. */
 export const CONVERSATION_UNIT = 'one customer, up to 24 hours or 20 replies'
@@ -148,7 +148,7 @@ export const MODE_TEXT: Record<TokenMode, { label: string; tone: Tone; text: str
   },
 }
 
-export const SOURCE_LABEL: Record<BucketSource, string> = {
+const SOURCE_LABEL: Record<BucketSource, string> = {
   free_start: 'Welcome tokens',
   grant: 'From Owletly',
   plan: 'Plan tokens',
@@ -162,7 +162,7 @@ const SOURCE_PLURAL: Record<BucketSource, string> = {
   pack: 'packs',
 }
 
-export const GRANT_KIND_LABEL: Record<NonNullable<TokenBucket['grant_kind']>, string> = {
+const GRANT_KIND_LABEL: Record<NonNullable<TokenBucket['grant_kind']>, string> = {
   goodwill: 'goodwill',
   compensation: 'compensation',
   alpha: 'alpha testing',
@@ -200,7 +200,7 @@ export function bucketTitle(b: TokenBucket, names: { product?: (code: string) =>
 }
 
 /** The ledger entry's kind in words. */
-export const LEDGER_KIND: Record<TokenLedgerRow['kind'], string> = {
+const LEDGER_KIND: Record<TokenLedgerRow['kind'], string> = {
   grant: 'Added',
   consume: 'Used',
   reserve: 'Held for an action in progress',
@@ -290,8 +290,9 @@ export function businessDaysText(pack: string | undefined): string {
 }
 
 /**
- * The refund rule of an untouched pack (D-1133): "… within 3 business days of buying it (Sunday to Thursday, not counting
- * public holidays)", or what applies when the window is off (0 days).
+ * The refund rule of an untouched pack (D-1133): "… within N business days of buying it (Sunday to Thursday, not counting
+ * public holidays)", N being the catalogue's `pack_refund_business_days` (BUG-1080: never a number written here), or
+ * what applies when the window is off (0 days).
  */
 export function packRefundText(days: number | undefined, pack: string | undefined): string {
   if (!days || days <= 0) return 'Unused tokens are not refunded except where the law requires.'
@@ -304,12 +305,13 @@ export function packRefundText(days: number | undefined, pack: string | undefine
  */
 export function packRefundWindowPassedText(days: number | undefined): string {
   if (!days || days <= 0) return PROBLEM_TEXT.refund_window_passed!
-  return days === 1 ? 'The 1 business day to ask for a refund of this pack has passed.' : `The ${days} business days to ask for a refund of this pack have passed.`
+  const one = days === 1
+  return `The ${days} business ${one ? 'day' : 'days'} to ask for a refund of this pack ${one ? 'has' : 'have'} passed.`
 }
 
 /**
  * The tokens' refund rule in the packs' small print, with the catalogue's window (D-1133; N-03): "Apart from an untouched
- * pack in its first 3 business days, unused tokens are not refunded …", or the rule alone when the window is off (0 days).
+ * pack in its first N business days, unused tokens are not refunded …", or the rule alone when the window is off (0 days).
  */
 export function tokenRefundRule(days: number | undefined): string {
   if (!days || days <= 0) return 'Unused tokens are not refunded except where the law requires.'
@@ -356,7 +358,7 @@ export function allowanceLeft(b: Pick<TokenBalance, 'available' | 'allowance'>):
   return Math.min(1, Math.max(0, b.available / b.allowance))
 }
 
-export interface BannerCopy {
+interface BannerCopy {
   level: 'low' | 'empty'
   tone: 'info' | 'degraded' | 'down'
   title: string
@@ -419,7 +421,7 @@ export interface DayBar {
 }
 
 /** YYYY-MM-DD of an instant in a time zone. */
-export function dayIn(instant: Date, timeZone: string): string {
+function dayIn(instant: Date, timeZone: string): string {
   try {
     return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant)
   } catch {
@@ -499,7 +501,7 @@ export function toReader(s: string): string {
 }
 
 /** "the AI stops; …" → "The AI stops; …." */
-export function sentence(s: string): string {
+function sentence(s: string): string {
   const t = s.trim()
   if (!t) return t
   const up = t.charAt(0).toUpperCase() + t.slice(1)
@@ -528,7 +530,7 @@ export function tierPriceText(t: Pick<Tier, 'kind' | 'monthly_minor' | 'yearly_m
  * The metered actions a product's Pay as you go is about (shown with their prices). A customer conversation's two types
  * (AI chat, auto-reply) are priced together, per customer conversation (conversationPriceText).
  */
-export const PRODUCT_ACTIONS: Record<string, string[]> = {
+const PRODUCT_ACTIONS: Record<string, string[]> = {
   keeper: ['ai_chat', 'auto_reply', 'confirmation_call', 'shield_full_check'],
   erp: ['shield_full_check', 'sms'],
   connect: ['ai_draft'],
@@ -536,11 +538,11 @@ export const PRODUCT_ACTIONS: Record<string, string[]> = {
 }
 
 /** "Full Shield check ৳1" (the price of one action at the smallest pack). */
-export function actionPriceText(a: Pick<TokenAction, 'name' | 'price_minor' | 'tokens'>, currency: string, per1000 = 0): string {
+function actionPriceText(a: Pick<TokenAction, 'name' | 'price_minor' | 'tokens'>, currency: string, per1000 = 0): string {
   return `${a.name} ${actionMoney(a, currency, per1000)}`
 }
 
-export const FEATURE_LABEL: Record<string, string> = {
+const FEATURE_LABEL: Record<string, string> = {
   order_page: 'Order pages',
   ai_inbox_messenger_instagram: 'AI inbox for Messenger and Instagram',
   whatsapp_cloud_api: 'Official WhatsApp API',
@@ -561,9 +563,10 @@ export const FEATURE_LABEL: Record<string, string> = {
   profit: 'Profit per order, product and channel',
   vat_reports: 'VAT reports',
   suppliers_and_purchases: 'Suppliers and purchases',
-  branches_and_warehouses: 'Branches and warehouses',
+  branches_and_warehouses: 'Several branches and warehouses',
   approvals: 'Approvals',
-  pos_one_outlet_when_available: 'One POS outlet when POS ships',
+  autopilot_act: 'Autopilot that acts on its own, within your rules',
+  pos_one_outlet_when_available: 'One POS outlet included',
   stock_sync: 'Stock sync',
   order_import: 'Order import',
   ai_drafts_per_draft: 'AI listing drafts (per draft, coming soon)',
@@ -584,7 +587,7 @@ export const FEATURE_LABEL: Record<string, string> = {
   cash_sessions: 'Cash sessions',
 }
 
-export function featureText(code: string): string {
+function featureText(code: string): string {
   return FEATURE_LABEL[code] ?? humanize(code)
 }
 

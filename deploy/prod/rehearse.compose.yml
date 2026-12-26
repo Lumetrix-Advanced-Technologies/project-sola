@@ -11,7 +11,7 @@
 #                 OWLETLY_SMTP_URL) and Alertmanager (OWLETLY_ALERT_SMTP_CA_FILE)
 services:
   mailcatcher:
-    image: axllent/mailpit:v1.27
+    image: axllent/mailpit:v1.27.11@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
     restart: unless-stopped
     environment:
       MP_MAX_MESSAGES: 1000
@@ -37,7 +37,7 @@ services:
   # a one-shot that hands Caddy's local root certificate (root-only in caddy_data) to the services that verify the
   # catcher's STARTTLS: core runs as uid 10001 (ca_file= in OWLETLY_SMTP_URL)
   caddy-ca:
-    image: alpine:3.24
+    image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     restart: "no"
     network_mode: none
     entrypoint: ["sh", "-c"]

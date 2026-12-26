@@ -3,7 +3,7 @@
 //
 // Fairness is server-side and auditable: one transaction holding the campaign row lock decides the
 // outcome with crypto/rand over the prizes that still have stock and fit the budgets, and stores the
-// candidate table and the roll with the play (see engine.go, domain.go DrawPrize). The client only
+// candidate table and the roll with the play (see engine.go, draw.go DrawPrize). The client only
 // animates to the result.
 //
 // play PROVIDES contracts.Vouchers (Validate / Redeem / Release plus game-link and voucher lookups for
@@ -63,7 +63,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "View game campaigns, plays, vouchers and stats (voucher codes are masked)"},
 			{Key: PermManage, Description: "Create and run campaigns, edit prizes, issue game links, see and void voucher codes"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagSpinWheel, Description: "Spin-the-wheel games can be activated and played", Default: true},
 			{Key: FlagScratchCard, Description: "Scratch-card games can be activated and played", Default: true},
@@ -158,20 +158,16 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 func (m *Module) Health(ctx context.Context) module.Health {
 	d := m.deps
 	if d == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	details := map[string]any{
 		"contacts": ports.Has[contracts.Contacts](d.Ports),
 		"catalog":  ports.Has[contracts.Catalog](d.Ports),
 		"vouchers": ports.Has[contracts.Vouchers](d.Ports),
 	}
-	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if err := d.DB.Ping(pctx); err != nil {
-		details["db"] = err.Error()
+	if !module.PingDB(ctx, d.DB, details) {
 		return module.Health{Status: module.HealthDown, Details: details}
 	}
-	details["db"] = "ok"
 	if !details["contacts"].(bool) {
 		details["note"] = "owlKEEPER contacts port missing: links cannot be issued to customers"
 		return module.Health{Status: module.HealthDegraded, Details: details}

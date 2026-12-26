@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Bangladeshi advance-fee rules are country-locked, clamped at run time and validated at write time
@@ -73,16 +74,12 @@ func TestAdvanceRulesAreCountryLocked(t *testing.T) {
 	// A10: bKash refunds within 60 days of the payment only
 	paid := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
 	adv := AdvancePayment{Provider: "bkash", PaidAt: &paid}
-	if err := bd.refundWindowOpen(adv, paid.Add(59*24*time.Hour)); err != nil {
-		t.Fatalf("day 59: %v", err)
-	}
+	must.NoErr(t, bd.refundWindowOpen(adv, paid.Add(59*24*time.Hour)), "day 59")
 	if err := bd.refundWindowOpen(adv, paid.Add(61*24*time.Hour)); !apperr.HasCode(err, "refund_window_closed") {
 		t.Fatalf("day 61: %v", err)
 	}
 	adv.Provider = "nagad"
-	if err := bd.refundWindowOpen(adv, paid.Add(400*24*time.Hour)); err != nil {
-		t.Fatalf("not bKash: %v", err)
-	}
+	must.NoErr(t, bd.refundWindowOpen(adv, paid.Add(400*24*time.Hour)), "not bKash")
 
 	// A8: force majeure / out of stock use the 72-hour clock
 	for _, r := range []string{"out_of_stock", "Force majeure: flood", "out of stock"} {

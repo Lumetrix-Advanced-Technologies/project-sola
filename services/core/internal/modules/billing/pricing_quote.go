@@ -40,8 +40,8 @@ type TierQuoteDetail struct {
 	// Modules are the catalogue modules the tiers switch on (entitlements).
 	Modules []string `json:"modules"`
 	// Purchasable: the v2 catalogue is approved (status), so the tiers are sold; a proposal is only quoted.
-	Purchasable bool   `json:"purchasable"`
-	Status      string `json:"status"`
+	Purchasable bool                 `json:"purchasable"`
+	Status      CatalogPricingStatus `json:"status"`
 }
 
 // errUnknownTier is the 400 for a tier the catalogue does not have.
@@ -127,6 +127,7 @@ func (p PricingSettings) quoteTiers(cat CatalogSettings, in TierQuoteInput) (Quo
 	det := TierQuoteDetail{Tiers: []string{}, Products: map[string]string{}, Features: []string{}, Modules: []string{}, Status: p.Status,
 		Purchasable: p.Status == CatalogApproved}
 	entitled, features, mods := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	limits := tierLimits{} // as the purchase's entitlements will hold them (tierEntitlements)
 	have := map[string]bool{}
 	for _, pr := range p.Products { // catalogue order
 		pk, ok := picked[pr.Code]
@@ -170,10 +171,9 @@ func (p PricingSettings) quoteTiers(cat CatalogSettings, in TierQuoteInput) (Quo
 				entitled[e] = true
 			}
 		}
-		for k, v := range t.Limits {
-			q.Limits[k] = max(q.Limits[k], v)
-		}
+		limits.add(t, qty)
 	}
+	q.Limits = limits.merged()
 	if in.ExtraSeats > 0 {
 		for _, a := range p.AddOns {
 			if a.Code != "extra_seat" {
@@ -217,48 +217,9 @@ func (p PricingSettings) quoteTiers(cat CatalogSettings, in TierQuoteInput) (Quo
 		}
 	}
 	if best != nil {
-		var idx []int
-		var weights []int64
-		for i, l := range q.Lines {
-			if slices.Contains(best.Tiers, l.Code) {
-				idx = append(idx, i)
-				weights = append(weights, l.ListMinor)
-			}
-		}
-		price := best.Prices[cur] * months
-		for j, a := range allocate(price, weights) {
-			q.Lines[idx[j]].AmountMinor, q.Lines[idx[j]].Bundle = a, best.Code
-		}
-		q.Bundle = &QuoteBundle{Code: best.Code, Name: best.Name, ListMinor: price + bestSaving, PriceMinor: price, SavingMinor: bestSaving}
-		q.BundleSavingMinor = bestSaving
+		q.bundle(best.Code, best.Name, func(code string) bool { return slices.Contains(best.Tiers, code) }, best.Prices[cur]*months, bestSaving)
 	}
-	var after int64
-	for _, l := range q.Lines {
-		after += l.AmountMinor
-	}
-	if in.Pilot && after > 0 {
-		disc := after // the pilot is free until charging starts (CF-24), then discount_bps off
-		if cat.Pilot.Charging {
-			disc = roundBps(after, cat.Pilot.DiscountBps)
-		}
-		if disc > 0 {
-			var idx []int
-			var weights []int64
-			for i, l := range q.Lines {
-				if l.AmountMinor > 0 {
-					idx = append(idx, i)
-					weights = append(weights, l.AmountMinor)
-				}
-			}
-			for j, d := range allocate(disc, weights) {
-				q.Lines[idx[j]].AmountMinor -= d
-			}
-			q.PilotDiscountMinor = disc
-		}
-	}
-	for _, l := range q.Lines {
-		q.PriceMinor += l.AmountMinor
-	}
+	q.total(in.Pilot, cat.Pilot)
 	q.Entitled = sortedKeys(entitled)
 	det.Features, det.Modules = sortedKeys(features), sortedKeys(mods)
 	return q, det, nil
@@ -283,7 +244,7 @@ type TokenActionView struct {
 	Unit         string `json:"unit,omitempty"`
 	Definition   string `json:"definition,omitempty"`
 	Reserve      bool   `json:"reserve"`
-	Availability string `json:"availability"`
+	Availability string `json:"availability" ts:"'available' | 'coming_soon'"`
 	AtZero       string `json:"at_zero,omitempty"`
 	// IncludedWith: a feature that makes the action unmetered (full_shield, live_unlimited).
 	IncludedWith string `json:"included_with,omitempty"`
@@ -295,7 +256,7 @@ type TokenActionView struct {
 	PriceMinor int64 `json:"price_minor"`
 	// PricePer1000Minor is the list price of 1,000 such actions at the smallest pack (tokens × list per 1,000), exact:
 	// an auto-reply in USD is 1800 (US$18 per 1,000, US$0.018 each). Show a single action's price from it.
-	PricePer1000Minor int64 `json:"price_per_1000_minor"`
+	PricePer1000Minor int64 `json:"price_per_1000_minor" ts:"?"`
 	// Supersedes: the cheaper action this one replaces for the same customer conversation (ai_chat → auto_reply): a
 	// conversation is charged at the highest type used in it, never both (founders, 2026-12-12).
 	Supersedes string `json:"supersedes,omitempty"`
@@ -304,7 +265,7 @@ type TokenActionView struct {
 // TierView is a tier priced in one currency.
 type TierView struct {
 	Code            string           `json:"code"`
-	Kind            string           `json:"kind"`
+	Kind            TierKind         `json:"kind"`
 	Name            string           `json:"name"`
 	Recommended     bool             `json:"recommended,omitempty"`
 	MonthlyMinor    int64            `json:"monthly_minor"`
@@ -328,7 +289,7 @@ type ProductView struct {
 	Name            string     `json:"name"`
 	Suite           string     `json:"suite,omitempty"`
 	Summary         string     `json:"summary,omitempty"`
-	Availability    string     `json:"availability"`
+	Availability    string     `json:"availability" ts:"'available' | 'coming_soon'"`
 	RequiresProduct string     `json:"requires_product,omitempty"`
 	Tiers           []TierView `json:"tiers"`
 }

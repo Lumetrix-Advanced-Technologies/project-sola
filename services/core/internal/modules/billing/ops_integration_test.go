@@ -25,6 +25,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // N-08: the demo workspace was on the legacy ladder plan Growth while its token tiers were v2 ones (the console showed
@@ -35,21 +36,16 @@ func TestSeedPutsDhakaThreadsOnTiersIdempotently(t *testing.T) {
 	env := testkit.New(t, identity.New(), mod)
 	h := &harness{t: t, env: env, mod: mod, s: mod.svc, ctx: t.Context()}
 	for range 2 { // idempotent
-		if _, err := seed.Run(h.ctx, env.Deps); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
+		_, err := seed.Run(h.ctx, env.Deps)
+		must.NoErr(t, err, "seed")
 	}
 	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(h.ctx, seed.DemoTenantSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sub := h.sub(demo.ID)
 	now := env.Clock.Now()
 	wantItems := []string{"tier_connect", "tier_erp", "tier_keeper_pro", "tier_live", "tier_xr"}
 	price, _, err := h.cfg().tierQuoteFor(sub, wantItems, nil, sub.CurrentPeriodStart)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sub.PlanCode != PlanModules || sub.Status != StatusActive || sub.Rail != countrypack.RailBkash || sub.Interval != IntervalMonth ||
 		sub.Collection != contracts.CollectionOwletlyManaged || sub.Currency != "BDT" || sub.AmountMinor != price.PriceMinor || sub.AmountMinor <= 0 ||
 		!sub.CurrentPeriodEnd.After(now.AddDate(0, 0, 14)) || h.tenantRow(demo.ID).Plan != PlanModules {
@@ -100,9 +96,7 @@ func TestSeedPutsDhakaThreadsOnTiersIdempotently(t *testing.T) {
 	}
 	// the token tiers are the items' tiers (plus owlEDU's Free start), bought, not mapped from a ladder plan
 	view, err := h.s.tokensView(h.ctx, demo.ID) // GET /v1/billing/tokens (the demo owner is a real identity account)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	held := map[string]string{}
 	for _, wt := range view.Tiers {
 		held[wt.Product] = wt.Tier
@@ -128,17 +122,13 @@ func TestSeedPutsDhakaThreadsOnTiersIdempotently(t *testing.T) {
 	// a trial the identity.tenant.created consumer started first becomes the demo state; a used one is kept
 	fresh, used := h.tenant2(env), h.tenant2(env)
 	for _, tid := range []uuid.UUID{fresh, used} {
-		if _, err := h.s.start(h.ctx, tid, "tenant_created"); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.s.start(h.ctx, tid, "tenant_created")
+		must.NoErr(t, err)
 	}
-	if _, err := h.s.extendTrial(h.ctx, h.cfg(), used, 3); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.s.extendTrial(h.ctx, h.cfg(), used, 3)
+	must.NoErr(t, err)
 	for _, tid := range []uuid.UUID{fresh, used} {
-		if err := mod.Seed(h.ctx, env.Deps, tid); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, mod.Seed(h.ctx, env.Deps, tid))
 	}
 	if s := h.sub(fresh); s.PlanCode != PlanModules || s.Status != StatusActive || len(h.invoices(fresh)) != 3 || len(h.items(fresh)) != len(wantItems) {
 		t.Fatalf("fresh trial not converted: %+v", s)
@@ -166,9 +156,7 @@ func TestSeedKeepsTheDemoModulesOnWithEntitlementsEnforced(t *testing.T) {
 	enabled := func(tid uuid.UUID) (map[string]bool, map[string]bool) {
 		t.Helper()
 		on, err := env.Deps.Platform.Tenancy.Modules(h.ctx, tid)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		byBilling := map[string]bool{}
 		err = env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 			rows, err := tx.Query(h.ctx, `SELECT module_id, enabled FROM platform.tenant_modules
@@ -187,9 +175,7 @@ func TestSeedKeepsTheDemoModulesOnWithEntitlementsEnforced(t *testing.T) {
 			}
 			return rows.Err()
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return on, byBilling
 	}
 	allOn := func(name string, tid uuid.UUID) {
@@ -208,23 +194,18 @@ func TestSeedKeepsTheDemoModulesOnWithEntitlementsEnforced(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(h.ctx, seed.DemoTenantSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	allOn("fresh database", demo.ID)
 
 	// a Growth trial the identity.tenant.created consumer started first: Growth has no connect, so it is off until the
 	// seed replaces the trial with the tiers
 	fresh := h.tenant2(env)
-	if _, err := h.s.start(h.ctx, fresh, "tenant_created"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.s.start(h.ctx, fresh, "tenant_created")
+	must.NoErr(t, err)
 	if on, _ := enabled(fresh); on["connect"] || !on["closer"] {
 		t.Fatalf("the Growth trial's modules are not enforced: %v", on)
 	}
-	if err := mod.Seed(h.ctx, env.Deps, fresh); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mod.Seed(h.ctx, env.Deps, fresh))
 	allOn("Growth trial replaced", fresh)
 
 	// a trial of the modular plan (an operator's trial_plan): no items, so only the core modules until the seed
@@ -236,9 +217,7 @@ func TestSeedKeepsTheDemoModulesOnWithEntitlementsEnforced(t *testing.T) {
 	if on, _ := enabled(modular); on["closer"] {
 		t.Fatalf("the modular trial's modules are not enforced: %v", on)
 	}
-	if err := mod.Seed(h.ctx, env.Deps, modular); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, mod.Seed(h.ctx, env.Deps, modular))
 	allOn("modular trial replaced", modular)
 }
 
@@ -246,9 +225,7 @@ func TestSeedKeepsTheDemoModulesOnWithEntitlementsEnforced(t *testing.T) {
 func (h *harness) tenant2(env *testkit.Env) uuid.UUID {
 	h.t.Helper()
 	tn, err := env.Deps.Platform.Tenancy.CreateTenant(h.ctx, tenancy.NewTenant{Slug: "s-" + ids.New().String()[28:], Name: "Seed shop"})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return tn.ID
 }
 
@@ -333,9 +310,8 @@ func TestHealthReportsCountsAndMRR(t *testing.T) {
 	h.view(au)
 	us := h.tenant("US", "USD")
 	h.view(us)
-	if _, err := h.s.setPlan(h.ctx, h.cfg(), us, "closer", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.s.setPlan(h.ctx, h.cfg(), us, "closer", "test")
+	must.NoErr(t, err)
 	hl := h.mod.Health(h.ctx)
 	if hl.Status != module.HealthOK {
 		t.Fatalf("health %+v", hl)
@@ -366,9 +342,8 @@ func TestRunDunningRefusesAsOfInProduction(t *testing.T) {
 	if apperr.From(err).Code != "as_of_not_allowed" {
 		t.Fatalf("as_of in production: %v", err)
 	}
-	if _, err := env.Deps.Platform.Registry.Invoke(t.Context(), module.ActionCall{Key: ActionRunDunning}, nil); err != nil {
-		t.Fatalf("running the sweep now is allowed in production: %v", err)
-	}
+	_, err = env.Deps.Platform.Registry.Invoke(t.Context(), module.ActionCall{Key: ActionRunDunning}, nil)
+	must.NoErr(t, err, "running the sweep now is allowed in production")
 }
 
 // On a disposable copy of the production stack (prod + simulator on a reserved test domain: the rehearsal and the E2E
@@ -399,9 +374,7 @@ func TestRunDunningForOneWorkspace(t *testing.T) {
 	run := func(input string) sweepReport {
 		t.Helper()
 		out, err := h.env.Deps.Platform.Registry.Invoke(h.ctx, module.ActionCall{Key: ActionRunDunning, Input: []byte(input)}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return out.(sweepReport)
 	}
 	if rep := run(`{"as_of":"` + asOf + `","tenant_id":"` + b.String() + `"}`); rep.Tenants != 1 || rep.Actions["renewal"] != 1 {

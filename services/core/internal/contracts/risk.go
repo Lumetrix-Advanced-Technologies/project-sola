@@ -19,17 +19,28 @@ const (
 	DecisionAdvanceFee   Decision = "advance_fee"   // → advance_required
 )
 
+// ReasonCode is one of the reason codes (binding, fraud-scoring §5) below.
+type ReasonCode = string
+
 // Reason codes (binding, fraud-scoring §5).
 const (
-	ReasonBlacklisted       = "BLACKLISTED"
-	ReasonVelocity          = "VELOCITY"
-	ReasonHighValueNew      = "HIGH_VALUE_NEW"
-	ReasonPoorAddress       = "POOR_ADDRESS"
-	ReasonLoyalCustomer     = "LOYAL_CUSTOMER"
-	ReasonNewCustomer       = "NEW_CUSTOMER"
-	ReasonTelemetryDegraded = "TELEMETRY_DEGRADED"
-	ReasonPrepaid           = "PREPAID"
+	ReasonBlacklisted       ReasonCode = "BLACKLISTED"
+	ReasonVelocity          ReasonCode = "VELOCITY"
+	ReasonHighValueNew      ReasonCode = "HIGH_VALUE_NEW"
+	ReasonPoorAddress       ReasonCode = "POOR_ADDRESS"
+	ReasonLoyalCustomer     ReasonCode = "LOYAL_CUSTOMER"
+	ReasonNewCustomer       ReasonCode = "NEW_CUSTOMER"
+	ReasonTelemetryDegraded ReasonCode = "TELEMETRY_DEGRADED"
+	ReasonPrepaid           ReasonCode = "PREPAID"
+	// ReasonDeviceReuse (srs-2.1, beta D6, fraud-scoring §3.8): the order's device placed orders with other phone
+	// numbers in the window. Scored only where shield.device_reuse is on.
+	ReasonDeviceReuse ReasonCode = "DEVICE_REUSE"
 )
+
+// FlagShieldDeviceReuse is shield's flag for DEVICE_REUSE (srs-2.1, beta D6; off by default). Added 2026-12-26 by
+// shield for checkout: the device code is collected only where it is used, so the checkout page makes and sends its
+// device code, and checkout records the pseudonym, only for a workspace that has this flag on.
+const FlagShieldDeviceReuse = "shield.device_reuse"
 
 // AssessInput is what shield needs to score an order.
 type AssessInput struct {
@@ -45,31 +56,31 @@ type AssessInput struct {
 
 // Reason explains a score adjustment.
 type Reason struct {
-	Code   string `json:"code"`
-	Points int    `json:"points"`
-	Detail string `json:"detail"`
+	Code   ReasonCode `json:"code"`
+	Points int        `json:"points"`
+	Detail string     `json:"detail"`
 }
 
 // AdvanceFee is set when Decision = advance_fee.
 type AdvanceFee struct {
 	AmountMinor int64  `json:"amount_minor"`
 	Currency    string `json:"currency"`
-	Mode        string `json:"mode"` // "delivery_charge" | "percent"
+	Mode        string `json:"mode" ts:"AdvanceMode"` // "delivery_charge" | "percent"
 }
 
 // Assessment is shield's result (fraud-scoring §6).
 type Assessment struct {
 	AssessmentID  uuid.UUID       `json:"assessment_id"`
 	OrderID       uuid.UUID       `json:"order_id"`
-	ModelVersion  string          `json:"model_version"` // "srs-2"
+	ModelVersion  string          `json:"model_version"` // "srs-2"; "srs-2.1" with DEVICE_REUSE (shield.device_reuse)
 	Score         int             `json:"score"`         // 0–100
 	Decision      Decision        `json:"decision"`
-	DecisionBasis string          `json:"decision_basis"` // score | prepaid | new_customer_policy | blacklist_rule
-	Probability   float64         `json:"probability"`    // posterior refusal probability
+	DecisionBasis string          `json:"decision_basis" ts:"DecisionBasis"` // score | prepaid | new_customer_policy | blacklist_rule
+	Probability   float64         `json:"probability"`                       // posterior refusal probability
 	Confidence    float64         `json:"confidence"`
 	Reasons       []Reason        `json:"reasons"`
 	AdvanceFee    *AdvanceFee     `json:"advance_fee,omitempty"`
-	Inputs        json.RawMessage `json:"inputs,omitempty"` // snapshot (no raw phone)
+	Inputs        json.RawMessage `json:"inputs,omitempty" ts:"AssessmentInputs"` // snapshot (no raw phone)
 }
 
 // CustomerRisk is shield's summary of one customer phone for a merchant (badges in

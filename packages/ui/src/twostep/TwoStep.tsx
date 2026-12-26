@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { KeyRound, ShieldCheck, Smartphone, TriangleAlert } from 'lucide-react'
 import { Button } from '../components/Button'
 import { CopyButton } from '../components/CodeBlock'
-import { Field, Input } from '../components/form'
+import { Field, Input, TextField, type InputProps } from '../components/form'
 import { cn } from '../lib/cn'
 import { QrCode } from './QrCode'
 import { RecoveryCodes } from './RecoveryCodes'
@@ -23,6 +23,11 @@ function ErrorLine({ children }: { children: ReactNode }) {
       {children}
     </p>
   )
+}
+
+/** The box for a six-digit code: password managers and phones read it as a one-time code (numeric keyboard). */
+function CodeInput(props: InputProps) {
+  return <Input size="lg" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={9} placeholder="123 456" className="font-mono tracking-[0.2em]" {...props} />
 }
 
 export interface TwoStepCodeFormProps {
@@ -58,18 +63,7 @@ export function TwoStepCodeForm({ onSubmit, pending = false, error, onCancel, ca
         </Field>
       ) : (
         <Field label="Code from your authenticator app" required help="Open the app and type the 6 digits it shows for Owletly.">
-          <Input
-            size="lg"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9 ]*"
-            maxLength={9}
-            autoFocus
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            placeholder="123 456"
-            className="font-mono tracking-[0.2em]"
-          />
+          <CodeInput autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
         </Field>
       )}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
@@ -189,9 +183,7 @@ export function TwoStepSetup({ start, confirm, onDone, password: known, describe
             if (password) void begin(password)
           }}
         >
-          <Field label="Your password" required help="To set up two-step login, confirm it is you.">
-            <Input type="password" size="lg" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
-          </Field>
+          <TextField label="Your password" required help="To set up two-step login, confirm it is you." type="password" size="lg" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
           {error ? <ErrorLine>{error}</ErrorLine> : null}
           <Button type="submit" variant="primary" size="lg" fullWidth loading={pending} disabled={!password}>
             Continue
@@ -219,17 +211,7 @@ export function TwoStepSetup({ start, confirm, onDone, password: known, describe
             </div>
           </div>
           <Field label="The 6-digit code the app shows now" required>
-            <Input
-              size="lg"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9 ]*"
-              maxLength={9}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="123 456"
-              className="font-mono tracking-[0.2em]"
-            />
+            <CodeInput value={code} onChange={(e) => setCode(e.target.value)} />
           </Field>
           {error ? <ErrorLine>{error}</ErrorLine> : null}
           <Button type="submit" variant="primary" size="lg" fullWidth loading={pending} disabled={!isTotpCode(code)}>

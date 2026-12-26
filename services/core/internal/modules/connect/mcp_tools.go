@@ -53,14 +53,6 @@ func qtyArg(desc string) map[string]any {
 	return map[string]any{"type": []any{"string", "number"}, "description": desc}
 }
 
-func obj(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
-
 var mcpTools = []*mcpTool{
 	{Name: "sales_summary", Title: "Sales summary",
 		Description: "Sales totals for a period: number of orders, GMV (gross merchandise value of confirmed, not cancelled orders), " +
@@ -69,7 +61,7 @@ var mcpTools = []*mcpTool{
 			"other currencies listed apart in other_currencies) or custom with from and to (YYYY-MM-DD, inclusive; " +
 			"custom ranges add up at most 1000 orders and say so with truncated=true). Money in minor units (100 = 1.00).",
 		Idempotent: true, run: toolSalesSummary,
-		Input: obj([]any{"period"}, map[string]any{"period": map[string]any{"type": "string", "enum": []any{"today", "last_7_days", "last_30_days", "custom"}},
+		Input: objectSchema([]any{"period"}, map[string]any{"period": map[string]any{"type": "string", "enum": []any{"today", "last_7_days", "last_30_days", "custom"}},
 			"from": dateArg("custom: first day (YYYY-MM-DD)"), "to": dateArg("custom: last day (YYYY-MM-DD)")})},
 	{Name: "list_orders", Title: "List orders",
 		Description: "Lists orders newest first with their status, channel, totals and courier tracking. Filter by status (e.g. " +
@@ -77,7 +69,7 @@ var mcpTools = []*mcpTool{
 			"marketplace...), a date range (YYYY-MM-DD) or a search query (order number, customer name or phone). Pass next_cursor back as cursor for " +
 			"the next page. Customer contact details are not included; use get_order for one order.",
 		Idempotent: true, run: toolListOrders,
-		Input: obj(nil, map[string]any{"status": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 10},
+		Input: objectSchema(nil, map[string]any{"status": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 10},
 			"channel": str("Sales channel"), "from": dateArg("Created on or after (YYYY-MM-DD)"), "to": dateArg("Created on or before (YYYY-MM-DD)"),
 			"query": map[string]any{"type": "string", "maxLength": 100}, "limit": limitArg(), "cursor": map[string]any{"type": "string", "maxLength": 500}})},
 	{Name: "get_order", Title: "Get one order",
@@ -85,7 +77,7 @@ var mcpTools = []*mcpTool{
 			"tracking, the customer's name with a MASKED phone and the delivery district (never the full phone or street address). " +
 			"Identify it by order_id or by its number (e.g. ORD-2026-000123).",
 		Idempotent: true, run: toolGetOrder,
-		Input: obj(nil, map[string]any{"order_id": uuidArg("Order id"), "number": map[string]any{"type": "string", "maxLength": 60, "description": "Order number"}})},
+		Input: objectSchema(nil, map[string]any{"order_id": uuidArg("Order id"), "number": map[string]any{"type": "string", "maxLength": 60, "description": "Order number"}})},
 	{Name: "search_products", Title: "Search products with live stock and price",
 		Description: "Finds products by name, SKU, barcode or chat code (Bangla and English) and returns each one's CURRENT selling price " +
 			"(seasonal and event prices applied, the rule that set it), whether it can be sold now, and live available stock " +
@@ -93,34 +85,34 @@ var mcpTools = []*mcpTool{
 			"their own variant_id and stock: stock adjustments and orders use the variant_id. Use it before quoting a customer or " +
 			"creating an order.",
 		Idempotent: true, run: toolSearchProducts,
-		Input: obj([]any{"query"}, map[string]any{"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
+		Input: objectSchema([]any{"query"}, map[string]any{"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "description": "Most products (default 10)"}})},
 	{Name: "list_low_stock", Title: "Low-stock items",
 		Description: "Products at or below their reorder point or the low-stock threshold, per warehouse: on hand, reserved, available, " +
 			"incoming purchase orders, the threshold, a suggested reorder quantity and out_of_stock. Quantities are decimal strings.",
 		Idempotent: true, run: toolLowStock,
-		Input: obj(nil, map[string]any{"warehouse_id": uuidArg("Only this warehouse"), "limit": limitArg()})},
+		Input: objectSchema(nil, map[string]any{"warehouse_id": uuidArg("Only this warehouse"), "limit": limitArg()})},
 	{Name: "list_conversations_awaiting_reply", Title: "Inbox conversations awaiting a reply",
 		Description: "Open customer conversations (Messenger, Instagram, WhatsApp) whose last message came from the customer, oldest " +
 			"wait first: who is waiting, for how long, the last message text, unread count, whether Meta's 24-hour reply window is still " +
 			"open (window_open=false: a free-text reply will be refused) and whether the AI agent is handling it (autopilot).",
 		Idempotent: true, run: toolAwaitingReply,
-		Input: obj(nil, map[string]any{"channel": map[string]any{"type": "string", "enum": []any{"messenger", "instagram", "whatsapp"}}, "limit": limitArg()})},
+		Input: objectSchema(nil, map[string]any{"channel": map[string]any{"type": "string", "enum": []any{"messenger", "instagram", "whatsapp"}}, "limit": limitArg()})},
 	{Name: "list_connections", Title: "Connected sales channels and their health",
 		Description: "Every connected store, marketplace and catalog (Shopify, WooCommerce, Daraz, Amazon, Whop, Meta catalog, Google " +
 			"Merchant Center, AliExpress) with status, simulator or live mode and sync health: last successful sync, lag, error rate, " +
 			"open oversell alerts, rate limiting and the last error code.",
-		Idempotent: true, run: toolConnections, Input: obj(nil, map[string]any{})},
+		Idempotent: true, run: toolConnections, Input: objectSchema(nil, map[string]any{})},
 	{Name: "payout_summary", Title: "Channel payouts and money still owed",
 		Description: "What each connected channel still owes the shop (its clearing balance: money collected by the channel and not " +
 			"paid out yet, aged in buckets of days) and its most recent payouts (gross, fees, shipping, refunds, net, posting status). " +
 			"Optionally for one connection_id. Money in minor units.",
-		Idempotent: true, run: toolPayouts, Input: obj(nil, map[string]any{"connection_id": uuidArg("Only this connection")})},
+		Idempotent: true, run: toolPayouts, Input: objectSchema(nil, map[string]any{"connection_id": uuidArg("Only this connection")})},
 	{Name: "list_product_listings", Title: "Where a product is listed",
 		Description: "The channel listings linked to one Owletly product: platform, connection, listing ids, paused, the quantity last " +
 			"pushed, channel_held (stock held by the channel, e.g. Amazon FBA: never pushed) and disapproved. The link_id is what " +
 			"set_listing_paused needs.",
-		Idempotent: true, run: toolProductListings, Input: obj([]any{"product_id"}, map[string]any{"product_id": uuidArg("Owletly product (or variant) id")})},
+		Idempotent: true, run: toolProductListings, Input: objectSchema([]any{"product_id"}, map[string]any{"product_id": uuidArg("Owletly product (or variant) id")})},
 	{Name: "adjust_stock", Title: "Adjust stock (with a reason)", Write: true,
 		Description: "Corrects the stock of one product (the variant_id for products with variants) in one warehouse after a count, damage or loss: either delta (signed change, e.g. " +
 			"\"-2\") or counted_qty (set on hand IN THAT WAREHOUSE to this count; search_products' available is the total of all " +
@@ -128,7 +120,7 @@ var mcpTools = []*mcpTool{
 			"total of all warehouses. " +
 			"Every connected channel's stock follows automatically. Confirm with the user first.",
 		run: toolAdjustStock,
-		Input: obj([]any{"product_id", "reason"}, map[string]any{"product_id": uuidArg("Product (or variant) id"),
+		Input: objectSchema([]any{"product_id", "reason"}, map[string]any{"product_id": uuidArg("Product (or variant) id"),
 			"delta": qtyArg("Signed change, e.g. -2 or \"5\""), "counted_qty": qtyArg("The counted quantity on hand"),
 			"warehouse_id": uuidArg("Warehouse (default: the default warehouse)"),
 			"reason":       map[string]any{"type": "string", "minLength": 3, "maxLength": 500}, "idempotency_key": idemArg()})},
@@ -138,13 +130,13 @@ var mcpTools = []*mcpTool{
 			"it at once so verification and dispatch start; false keeps a draft. idempotency_key is required: retries with the same key " +
 			"never create a second order. Confirm items, quantities and the address with the user first.",
 		run: toolCreateOrder,
-		Input: obj([]any{"customer", "shipping_address", "lines", "idempotency_key"}, map[string]any{
-			"customer": obj([]any{"name", "phone"}, map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 120},
+		Input: objectSchema([]any{"customer", "shipping_address", "lines", "idempotency_key"}, map[string]any{
+			"customer": objectSchema([]any{"name", "phone"}, map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 120},
 				"phone": map[string]any{"type": "string", "minLength": 6, "maxLength": 20, "description": "Mobile number, e.g. 01712345678 or +8801712345678"}}),
-			"shipping_address": obj([]any{"line1", "district"}, map[string]any{"line1": map[string]any{"type": "string", "minLength": 3, "maxLength": 300},
+			"shipping_address": objectSchema([]any{"line1", "district"}, map[string]any{"line1": map[string]any{"type": "string", "minLength": 3, "maxLength": 300},
 				"area": map[string]any{"type": "string", "maxLength": 120}, "upazila": map[string]any{"type": "string", "maxLength": 120},
 				"district": map[string]any{"type": "string", "minLength": 2, "maxLength": 60}, "post_code": map[string]any{"type": "string", "maxLength": 12}}),
-			"lines": map[string]any{"type": "array", "minItems": 1, "maxItems": 50, "items": obj([]any{"qty"}, map[string]any{
+			"lines": map[string]any{"type": "array", "minItems": 1, "maxItems": 50, "items": objectSchema([]any{"qty"}, map[string]any{
 				"product_id": uuidArg("Product id"), "sku": map[string]any{"type": "string", "maxLength": 100}, "qty": qtyArg("Quantity")})},
 			"payment_method":                 map[string]any{"type": "string", "enum": []any{"cod", "prepaid", "bkash", "nagad", "card", "bank"}},
 			"delivery_charge_override_minor": map[string]any{"type": "integer", "minimum": 0},
@@ -155,7 +147,7 @@ var mcpTools = []*mcpTool{
 			"takeover (the AI agent stops unless keep_autopilot=true). Never send prices or stock you did not read from Owletly. " +
 			"Confirm the wording with the user first.",
 		run: toolReply,
-		Input: obj([]any{"conversation_id", "text"}, map[string]any{"conversation_id": uuidArg("Conversation id"),
+		Input: objectSchema([]any{"conversation_id", "text"}, map[string]any{"conversation_id": uuidArg("Conversation id"),
 			"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 1000}, "keep_autopilot": map[string]any{"type": "boolean"},
 			"idempotency_key": idemArg()})},
 	{Name: "publish_product", Title: "Publish a product to a connected channel", Write: true, Idempotent: true,
@@ -163,13 +155,13 @@ var mcpTools = []*mcpTool{
 			"description (the owner-approved AI listing draft when there is one), images, every variant with its current price and " +
 			"available stock. The channel may need a category and attributes first (the call then fails and says so).",
 		run: toolPublish,
-		Input: obj([]any{"connection_id", "product_id"}, map[string]any{"connection_id": uuidArg("Connection id"), "product_id": uuidArg("Product id"),
+		Input: objectSchema([]any{"connection_id", "product_id"}, map[string]any{"connection_id": uuidArg("Connection id"), "product_id": uuidArg("Product id"),
 			"idempotency_key": idemArg()})},
 	{Name: "set_listing_paused", Title: "Pause or resume a channel listing", Write: true, Idempotent: true,
 		Description: "paused=true stops selling one listing on its channel (its stock is pushed as 0); paused=false resumes it (the real " +
 			"available stock is pushed again and its failure count cleared). link_id comes from list_product_listings.",
 		run:   toolSetPaused,
-		Input: obj([]any{"link_id", "paused"}, map[string]any{"link_id": uuidArg("Listing link id"), "paused": map[string]any{"type": "boolean"}})},
+		Input: objectSchema([]any{"link_id", "paused"}, map[string]any{"link_id": uuidArg("Listing link id"), "paused": map[string]any{"type": "boolean"}})},
 }
 
 var toolByName = func() map[string]*mcpTool {
@@ -715,270 +707,6 @@ func toolProductListings(c *mcpCall, args map[string]any) (any, string, error) {
 		return nil, "", err
 	}
 	return map[string]any{"listings": ls}, fmt.Sprintf("Listed on %d channel listings.", len(ls)), nil
-}
-
-// --- write tools --------------------------------------------------------------------------------------------------------
-
-func (c *mcpCall) defaultWarehouse() (string, error) {
-	var res struct {
-		Data []struct {
-			ID        uuid.UUID `json:"id"`
-			IsDefault bool      `json:"is_default"`
-		} `json:"data"`
-	}
-	if err := c.rest(http.MethodGet, "/v1/stock/warehouses", nil, &res); err != nil {
-		return "", err
-	}
-	for _, w := range res.Data {
-		if w.IsDefault {
-			return w.ID.String(), nil
-		}
-	}
-	if len(res.Data) > 0 {
-		return res.Data[0].ID.String(), nil
-	}
-	return "", &toolErr{Status: 422, Code: "no_warehouse", Message: "the workspace has no warehouse"}
-}
-
-func toolAdjustStock(c *mcpCall, args map[string]any) (any, string, error) {
-	var a struct {
-		ProductID   string `json:"product_id"`
-		Delta       any    `json:"delta"`
-		CountedQty  any    `json:"counted_qty"`
-		WarehouseID string `json:"warehouse_id"`
-		Reason      string `json:"reason"`
-		Idem        string `json:"idempotency_key"`
-	}
-	if err := decodeArgs(args, &a); err != nil {
-		return nil, "", err
-	}
-	c.idemKey = a.Idem
-	delta, counted := numText(a.Delta), numText(a.CountedQty)
-	if (delta == "") == (counted == "") {
-		return nil, "", badArg("delta", "pass exactly one of delta (signed change) or counted_qty (the count)")
-	}
-	wh := a.WarehouseID
-	if wh == "" {
-		var err error
-		if wh, err = c.defaultWarehouse(); err != nil {
-			return nil, "", err
-		}
-	}
-	line := map[string]any{"product_id": a.ProductID, "warehouse_id": wh}
-	if delta != "" {
-		line["qty"] = delta
-	} else {
-		line["counted_qty"] = counted
-	}
-	var op map[string]any
-	if err := c.rest(http.MethodPost, "/v1/stock/moves", map[string]any{"kind": "adjustment", "ref": "mcp:adjust_stock",
-		"note": cleanText("MCP: "+a.Reason, 2000), "lines": []any{line}}, &op); err != nil {
-		return nil, "", err
-	}
-	var av struct {
-		Available any `json:"available"`
-	}
-	_ = c.rest(http.MethodGet, "/v1/stock/available?product_id="+url.QueryEscape(a.ProductID), nil, &av)
-	out := map[string]any{"operation_id": op["id"], "state": op["state"], "kind": "adjustment", "product_id": a.ProductID, "warehouse_id": wh,
-		"available_now": numText(av.Available)}
-	return out, fmt.Sprintf("Stock adjusted; %s available now.", numText(av.Available)), nil
-}
-
-func (c *mcpCall) productBySKU(sku string) (string, error) {
-	var res struct {
-		Data []struct {
-			ID           uuid.UUID `json:"id"`
-			SKU          string    `json:"sku"`
-			VariantCount int       `json:"variant_count"`
-		} `json:"data"`
-	}
-	if err := c.rest(http.MethodGet, "/v1/stock/search?"+url.Values{"q": {sku}, "limit": {"10"}}.Encode(), nil, &res); err != nil {
-		return "", err
-	}
-	for _, p := range res.Data {
-		if strings.EqualFold(p.SKU, sku) && p.VariantCount == 0 {
-			return p.ID.String(), nil
-		}
-		if p.VariantCount > 0 {
-			for _, v := range c.variantStock(p.ID) {
-				if strings.EqualFold(fmt.Sprint(v["sku"]), sku) {
-					return fmt.Sprint(v["variant_id"]), nil
-				}
-			}
-		}
-	}
-	return "", badArg("lines.sku", "no product has the sku "+sku+"; use search_products")
-}
-
-func toolCreateOrder(c *mcpCall, args map[string]any) (any, string, error) {
-	var a struct {
-		Customer struct {
-			Name  string `json:"name"`
-			Phone string `json:"phone"`
-		} `json:"customer"`
-		Address struct {
-			Line1    string `json:"line1"`
-			Area     string `json:"area"`
-			Upazila  string `json:"upazila"`
-			District string `json:"district"`
-			PostCode string `json:"post_code"`
-		} `json:"shipping_address"`
-		Lines []struct {
-			ProductID string `json:"product_id"`
-			SKU       string `json:"sku"`
-			Qty       any    `json:"qty"`
-		} `json:"lines"`
-		PaymentMethod string `json:"payment_method"`
-		Delivery      *int64 `json:"delivery_charge_override_minor"`
-		Notes         string `json:"notes"`
-		Submit        *bool  `json:"submit"`
-		Idem          string `json:"idempotency_key"`
-	}
-	if err := decodeArgs(args, &a); err != nil {
-		return nil, "", err
-	}
-	c.idemKey = a.Idem
-	lines := []map[string]any{}
-	for i, l := range a.Lines {
-		pid := l.ProductID
-		if pid == "" {
-			if l.SKU == "" {
-				return nil, "", badArg(fmt.Sprintf("lines.%d", i), "each line needs product_id or sku")
-			}
-			var err error
-			if pid, err = c.productBySKU(l.SKU); err != nil {
-				return nil, "", err
-			}
-		}
-		q := numText(l.Qty)
-		if q == "" {
-			return nil, "", badArg(fmt.Sprintf("lines.%d.qty", i), "qty is required")
-		}
-		lines = append(lines, map[string]any{"product_id": pid, "qty": q})
-	}
-	submit := true
-	if a.Submit != nil {
-		submit = *a.Submit
-	}
-	pm := a.PaymentMethod
-	if pm == "" {
-		pm = "cod"
-	}
-	// NEW-18: the order is created as a draft first; above the workspace's confirmation amount it stays one until a
-	// person confirms it in the console (mcp_confirm.go), below it the assistant's submit confirms it at once
-	body := map[string]any{"channel": "manual", "customer": map[string]any{"name": a.Customer.Name, "phone": a.Customer.Phone},
-		"shipping_address": map[string]any{"line1": a.Address.Line1, "area": a.Address.Area, "upazila": a.Address.Upazila,
-			"district": a.Address.District, "post_code": a.Address.PostCode},
-		"lines": lines, "payment_method": pm, "notes": a.Notes, "submit": false, "idempotency_key": "mcp:" + a.Idem}
-	if a.Delivery != nil {
-		body["delivery_charge_override_minor"] = *a.Delivery
-	}
-	var o orderRow
-	if err := c.rest(http.MethodPost, "/v1/sales/orders", body, &o); err != nil {
-		return nil, "", err
-	}
-	if !submit {
-		return o.detail(), fmt.Sprintf("Draft order %s saved, total %d %s.", o.Number, o.TotalMinor, o.Currency), nil
-	}
-	if wait, limit := c.sess.cfg.needsConfirmation(o.TotalMinor, o.Currency); wait {
-		cf, err := c.holdForConfirmation(o, limit)
-		if err != nil {
-			return nil, "", err
-		}
-		out := o.detail()
-		out["awaiting_owner_confirmation"] = true
-		out["confirmation_id"] = cf.ID
-		out["confirmation_threshold_minor"] = limit
-		out["confirmation_expires_at"] = cf.ExpiresAt
-		out["next_step"] = "Tell the user the order is saved as a draft and waits for a person to confirm it in the Owletly console " +
-			"(Developer → AI assistants → Waiting for you). Do not create it again; get_order shows when it is confirmed."
-		return out, fmt.Sprintf("Order %s saved as a draft: its total %d %s is above the amount the owner set for AI assistants, "+
-			"so a person must confirm it in the Owletly console.", o.Number, o.TotalMinor, o.Currency), nil
-	}
-	key := c.idemKey
-	c.idemKey = key + ":confirm" // its own idempotency key: a retry replays the confirmation instead of failing on a non-draft
-	err := c.rest(http.MethodPost, "/v1/sales/orders/"+o.ID.String()+"/confirm", nil, &o)
-	c.idemKey = key
-	if err != nil {
-		return nil, "", err
-	}
-	return o.detail(), fmt.Sprintf("Order %s created (%s), total %d %s.", o.Number, o.Status, o.TotalMinor, o.Currency), nil
-}
-
-func toolReply(c *mcpCall, args map[string]any) (any, string, error) {
-	var a struct {
-		ConversationID string `json:"conversation_id"`
-		Text           string `json:"text"`
-		KeepAutopilot  bool   `json:"keep_autopilot"`
-		Idem           string `json:"idempotency_key"`
-	}
-	if err := decodeArgs(args, &a); err != nil {
-		return nil, "", err
-	}
-	c.idemKey = a.Idem
-	body := map[string]any{"text": a.Text, "keep_autopilot": a.KeepAutopilot}
-	if a.Idem != "" {
-		body["idempotency_key"] = "mcp:" + a.Idem
-	}
-	var msg map[string]any
-	if err := c.rest(http.MethodPost, "/v1/closer/conversations/"+url.PathEscape(a.ConversationID)+"/messages", body, &msg); err != nil {
-		return nil, "", err
-	}
-	out := map[string]any{"message_id": msg["id"], "status": msg["status"], "conversation_id": a.ConversationID, "sent_at": msg["created_at"]}
-	return out, fmt.Sprintf("Reply %v.", msg["status"]), nil
-}
-
-func toolPublish(c *mcpCall, args map[string]any) (any, string, error) {
-	var a struct {
-		ConnectionID string `json:"connection_id"`
-		ProductID    string `json:"product_id"`
-		Idem         string `json:"idempotency_key"`
-	}
-	if err := decodeArgs(args, &a); err != nil {
-		return nil, "", err
-	}
-	c.idemKey = a.Idem
-	var res struct {
-		Published int    `json:"published"`
-		Links     []Link `json:"links"`
-	}
-	if err := c.rest(http.MethodPost, "/v1/connect/connections/"+url.PathEscape(a.ConnectionID)+"/publish",
-		map[string]any{"product_ids": []string{a.ProductID}}, &res); err != nil {
-		return nil, "", err
-	}
-	links := []map[string]any{}
-	for _, l := range res.Links {
-		if l.ProductID == nil {
-			continue
-		}
-		links = append(links, map[string]any{"link_id": l.ID, "product_id": l.ProductID, "external_listing_id": l.ExternalListingID,
-			"external_variant_id": l.ExternalVariantID, "paused": l.Paused})
-	}
-	if len(links) > 50 {
-		links = links[:50]
-	}
-	return map[string]any{"published": res.Published, "connection_id": a.ConnectionID, "links": links},
-		fmt.Sprintf("Published %d product(s).", res.Published), nil
-}
-
-func toolSetPaused(c *mcpCall, args map[string]any) (any, string, error) {
-	var a struct {
-		LinkID string `json:"link_id"`
-		Paused bool   `json:"paused"`
-	}
-	if err := decodeArgs(args, &a); err != nil {
-		return nil, "", err
-	}
-	var l Link
-	if err := c.rest(http.MethodPatch, "/v1/connect/links/"+url.PathEscape(a.LinkID), map[string]any{"paused": a.Paused}, &l); err != nil {
-		return nil, "", err
-	}
-	state := "resumed"
-	if l.Paused {
-		state = "paused"
-	}
-	return map[string]any{"link_id": l.ID, "connection_id": l.ConnectionID, "product_id": l.ProductID, "paused": l.Paused,
-		"external_listing_id": l.ExternalListingID}, "Listing " + state + ".", nil
 }
 
 // listMCPTools is GET /v1/connect/mcp/tools: the console's developer page (every tool, read and write).

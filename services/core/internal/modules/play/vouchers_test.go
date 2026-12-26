@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // won is a voucher won through the public API.
@@ -121,9 +122,7 @@ func TestVoucherRedeemAndRelease(t *testing.T) {
 	if _, err := check(h, w.Code, &w.Contact.ID, 200000); err != nil { // sales prices the draft: quote 20 000
 		t.Fatal(err)
 	}
-	if err := vs.Redeem(ctx, h.env.Tenant, w.Code, order1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, vs.Redeem(ctx, h.env.Tenant, w.Code, order1))
 	if err := vs.Redeem(ctx, h.env.Tenant, w.Code, order1); err != nil { // idempotent for the same order
 		t.Fatalf("replay: %v", err)
 	}
@@ -139,9 +138,7 @@ func TestVoucherRedeemAndRelease(t *testing.T) {
 	}
 
 	// release: wrong order is a no-op, the right one frees it, replays are harmless, then it works again
-	if err := vs.Release(ctx, h.env.Tenant, w.Code, order2); err != nil {
-		t.Fatalf("release by a stranger: %v", err)
-	}
+	must.NoErr(t, vs.Release(ctx, h.env.Tenant, w.Code, order2), "release by a stranger")
 	if v := api[play.Voucher](h, "GET", "/vouchers/"+w.ID.String(), nil, 200); v.Status != "redeemed" {
 		t.Fatal("a stranger's release freed the voucher")
 	}
@@ -154,9 +151,7 @@ func TestVoucherRedeemAndRelease(t *testing.T) {
 	if v.Status != "active" || v.OrderID != nil || v.DiscountMinor != nil || v.ReleasedCount != 1 {
 		t.Fatalf("released: %+v", v)
 	}
-	if err := vs.Redeem(ctx, h.env.Tenant, w.Code, order2); err != nil {
-		t.Fatalf("redeem after release: %v", err)
-	}
+	must.NoErr(t, vs.Redeem(ctx, h.env.Tenant, w.Code, order2), "redeem after release")
 	if err := vs.Release(ctx, h.env.Tenant, "ZZZZZZZZ", order1); !errors.Is(err, contracts.ErrVoucherNotFound) {
 		t.Fatalf("release unknown: %v", err)
 	}
@@ -246,9 +241,7 @@ func TestVoucherRedeemJoinsTheCallersTransaction(t *testing.T) {
 	err = h.env.DB.InTenantTx(context.Background(), h.env.Tenant, func(tx pgx.Tx) error {
 		return h.vouchers().Redeem(db.WithTx(context.Background(), tx), h.env.Tenant, w.Code, order)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if v := api[play.Voucher](h, "GET", "/vouchers/"+w.ID.String(), nil, 200); v.Status != "redeemed" {
 		t.Fatalf("committed: %s", v.Status)
 	}
@@ -278,9 +271,7 @@ func TestVoidVoucher(t *testing.T) {
 	}
 	// a redeemed voucher cannot be voided: the order owns it
 	w2 := h.win(amountOff("৳50 off", 5000, 1))
-	if err := h.vouchers().Redeem(context.Background(), h.env.Tenant, w2.Code, ids.New()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.vouchers().Redeem(context.Background(), h.env.Tenant, w2.Code, ids.New()))
 	h.problem("POST", "/v1/play/vouchers/"+w2.ID.String()+"/void", h.owner, nil, 409, "voucher_redeemed")
 	h.problem("POST", "/v1/play/vouchers/"+uuid.NewString()+"/void", h.owner, nil, 404, "not_found")
 	h.problem("POST", "/v1/play/vouchers/"+w2.ID.String()+"/void", h.owner, map[string]any{"reason": strings.Repeat("x", 201)}, 400, "validation_failed")
@@ -290,9 +281,7 @@ func TestVoucherListFilters(t *testing.T) {
 	h := setup(t)
 	a := h.win(amountOff("৳50 off", 5000, 1), map[string]any{"name": "A"})
 	b := h.win(amountOff("৳50 off", 5000, 1), map[string]any{"name": "B"})
-	if err := h.vouchers().Redeem(context.Background(), h.env.Tenant, b.Code, ids.New()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.vouchers().Redeem(context.Background(), h.env.Tenant, b.Code, ids.New()))
 	list := func(q string) []play.Voucher { return api[page[play.Voucher]](h, "GET", "/vouchers"+q, nil, 200).Data }
 	if len(list("")) != 2 || len(list("?campaign_id="+a.Campaign.ID.String())) != 1 || len(list("?contact_id="+b.Contact.ID.String())) != 1 ||
 		len(list("?status=redeemed")) != 1 || len(list("?status=active")) != 1 || len(list("?status=expired")) != 0 || len(list("?code="+strings.ToLower(a.Code))) != 1 {
@@ -336,9 +325,7 @@ func TestPortExtrasForCloser(t *testing.T) {
 	if err != nil || len(mine) != 1 || mine[0].ID != w.ID {
 		t.Fatalf("ContactVouchers: %+v %v", mine, err)
 	}
-	if err := vs.Redeem(ctx, h.env.Tenant, w.Code, ids.New()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, vs.Redeem(ctx, h.env.Tenant, w.Code, ids.New()))
 	if mine, _ := vs.ContactVouchers(ctx, h.env.Tenant, w.Contact.ID); len(mine) != 0 {
 		t.Fatalf("redeemed vouchers still listed: %+v", mine)
 	}
@@ -383,9 +370,7 @@ func TestSubscriptions(t *testing.T) {
 	t.Run("order cancelled releases the voucher", func(t *testing.T) {
 		w := h.win(amountOff("৳50 off", 5000, 1))
 		order := ids.New()
-		if err := vs.Redeem(ctx, h.env.Tenant, w.Code, order); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, vs.Redeem(ctx, h.env.Tenant, w.Code, order))
 		h.publish("sales.order.cancelled", map[string]any{"order_id": order, "reason": "customer changed mind"})
 		h.publish("sales.order.cancelled", map[string]any{"order_id": ids.New()}) // someone else's order: untouched
 		h.env.Drain(t)
@@ -394,9 +379,7 @@ func TestSubscriptions(t *testing.T) {
 		}
 		// re-redeemed by a new order, then the OLD order's cancel event arrives again (at-least-once): leave it alone
 		order2 := ids.New()
-		if err := vs.Redeem(ctx, h.env.Tenant, w.Code, order2); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, vs.Redeem(ctx, h.env.Tenant, w.Code, order2))
 		h.publish("sales.order.cancelled", map[string]any{"order_id": order})
 		h.env.Drain(t)
 		if v := api[play.Voucher](h, "GET", "/vouchers/"+w.ID.String(), nil, 200); v.Status != "redeemed" || *v.OrderID != order2 {
@@ -407,9 +390,7 @@ func TestSubscriptions(t *testing.T) {
 	t.Run("order priced records the exact discount", func(t *testing.T) {
 		w := h.win(percent("10% off", 1000, 1))
 		order := ids.New()
-		if err := vs.Redeem(ctx, h.env.Tenant, w.Code, order); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, vs.Redeem(ctx, h.env.Tenant, w.Code, order))
 		if v := api[play.Voucher](h, "GET", "/vouchers/"+w.ID.String(), nil, 200); *v.DiscountMinor != 0 {
 			t.Fatalf("no quote was made: %+v", v.DiscountMinor)
 		}
@@ -438,9 +419,8 @@ func TestSubscriptions(t *testing.T) {
 		if len(mine) != 1 || mine[0].ID != w.ID {
 			t.Fatalf("vouchers after merge: %+v", mine)
 		}
-		if _, err := check(h, w.Code, &winner.ID, 100000); err != nil {
-			t.Fatalf("the surviving contact cannot use the voucher: %v", err)
-		}
+		_, err := check(h, w.Code, &winner.ID, 100000)
+		must.NoErr(t, err, "the surviving contact cannot use the voucher")
 		if _, err := check(h, w.Code, &w.Contact.ID, 100000); !errors.Is(err, contracts.ErrVoucherWrongContact) {
 			t.Fatalf("the merged-away id still matches: %v", err)
 		}

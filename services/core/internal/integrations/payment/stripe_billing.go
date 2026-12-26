@@ -20,10 +20,17 @@ import (
 // RetrieveSubscription, never from a client redirect.
 
 type stCustomer struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Email   string `json:"email"`
-	Created int64  `json:"created"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Email           string `json:"email"`
+	Created         int64  `json:"created"`
+	InvoiceSettings struct {
+		Footer string `json:"footer"`
+	} `json:"invoice_settings"`
+}
+
+func (c stCustomer) customer() Customer {
+	return Customer{ID: c.ID, Name: c.Name, Email: c.Email, CreatedAt: time.Unix(c.Created, 0).UTC(), InvoiceFooter: c.InvoiceSettings.Footer}
 }
 
 type stPrice struct {
@@ -111,12 +118,31 @@ func (s *stripeProvider) CreateCustomer(ctx context.Context, req CustomerRequest
 	if req.Phone != "" {
 		f.Set("phone", req.Phone)
 	}
+	if req.InvoiceFooter != "" {
+		f.Set("invoice_settings[footer]", req.InvoiceFooter)
+	}
 	setMeta(f, "metadata", simMeta(req.TenantID, OwnerBilling, PurposeCustomer, req.Reference, req.Metadata))
 	var c stCustomer
 	if err := s.call(ctx, http.MethodPost, "/v1/customers", f, req.IdempotencyKey, s.account(), &c); err != nil {
 		return Customer{}, err
 	}
-	return Customer{ID: c.ID, Name: c.Name, Email: c.Email, CreatedAt: time.Unix(c.Created, 0).UTC()}, nil
+	return c.customer(), nil
+}
+
+// UpdateCustomer implements Provider: POST /v1/customers/{id} with the new invoice_settings[footer]. Stripe prints
+// the customer's footer on every invoice it finalises from then on (billing refreshes it when the issuer setting
+// changes, beta E15). No idempotency key: the request sets a value and replaying it is harmless.
+func (s *stripeProvider) UpdateCustomer(ctx context.Context, req UpdateCustomerRequest) (Customer, error) {
+	if req.CustomerID == "" {
+		return Customer{}, apperr.Invalid("invalid customer update", apperr.Field("customer_id", "required", "the customer id is required"))
+	}
+	f := url.Values{}
+	f.Set("invoice_settings[footer]", req.InvoiceFooter)
+	var c stCustomer
+	if err := s.call(ctx, http.MethodPost, "/v1/customers/"+url.PathEscape(req.CustomerID), f, "", s.account(), &c); err != nil {
+		return Customer{}, err
+	}
+	return c.customer(), nil
 }
 
 // CreateSubscriptionCheckout implements Provider: a Checkout Session in subscription mode.

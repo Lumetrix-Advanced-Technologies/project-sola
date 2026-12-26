@@ -21,11 +21,11 @@ stock events), supplier master data (suppliers are crm contacts referenced by id
 | ID / Product / Name | `stock` / `erp` / `owlERP · Stock` |
 | Colour | `#4D7C0F` |
 | DependsOn | `identity` (tenants exist; `contracts.Workspace` gives the default currency, §3). Everything else is reached through events; stock calls no other port. |
-| Permissions | `stock.read` (every role incl. viewer) · `stock.product.manage` · `stock.pricing.manage` · `stock.move.manage` · `stock.purchase.manage` (warehouse role holds `stock.*`; admin, owner) |
+| Permissions | `stock.read` (every role incl. viewer) · `stock.product.manage` · `stock.pricing.manage` · `stock.move.manage` · `stock.purchase.manage` · `stock.branch_price.manage` (B7: a product's price at a branch and the price events limited to branches; the branch manager holds it through `stock.*` while rbac denies them `stock.pricing.manage`, which also guards the catalogue's price fields) (warehouse role holds `stock.*`; admin, owner) |
 | Settings | `default_warehouse_code` "MAIN" · `reservation_ttl_minutes` 30 · `allow_negative_stock` false · `low_stock_threshold` 5 · `season_alert_days_before` 14 · `pricing_timezone` "Asia/Dhaka" · `search_vector_weight` 0.5 · `search_min_similarity` 0.15 · `search_vector_min_similarity` 0.3 · `event_price_rounding_minor` 100 · `tick_interval_minutes` 60 · `auto_return_on_refusal` true · `restock_customer_returns` true (§8) |
-| Flags | `stock.lots_serials` (off) · `stock.purchase_orders` (on) · `stock.vector_search` (on) |
+| Flags | `stock.lots_serials` (off) · `stock.purchase_orders` (on) · `stock.vector_search` (on) · `stock.branch_transfers` (off; B6) · `stock.branch_pricing` (off; B7) |
 | Actions | `stock.expire_reservations` · `stock.reindex_embeddings` · `stock.run_reorder_rules` · `stock.recompute_quants` (**dangerous**) · `stock.run_season_alerts` · `stock.run_tick` · `stock.provision_tenant` — all tenant-scoped |
-| Publishes | `stock.product.created`, `stock.product.updated`, `stock.product.archived`, `stock.price_rule.changed`, `stock.reservation.created`, `stock.reservation.committed`, `stock.reservation.released`, `stock.reservation.expired`, `stock.move.completed`, `stock.reorder.triggered`, `stock.purchase_order.created`, `stock.purchase_order.received`, `stock.season.starting` ([catalog §3.4](../event-catalog.md)) |
+| Publishes | `stock.product.created`, `stock.product.updated`, `stock.product.archived`, `stock.price_rule.changed`, `stock.reservation.created`, `stock.reservation.committed`, `stock.reservation.released`, `stock.reservation.expired`, `stock.move.completed`, `stock.reorder.triggered`, `stock.purchase_order.created`, `stock.purchase_order.received`, `stock.season.starting`, `stock.branch.created`, `stock.branch.updated`, `stock.transfer.dispatched`, `stock.transfer.received` ([catalog §3.4](../event-catalog.md)) |
 | Consumes | `identity.tenant.created`, `ops.tenant.created` → `stock__provision_tenant` · `sales.order.cancelled` → `stock__release_or_rereserve` · `sales.order.refused`, `sales.order.returned` → `stock__return_on_refusal` · `sales.return.received` → `stock__restock_return` |
 | Integrations | `brain.embed` (owletly-brain `/v1/embed`; the client falls back to the local `core-hash-384` embedder) |
 | Metrics | `stock_reservations_total{result}`, `stock_reserve_seconds{result}`, `stock_moves_done_total{kind}`, `stock_searches_total{mode}`, `stock_embeddings_total{result}`, `stock_reservations_expired_total` |
@@ -69,11 +69,102 @@ forms' amounts in the same currency: the record's own, else the workspace's (`/m
 3. Percent-off prices are rounded half away from zero to `event_price_rounding_minor` (৳1). `ValidUntil` is the next
    instant the quote changes (event end/start, season flip).
 
+**Branch prices and promotions (public beta, track B7; flag `stock.branch_pricing`, off by default).** A quote can be
+for a branch (`contracts.BranchQuoter.QuoteBranchPrice`, `GET /quote?branch_id`, the till's feed): the branch's price
+(`stock.branch_prices`, one per branch × product, in the product's currency) replaces the list price there as the
+*regular* price — season and off-season rules and events apply on top of it as on the list price (the off-season
+price stays the product's), `ListPrice` is the branch price ("was ৳X" at the counter) and `Detail` says "branch price";
+a price event with `branch_ids` applies only to quotes for one of those branches, and the scopes stay `product`,
+`category` and `all` (there is no template scope: a template's events reach its variants as before). Precedence between
+events is unchanged — priority, then scope specificity, then the latest start — with one tie-break added after
+specificity: at its branches a branch-limited event beats a workspace-wide one. Who quotes for a branch: sales passes
+the order's branch for counter sales (`pos`) and orders keyed in for a branch (`manual`), on create, quote and every
+re-price; the POS passes its register's branch to the catalogue feed; the online channels (web, Messenger, Instagram,
+WhatsApp, live, marketplace imports, checkout, closer, try, connect) call `QuotePrice` and never see a branch price or
+a branch promotion, whichever branch ships the parcel. With the flag off every quote is the workspace's: branch prices
+and branch-limited events are kept but not applied, writing them is 403 `feature_disabled`, and a branch promotion can
+still be renamed or ended. Overlaps: the `price_events_no_overlap` EXCLUDE now covers workspace-wide events only (a
+branch event at the same scope and priority as a workspace-wide one is not ambiguous); two branch-limited events for
+the same target and priority conflict where their branch sets meet (409 `price_event_overlap`), checked by the writing
+command under a per-tenant advisory lock because a gist EXCLUDE cannot intersect `uuid[]`. Removing a branch price
+archives it, so a till's delta sync sees that prices moved (`PricingChanged`); switching the flag on or off moves prices
+without any row changing, so the feed records the state it serves (`stock.pricing_state`) and the first sync after a
+switch moves its `changed_at`, which every delta since an earlier time reports as `PricingChanged` (the till resyncs
+instead of selling at prices sales then refuses as `price_changed`). A branch price is per sellable product: a template
+with variants is refused (422 `variant_required`; its variants do not inherit one); a service takes one. Branch
+promotions are the branch manager's to write too: `stock.branch_price.manage` writes price events limited to branches
+(all of them in the caller's scope), `stock.pricing.manage` every event. Tests: `TestBranchQuotePrecedence`
+(the vectors), `TestBranchPricesAndPromotions`, `TestBranchPricingScope`, pos `TestCounterAndBranchOrdersTakeTheBranchPrice`.
+
+**Branches (public beta, track B1).** A *branch* is a shop, outlet or office of the workspace: the dimension orders
+(`sales.orders.branch_id`), stock operations (`stock.operations.branch_id`) and journal lines
+(`books.journal_lines.branch_id`) are reported by, and the unit the POS, branch-scoped roles and branch transfers of
+the beta build on. Every workspace has exactly one *default* branch (code `MAIN`, the implicit main outlet of a
+single-shop workspace), created by migration `0003_branches.sql` for every existing tenant and by provisioning
+(`identity.tenant.created`, the `stock.provision` action, or the first `Branches.DefaultBranch` call) for a new one,
+under the **deterministic id** `contracts.DefaultBranchID(tenant)` = `platform.default_branch_id(tenant_id)` (a UUID v3
+of a fixed namespace and the tenant id, platform migration `0005_default_branch.sql`): books, sales and pulse migrate
+before stock and may not read its schema (D-048), so they backfill their rows to that id and stock creates the branch
+under it; `TestDefaultBranchIDMatchesTheDatabase` keeps the Go and SQL computations equal. Every warehouse belongs to
+a branch (`warehouses.branch_id`; the existing ones joined the default branch) and each branch has one *default
+warehouse* (`branches.default_warehouse_id`): where its sales ship from and where `POST /moves` lines that name no
+location land. A branch carries code, name, address, trade licence, optional BIN (VAT registration), phone, opening
+hours (`{"sat": "10:00-21:00", "fri": "closed"}`) and IANA time zone. The BIN is what makes a branch's owlERP POS
+receipt a Mushak-6.3 VAT invoice (D-1689; without one it is a cash memo), and a POS sale keeps the branch's name,
+address, BIN, licence and phone as they were when it was rung up, so editing them changes no receipt already given
+([pos.md](pos.md) §3, track B9); whether a BIN belongs to the branch or to the business under central registration is
+question Q15 of the [retail VAT research](../../legal/research/retail-vat-and-efd.md). Invariants: exactly one default branch per
+tenant (partial unique index), the default branch is never archived (CHECK) and cannot be un-defaulted — make another
+branch the default instead; a branch whose warehouses hold stock or reservations cannot be archived
+(`branch_has_stock`); an archived branch takes no new warehouse, operation or order (`branch_archived`); a warehouse
+that is its branch's default cannot be archived or adopted by another branch (`branch_default_warehouse`). An
+operation's branch is decided when it is planned — the explicit `branch_id` of `POST /moves` (whose default warehouse
+takes lines without a location; any line whose warehouse — the one it counts, receives into, writes off from or, for a
+transfer, leaves from — is in another branch is `branch_mismatch`, whichever line it is, while a transfer may send goods
+to another branch's warehouse), else its warehouse's,
+else the default branch — and written by `recordOperation`, not by a trigger; `stock.move.completed` carries it so
+books posts COGS, write-offs and returns under the right branch. An order-driven operation (a reservation commit, a
+return) is therefore reported under the warehouse it ships from or returns to, not under the order's branch: a line of a
+CTG order that names MAIN's warehouse ships from MAIN, and its COGS posts under MAIN while sales' revenue posts under CTG,
+so a branch P&L can carry revenue without its cost of sales — the default (lines without a warehouse ship from the
+order's branch default warehouse) keeps the two together, and moving the goods first (B6 transfers) is the way to sell
+another branch's stock. Billing's warn-first `locations` limit (the ERP tiers' "1 location" / "up to 3 locations",
+D-1059) is counted by the Branches port (`usage.go`, `contracts.UsageCounter`): the warehouses not archived, each live
+branch having a live default warehouse; nothing is refused. Channel orders (marketplace imports) belong to the
+default branch. The demo gives Dhaka Threads two outlets: the default branch becomes "Dhaka Mirpur" (licence, BIN,
+hours) and `CTG` "Chattogram Agrabad" adopts the Chattogram warehouse; every fourth demo order whose products the
+outlet has in stock is taken there.
+
 **Inventory (double entry).** Every quantity change is a *move* from one location to another inside an *operation*
 (Odoo "picking"): receipt (vendors → stock), outgoing (stock → customers), return, adjustment (virtual adjustment ↔
 stock), transfer (stock → stock), write-off (stock → scrap). Only `internal` and `transit` locations hold *quants*
 (on-hand per product × location × lot). Quants are written **only** by applying moves (`applyMoves`) and reserved_qty
 **only** by reservations, so `stock.recompute_quants` can rebuild them by replaying done moves and active reservations.
+
+**Branch transfers (public beta, track B6; flag `stock.branch_transfers`, off by default).** A transfer
+(`stock.transfers`, number `TR-<year>-NNNN`, one line per product in `stock.transfer_lines`) asks for goods from one
+branch's warehouse to another's and walks `requested → dispatched → received`, or `cancelled`. It holds no stock of its
+own: each step is an ordinary operation (`recordOperation`), so quants, valuation events, books and
+`stock.recompute_quants` treat it like any other move. **Dispatch** (`POST /transfers/{id}/dispatch`, lines not named
+leave at their requested quantity, 0 = not sent) moves source primary location → `VIRTUAL/TRANSIT` (kind `transfer`,
+ref the number, the source branch); lot-tracked lines are split FEFO/FIFO across the source's lots like any decrease,
+and the lots that left are the dispatch operation's moves; goods in transit are nobody's to sell (`Available` counts
+internal locations). **Receive** (`POST /transfers/{id}/receive`, the destination's count of every line that was
+sent — a count that leaves one out is refused with the field code `count_required`; no body receives everything as
+sent) moves transit → destination primary location for what arrived, taken from the dispatched lots in order (moves
+marked `keepLot`: never re-split across transit's quants, which hold other transfers' goods); what is left of each lot
+is written off (transit → scrap, kind `write_off`, at the cost the goods left with) and a surplus is adjusted in
+(adjustment → destination, kind `adjustment`, at the product's cost), both under the **destination** branch, which
+signs for the goods and owns the discrepancy (books posts the write-off there: Dr inventory write-off / Cr inventory;
+the transfer legs post nothing, one inventory account). **Cancel**: a requested transfer moves nothing; a dispatched one
+brings the goods back from transit to the source, lot by lot (kind `transfer`, the source branch); a received one is
+final (409 `transfer_state`). Branch scope (B2): the destination requests and receives (a branch manager asks for
+goods into their own branch), the source dispatches and takes back what is in transit, either side cancels a request
+and reads the transfer. Events `stock.transfer.dispatched` and `stock.transfer.received` ([catalog §3.4](../event-catalog.md)).
+Tests: `TestBranchTransferWithShortCount` (the ledger balance after a short count: transit empty, Σ moves = 0 per
+product, quants = moves, no recompute drift), `TestBranchTransferSurplusCancelAndCounts`,
+`TestBranchTransferLotsAndOppositeTransfers` (lots travel as they left; opposite transfers dispatched and received
+concurrently do not deadlock), `TestBranchTransferScope`, pos `TestTransferShortCountInTheBooks`.
 
 **Reservations** (`contracts.Inventory`). `Reserve` is idempotent by `ref`, all-or-nothing across lines and race-safe:
 inside one transaction it locks the candidate quants with `SELECT … FOR UPDATE` in ascending id order (no deadlocks
@@ -85,6 +176,11 @@ code) that can (one parcel), else split across warehouses default first — so `
 `Available(nil)`, which sums every warehouse. Allocation order inside a warehouse: primary location, untracked before
 lots, then FEFO/FIFO. `Commit` turns the hold into an outgoing
 operation per warehouse (quants decremented, reserved released) and is idempotent; `Release` is idempotent.
+A reservation asked with `ReserveRequest.AllowNegative` (2026-12-25, public beta track B3: a POS register that sells past
+its stock) holds what the stock cannot cover on the warehouse's primary location, as `allow_negative_stock` does for
+every reservation, and its commit may take the quant below zero; the flag is the reservation's own
+(`stock.reservations.allow_negative`, migration `0004_reservation_allow_negative.sql`, kept on revive), the tenant's
+setting is untouched. Test: `TestReserveAllowNegativePerReservation`.
 
 **Lock order** (deadlock-free by construction): reservation row → quants, and every statement that locks quants takes
 ALL the rows it will need in one ascending-id pass: `Reserve` locks the products' quants in every candidate location,
@@ -132,7 +228,12 @@ receive exactly one unit per serial, and a serial already on hand cannot be rece
 | Opposite multi-line orders do not deadlock and stay all-or-nothing | ascending-id lock order | `TestReserveConcurrentMultiLineNoDeadlock` |
 | quants.qty ≥ 0 unless negative stock was allowed | `quants_qty_ck` (`allow_negative` column) | `TestOperationsTransferAdjustWriteOffAndNegativeStock` |
 | quants = replay of done moves + active reservations | single write path; `stock.recompute_quants` | `TestRecomputeQuantsReportsAndRepairsDrift`, `TestSeedDemoTenant` |
-| No two live events overlap for the same scope target and priority | `price_events_no_overlap` EXCLUDE (btree_gist) | `TestPriceEventsAndQuotes` |
+| No two live events overlap for the same scope target and priority | `price_events_no_overlap` EXCLUDE (btree_gist) for workspace-wide events; for branch events where their branches meet, `checkBranchOverlap` under an advisory lock (B7) | `TestPriceEventsAndQuotes`, `TestBranchPricesAndPromotions` |
+| An online quote never sees a branch price or a branch promotion | `eventsAtBranch`, `pricingBranch` (sales passes a branch for `pos` / `manual` only) | `TestBranchQuotePrecedence`, sales `TestPricingBranch`, pos `TestCounterAndBranchOrdersTakeTheBranchPrice` |
+| A switch of branch pricing reaches every till's next delta as a full sync | `noteBranchPricing` records the state the feed serves; `pricingChanged` reads `pricing_state.changed_at` | `TestBranchPricesAndPromotions`, pos `TestCounterAndBranchOrdersTakeTheBranchPrice` |
+| Without `stock.pricing.manage` only branch-limited price events are written, each branch in the caller's scope | `checkEventWriter`, `checkEventBranches`, `checkEventScope` | `TestBranchPricingScope` |
+| The catalogue's price fields (list price, currency, season rules, off-season price, category; a category's parent) are written only with `stock.pricing.manage` by a caller who sees every branch | `checkWorkspacePricing` in `createProductTx`, `updateProductTx` (the changed fields) and `UpdateCategory` | `TestCatalogueWorkspacePricesScope` |
+| A transfer leaves nothing in transit once received or cancelled, and its count's difference is booked | dispatch / receive / return operations from the dispatched lots (`keepLot`) | `TestBranchTransferWithShortCount`, `TestBranchTransferSurplusCancelAndCounts`, `TestBranchTransferLotsAndOppositeTransfers` |
 | Season months evaluated in the tenant zone; wrap-around works | `evalSeason` | `TestSeasonWrapAround`, `TestSeasonalQuotesInTenantTimezone` |
 | Return on refusal happens once per reservation | `returned_operation_id` | `TestOrderEventsReleaseAndReturn` |
 | An operation is valued in one currency | `currency_mismatch` (422) | `TestReviewOperationsNeverMixCurrencies` |
@@ -158,10 +259,14 @@ tenant reference another tenant's row by guessing its UUID). Money is `bigint` m
 | `stock.products` | products, templates, variants | unique SKU; partial-unique barcode; trigram GiST on name/name_bn; `active_months smallint[]`; `version` |
 | `stock.product_codes` | live/chat code → product | PK `(tenant_id, code)`; trigger-maintained from `products.codes` |
 | `stock.product_embeddings` | `vector(384)` + `embedding_model` + `content_hash` | D-038; HNSW deferred (D-066) |
-| `stock.price_events` | festival/flash/season overlays, `period tstzrange` | EXCLUDE on `(tenant, scope, scope_key, priority, period &&)` for live rows |
-| `stock.warehouses`, `stock.locations` | sites and ledger nodes | one default warehouse; one primary location per warehouse |
+| `stock.price_events` | festival/flash/season overlays, `period tstzrange` | EXCLUDE on `(tenant, scope, scope_key, priority, period &&)` for live workspace-wide rows; `branch_ids uuid[]` (B7, `{}` = every branch) |
+| `stock.branch_prices` | a product's regular price at a branch (B7) | unique `(tenant_id, branch_id, product_id)`; archived, never deleted |
+| `stock.pricing_state` | the branch-pricing state the till's feed last served and when it last changed (B7) | one row per tenant |
+| `stock.transfers`, `stock.transfer_lines` | branch transfers through transit (B6) | number `TR-<year>-NNNN`; one line per product (requested, dispatched, received qty); FKs to the five operations that did the work |
+| `stock.branches` | shops, outlets and offices: the branch dimension (B1) | one default per tenant (partial unique), never archived (CHECK); unique `(tenant_id, code)`; `default_warehouse_id` FK to warehouses; address and `opening_hours` jsonb |
+| `stock.warehouses`, `stock.locations` | sites and ledger nodes | every warehouse in a branch (`branch_id`, composite FK); one default warehouse; one primary location per warehouse |
 | `stock.lots` | lot / serial numbers | unique `(tenant, product, code)` |
-| `stock.operations`, `stock.moves` | double-entry history | append-only; `moves.qty > 0` |
+| `stock.operations`, `stock.moves` | double-entry history | append-only; `moves.qty > 0`; `operations.branch_id` (B1, filled by `recordOperation`) |
 | `stock.quants` | on-hand per product × location × lot | `UNIQUE NULLS NOT DISTINCT`; hot rows during live sales |
 | `stock.reservations`, `stock.reservation_lines` | holds | unique `(tenant_id, ref)`; lines point at the quant they reserve |
 | `stock.reorder_rules`, `stock.low_stock_flags` | replenishment | one rule per product × warehouse |
@@ -171,7 +276,13 @@ tenant reference another tenant's row by guessing its UUID). Money is `bigint` m
 | `stock.sequences` | human-readable numbers | |
 
 Migrations: `0001_schema.sql` — creates the schema; `0002_init.sql` — `CREATE EXTENSION IF NOT EXISTS btree_gist`, every
-table above, RLS enrolment, the codes trigger. Conventions: [data-model §3](../data-model.md).
+table above, RLS enrolment, the codes trigger; `0003_branches.sql` (2026-12-23, B1) — `stock.branches`, the default
+branch of every existing tenant under `platform.default_branch_id(tenant_id)` (named after its default warehouse),
+`warehouses.branch_id` and `operations.branch_id` backfilled (the warehouse's branch, else the default branch), their
+indexes and composite FKs; `0004_reservation_allow_negative.sql` (2026-12-25, B3); `0005_branch_transfers.sql` (2026-12-25,
+B6) — `stock.transfers`, `stock.transfer_lines`; `0006_branch_pricing.sql` (2026-12-25, B7) — `stock.branch_prices`,
+`price_events.branch_ids`, the overlap EXCLUDE narrowed to workspace-wide events; `0007_pricing_state.sql` (2026-12-25,
+B7) — `stock.pricing_state`, so a switch of `stock.branch_pricing` reaches the tills' delta syncs. Conventions: [data-model §3](../data-model.md).
 Volume: catalog 10²–10⁴ products per tenant; moves grow with orders (~3 per order); partition `stock.moves` by month
 when a tenant passes ~10⁷ rows (not needed for v0.1).
 
@@ -206,19 +317,22 @@ All routes are under `/v1/stock`, tenant from the credential, `Idempotency-Key` 
 
 | Method and path | Permission | Purpose |
 |---|---|---|
-| `GET /categories` · `POST /categories` · `PATCH /categories/{id}` | read · product.manage | categories |
+| `GET /categories` · `POST /categories` · `PATCH /categories/{id}` | read · product.manage (a new `parent_id`: also pricing.manage, every branch in scope) | categories |
 | `GET /products` (`q, category_id, parent_id, type, seasonal, include_variants, include_archived`, cursor) | read | list |
-| `POST /products` (with `variants[]`) · `GET/PATCH/DELETE /products/{id}` · `POST /products/{id}/restore` | product.manage | CRUD, archive/restore, optimistic `version` |
-| `GET/POST /products/{id}/variants` · `PUT /products/{id}/codes` | read · product.manage | variants, live codes |
-| `POST /products/import` (`products[], update_existing, dry_run`, ≤ 500 rows) | product.manage | bulk import, per-row results |
-| `GET /products/{id}/quote` · `GET /quote?product_id&at` | read | quote preview (`at` RFC 3339 or YYYY-MM-DD, tenant zone) |
+| `POST /products` (with `variants[]`) · `GET/PATCH/DELETE /products/{id}` · `POST /products/{id}/restore` | product.manage; a new product, or a PATCH that changes a price field (`list_price_minor`, the season fields, `off_season_price_minor`, `category_id`), also pricing.manage and every branch in scope (403 `permission_denied` / `branch_forbidden`) | CRUD, archive/restore, optimistic `version` |
+| `GET/POST /products/{id}/variants` · `PUT /products/{id}/codes` | read · product.manage (a variant that names a price field: as a new product) | variants, live codes |
+| `POST /products/import` (`products[], update_existing, dry_run`, ≤ 500 rows) | product.manage (rows that create a product or change a price: as above, refused per row) | bulk import, per-row results |
+| `GET /products/{id}/quote` · `GET /quote?product_id&at&branch_id` | read | quote preview (`at` RFC 3339 or YYYY-MM-DD, tenant zone; `branch_id` prices at that branch, B7) |
 | `GET /products/{id}/stock` · `GET /stock-levels?product_id=a,b` · `GET /available?product_id&warehouse_id` | read | levels (incl. incoming PO qty) |
 | `GET /lookup?code=` · `GET /barcodes/{barcode}` · `GET /search?q&limit` | read | code / barcode lookup, hybrid search |
-| `GET/POST /price-events` · `GET/PATCH/DELETE /price-events/{id}` | read · pricing.manage | price events |
-| `GET/POST /warehouses` · `GET/PATCH /warehouses/{id}` · `GET/POST /locations` | read · move.manage | sites and locations |
-| `GET /quants` · `GET /moves` · `POST /moves` (transfer, adjustment, write_off, receipt) · `GET /operations[/{id}]` | read · move.manage | stock and history |
+| `GET/POST /price-events` (`branch_id`: the events that apply there) · `GET/PATCH/DELETE /price-events/{id}` (`branch_ids`, B7) | read · pricing.manage, or branch_price.manage for events limited to branches (B7) | price events |
+| `GET /branch-prices` (`branch_id`, `product_id`) · `PUT /branches/{id}/prices/{product_id}` (`price_minor`, optional `version`; a template is 422 `variant_required`) · `DELETE /branches/{id}/prices/{product_id}` | read · branch_price.manage | branch prices (B7, `stock.branch_pricing`) |
+| `GET /branches` (`include_archived`) · `POST /branches` (`warehouse_id` adopts a warehouse as the default, else one is created with the branch's code) · `GET/PATCH /branches/{id}` (`archived: true` archives, never deletes; `is_default: true` moves the default) | read · move.manage | branches (B1) |
+| `GET/POST /warehouses` · `GET/PATCH /warehouses/{id}` (`branch_id`) · `GET/POST /locations` | read · move.manage | sites and locations |
+| `GET /quants` · `GET /moves` (`branch_id`) · `POST /moves` (transfer, adjustment, write_off, receipt; `branch_id`) · `GET /operations[/{id}]` (`branch_id`) | read · move.manage | stock and history |
 | `GET/POST /reservations` · `GET /reservations/{id}` · `POST /reservations/{id}/release` · `POST /reservations/{id}/commit` | read · move.manage | holds (manual refs may not start with `order:` / `live:` — those belong to sales and live) |
 | `GET/POST /lots` | read · move.manage | lots / serials (`stock.lots_serials`) |
+| `GET /transfers` (`state`, `branch_id` either side, cursor) · `POST /transfers` · `GET /transfers/{id}` · `POST …/{id}/dispatch` · `…/receive` · `…/cancel` | read · move.manage | branch transfers (B6, `stock.branch_transfers`) |
 | `GET/POST /reorder-rules` · `PATCH/DELETE /reorder-rules/{id}` · `POST /reorder-rules/run` | read · purchase.manage | replenishment |
 | `GET/POST /purchase-orders` · `GET/PATCH /purchase-orders/{id}` · `POST …/{id}/send` · `…/receive` · `…/cancel` | read · purchase.manage | POs (`stock.purchase_orders`) |
 
@@ -226,6 +340,8 @@ No public routes or hooks. Error codes introduced: `insufficient_stock` (422, me
 `reservation_not_active`, `reservation_expired` (409), `reservation_ref_taken`, `sku_taken`, `code_taken`,
 `barcode_taken`, `price_event_overlap`, `version_conflict`, `product_has_stock`, `product_archived`,
 `variant_of_variant`, `too_many_variants`, `warehouse_has_stock`, `warehouse_archived`, `no_warehouse`,
+`branch_code_taken` (409), `default_branch_exists` (409), `default_branch`, `default_required`, `branch_archived`,
+`branch_has_stock`, `branch_mismatch`, `branch_default_warehouse` (422; B1), `transfer_state` (409; B6, meta `state`),
 `nothing_to_move`, `nothing_to_receive`, `po_not_draft`, `po_not_receivable`, `po_received`, `po_empty`,
 `vendor_required`, `not_replenishable`, `currency_mismatch` (422, one currency per operation), `serial_in_stock` (422),
 `reserved_ref` (400),
@@ -238,7 +354,11 @@ SDK: `packages/sdk/src/modules/stock.ts` (`stock`, `stockKeys`).
 | Port / integration | Direction | Notes |
 |---|---|---|
 | `contracts.Catalog` | provides | `GetProduct`, `GetProductBySKU`, `GetProductByCode` (code or barcode), `ListVariants`, `SearchProducts` (empty `q` = browse sellable leaves), `QuotePrice`, `UnitCost` (moving average) |
+| `contracts.BranchQuoter` | provides (2026-12-25, B7; implemented by the Catalog port, type-asserted, or through `contracts.QuoteAt`) | `QuoteBranchPrice(product, branch, at)`: the quote at a branch (its price, its promotions; `Quote.BranchID` set); nil branch or the flag off = `QuotePrice`. sales calls it for `pos` and `manual` orders |
+| `contracts.CatalogFeed` | provides (2026-12-25, for the POS app, B4; implemented by the Catalog port, type-asserted; `catalog_feed.go`) | `CatalogChanges`: one page (≤ 500) in `(updated_at, id)` order (with `BranchID`, B7, priced at that branch: the POS passes its register's) of the sellable products (live, not a template with live variants; services included) with their quote at an instant and what one warehouse has available (on hand − reserved in its internal locations); with `Since`, every product whose row changed after it (archived ones and templates too, `Sellable` false), and on the first page the products whose quants at the warehouse moved since and whether pricing changed (a price event written, begun or ended, or a category changed; a switch of `stock.branch_pricing`, from `stock.pricing_state`; with `BranchID`, a price at that branch set or removed) so the caller syncs everything again. Test: `TestCatalogFeed` |
 | `contracts.Inventory` | provides | `Reserve` (`TTL: ReserveDefaultTTL` = setting, 0 = none), `Release`, `Commit`, `Available`, `GetReservation`; sentinels `ErrInsufficientStock`, `ErrVariantRequired`, `ErrReservationNotActive`, `ErrReservationExpired`. Also `contracts.ReservationExpirer.ExpireReservation` (optional, type-asserted): ends an active reservation as `expired` / `ttl_elapsed` for the owner of its lifetime (live's lock expiry), like the TTL job (BUG-0561) |
+| `contracts.PurchaseOrders` | provides (2026-12-25, public beta C9 review; `service_purchase.go`) | `GetPurchaseOrder`: one purchase order without its lines — number, state, origin (`manual` or `reorder`), warehouse, the **branch of that warehouse**, currency and total — in the workspace's own transaction (another workspace's id: `ErrPurchaseOrderNotFound`). pilot's reorder rule weighs a reorder PO in its own branch through it, never from the event's copy ([pilot.md](pilot.md) §7). The PO states and the `reorder` origin are the contract's constants; `TestPurchaseOrdersPort` |
+| `contracts.Branches` | provides | `ListBranches` (live, default first), `GetBranch` (archived included; `ErrBranchNotFound`), `DefaultBranch` (provisions the workspace when it has none). sales resolves an order's branch and the warehouse its lines ship from through it; books and pulse carry the branch from the events and fall back to `contracts.DefaultBranchID` (B1). The port also implements `contracts.UsageCounter` for billing's warn-first `locations` limit: the warehouses not archived (`usage.go`) |
 | `brain.embed` | consumes | 384-d vectors per template (name, Bangla name, description, category, attributes, codes); content-hashed; failures degrade search to trigram, never fail it |
 
 ## 7. Events
@@ -253,8 +373,13 @@ committed or returned from several warehouses (one operation each) is ONE event 
 publishes one event per direction (`direction` `gain`|`loss`; loss lines carry negative `qty` and `line_cost_minor`
 and a negative `total_cost_minor`) so shrinkage is never posted as a gain nor netted against found stock · `stock.reorder.triggered` (`source` rule or threshold) ·
 `stock.purchase_order.created/received` (received: one per receipt, `receipt_id` = operation id) ·
-`stock.season.starting` a seasonal product's season starts within `season_alert_days_before` days. A template's season
-edit publishes `stock.price_rule.changed` for the template and for each variant whose season changed.
+`stock.season.starting` a seasonal product's season starts within `season_alert_days_before` days ·
+`stock.branch.created` / `stock.branch.updated` a branch was created (the default one at provisioning included) or
+edited, re-defaulted, archived or restored (B1; `stock.move.completed` carries the operation's `branch_id`) ·
+`stock.transfer.dispatched` / `stock.transfer.received` a branch transfer left for transit or was counted in (B6; each
+step's quantities are also ordinary `stock.move.completed` events) · `stock.price_rule.changed` also announces a branch
+price set or removed (kind `branch_price`) and carries a branch promotion's `branch_ids` (B7). A
+template's season edit publishes `stock.price_rule.changed` for the template and for each variant whose season changed.
 
 Consumer idempotency: cancel → `Release` is a no-op on released/expired/unknown refs; refusal/return → at most one return
 operation per reservation (`returned_operation_id`; the courier's `reason` / `refusal_reason` goes into the note);
@@ -283,6 +408,8 @@ Ordering: none assumed (a refusal before the commit is ignored; the commit path 
 | `stock.lots_serials` | flag | off | lot codes on receipts, lot-aware allocation | |
 | `stock.purchase_orders` | flag | on | PO API and automatic draft reorder POs (rules still alert when off) | |
 | `stock.vector_search` | flag | on | hybrid search | off = trigram only |
+| `stock.branch_transfers` | flag | off | branch transfers through transit (`/transfers`, §3); off = every transfer route is 403 `feature_disabled` (a transfer in transit stays there until it is switched on again) | a beta flag row (beta plan): open it per workspace |
+| `stock.branch_pricing` | flag | off | branch prices and branch-limited promotions (§3); off = every quote is the workspace's, writes are 403 `feature_disabled`; a switch either way makes every till's next delta a full sync (`stock.pricing_state`) | a beta flag row: open it per workspace |
 | `stock.expire_reservations` | action | `{limit}` | expires overdue holds now | safe |
 | `stock.reindex_embeddings` | action | `{force}` | re-embeds changed (or all) templates | calls brain |
 | `stock.run_reorder_rules` / `stock.run_season_alerts` / `stock.run_tick` | action | `{}` | run sweeps now; `run_tick` also restarts a dead tick chain | safe, idempotent |
@@ -301,6 +428,7 @@ Ordering: none assumed (a refusal before the commit is ignored; the commit path 
 | What does the kill switch do here? | `/v1/stock` returns 503 `module_killed`; consumers and jobs pause (D-059). Ports keep working (open question D-064) — sales can still reserve. Events published before the kill are delivered on release. |
 | How do I replay or repair? | Re-deliver consumer events with the relay's replay (handlers are idempotent); all actions are idempotent. |
 | Which jobs run? | `stock.expire_reservation` (one per TTL'd hold, at `expires_at`, 20 attempts) · `stock.tenant_tick` (per tenant, every `tick_interval_minutes`: expiry sweep, reorder rules, season alerts; self-rescheduling, restarted when stale) · `stock.reorder_check` (debounced 1 min after stock decreases) · `stock.embed_product` (per changed template, coalesced: an edit made while it runs gets exactly one follow-up run that embeds the new text, BUG-0120). See [jobs runbook](../../runbooks/jobs.md). |
+| A branch transfer sits "in transit" for days | The destination has not counted it in: it receives it (`POST /transfers/{id}/receive`, a count of 0 writes a lost parcel off), or the source takes it back (`…/cancel`). `GET /quants?location_id=<VIRTUAL/TRANSIT>` shows what is in transit in all; it must equal the dispatched lines of the transfers in state `dispatched`. With `stock.branch_transfers` switched off nothing can be received: switch it on again first. |
 | What can wake someone up? | Dead `stock.expire_reservation` jobs during a live sale (stock locked); `stock_reservations_total{result="error"}` > 1 % — both SEV-2. |
 
 ## 10. Security and privacy
@@ -310,6 +438,28 @@ name). Every table is RLS-enrolled; composite tenant FKs prevent cross-tenant re
 (search escapes `LIKE` metacharacters). Image URLs are restricted to http(s) or absolute paths. Abuse cases: order-spam
 bots exhausting live stock locks (security.md §D) are bounded by `reservation_ttl_minutes` and the callers' rate
 limits; long transactions on hot rows are avoided by locking only the needed quants in id order.
+
+**Branch scoping (public beta B2, 2026-12-24).** A member or key narrowed to branches
+([identity.md](identity.md) §8) sees and writes only those branches here: `/branches` lists theirs (opening a branch,
+making one the default or archiving one needs a caller who sees every branch — a branch manager who made their own
+branch the default would pull every un-branched order and receipt to it; editing one needs it in scope),
+`/warehouses` lists their branches' warehouses, `/operations` and `/moves` narrow to their branches (`?branch_id`
+outside them is 403 `branch_forbidden`), and an operation whose branch — decided by its lines' warehouse — is
+outside the scope is rolled back with the same answer. A credential scoped to no branch at all is refused every list
+(403) rather than answered an empty page. Products, quants, stock levels and purchase orders are not branch-aware yet and stay
+workspace-wide for every reader. `TestBranchScopedStockIsolation` proves it. **Transfers (B6)**: listed and read by
+either side; requested and received by the destination, dispatched (and taken back from transit) by the source.
+**Prices (B7)**: a branch price is set and removed within the caller's branches (`stock.branch_price.manage`, which the
+branch manager holds); a price event for every branch needs `stock.pricing.manage` and a caller who sees every branch, a
+branch promotion `stock.pricing.manage` or `stock.branch_price.manage` and every one of its branches in scope (so a
+branch manager writes their branches' promotions, never a workspace-wide event nor an edit that makes one); scoped readers list the workspace-wide events and those of their branches, and a branch
+promotion of none of their branches is 403 by id. The catalogue's prices are the workspace's in the same way (review
+of B7): a new product (its list price is required), a variant or import row that names a price, a PATCH that changes
+the list price, the season rules, the off-season price or the category, and a category moved under another parent need
+`stock.pricing.manage` (403 `permission_denied`) and a caller who sees every branch (403 `branch_forbidden`); the
+product's other fields and a variant that takes its template's prices stay `stock.product.manage`, so a branch manager
+renames a product, sets its codes and photos and adds a size, and prices it at their branch with a branch price.
+`TestBranchTransferScope`, `TestBranchPricingScope`, `TestCatalogueWorkspacePricesScope`.
 
 ## 11. Testing
 
@@ -326,7 +476,10 @@ limits; long transactions on hot rows are avoided by locking only the needed qua
   low-stock, season alerts, tick chain, provisioning, health), `seed_integration_test.go` (seeder twice + demo story),
   `review_integration_test.go` / `review_internal_test.go` (adversarial-review regressions: same-ref concurrency,
   warehouse fallback, lock compatibility and deadlock freedom, merged and signed valuation events, rune-safe reasons,
-  concurrent reorder runs, customer-return restock, RLS on every table, currency guard).
+  concurrent reorder runs, customer-return restock, RLS on every table, currency guard),
+  `transfers_integration_test.go` (B6: short and long counts, cancel in transit, lots, opposite transfers, scope),
+  `branch_pricing_integration_test.go` (B7: branch prices, branch promotions and their overlaps, the feed, flag off,
+  the feed's full sync after a switch either way, templates refused, scope incl. a branch manager's own promotions, the catalogue's price fields kept from branch-scoped callers); the branch precedence vectors are in `pricing_test.go` (`TestBranchQuotePrecedence`).
 
 ## 12. Known limitations and open questions
 
@@ -366,6 +519,14 @@ limits; long transactions on hot rows are avoided by locking only the needed qua
 | 2026-11-21 | Adversarial review, pass 2: template type/tracking guard covers variants; bulk import updates go through the same update path (guard, propagation, season events); `decodeOptional` for optional bodies (chunked partial PO receipts were booked in full); draft reorder POs keyed by vendor name when there is no crm contact (and by currency); serial numbers single-unit on PO receipts and never received twice; Bangla digits in live codes; character-based limits with field errors (price event `name_bn`, PO vendor/note on create and edit, reorder rule vendor, operation note); seeder opening stock resumes per warehouse; cached time-zone lookups | — |
 | 2026-11-21 | Adversarial review: product lock `FOR NO KEY UPDATE`; same-ref concurrent Reserve replays; nil-warehouse lines fall back beyond the default warehouse; single-pass quant locking (operations, release); one valued move per multi-warehouse commit/return; signed per-direction adjustment events; rune-safe reason truncation and the courier `reason`; reorder claim pattern; `sales.return.received` restock consumer + setting `restock_customer_returns`; single-currency operations; RLS test over every table; tick retries no longer fork the per-tenant chain; variant season changes announced; manual reservations cannot use `order:`/`live:` refs | — |
 | 2026-12-01 | UI review: low-stock endpoint, valid_until for hidden products, seed images removed, D-064 | §12.1 |
+| 2026-12-25 | Public beta, track B4: `contracts.CatalogFeed` for the POS app's offline catalogue (pos consumes it through the Catalog port) | §6, [pos.md](pos.md) §12 |
+| 2026-12-25 | Public beta, track B3: `ReserveRequest.AllowNegative` (per reservation, `stock.reservations.allow_negative`, migration 0004) for POS registers that sell past their stock; the `Branches` and `Inventory` ports gain pos as a consumer | §3, [pos.md](pos.md) |
 | 2026-12-07 | Port `contracts.ProductTaxRates.ReplaceTaxRate` (books' scheduled statutory rate switch, P2-11): moves the workspace's products from the old numeric rate to the new one, prices unchanged, audited `stock.product.tax_rate_switched`; `TestReplaceProductTaxRate` | P2-11, D-1096, [books.md](books.md) |
 | 2026-12-12 | BUG-0490: products (create, variants, import, `Catalog.CreateProduct`), price events and purchase orders without a currency take the workspace's operating currency instead of BDT; product-scoped price events take their product's; an unreadable workspace profile is 503 `workspace_unavailable` instead of a BDT guess | §3 |
 | 2026-12-12 | BUG-0120: `stock.embed_product` is coalesced per product (an edit made while it runs gets exactly one follow-up run). BUG-0561: `contracts.ReservationExpirer.ExpireReservation` on the Inventory port (state `expired`, reason `ttl_elapsed`, kill switch like `Release`); `TestEmbedJobRerunsForAnEditMadeWhileItRuns`, `TestExpireReservationEndsAsExpired` | BUG-0120, BUG-0561 |
+| 2026-12-23 | Public beta, track B1 — the branch entity and dimension: `stock.branches` (migration 0003; the default branch of every tenant under the deterministic `platform.default_branch_id`, platform 0005), `warehouses.branch_id`, `operations.branch_id` (filled by `recordOperation`), `/v1/stock/branches` CRUD (archive, never delete), `branch_id` on `POST /moves`, `/moves` and `/operations`, the `contracts.Branches` port, events `stock.branch.created` / `updated`, `branch_id` on `stock.move.completed`; sales (`orders.branch_id`, lines ship from the branch's warehouse), books (`journal_entries` / `journal_lines` / `invoices.branch_id`, branch P&L) and pulse (`order_economics.branch_id`, branch orders and overview) carry the dimension; the demo's second outlet CTG; console Branches page, branch picker on New order, branch filters and columns on Orders, Moves, Order economics, Profit and the P&L; `TestDefaultBranchIDMatchesTheDatabase`, `TestProvisioningCreatesTheDefaultBranch`, `TestBranchCRUD`, `TestOperationsCarryTheirBranch`, `TestBranchMigrationBackfillsASeededDatabase`, sales `TestOrdersCarryTheirBranch`, books `TestEntriesCarryTheirBranch`, pulse `TestOrderEconomicsCarryTheBranch` | §3, §4, §5, §6, §7 |
+| 2026-12-25 | Public beta, tracks B6 and B7 — branch transfers through transit (`stock.transfers`, `stock.transfer_lines`, migration 0005; `/v1/stock/transfers` with dispatch, receive with a count and cancel; the dispatch, receipt, short-count write-off, surplus adjustment and return as ordinary operations under the source or destination branch; events `stock.transfer.dispatched` / `received`; flag `stock.branch_transfers`) and branch prices and promotions (`stock.branch_prices`, `price_events.branch_ids`, migration 0006; `stock.pricing_state`, migration 0007, so a flag switch makes the tills resync; `contracts.BranchQuoter` and `contracts.QuoteAt`; the catalogue feed's `BranchID`; sales prices `pos` and `manual` orders at their branch, the POS its register's; permission `stock.branch_price.manage` for branch prices and branch promotions; flag `stock.branch_pricing`); console Transfers page with a receive dialog that counts by barcode, branch column on price events and branch prices on the product page. Tests listed in §3 | §3, §4, §5, §6, §7, §8, §10 |
+| 2026-12-25 | Review of B7: the catalogue's price fields (a new product, a priced variant or import row, a PATCH that changes the list price, season rules, off-season price or category, a category's new parent) need `stock.pricing.manage` and a caller who sees every branch (`checkWorkspacePricing`), so a branch manager no longer moves the workspace's prices through the products; the console locks those fields and New product for them; the `contracts.CatalogFeed` row names a branch-pricing switch and a branch price set or removed among what makes `PricingChanged` | §2, §3, §5, §6, §10 |
+| 2026-12-24 | Public beta, track B1 review fixes: `branch_mismatch` is checked on every line of a branch operation (the first line decides the operation's warehouse; a later line in another branch's warehouse was accepted and recorded under the explicit branch), a transfer may still send goods to another branch's warehouse; the `locations` usage counter on the Branches port for billing's warn-first ERP limit (`usage.go`, `contracts.LimitLocations`); the rule that an order-driven operation and its COGS follow the warehouse, not the order's branch, written down (§3). Tests `TestOperationsCarryTheirBranch`, `TestBranchesCountLocations`, `modules/all` `TestUsageCountersOnTheRealModules` | §3, §4, §5, §6, §7 |
+| 2026-12-25 | Track B9 (docs): the branch section says what a branch's BIN does on an owlERP POS receipt (a Mushak-6.3 VAT invoice, the seller kept as sold by pos) and links the retail VAT research's question on branch-level BINs | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-25 | Public beta, track C9 review: the port `contracts.PurchaseOrders` (`GetPurchaseOrder`, the PO with the branch of its warehouse, tenant-scoped) for pilot's reorder rule; the PO states and the `reorder` origin moved to the contract (`contracts.POStateDraft` …, `contracts.POOriginReorder`), stock's own constants alias them; `TestPurchaseOrdersPort` | §6, [pilot.md](pilot.md) §7 |

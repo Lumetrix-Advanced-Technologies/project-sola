@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
 import { billingKeys, type Subscription } from '@owletly/sdk/modules/billing'
 import { ToastProvider } from '@owletly/ui'
-import { fakeApi, fakeAuth, type Handler } from '../../payments/test/harness'
+import { fakeApi, fakeAuth, type Handler } from '../../../test/harness'
 import { takeSignOutReason } from '../../../app/signout'
 import { BillingBanner } from './BillingBanner'
 

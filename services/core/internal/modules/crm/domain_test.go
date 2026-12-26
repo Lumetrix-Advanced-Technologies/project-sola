@@ -19,20 +19,15 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(m))
 	sch, err := jsonschemax.Compile("settings/crm", m.Settings.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, sch.Validate(m.Settings.Defaults), "defaults do not satisfy the schema")
 	// every Settings field has a default and a schema property
 	var cfg map[string]any
 	b, _ := json.Marshal(defaultSettings)
@@ -226,42 +221,7 @@ func TestMergeOrderFactIsCommutativeAndIdempotent(t *testing.T) {
 	}
 }
 
-func TestStatsFromFactsAndLifecycle(t *testing.T) {
-	tp := func(m int) *time.Time { x := ts(m); return &x }
-	facts := []orderFact{
-		{Status: contracts.StatusDraft, TotalMinor: 999, Currency: "BDT"},
-		{Status: contracts.StatusDelivered, TotalMinor: 245000, Currency: "BDT", PlacedAt: tp(1)},
-		{Status: contracts.StatusDelivered, TotalMinor: 100, Currency: "USD", PlacedAt: tp(2)},
-		{Status: contracts.StatusRefused, TotalMinor: 180000, Currency: "BDT", PlacedAt: tp(3)},
-		{Status: contracts.StatusReturned, TotalMinor: 50000, Currency: "BDT", PlacedAt: tp(4)},
-		{Status: contracts.StatusCancelled, TotalMinor: 70000, Currency: "BDT", PlacedAt: tp(9)},
-		{Status: contracts.StatusDispatched, TotalMinor: 70000, Currency: "BDT", PlacedAt: tp(5)},
-	}
-	st := statsFromFacts(facts, "BDT")
-	if st.OrdersCount != 6 || st.DeliveredCount != 2 || st.RefusedCount != 1 || st.ReturnedCount != 1 || st.CancelledCount != 1 {
-		t.Fatalf("counts %+v", st)
-	}
-	if st.LTVMinor != 245000 {
-		t.Fatalf("ltv %d (only delivered orders in the contact currency count)", st.LTVMinor)
-	}
-	if !st.LastOrderAt.Equal(ts(9)) || st.DeliveryRateBP == nil || *st.DeliveryRateBP != 5000 {
-		t.Fatalf("last order %v rate %v", st.LastOrderAt, st.DeliveryRateBP)
-	}
-	if s := statsFromFacts(nil, "BDT"); s.DeliveryRateBP != nil || s.LastOrderAt != nil {
-		t.Fatalf("empty stats %+v", s)
-	}
-	for _, c := range []struct {
-		from Lifecycle
-		del  int
-		want Lifecycle
-	}{
-		{LifecycleLead, 0, LifecycleLead}, {LifecycleLead, 1, LifecycleCustomer}, {LifecycleVendor, 3, LifecycleVendor},
-		{LifecycleBlocked, 2, LifecycleBlocked}, {LifecycleCustomer, 0, LifecycleCustomer},
-	} {
-		if got := promoteLifecycle(c.from, c.del); got != c.want {
-			t.Errorf("promote(%s,%d)=%s", c.from, c.del, got)
-		}
-	}
+func TestStrongerLifecycle(t *testing.T) {
 	if strongerLifecycle(LifecycleCustomer, LifecycleBlocked) != LifecycleBlocked || strongerLifecycle(LifecycleVendor, LifecycleLead) != LifecycleVendor {
 		t.Error("lifecycle precedence")
 	}
@@ -315,9 +275,7 @@ func TestSegmentRulesNormalize(t *testing.T) {
 	good := SegmentRules{TagsAny: []string{" Winter ", "winter"}, Districts: []string{"Dhaka", "dhaka"}, Lifecycle: []Lifecycle{"customer", "customer"},
 		SourceChannels: []string{"Messenger"}, LastOrderBeforeDays: &ninety}
 	n, err := good.Normalize()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !slices.Equal(n.TagsAny, []string{"winter"}) || !slices.Equal(n.Districts, []string{"dhaka"}) || len(n.Lifecycle) != 1 ||
 		!slices.Equal(n.SourceChannels, []string{"messenger"}) {
 		t.Fatalf("normalised %+v", n)
@@ -341,7 +299,7 @@ func TestSegmentRulesNormalize(t *testing.T) {
 	}
 }
 
-func TestCompileRulesIsParameterisedAndMatchesGoSemantics(t *testing.T) {
+func TestCompileRulesIsParameterised(t *testing.T) {
 	ninety, one := 90, 1
 	ltv := int64(2000000)
 	evil := "x'); DROP TABLE crm.contacts; --"
@@ -357,9 +315,7 @@ func TestCompileRulesIsParameterisedAndMatchesGoSemantics(t *testing.T) {
 		Districts: []string{evil}, Lifecycle: []Lifecycle{LifecycleCustomer}, Kinds: []Kind{KindPerson},
 		SourceChannels: []string{"messenger"}, LastOrderBefore: "2026-11-01", LastOrderAfter: "2025-01-01",
 		LastOrderBeforeDays: &ninety, LastOrderAfterDays: &after, MinLTVMinor: &ltv, MinOrders: &one, OptInOnly: true}.Normalize()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a := &sqlArgs{args: []any{"prefix"}}
 	sql := compileRules(r, ts(0), clock.Dhaka, a)
 	if strings.Contains(sql, "DROP") || strings.Contains(sql, "winter") || strings.Contains(sql, "vip") || strings.Contains(sql, "messenger") {
@@ -371,32 +327,6 @@ func TestCompileRulesIsParameterisedAndMatchesGoSemantics(t *testing.T) {
 	if len(a.args) != 1+13 {
 		t.Fatalf("args = %d: %v", len(a.args), a.args)
 	}
-	// Go evaluator agrees with the documented semantics
-	now := ts(0)
-	lo := now.Add(-100 * 24 * time.Hour)
-	c := Contact{Kind: KindPerson, Lifecycle: LifecycleCustomer, Tags: []string{"vip", "winter"}, District: "Dhaka", SourceChannel: "messenger",
-		MarketingOptIn: true, Stats: Stats{LastOrderAt: &lo, LTVMinor: 2500000, OrdersCount: 3}}
-	rules, _ := SegmentRules{TagsAny: []string{"winter"}, Districts: []string{"DHAKA"}, LastOrderBeforeDays: &ninety, MinLTVMinor: &ltv, OptInOnly: true}.Normalize()
-	if !matchRules(rules, c, now, clock.Dhaka) {
-		t.Fatal("contact should match")
-	}
-	blocked := c
-	blocked.Lifecycle = LifecycleBlocked
-	if matchRules(rules, blocked, now, clock.Dhaka) {
-		t.Fatal("blocked contacts match only when lifecycle lists blocked")
-	}
-	merged := c
-	id := uuid.New()
-	merged.MergedIntoID = &id
-	if matchRules(rules, merged, now, clock.Dhaka) {
-		t.Fatal("tombstones never match")
-	}
-	recent := c
-	rl := now.Add(-10 * 24 * time.Hour)
-	recent.Stats.LastOrderAt = &rl
-	if matchRules(rules, recent, now, clock.Dhaka) {
-		t.Fatal("last order within 90 days must not match before_days=90")
-	}
 }
 
 // BUG-1043: segment dates are the workspace's days. An order at 00:30 on 1 Nov in Sydney (13:30 UTC on 31 Oct,
@@ -407,15 +337,7 @@ func TestSegmentDatesAreWorkspaceDays(t *testing.T) {
 		t.Skip("no tz database:", err)
 	}
 	lo := time.Date(2026, 10, 31, 13, 30, 0, 0, time.UTC)
-	c := Contact{Kind: KindPerson, Lifecycle: LifecycleCustomer, Stats: Stats{LastOrderAt: &lo}}
 	after, _ := SegmentRules{LastOrderAfter: "2026-11-01"}.Normalize()
-	before, _ := SegmentRules{LastOrderBefore: "2026-11-01"}.Normalize()
-	if !matchRules(after, c, lo, syd) || matchRules(before, c, lo, syd) {
-		t.Fatal("Sydney: the order is on 1 Nov")
-	}
-	if matchRules(after, c, lo, clock.Dhaka) || !matchRules(before, c, lo, clock.Dhaka) {
-		t.Fatal("Dhaka: the order is on 31 Oct")
-	}
 	a := &sqlArgs{}
 	compileRules(after, lo, syd, a)
 	if got := a.args[len(a.args)-1]; got != time.Date(2026, 10, 31, 13, 0, 0, 0, time.UTC) { // Sydney midnight (AEDT)
@@ -534,9 +456,7 @@ func TestDiffContactAndOptional(t *testing.T) {
 		t.Fatalf("diff %v", got)
 	}
 	var p ContactPatch
-	if err := json.Unmarshal([]byte(`{"email": null, "phone": "01711000000"}`), &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(`{"email": null, "phone": "01711000000"}`), &p))
 	if !p.Email.Set || p.Email.Value != nil || !p.Phone.Set || *p.Phone.Value != "01711000000" || p.Locale.Set {
 		t.Fatalf("optional %+v", p)
 	}
@@ -634,7 +554,7 @@ func TestMyTasksNeedsAUser(t *testing.T) {
 	key := uuid.New()
 	p := httpx.Principal{TenantID: uuid.New(), Roles: []string{"sales"}, APIKeyID: &key} // API key: no user
 	r := httptest.NewRequest("GET", "/v1/crm/tasks/mine", nil).WithContext(httpx.WithPrincipal(context.Background(), p))
-	if callerUser(r) != nil {
+	if httpx.CallerUserID(r) != nil {
 		t.Fatal("an API key has no user")
 	}
 	err := (&Module{}).myTasks(httptest.NewRecorder(), r)
@@ -643,7 +563,7 @@ func TestMyTasksNeedsAUser(t *testing.T) {
 	}
 	p.UserID, p.APIKeyID = uuid.New(), nil
 	r = r.WithContext(httpx.WithPrincipal(context.Background(), p))
-	if u := callerUser(r); u == nil || *u != p.UserID {
+	if u := httpx.CallerUserID(r); u == nil || *u != p.UserID {
 		t.Fatal("signed-in user not returned")
 	}
 }

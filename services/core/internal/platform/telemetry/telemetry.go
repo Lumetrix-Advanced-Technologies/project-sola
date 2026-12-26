@@ -17,6 +17,13 @@ import (
 	dto "github.com/prometheus/client_model/go"
 )
 
+// Inc adds one to the counter of labels, when the module has its counters (nil in the tests that build none).
+func Inc(c *prometheus.CounterVec, labels ...string) {
+	if c != nil {
+		c.WithLabelValues(labels...).Inc()
+	}
+}
+
 // Metrics bundles the registry and platform metrics.
 type Metrics struct {
 	Registry *prometheus.Registry

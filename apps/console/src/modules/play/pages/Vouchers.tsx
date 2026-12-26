@@ -4,7 +4,8 @@ import { Ban, Search } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { play, type Voucher, type VoucherStatus } from '@owletly/sdk/modules/play'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { ConfirmDialog, CopyButton, DataTable, DateTime, EmptyState, Field, IconButton, Input, Money, Select, TabList, Tabs, Tooltip, type Column, useToast } from '@owletly/ui'
+import { ConfirmDialog, CopyButton, DataTable, DateTime, EmptyState, IconButton, Input, Money, Select, TabList, Tabs, TextField, Tooltip, type Column, useToast } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { PlayPage } from '../components/PlayPage'
 import { Bn, VoucherBadge } from '../components/bits'
 import { prizeValue, shortId } from '../lib/format'
@@ -204,9 +205,7 @@ export function Component() {
           rows={rows}
           getRowId={(v) => v.id}
           loading={vouchers.isPending}
-          hasMore={vouchers.hasNextPage}
-          onLoadMore={() => void vouchers.fetchNextPage()}
-          loadingMore={vouchers.isFetchingNextPage}
+          {...pagingProps(vouchers)}
           empty={
             <EmptyState
               size="sm"
@@ -235,9 +234,7 @@ export function Component() {
           }
         }}
       >
-        <Field label="Reason" help="Kept with the voucher for your team.">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Customer asked to cancel" maxLength={200} />
-        </Field>
+        <TextField label="Reason" help="Kept with the voucher for your team." value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Customer asked to cancel" maxLength={200} />
       </ConfirmDialog>
     </PlayPage>
   )

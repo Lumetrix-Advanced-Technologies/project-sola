@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -29,14 +30,7 @@ type RateLimitError struct {
 }
 
 func (e *RateLimitError) Error() string {
-	return fmt.Sprintf("%s: rate limited, retry after %s", orDefault(e.Platform, "channel"), e.RetryAfter)
-}
-
-func orDefault(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
+	return fmt.Sprintf("%s: rate limited, retry after %s", cmp.Or(e.Platform, "channel"), e.RetryAfter)
 }
 
 // RetryAfterOf extracts the wait of a *RateLimitError (anywhere in the chain).
@@ -93,14 +87,10 @@ func (c CostHint) Throttled(platform string) *RateLimitError {
 	return &RateLimitError{Platform: platform, RetryAfter: c.Wait(), Requested: c.Requested, Available: c.Available, RestoreRate: c.RestoreRate}
 }
 
-// FromResponse turns a 429 / 503-with-Retry-After response into a *RateLimitError (nil otherwise).
-func FromResponse(platform string, resp *http.Response, now time.Time) *RateLimitError {
-	if resp == nil {
-		return nil
-	}
-	if resp.StatusCode == http.StatusTooManyRequests ||
-		(resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get("Retry-After") != "") {
-		d := ParseRetryAfter(resp.Header.Get("Retry-After"), now)
+// rateLimited turns a 429 / 503-with-Retry-After answer into a *RateLimitError (nil otherwise).
+func rateLimited(platform string, status int, h http.Header, now time.Time) *RateLimitError {
+	if status == http.StatusTooManyRequests || (status == http.StatusServiceUnavailable && h.Get("Retry-After") != "") {
+		d := ParseRetryAfter(h.Get("Retry-After"), now)
 		if d <= 0 {
 			d = 2 * time.Second
 		}

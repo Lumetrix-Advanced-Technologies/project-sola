@@ -223,7 +223,7 @@ function Body({
           subtitle="Flow A, billing. The business owners’ subscriptions are Owletly’s only revenue."
           from="Business owner"
           to="Owletly"
-          toNote={`Invoices read “Lumetrix · Owletly team” on every rail (B-01). bKash and Nagad: in BDT, collected by patiHash’s merchant accounts. Card: ${bill?.issuer ?? 'Lumetrix · Owletly team'}, in ${bill?.currency ?? 'USD'}.`}
+          toNote={`Invoices read “Lumetrix · Owletly team” on every rail (B-01). bKash and Nagad: in BDT, into Owletly’s own settlement accounts (held by Lumetrix, ADR-0028). Card: ${bill?.issuer ?? 'Lumetrix · Owletly team'}, in ${bill?.currency ?? 'USD'}.`}
           rails={pick(SUBSCRIPTION_RAILS)}
           guards={pick(SUBSCRIPTION_GUARDS)}
           atTenant={atTenant}

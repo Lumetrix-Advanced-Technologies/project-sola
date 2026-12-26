@@ -1,26 +1,14 @@
 package play_test
 
 import (
-	"context"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/play"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
-
-// zoneWorkspace is identity's contracts.Workspace for a workspace in a time zone.
-type zoneWorkspace struct {
-	contracts.Workspace
-	tz string
-}
-
-func (w zoneWorkspace) Profile(_ context.Context, tenantID uuid.UUID) (contracts.WorkspaceProfile, error) {
-	return contracts.WorkspaceProfile{TenantID: tenantID, Timezone: w.tz}, nil
-}
 
 // BUG-1043: the daily prize budget is a day of the workspace's zone. In Sydney a new day (and a fresh allowance)
 // starts at midnight there, 19:00 in Dhaka; a Bangladeshi workspace's day still starts at Dhaka midnight.
@@ -38,7 +26,7 @@ func TestDailyBudgetFollowsTheWorkspaceDay(t *testing.T) {
 		{"Asia/Dhaka", false, time.Date(2026, 11, 17, 18, 0, 0, 0, time.UTC)},
 	} {
 		h := setup(t)
-		ports.Replace[contracts.Workspace](h.env.Deps.Ports, zoneWorkspace{tz: c.tz})
+		ports.Replace[contracts.Workspace](h.env.Deps.Ports, testkit.ZoneWorkspace{TZ: c.tz})
 		h.setSettings(map[string]any{"max_daily_budget_minor": 10000})
 		camp := h.liveCampaign(map[string]any{"name": "Spin"}, prizeSpec{"label": "৳100 off", "type": "amount_off", "value": 10000, "weight": 1000000}, nothing(1))
 		h.advance(time.Date(2026, 11, 18, 12, 50, 0, 0, time.UTC).Sub(h.env.Clock.Now())) // 23:50 in Sydney, 18:50 in Dhaka

@@ -39,13 +39,7 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-func objectSchema(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var objectSchema = module.ObjectSchema
 
 // statusEnum lists every order status (JSON Schema enum).
 func statusEnum() []any {
@@ -88,7 +82,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermReturnManage, Description: "Create and process returns (receive, refund, reject)"},
 			{Key: PermSettings, Description: "Set how your shop charges shipping outside Bangladesh (flat rate, free-shipping threshold, pickup, countries)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagReturns, Description: "Customer returns (RMA) on delivered orders", Default: true},
 			{Key: FlagVouchers, Description: "Accept owlKEEPER Play voucher codes on orders (needs owlKEEPER Play)", Default: true},
@@ -138,6 +132,9 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.MarketplaceReservations](d.Ports, ModuleID, marketplaceReservePort{s: m.svc}) // connect: the last unit's tie-break winner (P2g)
 	ports.ProvideAs[contracts.OrderDelivery](d.Ports, ModuleID, ordersPort{s: m.svc})                       // shield: the parcel's COD at delivery (BUG-1010)
 	ports.ProvideAs[contracts.Shipping](d.Ports, ModuleID, shippingPort{s: m.svc})                          // checkout: the delivery policy (BUG-0490)
+	ports.ProvideAs[contracts.OrderReturns](d.Ports, ModuleID, returnsPort{s: m.svc})                       // pos: returns at the counter (B3)
+	ports.ProvideAs[contracts.CounterPricing](d.Ports, ModuleID, ordersPort{s: m.svc})                      // pos: a till prices offline (B4)
+	ports.ProvideAs[contracts.OrderTrainingSource](d.Ports, ModuleID, trainingPort{s: m.svc})               // ops: the training export (D5)
 	d.Jobs.Register(JobStaleSweep, m.svc.runSweepJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobRefundOnline, m.svc.runRefundOnlineJob, jobs.WithMaxAttempts(refundOnlineAttempts), jobs.WithTimeout(2*time.Minute))
 	return nil
@@ -197,7 +194,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 func (m *Module) Health(ctx context.Context) module.Health {
 	d := m.deps
 	if d == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	details := map[string]any{
 		"catalog":   ports.Has[contracts.Catalog](d.Ports),
@@ -206,13 +203,9 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		"vouchers":  ports.Has[contracts.Vouchers](d.Ports),
 		"risk":      ports.Has[contracts.Risk](d.Ports),
 	}
-	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if err := d.DB.Ping(pctx); err != nil {
-		details["db"] = err.Error()
+	if !module.PingDB(ctx, d.DB, details) {
 		return module.Health{Status: module.HealthDown, Details: details}
 	}
-	details["db"] = "ok"
 	if !details["catalog"].(bool) || !details["inventory"].(bool) {
 		details["note"] = "owlERP Stock ports missing: orders cannot be priced or reserved"
 		return module.Health{Status: module.HealthDegraded, Details: details}

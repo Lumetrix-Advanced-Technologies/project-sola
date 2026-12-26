@@ -47,7 +47,7 @@ rehearsal=0; [ "$(get OWLETLY_CADDY_GLOBAL)" = local_certs ] && rehearsal=1
 [ -n "$ipv4" ] || ipv4="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
 smtp_url="$(get OWLETLY_SMTP_URL)"
 own_mail=0; [[ "$smtp_url" == *"@mail.$domain:"* ]] && own_mail=1
-hosts=("" www. app. ops. pay. api. auth. mon. mta-sts.)
+hosts=("" www. app. ops. pay. api. auth. mon. mta-sts. status.)
 echo "Owletly doctor: $domain ($profile profile$([ "$rehearsal" = 1 ] && echo ', a rehearsal with Caddy'"'"'s own CA'))"
 
 # ───────────────────────── settings ─────────────────────────
@@ -56,6 +56,19 @@ if section settings; then
   if out="$("$here/gen-secrets.sh" --env-file "$env_file" --check 2>&1)"; then ok "every secret and setting is valid"
   else fail "the settings have problems: $(tail -n +2 <<<"$out" | tr '\n' ';' | sed 's/;$//')" "fix each line above in $env_file (deploy/prod/gen-secrets.sh --check explains them)"; fi
   [ "$(get OWLETLY_INTEGRATIONS_MODE)" = simulator ] && ok "simulator mode: the alpha (ADR-0026), no real money, orders or platforms"
+  # the brain's own env file (deploy.md §3.4): OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN stays unset (D-746, D-1685; beta D7)
+  brain_env="$(dirname "$env_file")/.env.brain"
+  if [ -f "$brain_env" ]; then
+    # the value as compose's env_file reads it: an inline " # note" is a comment, so "=true # note" turns it on
+    may_train="$(grep -E '^[[:space:]]*(export[[:space:]]+)?OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=' "$brain_env" 2>/dev/null | tail -n 1 | cut -d= -f2- | sed -E 's/[[:space:]]+#.*$//' | tr -d "\"' " | tr '[:upper:]' '[:lower:]')"
+    if grep -qE '^[[:space:]]*(export[[:space:]]+)?OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=' "$brain_env" 2>/dev/null; then
+      case "$may_train" in
+        1|true|yes|on) fail "the brain may use AI backends that train on prompts (OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=$may_train in .env.brain)" \
+          "delete that line from $brain_env and restart the brain: it stays unset (D-1685; kb/runbooks/ai-models.md §2.2)" ;;
+        *) warn "OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN is written in .env.brain (=$may_train)" "delete the line: the switch stays unset, not set to false (D-1685)" ;;
+      esac
+    else ok "the brain allows no AI backend that trains on prompts (.env.brain leaves OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN unset)"; fi
+  fi
 fi
 
 # ───────────────────────── containers ─────────────────────────

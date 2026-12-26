@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
@@ -20,7 +22,8 @@ import (
 //
 //   - Connect: Google OAuth 2.0 (authorization code, access_type=offline + prompt=consent so a refresh token is
 //     issued, scope https://www.googleapis.com/auth/content). The Merchant Center account is read with
-//     accounts_v1 accounts.list; owletly's API data source ("owletly") is found or created (datasources_v1).
+//     accounts_v1 accounts.list; owletly's API data source ("Owletly"; "owletly" before D-1081, matched too) is
+//     found or created (datasources_v1).
 //   - Catalog: products_v1 productInputs:insert (an insert with the same offerId, language and data source
 //     replaces the input: idempotent upsert), productInputs.patch with updateMask for availability and pause,
 //     products.list / products.get for the processed products and their status (disapprovals with the issue
@@ -37,12 +40,15 @@ func init() {
 }
 
 const (
-	gmcAuthURL    = "https://accounts.google.com/o/oauth2/v2/auth"
-	gmcTokenURL   = "https://oauth2.googleapis.com/token"
-	gmcRevokeURL  = "https://oauth2.googleapis.com/revoke"
-	gmcAPIBase    = "https://merchantapi.googleapis.com"
-	gmcScope      = "https://www.googleapis.com/auth/content"
-	gmcDataSource = "owletly"
+	gmcAuthURL   = "https://accounts.google.com/o/oauth2/v2/auth"
+	gmcTokenURL  = "https://oauth2.googleapis.com/token"
+	gmcRevokeURL = "https://oauth2.googleapis.com/revoke"
+	gmcAPIBase   = "https://merchantapi.googleapis.com"
+	gmcScope     = "https://www.googleapis.com/auth/content"
+	// gmcDataSource is the displayName of owletly's API data source, shown in Merchant Center (D-1081, BUG-1142).
+	// ensureDataSource matches it case-insensitively: the "owletly" sources created before 2026-12-22 are reused,
+	// never duplicated.
+	gmcDataSource = "Owletly"
 	// gmcQuotaWait is the default wait on RESOURCE_EXHAUSTED (quotas are per minute).
 	gmcQuotaWait = time.Minute
 )
@@ -71,7 +77,7 @@ type gmcAuth struct {
 
 func newGoogleAuth(cfg Config) (Authorizer, error) {
 	if strings.TrimSpace(cfg.App.ClientID) == "" || strings.TrimSpace(cfg.App.ClientSecret) == "" {
-		return nil, lvNotConfigured(PlatformGoogleMerchant, "the Google OAuth client id and secret are not set (connect.set_app_credentials)")
+		return nil, lvNotConfigured(PlatformGoogleMerchant, "the Google OAuth client id and secret are not set (OWLETLY_GOOGLE_CLIENT_ID and OWLETLY_GOOGLE_CLIENT_SECRET in the server environment, D-1676)")
 	}
 	h := newLVHTTP(PlatformGoogleMerchant, cfg.Config)
 	api, token, _ := gmcURLs(cfg)
@@ -181,19 +187,8 @@ func (c gmcClient) call(ctx context.Context, method, path string, q url.Values, 
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req := lvRequest{Method: method, URL: u, Header: http.Header{"Authorization": {"Bearer " + c.token}}}
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		req.Body, req.ContentType = b, "application/json"
-	}
-	r, err := c.http.do(ctx, req)
-	if err != nil {
-		return err
-	}
-	if r.Status < 200 || r.Status > 299 {
+	req := ikit.Request{Method: method, URL: u, Header: map[string]string{"Authorization": "Bearer " + c.token}}
+	return c.http.doJSON(ctx, req, body, out, func(r liveResponse) error {
 		var e struct {
 			Error struct {
 				Code    int    `json:"code"`
@@ -206,11 +201,7 @@ func (c gmcClient) call(ctx context.Context, method, path string, q url.Values, 
 			r.Status = http.StatusTooManyRequests // daily quota answers 429 too; normalise any RESOURCE_EXHAUSTED
 		}
 		return lvStatusError(PlatformGoogleMerchant, r, c.http.now(), gmcQuotaWait, e.Error.Message)
-	}
-	if out == nil || len(r.Body) == 0 {
-		return nil
-	}
-	return lvDecode(PlatformGoogleMerchant, r.Body, out)
+	})
 }
 
 // ensureDataSource finds owletly's API primary product data source or creates it (no feed label or language set:
@@ -235,7 +226,7 @@ func (c gmcClient) ensureDataSource(ctx context.Context, account string) (string
 			return "", err
 		}
 		for _, d := range resp.DataSources {
-			if d.DisplayName == gmcDataSource && d.Input == "API" && len(d.PrimaryProductDataSource) > 0 {
+			if strings.EqualFold(strings.TrimSpace(d.DisplayName), gmcDataSource) && d.Input == "API" && len(d.PrimaryProductDataSource) > 0 {
 				return d.Name, nil
 			}
 		}
@@ -278,10 +269,10 @@ func newGoogleMerchant(cfg Config) (Provider, error) {
 	}
 	api, _, revoke := gmcURLs(cfg)
 	// the connection's platform settings win over what was recorded at connect time
-	lang := orDefault(cfg.Setting("content_language"), g.Extra["content_language"])
-	label := orDefault(cfg.Setting("feed_label"), orDefault(strings.ToUpper(cfg.Setting("country")), g.Extra["feed_label"]))
+	lang := cmp.Or(cfg.Setting("content_language"), g.Extra["content_language"])
+	label := cmp.Or(cfg.Setting("feed_label"), cmp.Or(strings.ToUpper(cfg.Setting("country")), g.Extra["feed_label"]))
 	dl, dlabel := gmcLocale("")
-	lang, label = orDefault(strings.ToLower(lang), dl), orDefault(label, dlabel)
+	lang, label = cmp.Or(strings.ToLower(lang), dl), cmp.Or(label, dlabel)
 	prof, _ := ProfileOf(PlatformGoogleMerchant)
 	return &gmcProvider{c: gmcClient{http: newLVHTTP(PlatformGoogleMerchant, cfg.Config), api: api, token: g.AccessToken},
 		account: strings.TrimSpace(g.AccountID), dataSource: g.Extra["data_source"], lang: lang, label: label, refresh: g.RefreshToken,
@@ -299,7 +290,7 @@ func (p *gmcProvider) Account(ctx context.Context) (AccountInfo, error) {
 	if err := p.c.call(ctx, http.MethodGet, "/accounts/v1"+p.acct(), nil, nil, &a); err != nil {
 		return AccountInfo{}, err
 	}
-	info := AccountInfo{ExternalID: orDefault(a.AccountID, p.account), Name: lvClean(a.AccountName, 200)}
+	info := AccountInfo{ExternalID: cmp.Or(a.AccountID, p.account), Name: lvClean(a.AccountName, 200)}
 	if u, err := url.Parse(a.HomePageURI); err == nil && u.Host != "" {
 		info.Domain = u.Host
 	}
@@ -314,7 +305,7 @@ func (p *gmcProvider) Revoke(ctx context.Context) error {
 	if p.refresh == "" {
 		return ErrUnsupported
 	}
-	r, err := p.c.http.do(ctx, lvRequest{Method: http.MethodPost, URL: p.revokeURL, Body: []byte(url.Values{"token": {p.refresh}}.Encode()),
+	r, err := p.c.http.do(ctx, ikit.Request{Method: http.MethodPost, URL: p.revokeURL, Body: []byte(url.Values{"token": {p.refresh}}.Encode()),
 		ContentType: "application/x-www-form-urlencoded"})
 	if err != nil {
 		return err
@@ -437,7 +428,7 @@ func (g gmcProduct) issues() []ListingIssue {
 	var dis, rest []ListingIssue
 	for _, is := range g.ProductStatus.ItemLevelIssues {
 		x := ListingIssue{ExternalVariantID: g.id(), Code: lvClean(is.Code, 100), Attribute: lvClean(is.Attribute, 100),
-			Message: lvClean(orDefault(is.Description, is.Detail), 300), Resolution: lvClean(is.Detail, 500), Countries: is.ApplicableCountries}
+			Message: lvClean(cmp.Or(is.Description, is.Detail), 300), Resolution: lvClean(is.Detail, 500), Countries: is.ApplicableCountries}
 		switch strings.ToUpper(is.Severity) {
 		case "DISAPPROVED":
 			x.Severity = IssueDisapproved
@@ -578,13 +569,13 @@ func (p *gmcProvider) UpsertListing(ctx context.Context, in ListingInput) (Listi
 	out := Listing{Title: in.Title, Description: in.Description, Status: ListingDraft, Images: in.Images, URL: link, UpdatedAt: p.c.http.now()}
 	var ids []string
 	for _, v := range in.Variants {
-		offer := strings.TrimSpace(orDefault(v.SKU, v.Ref))
+		offer := strings.TrimSpace(cmp.Or(v.SKU, v.Ref))
 		if offer == "" || len(offer) > 50 || strings.Contains(offer, ",") {
 			return Listing{}, apperr.Invalid("Google needs an offer id (the SKU, at most 50 characters, no commas) for every variant")
 		}
-		attrs := gmcAttributes{Title: lvClean(in.Title, 150), Description: lvStripHTML(in.Description, 5000), Link: orDefault(strings.TrimSpace(v.CheckoutURL), orDefault(link, v.Options["link"])),
+		attrs := gmcAttributes{Title: lvClean(in.Title, 150), Description: lvStripHTML(in.Description, 5000), Link: cmp.Or(strings.TrimSpace(v.CheckoutURL), cmp.Or(link, v.Options["link"])),
 			Availability: gmcAvailability(v.Quantity), Condition: "NEW", Color: v.Options["color"], Size: v.Options["size"],
-			Brand: orDefault(in.Attributes["brand"], v.Options["brand"]), GoogleCategory: lvClean(in.Category, 250)}
+			Brand: cmp.Or(in.Attributes["brand"], v.Options["brand"]), GoogleCategory: lvClean(in.Category, 250)}
 		if c := strings.ToUpper(strings.TrimSpace(in.Attributes["condition"])); c == "NEW" || c == "USED" || c == "REFURBISHED" {
 			attrs.Condition = c
 		}

@@ -4,34 +4,38 @@ import type { FlagState } from '@owletly/sdk/modules/ops'
 import type { JSONSchema } from '@owletly/ui'
 import { connectionVerdict } from './connect'
 import {
-  actorName,
   appCredentialTone,
   connectReads,
-  connectionAsRow,
-  globalAsRow,
   metaAssetProblems,
-  orderLabel,
-  owedSentence,
   parseAppCredentials,
-  parseConnectionDetail,
-  parseConnections,
   parseDataDeletions,
-  parseDeadLetters,
-  parseGlobalConnections,
-  parseInbox,
-  parseOrderLinks,
   parsePlatforms,
   parsePrivacyReviews,
-  parseSyncRuns,
   parseTenantMeta,
   parseApiKeys,
   platformInfos,
-  replayBlockedText,
   secretState,
-  skipSentence,
   type SecretView,
-  privacyReviewOverdue,
 } from './connectReads'
+import { actorName } from './connectJson'
+import {
+  connectionAsRow,
+  globalAsRow,
+  parseConnectionDetail,
+  parseConnections,
+  parseGlobalConnections,
+  privacyReviewOverdue,
+} from './connectConnections'
+import {
+  orderLabel,
+  owedSentence,
+  parseDeadLetters,
+  parseInbox,
+  parseOrderLinks,
+  parseSyncRuns,
+  replayBlockedText,
+  skipSentence,
+} from './connectRuns'
 import { globalOnlyPaths, markGlobalOnly } from './schema'
 
 const T1 = '01a23fac-20e0-75a0-95ff-467ed45a9cf0'
@@ -66,7 +70,7 @@ const PLATFORMS = {
   ],
 }
 
-const secret = (over: Partial<SecretView> = {}): SecretView => ({ set: true, hint: '••••a1b2', key_id: 'ke81a006f', source: 'env', env: 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET', env_present: true, env_matches: true, error: null, ...over })
+const secret = (over: Partial<SecretView> = {}): SecretView => ({ set: true, hint: '••••a1b2', source: 'platform_env', env: 'OWLETLY_DARAZ_APP_SECRET', ...over })
 
 describe('platform profiles', () => {
   it('reads every profile defensively and drops rows without a platform', () => {
@@ -96,32 +100,28 @@ describe('platform profiles', () => {
 describe('app credentials (masked)', () => {
   const raw = {
     data: [
-      { platform: 'daraz', name: 'Daraz', configured: true, client_id: '501234', client_secret: secret(), webhook_secret: { set: false }, extras: {}, source: 'db', updated_at: '2026-12-05T01:00:00Z', updated_by: 'platform_admin:01a2 (Owletly Ops)' },
-      { platform: 'meta_catalog', name: 'Meta catalog', configured: true, client_id: '1234', client_secret: secret({ env: 'OWLETLY_CONNECT_META_APP_SECRET', env_matches: false }), webhook_secret: { set: false }, extras: { config_id: { set: true, hint: '••••g-01', source: 'db' }, verify_token: secret({ env: 'OWLETLY_CONNECT_META_VERIFY_TOKEN' }) }, source: 'db', meta_app: true },
+      { platform: 'daraz', name: 'Daraz', configured: true, client_id: '501234', api_version: 'open-platform-2025', client_secret: secret(), webhook_secret: { set: false }, extras: {}, source: 'platform_env', env: { provider: 'daraz', configured: true, variables: ['OWLETLY_DARAZ_APP_KEY', 'OWLETLY_DARAZ_APP_SECRET'], set: ['OWLETLY_DARAZ_APP_KEY', 'OWLETLY_DARAZ_APP_SECRET'] }, updated_at: '2026-12-05T01:00:00Z', updated_by: 'platform_admin:01a2 (Owletly Ops)' },
+      { platform: 'meta_catalog', name: 'Meta catalog', configured: true, client_id: '1234', client_secret: secret({ env: 'OWLETLY_META_APP_SECRET' }), webhook_secret: { set: false }, extras: { config_id: { set: true, hint: '••••g-01', source: 'db' }, verify_token: secret({ env: 'OWLETLY_META_VERIFY_TOKEN', hint: '••••oken' }) }, source: 'platform_env', meta_app: true },
+      { platform: 'aliexpress', name: 'AliExpress', configured: false, client_secret: { set: false }, webhook_secret: { set: false }, extras: {}, source: 'none', env: { provider: 'aliexpress', configured: false, variables: ['OWLETLY_ALIEXPRESS_APP_KEY', 'OWLETLY_ALIEXPRESS_APP_SECRET'], set: ['OWLETLY_ALIEXPRESS_APP_KEY'] } },
       { platform: 'amazon', name: 'Amazon', configured: false, client_secret: { set: false }, webhook_secret: { set: false }, extras: {}, source: 'none' },
     ],
-    vault_key_id: 'ke81a006f',
   }
 
-  it('reads the hints, the variable each secret came from and whether it still matches', () => {
+  it('reads the hints and the variable each secret comes from; never a vault key, nothing sealed', () => {
     const c = parseAppCredentials(raw)
-    expect(c.vaultKeyId).toBe('ke81a006f')
-    expect(c.byPlatform.get('daraz')).toMatchObject({ configured: true, client_id: '501234', client_secret: { hint: '••••a1b2', env: 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET', env_matches: true } })
-    expect(c.byPlatform.get('meta_catalog')?.extras.config_id).toMatchObject({ set: true, hint: '••••g-01', key_id: null })
+    expect(c.byPlatform.get('daraz')).toMatchObject({ configured: true, client_id: '501234', api_version: 'open-platform-2025', client_secret: { hint: '••••a1b2', source: 'platform_env', env: 'OWLETLY_DARAZ_APP_SECRET' } })
+    expect(c.byPlatform.get('meta_catalog')?.extras.config_id).toMatchObject({ set: true, hint: '••••g-01', source: 'db', env: null })
+    expect(c.byPlatform.get('meta_catalog')?.extras.verify_token).toMatchObject({ set: true, hint: '••••oken', source: 'platform_env', env: 'OWLETLY_META_VERIFY_TOKEN' })
     expect(c.byPlatform.get('amazon')?.client_id).toBeNull()
-    expect(appCredentialTone(c.byPlatform.get('daraz')!, 'ke81a006f')).toBe('ok')
-    expect(appCredentialTone(c.byPlatform.get('meta_catalog')!, 'ke81a006f')).toBe('degraded')
-    expect(appCredentialTone(c.byPlatform.get('amazon')!, 'ke81a006f')).toBe('neutral')
+    expect(appCredentialTone(c.byPlatform.get('daraz')!)).toBe('ok')
+    expect(appCredentialTone(c.byPlatform.get('aliexpress')!)).toBe('degraded')
+    expect(appCredentialTone(c.byPlatform.get('amazon')!)).toBe('neutral')
   })
 
-  it('says what to do about one secret, worst first', () => {
-    expect(secretState(secret({ set: false }), 'k')).toEqual({ tone: 'neutral', text: 'Not set' })
-    expect(secretState(secret({ error: 'cannot be opened with the current vault keys' }), 'k').tone).toBe('down')
-    expect(secretState(secret({ env_matches: false }), 'ke81a006f').text).toBe('OWLETLY_CONNECT_DARAZ_CLIENT_SECRET changed since it was stored: run Set app credentials again.')
-    expect(secretState(secret({ env_present: false, env_matches: null }), 'ke81a006f').text).toMatch(/no longer set on owletly-core/)
-    expect(secretState(secret(), 'ke-new').text).toBe('Sealed with an older vault key (ke81a006f): run Re-seal every secret.')
-    expect(secretState(secret(), 'ke81a006f')).toEqual({ tone: 'ok', text: 'From OWLETLY_CONNECT_DARAZ_CLIENT_SECRET, still the same value.' })
-    expect(secretState(secret({ source: 'db', env: null, env_present: null, env_matches: null }), 'ke81a006f').text).toMatch(/variable it came from was not recorded/)
+  it('says where one secret comes from', () => {
+    expect(secretState(secret({ set: false }))).toEqual({ tone: 'neutral', text: 'Not set' })
+    expect(secretState(secret())).toEqual({ tone: 'ok', text: 'From OWLETLY_DARAZ_APP_SECRET (deploy/prod/.env).' })
+    expect(secretState(secret({ env: null })).text).toBe('From the server environment (deploy/prod/.env).')
   })
 })
 

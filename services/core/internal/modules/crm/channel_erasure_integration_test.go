@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // EraseChannelContacts erases only the contacts whose every order is in the channel's set and that have no other
@@ -16,14 +17,10 @@ func TestEraseChannelContacts(t *testing.T) {
 	env := newEnv(t)
 	cp := contactsPort(t, env)
 	er, err := ports.Get[contracts.ChannelContactErasure](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t0 := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	only, err := cp.UpsertByPhone(ctx, env.Tenant, contracts.UpsertContactInput{Phone: "+8801711000801", Name: "Channel Only", Source: contracts.ChannelMarketplace})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mixed, _ := cp.UpsertByPhone(ctx, env.Tenant, contracts.UpsertContactInput{Phone: "+8801711000802", Name: "Also Messenger", Source: contracts.ChannelMarketplace})
 	chat, _ := cp.UpsertByChannelIdentity(ctx, env.Tenant, contracts.ChannelMessenger, "psid-803", contracts.Profile{Name: "Chat Buyer", Phone: "+8801711000803"})
 	o1, o2, o3, o4 := uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -32,9 +29,7 @@ func TestEraseChannelContacts(t *testing.T) {
 	publish(t, env, env.Tenant, "sales.order.created", t0, orderEvent(o3, &mixed.ID, "SO-3", 1000, nil)) // another order outside the channel
 	publish(t, env, env.Tenant, "sales.order.created", t0, orderEvent(o4, &chat.ID, "SO-4", 1000, map[string]any{"channel": "marketplace"}))
 	res, err := er.EraseChannelContacts(ctx, env.Tenant, contracts.EraseChannelContactsInput{OrderIDs: []uuid.UUID{o1, o2, o4}, Reason: "test disconnect"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(res.Erased) != 1 || res.Erased[0] != only.ID || res.Kept != 2 {
 		t.Fatalf("erasure %+v", res)
 	}

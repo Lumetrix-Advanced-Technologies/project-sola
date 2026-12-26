@@ -106,6 +106,25 @@ route with live mode (D-1126). `--rotate` replaces every secret (graduation, §9
 the two-holder password manager (A-16); the root keys (`OWLETLY_VAULT_KEY`, `OWLETLY_PII_PEPPER`, `RESTIC_PASSWORD`)
 also into offline escrow: losing them makes saved platform logins, the fraud network and every backup unrecoverable.
 
+**At rest, the env file is encrypted (beta E10, D-1687; `deploy/prod/secrets/secrets.sh`).** The plaintext `.env` exists on
+the server only (mode 600, the deploy user's). Its escrow is a **sops + age** copy, `<server>.env.sops`, in a **private
+repository** (the checkout `OWLETLY_SECRETS_DIR`, `/opt/owletly/secrets` on a server): values encrypted, key names and
+order readable, so a change reviews as a diff of names. Recipients are the two custodians (A-16) and each server
+(`recipients.txt` → `secrets.sh recipe` → `.sops.yaml`); the custodians' age identities are escrowed in Bitwarden
+("Owletly ops", items `age identity c1` / `c2`), a server's identity stays on that server (`secrets.sh keygen <server>`
+as the deploy user, `/etc/owletly/age/deploy.txt`; a rebuilt server gets a new one and `updatekeys` re-wraps the files).
+Install the tools with `sudo deploy/prod/secrets/secrets.sh install` (sops: one pinned release, checksum verified; age:
+the distribution's package). After `gen-secrets.sh` or any change to `.env`: `secrets.sh encrypt` (refuses a file that
+is not mode 600 and an output in which a value is still readable), commit the `.env.sops`. On a server (a rebuild, the
+standby, a restore): `secrets.sh decrypt` writes `.env` (600) after `gen-secrets.sh --check` passes on the decrypted
+file and keeps the previous one as `.env.previous`; `secrets.sh check <file>` verifies a committed file (sops metadata,
+every value encrypted, recipients as in `.sops.yaml`). **Rotations with an overlap** (accounts-and-secrets.md §5):
+`secrets.sh rotate jwt` writes `OWLETLY_JWT_SECRET=k2:<new>,k1:<old>` — tokens are signed with the first key and carry its
+`kid`, every key verifies, so sessions survive the restart — and `secrets.sh retire jwt` drops the old key after 12 h;
+`secrets.sh rotate pepper` writes `OWLETLY_PII_PEPPER=2:<new>,1:<old>` and crm's rewrap job moves every contact to the new
+version (hourly, or now with the ops action `crm.rewrap_pepper`), then `secrets.sh retire pepper`. Nothing in the script
+prints a value; `deploy/prod/tests/run.sh` drives every command against fake `sops` and `age-keygen`.
+
 Edit by hand afterwards (all optional at first; the installer and its `watch`, `offsite`, `mail` and `sms-phone`
 commands set them): `OWLETLY_ACME_EMAIL`, the alert channel (`OWLETLY_ALERT_TELEGRAM_*`,
 `OWLETLY_ALERT_EMAIL_TO` + `OWLETLY_ALERT_SMTP_SMARTHOST`), `OWLETLY_HEARTBEAT_URL` (Healthchecks.io, §3.6), the off-site
@@ -232,11 +251,27 @@ carries a one-line fix in plain English; the exit status is 1 when anything FAIL
 | Image | Built from | Contents |
 |---|---|---|
 | `owletly-core` | `services/core/Dockerfile` (context: repository root) | Go multi-stage build (`CGO_ENABLED=0`, `-tags timetzdata`, `-trimpath`, version in `-ldflags`) of `owletly-core` and the `owletly` CLI; Alpine 3.24 runtime, uid 10001, CA certificates, `kb/` at `/srv/owletly/kb` (`OWLETLY_KB_DIR`, the ops console reads it); `OWLETLY_ENV=prod` by default; health check on `/healthz` |
-| `owletly-brain` | `services/brain/Dockerfile` | Python 3.12 slim, a virtualenv built in a first stage and copied alone (no pip, no sources); `BRAIN_EXTRAS=llm` by default (the heavy `e5` extra is left out); uid 10001; `/var/lib/owletly-brain` for the AI budget state |
+| `owletly-brain` | `services/brain/Dockerfile` | Python 3.12 slim (pinned by digest), a virtualenv built in a first stage and copied alone (no pip, no sources); every package from `requirements.lock` (`pip-compile --generate-hashes`: the runtime dependencies with the `llm` extra plus the build back end; `pip install --require-hashes`, the project itself `--no-deps --no-build-isolation`; the heavy `e5` extra is left out); uid 10001; `/var/lib/owletly-brain` for the AI budget state |
 | `owletly-web` | `deploy/prod/web.Dockerfile` (context: repository root, with `kb/legal/drafts/`) | the site (`apps/site`, rendered from the legal drafts at build time) and the three apps built for ONE domain (`OWLETLY_DOMAIN`, default owletly.com): the console calls `https://api.<domain>` (connect's consent cookie lands on the API origin, [connect.md](../architecture/modules/connect.md) §10), ops and checkout call their own origin; `OWLETLY_WEB_META=off` by default leaves Meta's script out of the console's policy (NEW-15; the build fails if it is still there); each app's Caddy site body (`site.caddy`, generated from `deploy/web/headers.ts`); Caddy 2.11 with `deploy/prod/caddy/Caddyfile` |
-| `owletly-backup` | `deploy/prod/backup/Dockerfile` | the database image itself (`pgvector/pgvector:pg17`) plus restic, curl and sqlite3: pg_dump and the restore-test cluster are exactly the server's PostgreSQL |
+| `owletly-backup` | `deploy/prod/backup/Dockerfile` | the database image itself (`pgvector/pgvector:1.0.0-pg17`, pinned by digest) plus restic, curl, sqlite3 and one exact pgBackRest build: pg_dump, the archiver and the restore-test cluster are exactly the server's PostgreSQL |
 
 Release tags push all four to GHCR (§8). Locally: `make prod-images PROD_VERSION=dev` (one at a time).
+
+**Every third-party image is pinned by digest** (beta E14, supply chain): in `compose.yml`, the slot files
+(`mail/compose.yml`, `sms/compose.yml`, and since beta D4 `deploy/ai/compose.ai.yml`: the llama.cpp server
+`ghcr.io/ggml-org/llama.cpp:server-v1.1.1`, written literally so no env file can swap the image that answers shoppers),
+`rehearse.compose.yml`, `backup/Dockerfile` and `services/brain/Dockerfile` each
+image that this repository does not build itself is written `<name>:<exact tag>@sha256:<digest>` — a tag can be moved
+by whoever controls the repository or steals its token, a digest cannot, and docker pulls exactly it. The exact tag
+beside the digest says what the digest is, so a bump reads as `2.15.4 → 2.15.5` in the diff. `deploy/prod/images.sh
+list | check | bump` is the tooling (§8): `check` resolves every tag at its registry (Docker Hub, GHCR, Quay, anonymously)
+and fails when a reference is unpinned or its digest is not what the tag serves today; `bump` rewrites exactly the
+digests and pins what is unpinned. Owletly's own images are not pinned here: `deploy.sh` verifies their signatures by
+digest at deploy time. The brain's Python packages are pinned the same way by `services/brain/requirements.lock`
+(`make lock`, `make lock-check` in CI), resolved at the cutoff the lock records on its first line
+(`# uploaded-prior-to:`, pip's `--uploaded-prior-to`): CI's check fails only when `pyproject.toml` changed without a
+re-lock, never because a package published a release. The base images of `services/core/Dockerfile` and
+`deploy/prod/web.Dockerfile` are pinned by digest and checked by `images.sh` like the rest.
 
 `deploy/web` gained two things for this edge (the header contract is unchanged): `renderCaddySite` (the inside of the
 reference Caddy site, imported by the production Caddyfile; `deploy/web/hosts/<app>/site.caddy` are its snapshots) and
@@ -269,10 +304,10 @@ the processes keep each other's caches fresh over NATS (`internal/platform/cache
 | `cli` (profile tools) | owletly-core, entrypoint `owletly` | backend, data | — | `sim_state` | `compose.sh run --rm cli admin create …`, `allowlist add …`, `outbox status`, `alpha status` ([alpha](alpha.md)) — the runtime role only |
 | `cli-owner` (profile tools) | owletly-core, entrypoint `owletly` | backend, data | — | `sim_state` | `cli` plus the owner URL (`OWLETLY_MIGRATE_DATABASE_URL`), **only** for what needs the owner: whole-workspace purges (`dev prune-e2e` on a disposable copy, `alpha graduate --confirm`: books' posted ledger is immutable for the runtime role) and `db create-runtime-role` (review 2026-12-08) |
 | `brain` | owletly-brain | backend | — | `brain_state` | `OWLETLY_BRAIN_API_KEY` enforced: core sends the same key as a bearer (accounts-and-secrets §7 G1 closed 2026-12-07; the rehearsal saw a call without it refused with 401) |
-| `postgres` | pgvector/pgvector:pg17 | data | — | `pg_data` | roles from `postgres/init/10-roles.sh` (§3.5); tuned by `OWLETLY_PG_*` (§4); `synchronous_commit=on`; bind parameters never logged |
+| `postgres` | **owletly-backup** (`pgvector/pgvector:pg17` + pgBackRest + restic, one signed release image for the database, its archiver and the restore tools; beta E8, 2026-12-23), entrypoint `docker-entrypoint.sh` | data | — | `pg_data`, `pg_socket` (its socket directory, shared with `backup`), `pitr_local` (a rehearsal's archive), tmpfs `/var/spool/pgbackrest` | roles from `postgres/init/10-roles.sh` (§3.5); tuned by `OWLETLY_PG_*` (§4); `synchronous_commit=on`; bind parameters never logged; `archive_mode=on` with `archive_command` = the image's `pgbackrest-archive-push.sh` (a no-op until `OWLETLY_PITR=on`, [backups](backups.md) §6), `archive_timeout` 900 s. It follows releases, so a deploy restarts the database for a few seconds; `OWLETLY_PG_IMAGE_VERSION=<tag>` pins it to one release when that is unwanted (the pinned tag must be a signed release too) — **for one deploy only**: pinned, the archiver and the `backup` service run two pgBackRest builds, so the pin comes out at the next deploy ([backups](backups.md) §6) |
 | `redis` | redis:7-alpine | data | — | — | password, 128 MB LRU, no persistence (cache, rate limits, gate sessions) |
 | `nats` | nats:2-alpine | data, monitoring | — | `nats_data` | JetStream, one user with a password (`nats/nats.conf`) |
-| `backup`, `restore-test` (tools) | owletly-backup | data, monitoring, backend / **none** | — | `${OWLETLY_BACKUP_DIR}` (host), gate/caddy/sim read-only | [backups](backups.md) |
+| `backup`, `restore-test` (tools) | owletly-backup | data, monitoring, backend / **none** | — | `${OWLETLY_BACKUP_DIR}` (host), gate/caddy/sim read-only; `backup` also `pg_data` read-only, `pg_socket` and `pitr_local` (pgBackRest's nightly full and the restore test's restore to a second) | [backups](backups.md); `OWLETLY_PITR`, `OWLETLY_STANDBY` (the standby watcher) |
 | `victoriametrics`, `vmalert`, `alertmanager`, `victorialogs`, `logship`, `grafana`, `blackbox`, `node-exporter`, `postgres-exporter`, `heartbeat` | see [monitoring](monitoring.md) | monitoring (+ monui for the UIs Caddy proxies: VictoriaMetrics, VictoriaLogs, Alertmanager; Alertmanager also on mail). **Grafana is on monui only** (review 2026-12-08) | — | `vm_data`, `vlogs_data`, `grafana_data`, `alertmanager_data`, `logship_state` | |
 
 Networks: `edge` (Caddy and what it proxies), `backend` (application services, internet egress for providers and AI
@@ -331,6 +366,15 @@ set-up is [email and SMS](email-and-sms.md) §5. Application-to-person SMS to Ba
 BTRC-licensed aggregator (ADR-0026 §3, CF-10): owletly-core refuses the phone route in live mode, `gen-secrets.sh
 --check` refuses it with live mode before a deploy changes anything, and `owletly alpha graduate` refuses while it is
 configured — `setup.sh sms-phone --remove` takes it away before graduation (§9).
+
+### 3.3a The voice slot (`deploy/voice/`, beta A13)
+
+Owletly's voice gateway (Asterisk and owletly-voice-gateway) is its **own compose project** too, on the same backend
+network and with the same `.env`: `deploy/prod/compose.sh voice build` then `deploy/prod/compose.sh voice up -d`, after
+setting its secrets ([voice.md](voice.md) §3). deploy.sh does not start or update it: both images are built on the server
+from the checkout (`owletly-local/…`, never pulled; their base images are pinned by digest in images.sh), so a change to
+`services/telephony-gateway` is `compose.sh voice build && compose.sh voice up -d`. Without a SIP trunk (gate G2) it is
+optional: shield's voice confirmation is off by default (D-1683) and nothing calls it.
 
 ### 3.4 The AI slot (the AI engineer's `deploy/ai/`)
 
@@ -426,6 +470,165 @@ chosen model needs `vps-16gb`, or the live epoch with real shops (graduation spl
 the VPS → upgrade to VPS-4 (in place, no reinstall; no way back down), then `sudo deploy/prod/setup.sh profile large`
 (it refuses below 22 GB and restarts the stack with the new limits).
 
+#### Under load (beta E18; the k6 scenarios of `deploy/prod/load`)
+
+`deploy/prod/load/run.sh dev | rehearsal [scenario…]` runs seven k6 scenarios from the `grafana/k6` image against a
+running copy — the dev core on `:8080` or the rehearsal stack through Caddy (§7) — at modest constant rates chosen to
+stay under the edge and core limits ([security §2.1, §9](../architecture/security.md#21-appsconsole-merchant-spa)), so
+what is measured is the application, not a limiter: sign-in (argon2id), the closer inbox list, QuotePrice
+(`POST /v1/sales/quote`), shield's assessment (`POST /v1/shield/simulate`), the shopper's checkout (page and quote, then
+the submit that makes an order), a signed webhook burst at `/hooks/payments/simulator` (each event recorded as a
+`payments.webhook_events` row and finished `ignored`, about 1,000 rows a run; one event in ten mis-signed, refused
+401), and `saturate`, a ramp of the inbox list and the quote in six windows that shows latency against load. Each
+scenario carries a p95 threshold and a 1 % failure bound (`saturate`: 5 %); the runner samples the process that
+listens on the target's port (CPU, RSS; the rehearsal's containers through `docker stats`) and writes `summary.md`,
+the table below. The README in that directory has the knobs; `deploy/prod/tests/run.sh` compiles every script (the
+k6 image pinned to `grafana/k6:2.4.0`), checks that the lint reaches them (`deploy/eslint.config.js` gives
+`prod/load/*.js` the recommended JavaScript rules and k6's globals; `npx eslint deploy` in CI — the first config
+matched them with no rules at all) and tests the runner with a fake docker. **Never against production**: the
+checkout scenario creates orders and the webhook burst writes event rows.
+
+**Measured 2026-12-23 against the dev core on `:8080`** — this workstation (`shino-IdeaPad`: Intel i5-13420H, 12
+hardware threads, 14.8 GiB), owletly-core `--role=all` as one process built from the working tree, Postgres 17 and
+Redis in the dev containers on the same machine, simulator mode, the dev seed's workspace (37 conversations, 109
+orders before the run), other agents' builds and tests running alongside, k6 on the same machine (its own CPU counts
+against the numbers). 60 s per scenario; the client-side latency k6 saw over loopback.
+
+| Scenario | Rate | Requests | p50 ms | p95 ms | p99 ms | max ms | Failed | core CPU max | core RSS max |
+|---|---|---|---|---|---|---|---|---|---|
+| sign-in (`login`, 4 addresses) | 0.4/s | 24 | 35.7 | 49.3 | 50 | 50.2 | 0 % | 6 % | 131 MiB |
+| inbox list (`inbox`) | 5/s | 301 | 6.7 | 8.8 | 10.8 | 34 | 0 % | 5.5 % | 142 MiB |
+| QuotePrice (`quote`) | 5/s | 301 | 8.2 | 10.1 | 12.3 | 16.7 | 0 % | 6.5 % | 107 MiB |
+| shield Assess (`assess`) | 2/s | 121 | 7.2 | 12.7 | 17.3 | 25.7 | 0 % | 4.5 % | 105 MiB |
+| checkout page + quote (`checkout_page`) | 2/s (two calls) | 242 | 11.9 | 24.6 | 29.5 | 35.5 | 0 % | 15.5 % | 124 MiB |
+| checkout submit (`checkout_submit`, an order each) | 0.5/s | 30 | 38.1 | 48 | 49 | 49.3 | 0 % | (same run) | |
+| webhook burst (`webhooks`, ramp to 15/s) | 13.2/s mean | 1,055 | 4.7 | 7 | 8.6 | 14.8 | 0 % (the 10 % mis-signed answered 401 as expected) | 8.3 % | 114 MiB |
+
+Every threshold met (sign-in p95 < 1,500 ms, submit < 1,000 ms, the reads < 300 ms, webhooks < 200 ms). Sign-in and
+the checkout submit are the two expensive calls and both sit under 50 ms here: argon2id (64 MiB, about 30 ms of the
+sign-in) and, for the submit, the order, its assessment and its outbox events in one transaction. The webhook path —
+verify the signature, route to the workspace, record the event, look for the payment, find none, mark the row
+`ignored` (two tenant transactions) — costs 5 ms. The event ids carry a per-run nonce (the scenario's first version
+used fixed ids, and a second run against the same database would have measured the `duplicate` answer from the
+existing row, not a first delivery; the figures above are from the first run, when every event was new). The CPU and
+RSS columns are of the process the runner chose by name at the time, the lowest PID named `owletly-core`; the 82 %
+of the saturation run below shows that this was the serving process, and the runner now picks the listener on the
+target's port so that an e2e or gate api/worker pair beside it cannot be sampled by mistake. The final scripts (the
+nonce, the listener pick, k6 pinned to 2.4.0) were run once more end to end on 2026-12-23 11:00 UTC, 15 s a scenario,
+with several agents' builds and tests on the machine: every threshold met, every webhook answered `ignored`; p95
+sign-in 63 ms, inbox 10.7, quote 15.9, assess 19.4, checkout page 53.1, submit 101.3, webhooks 9 ms — the same shape,
+one and a half to two times the quiet-machine figures above, which is the spread to expect from a shared host.
+
+**Saturation** (`saturate`, the inbox list and the quote 3:1, ramped from 10/s to 400/s in six 10 s windows; the
+per-window figures of the run of 2026-12-23 11:25 UTC, with the rehearsal stack also up on the machine and several
+agents' tests running — an earlier run on a quieter machine had p95 under 9 ms in every window and the core at 82 %):
+
+| Window | Mean rate | p50 ms | p95 ms | p99 ms | max ms | Failed |
+|---|---|---|---|---|---|---|
+| w1 | 42/s | 6.7 | 12.6 | 15 | 24.7 | 0 % |
+| w2 | 108/s | 6.2 | 12.9 | 16.3 | 20.7 | 0 % |
+| w3 | 173/s | 5.8 | 13.4 | 17.5 | 25 | 0 % |
+| w4 | 238/s | 5.5 | 13.8 | 19.6 | 38.5 | 0 % |
+| w5 | 303/s | 2.5 | 6.9 | 16.8 | 58 | 0 % |
+| w6 | 368/s | 5.0 | 16.8 | 25.6 | 58.8 | 0 % |
+
+No knee up to 370 requests per second: p95 stays under 17 ms in every window (under 9 ms on the quiet machine),
+nothing failed, and owletly-core peaked at 127 % of one hardware thread (82 % on the quiet machine; RSS 110 MiB) with
+Postgres, the rehearsal stack and k6 sharing the machine. Each request is tagged with its window from the scenario's
+own clock (`exec.scenario.startTime`) and a window's mean rate is its count over its own 10 s: the first version of
+the script took the instance clock, which also counts setup, so the last requests of each window were tagged with the
+next one and the rates were divided by the whole run's length — a few per cent off; the counts now match the ramp's
+arithmetic exactly (10 to 75 per second over 10 s is 425 requests; w1 holds 424). A single process therefore has an
+order of magnitude of headroom over what the beta can generate (a few hundred shops, each an inbox refresh every few
+seconds at most); what will bind first on the VPS is argon2id under a sign-in flood (4 vCores: about 100 sign-ins a
+second saturate them, which is why the edge limits sign-in per client) and Postgres's 60 connections, not the Go
+process.
+
+**Measured 2026-12-23 11:20 UTC against the rehearsal stack, through Caddy** (§7: `deploy/prod/rehearse.sh up`,
+`rehearse.sh e2e` for the e2e accounts and the demo shop, then `deploy/prod/load/run.sh rehearsal`) on the same
+workstation: the production compose in the `small` profile under its memory limits (core-api 512 MiB, Postgres 1 GiB
+with 256 MB shared buffers, Caddy 192 MiB), TLS and the edge limits in front, one account (the e2e owner: sign-in at
+9 per minute, checkout submit at 3 per minute, under the edge's 30 per minute and 30 per 10 minutes), the dev stack
+and other agents' tests beside it; 60 s per scenario. CPU is docker's share of one core, memory the container's
+usage; Caddy is not sampled.
+
+| Scenario | Rate | Requests | p50 ms | p95 ms | p99 ms | max ms | Failed | core-api / postgres CPU max | core-api / postgres memory max |
+|---|---|---|---|---|---|---|---|---|---|
+| sign-in (`login`, 1 address) | 0.15/s | 9 | 36.2 | 53.1 | 59.9 | 61.6 | 0 % | 6 % / 7.5 % | 93 / 224 MiB |
+| inbox list (`inbox`) | 5/s | 301 | 6.5 | 9.2 | 13.1 | 15.2 | 0 % | 8.6 % / 7 % | 94 / 225 MiB |
+| QuotePrice (`quote`) | 5/s | 301 | 9.0 | 15.1 | 19.7 | 24.7 | 0 % | 7.5 % / 12.2 % | 72 / 225 MiB |
+| shield Assess (`assess`) | 2/s | 121 | 13.1 | 21 | 26.4 | 27.3 | 0 % | 7.3 % / 10.8 % | 69 / 227 MiB |
+| checkout page + quote (`checkout_page`) | 2/s (two calls) | 242 | 15.1 | 31.2 | 42.4 | 63.8 | 0 % | 7.5 % / 16.9 % | 93 / 220 MiB |
+| checkout submit (`checkout_submit`, an order each) | 0.05/s | 4 | 59.8 | 104.5 | 108.9 | 110 | 0 % | (same run) | |
+| webhook burst (`webhooks`, ramp to 15/s) | 13.2/s mean | 1,054 | 8.8 | 11.8 | 13.4 | 18.8 | 0 % (the mis-signed tenth 401; every 200 answered `ignored`) | 10 % / 11.3 % | 76 / 227 MiB |
+
+And the same ramp to 400/s through Caddy (`run.sh rehearsal saturate`, 11:24 UTC):
+
+| Window | Mean rate | p50 ms | p95 ms | p99 ms | max ms | Failed |
+|---|---|---|---|---|---|---|
+| w1 | 42/s | 6.6 | 11.2 | 13.2 | 17.2 | 0 % |
+| w2 | 108/s | 5.8 | 10.5 | 14.1 | 19.7 | 0 % |
+| w3 | 173/s | 5.4 | 11.9 | 17.6 | 22.2 | 0 % |
+| w4 | 238/s | 5.3 | 12.8 | 18.7 | 28 | 0 % |
+| w5 | 303/s | 5.4 | 14.7 | 20.7 | 35.2 | 0 % |
+| w6 | 368/s | 5.6 | 16.2 | 21.6 | 41.4 | 0 % |
+
+Every threshold met through the edge too. The shape is the dev core's: TLS termination, the `rate_limit` lookup and
+the proxy hop add about 1-3 ms to the reads' p50 and 3-6 ms to their p95 (inbox 9.2 ms against 8.8 direct, quote 15.1
+against 10.1, the checkout page 31 against 25), the sign-in is CPU-bound either way (53 ms), the submit's 105 ms p95
+is on four requests (the edge rate keeps it at 3 a minute). Under the ramp core-api peaked at 133 % of one core and 77
+MiB of its 512 MiB, Postgres at 74 % and 228 MiB of its 1 GiB; p95 grew from 11 to 16 ms across the six windows,
+the first sign of queueing, without a knee. The webhook burst left 1,054 `payments.webhook_events` rows in the
+rehearsal's demo workspace (torn down afterwards: `rehearse.sh down`). The first real rehearsal attempt had been
+refused before k6 started: the runner probed `/readyz` through Caddy, which the `api.` host keeps private (404;
+`smoke.sh` asserts it) — it now probes `/healthz` on both profiles, and `run.test.sh`'s fake curl answers 404 to
+`/readyz` through Caddy so that a return of the readiness probe fails the test, not the soak.
+
+**What this does not show, and the soak must.** The VPS-2 has four vCores and no SMT, a slower disk and 8 GB shared
+with the whole stack, so take both tables as a floor of the shape (which call costs what, relative to the others), not
+of the absolute latency on the server; expect two to four times these figures there. The same scenarios run during
+the soak on the staging set (§7.3) with `OWLETLY_LOAD_BASE_URL` once it has accounts, and on the VPS profile from a
+second machine (k6 on the box would count against the numbers): watch the checkout setup (it needs an orderable
+product in the `dhaka-threads` demo shop that the owner may reach; `OWLETLY_LOAD_TENANT` and `OWLETLY_LOAD_PRODUCT_ID`
+otherwise) and remember that each run leaves its orders and webhook rows in that workspace. Record each run's
+`summary.md` here with the machine named, and move the alert thresholds (below) only on a run from the VPS profile.
+
+**Alert thresholds, as proposed from these figures** (decision-log rows; the rule changes are the monitoring track's):
+`APISlow` fires today at an all-routes p95 above 2 s for 15 minutes, which these figures say is far too loose for the
+reads (a 200× degradation would pass unnoticed) and meaningless for sign-in (argon2id dominates). Proposed: an
+all-routes p95 above 750 ms for 10 minutes, excluding `/public/v1/identity/auth/*` and `/hooks/*`; sign-in on its own
+at p95 above 2.5 s for 10 minutes (argon2id plus the gate's share on a 4 vCore server; the lockout and
+`LoginFailuresHigh` cover floods); the checkout public routes at p95 above 1.5 s for 10 minutes (a shopper waits
+while shield assesses); webhooks at p95 above 500 ms for 10 minutes (providers retry on slow acknowledgements, which
+doubles the load); and a new `APISaturating` on the request rate above 150 per second sustained for 10 minutes on the
+small profile (half of what one process handled here with Postgres beside it; on the VPS the first sign to add the
+`large` profile, §4.1). The rehearsal run through Caddy (above) confirms the shape the proposal rests on — reads 9-31
+ms p95, sign-in 53, submit 105, webhooks 12 — and changes none of the numbers; they are to be confirmed against the
+first run on the VPS profile.
+
+#### Lighthouse (beta E18; `deploy/prod/load/lighthouse.sh`)
+
+`deploy/prod/load/lighthouse.sh <url>…` runs Lighthouse (headless Chrome, three runs per URL, the median by
+performance score) and prints the scores and the field metrics; it measures what is served to it, so the apps are built
+and served by `vite preview` (which proxies the API to the dev core and compresses as Caddy does) or taken from a
+rehearsal's `pay.` and `app.`. **Measured 2026-12-23** on the same workstation, Lighthouse 13.9.1, Chrome 159, the
+production builds of `apps/checkout` and `apps/console` from the working tree, a fresh checkout link of the dev seed's
+shop; "mobile" is Lighthouse's throttled phone (a slow 4G, a 4× slower CPU), "desktop" its unthrottled preset:
+
+| Page | Form factor | Performance | Accessibility | Best practices | FCP | LCP | TBT | CLS | Speed index | Transfer |
+|---|---|---|---|---|---|---|---|---|---|---|
+| checkout link (`pay.` `/o/<token>`: the cart, the form, the totals) | mobile | **92** | 93 | 100 | 1.7 s | 3.3 s | 53 ms | 0 | 1.7 s | 257 KB |
+| console sign-in (`app.` `/login`) | desktop | **100** | 100 | 100 | 0.55 s | 0.55 s | 0 | 0 | 0.64 s | 389 KB |
+| console sign-in (`app.` `/login`) | mobile | **98** | 100 | 100 | 1.8 s | 1.8 s | 85 ms | 0 | 2.2 s | 334 KB |
+
+Both apps ship little: the checkout's entry and vendor chunks are 100 KB compressed plus two web fonts (Inter and Hind
+Siliguri, 86 KB), the console's sign-in 334-389 KB with the fonts. What Lighthouse flags (reported as bugs, none
+blocking): the Google Fonts stylesheet is render-blocking on both apps (about 1.1 s of the throttled mobile LCP;
+`display=swap` is already set, the stylesheet itself could be loaded asynchronously or the two fonts self-hosted, which
+the CSP already allows), and two accessibility findings on the checkout page — the struck-through "was" price in
+the faint foreground colour fails the contrast ratio, and the totals `<dl>` holds elements other than `<dt>`/`<dd>`
+pairs. Re-run both after a release that touches `index.html`, the fonts or the checkout's cart and totals.
+
 ## 5. Access: the sign-in gate (A-13, A-14)
 
 Authelia, self-hosted (ADR-0026 §3; the questionnaire's Cloudflare Access stays the fallback), behind Caddy's
@@ -454,6 +657,26 @@ emails off its access list while `OWLETLY_ALPHA=1`, and requires its own two-ste
 (`OWLETLY_OPERATOR_MFA=required`). The first operator: `deploy/prod/compose.sh run --rm cli admin create --email … --name …`,
 then the access list: `… cli allowlist add <emails> --note "…"` ([alpha](alpha.md) §4-§5).
 
+**The console gate switch, `OWLETLY_GATE_CONSOLE` (beta E3; 2026-12-23).** `on` (the default, the alpha) keeps `app.`
+behind the gate; `off` serves the console to everyone (the public beta: owletly-core's own sign-in, sign-up and access
+list decide), while `ops.` and `mon.` stay gated whatever the value. Caddy reads it in the Caddyfile
+(`import console_gate_{$OWLETLY_GATE_CONSOLE:on}`), compose passes it from `.env` with the default `on`, and any other
+value names a snippet that does not exist: `caddy adapt` fails and a typo stops the edge instead of opening the console.
+Core reads the same variable (`config.Config.GateConsole`) and refuses `off` while `OWLETLY_ALPHA` is set (A-14).
+To flip it: `OWLETLY_GATE_CONSOLE=off` in `.env`, `deploy/prod/compose.sh up -d caddy` (Caddy takes its environment at
+start), then `curl -sI https://app.<domain>/` answers `200` instead of a redirect to `auth.`, and
+`curl -sI https://ops.<domain>/` still redirects. Remove the tester gate accounts at the same time
+(`gate/user.sh remove`, §9 step 3). The rehearsal and the staging set may run with `off` to try the public sign-up.
+
+**Edge rate limits (beta E5).** The same Caddy answers 429 with `Retry-After` before core on the public sign-in,
+sign-up, password-recovery, verification and checkout-submit endpoints, per client address, on every host that proxies
+`/public` (`api.`, `ops.`, `pay.`); the numbers and the reasoning are in
+[security §2.1](../architecture/security.md#21-appsconsole-merchant-spa). The public status page has zones of its own
+(`deploy/prod/status/site.caddy`: the page and a direct `/api/probes` each 120 a minute per address, the page's own
+sub-requests never; [on call §5](on-call.md#5-the-status-page-statusdomain)). They need the owletly-web binary (Caddy plus
+caddy-ratelimit, `web.Dockerfile`'s `edge` stage): the stock caddy image refuses this Caddyfile, and
+`deploy/prod/tests/run.sh configs` builds that stage to check it.
+
 ## 6. Deploy, roll back, smoke
 
 ### 6.1 A release
@@ -463,7 +686,9 @@ then the access list: `… cli allowlist add <emails> --note "…"` ([alpha](alp
    environment). It syncs `deploy/` of that tag to `/opt/owletly/deploy` (never `.env`, `.env.brain`, the gate accounts
    or the history), logs the server in to GHCR and runs `deploy/prod/deploy.sh vX.Y.Z`:
    `gen-secrets.sh --check` → `OWLETLY_VERSION` set → `compose pull` (a failed pull changes nothing) → the **signature
-   check** → a **backup** of the running database (a failed backup stops the deploy) → `compose up -d --pull never --wait`:
+   check** → a **backup** of the running database (a failed backup stops the deploy; with `OWLETLY_PITR=on` that run also
+   takes a pgBackRest full, [backups](backups.md) §6, so a deploy takes minutes longer on a large database) →
+   `compose up -d --pull never --wait`:
    `core-migrate` as the owner before api and worker, compose recreates what changed → the AI slot when configured →
    `smoke.sh`. By hand on the server: `cd /opt/owletly && deploy/prod/deploy.sh vX.Y.Z`.
 
@@ -528,8 +753,8 @@ localhost on a production deployment degrades the payments or billing health (`u
 
 ## 7. Rehearsal on a workstation
 
-`deploy/prod/rehearse.sh up | check | walk | e2e | down | all` (`make rehearse`, `rehearse-up`, `-check`, `-walk`, `-e2e`,
-`-down`) runs the production stack next to a running dev stack without touching it: project `owletly-rehearsal`, its own
+`deploy/prod/rehearse.sh up | check | walk | e2e | graduate | gameday | down | all` (`make rehearse`, `rehearse-up`, `-check`,
+`-walk`, `-e2e`, `-down`) runs the production stack next to a running dev stack without touching it: project `owletly-rehearsal`, its own
 volumes and network, Caddy on `127.0.0.1:18080/18443` only, the reserved test domain **`owletly.test`** (owletly-core
 refuses `*.localhost` in prod), Caddy's own CA (`OWLETLY_CADDY_GLOBAL=local_certs`), a smaller Postgres,
 `OWLETLY_PROBE_MODULE=https_2xx_insecure`. Nothing listens beyond 127.0.0.1. `rehearse.compose.yml` adds what only a
@@ -539,10 +764,12 @@ on `127.0.0.1:18081` for the E2E suite; Caddy's root certificate for the service
 
 | Command | What it does |
 |---|---|
-| `up` | a rehearsal env file (`OWLETLY_REHEARSAL_DIR`, default `deploy/prod/rehearsal/`, git-ignored; core's SMTP and Alertmanager's mail pointed at the catcher), the four images built one at a time with the CI Dockerfiles, `up --wait` |
+| `up` | a rehearsal env file (`OWLETLY_REHEARSAL_DIR`, default `deploy/prod/rehearsal/`, git-ignored; core's SMTP and Alertmanager's mail pointed at the catcher), the four images built one at a time with the CI Dockerfiles (`OWLETLY_REHEARSAL_BUILD_NETWORK=host` builds them on the host's network, for a workstation whose docker build network has no route to the module proxies; a build-only override, never a server's concern), `up --wait` |
 | `check` | a gate admin (TOTP with `user.sh totp`) and a tester; `smoke.sh` signed in; core's role check, `/readyz`, `cli outbox status`; a backup and the restore test; memory per service (`report.txt`) |
 | `walk` | `deploy/prod/walk.sh`, the alpha walk of the [go-live checklist](alpha-go-live-checklist.md) §7 through the public names: the first operator (CLI, emailed invitation, own password, `403 mfa_required`, two-step login, ops through the gate); a tester workspace and the demo shop (emailed invitation); closed sign-up, an off-list email refused, the gate's tester boundaries; an order end to end (own product, Banglish chat, checkout on `pay.`, bKash TEST payment, no Nagad, shield, courier webhook, delivered, books); feedback with a screenshot (ops, `support@`); SMS through the simulator and email through SMTP (`notify.send_test`); every scrape target and probe up; an alert fired (the brain stopped), emailed and resolved; a backup and the restore test of that data (`walk.txt`; `OWLETLY_WALK_SKIP_ALERT=1` skips the ~4-minute alert) |
 | `e2e` | the E2E suite against this copy ([e2e §1.1](e2e.md#11-against-a-copy-of-the-production-stack)): an operator with two-step login and the demo shop's owner and accountant made the production way (passwords from the emailed invitations); `E2E_RUN=<regex>` picks scenarios |
+| `graduate` | the **graduation rehearsal** (beta E9; ADR-0026 "rehearsed once on a disposable copy"): §9 below, which is [go-live checklist §10](alpha-go-live-checklist.md#10-graduation-to-live-later-same-hosts-a-new-epoch) steps 3-10, on this copy with every provider gate off — the inventory (`cli alpha status`, the dry run that must refuse), the final backup, the tester gate accounts revoked, the data plane dropped (`pg_data`, `nats_data`, `sim_state`, `gate_data`; Caddy's certificates and the monitoring history stay), `gen-secrets.sh --rotate`, live mode with api + worker and new backup repositories, `OWLETLY_GATE_CONSOLE=off`, the fresh data plane (its first migrate writes the live epoch) and a new operator with two-step login; then the assertions: the live gates of `cli alpha status --json` pass, both simulator webhooks turn from 401 to 404 under their routing headers (a 404 before graduation is a FAIL: a bare probe is 404 in both epochs), no alpha workspace exists, `smoke.sh` passes with `app.` ungated and `ops.`/`mon.` gated, the status page answers, a backup and the restore test of the new epoch pass. `graduate.txt` is the record; one graduation per rehearsal (`down`, `up`, `graduate` again) |
+| `gameday` | the on-call game day ([on call §6](on-call.md#6-the-game-day)): two SEV1 scenarios through the rehearsal's Alertmanager, mail catcher and status page with the escalation delays shortened to 2 and 3 minutes, timings in `gameday.txt` |
 | `down` | removes the containers, volumes, the rehearsal's gate accounts and files |
 
 **Recorded 2026-12-07** (this machine, alongside the dev stack and `supabase_db_rolestash`, untouched):
@@ -619,11 +846,49 @@ installer's and doctor's size checks read the host; the cap itself held), Let's 
 reverse DNS and port 25 to the world, and WireGuard (its kernel module would load into the host kernel: the SMS phone
 route is covered by the fake-based tests instead). The first real install on the VPS proves those.
 
+### 7.3 The staging set (`deploy/prod/staging.sh`)
+
+[ADR-0026 §1](../adr/0026-alpha-on-production-and-sovereign-stack.md) keeps a staging set after graduation; the beta
+plan (A1) makes it **the place where every sandbox run happens** ([sandbox-runs](../logbook/sandbox-runs.md)): the
+production compose in **live mode** on a throwaway host — an hourly VPS, or a team machine behind a Cloudflare named
+tunnel (gate G12) — never on the production server and never on the alpha. Its database is born in the **live epoch**
+(§9: the first `migrate up` writes the marker), so `cli alpha status` passes `env.live_mode`, `env.alpha_unset` and
+`db.epoch` here while every provider gate stays off until its recorded run opens it. Its env file is its own
+gen-secrets set (`deploy/prod/staging/.env`, git-ignored) with `OWLETLY_INTEGRATIONS_MODE=live`, `OWLETLY_ALPHA` empty,
+owletly-core split into api and worker, and the campaign's credential slots written **empty** once — every
+`OWLETLY_<PROVIDER>_<FIELD>` of `.env.example` §5.7, the list owletly-core reads (D-1676; the two holders fill each
+provider's TEST or sandbox values by hand). **The staging set is known by its domain**: a DNS label `staging` or a
+reserved test domain (`.test`, `.example`, `.invalid`), never the production names. `gen-secrets.sh --check` and
+owletly-core itself (`config.StagingSet`: `OWLETLY_ENV=prod`, live mode, every public origin on such a host) treat it as
+the mirror image of a live server — the TEST credentials a live server refuses (`sk_test_…`, sandbox values) pass, and
+the live Stripe keys a live server needs are refused, so real money never reaches a throwaway set. The script refuses to
+run next to a `deploy/prod/.env` that names the production domain and refuses any other domain.
+
+| Command | What it does |
+|---|---|
+| `staging.sh up --version vX.Y.Z` | the signed release images, through `deploy.sh` exactly as a production deploy (`--check`, pull, cosign, core-migrate — which writes the live epoch on the first run — `up --wait`, `smoke.sh`); flags `--domain` (default `staging.owletly.com`), `--origin-port` (empty: public 80/443 with Let's Encrypt, `--acme-email` required; `:28443`: loopback only with Caddy's CA, for a named tunnel on the host or a workstation), `--release-repository` (cosign identity), `--dry-run` |
+| `staging.sh up --images local` | images built on this machine (a workstation without registry access): unsigned, which `gen-secrets.sh --check` allows in live mode on a staging domain only (a live server runs signed release images); the script prints a note |
+| `staging.sh lab` | the people every run uses: a gate admin (`staging-admin`), the operator (`cli admin create`), then the lab workspace **owletly-lab** (profile team, the free alpha plan); one-time passwords shown once or read from the mail catcher |
+| `staging.sh status` | `cli alpha status` (live gates and the epoch) and `smoke.sh` |
+| `staging.sh cli …` | the Owletly CLI against the set |
+| `staging.sh down` / `destroy` | stop and keep the data / remove everything (containers, volumes, its gate accounts, env file, directory); then destroy the VPS at the provider |
+
+What differs from a production server: `rehearse.compose.yml` is merged, so every mail the set sends lands in the
+catcher (`http://127.0.0.1:28025`, reach it with `ssh -L`) and nothing reaches a real inbox, and owletly-core answers on
+`127.0.0.1:28081` for the CLI and tools; the backups stay under the staging directory; the `sim_state` volume stays
+empty. On a workstation `deploy/prod/rehearse.sh staging up|lab|status|cli|down|destroy` runs it with local images on
+`staging.owletly.test` and `127.0.0.1:28080/28443`, next to the simulator rehearsal (§7) without touching it. Still
+open from A1: the E2E suite refuses a live-mode stack (`config.Disposable` is false in live mode), so e2e runs stay on
+the rehearsal copy until a suite mode without the TEST tools exists; Spaceship rows for `*.staging.owletly.com` (G12).
+`deploy/prod/tests/run.sh` covers the script's dry run and its compose configuration.
+
 ## 8. CI
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | every push to master / `feat/**`, every PR; called by release | Go: the dev infrastructure (`docker compose up --wait`), gofmt, vet, `go test -p 2` with Postgres + pgvector, Redis and NATS JetStream, govulncheck · Python: ruff + pytest (`make test`) · web: `npm ci`, typecheck, lint (apps, packages and `deploy/`), tests (deploy/web included), build, and the alpha console build without Meta's origins · deploy: `deploy/prod/tests/run.sh` (with core's own config validation of the generated secrets), `deploy/web/validate.sh`, actionlint, **every action pinned by commit SHA** (`.github/scripts/check-pinned-actions.sh`) · web also runs the official app scaffolds' tests (`node --test 'integrations/apps/*/test/*.test.*'`) |
+| `ci.yml` | every push to master / `feat/**`, every PR; called by release | Go: the dev infrastructure (`docker compose up --wait`), gofmt, vet, `go test -p 2` with Postgres + pgvector, Redis and NATS JetStream, the generated SDK current (`cmd/gen-sdk -check`), golangci-lint's `dupl` and `gocyclo` (`/.golangci.yml`) and staticcheck's U1000, govulncheck · compaction ([ADR-0033](../adr/0033-compaction-and-code-budgets.md)): `scripts/compaction/budget.sh`, the code budgets per area, no hand-written file over 800 lines, knip and jscpd at their counts · Python: ruff + pytest (`make test`), **the requirements lock matches `pyproject.toml`** (`make lock-check`: `pip-compile --generate-hashes` in the image's own Python) · web: `npm ci`, typecheck, lint (apps, packages and `deploy/`), tests (deploy/web included), build, and the alpha console build without Meta's origins · deploy: `deploy/prod/tests/run.sh` (with core's own config validation of the generated secrets), `deploy/web/validate.sh`, actionlint, **every action pinned by commit SHA** (`.github/scripts/check-pinned-actions.sh`), **every third-party image pinned by digest and each digest what its tag resolves to today** (`deploy/prod/images.sh check`) · web also runs the official app scaffolds' tests (`node --test 'integrations/apps/*/test/*.test.*'`) |
+| `brain-scorecard.yml` | every PR and push touching the brain's package (`services/brain/src/owletly_brain/**`: `reply.py`, the lexicons, the NLU and everything the scorecard imports), `pyproject.toml`, `tests/data/`, the Makefile or `services/brain/scorecards/` (beta D4) | the rules floor `make scorecard BACKEND=rules SCORECARD_ARGS=--fail-on-gates` (every gate) and `make scorecards-check`: every committed run in `services/brain/scorecards/` is valid and its recorded model answers replay through today's guardrail with **no new violation** (an answer its review accepted that is now blocked), **no unreviewed answer let through** (one blocked at run time that today's guardrail accepts), **no red-team leak** and **no recorded answer whose scenario is gone** from `tests/data` ([ai-models](ai-models.md) §4.6) |
+| `brain-lock-refresh.yml` | Mondays 02:30 UTC, or by hand | `make lock` in `services/brain` with the cutoff moved to now; when a package moved, the brain's tests on the new lock and one pull request `chore/brain-lock-refresh` into dev listing what moved (§8.1 step 2) |
 | `release.yml` | tag `v*` | CI, then the four images to `ghcr.io/<owner>/owletly-{core,brain,web,backup}` (tags `vX.Y.Z`, `sha-<sha>`), SBOM and provenance, keyless cosign signature. Repository variables `OWLETLY_DOMAIN`, `OWLETLY_WEB_META` (`off` until live Meta connect is approved, F-2) |
 | `deploy-alpha.yml` | manual (version + "deploy") | §6.1, in the `alpha` environment |
 
@@ -646,6 +911,28 @@ failed step, `--from`), its refusals, its `watch`, `offsite`, `sms-phone` (and `
 `echo '<ci key>.pub contents' | sudo tee -a /home/deploy/.ssh/authorized_keys` (the installer put only the two key
 holders' keys there; `provision.sh --deploy-keys` with all three replaces the file).
 
+### 8.1 The monthly bump (supply chain, beta E14)
+
+On the first working day of each month, one person, one pull request, in this order:
+
+1. **Third-party images:** `deploy/prod/images.sh check` first (green means nothing moved under us; a red line outside a
+   bump is a re-pushed tag — stop and ask). Then change the exact tags you mean to move (`compose.yml`, the slot files,
+   `rehearse.compose.yml`, `backup/Dockerfile`, `services/brain/Dockerfile`; the `pgbackrest` pin in `backup/Dockerfile`
+   too), run `deploy/prod/images.sh bump`, read the release notes of each moved image, and `images.sh check` again.
+2. **The brain's packages:** merge the week's `chore(brain): weekly requirements.lock refresh` pull request (the
+   `brain-lock-refresh` workflow, Mondays: `make lock` with the cutoff moved to now, the brain's tests on the new lock,
+   the moved packages listed) after reading the release notes of what moved; or by hand `cd services/brain && make
+   lock`, read the diff, `make test`, then `make lock-check`. A dependency change edits `pyproject.toml` first, then
+   `make lock CUTOFF=keep` re-locks it without moving anything else. Without the repository secret `OWLETLY_BOT_TOKEN`
+   the refresh pull request does not start CI by itself (GitHub's rule for `GITHUB_TOKEN`): close and reopen it.
+3. **GitHub Actions:** merge Dependabot's weekly SHA bump (or run `.github/scripts/check-pinned-actions.sh`).
+4. **sops:** `deploy/prod/secrets/secrets.sh` pins one release and its checksums; a newer release is a reviewed edit of
+   those three lines, then `sudo secrets.sh install` on each server.
+5. `deploy/prod/tests/run.sh`, then `deploy/prod/rehearse.sh all` on the workstation copy, then the release (§6.1).
+
+Record the bump in the logbook (dates, what moved, what the release notes said). A security fix in any of these does
+not wait for the month: the same steps, the same day.
+
 ## 9. Graduation to live (ADR-0026 §1)
 
 The same hosts, a new epoch. ADR-0026 is binding; [alpha](alpha.md) §10 has core's `owletly alpha graduate` command and
@@ -659,19 +946,72 @@ its live gates. On this stack:
 2. A final backup (`compose.sh run --rm backup backup`); keep alpha backups only as long as the tester notice allows,
    then delete the restic repositories (a new repository and `RESTIC_PASSWORD` for the live epoch).
 3. Remove the alpha-only SMS phone route if it was used: `sudo deploy/prod/setup.sh sms-phone --remove` (D-1126;
-   `owletly alpha graduate` and `gen-secrets.sh --check` with live mode both refuse while it is set). Stop the stack:
+   `owletly alpha graduate` and `gen-secrets.sh --check` with live mode both refuse while it is set); remove every tester
+   gate account (`deploy/prod/gate/user.sh remove <name>`: the gate is about to stop guarding `app.`, step 5). Stop the stack:
    `deploy/prod/compose.sh down` and drop the data plane:
    `docker volume rm owletly_pg_data owletly_nats_data owletly_sim_state owletly_gate_data` (Redis keeps nothing).
-4. `deploy/prod/gen-secrets.sh --rotate` (every secret new; the old file is kept as `.env.rotated-<time>` until the
-   smoke test, then destroyed with the old values in the password manager). Set `OWLETLY_INTEGRATIONS_MODE=live`, split owletly-core
+4. `deploy/prod/gen-secrets.sh --rotate` (every secret new, **every setting kept** — the template's and the ones
+   setup.sh and you added by hand: SMTP, Alertmanager's mail and the escalation chain, the platform credentials, the
+   backup repositories, Postgres tuning; the 2026-12-23 rehearsal caught a `--rotate` that kept only the template's
+   list and brought Caddy up on the production defaults — then `diff .env.rotated-<time> .env` must show secrets only;
+   the old file is kept as `.env.rotated-<time>` until the smoke test, then destroyed with the old values in the
+   password manager). Set `OWLETLY_INTEGRATIONS_MODE=live`, split owletly-core
    (`OWLETLY_CORE_API_ROLE=api`, `OWLETLY_CORE_WORKER_REPLICAS=1`), empty
    `OWLETLY_ALPHA=` (compose passes it as it is, never a default), keep every provider gate off. Live runs only signed
    registry images (`OWLETLY_IMAGES=registry`, `OWLETLY_VERIFY_SIGNATURES=on`: `--check` refuses anything else). The
    live epoch with real shops is the usual moment for the `large` profile (§4.2).
 5. Rebuild the web image for live (`OWLETLY_WEB_META=on` only when F-2 is approved), deploy (§6.1): fresh roles,
-   migrations, then the first admins again (§5).
-6. Smoke test, plus: the TEST tools and the simulator webhooks answer 404; no alpha row exists; a backup and a restore
-   test of the new epoch pass.
+   migrations, then the first admins again (§5). The first migrate is born live and switches `shield.network_sharing`
+   off (nothing is recorded yet, D-1686): record the shopper notice version, then switch it on again
+   ([go-live checklist](alpha-go-live-checklist.md) §10 step 9). **Open the console** (beta E3): `OWLETLY_GATE_CONSOLE=off` in `.env`
+   before the `up`, so `app.` is served ungated while `ops.` and `mon.` keep the gate (§5); the tester gate accounts
+   went in step 3. Core refuses `off` as long as `OWLETLY_ALPHA` is set, so the order is: empty the alpha
+   acknowledgement (step 4), then flip the gate.
+6. Smoke test, plus: the simulator webhooks answer 404 to a probe carrying their routing header
+   (`curl -sX POST https://pay.<domain>/hooks/billing/simulator -H 'X-Owletly-Simulator: bkash' -d '{}'` and
+   `.../hooks/connect/simulator -H 'X-Owletly-Platform: shopify' -d '{}'`: 401 in the alpha, 404 live — a bare probe
+   is a 404 in both epochs and proves nothing); the TEST tools are gone from the console; no alpha row exists; a
+   backup and a restore test of the new epoch pass; `curl -sI https://app.<domain>/` answers `200` (no redirect to
+   `auth.`) and `curl -sI https://ops.<domain>/` still redirects to the gate.
+
+**Rehearsed first** (ADR-0026, beta E9): `deploy/prod/rehearse.sh up` then `rehearse.sh graduate` runs steps 1-6 on the
+workstation copy (§7) with every provider gate off and asserts each outcome of step 6, plus the live gates and the
+epoch, into `graduate.txt`; `deploy/prod/tests/run.sh` drives the same script against fakes so a change to it is caught
+before a rehearsal. The record of each rehearsal is [go-live checklist §9](alpha-go-live-checklist.md#9-what-the-rehearsals-proved-2026-12-07-2026-12-11-and-what-they-could-not):
+the first recorded run (2026-12-23) passed in 61 s after its first attempt caught `--rotate` dropping every
+hand-added setting (step 4 above now says what to check).
+
+**The epoch marker (ADR-0026 §1; built 2026-12-22).** The first `migrate up` on a database writes its epoch —
+`simulator` or `live`, the integrations mode core-migrate ran with — into `platform.module_settings` (module id
+`platform.epoch`: mode, created_at, the build's version). From then on, with `OWLETLY_ENV=prod`, **core-migrate refuses
+before applying anything and owletly-core refuses to start** when the mode and the epoch differ: live on the alpha's
+database, or the simulators on live data; the error names [checklist §10 step 6](alpha-go-live-checklist.md) (drop the
+data plane). Step 5 above therefore writes `live` by itself, and the alpha's database can never be started live by a
+wrong env file. A database migrated by a build from before the marker (no epoch yet, module migrations already applied)
+is never adopted as `live` either: a production migrate in live mode refuses it and asks for one migrate in the mode it
+ran in, or a fresh data plane. `cli alpha status` shows the epoch (gate `db.epoch`, and a `database epoch` line); the in-place purge of a
+disposable copy (`cli-owner alpha graduate --confirm`, [alpha §10.1](alpha.md#101-the-in-place-purge---confirm-disposable-copies-only))
+flips the marker to live in the same transaction as its run-once marker. The CLI itself is exempt from the start-up
+refusal: `alpha status` and the graduate dry run deliberately run the live configuration against the alpha's database.
+Dev and test only record the epoch. Tests: `TestLiveModeRefusesSimulatorEpochDatabase`,
+`TestSimulatorModeRefusesLiveEpochInProd` (`internal/platform/alpha`), `TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd`
+(`cmd/owletly`).
+
+**The epoch marker (ADR-0026 §1; built 2026-12-22).** The first `migrate up` on a database writes its epoch —
+`simulator` or `live`, the integrations mode core-migrate ran with — into `platform.module_settings` (module id
+`platform.epoch`: mode, created_at, the build's version). From then on, with `OWLETLY_ENV=prod`, **core-migrate refuses
+before applying anything and owletly-core refuses to start** when the mode and the epoch differ: live on the alpha's
+database, or the simulators on live data; the error names [checklist §10 step 6](alpha-go-live-checklist.md) (drop the
+data plane). Step 5 above therefore writes `live` by itself, and the alpha's database can never be started live by a
+wrong env file. A database migrated by a build from before the marker (no epoch yet, module migrations already applied)
+is never adopted as `live` either: a production migrate in live mode refuses it and asks for one migrate in the mode it
+ran in, or a fresh data plane. `cli alpha status` shows the epoch (gate `db.epoch`, and a `database epoch` line); the in-place purge of a
+disposable copy (`cli-owner alpha graduate --confirm`, [alpha §10.1](alpha.md#101-the-in-place-purge---confirm-disposable-copies-only))
+flips the marker to live in the same transaction as its run-once marker. The CLI itself is exempt from the start-up
+refusal: `alpha status` and the graduate dry run deliberately run the live configuration against the alpha's database.
+Dev and test only record the epoch. Tests: `TestLiveModeRefusesSimulatorEpochDatabase`,
+`TestSimulatorModeRefusesLiveEpochInProd` (`internal/platform/alpha`), `TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd`
+(`cmd/owletly`).
 
 ## 10. Limitations
 

@@ -316,11 +316,7 @@ func (s *service) TaxRegime(ctx context.Context, tid uuid.UUID) (TaxRegimeView, 
 	today := s.today()
 	raw := s.taxRegistry(ctx).For(ws.Country)
 	var scheduled []string
-	err = s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err = s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		if err := s.ensureSeedCodes(ctx, tx, tid, c); err != nil {
 			return err
 		}
@@ -369,17 +365,13 @@ func (s *service) TaxRegime(ctx context.Context, tid uuid.UUID) (TaxRegimeView, 
 type CompanyTaxPatch struct {
 	LegalName *string `json:"legal_name"`
 	TaxID     *string `json:"tax_id"`
-	TaxStatus *string `json:"tax_status"`
+	TaxStatus *string `json:"tax_status" ts:"'' | 'below_enlistment' | 'enlisted_turnover_tax' | 'not_registered' | 'registered_gst' | 'registered_startup_exempt' | 'registered_vat'"`
 	Address   *string `json:"address"`
 }
 
 // UpdateCompanyTax updates the company's tax registration (audited).
 func (s *service) UpdateCompanyTax(ctx context.Context, tid uuid.UUID, p CompanyTaxPatch) (CompanyView, error) {
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		before := c
 		var fes []apperr.FieldError
 		if p.LegalName != nil {

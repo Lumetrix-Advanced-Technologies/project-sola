@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func bigOrder(n int, name string) *Order {
@@ -38,9 +39,7 @@ func TestOrderEventFitsSizeLimit(t *testing.T) {
 	for _, n := range []int{100, 250, 500} {
 		ev := s.buildOrderEvent(bigOrder(n, long), nil, "x", audit.System("t"), nil)
 		b, err := json.Marshal(ev)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(b) > maxEventBytes || len(b) > 64*1024 {
 			t.Fatalf("%d lines: event is %d bytes (limit %d)", n, len(b), maxEventBytes)
 		}

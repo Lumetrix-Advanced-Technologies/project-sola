@@ -36,11 +36,6 @@ export function formatQty(q: string | number | null | undefined): string {
   return neg ? `-${out}` : out
 }
 
-/** "12" with a unit: "12 pcs". */
-export function formatQtyUnit(q: string | number | null | undefined, uom?: string): string {
-  return uom ? `${formatQty(q)} ${uom}` : formatQty(q)
-}
-
 /** "1 unit", "3 units", "1.5 units" (singular only for exactly one). */
 export function formatUnits(q: string | number | null | undefined): string {
   return `${formatQty(q)} ${qtyNumber(q) === 1 ? 'unit' : 'units'}`

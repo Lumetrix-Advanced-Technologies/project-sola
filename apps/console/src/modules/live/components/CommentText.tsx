@@ -1,6 +1,6 @@
 import type { LiveParsed } from '@owletly/sdk/modules/live'
 import { cn } from '@owletly/ui'
-import { hasBengali } from '../lib/format'
+import { hasBengali } from '../../../lib/bengali'
 import { highlightComment, parsedChips, type TokenKind } from '../lib/parse'
 
 /** How each recognised run is marked inside the comment. Underlines and weight, not paint. */

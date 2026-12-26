@@ -251,26 +251,14 @@ func (s *service) renewCredentialsMove(ctx context.Context, tid uuid.UUID, c Con
 }
 
 func (m *Module) reconnect(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
 	var in ReconnectInput
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
+		return err
 	}
 	if strings.TrimSpace(in.APIKey) != "" {
 		c, err := m.svc.ReconnectAPIKey(r.Context(), tid, id, in.APIKey)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, c)
+		return httpx.Reply(w, c, err)
 	}
 	res, err := m.svc.Reconnect(r.Context(), tid, id, in, audit.ActorFrom(r.Context()).String())
 	if err != nil {

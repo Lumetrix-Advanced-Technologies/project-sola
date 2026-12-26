@@ -5,12 +5,12 @@ import { BookOpen, CheckCircle2, ChevronLeft, Pencil, RotateCcw, Trash2 } from '
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type Incident, type IncidentSeverity, type IncidentStatus, type PatchIncidentInput } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Dialog, EmptyState, Field, Input, KeyValue, PageContainer, PageHeader, Select, Textarea, buttonClass, cn, useToast } from '@owletly/ui'
+import { Button, ConfirmDialog, DateTime, EmptyState, Field, FormDialog, KeyValue, PageContainer, PageHeader, SectionCard, Select, TextField, Textarea, TextareaField, buttonClass, cn, useToast } from '@owletly/ui'
 import { AuditTrail } from '../components/AuditTrail'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice } from '../components/QueryState'
 import { NO_PERMISSION, useCan } from '../lib/access'
-import { INCIDENT_STATUS, IncidentStatusBadge, SEVERITY, SeverityBadge } from '../lib/status'
+import { INCIDENT_STATUS, IncidentStatusBadge, SEVERITY, SeverityBadge, incidentSourceLabel } from '../lib/status'
 import { TenantRef, useTenantLookup } from '../lib/tenants'
 
 const OPEN_STATUSES: IncidentStatus[] = ['investigating', 'identified', 'monitoring']
@@ -152,45 +152,43 @@ function IncidentBody({ inc }: { inc: Incident }) {
             Timeline
           </h2>
           {!resolved ? (
-            <Card className="mb-5">
-              <CardBody>
-                <form
-                  className="flex flex-col gap-3"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    if (!note.trim()) return
-                    append.mutate(
-                      { note: note.trim(), status: nextStatus || undefined },
-                      {
-                        onSuccess: () => {
-                          setNote('')
-                          setNextStatus('')
-                          toast({ tone: 'ok', title: 'Update posted', description: inc.code })
-                        },
+            <SectionCard className="mb-5">
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!note.trim()) return
+                  append.mutate(
+                    { note: note.trim(), status: nextStatus || undefined },
+                    {
+                      onSuccess: () => {
+                        setNote('')
+                        setNextStatus('')
+                        toast({ tone: 'ok', title: 'Update posted', description: inc.code })
                       },
-                    )
-                  }}
-                >
-                  <Field label="Post an update" help="What you know now, what you are doing, when the next update is. No customer data.">
-                    <Textarea rows={3} value={note} disabled={!manage} onChange={(e) => setNote(e.target.value)} placeholder="Steadfast confirmed an outage on their side; bookings are queued and retry every 5 minutes." />
-                  </Field>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <Select
-                      aria-label="Move to status"
-                      size="sm"
-                      value={nextStatus}
-                      disabled={!manage}
-                      onChange={(e) => setNextStatus(e.target.value as IncidentStatus | '')}
-                      options={[{ value: '', label: `Keep status (${INCIDENT_STATUS[inc.status]?.label ?? inc.status})` }, ...OPEN_STATUSES.filter((s) => s !== inc.status).map((s) => ({ value: s, label: `Move to ${INCIDENT_STATUS[s].label.toLowerCase()}` }))]}
-                    />
-                    <Button type="submit" variant="primary" size="sm" loading={append.isPending} disabled={!manage || !note.trim()}>
-                      Post update
-                    </Button>
-                  </div>
-                  {append.error ? <ProblemNotice error={append.error} compact /> : null}
-                </form>
-              </CardBody>
-            </Card>
+                    },
+                  )
+                }}
+              >
+                <Field label="Post an update" help="What you know now, what you are doing, when the next update is. No customer data.">
+                  <Textarea rows={3} value={note} disabled={!manage} onChange={(e) => setNote(e.target.value)} placeholder="Steadfast confirmed an outage on their side; bookings are queued and retry every 5 minutes." />
+                </Field>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Select
+                    aria-label="Move to status"
+                    size="sm"
+                    value={nextStatus}
+                    disabled={!manage}
+                    onChange={(e) => setNextStatus(e.target.value as IncidentStatus | '')}
+                    options={[{ value: '', label: `Keep status (${INCIDENT_STATUS[inc.status]?.label ?? inc.status})` }, ...OPEN_STATUSES.filter((s) => s !== inc.status).map((s) => ({ value: s, label: `Move to ${INCIDENT_STATUS[s].label.toLowerCase()}` }))]}
+                  />
+                  <Button type="submit" variant="primary" size="sm" loading={append.isPending} disabled={!manage || !note.trim()}>
+                    Post update
+                  </Button>
+                </div>
+                {append.error ? <ProblemNotice error={append.error} compact /> : null}
+              </form>
+            </SectionCard>
           ) : null}
           {inc.root_cause ? (
             <div className="mb-5 rounded-lg border border-ok/30 bg-ok/6 px-4 py-3">
@@ -221,44 +219,38 @@ function IncidentBody({ inc }: { inc: Incident }) {
         </section>
 
         <aside className="flex min-w-0 flex-col gap-4">
-          <Card>
-            <CardHeader title="Details" />
-            <CardBody>
-              <KeyValue
-                items={[
-                  { label: 'Module', value: inc.module_id ? <ModuleName id={inc.module_id} to={`/modules/${inc.module_id}`} /> : 'Platform-wide' },
-                  { label: 'Scope', value: <TenantRef id={inc.tenant_id} byId={byId} /> },
-                  { label: 'Source', value: inc.source === 'kill_switch' ? 'Kill switch' : inc.source === 'seed' ? 'Demo seed' : 'Opened by an operator' },
-                  { label: 'Opened', value: <DateTime value={inc.opened_at} format="datetime" /> },
-                  { label: 'Resolved', value: inc.resolved_at ? <DateTime value={inc.resolved_at} format="datetime" /> : null },
-                  { label: 'Last update', value: <DateTime value={inc.updated_at} format="relative" /> },
-                ]}
-              />
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader title="Postmortem" description="Blameless, in the knowledge base, within 5 working days of resolving a Sev 1 or Sev 2." />
-            <CardBody className="flex flex-col gap-2 text-sm">
-              {postmortem ? (
-                <Link to={`/kb/${postmortem.path}`} className="inline-flex items-center gap-2 font-medium text-fg underline underline-offset-2">
-                  <BookOpen className="size-4" aria-hidden="true" />
-                  {postmortem.title}
-                </Link>
-              ) : (
-                <p className="text-fg-muted">
-                  None yet. Copy the <Link to="/kb/logbook/incidents/TEMPLATE.md" className="underline underline-offset-2 hover:text-fg">template</Link> to <span className="font-mono text-xs">kb/logbook/incidents/{inc.code}-short-slug.md</span>.
-                </p>
-              )}
-              <Link to="/kb/runbooks/incident-response.md" className="text-fg-muted underline underline-offset-2 hover:text-fg">
-                Incident response runbook
+          <SectionCard title="Details">
+            <KeyValue
+              items={[
+                { label: 'Module', value: inc.module_id ? <ModuleName id={inc.module_id} to={`/modules/${inc.module_id}`} /> : 'Platform-wide' },
+                { label: 'Scope', value: <TenantRef id={inc.tenant_id} byId={byId} /> },
+                { label: 'Source', value: incidentSourceLabel(inc.source, inc.module_id) },
+                { label: 'Opened', value: <DateTime value={inc.opened_at} format="datetime" /> },
+                { label: 'Resolved', value: inc.resolved_at ? <DateTime value={inc.resolved_at} format="datetime" /> : null },
+                { label: 'Last update', value: <DateTime value={inc.updated_at} format="relative" /> },
+              ]}
+            />
+          </SectionCard>
+          <SectionCard title="Postmortem" description="Blameless, in the knowledge base, within 5 working days of resolving a Sev 1 or Sev 2." bodyClassName="flex flex-col gap-2 text-sm">
+            {postmortem ? (
+              <Link to={`/kb/${postmortem.path}`} className="inline-flex items-center gap-2 font-medium text-fg underline underline-offset-2">
+                <BookOpen className="size-4" aria-hidden="true" />
+                {postmortem.title}
               </Link>
-              {inc.module_id ? (
-                <Link to={`/kb/architecture/modules/${inc.module_id}.md`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
-                  {inc.module_id} module runbook
-                </Link>
-              ) : null}
-            </CardBody>
-          </Card>
+            ) : (
+              <p className="text-fg-muted">
+                None yet. Copy the <Link to="/kb/logbook/incidents/TEMPLATE.md" className="underline underline-offset-2 hover:text-fg">template</Link> to <span className="font-mono text-xs">kb/logbook/incidents/{inc.code}-short-slug.md</span>.
+              </p>
+            )}
+            <Link to="/kb/runbooks/incident-response.md" className="text-fg-muted underline underline-offset-2 hover:text-fg">
+              Incident response runbook
+            </Link>
+            {inc.module_id ? (
+              <Link to={`/kb/architecture/modules/${inc.module_id}.md`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
+                {inc.module_id} module runbook
+              </Link>
+            ) : null}
+          </SectionCard>
           <AuditTrail title="Incident history" filter={{ resource: 'platform.incident', resource_id: inc.id }} />
         </aside>
       </div>
@@ -275,12 +267,8 @@ function IncidentBody({ inc }: { inc: Incident }) {
           toast({ tone: 'ok', title: `${inc.code} resolved` })
         }}
       >
-        <Field label="Root cause" help="One or two sentences. The postmortem goes deeper.">
-          <Textarea rows={3} value={rootCause} onChange={(e) => setRootCause(e.target.value)} />
-        </Field>
-        <Field label="Final note">
-          <Textarea rows={2} value={resolveNote} onChange={(e) => setResolveNote(e.target.value)} placeholder="Bookings drained; error rate back to baseline for 30 minutes." />
-        </Field>
+        <TextareaField label="Root cause" help="One or two sentences. The postmortem goes deeper." rows={3} value={rootCause} onChange={(e) => setRootCause(e.target.value)} />
+        <TextareaField label="Final note" rows={2} value={resolveNote} onChange={(e) => setResolveNote(e.target.value)} placeholder="Bookings drained; error rate back to baseline for 30 minutes." />
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -317,50 +305,35 @@ function EditIncidentDialog({ open, inc, onClose, onSave }: { open: boolean; inc
   if (summary.trim() !== inc.summary) changes.summary = summary.trim()
   const fe = error instanceof ProblemError ? error.fieldErrors() : {}
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={onClose}
       title={`Edit ${inc.code}`}
       description="Severity changes are recorded on the timeline and in the audit log."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={saving}
-            disabled={!Object.keys(changes).length}
-            onClick={async () => {
-              setSaving(true)
-              setError(null)
-              try {
-                await onSave(changes)
-                onClose()
-              } catch (e) {
-                setError(e)
-              } finally {
-                setSaving(false)
-              }
-            }}
-          >
-            Save changes
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form={false}
+      submitLabel="Save changes"
+      pending={saving}
+      submitDisabled={!Object.keys(changes).length}
+      onSubmit={async () => {
+        setSaving(true)
+        setError(null)
+        try {
+          await onSave(changes)
+          onClose()
+        } catch (e) {
+          setError(e)
+        } finally {
+          setSaving(false)
+        }
+      }}
     >
-      <form className="flex flex-col gap-4" onSubmit={(e) => e.preventDefault()}>
-        <Field label="Title" error={fe.title}>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-        </Field>
-        <Field label="Severity" error={fe.severity}>
-          <Select value={severity} onChange={(e) => setSeverity(e.target.value as IncidentSeverity)} options={Object.entries(SEVERITY).map(([k, s]) => ({ value: k, label: `${s.label}: ${s.meaning}` }))} />
-        </Field>
-        <Field label="Summary" error={fe.summary}>
-          <Textarea rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
-        </Field>
-        {error ? <ProblemNotice error={error} compact shownOnFields={['title', 'severity', 'summary']} /> : null}
-      </form>
-    </Dialog>
+      <TextField label="Title" error={fe.title} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+      <Field label="Severity" error={fe.severity}>
+        <Select value={severity} onChange={(e) => setSeverity(e.target.value as IncidentSeverity)} options={Object.entries(SEVERITY).map(([k, s]) => ({ value: k, label: `${s.label}: ${s.meaning}` }))} />
+      </Field>
+      <TextareaField label="Summary" error={fe.summary} rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
+      {error ? <ProblemNotice error={error} compact shownOnFields={['title', 'severity', 'summary']} /> : null}
+    </FormDialog>
   )
 }

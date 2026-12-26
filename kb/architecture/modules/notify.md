@@ -42,7 +42,7 @@ Nothing leaves a developer's machine: without configuration every transport is a
 | Publishes | `notify.message.failed` (`message_id, channel, template, category, attempts, reason`), `notify.feedback.submitted` (`feedback_id, kind, severity, app`), `notify.feedback.triaged` (`feedback_id, kind, severity, area, team, cluster_id, duplicate`), `notify.feedback.escalated` (`cluster_id, severity, team, area, reports`) — ids and codes only, never an address or a text. |
 | Consumes | `connect.oversell.detected`, `connect.sync.failed`, `connect.connection.errored`, `connect.webhook_endpoint.disabled` (`notify__connect_alerts`); `connect.privacy.completed` (`notify__privacy_confirmations`); `billing.invoice.issued`, `billing.subscription.past_due`, `billing.subscription.suspended`, `billing.payment.failed` (`notify__billing_reminders`); `shield.advance_fee.refund_due`, `shield.advance_fee.refund_overdue` (`notify__shield_refunds`, BUG-0503). |
 | Jobs | `notify.deliver` (per message), `notify.triage_feedback` (per report), `notify.escalate_feedback` (per cluster and severity), `notify.feedback_triage_sweep` (10 min: reports the triage has not reached), `notify.forward_feedback`, `notify.feedback_digest` (hourly, sends once a day), `notify.maintenance` (6 h), `notify.bounce_poll` (2 min, only with a bounce mailbox), `notify.sms_poll` (5 min, only with a polling route). |
-| Ports provided | `contracts.Invitations` (identity's invitations), `contracts.Notifier`, `contracts.FeedbackDesk` (ops). |
+| Ports provided | `contracts.Invitations` (identity's invitations), `contracts.Notifier`, `contracts.FeedbackDesk` (ops), `contracts.SMSReach` (2026-12-25, public beta C9: whether members have a verified number with SMS alerts on and not on the suppression list for alerts — a STOP reply, a delivery failed for good, an operator's block, read in a platform transaction because suppressions are platform-wide; `Suppressed` says so — never the number; pilot's live gate `pilot.owner_phone_verified_for_money_out`, [pilot.md](pilot.md) §11). |
 | Capabilities | Router `/v1/notify`, PublicRouter `/public/v1/notify` (unsubscribe), HookRouter `/hooks/notify` (SMS receipts and replies), Subscriber, ActionRunner, HealthChecker, LiveGater, AlphaPurger. |
 | Metrics | `notify_messages_total{channel,status}`, `notify_feedback_total{severity}`, `notify_bounces_total{kind}`, `notify_feedback_triaged_total{kind,severity,team}`, `notify_feedback_escalations_total{team,severity}`. |
 
@@ -60,12 +60,22 @@ once.
 the text with one layout, every value escaped, links limited to http(s)), SMS, and an optional action button. The
 sign-off is "Lumetrix · Owletly team"; patiHash never appears (tested). Data keys listed as **secrets**
 (`temporary_password`, `code`) are masked (`••••••`) in the stored copy; messages carrying one are sent synchronously
-and never retried from storage. Optional categories carry a signed one-click unsubscribe link (RFC 8058).
+and never retried from storage. Data keys listed as **links** carry a capability link that a queued message must
+still send (the autopilot's approve link `pilot_approval.action_url` and stop link `pilot_digest.stop_url`, identity's
+`email_verify`, `password_reset_request` and `identity_closure_confirm` links): the stored copy — what the delivery log shows — holds a placeholder
+(`https://link-removed.invalid/<key>`), the link waits in `notify.messages.links` (never listed, never exported) and
+is put into the copy that leaves only when it is sent; a final status drops it (migration 0072, BUG-1416). The footer
+of an alert, billing or privacy message tells an owner they own the workspace and a member reached by id (an admin
+approver) that they are a member of it (BUG-1420). Optional categories carry a signed one-click unsubscribe link (RFC
+8058).
 
 **Preferences** (`notify.preferences`, per workspace and member): email categories on by default; SMS off until a
 number is verified by a 6-digit code (HMAC-hashed, 10 minutes, 5 tries, 3 requests an hour); quiet hours (default
 22:00-09:00, the workspace's time zone) hold SMS — and alert/billing email when the member asks — until they end;
 urgent alerts (oversell) break through unless the member says otherwise; language (`en`/`bn`, default the workspace's).
+Each person sets them on the console's **Settings → Notifications** page (`/settings/notifications`, bn/en): the email
+categories, a phone verified by its texted code with SMS alerts and billing, quiet hours and the language of their
+messages (BUG-1428).
 
 **Suppressions** (`notify.suppressions`, platform-wide): hard bounces, spam complaints, SMS STOP replies and operator
 blocks. Addresses are stored as HMAC-SHA256 (`OWLETLY_PII_PEPPER`) plus a masked hint, never in clear. An opt-out
@@ -131,7 +141,7 @@ the data-loss rule; `TestBanglaTermsMatchInEitherUnicodeForm`).
    an SMS to `feedback.oncall_phones` (the alpha's Android route, D-1126). Never the tester's address. A report sent
    more than a day before it is triaged (the sweep's backfill of reports from before automatic triage, or sent while
    it was off) never pages on-call: the board and the digest show it (`TestFeedbackBackfillDoesNotPageOnCall`).
-4. **Daily digest** at `digest_hour_dhaka`: the clusters that appeared since the last digest, to each team's
+4. **Daily digest** at `digest_hour_dhaka` (or a run within the 3 hours after it, never past midnight: the hourly job drifts, and the per-date dedupe keys send it once): the clusters that appeared since the last digest, to each team's
    `queue_to` (its clusters) and to `digest_to` (all, by team), with the open counts.
 5. **Status flow and testers**: a person moves a cluster (every report in it) or one report through in_progress →
    fixed → released (`released_in`); each change is the tester's in-app update; fixed and released are also emailed
@@ -221,8 +231,10 @@ are the full reports (2026-12-11).
 * **`contracts.Notifier`**: `Notify(tenantID, Notice{Template, Audience owners|user|email, UserID, Email, Name, Data,
   DedupeKey})` → `{queued, skipped}`. `generic_alert` takes `title`, `title_bn`, `body`, `body_bn`, `action_path`,
   `action_label`. Templates with secrets and team templates are refused.
-* **`contracts.Workspace`** (identity) for the workspace's name, language, time zone and owners. Only owners are
-  reachable today (identity has no "member by id" port).
+* **`contracts.Workspace`** (identity) for the workspace's name, language, time zone and owners, and
+  **`contracts.WorkspaceMembers`** (identity, since 2026-12-25, public beta C5) for a notice to one member who is not
+  an owner (`Audience: user`): an admin who approves the autopilot's proposals is reached by their user id. Without the
+  port only owners are reachable (an unknown or disabled member is 404).
 * **Transports** (`integrations/messaging`, chosen by environment variables, never by `OWLETLY_INTEGRATIONS_MODE`):
   `SMTPMailer` (STARTTLS / implicit TLS, AUTH PLAIN only over TLS, 5xx → permanent, 4xx / network / auth → temporary),
   `BounceReader` (POP3S) + `ParseBounce` (RFC 3464 DSN, RFC 5965 ARF; VERP `bounces+<message id>@` or the original
@@ -230,18 +242,25 @@ are the full reports (2026-12-11).
   `Twilio` (+ signed callbacks), `Android` (local-server API through the tunnel; refused in live mode), simulators,
   `ChatForwarder` (Telegram, Slack; user text escaped, never interpreted). SMS routes per destination country
   (`sms_routes`); within one attempt a temporary failure or a provider-side refusal moves to the next provider, a
-  refusal of the number stops.
+  refusal of the number stops. A route that answers 2xx but whose answer cannot be read (cut off part way, or empty)
+  took the message: it is `sent` with the status reason `messaging.NoteAnswerLost`, never sent again on that route or
+  the next (before 2026-12-27 it was a temporary failure, and the next route sent it a second time; BUG-1566,
+  `TestSMSWhoseAnswerWasLostIsSentOnce`). A receipt settles it where Owletly chose the reference (SSL Wireless'
+  `csms_id`, the Android gateway's message id); Alpha SMS's and Twilio's were in the answer that was lost. A chat post
+  answered so was posted.
 
 ## 7. Delivery
 
-1. `enqueue` (one transaction): render, check the channel flag and suppressions, compute quiet hours, insert the row,
+1. `enqueue` (one transaction): render, check the channel flag and suppressions, compute quiet hours (`clock.QuietUntil`:
+   the helper moved to `platform/clock` on 2026-12-25 so the autopilot's owner policies apply the same rule, [pilot.md](pilot.md) §6), insert the row,
    queue `notify.deliver` (unique per message).
 2. `deliver`: re-checks (kill switch → the job pauses without spending an attempt; channel off → wait 5 minutes;
    suppression; rate limits → wait until a token is free), marks `sending`, sends outside the transaction, records the
    outcome. Waits are re-scheduled follow-ups (coalesced job), so they never burn attempts.
 3. Temporary failure: the job retries with exponential backoff (2 s … 1 h) up to `max_attempts` (8), then `failed` +
    `notify.message.failed`. Permanent failure: `failed` at once. `notify.retry_failed` re-queues recent failures
-   (never account messages).
+   (never account messages, nor a template with capability Links such as `pilot_approval` and `pilot_digest`: the
+   link is dropped when the message fails, so a retry would send its placeholder).
 4. Receipts move `sent` → `delivered` / `failed` (never backwards); bounces move `sent` → `bounced` / `complained` and
    suppress the address.
 
@@ -266,10 +285,13 @@ are the full reports (2026-12-11).
 | `billing.payment.failed` | `billing_payment_failed` | billing | email | event |
 | `shield.advance_fee.refund_due` not `automatic` (a late or duplicate payment, automatic refunds off) or with a `failure_code` (a refund refused for good: at once, or after payments retried it; `refund_manual_required`: to be made in the provider's merchant panel and confirmed under Payments; with `refund_mode: api`, or no `refund_mode` and a provider other than Nagad, Owletly lost the provider's answer and the provider may have made it, so the copy says to look in the panel before refunding, BUG-1002) — BUG-0503 | `shield_advance_refund_due` (amount, order number, deadline in the workspace's time, reason, refusal — or, for a manual refund, the provider's panel, and for one whose answer was lost "check a refund", look first; button to `/shield/orders/<id>`) | alerts | email, SMS | advance and deadline (a refusal, or a manual refund, is a new message — one per `payment_refund_id` when the event names one) |
 | `shield.advance_fee.refund_overdue` | `shield_advance_refund_overdue` (urgent) | alerts | email, SMS | advance and deadline |
+| pilot: a proposal waits for an approval (public beta C5, `Notifier`, one notice per owner and admin) | `pilot_approval` (urgent: the action, the amount, the expiry in the workspace's time; the approver's own signed, single-use link to `/public/v1/pilot/decide/{token}`, in the email's button and the SMS text; money out says it is approved only after signing in) | alerts | email, SMS | approval and approver |
+| pilot: the daily digest (public beta C6, `Notifier`, one notice per owner and admin at 09:00 in the workspace's zone) | `pilot_digest` (**not urgent**, so quiet hours hold it: what the autopilot did in 24 hours — done, failed, not done, waiting, suggested, the dry run's would-haves, paused actions, the largest items — and the person's own signed stop link to `/public/v1/pilot/stop/{token}`, in the email and the SMS) | alerts | email, SMS | workspace and local date |
+| pilot: the anomaly stop paused an action (public beta C7, `Notifier`, the owners) | `pilot_anomaly` (urgent: which action, what was unusual, the ops incident's code; resume it on the Policies page) | alerts | email, SMS | the pause |
 | feedback triaged (sent since automatic triage) | `feedback_received` → the tester (acknowledgement) | feedback | email | report |
 | feedback triaged | `feedback_forward` → `feedback.forward_to` (+ chat), with how it was sorted | team | email | report |
 | a cluster reaches high or blocker | `feedback_escalation` → the team's on-call / `oncall_to` / `forward_to` (+ on-call chat); critical: SMS to `oncall_phones` | team (urgent) | email, SMS | cluster and severity (and phone) |
-| daily at `feedback.digest_hour_dhaka` | `feedback_digest` → each team's `queue_to` (its new clusters) and `feedback.digest_to` (all) | team | email | team and Dhaka date |
+| daily at `feedback.digest_hour_dhaka` (catch-up 3 h) | `feedback_digest` → each team's `queue_to` (its new clusters) and `feedback.digest_to` (all) | team | email | team and Dhaka date |
 | a report or cluster becomes fixed or released; resolved, wont_fix, duplicate with `notify_submitter` / `notify_testers` | `feedback_resolved` | feedback | email | report and status |
 | `notify.send_test` | `test_message` | account | email or SMS (sync) | — |
 
@@ -335,7 +357,9 @@ mail server and a licensed SMS route are reported.
   the intermediate reminders until billing emits one (proposal: `billing.dunning.reminded`).
 * **console**: the "Send feedback" button, the notification settings page and the phone verification form are the
   frontend's (SDK ready); the unsubscribe page's "done" text points to them.
-* Only workspace **owners** receive alerts (no port for members by id or role).
+* ~~Only workspace **owners** receive alerts (no port for members by id or role)~~ Since 2026-12-25 (public beta C5) a
+  notice to one member reaches any active member through identity's `WorkspaceMembers`; the event-driven alerts still
+  go to the owners.
 * ~~Event catalog (`kb/architecture/event-catalog.md`) and the contract's module table need the notify rows~~ Done
   2026-12-19: the catalog's §3.18 and its consumers (BUG-1061), the contract's §1 map, tier table and §7 ports
   (BUG-1057, BUG-1060), both checked against the manifests by `services/core/internal/modules/all`.

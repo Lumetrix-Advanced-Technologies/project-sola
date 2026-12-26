@@ -15,8 +15,10 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -24,7 +26,7 @@ import (
 type service struct {
 	d      *module.Deps
 	st     store
-	sign   *signer
+	sign   *linktoken.Signer
 	prober Prober
 
 	probed      *prometheus.CounterVec // result: ready | failed | retry | skipped
@@ -207,24 +209,16 @@ func (s *service) enqueueValidation(ctx context.Context, tx pgx.Tx, assetID uuid
 
 // GetAsset loads one asset.
 func (s *service) GetAsset(ctx context.Context, tenantID, id uuid.UUID) (Asset, error) {
-	var a Asset
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		a, err = s.st.getAsset(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Asset, error) {
+		return s.st.getAsset(ctx, tx, id, false)
 	})
-	return a, err
 }
 
 // ListAssets lists assets newest first (fetch limit+1 for the next page).
 func (s *service) ListAssets(ctx context.Context, tenantID uuid.UUID, f assetFilter, limit int) ([]Asset, error) {
-	var out []Asset
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listAssets(ctx, tx, f, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Asset, error) {
+		return s.st.listAssets(ctx, tx, f, limit)
 	})
-	return out, err
 }
 
 // UpdateAsset edits an asset. Changing the URL sends it back through validation (processing, or ready when
@@ -526,4 +520,9 @@ func (s *service) purgeExpiredLinks(ctx context.Context, tenantID uuid.UUID, old
 		return s.auditTx(ctx, tx, "try.share_link.purge", "try.share_link", tenantID, nil, map[string]any{"deleted": n, "cutoff": res.Cutoff})
 	})
 	return res, err
+}
+
+// newSigner is the link signer of try's key domain (platform/linktoken, D-056): a checkout or play token never opens a try page.
+func newSigner(secret string, previous ...string) *linktoken.Signer {
+	return linktoken.NewSigner("try", secret, previous...)
 }

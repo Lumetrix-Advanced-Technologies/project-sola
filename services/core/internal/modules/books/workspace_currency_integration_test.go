@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeWorkspace stands in for identity's contracts.Workspace (embedded: a new method panics instead of compiling
@@ -49,9 +50,8 @@ func TestCompanyFollowsTheWorkspaceCurrency(t *testing.T) {
 		e := newTestEnv(t)
 		ports.Replace[contracts.Workspace](e.Deps.Ports, fakeWorkspace{country: "AU", currency: "AUD"})
 		tid := e.Tenant
-		if _, err := e.Deps.Settings.Set(e.ctx, &tid, ModuleID, map[string]any{"base_currency": "USD"}, "test"); err != nil {
-			t.Fatal(err)
-		}
+		_, err := e.Deps.Settings.Set(e.ctx, &tid, ModuleID, map[string]any{"base_currency": "USD"}, "test")
+		must.NoErr(t, err)
 		if c := e.company(t); c.BaseCurrency != "USD" || c.Country != "AU" {
 			t.Fatalf("operator override: %+v", c)
 		}

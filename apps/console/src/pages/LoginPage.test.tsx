@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { createAuthStore } from '@owletly/sdk'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
 import { ToastProvider } from '@owletly/ui'
-import { fakeApi, type Handler } from '../modules/payments/test/harness'
+import { fakeApi, type Handler } from '../test/harness'
 import { setSignOutReason } from '../app/signout'
 import { siteOrigin, testerAgreementUrl } from '../app/alpha'
 import { LoginPage } from './LoginPage'
@@ -25,6 +25,7 @@ function setup(handlers: Handler[]) {
         <ToastProvider>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/verify" element={<p>verify page</p>} />
             <Route path="*" element={<p>console home</p>} />
           </Routes>
         </ToastProvider>
@@ -69,6 +70,15 @@ describe('console sign-in during the alpha (A-14)', () => {
     setup([({ path }) => (path === '/public/v1/identity/auth/login' ? problem(401, 'invalid_credentials') : undefined)])
     await signIn()
     expect(await screen.findByRole('alert')).toHaveTextContent('That email and password do not match.')
+  })
+
+  it('a locked account says how long the pause is and points to the password reset (beta E6)', async () => {
+    const locked = { status: 429, body: { ...problem(429, 'account_locked').body, retry_after: 1795, locked_until: '2026-12-23T10:30:00Z' } }
+    setup([({ path }) => (path === '/public/v1/identity/auth/login' ? locked : undefined)])
+    await signIn()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Too many wrong passwords: sign-in to this account is paused for 30 minutes.')
+    expect(alert).toHaveTextContent('Reset your password')
   })
 })
 
@@ -212,6 +222,22 @@ describe('a suspended workspace (BUG-0438)', () => {
     expect(within(alert).getByRole('link', { name: 'Confirm the card payment' })).toHaveAttribute('href', PAY)
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByText(/took longer than 5 minutes/)).toBeNull()
+    expect(auth.getToken()).toBeFalsy()
+  })
+})
+
+// Beta E1 and E2: the way to a new password, and an owner whose address is not confirmed yet is sent to the inbox screen.
+describe('password reset and email verification from the sign-in page', () => {
+  it('links the forgot-password page and the sign-up page', () => {
+    setup([])
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', '/forgot')
+    expect(screen.getByRole('link', { name: 'Create your workspace' })).toHaveAttribute('href', '/signup') // beta E3
+  })
+
+  it('sends an unconfirmed owner to check the inbox instead of a bare refusal', async () => {
+    const { auth } = setup([({ path }) => (path === '/public/v1/identity/auth/login' ? problem(403, 'email_unverified', 'confirm your email address first') : undefined)])
+    await signIn('nasrin@khulna-crafts.test')
+    expect(await screen.findByText('verify page')).toBeInTheDocument()
     expect(auth.getToken()).toBeFalsy()
   })
 })

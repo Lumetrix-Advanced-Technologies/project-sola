@@ -408,7 +408,7 @@ func (s *service) deleteIncident(ctx context.Context, idOrCode string) error {
 // RunActionInput is POST /ops/v1/modules/{id}/actions/{key}.
 type RunActionInput struct {
 	Input    json.RawMessage `json:"input,omitempty"`
-	TenantID *uuid.UUID      `json:"tenant_id,omitempty"`
+	TenantID *uuid.UUID      `json:"tenant_id,omitempty" ts:"null"`
 	Confirm  bool            `json:"confirm,omitempty"`
 	Reason   string          `json:"reason,omitempty"`
 }
@@ -418,7 +418,7 @@ type ActionResult struct {
 	Action     string     `json:"action"`
 	ModuleID   string     `json:"module_id"`
 	OK         bool       `json:"ok"`
-	Result     any        `json:"result"`
+	Result     any        `json:"result" ts:"?"`
 	TenantID   *uuid.UUID `json:"tenant_id"`
 	Dangerous  bool       `json:"dangerous"`
 	DurationMS int64      `json:"duration_ms"`

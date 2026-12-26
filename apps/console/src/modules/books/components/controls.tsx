@@ -64,6 +64,18 @@ export function AccountSelect({
   )
 }
 
+/** A filter above a list: its small label over its control (the control carries the same id). */
+export function FilterCell({ id, label, className, children }: { id: string; label: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1 block text-xs font-medium text-fg-muted">
+        {label}
+      </label>
+      {children}
+    </div>
+  )
+}
+
 /** Date range for reports and lists: two date fields plus the shortcuts accountants use (fiscal year aware). */
 export function DateRange({
   from,
@@ -88,10 +100,7 @@ export function DateRange({
   const invalid = Boolean(from && to && from > to)
   return (
     <div className={cn('flex flex-wrap items-end gap-2', className)}>
-      <div className="w-full min-[420px]:w-auto">
-        <label htmlFor={`${idPrefix}-preset`} className="mb-1 block text-xs font-medium text-fg-muted">
-          Period
-        </label>
+      <FilterCell id={`${idPrefix}-preset`} label="Period" className="w-full min-[420px]:w-auto">
         <Select
           id={`${idPrefix}-preset`}
           value={current}
@@ -113,12 +122,9 @@ export function DateRange({
             Custom range
           </option>
         </Select>
-      </div>
+      </FilterCell>
       <div className="flex min-w-0 flex-1 items-end gap-2 min-[420px]:flex-none">
-        <div className="min-w-0 flex-1">
-          <label htmlFor={`${idPrefix}-from`} className="mb-1 block text-xs font-medium text-fg-muted">
-            From
-          </label>
+        <FilterCell id={`${idPrefix}-from`} label="From" className="min-w-0 flex-1">
           <Input
             id={`${idPrefix}-from`}
             type="date"
@@ -128,11 +134,8 @@ export function DateRange({
             onChange={(e) => onChange(e.target.value, to)}
             className="min-[420px]:w-40"
           />
-        </div>
-        <div className="min-w-0 flex-1">
-          <label htmlFor={`${idPrefix}-to`} className="mb-1 block text-xs font-medium text-fg-muted">
-            To
-          </label>
+        </FilterCell>
+        <FilterCell id={`${idPrefix}-to`} label="To" className="min-w-0 flex-1">
           <Input
             id={`${idPrefix}-to`}
             type="date"
@@ -142,7 +145,7 @@ export function DateRange({
             onChange={(e) => onChange(from, e.target.value)}
             className="min-[420px]:w-40"
           />
-        </div>
+        </FilterCell>
       </div>
       {invalid ? (
         <p role="alert" className="w-full text-xs font-medium text-down">
@@ -168,12 +171,9 @@ export function AsOfDate({
   const today = todayDhaka()
   return (
     <div className="flex flex-wrap items-end gap-2">
-      <div>
-        <label htmlFor={id} className="mb-1 block text-xs font-medium text-fg-muted">
-          {label}
-        </label>
+      <FilterCell id={id} label={label}>
         <Input id={id} type="date" value={value} max={today} onChange={(e) => onChange(e.target.value)} className="w-44" />
-      </div>
+      </FilterCell>
       {value !== today ? (
         <Button variant="ghost" onClick={() => onChange(today)}>
           Today

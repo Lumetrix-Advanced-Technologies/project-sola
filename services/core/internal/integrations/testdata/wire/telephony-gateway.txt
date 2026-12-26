@@ -1,0 +1,157 @@
+# telephony-gateway: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## PlaceCall
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 200 {"id":"call_123","status":"queued","queued_at":"2026-12-20T09:30:00Z"}
+= {"provider":"gateway","id":"call_123","ref":"","to":"","status":"queued","duration_sec":0,"queued_at":"2026-12-20T09:30:00Z"}
+
+## PlaceCall without an id
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 200 {"status":"queued"}
+! telephony.gateway: integration unavailable: no call id returned
+!   unavailable (retryable)
+
+## GetCall
+> GET https://voice.wire/v1/calls/call_123
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+< 200 {"id":"call_123","status":"completed","outcome":"confirmed","dtmf":"1","duration_sec":38}
+= {"provider":"gateway","id":"call_123","ref":"","to":"","status":"completed","outcome":"confirmed","dtmf":"1","duration_sec":38,"queued_at":"0001-01-01T00:00:00Z"}
+
+## POST answered Bad Request
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 400 {"message":"invalid recipient phone","errors":{"phone":["bad"]}}
+! call_rejected: telephony gateway rejected the call (HTTP 400)
+!   problem 422 call_rejected "telephony gateway rejected the call (HTTP 400)" meta null
+
+## POST answered Unauthorized
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 401 {"message":"Unauthenticated."}
+! integration_not_configured: integration telephony.gateway is not configured: credentials rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration telephony.gateway is not configured: credentials rejected (HTTP 401)" meta null
+
+## POST answered Forbidden
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 403 {"message":"forbidden"}
+! integration_not_configured: integration telephony.gateway is not configured: credentials rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration telephony.gateway is not configured: credentials rejected (HTTP 403)" meta null
+
+## POST answered Not Found
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 404 {"message":"not found"}
+! not_found: call not found
+!   problem 404 not_found "call not found" meta null
+
+## POST answered Conflict
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 409 {"error":"duplicate"}
+! call_rejected: telephony gateway rejected the call (HTTP 409)
+!   problem 422 call_rejected "telephony gateway rejected the call (HTTP 409)" meta null
+
+## POST answered Unprocessable Entity
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 422 {"code":"quiet_hours","retry_at":"2026-12-20T15:00:00Z"}
+! telephony gateway: inside its quiet hours, no call before 2026-12-20T15:00:00Z
+
+## POST answered Too Many Requests
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 429 {"message":"slow down"}
+! telephony.gateway: integration unavailable: HTTP 429
+!   unavailable (retryable)
+
+## POST answered Internal Server Error
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 500 {"message":"boom"}
+! telephony.gateway: integration unavailable: HTTP 500
+!   unavailable (retryable)
+
+## POST answered Service Unavailable
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 503 
+! telephony.gateway: integration unavailable: HTTP 503
+!   unavailable (retryable)
+
+## POST answered OK
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+< 200 not json
+! telephony.gateway: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+
+## POST transport error
+> POST https://voice.wire/v1/calls
+>   Accept: application/json
+>   Authorization: Bearer gw-key
+>   Content-Type: application/json
+>   Idempotency-Key: conf:SO-42:1
+>   [251 bytes, length 251] {"ref":"conf:SO-42:1","to":"+8801712345678","from":"+8809600000000","language":"bn","turns":["আসসালামু আলাইকুম","1 চাপুন"],"callback_url":"https://core.owletly.test/hooks/shield/telephony","max_duration_sec":90}
+<   transport error: connection reset by peer
+! telephony.gateway: integration unavailable: Post "https://voice.wire/v1/calls": connection reset by peer
+!   unavailable (retryable)
+
+## ParseResultWebhook
+= {"provider":"gateway","id":"call_123","ref":"","to":"","status":"completed","outcome":"declined","duration_sec":0,"queued_at":"0001-01-01T00:00:00Z"}
+
+## ParseResultWebhook bad signature
+! unauthorized: invalid webhook signature
+!   problem 401 unauthorized "invalid webhook signature" meta null

@@ -146,8 +146,7 @@ func TestReview2StreamedBodiesAreNotIgnored(t *testing.T) {
 	call[stock.PurchaseOrder](t, h, "POST", "/v1/stock/purchase-orders/"+po.ID.String()+"/send", h.owner, nil, 200)
 	rec := doStreamed(t, h, "POST", "/v1/stock/purchase-orders/"+po.ID.String()+"/receive",
 		`{"lines":[{"line_id":"`+po.Lines[0].ID.String()+`","qty":1}]}`)
-	testkit.Status(t, rec, http.StatusOK)
-	got := testkit.JSON[stock.PurchaseOrder](t, rec)
+	got := testkit.StatusJSON[stock.PurchaseOrder](t, rec, http.StatusOK)
 	if got.State != stock.POStateSent || got.Lines[0].QtyReceived != q(1) || got.Lines[1].QtyReceived != q(0) {
 		t.Fatalf("partial receipt booked as %s: received %s / %s", got.State, got.Lines[0].QtyReceived, got.Lines[1].QtyReceived)
 	}
@@ -156,16 +155,14 @@ func TestReview2StreamedBodiesAreNotIgnored(t *testing.T) {
 	}
 	// an empty streamed body still means "everything outstanding"
 	rec = doStreamed(t, h, "POST", "/v1/stock/purchase-orders/"+po.ID.String()+"/receive", "")
-	testkit.Status(t, rec, http.StatusOK)
-	if got := testkit.JSON[stock.PurchaseOrder](t, rec); got.State != stock.POStateReceived {
+	if got := testkit.StatusJSON[stock.PurchaseOrder](t, rec, http.StatusOK); got.State != stock.POStateReceived {
 		t.Fatalf("state = %s", got.State)
 	}
 
 	res := call[stock.Reservation](t, h, "POST", "/v1/stock/reservations", h.owner, map[string]any{"ref": "phone:r2-1",
 		"lines": []map[string]any{{"product_id": a.ID, "qty": 1}}}, 201)
 	rec = doStreamed(t, h, "POST", "/v1/stock/reservations/"+res.ID.String()+"/release", `{"reason":"customer called back"}`)
-	testkit.Status(t, rec, http.StatusOK)
-	if got := testkit.JSON[stock.Reservation](t, rec); got.ReleaseReason != "customer called back" {
+	if got := testkit.StatusJSON[stock.Reservation](t, rec, http.StatusOK); got.ReleaseReason != "customer called back" {
 		t.Fatalf("release reason = %q", got.ReleaseReason)
 	}
 }

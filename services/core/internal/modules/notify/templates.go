@@ -12,7 +12,8 @@ import (
 
 // The templates are Owletly's own reviewed copy (bn and en): other modules never send free text. Rules: "Owletly" in
 // prose (B-01), the sign-off "Lumetrix · Owletly team", never patiHash, never a shopper's personal data, never a
-// secret in a stored copy (Secrets are replaced before the message is recorded). Data values are plain text.
+// secret in a stored copy (Secrets are replaced before the message is recorded; Links are kept apart until sent). Data
+// values are plain text.
 
 // tmpl is one template.
 type tmpl struct {
@@ -21,6 +22,11 @@ type tmpl struct {
 	Urgent   bool     // breaks through quiet hours (when the member allows it)
 	Channels []string // channels it may use
 	Secrets  []string // data keys never stored
+	// Links are data keys that carry a capability link (signed, single use or expiring: the autopilot's approve and stop
+	// links). A queued message cannot be sent from a redacted copy, so they are not Secrets: the stored body holds a
+	// placeholder (linkPlaceholder), the link itself is kept apart (notify.messages.links, never listed) until the
+	// message is final and put into the body only when it is sent (rendered.withLinks).
+	Links    []string
 	Required []string // data keys that must be non-empty
 	Subject  map[string]string
 	Body     map[string]string
@@ -31,6 +37,18 @@ type tmpl struct {
 func both(en, bn string) map[string]string { return map[string]string{"en": en, "bn": bn} }
 
 var templates = map[string]tmpl{}
+
+// linkTemplates are the templates with Links, sorted: a failed one is never re-sent (its link is gone).
+func linkTemplates() []string {
+	var out []string
+	for id, t := range templates {
+		if len(t.Links) > 0 {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 func register(t tmpl) {
 	if _, dup := templates[t.ID]; dup {
@@ -61,6 +79,35 @@ const (
 	TplFeedbackDigest    = "feedback_digest"
 	TplFeedbackResolved  = "feedback_resolved"
 	TplTest              = "test_message"
+)
+
+// Template ids of identity's self-service account flows (public beta, track E1, E2 and E6; identity/recovery.go).
+// email_verify and password_reset_request carry a link whose token is the secret: identity sends them through
+// contracts.Notifier (queued), so the link is a Links key, never in the stored copy. identity_closure_confirm is the
+// owner's workspace-closure confirmation: its link is a single-use token too, so it is a Links key and the delivery
+// log other admins can read never holds it (it used to go through generic_alert, whose action_url is plain data).
+const (
+	TplClosureConfirm       = "identity_closure_confirm"
+	TplEmailVerify          = "email_verify"
+	TplPasswordResetRequest = "password_reset_request"
+	TplPasswordChanged      = "password_changed"
+	TplAccountLocked        = "account_locked"
+	TplSignupExisting       = "signup_existing_account"
+)
+
+// TplPilotApproval is the autopilot's approval request (public beta C5, pilot/approvals.go): one approver, a signed,
+// single-use, expiring link to /public/v1/pilot/decide/{token} (action_url) that shows the proposal; one tap approves or
+// rejects it, except money out, which is approved only after signing in to the console. Urgent: it waits for a person.
+// The link is the capability: a Links key, so the stored copy (the delivery log) never holds it (BUG-1416).
+const TplPilotApproval = "pilot_approval"
+
+// Template ids of the autopilot's daily digest and its anomaly stop (public beta C6 and C7, pilot/digest.go and
+// pilot/anomaly.go). pilot_digest is NOT urgent: the person's quiet hours hold it until they end. It carries the
+// person's own signed stop link (stop_url, one tap stops the autopilot: it only ever switches things off; a Links key,
+// never in the stored copy) and the console's activity page. pilot_anomaly is urgent: an action was paused after an unusual day and waits for an owner.
+const (
+	TplPilotDigest  = "pilot_digest"
+	TplPilotAnomaly = "pilot_anomaly"
 )
 
 // Template ids of shield's advance-fee refund clock (BUG-0503).
@@ -104,6 +151,35 @@ func init() {
 		Subject: both("Someone is trying to sign in to your Owletly account", "কেউ আপনার Owletly অ্যাকাউন্টে সাইন ইন করার চেষ্টা করছে"),
 		Body: both("Hello {{.name}},\n\nSomeone signed in to {{.email}} with the right password, then entered a wrong two-step login code {{.failures}} times. To protect the account, Owletly has paused sign-in to it until {{.locked_until}}.\n\nIf this was you, wait until then and use a fresh code from your authenticator app, or a recovery code.\n\nIf it was not you, someone knows your password: change it as soon as you can sign in, and tell us at once: {{.security_email}}.",
 			"প্রিয় {{.name}},\n\nকেউ সঠিক পাসওয়ার্ড দিয়ে {{.email}}-এ সাইন ইন করেছে, তারপর {{.failures}} বার ভুল দুই-ধাপের লগইন কোড দিয়েছে। অ্যাকাউন্টটি সুরক্ষিত রাখতে Owletly {{.locked_until}} পর্যন্ত এতে সাইন ইন বন্ধ রেখেছে।\n\nএটি আপনি হলে ততক্ষণ অপেক্ষা করে অথেনটিকেটর অ্যাপের নতুন কোড বা একটি রিকভারি কোড ব্যবহার করুন।\n\nএটি আপনি না হলে আপনার পাসওয়ার্ড অন্য কেউ জানে: সাইন ইন করতে পারলেই পাসওয়ার্ড বদলান এবং এখনই আমাদের জানান: {{.security_email}}।")})
+	// beta E1: a self sign-up confirms its address with this link (24 hours) before the owner's first console session
+	register(tmpl{ID: TplEmailVerify, Category: CatAccount, Channels: emailOnly, Links: []string{"action_url"}, Required: []string{"email", "action_url"},
+		Subject: both("Confirm your email address for Owletly", "Owletly-র জন্য আপনার ইমেইল ঠিকানা নিশ্চিত করুন"),
+		Body: both("Hello {{.name}},\n\nConfirm that {{.email}} is yours to finish setting up your Owletly workspace. The link works for {{or .expires_hours \"24\"}} hours.\n\nIf you did not sign up for Owletly, you can ignore this email: nothing happens without the link.",
+			"প্রিয় {{.name}},\n\nআপনার Owletly ওয়ার্কস্পেস চালু করতে নিশ্চিত করুন যে {{.email}} আপনারই ঠিকানা। লিঙ্কটি {{or .expires_hours \"24\"}} ঘণ্টা কাজ করবে।\n\nআপনি Owletly-তে সাইন আপ না করে থাকলে এই ইমেইলটি উপেক্ষা করতে পারেন: লিঙ্ক ছাড়া কিছুই ঘটবে না।"),
+		Action: both("Confirm email address", "ইমেইল ঠিকানা নিশ্চিত করুন")})
+	// beta E2: the self-service password reset link (single use, 30 minutes)
+	register(tmpl{ID: TplPasswordResetRequest, Category: CatAccount, Urgent: true, Channels: emailOnly, Links: []string{"action_url"},
+		Required: []string{"email", "action_url"},
+		Subject:  both("Reset your Owletly password", "আপনার Owletly পাসওয়ার্ড রিসেট করুন"),
+		Body: both("Hello {{.name}},\n\nSomeone asked to reset the password of the Owletly account {{.email}}. If that was you, choose a new password with the link below: it works once, for {{or .expires_minutes \"30\"}} minutes.\n\nIf you did not ask for this, ignore this email: your password stays as it is. If it keeps happening, tell us: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\nকেউ Owletly অ্যাকাউন্ট {{.email}}-এর পাসওয়ার্ড রিসেট করতে চেয়েছে। এটি আপনি হলে নিচের লিঙ্ক দিয়ে নতুন পাসওয়ার্ড বেছে নিন: লিঙ্কটি একবার, {{or .expires_minutes \"30\"}} মিনিটের জন্য কাজ করবে।\n\nআপনি এটি না চাইলে এই ইমেইলটি উপেক্ষা করুন: আপনার পাসওয়ার্ড যেমন আছে তেমনই থাকবে। বারবার ঘটলে আমাদের জানান: {{.security_email}}।"),
+		Action: both("Choose a new password", "নতুন পাসওয়ার্ড বেছে নিন")})
+	// beta E2: after a reset by link every other sign-in ended; the holder is told whichever way it happened
+	register(tmpl{ID: TplPasswordChanged, Category: CatAccount, Urgent: true, Channels: emailOnly, Required: []string{"email"},
+		Subject: both("Your Owletly password was changed", "আপনার Owletly পাসওয়ার্ড বদলানো হয়েছে"),
+		Body: both("Hello {{.name}},\n\nThe password of {{.email}} was changed{{if .when}} on {{.when}}{{end}}, and every other sign-in to the account was ended.\n\nIf this was you, there is nothing to do. If it was not, someone had access to your email: secure your mailbox, reset the password again from the sign-in page, and tell us at once: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\n{{.email}}-এর পাসওয়ার্ড{{if .when}} {{.when}}-এ{{end}} বদলানো হয়েছে এবং অ্যাকাউন্টের অন্য সব সাইন ইন শেষ করা হয়েছে।\n\nএটি আপনি হলে কিছু করার নেই। আপনি না হলে অন্য কেউ আপনার ইমেইলে ঢুকতে পেরেছে: মেইলবক্স সুরক্ষিত করুন, সাইন ইন পাতা থেকে আবার পাসওয়ার্ড রিসেট করুন এবং এখনই আমাদের জানান: {{.security_email}}।")})
+	// beta E6: identity pauses password sign-in after repeated wrong passwords and tells the holder once per series of locks
+	register(tmpl{ID: TplAccountLocked, Category: CatAccount, Urgent: true, Channels: emailOnly, Required: []string{"email", "failures", "locked_until"},
+		Subject: both("Too many wrong passwords: sign-in to your Owletly account is paused", "অনেকবার ভুল পাসওয়ার্ড: আপনার Owletly অ্যাকাউন্টে সাইন ইন সাময়িক বন্ধ"),
+		Body: both("Hello {{.name}},\n\nSomeone entered a wrong password for {{.email}} {{.failures}} times. To protect the account, Owletly has paused sign-in to it until {{.locked_until}}.\n\nIf this was you, wait until then and try again, or reset your password from the sign-in page. If it was not you, nobody got in: your password still holds. Tell us if it keeps happening: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\nকেউ {{.email}}-এর জন্য {{.failures}} বার ভুল পাসওয়ার্ড দিয়েছে। অ্যাকাউন্টটি সুরক্ষিত রাখতে Owletly {{.locked_until}} পর্যন্ত এতে সাইন ইন বন্ধ রেখেছে।\n\nএটি আপনি হলে ততক্ষণ অপেক্ষা করে আবার চেষ্টা করুন, বা সাইন ইন পাতা থেকে পাসওয়ার্ড রিসেট করুন। আপনি না হলে কেউ ঢুকতে পারেনি: আপনার পাসওয়ার্ড এখনও ঠিক আছে। বারবার ঘটলে আমাদের জানান: {{.security_email}}।")})
+	// beta E3: a sign-up with an address that has an account is answered like a new one; the holder is told instead
+	register(tmpl{ID: TplSignupExisting, Category: CatAccount, Channels: emailOnly, Required: []string{"email", "action_url"},
+		Subject: both("You already have an Owletly account", "আপনার ইতিমধ্যে একটি Owletly অ্যাকাউন্ট আছে"),
+		Body: both("Hello {{.name}},\n\nSomeone just tried to create an Owletly workspace with {{.email}}, but this address already has an account, so nothing was created. If that was you, sign in with your password; if you have forgotten it, use \"Forgot your password?\" on the sign-in page.\n\nIf it was not you, nobody got in and there is nothing to do. Tell us if it keeps happening: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\nকেউ এইমাত্র {{.email}} দিয়ে একটি Owletly ওয়ার্কস্পেস তৈরি করতে চেয়েছে, কিন্তু এই ঠিকানায় ইতিমধ্যে একটি অ্যাকাউন্ট আছে, তাই কিছুই তৈরি হয়নি। এটি আপনি হলে আপনার পাসওয়ার্ড দিয়ে সাইন ইন করুন; পাসওয়ার্ড ভুলে গেলে সাইন ইন পাতায় \"পাসওয়ার্ড ভুলে গেছেন?\" ব্যবহার করুন।\n\nএটি আপনি না হলে কেউ ঢুকতে পারেনি এবং কিছু করার নেই। বারবার ঘটলে আমাদের জানান: {{.security_email}}।"),
+		Action: both("Sign in", "সাইন ইন করুন")})
 	register(tmpl{ID: TplPhoneCode, Category: CatAccount, Urgent: true, Channels: smsOnly, Secrets: []string{"code"}, Required: []string{"code"},
 		SMS: both("Owletly code: {{.code}}. It confirms this number for your notifications and expires in 10 minutes. Never share it.",
 			"Owletly কোড: {{.code}}। এটি নোটিফিকেশনের জন্য এই নম্বর নিশ্চিত করে, ১০ মিনিটে মেয়াদ শেষ। কাউকে জানাবেন না।")})
@@ -142,8 +218,8 @@ func init() {
 
 	register(tmpl{ID: TplInvoiceIssued, Category: CatBilling, Channels: emailOnly, Required: []string{"workspace", "number", "amount"},
 		Subject: both("Owletly invoice {{.number}}: {{.amount}}{{if .due_date}}, due {{.due_date}}{{end}}", "Owletly ইনভয়েস {{.number}}: {{.amount}}{{if .due_date}}, পরিশোধের তারিখ {{.due_date}}{{end}}"),
-		Body: both("A new Owletly invoice for {{.workspace}} is ready: {{.number}}, {{.amount}}{{if .due_date}}, due {{.due_date}}{{end}}. You can pay it from Billing in the console.",
-			"{{.workspace}}-এর নতুন Owletly ইনভয়েস তৈরি হয়েছে: {{.number}}, {{.amount}}{{if .due_date}}, পরিশোধের তারিখ {{.due_date}}{{end}}। কনসোলের Billing থেকে পরিশোধ করতে পারেন।"),
+		Body: both("A new Owletly invoice for {{.workspace}} is ready: {{.number}}, {{.amount}}{{if .due_date}}, due {{.due_date}}{{end}}. You can pay it from Billing in the console.{{if .document_url}}\n\nTax invoice (Mushak-6.3) as PDF, English: {{.document_url}}{{if .document_url_bn}}\nBangla: {{.document_url_bn}}{{end}}\nThe links work for as long as the invoice is kept.{{end}}",
+			"{{.workspace}}-এর নতুন Owletly ইনভয়েস তৈরি হয়েছে: {{.number}}, {{.amount}}{{if .due_date}}, পরিশোধের তারিখ {{.due_date}}{{end}}। কনসোলের Billing থেকে পরিশোধ করতে পারেন।{{if .document_url_bn}}\n\nকর চালানপত্র (মূসক-৬.৩) PDF, বাংলা: {{.document_url_bn}}{{if .document_url}}\nইংরেজি: {{.document_url}}{{end}}\nইনভয়েস যতদিন সংরক্ষিত থাকে লিংকগুলো ততদিন কাজ করে।{{end}}"),
 		Action: both("Open billing", "বিলিং খুলুন")})
 	register(tmpl{ID: TplPastDue, Category: CatBilling, Channels: emailSMS, Required: []string{"workspace"},
 		Subject: both("Your Owletly invoice is overdue ({{.workspace}})", "আপনার Owletly ইনভয়েসের মেয়াদ পেরিয়ে গেছে ({{.workspace}})"),
@@ -186,6 +262,44 @@ func init() {
 		SMS: both("Owletly: the refund of {{.amount}}{{if .order}} (order {{.order}}){{end}} was due by {{.due}}. Refund the customer now in Shield.",
 			"Owletly: {{.amount}}{{if .order}} (অর্ডার {{.order}}){{end}} ফেরতের সময় {{.due}}-এ শেষ হয়েছে। এখনই Shield-এ গ্রাহককে ফেরত দিন।"),
 		Action: both("Refund now", "এখনই ফেরত দিন")})
+
+	// public beta C5: the owner-controlled autopilot asks an approver (an owner or an admin) before it acts
+	register(tmpl{ID: TplPilotApproval, Category: CatAlerts, Urgent: true, Channels: emailSMS, Links: []string{"action_url"},
+		Required: []string{"workspace", "title", "action_url", "expires"},
+		Subject: both("Approve or reject: {{.title}}{{if .amount}} ({{.amount}}){{end}} ({{.workspace}})",
+			"অনুমোদন করুন বা বাতিল করুন: {{or .title_bn .title}}{{if .amount}} ({{.amount}}){{end}} ({{.workspace}})"),
+		Body: both("Hello {{.name}},\n\nThe autopilot of {{.workspace}} asks for your approval before it does this: {{.title}}{{if .amount}}, {{.amount}}{{end}}. It does nothing until you or another approver answers.\n\n{{if .money_out}}Money leaves your business with this action, so it is approved only after you sign in to Owletly{{if .two_step}} with two-step login{{end}}; you can reject it straight from the link.{{else}}Open the link to see what it proposes, then approve or reject it with one tap.{{end}} The link works once, until {{.expires}}; if nobody answers by then, nothing is done.\n\nIf you did not expect this, reject it and check the autopilot's policies in Owletly.",
+			"প্রিয় {{.name}},\n\n{{.workspace}}-এর অটোপাইলট এই কাজটি করার আগে আপনার অনুমোদন চাইছে: {{or .title_bn .title}}{{if .amount}}, {{.amount}}{{end}}। আপনি বা অন্য কোনো অনুমোদনকারী উত্তর না দেওয়া পর্যন্ত এটি কিছুই করবে না।\n\n{{if .money_out}}এই কাজে আপনার ব্যবসা থেকে টাকা বাইরে যায়, তাই Owletly-তে সাইন ইন করার পরই{{if .two_step}} (দুই ধাপের লগইনসহ){{end}} এটি অনুমোদন করা যায়; বাতিল সরাসরি লিঙ্ক থেকেই করা যায়।{{else}}লিঙ্কটি খুলে দেখুন এটি কী করতে চায়, তারপর এক ট্যাপে অনুমোদন বা বাতিল করুন।{{end}} লিঙ্কটি একবার, {{.expires}} পর্যন্ত কাজ করবে; ততক্ষণে কেউ উত্তর না দিলে কিছুই করা হবে না।\n\nআপনি এটি আশা না করলে বাতিল করুন এবং Owletly-তে অটোপাইলটের নীতি দেখে নিন।"),
+		SMS: both("Owletly autopilot asks: {{.title}}{{if .amount}} {{.amount}}{{end}} ({{.workspace}}). Approve or reject by {{.expires}}: {{.action_url}}",
+			"Owletly অটোপাইলট জানতে চায়: {{or .title_bn .title}}{{if .amount}} {{.amount}}{{end}} ({{.workspace}})। {{.expires}}-এর মধ্যে অনুমোদন বা বাতিল করুন: {{.action_url}}"),
+		Action: both("See it and decide", "দেখে সিদ্ধান্ত নিন")})
+
+	// public beta C6: once a day, what the autopilot did, with the person's own stop link
+	register(tmpl{ID: TplPilotDigest, Category: CatAlerts, Channels: emailSMS, Links: []string{"stop_url"},
+		Required: []string{"workspace", "date", "done", "failed", "refused", "waiting", "suggested", "dry_run", "would_act", "would_approve", "pending", "stop_url"},
+		Subject: both("Autopilot, {{.date}}: {{.done}} done, {{.waiting}} waiting for you ({{.workspace}})",
+			"অটোপাইলট, {{.date}}: {{.done}}টি সম্পন্ন, {{.waiting}}টি আপনার অপেক্ষায় ({{.workspace}})"),
+		Body: both("Hello {{.name}},\n\nWhat the autopilot of {{.workspace}} did in the 24 hours to {{.date}}:\n\nDone: {{.done}}\nFailed: {{.failed}}\nNot done (a limit or a refusal): {{.refused}}\nWaiting for an approval: {{.waiting}} ({{.pending}} open in all)\nSuggested to a person: {{.suggested}}\nDry run, nothing ran: {{.dry_run}} (it would have done {{.would_act}} on its own and asked about {{.would_approve}})\n{{if .paused}}\nPaused after an unusual day: {{.paused}}. Look at what it did, then resume them on the Autopilot policies page.\n{{end}}{{if .lines}}\nThe largest:\n{{.lines}}\n{{end}}\nTo stop the autopilot at once, every action off for the whole workspace, open: {{.stop_url}}",
+			"প্রিয় {{.name}},\n\n{{.date}} পর্যন্ত ২৪ ঘণ্টায় {{.workspace}}-এর অটোপাইলট যা করেছে:\n\nসম্পন্ন: {{.done}}\nব্যর্থ: {{.failed}}\nকরা হয়নি (সীমা বা প্রত্যাখ্যান): {{.refused}}\nঅনুমোদনের অপেক্ষায়: {{.waiting}} (মোট খোলা {{.pending}})\nকাউকে প্রস্তাব করা হয়েছে: {{.suggested}}\nড্রাই রান, কিছুই চালানো হয়নি: {{.dry_run}} (নিজে করত {{.would_act}}টি, জিজ্ঞেস করত {{.would_approve}}টি)\n{{if .paused}}\nঅস্বাভাবিক দিনের পর থামানো হয়েছে: {{or .paused_bn .paused}}। কী করেছে দেখে অটোপাইলটের নীতির পাতায় আবার চালু করুন।\n{{end}}{{if .lines}}\nসবচেয়ে বড়গুলো:\n{{or .lines_bn .lines}}\n{{end}}\nএখনই অটোপাইলট বন্ধ করতে, পুরো ওয়ার্কস্পেসে সব কাজ বন্ধ, খুলুন: {{.stop_url}}"),
+		SMS: both("Owletly autopilot ({{.workspace}}), 24h: {{.done}} done, {{.failed}} failed, {{.waiting}} waiting, {{.dry_run}} dry run. Stop it: {{.stop_url}}",
+			"Owletly অটোপাইলট ({{.workspace}}), ২৪ ঘণ্টা: {{.done}} সম্পন্ন, {{.failed}} ব্যর্থ, {{.waiting}} অপেক্ষায়, {{.dry_run}} ড্রাই রান। বন্ধ করুন: {{.stop_url}}"),
+		Action: both("Open the activity", "কার্যকলাপ দেখুন")})
+	// public beta C7: the anomaly stop paused an action; an owner looks and resumes it
+	register(tmpl{ID: TplPilotAnomaly, Category: CatAlerts, Urgent: true, Channels: emailSMS, Required: []string{"workspace", "title", "what"},
+		Subject: both("The autopilot paused \"{{.title}}\" after an unusual day ({{.workspace}})",
+			"অস্বাভাবিক দিনের পর অটোপাইলট \"{{or .title_bn .title}}\" থামিয়েছে ({{.workspace}})"),
+		Body: both("Hello {{.name}},\n\nThe autopilot of {{.workspace}} paused \"{{.title}}\" on its own: {{.what}}. It does nothing more with it until an owner or admin resumes it; the rest of the autopilot runs as before.\n\nLook at what it did on the activity page. If it was right, resume the action on the Autopilot policies page; if not, keep it paused, or stop the autopilot.{{if .incident}} Owletly's operators were told too ({{.incident}}).{{end}}",
+			"প্রিয় {{.name}},\n\n{{.workspace}}-এর অটোপাইলট নিজে থেকেই \"{{or .title_bn .title}}\" থামিয়েছে: {{or .what_bn .what}}। কোনো মালিক বা অ্যাডমিন আবার চালু না করা পর্যন্ত এটি এ কাজ আর করবে না; অটোপাইলটের বাকিটা আগের মতোই চলবে।\n\nকার্যকলাপের পাতায় দেখুন কী করেছে। ঠিক থাকলে অটোপাইলটের নীতির পাতায় কাজটি আবার চালু করুন; না হলে থামিয়ে রাখুন বা অটোপাইলট বন্ধ করুন।{{if .incident}} Owletly-র অপারেটরদেরও জানানো হয়েছে ({{.incident}})।{{end}}"),
+		SMS: both("Owletly: the autopilot of {{.workspace}} paused \"{{.title}}\" after an unusual day. Check it in Owletly before resuming it.",
+			"Owletly: অস্বাভাবিক দিনের পর {{.workspace}}-এর অটোপাইলট \"{{or .title_bn .title}}\" থামিয়েছে। আবার চালুর আগে Owletly-তে দেখে নিন।"),
+		Action: both("Open the policies", "নীতি খুলুন")})
+
+	register(tmpl{ID: TplClosureConfirm, Category: CatAccount, Urgent: true, Channels: emailOnly, Links: []string{"action_url"},
+		Required: []string{"workspace", "expires", "action_url"},
+		Subject:  both("Confirm closing your Owletly workspace", "আপনার Owletly ওয়ার্কস্পেস বন্ধ করা নিশ্চিত করুন"),
+		Body: both("You asked to close the workspace {{.workspace}}. Confirm it with the button below (the link works until {{.expires}}). Once confirmed, everything in the workspace is deleted 30 days later; until then any owner can cancel from Settings → Privacy. Owletly keeps its invoices to you for the statutory period.",
+			"আপনি {{.workspace}} ওয়ার্কস্পেসটি বন্ধ করতে চেয়েছেন। নিচের বোতামে নিশ্চিত করুন (লিংকটি {{.expires}} পর্যন্ত কাজ করবে)। নিশ্চিত করার ৩০ দিন পরে ওয়ার্কস্পেসের সবকিছু মুছে যাবে; তার আগে যেকোনো মালিক Settings → Privacy থেকে বাতিল করতে পারেন।"),
+		Action: both("Confirm closing the workspace", "ওয়ার্কস্পেস বন্ধ করা নিশ্চিত করুন")})
 
 	register(tmpl{ID: TplGeneric, Category: CatAlerts, Channels: emailSMS, Required: []string{"title", "body"},
 		Subject: both("{{.title}}", "{{or .title_bn .title}}"),
@@ -262,6 +376,9 @@ type renderInput struct {
 	Locale         string
 	Workspace      string
 	UnsubscribeURL string
+	// Member: the recipient is a member of the workspace who is not one of its owners (an admin told of an approval or
+	// the digest), so the footer does not say they own it.
+	Member bool
 }
 
 // pick returns the locale's text, falling back to English.
@@ -272,7 +389,24 @@ func pick(m map[string]string, loc string) string {
 	return m["en"]
 }
 
-// render renders t for loc. With redact, Secrets are replaced by a mask (the stored copy).
+// linkPlaceholder stands for a Links value in the stored copy: an absolute URL (so the button survives safeURL) on a
+// reserved name that resolves nowhere, and the same in text and in HTML.
+func linkPlaceholder(key string) string { return "https://link-removed.invalid/" + key }
+
+// withLinks puts the Links values back in place of their placeholders: the copy that is sent.
+func (r rendered) withLinks(links map[string]string) rendered {
+	for k, v := range links {
+		ph := linkPlaceholder(k)
+		r.Subject = strings.ReplaceAll(r.Subject, ph, v)
+		r.Text = strings.ReplaceAll(r.Text, ph, v)
+		r.SMS = strings.ReplaceAll(r.SMS, ph, v)
+		r.HTML = strings.ReplaceAll(r.HTML, ph, htmltemplate.HTMLEscapeString(v))
+	}
+	return r
+}
+
+// render renders t for loc. With redact, Secrets are replaced by a mask and Links by their placeholders (the stored
+// copy).
 func (t tmpl) render(data map[string]string, in renderInput, redact bool) (rendered, error) {
 	for _, k := range t.Required {
 		if strings.TrimSpace(data[k]) == "" {
@@ -287,6 +421,11 @@ func (t tmpl) render(data map[string]string, in renderInput, redact bool) (rende
 		for _, k := range t.Secrets {
 			if d[k] != "" {
 				d[k] = "••••••"
+			}
+		}
+		for _, k := range t.Links {
+			if d[k] != "" {
+				d[k] = linkPlaceholder(k)
 			}
 		}
 	}
@@ -313,7 +452,7 @@ func (t tmpl) render(data map[string]string, in renderInput, redact bool) (rende
 	if actionURL == "" {
 		label = ""
 	}
-	foot := footer(t.Category, loc, in.Workspace)
+	foot := footer(t.Category, loc, in.Workspace, in.Member)
 	unsubLabel := map[string]string{"en": "Stop these emails", "bn": "এ ধরনের ইমেইল বন্ধ করুন"}[loc]
 	unsub := ""
 	if optOutable(t.Category) {
@@ -348,7 +487,9 @@ func (t tmpl) render(data map[string]string, in renderInput, redact bool) (rende
 // signOff is the public issuer line (B-01): Lumetrix is the only public entity; patiHash never appears.
 const signOff = "Lumetrix · Owletly team"
 
-func footer(category, loc, workspace string) string {
+// footer says why the recipient gets a message: an owner of the workspace, or (member) another member it was sent to
+// by id, such as an admin who approves the autopilot (BUG-1420).
+func footer(category, loc, workspace string, member bool) string {
 	switch category {
 	case CatAlerts, CatBilling, CatPrivacy:
 		if workspace == "" {
@@ -357,7 +498,12 @@ func footer(category, loc, workspace string) string {
 				workspace = "আপনার ওয়ার্কস্পেস"
 			}
 		}
-		if loc == "bn" {
+		switch {
+		case member && loc == "bn":
+			return "আপনি Owletly-তে " + workspace + "-এর একজন সদস্য, তাই এই বার্তাটি পেয়েছেন।"
+		case member:
+			return "You receive this because you are a member of " + workspace + " on Owletly."
+		case loc == "bn":
 			return "আপনি Owletly-তে " + workspace + "-এর মালিক, তাই এই বার্তাটি পেয়েছেন।"
 		}
 		return "You receive this because you own " + workspace + " on Owletly."

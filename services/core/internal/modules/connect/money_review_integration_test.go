@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // 2026-12-05 review, money lens: regression tests.
@@ -81,14 +82,12 @@ func TestConnectAgainRevivesTheDisconnectedConnection(t *testing.T) {
 		t.Fatalf("available %s after connecting again, want 8 (the order is reserved once)", got)
 	}
 	var conns, orders int
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.connections`).Scan(&conns); err != nil {
 			return err
 		}
 		return tx.QueryRow(w.ctx, `SELECT count(*) FROM sales.orders`).Scan(&orders)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if conns != 1 || orders != 1 {
 		t.Fatalf("%d connections and %d sales orders, want 1 and 1", conns, orders)
 	}
@@ -118,9 +117,8 @@ func TestConnectAgainRevivesTheDisconnectedConnection(t *testing.T) {
 func TestConnectMarketplaceFacilitatorTaxIsNotTheMerchants(t *testing.T) {
 	w := newWorld(t)
 	// a VAT-registered workspace (15 % default): its own rates must not be carved out of the channel's prices either
-	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, "sales", map[string]any{"default_tax_bps": 1500}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, "sales", map[string]any{"default_tax_bps": 1500}, "test")
+	must.NoErr(t, err)
 	tee := w.product("MF-TEE", 100000, 10)
 	amz := w.connectPlatform(commerce.PlatformAmazon)
 	w.settle()
@@ -192,9 +190,7 @@ func TestClearingViewKeepsUnpaidOrdersWhenTheBalanceIsNegative(t *testing.T) {
 	if fl.State != "imported" || !fl.PaymentRecorded {
 		t.Fatalf("fresh order %+v", fl)
 	}
-	views := testkit.JSON[struct {
-		Data []connect.ClearingView `json:"data"`
-	}](t, w.call("GET", "/v1/connect/clearing?connection_id="+shop.String(), nil, 200)).Data
+	views := testkit.Data[connect.ClearingView](t, w.call("GET", "/v1/connect/clearing?connection_id="+shop.String(), nil, 200))
 	if len(views) != 1 {
 		t.Fatalf("views %+v", views)
 	}
@@ -212,9 +208,7 @@ func TestClearingViewKeepsUnpaidOrdersWhenTheBalanceIsNegative(t *testing.T) {
 func (w *world) invoiceDue(oid uuid.UUID) int64 {
 	w.t.Helper()
 	inv, err := ports.MustGet[contracts.Invoicing](w.env.Deps.Ports).InvoiceForOrder(w.ctx, w.tid, oid)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	return inv.AmountDue.Minor
 }
 
@@ -239,9 +233,8 @@ func TestConnectPartialRefundsAreBookedPerOrder(t *testing.T) {
 	total, oid := link.TotalMinor, *link.OrderID
 	clearing := w.conn(shop).ClearingAccountCode
 	// the merchant ships it: invoiced and paid by the channel's money
-	if _, err := ports.MustGet[contracts.Orders](w.env.Deps.Ports).Transition(w.ctx, w.tid, oid, contracts.StatusDispatched, "shipped"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := ports.MustGet[contracts.Orders](w.env.Deps.Ports).Transition(w.ctx, w.tid, oid, contracts.StatusDispatched, "shipped")
+	must.NoErr(t, err)
 	w.settle()
 	if due := w.invoiceDue(oid); due != 0 {
 		t.Fatalf("invoice due %d before any refund", due)

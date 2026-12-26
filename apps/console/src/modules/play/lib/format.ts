@@ -42,32 +42,12 @@ export function prizeValue(
   return s
 }
 
-/** RFC 3339 → <input type="datetime-local"> value in Asia/Dhaka (UTC+6, no DST). */
-export function toDhakaLocalInput(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const t = Date.parse(iso)
-  if (!Number.isFinite(t)) return ''
-  return new Date(t + 6 * 3600_000).toISOString().slice(0, 16)
-}
-
-/** <input type="datetime-local"> value read as Dhaka time → RFC 3339 UTC, or null when empty or invalid. */
-export function fromDhakaLocalInput(v: string): string | null {
-  if (!v) return null
-  const t = Date.parse(`${v}:00+06:00`)
-  return Number.isFinite(t) ? new Date(t).toISOString() : null
-}
-
 /** Minor units → plain major-unit input text ("150000" → "1500", "12345" → "123.45"). */
 export function minorToInput(minor: number | null | undefined): string {
   if (minor === null || minor === undefined) return ''
   const whole = Math.trunc(minor / 100)
   const frac = Math.abs(minor % 100)
   return frac ? `${whole}.${String(frac).padStart(2, '0')}` : String(whole)
-}
-
-/** Has the text any Bengali script? */
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && /[ঀ-৿]/.test(s))
 }
 
 /** "a3dfe371-cfd5-…" → "a3dfe371" for compact id display. */

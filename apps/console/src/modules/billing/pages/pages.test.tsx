@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Invoice, Plan, Subscription } from '@owletly/sdk/modules/billing'
-import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { BillingBanner } from '../components/BillingBanner'
 import { Component as Billing } from './Billing'
 import { Component as Plans } from './Plans'
@@ -75,7 +75,6 @@ const plans: Plan[] = [
   { code: 'scale', name: 'Owletly suite: Scale', amount: { minor: 1499000, currency: 'BDT' }, interval: 'month', trial_days: 0, placeholder: false, current: false, pending: false, entitlements: { plan: 'scale', status: 'active', modules: ['books', 'shield'], limits: { seats: 20 } } },
 ]
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const ACCOUNTANT = { roles: ['accountant'], permissions: ['*.read', 'books.*'] }
 const AGENT = { roles: ['agent'], permissions: ['*.read'] }
 
@@ -223,8 +222,8 @@ describe('Invoice', () => {
 
 describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
   const wallets: Subscription['pay_providers'] = [
-    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', account_label: 'bKash merchant account', holder: 'patihash', holder_entity: 'Lumetrix · Owletly team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
-    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', account_label: 'Nagad merchant account', holder: 'patihash', holder_entity: 'Lumetrix · Owletly team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', account_label: 'bKash merchant account', holder_entity: 'Lumetrix · Owletly team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', account_label: 'Nagad merchant account', holder_entity: 'Lumetrix · Owletly team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
   ]
 
   it('the owner pays an overdue invoice with Nagad: the chosen provider is sent', async () => {
@@ -292,6 +291,102 @@ describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
     expect(within(doc).getByText(/not yet confirmed by a tax adviser/)).toBeInTheDocument()
     expect(within(doc).getByText(/This tax invoice needs|Not on record/)).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Pay with Nagad' })).toBeEnabled()
+  })
+
+  // ADR-0028 (D-1675): the seller printed on the document is Lumetrix — its legal name, registered address, the BIN the
+  // regime requires, its ABN and billing email — and a Bangladesh invoice prints the collection agent's legal line once
+  // recorded; its credit note names the same seller.
+  it('prints the seller as Lumetrix with its legal name, address, BIN, ABN, email and the collection agent line', async () => {
+    const seller = {
+      name: 'Lumetrix · Owletly team',
+      legal_name: 'Lumetrix Pty Ltd',
+      address: 'Level 1, 1 Example St, Sydney NSW 2000',
+      country: 'BD',
+      id_label: 'BIN',
+      id: '000123456-0101',
+      abn: '12345678901',
+      email: 'billing@example.test',
+    }
+    const agent = { name: 'Test Collections Ltd', address: 'House 1, Road 1, Dhaka 1212', country: 'BD', id_label: 'BIN', id: '123456789' }
+    const taxed: Invoice = {
+      ...invoice,
+      id: 'inv3',
+      status: 'paid',
+      paid_at: '2026-11-21T06:00:00Z',
+      legal_issuer: { name: 'Lumetrix · Owletly team', address: 'Dhaka, Bangladesh', country: 'BD', registration_id: '000123456-0101' },
+      lines: [{ ...invoice.lines[0]!, tax_code: 'VAT15', tax_rate_bps: 1500, net_minor: 433913, tax_minor: 65087, gross_minor: 499000 }],
+      net_minor: 433913,
+      tax_minor: 65087,
+      tax_status: 'computed',
+      tax: {
+        status: 'computed',
+        regime: 'BD_VAT',
+        country: 'BD',
+        tax_name: 'VAT',
+        title: 'Tax Invoice',
+        form: 'Mushak-6.3',
+        tax_invoice: true,
+        code: 'VAT15',
+        rate_bps: 1500,
+        inclusive: true,
+        decision_required: true,
+        issuer: seller,
+        collection_agent: agent,
+        buyer: { name: 'Dhaka Threads Ltd.', business_status: 'business', id_label: 'BIN', id: '000987654-0101' },
+        buyer_details_required: false,
+        verified_by_adviser: true,
+      },
+      credit_notes: [
+        {
+          id: 'cn1',
+          invoice_id: 'inv3',
+          number: 'OWL-BD-CN-2026-000001',
+          rail: 'bkash',
+          account: 'bkash',
+          currency: 'BDT',
+          amount_minor: 100000,
+          net_minor: 86957,
+          tax_minor: 13043,
+          reason: 'goodwill',
+          reference: 'ref-1',
+          refunded_at: '2026-11-25T06:00:00Z',
+          tax: {
+            form: 'Mushak-6.7',
+            regime: 'BD_VAT',
+            code: 'VAT15',
+            rate_bps: 1500,
+            original_number: 'OWL-BD-2026-000004',
+            original_issued_at: '2026-11-20T18:00:00Z',
+            tax_effect_minor: -13043,
+            nature: 'refund',
+            recipient_needed: false,
+            recipient: { name: 'Dhaka Threads Ltd.' },
+            issuer: seller,
+            collection_agent: agent,
+            off_platform: false,
+          },
+          created_at: '2026-11-25T06:00:00Z',
+        },
+      ],
+    }
+    const { client } = api(OWNER, sub({ pay_providers: wallets }), [({ path }) => (path === '/v1/billing/invoices/inv3' ? { body: taxed } : undefined)])
+    renderAt(<InvoiceDetail />, { path: '/billing/invoices/inv3', route: '/billing/invoices/:invoiceId', client, roles: OWNER.roles })
+    const doc = await screen.findByRole('article', { name: 'Tax Invoice OWL-BD-2026-000004' })
+    expect(within(doc).getByText('Billed by Lumetrix · Owletly team')).toBeInTheDocument()
+    expect(within(doc).getByText('Lumetrix Pty Ltd')).toBeInTheDocument()
+    // the snapshot's registered address (setting issuer.address_lines) wins over the profile's line of the legal issuer
+    expect(within(doc).getByText('Level 1, 1 Example St, Sydney NSW 2000')).toBeInTheDocument()
+    expect(within(doc).queryByText('Dhaka, Bangladesh')).toBeNull()
+    expect(within(doc).getByText('000123456-0101')).toBeInTheDocument() // the BIN stays the registration
+    expect(within(doc).getByText('12345678901')).toBeInTheDocument() // the ABN as a second seller line
+    expect(within(doc).getByText('billing@example.test')).toBeInTheDocument()
+    // the agent's legal line: once under the seller (with its address) and once on the credit note
+    expect(within(doc).getAllByText(/Collected on behalf of the seller by Test Collections Ltd, BIN 123456789/)).toHaveLength(2)
+    expect(within(doc).getByText('House 1, Road 1, Dhaka 1212')).toBeInTheDocument()
+    // the Mushak-6.7 names the same seller and agent
+    const cn = within(doc).getByText('OWL-BD-CN-2026-000001').closest('li')!
+    expect(within(cn).getByText('Issued by Lumetrix Pty Ltd, BIN 000123456-0101')).toBeInTheDocument()
+    expect(within(cn).getByText(/Collected on behalf of the seller by Test Collections Ltd/)).toBeInTheDocument()
   })
 })
 

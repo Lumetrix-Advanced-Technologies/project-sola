@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -179,12 +180,10 @@ func (s *service) runRetentionJob(ctx context.Context, j jobs.Job) error {
 	before := s.now().AddDate(0, 0, -days)
 	var total int64
 	for i := 0; i < 50; i++ { // bounded batches per run
-		var n int64
-		if err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			n, err = s.st.purgeOldMessages(ctx, tx, before, 1000)
-			return err
-		}); err != nil {
+		n, err := db.TenantWrite(ctx, s.d.DB, tid, func(tx pgx.Tx) (int64, error) {
+			return s.st.purgeOldMessages(ctx, tx, before, 1000)
+		})
+		if err != nil {
 			return err
 		}
 		total += n
@@ -249,7 +248,7 @@ func (s *service) health(ctx context.Context) module.Health {
 			details["brain"] = "ok"
 		}
 		if !s.d.Integr.Simulated() {
-			details["channel_adapters"] = channel.Names()
+			details["channel_adapters"] = channel.Adapters.Names()
 		}
 	}
 	details["sandbox_provider"] = ikit.SimulatorName
@@ -258,6 +257,9 @@ func (s *service) health(ctx context.Context) module.Health {
 		status = module.HealthDegraded
 	}
 	if s.metaVersionHealth(ctx, details) && status == module.HealthOK {
+		status = module.HealthDegraded
+	}
+	if s.pastedTokenHealth(ctx, details) && status == module.HealthOK { // pasted tokens in live (A6; meta_connect.go)
 		status = module.HealthDegraded
 	}
 	return module.Health{Status: status, Details: details}

@@ -9,23 +9,21 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 // linkReturn follows the Stripe OAuth return for code and the state of authorizeURL, and returns the console redirect.
 func (h *harness) linkReturn(t *testing.T, authorizeURL, code string) *url.URL {
 	t.Helper()
 	u, err := url.Parse(authorizeURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec := h.do(t, "GET", "/public/v1/payments/stripe/oauth?code="+url.QueryEscape(code)+"&state="+url.QueryEscape(u.Query().Get("state")), "", nil)
 	if rec.Code != 303 {
 		t.Fatalf("oauth return %d %s", rec.Code, rec.Body.String())
 	}
 	loc, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return loc
 }
 
@@ -34,19 +32,14 @@ func (h *harness) linkReturn(t *testing.T, authorizeURL, code string) *url.URL {
 func TestLinkExistingStripeAccount(t *testing.T) {
 	h, _ := newLiveHarness(t)
 	cur, err := h.env.Deps.Settings.Get(h.ctx, nil, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	st := cur["stripe"].(map[string]any)
 	st["connect_client_id"] = "ca_test123"
 	h.setGlobal(t, map[string]any{"stripe": st})
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 
 	rec := h.do(t, "POST", "/v1/payments/providers/stripe/link", tok, nil)
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[payments.LinkResult](t, rec)
+	res := testkit.StatusJSON[payments.LinkResult](t, rec, 200)
 	u, _ := url.Parse(res.AuthorizeURL)
 	q := u.Query()
 	if u.Path != "/oauth/authorize" || q.Get("client_id") != "ca_test123" || q.Get("scope") != "read_write" || q.Get("response_type") != "code" ||
@@ -91,7 +84,7 @@ func TestLinkExistingStripeAccount(t *testing.T) {
 		t.Fatalf("forged state %d", rec.Code)
 	}
 	state := q.Get("state")
-	tampered := state[:len(state)-2] + "AA"
+	tampered := tamper.Symbol(state)
 	if rec := h.do(t, "GET", "/public/v1/payments/stripe/oauth?code=ac_standard&state="+url.QueryEscape(tampered), "", nil); rec.Code != 400 {
 		t.Fatalf("tampered state %d", rec.Code)
 	}
@@ -122,8 +115,7 @@ func TestLinkExistingStripeAccountInSimulatorMode(t *testing.T) {
 	link := func() (*url.URL, *payments.ProviderAccount) {
 		t.Helper()
 		rec := h.do(t, "POST", "/v1/payments/providers/stripe/link", h.owner(t, au), nil) // (a token of now: the clock moves)
-		testkit.Status(t, rec, 200)
-		res := testkit.JSON[payments.LinkResult](t, rec)
+		res := testkit.StatusJSON[payments.LinkResult](t, rec, 200)
 		u, _ := url.Parse(res.AuthorizeURL)
 		if u.Query().Get("code") == "" || !strings.HasSuffix(u.Path, "/public/v1/payments/stripe/oauth") {
 			t.Fatalf("simulator authorize %s", res.AuthorizeURL)

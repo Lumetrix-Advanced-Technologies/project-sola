@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ChevronDown, Lock, Plus, Trash2 } from 'lucide-reac
 import type { PrizeType } from '@owletly/sdk/modules/play'
 import { stock } from '@owletly/sdk/modules/stock'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, Field, IconButton, Input, Select, Switch, Tooltip, cn, formatMoney, parseMoneyInput } from '@owletly/ui'
+import { Button, Field, IconButton, Input, Select, Switch, TextField, Tooltip, cn, formatMoney, parseMoneyInput } from '@owletly/ui'
 import { ProductSearch } from '../../live/components/ProductSearch'
 import { blankPrize, type PrizeDraft } from '../lib/draft'
 import { PRIZE_TYPE } from '../lib/labels'
@@ -79,9 +79,7 @@ function PrizeRow({
           <span aria-hidden="true" className="absolute inset-0" style={{ background: p.color }} />
           <input type="color" value={p.color.slice(0, 7)} onChange={(e) => onChange({ color: e.target.value })} disabled={readOnly} className="absolute inset-0 size-full cursor-pointer opacity-0" />
         </label>
-        <Field error={err('label')} className="min-w-0">
-          <Input aria-label={`Label of prize ${index + 1}`} value={p.label} onChange={(e) => onChange({ label: e.target.value })} placeholder="10% off" disabled={readOnly} maxLength={60} />
-        </Field>
+        <TextField error={err('label')} fieldClassName="min-w-0" aria-label={`Label of prize ${index + 1}`} value={p.label} onChange={(e) => onChange({ label: e.target.value })} placeholder="10% off" disabled={readOnly} maxLength={60} />
         <div className="flex items-center justify-end gap-0.5 md:order-last">
           <IconButton aria-label={`Move ${name} up`} size="sm" disabled={readOnly || index === 0} onClick={() => onMove(-1)}>
             <ArrowUp />
@@ -168,9 +166,7 @@ function PrizeRow({
       </div>
       {showTerms ? (
         <div className="ml-8 grid gap-3 rounded-md border border-line bg-surface-2/50 p-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Bangla label" error={err('label_bn')}>
-            <Input value={p.label_bn} onChange={(e) => onChange({ label_bn: e.target.value })} lang="bn" className="text-[14px]" placeholder="১০% ছাড়" disabled={readOnly} maxLength={60} />
-          </Field>
+          <TextField label="Bangla label" error={err('label_bn')} value={p.label_bn} onChange={(e) => onChange({ label_bn: e.target.value })} lang="bn" className="text-[14px]" placeholder="১০% ছাড়" disabled={readOnly} maxLength={60} />
           <Field label="How many to give" help="Empty means no limit." error={err('max_awards')}>
             <Input value={p.maxAwards} onChange={(e) => onChange({ maxAwards: e.target.value })} inputMode="numeric" placeholder="No limit" disabled={readOnly} className="tabular-nums" />
           </Field>

@@ -17,13 +17,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Review of BUG-0501 (2026-12-19): the operator's bKash API pin cannot be dropped by the merchant; each payment keeps
@@ -34,9 +32,7 @@ import (
 func setTenantBkash(t *testing.T, h *harness, tenant uuid.UUID, kv map[string]any) {
 	t.Helper()
 	layer, err := h.env.Deps.Settings.Get(h.ctx, &tenant, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	creds, _ := layer["credentials"].(map[string]any)
 	if creds == nil {
 		creds = map[string]any{}
@@ -49,17 +45,14 @@ func setTenantBkash(t *testing.T, h *harness, tenant uuid.UUID, kv map[string]an
 		bk[k] = v
 	}
 	creds["bkash"], layer["credentials"] = bk, creds
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &tenant, payments.ModuleID, layer, "ops"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, &tenant, payments.ModuleID, layer, "ops")
+	must.NoErr(t, err)
 }
 
 func tenantBkashLayer(t *testing.T, h *harness, tenant uuid.UUID) map[string]any {
 	t.Helper()
 	layer, err := h.env.Deps.Settings.Get(h.ctx, &tenant, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	creds, _ := layer["credentials"].(map[string]any)
 	bk, _ := creds["bkash"].(map[string]any)
 	return bk
@@ -243,15 +236,7 @@ func TestBkashAttemptKeepsItsAPIAfterASwitch(t *testing.T) {
 	}{}}
 	srv := httptest.NewTLSServer(fake)
 	t.Cleanup(srv.Close)
-	mod := payments.New().(*payments.Module)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log,
-		HTTP: srv.Client()})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	h := wire(t, env, mod)
+	h := liveWith(t, srv.Client())
 	bd := h.tenant(t, "BD")
 	// the operator's endpoint override is written for v1.2.0-beta; it serves v2 payments on the same host
 	setTenantBkash(t, h, bd, map[string]any{"app_key": "app-key-switch", "app_secret": "app-secret", "username": "merchant", "password": "pw",
@@ -268,18 +253,12 @@ func TestBkashAttemptKeepsItsAPIAfterASwitch(t *testing.T) {
 		testkit.Status(t, h.do(t, "GET", "/hooks/payments/bkash?paymentID="+ref+"&status=success", "", nil), 200)
 	}
 
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 49900, "BDT", "bkash")
 	stored(a.ID, payment.BkashAPIV1)
 	refA := h.attempt(t, bd, a.ID).ProviderRef
 	// the operator moves the workspace to v2 while the shopper is still on bKash's page
 	setTenantBkash(t, h, bd, map[string]any{"api_version": payment.BkashAPIV2})
-	b, err := h.port.CreatePayment(h.ctx, bd, h.request(25000, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := h.pay(t, bd, 25000, "BDT", "bkash")
 	stored(b.ID, payment.BkashAPIV2)
 	refB := h.attempt(t, bd, b.ID).ProviderRef
 	if fake.count("v1 /tokenized/checkout/create") != 1 || fake.count("v2 /payment/create") != 1 {
@@ -318,10 +297,7 @@ func TestBkashAttemptKeepsItsAPIAfterASwitch(t *testing.T) {
 		}
 	}
 	// a new payment uses today's API again
-	c, err := h.port.CreatePayment(h.ctx, bd, h.request(1000, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := h.pay(t, bd, 1000, "BDT", "bkash")
 	stored(c.ID, payment.BkashAPIV1)
 }
 
@@ -334,15 +310,7 @@ func TestBkashIPNConfirmationBeforeItsTopic(t *testing.T) {
 	srv := httptest.NewTLSServer(fake)
 	t.Cleanup(srv.Close)
 	sns := newFakeSNS(t, srv.Client().Transport)
-	mod := payments.New().(*payments.Module)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log,
-		HTTP: &http.Client{Transport: sns}})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	h := wire(t, env, mod)
+	h := liveWith(t, &http.Client{Transport: sns})
 	workspace := func(topic string) uuid.UUID {
 		t.Helper()
 		id := h.tenant(t, "BD")
@@ -374,7 +342,7 @@ func TestBkashIPNConfirmationBeforeItsTopic(t *testing.T) {
 	confirmation := func(key *rsa.PrivateKey, topic, token string) []byte {
 		return sns.sign(t, key, map[string]string{"Type": "SubscriptionConfirmation", "MessageId": "sub-" + token, "Token": token,
 			"TopicArn": topic, "Message": "You have chosen to subscribe to the topic " + topic + ".",
-			"Timestamp":    clk.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+			"Timestamp":    h.env.Clock.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 			"SubscribeURL": "https://sns.ap-southeast-1.amazonaws.com/?Action=ConfirmSubscription&TopicArn=" + url.QueryEscape(topic) + "&Token=" + token})
 	}
 	confirmed := func() []string {
@@ -404,7 +372,7 @@ func TestBkashIPNConfirmationBeforeItsTopic(t *testing.T) {
 	}
 	note := func(id string) []byte {
 		return sns.sign(t, sns.key, map[string]string{"Type": "Notification", "MessageId": id, "TopicArn": ipnTopic,
-			"Message": `{"trxID":"DJ67X","transactionStatus":"Completed","amount":"10","currency":"BDT"}`, "Timestamp": clk.Now().UTC().Format("2006-01-02T15:04:05.000Z")})
+			"Message": `{"trxID":"DJ67X","transactionStatus":"Completed","amount":"10","currency":"BDT"}`, "Timestamp": h.env.Clock.Now().UTC().Format("2006-01-02T15:04:05.000Z")})
 	}
 	testkit.Status(t, post(bd, note("n0"), "Notification"), 404)
 
@@ -440,7 +408,7 @@ func TestBkashIPNConfirmationBeforeItsTopic(t *testing.T) {
 	// SNS's token lasts two days: a confirmation held longer is not confirmed, and the view says to ask bKash again
 	late := workspace("")
 	testkit.Status(t, post(late, confirmation(sns.key, ipnTopic, "tok3"), "SubscriptionConfirmation"), 200)
-	clk.Advance(payment.SNSConfirmTTL + time.Hour)
+	h.env.Clock.Advance(payment.SNSConfirmTTL + time.Hour)
 	save(late, ipnTopic)
 	if st := state(late); st["status"] != "expired" || len(confirmed()) != 2 {
 		t.Fatalf("an expired confirmation: %+v (confirmed %v)", st, confirmed())
@@ -449,7 +417,7 @@ func TestBkashIPNConfirmationBeforeItsTopic(t *testing.T) {
 	for i := range 7 {
 		topic := fmt.Sprintf("arn:aws:sns:ap-southeast-1:222222222222:spam_%d", i)
 		testkit.Status(t, post(late, confirmation(sns.key, topic, fmt.Sprintf("spam%d", i)), "SubscriptionConfirmation"), 200)
-		clk.Advance(time.Second)
+		h.env.Clock.Advance(time.Second)
 	}
 	if n := h.count(t, late, `SELECT count(*) FROM payments.ipn_subscriptions WHERE status <> 'confirmed'`); n != 5 {
 		t.Fatalf("held confirmations kept: %d", n)

@@ -24,7 +24,9 @@ import (
 //  3. dunning: an unpaid renewal invoice → past_due on its due date, reminders on dunning_schedule_days, grace
 //     after the last reminder, suspension when grace ends (flag billing.suspend_on_nonpayment; through the
 //     tenant_suspended path). A provider_managed past_due follows the same grace / suspension clock;
-//  4. plan-purchase invoices left unpaid for checkout_invoice_ttl_days are voided.
+//  4. plan-purchase invoices left unpaid for checkout_invoice_ttl_days are voided;
+//  5. legal_footer: a provider customer whose invoice footer (the seller's legal line) is not the current one gets it
+//     (the issuer setting changed: an ABN recorded, beta E15; legal_footer.go).
 //
 // Every step is idempotent (state checks under FOR UPDATE, dunning events unique per step), so a late, repeated
 // or concurrent sweep takes each step exactly once.
@@ -85,7 +87,8 @@ func (s *service) candidates(ctx context.Context, cfg Settings, now time.Time) (
 			       AND s.current_period_end <= $1)
 			   OR EXISTS (SELECT 1 FROM billing.invoices i WHERE i.tenant_id = s.tenant_id AND i.status = 'open'
 			              AND ((i.kind = 'renewal' AND i.due_at <= $1) OR (i.kind IN ('subscribe', 'upgrade', 'tokens') AND i.issued_at <= $3)))
-			ORDER BY s.tenant_id LIMIT 10000`, now, now.Add(reminder), now.Add(-ttl))
+			   OR ($4 <> '' AND s.provider_customer_id IS NOT NULL AND coalesce(s.provider_invoice_footer, '') <> $4)
+			ORDER BY s.tenant_id LIMIT 10000`, now, now.Add(reminder), now.Add(-ttl), cfg.legalFooter())
 		if err != nil {
 			return err
 		}
@@ -200,6 +203,9 @@ func (s *service) processTenant(ctx context.Context, tenantID uuid.UUID) ([]stri
 	if err := step("expire", func() (bool, error) { return s.sweepExpired(ctx, cfg, tenantID, now) }); err != nil {
 		return acts, err
 	}
+	if err := step("legal_footer", func() (bool, error) { return s.sweepLegalFooter(ctx, cfg, tenantID) }); err != nil {
+		return acts, err
+	}
 	return acts, nil
 }
 
@@ -209,12 +215,18 @@ func (s *service) processTenant(ctx context.Context, tenantID uuid.UUID) ([]stri
 // dismisses it once the trial ends, is bought or moves its end date (trialNoticeOutdated, BUG-0989).
 const noticeTrialEnding = "trial_ending"
 
-func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
+// readIfAny is the workspace's subscription, found false when it has none (nothing for a sweep to do).
+func (s *service) readIfAny(ctx context.Context, tenantID uuid.UUID) (Subscription, bool, error) {
 	sub, err := s.read(ctx, tenantID)
-	if err != nil {
-		if apperr.IsNotFound(err) {
-			return false, nil
-		}
+	if apperr.IsNotFound(err) {
+		return sub, false, nil
+	}
+	return sub, err == nil, err
+}
+
+func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
+	sub, found, err := s.readIfAny(ctx, tenantID)
+	if err != nil || !found {
 		return false, err
 	}
 	if sub.Status != StatusTrialing || sub.TrialEnd == nil || sub.ProviderSubscriptionID != "" {
@@ -314,11 +326,8 @@ func (t *txn) renewInto(prev Subscription, plan Plan, price PlanPrice, start tim
 // --- 2. renewal (owletly_managed) ---------------------------------------------------------------------------------------------
 
 func (s *service) sweepRenewal(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
-	sub, err := s.read(ctx, tenantID)
-	if err != nil {
-		if apperr.IsNotFound(err) {
-			return false, nil
-		}
+	sub, found, err := s.readIfAny(ctx, tenantID)
+	if err != nil || !found {
 		return false, err
 	}
 	if !sub.owletlyCollected() || sub.Status != StatusActive || now.Before(sub.CurrentPeriodEnd) {
@@ -364,11 +373,8 @@ func (s *service) sweepRenewal(ctx context.Context, cfg Settings, tenantID uuid.
 // --- 3. dunning -------------------------------------------------------------------------------------------------------------
 
 func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
-	sub, err := s.read(ctx, tenantID)
-	if err != nil {
-		if apperr.IsNotFound(err) {
-			return false, nil
-		}
+	sub, found, err := s.readIfAny(ctx, tenantID)
+	if err != nil || !found {
 		return false, err
 	}
 	if sub.Status == StatusCancelled || sub.Status == StatusSuspended || sub.Status == StatusTrialing {

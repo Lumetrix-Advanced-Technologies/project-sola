@@ -28,7 +28,7 @@ import (
 // KillSwitchView is an engaged switch with its scope and incident.
 type KillSwitchView struct {
 	tenancy.KillSwitch
-	Scope        string     `json:"scope"`
+	Scope        string     `json:"scope" ts:"? 'global' | 'tenant'"`
 	IncidentCode string     `json:"incident_code,omitempty"`
 	IncidentID   *uuid.UUID `json:"incident_id,omitempty"`
 	IncidentNew  bool       `json:"incident_created,omitempty"` // a draft incident was auto-opened
@@ -51,6 +51,7 @@ func (s *service) engageKill(ctx context.Context, moduleID string, in KillSwitch
 	if err != nil {
 		return KillSwitchView{}, false, err
 	}
+	st = killPolicyFor(moduleID, s.d.Config.Env, st)
 	actor := actorString(ctx)
 	me, ok := httpx.PrincipalFrom(ctx)
 	if !ok { // not an HTTP call: judge self-approval by the audit actor
@@ -298,13 +299,13 @@ func (s *service) killSwitches(ctx context.Context, moduleID string) ([]KillSwit
 
 // TenantModule is one module's state for a tenant.
 type TenantModule struct {
-	ModuleID  string   `json:"module_id"`
-	Name      string   `json:"name"`
-	Tier      string   `json:"tier"`
-	Enabled   bool     `json:"enabled"`
-	Killed    bool     `json:"killed"`
-	KilledBy  string   `json:"killed_scope,omitempty"` // global | tenant
-	DependsOn []string `json:"depends_on"`
+	ModuleID  string             `json:"module_id"`
+	Name      string             `json:"name"`
+	Tier      module.Tier        `json:"tier"`
+	Enabled   bool               `json:"enabled"`
+	Killed    bool               `json:"killed"`
+	KilledBy  module.ActionScope `json:"killed_scope,omitempty"` // global | tenant
+	DependsOn []string           `json:"depends_on"`
 }
 
 // TenantDetail is GET /ops/v1/tenants/{id}.
@@ -495,7 +496,7 @@ func (s *service) updateTenant(ctx context.Context, id uuid.UUID, p TenantPatchI
 
 // SetModuleInput is PUT /ops/v1/tenants/{id}/modules/{module}.
 type SetModuleInput struct {
-	Enabled bool   `json:"enabled"`
+	Enabled bool   `json:"enabled" ts:"!"`
 	Force   bool   `json:"force,omitempty"` // disable even though enabled modules depend on it
 	Reason  string `json:"reason,omitempty"`
 }

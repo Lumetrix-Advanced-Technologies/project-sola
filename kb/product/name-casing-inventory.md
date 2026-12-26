@@ -176,12 +176,18 @@ platform admin **"Owletly Ops"**, the actor name in audit entries and ops lists)
   `services/brain/src/owletly_brain/__init__.py` (docstrings).
 * S7, 1: the demo merchant's expense line "Software subscriptions (Owletly, Canva)" in `services/core/internal/modules/books/seed.go`.
 
-### 4.6 Names other platforms show (lower-case today)
+### 4.6 Names other platforms show
 
-They follow the logo under every answer (under C too, until CF-16 decides the wordmark; the data-deletion page now says "Owletly"): the WooCommerce key-grant `app_name` default and webhook names `owletly <topic>`
-(`integrations/commerce/woocommerce.go`), the Meta catalog name and the Google Merchant data source `owletly` (`meta_catalog.go`,
-`google.go`), the MCP server title `owletly` (`modules/connect/mcp.go`), the Meta data-deletion status page "Your data deletion request to
-owletly" (`modules/closer/meta_data_deletion.go`) and the simulators' TEST consent pages. The live app listings (Shopify App Store, Meta
+These are display text, not the drawn wordmark, so D-1081 ("Owletly everywhere") applies to them (BUG-1142, 2026-12-22; the
+earlier "they follow the logo until CF-16" reading was wrong, CF-16 asks only about the logo). Fixed on 2026-12-22 in
+`integrations/commerce/`: the WooCommerce key-grant `app_name` default and new webhook names `Owletly <topic>` (`woocommerce.go`;
+the webhooks named `owletly <topic>` before that date are still recognised, the prefix is matched without case), the Meta catalog
+created as `Owletly` and the Google Merchant data source created as `Owletly` (`meta_catalog.go`, `google.go`; an existing
+`owletly` catalog or data source is still preferred, matched without case, so none is duplicated). The Meta data-deletion status
+page (`modules/closer/meta_data_deletion.go`) and the simulators' TEST consent pages (`integrations/commerce/simulator_consent.go`,
+`modules/closer/meta_consent.go`) already said "Owletly" before this pass. Also fixed on 2026-12-22: the MCP server title
+(`modules/connect/mcp.go`, `serverInfo.title`, shown by AI clients) reads `Owletly`; the `name` stays `owletly`, an identifier clients
+key on (`mcp_title_test.go` pins both). The live app listings (Shopify App Store, Meta
 app, Google OAuth consent screen, Daraz, Amazon, Whop, AliExpress) are configured outside the repository (Q79, F-1 to F-6).
 
 ### 4.7 Tests
@@ -243,7 +249,7 @@ Every manifest that carries the name, by kind (the counts are already inside the
 | Module manifests in owletly-core (`Manifest()`: name, tagline, permission and flag descriptions, shown in ops and the console) | "Owletly": `billing/module.go` 9, `shield/module.go` 4, `payments/module.go` 2 (S2), `edu/module.go` 1 (S4); "owletly": `billing`, `connect`, `identity`, `ops`, `payments` 2 each and `checkout` 1 (for example the name "owletly connect", "Powered by owletly") | mixed | S2, S4, low |
 | Settings schemas (each module's `settings.go`; part of the manifest that ops renders) | 15: in S2's per-file counts (§4.2: `payments` 5, `billing` 2, `shield` 2, `checkout`, `closer`, `live` 1 each), S4 (`ops/settings.go` 1, the maintenance message) and S1 (the two issuer defaults in `billing/settings.go`) | Owletly | S1, S2, S4 |
 | Package metadata | root `package.json` 1 (description) and `services/brain/pyproject.toml` 2 (description, authors); the five workspace `package.json` files carry only `@owletly/*` names | Owletly | S6 |
-| API descriptions | owletly-brain's OpenAPI description (`main.py`) 1; owletly-core's problem types `urn:owletly:problem:*` are identifiers; the MCP server's title is `owletly` (§4.6) | mixed | S5, ID, low |
+| API descriptions | owletly-brain's OpenAPI description (`main.py`) 1; owletly-core's problem types `urn:owletly:problem:*` are identifiers; the MCP server's title is `Owletly` since 2026-12-22 (§4.6) | mixed | S5, ID, low |
 | App listings on the platforms (Shopify app configuration, Meta app, Google OAuth consent screen, Daraz, Amazon, Whop, AliExpress) | not in the repository | n/a | Q79, F-1 to F-6 |
 
 So the web manifests already follow the logo. In the module manifests that ops shows, 16 descriptions in four `module.go` files
@@ -309,8 +315,8 @@ the copies: run them on the real pass (§5.4).
 ### 5.3 By hand, per answer
 
 **C, the founders' answer (D-1081): done 2026-12-19** (Q76 ticked, the ADR-0023 and ADR-0024 notes written) except three items:
-the logo wordmark (CF-16, open with the founders; the SVGs, `<Wordmark/>`, the wordmark in the checkout's footer line and the names
-other platforms show in §4.6 follow it), the Word edition of the PRD (regenerate it with `kb/product/tools/prd_docx.py`, which needs
+the logo wordmark (CF-16, open with the founders; the SVGs, `<Wordmark/>` and the wordmark in the checkout's footer line follow it;
+the names other platforms show do not, §4.6), the Word edition of the PRD (regenerate it with `kb/product/tools/prd_docx.py`, which needs
 python-docx), and the decision-log row and the logbook closure of BUG-0651, which the fix round's orchestrator writes.
 
 **Every answer**

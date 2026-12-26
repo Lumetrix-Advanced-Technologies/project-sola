@@ -28,7 +28,7 @@ export function moduleOfPath(pathname: string, modules: readonly ConsoleModule[]
   return null
 }
 
-export interface Unlocks {
+interface Unlocks {
   /** The catalogue module that switches it on (`/billing/modules?add=<code>`); `base` = always included. */
   code: string
   title: string
@@ -37,7 +37,7 @@ export interface Unlocks {
 }
 
 /** What each module unlocks, in the merchant's words (the catalogue's own description is added when readable). */
-export const UNLOCKS: Record<string, Unlocks> = {
+const UNLOCKS: Record<string, Unlocks> = {
   checkout: {
     code: 'checkout',
     title: 'Checkout pages and payment links',
@@ -83,6 +83,11 @@ export const UNLOCKS: Record<string, Unlocks> = {
     title: 'owlEDU Academy',
     points: ['Short lessons on running the shop with Owletly', 'Quizzes that check each lesson', 'Owners see their team’s progress'],
     free: true,
+  },
+  pos: {
+    code: 'pos',
+    title: 'Point of sale at the counter',
+    points: ['Counter sales per branch, on a phone, tablet or Chrome', 'Keeps selling offline and syncs when the shop is back online', 'Cash sessions, receipts with the VAT split and returns'],
   },
 }
 

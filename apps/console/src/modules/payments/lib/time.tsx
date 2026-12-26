@@ -1,6 +1,6 @@
 import { formatDateTime, formatRelative, toDate } from '@owletly/ui'
 
-export type WhenStyle = 'date' | 'datetime' | 'time' | 'relative'
+type WhenStyle = 'date' | 'datetime' | 'time' | 'relative'
 
 /** Short zone name for the hover title ("Dhaka", "Sydney"). */
 export function zoneCity(timeZone: string): string {
@@ -39,12 +39,6 @@ export function When({
       {formatWhen(d, format, timeZone)}
     </time>
   )
-}
-
-/** YYYY-MM-DD of an instant in a time zone (the value of a date input). */
-export function isoDay(d: Date, timeZone: string): string {
-  const p = wallClock(d, timeZone)
-  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
 }
 
 function wallClock(d: Date, timeZone: string) {

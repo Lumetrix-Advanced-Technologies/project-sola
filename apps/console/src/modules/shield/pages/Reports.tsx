@@ -6,12 +6,13 @@ import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { crm, crmKeys } from '@owletly/sdk/modules/crm'
 import { shield, shieldKeys, type BlacklistReport, type ReportStatus } from '@owletly/sdk/modules/shield'
 import { Button, ConfirmDialog, DataTable, DateTime, EmptyState, TabList, Tabs, Tooltip, useToast, type Column } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { ShieldPage } from '../components/ShieldPage'
 import { Bn, Gate, LabelPill, OrderCell, Phone } from '../components/bits'
 import { ReportDialog } from '../components/ReportDialog'
 import { ProblemNotice, problemMessage } from '../lib/problem'
 import { REPORT_REASON, REPORT_STATUS } from '../lib/labels'
-import { actorLabel, useCursorList, useOrderLookup, useShieldSettings, useTeamNames } from '../lib/queries'
+import { actorLabel, useOrderLookup, useShieldSettings, useTeamNames } from '../lib/queries'
 import { NO_PERMISSION, PERM, usePermissions } from '../lib/permissions'
 
 const TABS: { value: ReportStatus | 'all'; label: string }[] = [
@@ -47,7 +48,7 @@ export function Component() {
   const qc = useQueryClient()
   const { toast } = useToast()
 
-  const list = useCursorList<BlacklistReport>(shieldKeys.reports(status), (c, cursor, signal) =>
+  const list = usePagedRows<BlacklistReport>(shieldKeys.reports(status), (c, cursor, signal) =>
     shield.listReports(c, { status, cursor, limit: 50 }, { signal }),
   )
   const orders = useOrderLookup(list.rows?.map((r) => r.order_id) ?? [])
@@ -187,9 +188,7 @@ export function Component() {
         rows={list.error ? [] : list.rows}
         loading={list.isPending}
         getRowId={(r) => r.id}
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           <EmptyState
             size="sm"

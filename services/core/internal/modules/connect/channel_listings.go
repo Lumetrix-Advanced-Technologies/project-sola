@@ -149,11 +149,7 @@ func (s *service) SetChannelListing(ctx context.Context, tid, connID, productID 
 // --- routes -----------------------------------------------------------------------------------------------------
 
 func (m *Module) getChannelListing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -165,18 +161,11 @@ func (m *Module) getChannelListing(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	cl, err := m.svc.channelListing(r.Context(), tid, id, pid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, cl)
+	return httpx.Reply(w, cl, err)
 }
 
 func (m *Module) putChannelListing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -189,10 +178,7 @@ func (m *Module) putChannelListing(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	cl, err := m.svc.SetChannelListing(r.Context(), tid, id, pid, in, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, cl)
+	return httpx.Reply(w, cl, err)
 }
 
 var qtyOne = qty.Int(1)

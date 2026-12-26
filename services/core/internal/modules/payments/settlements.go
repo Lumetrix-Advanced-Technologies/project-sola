@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
@@ -24,12 +25,10 @@ const settlementLookback = 30 * 24 * time.Hour
 // syncSettlements pulls payouts of one provider (or every active provider when provider is "") created since
 // `since` (nil = the last recorded payout, else 30 days back).
 func (s *service) syncSettlements(ctx context.Context, tenantID uuid.UUID, provider string, since *time.Time) (int, error) {
-	var accounts map[string]ProviderAccount
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		accounts, err = listAccounts(ctx, tx)
-		return err
-	}); err != nil {
+	accounts, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (map[string]ProviderAccount, error) {
+		return listAccounts(ctx, tx)
+	})
+	if err != nil {
 		return 0, err
 	}
 	total := 0
@@ -60,12 +59,10 @@ func (s *service) syncProviderSettlements(ctx context.Context, tenantID uuid.UUI
 	if since != nil {
 		from = *since
 	} else {
-		var last *time.Time
-		if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-			var err error
-			last, err = lastSettlementAt(ctx, tx, provider)
-			return err
-		}); err != nil {
+		last, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (*time.Time, error) {
+			return lastSettlementAt(ctx, tx, provider)
+		})
+		if err != nil {
 			return 0, err
 		}
 		if last != nil && last.After(from) {

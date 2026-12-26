@@ -3,6 +3,7 @@ package module
 import (
 	"context"
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io/fs"
 	"strings"
 	"testing"
@@ -22,9 +23,7 @@ func TestRegistryTopologicalOrder(t *testing.T) {
 	// input order deliberately reversed
 	r, err := NewRegistry(mod("closer", "crm", "sales"), mod("sales", "crm", "stock"), mod("stock", "identity"),
 		mod("crm", "identity"), mod("identity"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pos := map[string]int{}
 	for i, id := range r.IDs() {
 		pos[id] = i
@@ -82,9 +81,7 @@ func TestValidateManifest(t *testing.T) {
 		Permissions: []Permission{{Key: "books.journal.post"}}, Flags: []FlagSpec{{Key: "books.multi_currency"}},
 		Actions:   []ActionSpec{{Key: "books.close_period", Title: "Close", Scope: ScopeTenant}},
 		Publishes: []string{"books.invoice.issued"}}
-	if err := ValidateManifest(good); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateManifest(good))
 	bad := []func(m *Manifest){
 		func(m *Manifest) { m.ID = "Books" },
 		func(m *Manifest) { m.Version = "v1" },
@@ -132,4 +129,13 @@ func TestRedactShownOnce(t *testing.T) {
 	if !strings.Contains(s, "a@b.test") || !strings.Contains(s, `"keep":1`) {
 		t.Fatalf("dropped data: %s", s)
 	}
+}
+
+// MustRegistry is NewRegistry that panics.
+func MustRegistry(mods ...Module) *Registry {
+	r, err := NewRegistry(mods...)
+	if err != nil {
+		panic(err)
+	}
+	return r
 }

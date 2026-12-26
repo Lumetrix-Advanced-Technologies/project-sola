@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0493: simulated connected accounts live in the simulator, so an owletly-core restarted without a simulator state
@@ -21,9 +22,7 @@ import (
 // account is restored from it.
 func TestSimConnectAccountLostAtRestart(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 	sim := h.stripeSim(t)
 	res := testkit.JSON[payments.ConnectResult](t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil))
 	h.complete(t, res.OnboardingURL[strings.Index(res.OnboardingURL, payment.SimPagePath)+len(payment.SimPagePath):], payment.OutcomeApprove)
@@ -31,14 +30,12 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 	// lose sets the workspace's row to an account the simulator never saw (what a restart leaves behind)
 	lose := func(ext, status string, charges bool, lastError string) {
 		t.Helper()
-		if err := h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
 			_, err := tx.Exec(h.ctx, `UPDATE payments.provider_accounts SET external_account_id = $1, status = $2, charges_enabled = $3,
 				payouts_enabled = $3, details_submitted = $3, requirements = CASE WHEN $3 THEN '[]'::jsonb ELSE '["external_account"]'::jsonb END,
 				last_error = NULLIF($4, '') WHERE provider = 'stripe'`, ext, status, charges, lastError)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if _, err := sim.RetrieveAccount(h.ctx, ext); !apperr.IsNotFound(err) {
 			t.Fatalf("the simulator knows %s: %v", ext, err)
 		}
@@ -46,8 +43,7 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 	status := func() payments.ProviderAccount {
 		t.Helper()
 		rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[payments.ProviderAccount](t, rec)
+		return testkit.StatusJSON[payments.ProviderAccount](t, rec, 200)
 	}
 
 	// an active account: the hourly job refreshes it instead of failing with not_found
@@ -74,8 +70,7 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 	// a pending onboarding is finished after the restart: Connect Stripe's fresh link (no status pull before it) …
 	lose("simacct_lost_pending", "pending", false, "")
 	rec := h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-	testkit.Status(t, rec, 200)
-	again := testkit.JSON[payments.ConnectResult](t, rec)
+	again := testkit.StatusJSON[payments.ConnectResult](t, rec, 200)
 	if again.Account.ExternalAccountID != "simacct_lost_pending" || !strings.Contains(again.OnboardingURL, payment.SimPagePath) {
 		t.Fatalf("connect again %+v", again)
 	}
@@ -99,20 +94,16 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 	// page or by Connect Stripe (which relabelled the row simulator and copied the account into the simulator)
 	setMode := func(mode string) {
 		t.Helper()
-		if err := h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
 			_, err := tx.Exec(h.ctx, `UPDATE payments.provider_accounts SET mode = $1 WHERE provider = 'stripe'`, mode)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 	row := func() (lastError string, updated time.Time) {
 		t.Helper()
-		if err := h.env.DB.InTenantReadTx(h.ctx, au, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, au, func(tx pgx.Tx) error {
 			return tx.QueryRow(h.ctx, `SELECT coalesce(last_error, ''), updated_at FROM payments.provider_accounts WHERE provider = 'stripe'`).Scan(&lastError, &updated)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return lastError, updated
 	}
 	rail := func() payments.ProviderView {
@@ -131,7 +122,7 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 		}
 		// the status pull asks neither the simulator nor Stripe: a 409 that says to connect again (it was a not_found on
 		// every pull), recorded on the row once; the hourly job skips the workspace instead of warning every hour
-		problem(t, h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil), 409, "account_other_environment")
+		testkit.Problem(t, h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil), 409, "account_other_environment")
 		lastErr, marked := row()
 		if lastErr != "account_other_environment" {
 			t.Fatalf("a %s-mode account's last_error %q", mode, lastErr)
@@ -147,8 +138,7 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 		// Connect Stripe starts a simulated account in its place, audited with both ids; replacing an account that was
 		// never connected in this environment is no disconnect
 		rec := h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-		testkit.Status(t, rec, 200)
-		res := testkit.JSON[payments.ConnectResult](t, rec)
+		res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200)
 		if res.Replaced != ext || res.Account.ExternalAccountID == ext || !strings.HasPrefix(res.Account.ExternalAccountID, "simacct") ||
 			res.Account.Mode != "simulator" || res.Account.Status != "pending" || res.Account.ChargesEnabled || res.Account.LastError != "" ||
 			!strings.Contains(res.OnboardingURL, payment.SimPagePath) {
@@ -180,32 +170,27 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 // for an onboarding link of simacct_… (which failed on every try, so the merchant could never onboard).
 func TestStripeConnectReplacesASimulatedAccount(t *testing.T) {
 	h, fake := newLiveHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
-	if err := h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `UPDATE payments.provider_accounts SET external_account_id = 'simacct_from_the_simulator', mode = 'simulator',
 			status = 'active', charges_enabled = true, payouts_enabled = true, details_submitted = true, requirements = '[]'::jsonb
 			WHERE provider = 'stripe'`)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	disconnected := len(h.events(t, au, contracts.EventProviderDisconnect))
 	// it cannot take a charge here (its row says active) and its status pull asks Stripe nothing
 	if st := providerOf(t, testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", tok, nil)).Data, "stripe"); st.Ready || st.Reason != "reconnect_required" {
 		t.Fatalf("a simulated account with Stripe: ready %v, reason %q", st.Ready, st.Reason)
 	}
 	retrieved := len(fake.find("GET", "/v1/accounts/simacct_from_the_simulator"))
-	problem(t, h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil), 409, "account_other_environment")
+	testkit.Problem(t, h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil), 409, "account_other_environment")
 	if n := len(fake.find("GET", "/v1/accounts/simacct_from_the_simulator")); n != retrieved {
 		t.Fatalf("Stripe was asked for a simulated account %d times", n-retrieved)
 	}
 
 	rec := h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[payments.ConnectResult](t, rec)
+	res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200)
 	if res.Replaced != "simacct_from_the_simulator" || res.Account.ExternalAccountID != "acct_test2" || res.Account.Mode != "test" ||
 		res.Account.Status != "pending" || res.Account.ChargesEnabled || !strings.HasPrefix(res.OnboardingURL, "https://connect.stripe.test/") {
 		t.Fatalf("connect over a simulated account %+v", res)

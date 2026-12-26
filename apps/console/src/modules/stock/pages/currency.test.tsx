@@ -5,14 +5,12 @@ import { RouterProvider, createMemoryRouter } from 'react-router'
 import type { PriceEvent, Product, PurchaseOrder } from '@owletly/sdk/modules/stock'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
 import { ToastProvider } from '@owletly/ui'
-import { fakeApi, fakeAuth, me, renderAt, type Handler } from '../../connect/test/harness'
+import { OWNER, fakeApi, fakeAuth, me, renderAt, type Handler } from '../../../test/harness'
 import { eventDiscount } from '../components/PricePreview'
 import { OperationDialog } from '../components/OperationDialog'
 import { Component as ProductEdit } from './ProductEdit'
 import { Component as PriceEvents } from './PriceEvents'
 import { Component as PurchaseOrderDetail } from './PurchaseOrderDetail'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 const tee: Product = {
   id: 'p1',

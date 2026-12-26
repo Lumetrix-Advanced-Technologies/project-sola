@@ -3,7 +3,6 @@ package payments_test
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -12,16 +11,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeBkashMismatch is a bKash tokenized checkout (v1.2.0-beta shapes, no Void) whose payment query answers a payment
@@ -91,24 +88,7 @@ func (f *fakeBkashMismatch) count() int {
 func newMismatchHarness(t *testing.T) (*harness, *fakeBkashMismatch, uuid.UUID) {
 	t.Helper()
 	fake := &fakeBkashMismatch{amount: "450.00"}
-	srv := httptest.NewTLSServer(fake) // the endpoint override must be https (operator-only base_url)
-	t.Cleanup(srv.Close)
-	mod := payments.New().(*payments.Module)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log,
-		HTTP: srv.Client()})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	h := wire(t, env, mod)
-	bd := h.tenant(t, "BD")
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
-		"app_key": "app-key-mismatch", "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL,
-		"mode": "test"}}}, "ops"); err != nil {
-		t.Fatal(err)
-	}
-	h.enable(t, bd, "bkash")
+	h, bd := newBkashTestHarness(t, fake, "app-key-mismatch")
 	return h, fake, bd
 }
 
@@ -116,9 +96,7 @@ func newMismatchHarness(t *testing.T) (*harness, *fakeBkashMismatch, uuid.UUID) 
 func (h *harness) mismatches(t *testing.T, provider string) float64 {
 	t.Helper()
 	samples, err := h.env.Deps.Metrics.Summary("payments_amount_mismatch_total")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	n := 0.0
 	for _, s := range samples {
 		if s.Labels["provider"] == provider {
@@ -133,9 +111,7 @@ func (h *harness) healthCounts(t *testing.T) (string, map[string]float64) {
 	t.Helper()
 	hl := h.mod.Health(h.ctx)
 	raw, err := json.Marshal(hl.Details["counts"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var counts map[string]float64
 	if err := json.Unmarshal(raw, &counts); err != nil {
 		t.Fatalf("health counts %s: %v", raw, err)
@@ -164,10 +140,7 @@ func testHeldForReviewOnce(t *testing.T, amount, message string) {
 	h, fake, bd := newMismatchHarness(t)
 	fake.set(amount)
 	tok := h.owner(t, bd)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 49900, "BDT", "bkash")
 	base := h.mismatches(t, "bkash")
 	h.env.Clock.Advance(2 * time.Hour) // past its expiry
 
@@ -219,7 +192,7 @@ func testHeldForReviewOnce(t *testing.T, amount, message string) {
 	}
 
 	// an operator's or the merchant's pull still asks bKash: still disagreeing, refused, not counted again
-	problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
 	if out, _ := h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "bkash"})["result"].(map[string]any); out["needs_review"] != 1.0 || out["errors"] != 0.0 {
 		t.Fatalf("ops reconcile %+v", out)
 	}
@@ -256,10 +229,7 @@ func TestAmountMismatchWithoutMoneyTakenIsNotHeld(t *testing.T) {
 			h, fake, bd := newMismatchHarness(t)
 			fake.setRecord(tc.status, tc.amount)
 			tok := h.owner(t, bd)
-			a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			a := h.pay(t, bd, 49900, "BDT", "bkash")
 			base := h.mismatches(t, "bkash")
 
 			// the reconcile job and the merchant's sync pull it: refused, counted, nothing held
@@ -267,7 +237,7 @@ func TestAmountMismatchWithoutMoneyTakenIsNotHeld(t *testing.T) {
 			if n := h.env.RunJobs(t, payments.JobReconcile); n == 0 {
 				t.Fatal("no job ran")
 			}
-			problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+			testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
 			if out, _ := h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "bkash"})["result"].(map[string]any); out["mismatched"] != 1.0 ||
 				out["needs_review"] != 0.0 || out["errors"] != 0.0 {
 				t.Fatalf("ops reconcile %+v", out)
@@ -311,19 +281,9 @@ func TestAmountMismatchWithoutMoneyTakenIsNotHeld(t *testing.T) {
 // stripeAttempt connects an AU workspace's Stripe account at the fake and opens a Checkout Session for 50.00 AUD.
 func stripeAttempt(t *testing.T, h *harness) (uuid.UUID, string, contracts.PaymentAttempt, string) {
 	t.Helper()
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
-	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
-		"type": "standard", "controller": standardController()}
-	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, h.env.Clock.Now())
-	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, h.env.Clock.Now(), body)), 200)
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	au, tok := h.stripeTenant(t)
+	h.connectStripe(t, tok, "evt_acct_1", h.env.Clock.Now())
+	a := h.pay(t, au, 5000, "AUD", "")
 	return au, tok, a, h.attempt(t, au, a.ID).ProviderRef
 }
 
@@ -416,7 +376,7 @@ func TestStripeMismatchAroundTheClose(t *testing.T) {
 		if _, counts := h.healthCounts(t); counts["failed_webhooks"] != 0 {
 			t.Fatalf("health while held %+v", counts)
 		}
-		problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/cancel", tok, map[string]any{"reason": "customer changed their mind"}),
+		testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/cancel", tok, map[string]any{"reason": "customer changed their mind"}),
 			422, "amount_mismatch")
 		if g := h.attempt(t, au, a.ID); g.Status != contracts.PaymentRequiresAction || g.FailureCode != "amount_mismatch" {
 			t.Fatalf("after the cancel %+v", g.Attempt)
@@ -457,20 +417,15 @@ func TestStripeMismatchAroundTheClose(t *testing.T) {
 func TestMatchingAuthorisationEndsTheReviewHold(t *testing.T) {
 	h, fake, bd := newMismatchHarness(t)
 	tok := h.owner(t, bd)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+	a := h.pay(t, bd, 49900, "BDT", "bkash")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
 	g := h.attempt(t, bd, a.ID)
 	if g.FailureCode != "amount_mismatch" {
 		t.Fatalf("not held %+v", g.Attempt)
 	}
-	if err := h.mod.ApplyRemoteForTest(h.ctx, bd, a.ID, payment.Attempt{Provider: payment.NameBkash, ID: g.ProviderRef,
+	must.NoErr(t, h.mod.ApplyRemoteForTest(h.ctx, bd, a.ID, payment.Attempt{Provider: payment.NameBkash, ID: g.ProviderRef,
 		PaymentID: g.ProviderRef, Status: payment.StatusAuthorised, Amount: money.New(49900, "BDT"), AmountCaptured: money.Zero("BDT"),
-		AmountRefunded: money.Zero("BDT")}); err != nil {
-		t.Fatal(err)
-	}
+		AmountRefunded: money.Zero("BDT")}))
 	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentAuthorised || g.FailureCode != "" || g.FailureMessage != "" {
 		t.Fatalf("after a matching authorisation %+v", g.Attempt)
 	}
@@ -504,19 +459,16 @@ func TestRefundedMismatchEndsTheReview(t *testing.T) {
 		t.Run(how, func(t *testing.T) {
 			h, fake, bd := newMismatchHarness(t)
 			tok := h.owner(t, bd)
-			a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			a := h.pay(t, bd, 49900, "BDT", "bkash")
 			base := h.mismatches(t, "bkash")
 			held := how != "never held: the reconcile job"
 			if held {
-				problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+				testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
 				if g := h.attempt(t, bd, a.ID); g.FailureCode != "amount_mismatch" || g.Status != contracts.PaymentRequiresAction {
 					t.Fatalf("not held %+v", g.Attempt)
 				}
 				// still taken: the merchant's cancel is refused and the attempt stays held
-				problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/cancel", tok, map[string]any{"reason": "wrong amount"}),
+				testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/cancel", tok, map[string]any{"reason": "wrong amount"}),
 					422, "amount_mismatch")
 			}
 
@@ -570,14 +522,11 @@ func TestRefundedMismatchEndsTheReview(t *testing.T) {
 func TestHoldEndsWhenTheProviderNoLongerReportsMoney(t *testing.T) {
 	h, fake, bd := newMismatchHarness(t)
 	tok := h.owner(t, bd)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 49900, "BDT", "bkash")
 	base := h.mismatches(t, "bkash")
-	problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
 	fake.setRecord("Expired", "450.00")
-	problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
 	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentRequiresAction || g.FailureCode != "" || g.FailureMessage != "" {
 		t.Fatalf("still held %+v", g.Attempt)
 	}
@@ -615,14 +564,11 @@ func TestResolveReviewClosesAHeldAttempt(t *testing.T) {
 	}
 	hold := func(t *testing.T, h *harness, bd uuid.UUID, tok string, a contracts.PaymentAttempt) {
 		t.Helper()
-		problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+		testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
 	}
 	open := func(t *testing.T, h *harness, bd uuid.UUID) contracts.PaymentAttempt {
 		t.Helper()
-		a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		a := h.pay(t, bd, 49900, "BDT", "bkash")
 		return a
 	}
 	run := func(h *harness, bd uuid.UUID, input map[string]any) (map[string]any, error) {
@@ -659,9 +605,7 @@ func TestResolveReviewClosesAHeldAttempt(t *testing.T) {
 		fake.setDown(true)
 		pulls := fake.count()
 		out, err := run(h, bd, map[string]any{"attempt_id": a.ID, "reason": "Merchant kept 450.00 against the order, payer agreed"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if out["closed"] != true || out["resolution"] != "operator" || out["pulled"] != false || out["pull_error"] == nil || out["status"] != contracts.PaymentFailed ||
 			out["failure_code"] != "amount_mismatch" || fake.count() != pulls+1 {
 			t.Fatalf("resolve %+v (pulls %d → %d)", out, pulls, fake.count())
@@ -701,9 +645,7 @@ func TestResolveReviewClosesAHeldAttempt(t *testing.T) {
 		hold(t, h, bd, tok, a)
 		fake.set("499.00")
 		out, err := run(h, bd, map[string]any{"attempt_id": a.ID, "reason": "Settled with the merchant"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if out["closed"] != false || out["resolution"] != "provider_record" || out["pulled"] != true || out["status"] != contracts.PaymentCaptured {
 			t.Fatalf("resolve %+v", out)
 		}

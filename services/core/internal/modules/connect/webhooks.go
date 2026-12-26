@@ -3,7 +3,6 @@ package connect
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -34,16 +34,7 @@ import (
 
 const maxHookBody = 256 << 10
 
-func readBody(r *http.Request) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
-	if err != nil {
-		return nil, apperr.BadRequest("invalid_body", "cannot read body")
-	}
-	if len(b) > maxHookBody {
-		return nil, apperr.BadRequest("body_too_large", "webhook body too large")
-	}
-	return b, nil
-}
+func readBody(r *http.Request) ([]byte, error) { return httpx.ReadBody(r, maxHookBody) }
 
 // Ingest verifies, routes and stores a webhook; it returns the answer status (queued | duplicate | ignored).
 func (s *service) Ingest(ctx context.Context, route string, r *http.Request) (string, error) {
@@ -187,12 +178,10 @@ func (s *service) storeHook(ctx context.Context, tid, cid uuid.UUID, ev commerce
 
 // ProcessWebhook acts on one inbox row (job; replay action).
 func (s *service) ProcessWebhook(ctx context.Context, tid, inboxID uuid.UUID, lastAttempt bool) error {
-	var w WebhookRow
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		w, err = getInbox(ctx, tx, inboxID)
-		return err
-	}); err != nil {
+	w, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (WebhookRow, error) {
+		return getInbox(ctx, tx, inboxID)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}

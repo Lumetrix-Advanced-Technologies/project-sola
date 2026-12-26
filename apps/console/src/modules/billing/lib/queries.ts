@@ -2,6 +2,7 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { billing, billingKeys, type BillingProvider, type Invoice, type ModulesInput, type Subscription } from '@owletly/sdk/modules/billing'
 import { useToast } from '@owletly/ui'
+import { useInvalidate } from '@owletly/ui/query'
 import { problemMessage } from '../../payments/lib/problem'
 import { payChoice, providerProblemText } from './pay'
 
@@ -25,10 +26,7 @@ export function useBillingRefunds(enabled = true) {
 }
 
 /** Refetch everything billing shows (after a plan change, payment return or dismissal). */
-export function useRefreshBilling() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: billingKeys.all })
-}
+export const useRefreshBilling = () => useInvalidate(billingKeys.all)
 
 /** Send the browser to a provider page (bKash, Stripe Checkout, the Stripe portal or the simulator's TEST page). */
 export function goTo(url: string) {
@@ -100,8 +98,9 @@ export function useTierQuote(input: Pick<ModulesInput, 'tiers' | 'interval' | 'e
 }
 
 /**
- * Ask for the refund of an untouched token pack (owner; D-1133: within 3 business days of buying it). Its tokens leave
- * the balance at once and the money goes back to the wallet or card that paid.
+ * Ask for the refund of an untouched token pack (owner; D-1133: within the catalogue's window of buying it,
+ * TokensView.pack_refund_business_days). Its tokens leave the balance at once and the money goes back to the wallet or
+ * card that paid.
  */
 export function useRequestPackRefund() {
   const qc = useQueryClient()

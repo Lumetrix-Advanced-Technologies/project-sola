@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -59,19 +60,12 @@ func (s *service) retentionSweep(ctx context.Context, now time.Time) {
 		closed, placed := retentionCutoffs(p.PIIRetentionDays, now)
 		var due []dueRow
 		if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `SELECT tenant_id, connection_id FROM connect.pii_retention_due($1, $2, $3, $4)`, p.Platform, closed, placed, 500)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var r dueRow
-				if err := rows.Scan(&r.TenantID, &r.ConnectionID); err != nil {
-					return err
-				}
-				due = append(due, r)
-			}
-			return rows.Err()
+			var err error
+			due, err = db.All(ctx, tx, func(row pgx.Row) (r dueRow, err error) {
+				err = row.Scan(&r.TenantID, &r.ConnectionID)
+				return r, err
+			}, `SELECT tenant_id, connection_id FROM connect.pii_retention_due($1, $2, $3, $4)`, p.Platform, closed, placed, 500)
+			return err
 		}); err != nil {
 			s.d.Log.Warn("connect: retention sweep failed", "platform", p.Platform, "code", apperr.From(err).Code)
 			continue

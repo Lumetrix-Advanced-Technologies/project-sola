@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useMatches, useNavigate, useNavigation } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { House, Lock, LogOut, Moon, Receipt, Search, Settings, Sun } from 'lucide-react'
-import { identity, identityKeys } from '@owletly/sdk'
-import { useAuthStore, useSession, useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { identity } from '@owletly/sdk'
+import { useAuthStore, useSession, useOwletlyClient } from '@owletly/sdk/react'
 import {
   AppShell,
   Avatar,
@@ -30,6 +30,7 @@ import {
   type CommandItem,
 } from '@owletly/ui'
 import { notifyKeys, type FeedbackCreated } from '@owletly/sdk/modules/notify'
+import { useMe } from '../lib/me'
 import { MODULES } from '../modules'
 import { THEME_KEY } from '../app/owletly'
 import { BUILD } from '../app/alpha'
@@ -40,7 +41,9 @@ import { PaletteContext } from './palette'
 import { productClass } from './productStyle'
 import { pageTitle } from './title'
 import { TenantSwitcher } from './TenantSwitcher'
+import { BranchSwitcher } from './BranchSwitcher'
 import { SuspendedWorkspacesBanner } from './SuspendedWorkspace'
+import { OwnerTwoStepBanner, OwnerTwoStepGate, TermsBanner } from './PolicyBanners'
 import { lockedModules, moduleOfPath, unlocksOf } from './locked'
 import { ModuleLocked } from './ModuleLocked'
 import { BillingBanner } from '../modules/billing/components/BillingBanner'
@@ -53,9 +56,9 @@ const NAV_ENTRIES = allNavEntries(MODULES)
 const PLATFORM_ENTRIES = platformNavEntries(MODULES)
 
 /** The signed-in user's roles and permissions (cached /me), for nav entries only some roles see. */
-function useMe() {
+function useNavAccess() {
   const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useMe()
   const billing = canReadBilling(me.data?.roles ?? session?.claims.roles, me.data?.permissions)
   // modules the workspace does not have (plan entitlements, owlEDU switched off): locked in the nav (P2b)
   const locked = lockedModules(me.data?.modules)
@@ -75,7 +78,7 @@ function LockBadge({ moduleId }: { moduleId: string }) {
 
 function Sidebar() {
   const { pathname } = useLocation()
-  const { billing, locked } = useMe()
+  const { billing, locked } = useNavAccess()
   const parent = PLATFORM_ENTRIES.filter((e) => e.moduleId !== 'billing' || billing)
   const parentTos = parent.map((e) => e.to)
   return (
@@ -135,7 +138,7 @@ function Sidebar() {
 
 function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   const navigate = useNavigate()
-  const { me, session, billing } = useMe()
+  const { me, session, billing } = useNavAccess()
   const [theme, setTheme] = useTheme(THEME_KEY)
   const name = me.data?.user.name ?? session?.claims.name ?? 'You'
   const email = me.data?.user.email
@@ -220,7 +223,7 @@ export function ConsoleLayout() {
     putImage: (path, image) => client.put(path, image, { headers: { 'Content-Type': image.type } }),
   })
   const pageKey = usePageKey()
-  const { locked } = useMe()
+  const { locked } = useNavAccess()
   const { pathname } = useLocation()
   const here = moduleOfPath(pathname, MODULES)
   const lockedHere = here && locked.has(here) ? here : null
@@ -265,8 +268,10 @@ export function ConsoleLayout() {
         topbar={
           <>
             {/* min-w-0 lets a long workspace name truncate instead of pushing the account button off a 375 px screen */}
-            <div className="flex min-w-0 shrink [&>div]:max-w-full">
+            <div className="flex min-w-0 shrink items-center gap-2 [&>div]:max-w-full">
               <TenantSwitcher />
+              {/* the branch a scoped member works in, or the workspace-wide branch filter (B2) */}
+              <BranchSwitcher />
             </div>
             <div className="flex flex-1 justify-center px-2">
               <button
@@ -296,8 +301,13 @@ export function ConsoleLayout() {
         <BillingBanner />
         <TokenBanner />
         <SuspendedWorkspacesBanner />
+        {/* beta E3, E4: the terms after a change, and the owner two-step policy (a prompt, the grace, then the gate) */}
+        <TermsBanner />
+        <OwnerTwoStepBanner />
         <LearnTip />
-        <PageTransition transitionKey={lockedHere ? `locked:${lockedHere}` : pageKey}>{lockedHere ? <ModuleLocked moduleId={lockedHere} /> : <Outlet />}</PageTransition>
+        <OwnerTwoStepGate>
+          <PageTransition transitionKey={lockedHere ? `locked:${lockedHere}` : pageKey}>{lockedHere ? <ModuleLocked moduleId={lockedHere} /> : <Outlet />}</PageTransition>
+        </OwnerTwoStepGate>
       </AppShell>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} placeholder="Where to? Try “orders”, “stock” or “lessons”" />
     </PaletteContext.Provider>

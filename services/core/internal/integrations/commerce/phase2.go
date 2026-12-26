@@ -1,13 +1,12 @@
 package commerce
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -127,42 +126,38 @@ func (p *wooProvider) CancelOrder(ctx context.Context, externalOrderID, reason s
 // cannot refund (no API refunds, or the gateway refused) as HTTP 500 woocommerce_rest_cannot_create_order_refund,
 // which is an answer, not an outage: it becomes ErrUnsupported with the shop's message. Other failures map like call.
 func (p *wooProvider) refundOrder(ctx context.Context, orderPath string, body map[string]any) error {
-	b, err := json.Marshal(body)
+	req, err := ikit.NewRequest(ctx, ikit.Request{Method: http.MethodPost, URL: p.base + orderPath + "/refunds", JSON: body,
+		Accept: ikit.JSONType, Header: map[string]string{"Authorization": p.basicAuth()}})
 	if err != nil {
-		return apperr.Internal(fmt.Errorf("woocommerce: encode refund: %w", err))
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+orderPath+"/refunds", bytes.NewReader(b))
-	if err != nil {
+		if _, jerr := json.Marshal(body); jerr != nil { // json's error names a Go type, never a value
+			return apperr.Internal(fmt.Errorf("woocommerce: encode refund: %w", jerr))
+		}
 		return apperr.Internal(fmt.Errorf("woocommerce: build request"))
 	}
-	req.SetBasicAuth(p.ck, p.cs)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := p.http.Do(req)
+	resp, err := ikit.Do(p.http, req, liveMaxBody)
 	if err != nil {
 		if cerr := req.Context().Err(); cerr != nil {
 			return cerr
 		}
 		return ikit.Unavailable(PlatformWooCommerce, errors.New("request failed"))
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, liveMaxBody))
+	raw := resp.Body
 	var e wooError
 	_ = json.Unmarshal(raw, &e)
 	switch {
-	case resp.StatusCode < 300:
+	case resp.Status < 300:
 		return nil
 	case strings.Contains(e.Code, "refund"):
 		return ErrUnsupported.WithMessage("WooCommerce could not refund the buyer through the order's payment gateway (%s)",
-			platformMessage(orDefault(e.Message, e.Code)))
-	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests:
-		return ikit.Unavailable(PlatformWooCommerce, fmt.Errorf("HTTP %d", resp.StatusCode))
-	case resp.StatusCode == http.StatusUnauthorized:
+			platformMessage(cmp.Or(e.Message, e.Code)))
+	case resp.Status >= 500 || resp.Status == http.StatusTooManyRequests:
+		return ikit.Unavailable(PlatformWooCommerce, fmt.Errorf("HTTP %d", resp.Status))
+	case resp.Status == http.StatusUnauthorized:
 		return ErrUnauthorized
-	case resp.StatusCode == http.StatusNotFound:
+	case resp.Status == http.StatusNotFound:
 		return ErrNotFound.WithMessage("the WooCommerce order does not exist")
 	}
-	return unprocessable("woo_error", "WooCommerce refused the refund: "+orDefault(e.Message, "HTTP "+strconv.Itoa(resp.StatusCode)))
+	return unprocessable("woo_error", "WooCommerce refused the refund: "+cmp.Or(e.Message, "HTTP "+strconv.Itoa(resp.Status)))
 }
 
 // CancelOrder implements OrderCanceller (Shopify orderCancel: refund to the original payment, restock, notify the

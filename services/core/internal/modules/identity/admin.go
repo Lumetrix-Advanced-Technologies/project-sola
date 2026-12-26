@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -104,7 +105,7 @@ func (s *service) CreatePlatformAdmin(ctx context.Context, in AdminInput) (Admin
 		}
 		if !exists {
 			u = userRow{ID: ids.New(), Email: in.Email, Name: in.Name, PasswordHash: hash, IsPlatformAdmin: true, CreatedAt: now,
-				PasswordChangeRequired: true}
+				PasswordChangeRequired: true, EmailVerifiedAt: &now} // named by another operator: the address is vouched for
 			if err := s.st.insertUser(ctx, tx, u); err != nil {
 				return err
 			}
@@ -146,24 +147,13 @@ func (s *service) CreatePlatformAdmin(ctx context.Context, in AdminInput) (Admin
 
 // ListPlatformAdmins returns every platform operator (enabled first, oldest first).
 func (s *service) ListPlatformAdmins(ctx context.Context) ([]AdminView, error) {
-	out := []AdminView{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, email::text, name, totp_enabled_at IS NOT NULL, disabled_at IS NOT NULL, created_at, last_login_at
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]AdminView, error) {
+		return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (a AdminView, err error) {
+			err = row.Scan(&a.UserID, &a.Email, &a.Name, &a.TwoStepEnabled, &a.Disabled, &a.CreatedAt, &a.LastLoginAt)
+			return a, err
+		}, `SELECT id, email::text, name, totp_enabled_at IS NOT NULL, disabled_at IS NOT NULL, created_at, last_login_at
 			FROM identity.users WHERE is_platform_admin ORDER BY disabled_at IS NOT NULL, created_at, id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var a AdminView
-			if err := rows.Scan(&a.UserID, &a.Email, &a.Name, &a.TwoStepEnabled, &a.Disabled, &a.CreatedAt, &a.LastLoginAt); err != nil {
-				return err
-			}
-			out = append(out, a)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // ResetTwoStep clears a person's two-step login (an operator's action after a lost phone): they sign in with their
@@ -180,15 +170,21 @@ func (s *service) ResetTwoStep(ctx context.Context, email string) (map[string]an
 	}); err != nil {
 		return nil, err
 	}
-	if err := s.clearTwoStep(ctx, u.ID, "identity.two_step.reset", map[string]any{"email": u.Email}); err != nil {
+	if err := s.clearTwoStep(ctx, u.ID, "identity.two_step.reset", map[string]any{"email": u.Email, "grace_restarted": true}); err != nil {
 		return nil, err
 	}
+	// E4: the recovery under a required owner two-step policy restarts the 7-day grace, so the person sets it up again
+	// against an open console rather than a closed one (twostep_policy.go)
+	if err := s.restartOwnerTwoStepGrace(ctx, u.ID); err != nil {
+		return nil, err
+	}
+	s.forgetUserAll(ctx, u.ID)
 	sent := false
 	if u.TOTPEnabledAt != nil { // nothing was turned off otherwise: the notice would be untrue
 		sent = s.deliverInvitation(ctx, uuid.Nil, contracts.Invitation{Kind: contracts.InvitationTwoStepReset, Email: u.Email, Name: u.Name})
 	}
 	return map[string]any{"user_id": u.ID, "email": u.Email, "two_step_enabled": false, "was_enabled": u.TOTPEnabledAt != nil,
-		"notice_sent": sent}, nil
+		"notice_sent": sent, "grace_restarted": true}, nil
 }
 
 // deliverInvitation sends an invitation (or, for contracts.InvitationTwoStepReset, a security notice) through

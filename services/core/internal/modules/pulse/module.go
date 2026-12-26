@@ -72,7 +72,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "Read ad performance, funnel, KPIs, alerts and the economics of every order"},
 			{Key: PermSettingsManage, Description: "Connect ad accounts, edit pulse settings and secrets, trigger syncs"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema(), Defaults: DefaultSettings()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagAdsSync, Description: "Sync ad spend from Meta on a schedule and on demand; off pauses every sync of the workspace", Default: true},
 			{Key: FlagProfitDashboard, Description: "Serve profit figures (net profit, cost of goods, per-order economics); off shows marketing metrics only", Default: true},
@@ -125,7 +125,7 @@ func (m *Module) Subscriptions() []events.Subscription { return m.svc.subscripti
 func (m *Module) Health(ctx context.Context) module.Health {
 	h := module.Health{Status: module.HealthOK, Details: map[string]any{
 		"integrations_mode": m.d.Integr.Mode(),
-		"ads_adapters":      ads.Names(),
+		"ads_adapters":      ads.Adapters.Names(),
 	}}
 	if err := m.d.DB.Ping(ctx); err != nil {
 		h.Status, h.Details["db"] = module.HealthDown, err.Error()
@@ -133,7 +133,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	h.Details["db"] = "ok"
 	if !m.d.Integr.Simulated() {
-		if _, ok := ads.Lookup(ads.MetaName); !ok {
+		if _, ok := ads.Adapters.Lookup(ads.MetaName); !ok {
 			h.Status, h.Details["meta_adapter"] = module.HealthDegraded, "not registered"
 		}
 	}

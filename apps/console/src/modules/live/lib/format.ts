@@ -51,26 +51,6 @@ export function holdProgress(created: string, expires: string, now: number): { l
   return { left, fraction: Math.min(1, Math.max(0, (end - now) / (end - start))) }
 }
 
-/** Has the text any Bengali script? (lang="bn" switches to Hind Siliguri at ≥ 14 px.) */
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && /[ঀ-৿]/.test(s))
-}
-
-/** RFC 3339 → value for <input type="datetime-local"> in Asia/Dhaka (UTC+6, no DST). */
-export function toDhakaLocalInput(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const t = Date.parse(iso)
-  if (!Number.isFinite(t)) return ''
-  return new Date(t + 6 * 3600_000).toISOString().slice(0, 16)
-}
-
-/** <input type="datetime-local"> value (read as Dhaka time) → RFC 3339 UTC, or null when empty/invalid. */
-export function fromDhakaLocalInput(v: string): string | null {
-  if (!v) return null
-  const t = Date.parse(`${v}:00+06:00`)
-  return Number.isFinite(t) ? new Date(t).toISOString() : null
-}
-
 const dhakaClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })
 
 /** "9:04:17 pm" in Asia/Dhaka: feed timestamps where seconds matter. */

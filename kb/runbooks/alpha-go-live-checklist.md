@@ -264,6 +264,11 @@ Caddy already holds the certificate of `mail.owletly.com`. The installer's `mail
       `deploy/prod/compose.sh start caddy`. (The watch VPS of [monitoring §4](monitoring.md#4-the-outside-view-the-watch-vps)
       stays an option.)
 - [ ] Grafana at `https://mon.owletly.com` (gate, admins with TOTP): the overview dashboard shows every service.
+- [ ] **The escalation chain** (beta E12, [on call §2, §4](on-call.md#4-the-critical-escalation-chain)): the backup's and
+      the sponsor's addresses in `.env` (`OWLETLY_ALERT_BACKUP_EMAIL_TO` / `_TELEGRAM_CHAT_ID`, `OWLETLY_ALERT_SPONSOR_*`),
+      `compose.sh up -d alertmanager`, and its log says `critical alerts escalate: backup after 15m …, sponsor after
+      30m …` (not `WARNING no escalation chain`); the rota table of on-call.md §2 filled for the first weeks (G22).
+      `https://status.owletly.com/` shows every public name operational (`notice.sh show`: no notice).
 
 ### 6.4 Backups (A-22: nightly, encrypted, 14 days, one restore test before the shops)
 
@@ -361,6 +366,62 @@ reserved domain `owletly.test`, Caddy's local CA, images built from the release 
 - **e2e** — the whole E2E suite against that copy (§7), the suite's people made the production way: 24 tests and 62
   sub-tests passed in about two minutes.
 
+**The graduation rehearsal and the game day (beta E9, E12; built 2026-12-23).** `deploy/prod/rehearse.sh graduate` runs
+§10 steps 3-10 on the workstation copy with every provider gate off and asserts step 10 ([deploy §7, §9](deploy.md#9-graduation-to-live-adr-0026-1)):
+the dry run refuses on the alpha's configuration, the tester gate accounts are gone, the data plane is dropped and
+Caddy's certificates kept, every secret rotated, live mode with api + worker, the console gate off, the fresh data
+plane's epoch `live`, a new operator with two-step login, the live gates `env.prod`, `env.live_mode`, `env.alpha_unset`,
+`env.operator_mfa`, `db.runtime_role`, `identity.operators_two_step`, `db.epoch`, `platform.not_graduated`,
+`payments.no_simulated_accounts`, `brain.no_training_backends` and (since 2026-12-25) the autopilot's
+`pilot.policies_all_off_at_graduation`, `pilot.redteam_actions_green` and `pilot.owner_phone_verified_for_money_out`
+([autopilot](autopilot.md) §5) passing, both simulator webhooks turning from 401
+to 404 under their routing headers (below), no alpha workspace, `smoke.sh` with `app.` ungated and `ops.`/`mon.`
+gated, the status page, a backup and the restore test of the new epoch — `graduate.txt` is the record, exit 1 on any
+failed assertion.
+`rehearse.sh gameday` plays the two on-call SEV1 scenarios and times them ([on call §6](on-call.md#6-the-game-day)).
+Both are driven against fakes by `deploy/prod/tests/run.sh` (every assertion shown to bite; a failing step aborts
+with a FAILED record; a chain that pages nobody fails; a production domain refused).
+
+**Recorded run, 2026-12-23** (images rebuilt from this branch, `rehearse.sh up`, `check`, `graduate`; `graduate.txt`):
+`GRADUATION REHEARSAL PASSED` in 61 s — the dry run refused on five gates in the alpha (`billing.bd_collection_account`,
+`billing.live_mode`, `identity.operators_two_step`, `env.alpha_unset`, `env.live_mode`); final backup 225 tables;
+gate accounts admins only; data plane gone, `caddy_data` kept; secrets rotated, `gen-secrets --check` passed the live
+configuration; operator `grad-ops` with two-step login; the ten live gates pass; epoch `live` written by the first
+migrate; `smoke.sh` passed with `app.` ungated (200) and `ops.`/`mon.` redirecting to the gate; the TEST payment page
+and both simulator webhooks 404; no alpha workspace; the status page 200; backup of the new epoch into the new
+repositories; restore test passed in 5 s. Two notes the run left: the TEST page and the simulator webhooks already
+answer 404 for an unknown token in the alpha, so those three assertions prove the live epoch only together with the
+`env.live_mode` gate; the blocking gates `billing.bd_collection_account` and `billing.live_mode` pass only after their
+own sandbox run (ADR-0021), as on the server.
+
+**Review of that run, the same day: the three 404 lines were vacuous, and are now real.** A bare probe — no routing
+header, an unknown token — is a 404 in *both* epochs: billing's hook answers "not found" whenever `X-Owletly-Simulator`
+names no simulated provider, connect's whenever `X-Owletly-Platform` names no platform, and the TEST page for any
+unknown token, live or not. The rehearsal now sends `X-Owletly-Simulator: bkash` to `/hooks/billing/simulator` and
+`X-Owletly-Platform: shopify` to `/hooks/connect/simulator` with an empty body: simulator mode verifies the signature
+and answers **401**, live mode has no such hook and answers **404** — the one answer that differs between the epochs.
+A 404 *before* graduation is a FAIL (the probe would prove nothing afterwards), not a note; the TEST page's 404 is
+recorded as a note and never counted as an epoch assertion. Checked against the development core in simulator mode
+(401 with the header, 404 without, 404 for the TEST page) and against the handlers for live mode; the fakes of
+`deploy/prod/tests/run.sh` answer as core does and a webhook still served after graduation, or not served before it,
+fails the rehearsal. The recorded run's live epoch stands on `env.live_mode`, the epoch marker and the console gate
+flip; the webhook lines of that record are superseded by the next run. The same review found `gen-secrets.sh --rotate`
+cutting a carried-over value at a backslash (`awk -v` reads `\n`, `\t`, `\\` as escapes): fixed (the line goes through
+the environment), its test carries a backslash value byte for byte, and `--check` now refuses a file with a stray
+non-`KEY=` line (the second half of such a value), naming the line number and never the text.
+
+**What the first attempt found, the same day** (the reason rehearsals exist): `gen-secrets.sh --rotate` kept only the
+settings its template lists and dropped every key an operator or `setup.sh` had added — core's SMTP, Alertmanager's
+mail and the escalation chain, `OWLETLY_MONITOR_MAIL`, the Postgres tuning, the workstation's binds and `local_certs`.
+The fresh data plane came up with Caddy on the production defaults (0.0.0.0:80/443, asking Let's Encrypt and ZeroSSL
+for `*.owletly.test`) and every edge assertion answered 000. On a server, §10 step 7 would have silently lost the
+platform credentials (D-1676) and the mail. Fixed in `gen-secrets.sh` (every non-secret key is carried over; its test
+now rotates a file with hand-added keys) and the diff check was added to step 7 below; the second attempt passed.
+The rehearsal also showed the web image needs `brand/legal-entity.json` in its context (web.Dockerfile and its
+dockerignore; a test now checks every out-of-directory import of the web apps).
+
+The game day's rows are in [on call §6](on-call.md#6-the-game-day) (run on the same graduated stack right after).
+
 Found and fixed by the rehearsal: a gate account added while the gate was reading its file could load without its
 group (every page "forbidden"), and the gate missed an account change made within a second of the previous one; the
 gate and Alertmanager could not reach the mail server (wrong network); the operator was not told when a tester's
@@ -381,7 +442,8 @@ workflow over SSH.
 set; nothing from the alpha is restored into live**. The manuals: [deploy §9](deploy.md#9-graduation-to-live-adr-0026-1),
 [alpha §10](alpha.md#10-graduating-to-live), [email and SMS §12](email-and-sms.md#12-graduation-alpha--live). The
 public-launch gates of [alpha-plan §9](../product/alpha-plan.md) decide **when**; this decides **how**. Rehearse it once on
-a workstation copy first (ADR-0026: "rehearsed once on a disposable copy before it is used").
+a workstation copy first (ADR-0026: "rehearsed once on a disposable copy before it is used"): `deploy/prod/rehearse.sh
+up` then `rehearse.sh graduate` runs steps 3-10 below and asserts step 10 (beta E9; the record in §9).
 
 1. [ ] **Decide** (founders): the date, the tester notice period for alpha backups (proposal 30 days), and which live
        gates open first (payments `live_mode` per rail, connect per platform: F-1…F-6).
@@ -397,7 +459,8 @@ a workstation copy first (ADR-0026: "rehearsed once on a disposable copy before 
 6. [ ] **Drop the data plane**: `deploy/prod/compose.sh down`, then
        `docker volume rm owletly_pg_data owletly_nats_data owletly_sim_state owletly_gate_data` (Redis keeps nothing).
        The mail volumes, Caddy's certificates and the monitoring history stay.
-7. [ ] **New secrets**: `deploy/prod/gen-secrets.sh --rotate`; set `OWLETLY_INTEGRATIONS_MODE=live`, empty
+7. [ ] **New secrets**: `deploy/prod/gen-secrets.sh --rotate` (every secret new, every setting kept: check with
+       `diff .env.rotated-<time> .env`, which must show only the secrets); set `OWLETLY_INTEGRATIONS_MODE=live`, empty
        `OWLETLY_ALPHA=` (compose passes it empty, never a default), and split owletly-core into api and worker
        (`OWLETLY_CORE_API_ROLE=api`, `OWLETLY_CORE_WORKER_REPLICAS=1`; the alpha runs one process because the simulators
        keep their state in memory, [deploy §3.1](deploy.md#31-services)); `gen-secrets.sh --check`. A new `RESTIC_PASSWORD` and
@@ -405,15 +468,32 @@ a workstation copy first (ADR-0026: "rehearsed once on a disposable copy before 
        bounce reader; sender-spoof protection is on, [email and SMS §2](email-and-sms.md)) (`setup email update …`,
        then the env file). Escrow the new root keys; destroy the alpha set in Bitwarden only
        after step 10 passes.
+7a. [ ] **Open the console** (beta E3, [deploy §5](deploy.md#5-access-the-sign-in-gate-a-13-a-14)): set
+       `OWLETLY_GATE_CONSOLE=off` in `.env` **after** `OWLETLY_ALPHA=` is empty (core refuses `off` while the alpha
+       acknowledgement is set). `app.<domain>` is then served to everyone and owletly-core's sign-in, sign-up and access
+       list decide; `ops.` and `mon.` stay behind the gate with the admins' TOTP. The tester gate accounts went in
+       step 5; `gate/user.sh list` shows admins only. The edge rate limits on sign-in, sign-up, recovery and checkout
+       submit (beta E5, [security §2.1](../architecture/security.md#21-appsconsole-merchant-spa)) are in the web image
+       and need no step.
 8. [ ] **Live web build**: rebuild and release with `OWLETLY_WEB_META=on` only if live Meta (F-2) is approved; otherwise
        keep `off`.
 9. [ ] **Deploy** the release (§4 deploy alpha): fresh roles, migrations, then the operators again (§5.1, new accounts,
        new two-step login). `cli alpha status` must now show `env.live_mode`, `env.alpha_unset`, `env.operator_mfa`,
        `db.runtime_role` and `identity.operators_two_step` passing; billing's gates pass only after billing's own
-       sandbox run (ADR-0021).
-10. [ ] **Smoke the new epoch**: `smoke.sh`; the TEST tools and the simulator webhooks answer 404; no alpha workspace
+       sandbox run (ADR-0021). **The shopper notice** (D-1686): the first migrate switched `shield.network_sharing` off
+       (nothing was recorded on the fresh data plane), so `shield.network_notice_recorded` passes and nothing is
+       shared. Once the notice text is approved, set shield's global `network_notice_version` to the version the
+       shopper pages show (`GET /v1/shield/network-notice` → `shown_version`) in ops → module settings, **then** switch
+       `shield.network_sharing` on again ([alpha §10](alpha.md#10-graduating-to-live)). The rehearsal asserts the gate
+       passes after its fresh data plane.
+10. [ ] **Smoke the new epoch**: `smoke.sh`; the simulator webhooks answer 404 **to a probe carrying their routing
+       header** (`curl -sX POST https://pay.<domain>/hooks/billing/simulator -H 'X-Owletly-Simulator: bkash' -d '{}'`
+       and `.../hooks/connect/simulator -H 'X-Owletly-Platform: shopify' -d '{}'`: 401 in the alpha, 404 now; a bare
+       probe is a 404 in both epochs and proves nothing); the TEST tools are gone from the console; no alpha workspace
        exists; a backup and a restore test of the new epoch pass; the access list stays on (identity setting
-       `access_allowlist`) until the founders open sign-up (A-14 "later they register first").
+       `access_allowlist`) until the founders open sign-up (A-14 "later they register first"). The gate flip of step 7a
+       took: `curl -sI https://app.<domain>/` answers `200` (no redirect to `auth.`), `curl -sI https://ops.<domain>/`
+       and `https://mon.<domain>/` still redirect to the gate.
 10a. [ ] **No full-access API keys** (NEW-18, D-1080): `cli alpha status` shows `identity.no_full_access_keys` passing;
        if not, ops action `identity.reissue_full_access_keys` (dry run, then `{"dry_run": false}`) and tell the owners to
        create narrower keys ([open-platform §2.1](../architecture/open-platform.md)). New keys default to Sales; an

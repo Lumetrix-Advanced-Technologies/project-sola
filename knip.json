@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignore": ["**/*.generated.ts", "**/testdata/**"],
+  "workspaces": {
+    ".": {
+      "entry": ["deploy/prod/load/*.js", "deploy/eslint.config.js", "deploy/prod/status/status.css"],
+      "ignoreDependencies": ["k6"]
+    },
+    "apps/site": { "entry": ["src/entry.ts"] },
+    "integrations/apps/n8n": {},
+    "integrations/apps/zapier": {}
+  },
+  "ignoreIssues": {
+    "apps/{checkout,console,ops}/package.json": ["optionalPeerDependencies"]
+  }
+}

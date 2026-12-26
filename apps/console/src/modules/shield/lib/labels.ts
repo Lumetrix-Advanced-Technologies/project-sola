@@ -14,6 +14,7 @@ import {
   RotateCw,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Star,
   Truck,
   Undo2,
@@ -102,6 +103,12 @@ export const REASON: Record<ReasonCode, { label: string; bn: string; icon: Lucid
     icon: Zap,
     explain: 'Orders from this number at different shops in the velocity window.',
   },
+  DEVICE_REUSE: {
+    label: 'One device, many numbers',
+    bn: 'এক ডিভাইসে অনেক নম্বর',
+    icon: Smartphone,
+    explain: 'The device this order came from placed orders with several other phone numbers on Owletly checkout pages in the window (srs-2.1).',
+  },
   HIGH_VALUE_NEW: {
     label: 'High value, first order',
     bn: 'নতুন গ্রাহক, বড় অর্ডার',
@@ -140,8 +147,6 @@ export const VERIFICATION_STATE: Record<VerificationState, Label> = {
 }
 
 export const VOICE_STATES: VerificationState[] = ['voice_pending', 'calling', 'retry_wait', 'exhausted']
-export const ADVANCE_STATES: VerificationState[] = ['advance_pending', 'awaiting_payment', 'expired', 'paid']
-
 export const CALL_STATUS: Record<CallStatus, Label> = {
   queued: { label: 'Queued', icon: Clock, tone: 'neutral' },
   ringing: { label: 'Ringing', icon: PhoneCall, tone: 'info' },
@@ -188,10 +193,14 @@ export const ADVANCE_PROVIDER: Record<string, string> = { ...WALLET, sslcommerz:
 
 /**
  * Why an advance's money can only go back to the customer outside Owletly (shield's refund_outside, BUG-1021), and
- * what to do: refund it from the provider's merchant panel, then record that refund on the card.
+ * what to do: refund it from the provider's merchant panel, then record that refund on the card. One reason says the
+ * opposite first: `refund_outcome_unknown` (BUG-1092) is a refund Owletly already sent to the wallet and lost the
+ * answer of, so the wallet may have made it; the merchant looks in the panel BEFORE refunding anything.
  */
 export function refundOutsideText(reason: AdvanceRefundOutside, wallet: string): string {
   switch (reason) {
+    case 'refund_outcome_unknown':
+      return `Owletly asked ${wallet} to refund this advance but did not get its answer, so ${wallet} may already have refunded the customer. Look in your ${wallet} merchant panel first; record the refund you find or make there.`
     case 'refund_window_closed':
       return `${wallet} refunds a payment only within 60 days of it: refund the customer from your ${wallet} merchant panel, then record the refund here.`
     case 'no_refund_api':
@@ -258,7 +267,7 @@ export const REPORT_STATUS: Record<ReportStatus, Label> = {
   expired: { label: 'Expired', icon: Clock, tone: 'neutral' },
 }
 
-export const CHANNEL: Record<string, string> = {
+const CHANNEL: Record<string, string> = {
   messenger: 'Messenger',
   whatsapp: 'WhatsApp',
   instagram: 'Instagram',
@@ -280,6 +289,9 @@ export const SHIELD_PROBLEM: Record<string, string> = {
   order_not_assessable: 'This order has moved past verification, so it is not scored again.',
   not_in_verification: 'The order has left verification (it was approved, cancelled or shipped). Reload to see where it is.',
   not_voice_confirming: 'The order is no longer waiting for a voice confirmation.',
+  attempt_already_marked: 'This call was already recorded, by you or a colleague. The order has been reloaded: mark again only for a new call.',
+  call_in_progress: 'An automated confirmation call is ringing right now. Wait for its result.',
+  not_callable: 'The order no longer waits for a call. Reload to see where it is.',
   not_retryable: 'A call cannot be placed in the current step. Reload to see the latest state.',
   call_already_scheduled: 'A call is already scheduled for this order.',
   voice_disabled: 'Voice confirmation is turned off for this workspace.',

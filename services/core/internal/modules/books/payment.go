@@ -13,28 +13,34 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
+// PaymentDirection is one of the payment directions below.
+type PaymentDirection = string
+
 // Payment directions.
 const (
-	DirInbound  = "inbound"
-	DirOutbound = "outbound"
+	DirInbound  PaymentDirection = "inbound"
+	DirOutbound PaymentDirection = "outbound"
 )
 
 // PaymentInput records money received or paid (POST /payments, POST /invoices/{id}/payments).
 type PaymentInput struct {
-	Direction       string     `json:"direction"` // inbound (default) | outbound
-	Method          string     `json:"method"`
-	AmountMinor     int64      `json:"amount_minor"`
+	Direction       string     `json:"direction" ts:"'inbound' | 'outbound'"` // inbound (default) | outbound
+	Method          string     `json:"method" ts:"! PaymentMethod"`
+	AmountMinor     int64      `json:"amount_minor" ts:"!"`
 	Currency        string     `json:"currency"`
 	FXRate          Rate       `json:"fx_rate"`
 	Date            Date       `json:"date"`
-	ContactID       *uuid.UUID `json:"contact_id"`
+	ContactID       *uuid.UUID `json:"contact_id" ts:"null"`
 	PartnerName     string     `json:"partner_name"`
-	OrderID         *uuid.UUID `json:"order_id"`
-	InvoiceID       *uuid.UUID `json:"invoice_id"`
+	OrderID         *uuid.UUID `json:"order_id" ts:"null"`
+	InvoiceID       *uuid.UUID `json:"invoice_id" ts:"null"`
 	Ref             string     `json:"ref"`
 	Memo            string     `json:"memo"`
 	AccountCode     string     `json:"account_code"`             // money account override (default per method)
 	CounterpartCode string     `json:"counterpart_account_code"` // AR / AP / advances override
+	// StatementRef is the reference the merchant's statement shows for the money (a bKash TrxID, a card approval code:
+	// what a cashier recorded at the counter, pos B5); the statement matcher matches a line naming it (§3.10).
+	StatementRef string `json:"statement_ref" ts:"-"`
 
 	sourceModule string
 	sourceRef    string
@@ -51,14 +57,14 @@ type PaymentInput struct {
 const paymentCols = `p.id, p.company_id, p.number, p.direction, p.method, p.journal_id, p.account_id, p.counterpart_account_id,
 	p.amount_minor, p.currency, p.payment_date, p.contact_id, p.partner_name, p.order_id, p.ref, p.memo, p.state, p.entry_id,
 	p.amount_allocated_minor, p.amount_refunded_minor, p.amount_forfeited_minor, p.source_module, p.source_ref, p.refund_of, p.created_at,
-	p.fx_rate::text, p.held_for_refund`
+	p.fx_rate::text, p.held_for_refund, p.statement_ref`
 
 func scanPayment(r pgx.Row) (Payment, error) {
 	var p Payment
 	err := r.Scan(&p.ID, &p.CompanyID, &p.Number, &p.Direction, &p.Method, &p.JournalID, &p.AccountID, &p.CounterpartAccountID,
 		&p.AmountMinor, &p.Currency, &p.Date, &p.ContactID, &p.PartnerName, &p.OrderID, &p.Ref, &p.Memo, &p.State, &p.EntryID,
 		&p.AmountAllocatedMinor, &p.AmountRefundedMinor, &p.AmountForfeitedMinor, &p.SourceModule, &p.SourceRef, &p.RefundOf, &p.CreatedAt,
-		&p.FXRate, &p.HeldForRefund)
+		&p.FXRate, &p.HeldForRefund, &p.StatementRef)
 	if err == nil {
 		p.AmountUnappliedMinor = p.unapplied()
 	}
@@ -119,16 +125,7 @@ type PaymentFilter struct {
 }
 
 func listPayments(ctx context.Context, tx pgx.Tx, f PaymentFilter) ([]Payment, error) {
-	var from, to, after *Date
-	if !f.From.IsZero() {
-		from = &f.From
-	}
-	if !f.To.IsZero() {
-		to = &f.To
-	}
-	if !f.AfterDate.IsZero() {
-		after = &f.AfterDate
-	}
+	from, to, after := f.From.orNil(), f.To.orNil(), f.AfterDate.orNil()
 	rows, err := tx.Query(ctx, `SELECT `+paymentCols+` FROM books.payments p
 		WHERE p.company_id = $1 AND ($2 = '' OR p.method = $2) AND ($3 = '' OR p.direction = $3)
 		  AND ($4::uuid IS NULL OR p.contact_id = $4) AND ($5::uuid IS NULL OR p.order_id = $5)
@@ -171,6 +168,7 @@ func (s *service) recordPaymentTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	in.Method = NormalizeMethod(in.Method)
 	in.Direction = orDefault(strings.TrimSpace(in.Direction), DirInbound)
 	in.Ref = truncate(in.Ref, 200)
+	in.StatementRef = truncate(strings.TrimSpace(in.StatementRef), 100)
 	if in.sourceModule == "" {
 		in.sourceModule = sourceBooks
 	}
@@ -344,11 +342,12 @@ func (s *service) recordPaymentTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	now := s.now()
 	if _, err := tx.Exec(ctx, `INSERT INTO books.payments (id, tenant_id, company_id, number, direction, method, journal_id, account_id,
 		counterpart_account_id, amount_minor, currency, fx_rate, payment_date, contact_id, partner_name, order_id, ref, memo, entry_id,
-		source_module, source_ref, refund_of, created_by, created_at, updated_at, held_for_refund)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::numeric,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$24,$25)`,
+		source_module, source_ref, refund_of, created_by, created_at, updated_at, held_for_refund, statement_ref)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::numeric,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$24,$25,$26)`,
 		pid, tid, c.ID, res.Entry.Number, in.Direction, in.Method, j.ID, money.ID, counterID, in.AmountMinor, cur, res.Entry.FXRate.String(),
 		res.Entry.Date, in.ContactID, truncate(in.PartnerName, 200), in.OrderID, in.Ref, truncate(in.Memo, 1000), res.Entry.ID,
-		in.sourceModule, srcRef, in.refundOf, truncate(actorName(ctx), 200), now, in.heldForRefund && in.Direction == DirInbound); err != nil {
+		in.sourceModule, srcRef, in.refundOf, truncate(actorName(ctx), 200), now, in.heldForRefund && in.Direction == DirInbound,
+		in.StatementRef); err != nil {
 		return Payment{}, false, mapPgErr(err)
 	}
 	p, err := paymentByID(ctx, tx, pid, true)
@@ -686,233 +685,12 @@ func (s *service) paymentDetail(ctx context.Context, tx pgx.Tx, id uuid.UUID) (P
 	return p, err
 }
 
-// CancelPayment un-applies a payment, reverses its entry and marks it cancelled.
-func (s *service) CancelPayment(ctx context.Context, tid, id uuid.UUID, reason string) (Payment, error) {
-	var out Payment
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		if err := s.cancelPaymentTx(ctx, tx, tid, id, reason, Date{}); err != nil {
-			return err
-		}
-		if err := s.audit(ctx, tx, "books.payment.cancelled", "books.payment", id.String(), nil, map[string]any{"reason": reason}); err != nil {
-			return err
-		}
-		var err error
-		out, err = s.paymentDetail(ctx, tx, id)
-		return err
-	})
-	return out, err
-}
-
-// cancelPaymentTx un-applies a payment and reverses its entry; at is the business date of the cancellation (zero =
-// the payment's own date, i.e. the payment never happened).
-func (s *service) cancelPaymentTx(ctx context.Context, tx pgx.Tx, tid, id uuid.UUID, reason string, at Date) error {
-	p, err := paymentByID(ctx, tx, id, true)
-	if err != nil {
-		return err
-	}
-	if p.State == "cancelled" {
-		return nil
-	}
-	if p.AmountRefundedMinor > 0 || p.AmountForfeitedMinor > 0 {
-		return apperr.Conflict("payment_refunded", "the payment was partly refunded or forfeited; reverse those first")
-	}
-	allocs, err := allocationsOf(ctx, tx, id, true)
-	if err != nil {
-		return err
-	}
-	for _, a := range allocs {
-		if err := s.unallocateTx(ctx, tx, tid, a.ID, reason, at); err != nil {
-			return err
-		}
-	}
-	rev, err := s.reverseTx(ctx, tx, tid, p.EntryID, ReverseInput{Reason: "payment cancelled: " + reason, allowDocuments: true,
-		sourceRef: "payment:" + id.String() + ":cancel", Date: at, automated: !at.IsZero()})
-	if err != nil {
-		return err
-	}
-	if err := dateUnapplied(ctx, tx, allocs, rev.Date); err != nil {
-		return err
-	}
-	now := s.now()
-	if _, err := tx.Exec(ctx, `UPDATE books.payments SET state = 'cancelled', updated_at = $2 WHERE id = $1`, id, now); err != nil {
-		return mapPgErr(err)
-	}
-	if p.RefundOf != nil {
-		_, err = tx.Exec(ctx, `UPDATE books.payments SET amount_refunded_minor = amount_refunded_minor - $2, updated_at = $3 WHERE id = $1`,
-			*p.RefundOf, p.AmountMinor, now)
-	}
-	return mapPgErr(err)
-}
-
-// forfeitTx moves an unapplied customer advance to other income (D-051 "retain" policy).
-func (s *service) forfeitTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, p Payment, amount int64, reason string, date Date) error {
-	if amount <= 0 || amount > p.unapplied() {
-		return ErrOverAllocation.WithMessage("cannot forfeit %d of %s (unapplied %d)", amount, p.Number, p.unapplied())
-	}
-	st, err := s.settings(ctx, tid)
-	if err != nil {
-		return err
-	}
-	accs, err := accountsFor(ctx, tx, p.CompanyID, st.Accounts.ForfeitedAdvances)
-	if err != nil {
-		return err
-	}
-	if date.IsZero() || date.Before(p.Date) {
-		date = maxDate(p.Date, orDate(date, s.today()))
-	}
-	if _, err := s.postTx(ctx, tx, tid, PostInput{CompanyID: p.CompanyID, JournalCode: defaultJournalMisc, Date: date, Ref: p.Number,
-		Memo: "Forfeited customer advance " + p.Number + ": " + reason, SourceModule: sourceBooks, SourceType: "advance_forfeit",
-		SourceID: &p.ID, SourceRef: "payment:" + p.ID.String() + ":forfeit", Currency: p.Currency, Automated: true,
-		Lines: []PostLine{
-			{AccountID: p.CounterpartAccountID, Debit: amount, ContactID: p.ContactID, PartnerName: p.PartnerName, Description: p.Ref},
-			{AccountID: accs[st.Accounts.ForfeitedAdvances].ID, Credit: amount, ContactID: p.ContactID, PartnerName: p.PartnerName},
-		}}); err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `UPDATE books.payments SET amount_forfeited_minor = amount_forfeited_minor + $2, updated_at = $3 WHERE id = $1`,
-		p.ID, amount, s.now())
-	return mapPgErr(err)
-}
-
-// refundTx pays back (part of) an inbound payment from the same money account: an outbound payment linked by
-// refund_of (Dr counterpart / Cr money). Applied amounts are un-applied first when needed (newest allocations first,
-// each one whole); what they un-applied beyond the refund is applied to the same documents again (reallocate).
-func (s *service) refundTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, paymentID uuid.UUID, amount int64, ref string, date Date,
-	sourceRef, reason string, automated bool) (Payment, error) {
-	return s.refund(ctx, tx, tid, paymentID, amount, ref, date, sourceBooks, sourceRef, reason, automated, "")
-}
-
-// refundTxFrom is refundTx for automated refunds owned by another source module (payments) whose money leaves from
-// moneyCode instead of the original payment's money account when set (a lost chargeback is paid from the dispute
-// hold).
-func (s *service) refundTxFrom(ctx context.Context, tx pgx.Tx, tid uuid.UUID, paymentID uuid.UUID, amount int64, ref string, date Date,
-	sourceModule, sourceRef, reason, moneyCode string) (Payment, error) {
-	return s.refund(ctx, tx, tid, paymentID, amount, ref, date, sourceModule, sourceRef, reason, true, moneyCode)
-}
-
-func (s *service) refund(ctx context.Context, tx pgx.Tx, tid uuid.UUID, paymentID uuid.UUID, amount int64, ref string, date Date,
-	sourceModule, sourceRef, reason string, automated bool, moneyCode string) (Payment, error) {
-	if sourceRef != "" {
-		if out, ok, err := paymentWhere(ctx, tx, false, `p.source_module = $1 AND p.source_ref = $2`, sourceModule, sourceRef); err != nil || ok {
-			return out, err
-		}
-	}
-	p, err := paymentByID(ctx, tx, paymentID, true)
-	if err != nil {
-		return p, err
-	}
-	if p.Direction != DirInbound || p.State != "posted" || p.RefundOf != nil {
-		return p, apperr.Conflict("not_refundable", "only posted inbound payments can be refunded")
-	}
-	if amount <= 0 || amount > p.AmountMinor-p.AmountRefundedMinor-p.AmountForfeitedMinor {
-		return p, ErrOverAllocation.WithMessage("refund %d exceeds what remains of %s", amount, p.Number)
-	}
-	// the allocations un-applied for this refund, newest first
-	var undone []Allocation
-	if amount > p.unapplied() { // un-apply newest allocations first
-		allocs, err := allocationsOf(ctx, tx, p.ID, true)
-		if err != nil {
-			return p, err
-		}
-		need := amount - p.unapplied()
-		for i := len(allocs) - 1; i >= 0 && need > 0; i-- {
-			if err := s.unallocateTx(ctx, tx, tid, allocs[i].ID, "refund", date); err != nil {
-				return p, err
-			}
-			need -= allocs[i].AmountMinor
-			undone = append(undone, allocs[i])
-		}
-	}
-	acc, err := accountByID(ctx, tx, p.AccountID)
-	if err != nil {
-		return p, err
-	}
-	if moneyCode == "" {
-		moneyCode = acc.Code
-	}
-	cp, err := accountByID(ctx, tx, p.CounterpartAccountID)
-	if err != nil {
-		return p, err
-	}
-	out, _, err := s.recordPaymentTx(ctx, tx, tid, PaymentInput{Direction: DirOutbound, Method: p.Method, AmountMinor: amount,
-		Currency: p.Currency, Date: date, ContactID: p.ContactID, PartnerName: p.PartnerName, OrderID: p.OrderID, Ref: ref,
-		Memo: strings.TrimSpace("Refund of " + p.Number + " " + reason), AccountCode: moneyCode, CounterpartCode: cp.Code,
-		sourceModule: sourceModule, sourceRef: sourceRef, refundOf: &p.ID, automated: automated, noAllocate: true})
-	if err != nil {
-		return out, err
-	}
-	if err := dateUnapplied(ctx, tx, undone, out.Date); err != nil {
-		return out, err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE books.payments SET amount_refunded_minor = amount_refunded_minor + $2, updated_at = $3 WHERE id = $1`,
-		p.ID, amount, s.now()); err != nil {
-		return out, mapPgErr(err)
-	}
-	return out, s.reallocate(ctx, tx, tid, p.ID, undone)
-}
-
-// reallocate applies what a refund un-applied but did not pay back to the documents it un-applied it from again,
-// the last one un-applied (the oldest allocation) first. An allocation is un-applied whole, so without this a
-// partial refund of an applied payment left the rest in customer advances while the invoice showed its whole total
-// due again (BUG-0449). The new allocations are dated no earlier than the reversals of the old ones
-// (allocatePaymentTx, paymentFreedOn): on the refund's date, or the old allocations' own dates for an undated
-// refund. A document that cannot take it (no longer open) is skipped and the rest stays unapplied on the payment.
-func (s *service) reallocate(ctx context.Context, tx pgx.Tx, tid, paymentID uuid.UUID, undone []Allocation) error {
-	for i := len(undone) - 1; i >= 0; i-- {
-		p, err := paymentByID(ctx, tx, paymentID, true)
-		if err != nil || p.unapplied() <= 0 {
-			return err
-		}
-		inv, err := invoiceByID(ctx, tx, undone[i].InvoiceID, true)
-		if err != nil {
-			return err
-		}
-		if (inv.State != InvPosted && inv.State != InvPartial) || inv.Currency != p.Currency {
-			continue
-		}
-		if amt := min(p.unapplied(), inv.amountDue()); amt > 0 {
-			if err := s.allocatePaymentTx(ctx, tx, tid, p.ID, inv.ID, amt); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// RefundPayment refunds an inbound payment (POST /payments/{id}/refund).
-func (s *service) RefundPayment(ctx context.Context, tid, id uuid.UUID, amount int64, ref, reason string, date Date) (Payment, error) {
-	var out Payment
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		if amount == 0 {
-			p, err := paymentByID(ctx, tx, id, false)
-			if err != nil {
-				return err
-			}
-			amount = p.AmountMinor - p.AmountRefundedMinor - p.AmountForfeitedMinor
-		}
-		var err error
-		if out, err = s.refundTx(ctx, tx, tid, id, amount, ref, date, "", reason, false); err != nil {
-			return err
-		}
-		return s.audit(ctx, tx, "books.payment.refunded", "books.payment", id.String(), nil,
-			map[string]any{"refund": out.Number, "amount_minor": amount, "reason": reason})
-	})
-	return out, err
-}
-
 // ListPayments lists payments.
 func (s *service) ListPayments(ctx context.Context, tid uuid.UUID, f PaymentFilter) ([]Payment, error) {
-	var out []Payment
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, f.CompanyID)
-		if err != nil {
-			return err
-		}
-		f.CompanyID = c.ID
-		out, err = listPayments(ctx, tx, f)
-		return err
+	return companyList(ctx, s, tid, f.CompanyID, func(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]Payment, error) {
+		f.CompanyID = id
+		return listPayments(ctx, tx, f)
 	})
-	return out, err
 }
 
 // GetPayment returns a payment with its allocations.

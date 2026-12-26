@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
 import { BILLING_CARD_CONTINGENCY_FLAG, aiChatsFor, billing, billingKeys, cardOffered, confirmationLink, conversationLabel, currentModules, currentTiers, isModular, packRefundable, tierOfItem, tokenState, usablePayProviders } from './billing'
 import type { CardContingency, PayProvider, Plan, TokenLedgerRow } from './billing'
-import { HOLDER_ACCOUNTS, isRevenueHolder, ops } from './ops'
+import { HOLDER_ACCOUNTS, RAIL_ACCOUNTS, isRevenueHolder, ops, type RevenueParams, type TaxSummaryParams } from './ops'
 import type { ContingencyPanel } from './ops'
 
 type Call = { url: string; init: RequestInit }
@@ -42,7 +42,7 @@ describe('billing: the payer chooses bKash or Nagad (2026-12-02)', () => {
 
   it('shows a pay button per usable provider, default first', () => {
     const p = (name: PayProvider['name'], usable: boolean, def = false): PayProvider => ({
-      name, label: name, label_bn: name, account_label: name, holder: 'patihash', holder_entity: 'Lumetrix · Owletly team',
+      name, label: name, label_bn: name, account_label: name, holder_entity: 'Lumetrix · Owletly team',
       default: def, enabled: usable, ready: true, usable, mode: 'simulator',
     })
     expect(usablePayProviders({ pay_providers: [p('nagad', true), p('bkash', true, true)] }).map((x) => x.name)).toEqual(['bkash', 'nagad'])
@@ -51,12 +51,27 @@ describe('billing: the payer chooses bKash or Nagad (2026-12-02)', () => {
   })
 })
 
-describe('revenue levels: accounts and holders', () => {
-  it('maps every settlement account to one holder', () => {
-    expect(HOLDER_ACCOUNTS.patihash).toEqual(['bkash', 'nagad'])
-    expect(HOLDER_ACCOUNTS.lumetrix).toEqual(['stripe'])
-    expect(isRevenueHolder('patihash')).toBe(true)
+describe('revenue levels: accounts, rails and the one holder (ADR-0028)', () => {
+  it('maps every settlement account to Lumetrix and every rail to its accounts', () => {
+    expect(HOLDER_ACCOUNTS.lumetrix).toEqual(['bkash', 'nagad', 'stripe'])
+    expect(RAIL_ACCOUNTS.bkash).toEqual(['bkash', 'nagad'])
+    expect(RAIL_ACCOUNTS.stripe).toEqual(['stripe'])
+    expect(isRevenueHolder('lumetrix')).toBe(true)
+    expect(isRevenueHolder('acme')).toBe(false) // the holder D-1675 removed, or any other id: servers answer such a ?holder with 400
     expect(isRevenueHolder('bkash')).toBe(false) // a pre-2026-12-02 server's account id
+  })
+
+  it('types the legacy ?holder=<account id> filter the same way on the revenue and the tax-summary queries', () => {
+    // the server reads any of the three settlement accounts as the account filter (contracts.HolderOfAccount), so
+    // both query types accept Nagad too; a typo in either would fail this file's typecheck
+    const legacy: Array<[RevenueParams['holder'], TaxSummaryParams['holder']]> = [
+      ['bkash', 'bkash'],
+      ['nagad', 'nagad'],
+      ['stripe', 'stripe'],
+      ['lumetrix', 'lumetrix'],
+    ]
+    expect(legacy.every(([r, t]) => r === t)).toBe(true)
+    expect(legacy.map(([r]) => r).filter((h) => h !== 'lumetrix')).toEqual(HOLDER_ACCOUNTS.lumetrix)
   })
 })
 

@@ -5,16 +5,41 @@ import { Construction, Search } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type IntegrationsView, type MaintenanceInput, type MaintenanceView } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, DateTime, Field, Input, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, Switch, Textarea, useToast, type Column, type HealthStatus } from '@owletly/ui'
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  ConfirmDialog,
+  DataTable,
+  DateTime,
+  Field,
+  Input,
+  KeyValue,
+  PageContainer,
+  PageHeader,
+  SectionCard,
+  Skeleton,
+  StatusPill,
+  Switch,
+  Textarea,
+  TextareaField,
+  useToast,
+  type Column,
+  type HealthStatus,
+} from '@owletly/ui'
 import { AuditTrail } from '../components/AuditTrail'
 import { ModuleName } from '../components/ModuleName'
-import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
+import { PageSkeleton, ProblemNotice, SectionTitle, TitledSection } from '../components/QueryState'
 import { NO_PERMISSION, useCan } from '../lib/access'
 import { paymentCell } from '../lib/billing'
 import { count, seconds } from '../lib/format'
 import { COMPONENT_LABEL, ComponentPill } from '../lib/status'
+import { AIDeploymentCard } from './system/AIDeploymentCard'
+import { PlatformCredentialsPanel } from './system/PlatformCredentialsPanel'
+import { TrainingExportCard } from './system/TrainingExportCard'
 
-/** Versions, uptime, dependencies, maintenance mode, ports, metrics and integration modes. */
+/** Versions, uptime, dependencies, the AI deployment, maintenance mode, ports, metrics, platform credential presence and integration modes. */
 export function SystemPage() {
   const q = useOwletlyQuery(opsKeys.system(), (c, { signal }) => ops.system(c, { signal }), { refetchInterval: 15_000 })
   const { hash } = useLocation()
@@ -38,25 +63,22 @@ export function SystemPage() {
       ) : (
         <div className="flex flex-col gap-8">
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader title="Owletly API" description="This replica of owletly-core." />
-              <CardBody>
-                <KeyValue
-                  items={[
-                    { label: 'Version', value: s.info.version, mono: true, copy: s.info.version },
-                    { label: 'Environment', value: s.info.env },
-                    { label: 'Role', value: s.info.role },
-                    { label: 'Go', value: s.info.go_version, mono: true },
-                    { label: 'Started', value: <DateTime value={s.info.started_at} format="datetime" /> },
-                    { label: 'Uptime', value: seconds(s.uptime_seconds) },
-                    { label: 'Event relay', value: s.relay_mode ?? null },
-                    { label: 'Integrations', value: s.integrations_mode ? <Badge tone={s.integrations_mode === 'live' ? 'ok' : 'info'}>{s.integrations_mode}</Badge> : null },
-                    { label: 'Knowledge base', value: s.kb_available ? 'Mounted' : <Badge tone="degraded">Not mounted (OWLETLY_KB_DIR)</Badge> },
-                    { label: 'Modules', value: s.modules ? `${count(s.modules.length)} registered` : null },
-                  ]}
-                />
-              </CardBody>
-            </Card>
+            <SectionCard title="Owletly API" description="This replica of owletly-core.">
+              <KeyValue
+                items={[
+                  { label: 'Version', value: s.info.version, mono: true, copy: s.info.version },
+                  { label: 'Environment', value: s.info.env },
+                  { label: 'Role', value: s.info.role },
+                  { label: 'Go', value: s.info.go_version, mono: true },
+                  { label: 'Started', value: <DateTime value={s.info.started_at} format="datetime" /> },
+                  { label: 'Uptime', value: seconds(s.uptime_seconds) },
+                  { label: 'Event relay', value: s.relay_mode ?? null },
+                  { label: 'Integrations', value: s.integrations_mode ? <Badge tone={s.integrations_mode === 'live' ? 'ok' : 'info'}>{s.integrations_mode}</Badge> : null },
+                  { label: 'Knowledge base', value: s.kb_available ? 'Mounted' : <Badge tone="degraded">Not mounted (OWLETLY_KB_DIR)</Badge> },
+                  { label: 'Modules', value: s.modules ? `${count(s.modules.length)} registered` : null },
+                ]}
+              />
+            </SectionCard>
             <Card>
               <CardHeader title="Dependencies" description="Critical ones take the platform down when they fail." />
               <ul className="divide-y divide-line border-t border-line">
@@ -79,13 +101,14 @@ export function SystemPage() {
             </Card>
           </div>
 
+          <div className="grid gap-4 lg:grid-cols-2">
+            <AIDeploymentCard ai={s.ai} />
+          </div>
+
           <Maintenance initial={s.maintenance} />
 
           <div className="grid gap-8 lg:grid-cols-2">
-            <section aria-labelledby="ports-h" className="min-w-0">
-              <SectionTitle id="ports-h" description="Cross-module contracts and the module that provides each.">
-                Ports
-              </SectionTitle>
+            <TitledSection id="ports-h" className="min-w-0" title="Ports" description="Cross-module contracts and the module that provides each.">
               <div className="overflow-hidden rounded-lg border border-line bg-surface">
                 <DataTable
                   columns={[
@@ -112,9 +135,13 @@ export function SystemPage() {
                   caption="Ports"
                 />
               </div>
-            </section>
+            </TitledSection>
             <MetricsSummary />
           </div>
+
+          <PlatformCredentialsPanel />
+
+          <TrainingExportCard />
 
           <IntegrationModes />
         </div>
@@ -169,67 +196,65 @@ function Maintenance({ initial }: { initial: MaintenanceView | undefined }) {
         Maintenance mode
       </SectionTitle>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Card className={m?.active ? 'border-degraded/50' : undefined}>
-          <CardBody className="flex flex-col gap-5">
-            {!m ? (
-              <Skeleton className="h-40" />
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    {m.active ? <Badge tone="degraded" icon={<Construction />}>On now</Badge> : m.enabled ? <Badge>Window ended</Badge> : <Badge tone="ok">Off</Badge>}
-                    <span className="text-sm text-fg-muted">
-                      {m.active ? (m.until ? <>Ends <DateTime value={m.until} format="datetime" /></> : 'Until someone switches it off') : 'Merchants are being served normally.'}
-                    </span>
-                  </div>
-                  <label className="flex items-center gap-2 text-sm font-medium text-fg">
-                    <Switch checked={form.enabled} disabled={!manage} tone="ok" aria-label="Maintenance mode" onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))} />
-                    {form.enabled ? 'On' : 'Off'}
-                  </label>
+        <SectionCard className={m?.active ? 'border-degraded/50' : undefined} bodyClassName="flex flex-col gap-5">
+          {!m ? (
+            <Skeleton className="h-40" />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {m.active ? <Badge tone="degraded" icon={<Construction />}>On now</Badge> : m.enabled ? <Badge>Window ended</Badge> : <Badge tone="ok">Off</Badge>}
+                  <span className="text-sm text-fg-muted">
+                    {m.active ? (m.until ? <>Ends <DateTime value={m.until} format="datetime" /></> : 'Until someone switches it off') : 'Merchants are being served normally.'}
+                  </span>
                 </div>
-                <Field label="Message merchants see" error={fe.message ?? fe.maintenance_message} help="The detail of the 503. Say what is happening and when it ends.">
-                  <Textarea rows={2} maxLength={500} value={form.message} disabled={!manage} onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))} />
+                <label className="flex items-center gap-2 text-sm font-medium text-fg">
+                  <Switch checked={form.enabled} disabled={!manage} tone="ok" aria-label="Maintenance mode" onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))} />
+                  {form.enabled ? 'On' : 'Off'}
+                </label>
+              </div>
+              <Field label="Message merchants see" error={fe.message ?? fe.maintenance_message} help="The detail of the 503. Say what is happening and when it ends.">
+                <Textarea rows={2} maxLength={500} value={form.message} disabled={!manage} onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))} />
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Ends at (Asia/Dhaka)" help="Leave empty to keep it on until switched off." error={fe.until ?? fe.maintenance_until}>
+                  <Input type="datetime-local" value={form.until} disabled={!manage} onChange={(e) => setForm((f) => ({ ...f, until: e.target.value }))} />
                 </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Ends at (Asia/Dhaka)" help="Leave empty to keep it on until switched off." error={fe.until ?? fe.maintenance_until}>
-                    <Input type="datetime-local" value={form.until} disabled={!manage} onChange={(e) => setForm((f) => ({ ...f, until: e.target.value }))} />
-                  </Field>
-                  <Field label="Retry after (seconds)" help="Sent to clients so they back off." error={fe.retry_after_seconds ?? fe.maintenance_retry_after_seconds ?? (Number.isNaN(retry) || retry < 0 || retry > 86400 ? '0 to 86400' : undefined)}>
-                    <Input type="number" min={0} max={86400} value={form.retry} disabled={!manage} onChange={(e) => setForm((f) => ({ ...f, retry: e.target.value }))} />
-                  </Field>
-                </div>
-                {!m.guard_wired ? (
-                  <p className="rounded-md bg-degraded/10 px-3 py-2 text-xs text-fg">
-                    Only authenticated <span className="font-mono">/v1</span> requests honour maintenance on this build: the platform router does not call the ops guard yet, so public checkout pages keep serving.
-                  </p>
-                ) : null}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-fg-subtle">
-                    Keeps serving: {m.exempt_modules.join(', ')}
-                    {m.allow_platform_admins ? ', platform admins' : ''}
-                    {m.block_hooks ? '' : ', webhooks'}
-                    {m.allowed_tenant_ids.length ? `, ${m.allowed_tenant_ids.length} allow-listed tenants` : ''}.{' '}
-                    <Link to="/modules/ops?tab=settings" className="underline underline-offset-2 hover:text-fg">
-                      Change exemptions
-                    </Link>
-                  </p>
-                  <Button
-                    variant={switchingOn ? 'danger' : 'primary'}
-                    disabled={!manage || !dirty || Number.isNaN(retry) || retry < 0 || retry > 86400}
-                    title={manage ? undefined : NO_PERMISSION}
-                    onClick={() => {
-                      setReason('')
-                      setConfirmOpen(true)
-                    }}
-                  >
-                    {switchingOn ? 'Turn on maintenance' : m.enabled && !form.enabled ? 'Turn off maintenance' : 'Save maintenance'}
-                  </Button>
-                </div>
-                {save.error && !Object.keys(fe).length ? <ProblemNotice error={save.error} compact /> : null}
-              </>
-            )}
-          </CardBody>
-        </Card>
+                <Field label="Retry after (seconds)" help="Sent to clients so they back off." error={fe.retry_after_seconds ?? fe.maintenance_retry_after_seconds ?? (Number.isNaN(retry) || retry < 0 || retry > 86400 ? '0 to 86400' : undefined)}>
+                  <Input type="number" min={0} max={86400} value={form.retry} disabled={!manage} onChange={(e) => setForm((f) => ({ ...f, retry: e.target.value }))} />
+                </Field>
+              </div>
+              {!m.guard_wired ? (
+                <p className="rounded-md bg-degraded/10 px-3 py-2 text-xs text-fg">
+                  Only authenticated <span className="font-mono">/v1</span> requests honour maintenance on this build: the platform router does not call the ops guard yet, so public checkout pages keep serving.
+                </p>
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-fg-subtle">
+                  Keeps serving: {m.exempt_modules.join(', ')}
+                  {m.allow_platform_admins ? ', platform admins' : ''}
+                  {m.block_hooks ? '' : ', webhooks'}
+                  {m.allowed_tenant_ids.length ? `, ${m.allowed_tenant_ids.length} allow-listed tenants` : ''}.{' '}
+                  <Link to="/modules/ops?tab=settings" className="underline underline-offset-2 hover:text-fg">
+                    Change exemptions
+                  </Link>
+                </p>
+                <Button
+                  variant={switchingOn ? 'danger' : 'primary'}
+                  disabled={!manage || !dirty || Number.isNaN(retry) || retry < 0 || retry > 86400}
+                  title={manage ? undefined : NO_PERMISSION}
+                  onClick={() => {
+                    setReason('')
+                    setConfirmOpen(true)
+                  }}
+                >
+                  {switchingOn ? 'Turn on maintenance' : m.enabled && !form.enabled ? 'Turn off maintenance' : 'Save maintenance'}
+                </Button>
+              </div>
+              {save.error && !Object.keys(fe).length ? <ProblemNotice error={save.error} compact /> : null}
+            </>
+          )}
+        </SectionCard>
         <AuditTrail title="Maintenance and ops settings history" filter={{ resource: 'platform.module_settings', resource_id: 'ops:global' }} />
       </div>
       <ConfirmDialog
@@ -251,9 +276,7 @@ function Maintenance({ initial }: { initial: MaintenanceView | undefined }) {
           toast({ tone: form.enabled ? 'degraded' : 'ok', title: form.enabled ? 'Maintenance is on' : 'Maintenance is off' })
         }}
       >
-        <Field label="Reason" help="Recorded in the audit log.">
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Database upgrade, approved in INC-0004" />
-        </Field>
+        <TextareaField label="Reason" help="Recorded in the audit log." rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Database upgrade, approved in INC-0004" />
       </ConfirmDialog>
     </section>
   )
@@ -274,19 +297,18 @@ function MetricsSummary() {
     { id: 'value', header: 'Total', align: 'right', cell: (r) => <span className="tabular-nums text-fg">{Number.isInteger(r.value) ? count(r.value) : r.value.toFixed(3)}</span> },
   ]
   return (
-    <section aria-labelledby="metrics-h" className="min-w-0">
-      <SectionTitle
-        id="metrics-h"
-        description="Counters on this replica since it started, summed over labels."
-        aside={<Input aria-label="Filter metrics" size="sm" placeholder="shield_" value={needle} onChange={(e) => setNeedle(e.target.value)} leading={<Search className="size-4" />} className="w-full sm:w-44" />}
-      >
-        Metrics
-      </SectionTitle>
+    <TitledSection
+      id="metrics-h"
+      className="min-w-0"
+      title="Metrics"
+      description="Counters on this replica since it started, summed over labels."
+      aside={<Input aria-label="Filter metrics" size="sm" placeholder="shield_" value={needle} onChange={(e) => setNeedle(e.target.value)} leading={<Search className="size-4" />} className="w-full sm:w-44" />}
+    >
       {q.isError ? <ProblemNotice error={q.error} onRetry={() => void q.refetch()} compact className="mb-3" /> : null}
       <div className="max-h-[420px] overflow-auto rounded-lg border border-line bg-surface owletly-scroll">
         <DataTable columns={columns} rows={rows} getRowId={(r) => r.name} loading={q.isPending} density="compact" stickyHeader empty={needle ? `No metric contains “${needle}”.` : 'No samples yet.'} caption="Metric totals" />
       </div>
-    </section>
+    </TitledSection>
   )
 }
 

@@ -1,7 +1,8 @@
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import type { Page, ProblemError, OwletlyClient } from '@owletly/sdk'
-import { closer, closerKeys, type Conversation, type ConversationListParams, type Message } from '@owletly/sdk/modules/closer'
-import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { useQueryClient } from '@tanstack/react-query'
+import type { ProblemError, OwletlyClient } from '@owletly/sdk'
+import { closer, closerKeys, type Conversation, type ConversationListParams } from '@owletly/sdk/modules/closer'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { usePagedQuery } from '@owletly/ui/query'
 
 const LIST_POLL_MS = 15_000
 const THREAD_POLL_MS = 8_000
@@ -14,12 +15,7 @@ export function useOverview() {
 }
 
 export function useConversations(params: ConversationListParams) {
-  const client = useOwletlyClient()
-  return useInfiniteQuery<Page<Conversation>, ProblemError, InfiniteData<Page<Conversation>>, ReturnType<typeof closerKeys.conversations>, string | null>({
-    queryKey: closerKeys.conversations(params),
-    queryFn: ({ pageParam, signal }) => closer.listConversations(client, { ...params, limit: 40, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (last) => last.next_cursor,
+  return usePagedQuery(closerKeys.conversations(params), (c, cursor, signal) => closer.listConversations(c, { ...params, limit: 40, cursor }, { signal }), {
     refetchInterval: LIST_POLL_MS,
   })
 }
@@ -32,12 +28,7 @@ export function useConversation(id: string | undefined) {
 }
 
 export function useMessages(id: string | undefined) {
-  const client = useOwletlyClient()
-  return useInfiniteQuery<Page<Message>, ProblemError, InfiniteData<Page<Message>>, ReturnType<typeof closerKeys.messages>, string | null>({
-    queryKey: closerKeys.messages(id ?? ''),
-    queryFn: ({ pageParam, signal }) => closer.listMessages(client, id!, { limit: 50, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (last) => last.next_cursor,
+  return usePagedQuery(closerKeys.messages(id ?? ''), (c, cursor, signal) => closer.listMessages(c, id!, { limit: 50, cursor }, { signal }), {
     enabled: Boolean(id),
     refetchInterval: pollUnlessGone,
   })

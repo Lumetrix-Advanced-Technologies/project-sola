@@ -3,15 +3,10 @@
 package channel
 
 import (
-	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -56,8 +51,9 @@ const MetaGraphVersion = metaapi.GraphPin
 // topic (App Dashboard, go-live step in meta.md).
 var PageWebhookFields = []string{"messages", "messaging_postbacks", "messaging_referrals", "message_deliveries", "message_reads", "feed"}
 
-// MetaApp is owletly's Meta app (closer settings: meta_app_id, meta_app_secret, meta_login_config_id,
-// whatsapp_signup_config_id; graph_api_base_url / graph_api_version).
+// MetaApp is Owletly's Meta app: the id and secret from the server environment (OWLETLY_META_APP_ID /
+// OWLETLY_META_APP_SECRET, D-1676, read once into the integrations hub), the configuration ids from connect's public
+// extras or closer's settings (meta_login_config_id, whatsapp_signup_config_id), graph_api_base_url / graph_api_version.
 type MetaApp struct {
 	AppID            string
 	AppSecret        string
@@ -219,38 +215,17 @@ type metaGraphLive struct {
 // NewMetaGraph builds the live onboarding adapter. cfg.BaseURL overrides the Graph base (tests).
 func NewMetaGraph(app MetaApp, cfg ikit.Config) (MetaGraph, error) {
 	if !app.Ready() {
-		return nil, apperr.Unprocessable(CodeMetaNotConfigured, "Owletly's Meta app is not configured (closer settings meta_app_id and meta_app_secret)")
+		return nil, apperr.Unprocessable(CodeMetaNotConfigured, "Owletly's Meta app is not configured (set OWLETLY_META_APP_ID and OWLETLY_META_APP_SECRET in the server .env)")
 	}
-	g := &metaGraphLive{app: app, base: strings.TrimRight(strings.TrimSpace(app.GraphBase), "/"), ver: strings.TrimSpace(app.GraphVersion),
-		http: cfg.HTTP, clk: cfg.Clock}
-	if cfg.BaseURL != "" {
-		g.base = strings.TrimRight(cfg.BaseURL, "/")
+	base, ver, err := metaapi.Endpoint("meta", app.GraphBase, cfg.BaseURL, app.GraphVersion, MetaGraphVersion, "v26.0")
+	if err != nil {
+		return nil, err
 	}
-	if g.base == "" {
-		g.base = DefaultGraphBase
-	}
-	if g.ver == "" {
-		g.ver = MetaGraphVersion
-	}
-	if !ValidGraphBase(g.base) {
-		return nil, ikit.NotConfigured("meta", "graph_api_base must be an https URL")
-	}
-	if !ValidGraphVersion(g.ver) {
-		return nil, ikit.NotConfigured("meta", "graph_api_version must look like v26.0")
-	}
+	g := &metaGraphLive{app: app, base: base, ver: ver, http: cfg.HTTP, clk: cfg.ClockOrReal()}
 	if g.http == nil {
 		g.http = ikit.DefaultHTTPClient()
 	}
-	if g.clk == nil {
-		g.clk = clock.Real{}
-	}
 	return g, nil
-}
-
-func (g *metaGraphLive) proof(token string) string {
-	m := hmac.New(sha256.New, []byte(g.app.AppSecret))
-	m.Write([]byte(token))
-	return hex.EncodeToString(m.Sum(nil))
 }
 
 // call sends one Graph request. token "" = no user/page token (the query carries the app credentials).
@@ -259,50 +234,37 @@ func (g *metaGraphLive) call(ctx context.Context, method, path string, q url.Val
 		q = url.Values{}
 	}
 	if token != "" && g.app.AppSecret != "" {
-		q.Set("appsecret_proof", g.proof(token))
+		q.Set("appsecret_proof", metaapi.Proof(g.app.AppSecret, token))
 	}
 	u := g.base + "/" + g.ver + "/" + strings.TrimLeft(path, "/")
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		rd = bytes.NewReader(b)
+	hdr := map[string]string{}
+	if token != "" {
+		hdr["Authorization"] = "Bearer " + token
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, rd)
+	req, err := ikit.NewRequest(ctx, ikit.Request{Method: method, URL: u, JSON: body, Accept: ikit.JSONType, Header: hdr})
 	if err != nil {
 		return errors.New("meta: building the request failed")
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := g.http.Do(req)
+	resp, err := ikit.Do(g.http, req, 2<<20)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return ikit.Unavailable("meta", redactURLError(err))
+		return ikit.Unavailable("meta", ikit.RedactURL(err))
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
+	if resp.ReadErr != nil {
 		return ikit.Unavailable("meta", errors.New("reading the response failed"))
 	}
-	if resp.StatusCode >= 300 {
-		return mapGraphError("meta", resp.StatusCode, b)
+	if resp.Status >= 300 {
+		return mapGraphError("meta", resp.Status, resp.Body)
 	}
-	if out == nil || len(b) == 0 {
+	if out == nil || len(resp.Body) == 0 {
 		return nil
 	}
-	if err := json.Unmarshal(b, out); err != nil {
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return apperr.Unprocessable(CodeRejected, "meta: unreadable response")
 	}
 	return nil
@@ -404,21 +366,18 @@ func (g *metaGraphLive) DebugToken(ctx context.Context, token string) (MetaToken
 	appToken := g.app.AppID + "|" + g.app.AppSecret
 	// the app token is the bearer; appsecret_proof is not used with app tokens
 	u := g.base + "/" + g.ver + "/debug_token?" + url.Values{"input_token": {token}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := ikit.NewRequest(ctx, ikit.Request{Method: http.MethodGet, URL: u, Header: map[string]string{"Authorization": "Bearer " + appToken}})
 	if err != nil {
 		return MetaTokenInfo{}, errors.New("meta: building the request failed")
 	}
-	req.Header.Set("Authorization", "Bearer "+appToken)
-	resp2, err := g.http.Do(req)
+	r, err := ikit.Do(g.http, req, 1<<20)
 	if err != nil {
-		return MetaTokenInfo{}, ikit.Unavailable("meta", redactURLError(err))
+		return MetaTokenInfo{}, ikit.Unavailable("meta", ikit.RedactURL(err))
 	}
-	defer resp2.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp2.Body, 1<<20))
-	if resp2.StatusCode >= 300 {
-		return MetaTokenInfo{}, mapGraphError("meta", resp2.StatusCode, b)
+	if r.Status >= 300 {
+		return MetaTokenInfo{}, mapGraphError("meta", r.Status, r.Body)
 	}
-	if err := json.Unmarshal(b, &resp); err != nil {
+	if err := json.Unmarshal(r.Body, &resp); err != nil {
 		return MetaTokenInfo{}, apperr.Unprocessable(CodeRejected, "meta: unreadable debug_token response")
 	}
 	d := resp.Data

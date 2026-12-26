@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -28,7 +29,7 @@ import (
 // ChannelLocation is one connection's channel-held stock, presented as a stock location.
 type ChannelLocation struct {
 	ConnectionID uuid.UUID          `json:"connection_id"`
-	Platform     string             `json:"platform"`
+	Platform     commerce.Platform  `json:"platform"`
 	Name         string             `json:"name"` // "Amazon fulfilment (FBA)"
 	Lines        []ChannelStockLine `json:"lines"`
 }
@@ -41,7 +42,7 @@ type ChannelStockLine struct {
 	ExternalSKU       string     `json:"external_sku,omitempty"`
 	Title             string     `json:"title,omitempty"`
 	Qty               *qty.Qty   `json:"qty,omitempty"` // nil: not known yet
-	Source            string     `json:"source,omitempty"`
+	Source            string     `json:"source,omitempty" ts:"'' | 'channel' | 'order' | 'owner'"`
 	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
 }
 
@@ -97,13 +98,11 @@ func (s *service) RefreshChannelStock(ctx context.Context, tid, connID uuid.UUID
 	if err := s.liveRead(ctx, tid, c); err != nil {
 		return ChannelLocation{}, err
 	}
-	var links []Link
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		links, err = collectLinks(tx.Query(ctx, `SELECT `+linkCols+` FROM connect.listing_links WHERE connection_id=$1 AND channel_held
-			ORDER BY id LIMIT 500`, connID))
-		return err
-	}); err != nil {
+	links, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]Link, error) {
+		return collectLinks(tx.Query(ctx, `SELECT `+linkCols+` FROM connect.listing_links WHERE connection_id=$1 AND channel_held
+		ORDER BY id LIMIT 500`, connID))
+	})
+	if err != nil {
 		return ChannelLocation{}, err
 	}
 	if len(links) > 0 {
@@ -193,20 +192,13 @@ func (s *service) ChannelStockHistory(ctx context.Context, tid, linkID uuid.UUID
 		if _, err := getLink(ctx, tx, linkID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, link_id, before_qty, after_qty, reason, actor, created_at FROM connect.channel_stock_corrections
+		var err error
+		out, err = db.AllOrEmpty(ctx, tx, func(row pgx.Row) (c ChannelStockCorrection, err error) {
+			err = row.Scan(&c.ID, &c.LinkID, &c.BeforeQty, &c.AfterQty, &c.Reason, &c.Actor, &c.CreatedAt)
+			return c, err
+		}, `SELECT id, link_id, before_qty, after_qty, reason, actor, created_at FROM connect.channel_stock_corrections
 			WHERE link_id=$1 ORDER BY created_at DESC, id DESC LIMIT 200`, linkID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var c ChannelStockCorrection
-			if err := rows.Scan(&c.ID, &c.LinkID, &c.BeforeQty, &c.AfterQty, &c.Reason, &c.Actor, &c.CreatedAt); err != nil {
-				return err
-			}
-			out = append(out, c)
-		}
-		return rows.Err()
+		return err
 	})
 	return out, err
 }
@@ -235,72 +227,41 @@ func getLinkForUpdate(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Link, error
 // --- HTTP ---------------------------------------------------------------------------------------------------------
 
 func (m *Module) getChannelStock(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	v, err := m.svc.ChannelStock(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) refreshChannelStock(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	v, err := m.svc.RefreshChannelStock(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) putChannelStock(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Qty    int64  `json:"qty"`
 		Reason string `json:"reason"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	v, err := m.svc.CorrectChannelStock(r.Context(), tid, id, in.Qty, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) channelStockHistory(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	v, err := m.svc.ChannelStockHistory(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }

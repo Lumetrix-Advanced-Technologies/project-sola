@@ -2,7 +2,8 @@
 
 > Status: **Living** · Owner: Ops · Created 2026-11-18 · Severity matrix and examples:
 > [`../logbook/incidents/README.md`](../logbook/incidents/README.md) · Postmortem template: [`../logbook/incidents/TEMPLATE.md`](../logbook/incidents/TEMPLATE.md)
-> Tooling: ops console incidents (`/ops/v1/incidents`, table `platform.incidents`, codes `INC-NNNN`)
+> Tooling: ops console incidents (`/ops/v1/incidents`, table `platform.incidents`, codes `INC-NNNN`) · Who is on duty, the
+> escalation chain, the status page and the game day: [on call](on-call.md) (beta E12, D-1692)
 
 Contents: 1 Principles · 2 Roles · 3 Severity and response times · 4 The first 15 minutes · 5 Working the incident ·
 6 Communication · 7 Tools in the ops console · 8 Special cases · 9 Closing · 10 Rehearsal
@@ -20,7 +21,7 @@ Contents: 1 Principles · 2 Roles · 3 Severity and response times · 4 The firs
 
 ## 2. Roles
 
-| Role | Responsibility | Who (until the on-call rotation exists, H1 roadmap) |
+| Role | Responsibility | Who ([on call §2](on-call.md#2-the-rota) names the primary, the backup and the sponsor per week) |
 |---|---|---|
 | **Incident commander (IC)** | Owns classification, decisions, delegation, the timeline and the end of the incident. Does **not** debug. | Ops lead, or the first senior engineer who acknowledges |
 | **Operations lead / responder** | Hands on keyboard: diagnoses, applies mitigations, reports findings to the IC every few minutes | On-call engineer; module owner for the affected module |
@@ -49,7 +50,7 @@ higher priority in those windows, and freeze risky deploys before Eid, Pohela Bo
 
 | Minute | Action |
 |---|---|
-| 0–2 | **Acknowledge** the alert or report. Say in the incident channel: "I am IC for this." |
+| 0–2 | **Acknowledge** the alert or report. For an alert that is a **silence with your name** on the alert's name (Alertmanager UI or `amtool silence add`; it stops the escalation to the backup and the sponsor, [on call §4](on-call.md#4-the-critical-escalation-chain)). Say in the incident channel: "I am IC for this." |
 | 2–5 | **Open the incident** in the ops console: title in plain words (what merchants see), severity (round **up** when unsure), module(s). The console allocates `INC-NNNN`. Post the code. |
 | 5–8 | **Assess impact:** which tenants, which flows (checkout? replies? posting? calls?), since when, is money or personal data involved? Check: ops dashboards, error rate and latency, relay lag, jobs, dead letters, provider status pages, last deploys and settings/flag changes (`platform.audit_log`, newest first). |
 | 8–12 | **Mitigate:** the cheapest reversible lever first — revert the last deploy or settings change, switch the flag off, engage the narrowest kill switch ([`kill-switch.md`](kill-switch.md)), scale workers, fail over. Do not wait for the root cause. |
@@ -82,8 +83,9 @@ Security lead and counsel agree the wording.
 ## 6. Communication
 
 **Cadence:** per §3. **Channels:** an internal incident channel (single source); merchant notification via the
-console banner and the merchant WhatsApp/Messenger channel in Bengali and English; a status page when one exists
-(roadmap).
+console banner and the merchant WhatsApp/Messenger channel in Bengali and English; the public status page
+`https://status.<domain>` ([on call §5](on-call.md#5-the-status-page-statusdomain)): `deploy/prod/status/notice.sh set
+"<title>" "<text>"` at minute 12-15 at the latest, updated at the cadence above, `clear` at resolution.
 
 Template (copy, fill, send in both languages):
 
@@ -127,9 +129,10 @@ If the ops console itself is down, use the break-glass CLI/SQL in [`kill-switch.
 | **Meta webhook ingestion failing** | Keep acknowledging with `200` and persist raw payloads; if Meta disabled the subscription, re-subscribe; replay from persisted payloads. |
 | **Mass false-positive fraud decisions** | Revert shield settings (audited history), set `new_customer_policy = auto`, kill-switch shield only if still harmful; re-assess affected orders; contact affected merchants; check for the cause class (settings push, telemetry outage, pepper rotation). |
 | **LLM misbehaviour (wrong prices, prompt injection)** | Flag to force deterministic mode; kill-switch `closer` automated replies; review conversations; add the case to the evaluation set (ai.md §6). |
-| **Secret leaked (JWT, pepper, link secret, provider keys)** | SEV2. Rotate with `kid` / `pepper_version`, revoke sessions, review access logs, check Git history and CI logs. |
+| **Secret leaked (JWT, pepper, link secret, provider keys)** | SEV2. JWT: `deploy/prod/secrets/secrets.sh rotate jwt`, restart core-api and core-worker (new tokens carry the new `kid`; the leaked key keeps verifying for the 12 h overlap — on a confirmed leak skip the overlap: `secrets.sh retire jwt` straight after the rotate, every session re-logs in). Pepper: `secrets.sh rotate pepper`, restart, ops action `crm.rewrap_pepper` until `remaining` is 0, `secrets.sh retire pepper` ([accounts-and-secrets](accounts-and-secrets.md) §5 on what the network ledger loses). Link secret: the old value to `OWLETLY_LINK_SECRET_PREVIOUS`. Provider keys: revoke at the provider first. Then `secrets.sh encrypt` and commit, the new values into Bitwarden, review access logs, check Git history and CI logs. |
 | **Provider outage** | Confirm on the provider's status page, rely on retries, communicate ETA; use a per-tenant switch only if retries cause harm. |
 | **Database failover/restore** | Follow the managed-service procedure; after recovery verify `schema_migrations`, outbox drain, jobs, and data written in the last minutes (RPO ≤ 5 min). |
+| **Production server lost or unreachable** (self-managed stack, ADR-0026) | SEV1. Two people decide. **Fence the old server first** (stop its stack or power it off at the provider), then on the warm standby `deploy/prod/standby/standby.sh promote --confirm`, change the DNS records it prints (TTL 300 s), `setup.sh watch`, tell merchants (§6): [backups](backups.md) §8. Lost: at most the last 15 minutes of an active database. Then build a new standby (backups §7). A wrong migration or a bulk delete with the server intact is a restore to the second before it instead: backups §6.2. |
 
 ## 9. Closing
 
@@ -147,3 +150,9 @@ Run a **game day** each quarter and before each major launch (festival season): 
 README (for example "Meta webhook backlog" or "dead letters in books consumers"), run it against staging with
 simulators ([`integrations-simulator.md`](integrations-simulator.md) §8), time acknowledgement, mitigation and communication, then
 record what the runbooks lacked. New engineers shadow one game day before joining the on-call rotation.
+
+The **scripted game day** (beta E12) plays the two SEV1 scenarios that exercise this runbook's clock on the
+workstation rehearsal stack: `deploy/prod/rehearse.sh gameday` — an acknowledged critical alert that escalates to
+nobody, and an unacknowledged one that reaches the backup and the sponsor while the status page shows the outage —
+and records every timing ([on call §6](on-call.md#6-the-game-day)). Run it too whenever the escalation addresses or
+delays change.

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +13,7 @@ func lookup(m map[string]string) func(string) (string, bool) {
 
 func TestDefaultsAreValidDev(t *testing.T) {
 	c, err := FromLookup(lookup(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !c.IsDev() || !c.Simulated() || c.HTTPAddr != ":8080" || c.NATSURL != "" {
 		t.Fatalf("defaults %+v", c)
 	}
@@ -25,9 +24,7 @@ func TestParsing(t *testing.T) {
 		"OWLETLY_ENV": "TEST", "OWLETLY_CORS_ORIGINS": " http://a.test , http://b.test ,", "OWLETLY_WORKER_CONCURRENCY": "3",
 		"OWLETLY_SHUTDOWN_TIMEOUT": "5s", "OWLETLY_PUBLIC_BASE_URL": "https://pay.owletly.test/", "OWLETLY_INTEGRATIONS_MODE": "LIVE",
 	}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if c.Env != EnvTest || len(c.CORSOrigins) != 2 || c.CORSOrigins[1] != "http://b.test" || c.WorkerConcurrency != 3 ||
 		c.ShutdownTimeout != 5*time.Second || c.PublicBaseURL != "https://pay.owletly.test" || c.Simulated() {
 		t.Fatalf("%+v", c)
@@ -165,9 +162,7 @@ func TestCORSCredentialOriginsProdDefault(t *testing.T) {
 	m := prodEnv()
 	m["OWLETLY_ENV"] = "PROD"
 	c, err := FromLookup(lookup(m))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(c.CORSCredentialOrigins) != 0 {
 		t.Fatalf("prod default credential origins %v", c.CORSCredentialOrigins)
 	}
@@ -239,9 +234,8 @@ func TestProdSimulatorNeedsTheAlphaAcknowledgement(t *testing.T) {
 // The alpha acknowledgement never relaxes the secrets: every dev default is refused on prod + simulator too.
 func TestAlphaRefusesEveryDevDefault(t *testing.T) {
 	alpha := with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")
-	if _, err := FromLookup(lookup(alpha)); err != nil {
-		t.Fatalf("valid alpha configuration refused: %v", err)
-	}
+	_, err := FromLookup(lookup(alpha))
+	must.NoErr(t, err, "valid alpha configuration refused")
 	cases := map[string]map[string]string{
 		"OWLETLY_JWT_SECRET":        with(alpha, "OWLETLY_JWT_SECRET", DevJWTSecret),
 		"OWLETLY_PII_PEPPER":        with(alpha, "OWLETLY_PII_PEPPER", DevPIIPepper),
@@ -300,6 +294,33 @@ func TestOperatorMFAAndOpsNetwork(t *testing.T) {
 	}
 	if _, err := FromLookup(lookup(map[string]string{"OWLETLY_OPS_MAX_ADMINS": "0"})); err == nil {
 		t.Fatal("OWLETLY_OPS_MAX_ADMINS=0 accepted")
+	}
+}
+
+// E3 / E5: OWLETLY_GATE_CONSOLE is the edge switch Caddy reads; core parses the same value. Default on; off is refused
+// while the alpha acknowledgement is set in prod (the alpha admits allow-listed testers only, A-14).
+func TestGateConsole(t *testing.T) {
+	c, err := FromLookup(lookup(nil))
+	if err != nil || !c.ConsoleGated() {
+		t.Fatalf("default: %q %v", c.GateConsole, err)
+	}
+	if c, err := FromLookup(lookup(map[string]string{"OWLETLY_GATE_CONSOLE": " OFF "})); err != nil || c.ConsoleGated() {
+		t.Fatalf("dev off: %q %v", c.GateConsole, err)
+	}
+	if _, err := FromLookup(lookup(map[string]string{"OWLETLY_GATE_CONSOLE": "yes"})); err == nil || !strings.Contains(err.Error(), "OWLETLY_GATE_CONSOLE must be on|off") {
+		t.Fatalf("bad value accepted: %v", err)
+	}
+	// the alpha (prod, simulator, OWLETLY_ALPHA=1) must keep the gate on
+	alpha := with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")
+	if _, err := FromLookup(lookup(with(alpha, "OWLETLY_GATE_CONSOLE", "off"))); err == nil || !strings.Contains(err.Error(), "OWLETLY_ALPHA set") {
+		t.Fatalf("alpha with the console ungated accepted: %v", err)
+	}
+	if c, err := FromLookup(lookup(with(alpha, "OWLETLY_GATE_CONSOLE", "on"))); err != nil || !c.ConsoleGated() {
+		t.Fatalf("alpha gated: %q %v", c.GateConsole, err)
+	}
+	// graduated (live mode, OWLETLY_ALPHA unset): off is the public beta
+	if c, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_GATE_CONSOLE", "off"))); err != nil || c.ConsoleGated() {
+		t.Fatalf("public beta ungated: %q %v", c.GateConsole, err)
 	}
 }
 
@@ -410,9 +431,7 @@ func TestConsoleBaseURL(t *testing.T) {
 // tests and a disposable rehearsal are exempt.
 func TestUnreachableURL(t *testing.T) {
 	alpha, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rehearsal := alpha
 	rehearsal.PublicBaseURL, rehearsal.PublicAPIURL = "https://pay.owletly.test:18443", "https://api.owletly.test:18443"
 	for _, tc := range []struct {
@@ -431,6 +450,107 @@ func TestUnreachableURL(t *testing.T) {
 	} {
 		if got := tc.c.UnreachableURL(tc.raw); got != tc.want {
 			t.Errorf("%s %q: %v, want %v", tc.c.PublicBaseURL, tc.raw, got, tc.want)
+		}
+	}
+}
+
+// OWLETLY_JWT_SECRET as a ring (beta E10, D-1687): "<kid>:<secret>,<old kid>:<old secret>" is accepted and its ids
+// are readable; every entry is held to the bar of a secret; a malformed ring is refused without echoing a value.
+func TestJWTSecretRing(t *testing.T) {
+	env := with(prodEnv(), "OWLETLY_JWT_SECRET", "k2:"+strings.Repeat("n", 40)+",k1:"+strings.Repeat("o", 40))
+	c, err := FromLookup(lookup(env))
+	must.NoErr(t, err, "ring refused")
+	if got := strings.Join(c.JWTKeyIDs(), ","); got != "k2,k1" {
+		t.Fatalf("key ids = %s", got)
+	}
+	if got := strings.Join(FromLookupMust(t, prodEnv()).JWTKeyIDs(), ","); got != "" {
+		t.Fatalf("a plain secret has the empty id, got %q", got)
+	}
+	cases := map[string]map[string]string{
+		"entry 2 must be at least 32 characters": with(prodEnv(), "OWLETLY_JWT_SECRET", "k2:"+strings.Repeat("n", 40)+",k1:short"),
+		"repeats the id k1":                      with(prodEnv(), "OWLETLY_JWT_SECRET", "k1:"+strings.Repeat("n", 40)+",k1:"+strings.Repeat("o", 40)),
+		"is not <kid>:<secret>":                  with(prodEnv(), "OWLETLY_JWT_SECRET", "k2:"+strings.Repeat("n", 40)+",bare"),
+		"refusing dev secrets":                   with(prodEnv(), "OWLETLY_JWT_SECRET", "k2:"+strings.Repeat("n", 40)+",k1:"+DevJWTSecret),
+		"no ring may repeat a secret":            with(prodEnv(), "OWLETLY_JWT_SECRET", "k2:"+strings.Repeat("n", 40)+",k1:"+strings.Repeat("n", 40)),
+	}
+	for want, env := range cases {
+		_, err := FromLookup(lookup(env))
+		want = strings.ReplaceAll(want, "<kid>", "<id>")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v", want, err)
+		}
+		if err != nil && strings.Contains(err.Error(), strings.Repeat("n", 40)) {
+			t.Errorf("%s: the error echoes a secret", want)
+		}
+	}
+}
+
+// OWLETLY_PII_PEPPER as a ring (ADR-0010 §4): the first entry is the current pepper and its id the pepper_version;
+// a plain value is version 1; retired versions stay readable through PepperFor; versions are integers, distinct.
+func TestPIIPepperRing(t *testing.T) {
+	newP, oldP := strings.Repeat("P", 40), strings.Repeat("Q", 40)
+	c := FromLookupMust(t, with(prodEnv(), "OWLETLY_PII_PEPPER", "2:"+newP+",1:"+oldP))
+	if c.PIIPepper != newP || c.PIIPepperVersion != 2 || len(c.PIIPeppers) != 2 {
+		t.Fatalf("current pepper/version = %d %+v", c.PIIPepperVersion, c.PIIPeppers)
+	}
+	if p, ok := c.PepperFor(1); !ok || p != oldP {
+		t.Fatalf("PepperFor(1) = %q %v", p, ok)
+	}
+	if _, ok := c.PepperFor(3); ok {
+		t.Fatal("an unknown version has a pepper")
+	}
+	plain := FromLookupMust(t, prodEnv())
+	if plain.PIIPepperVersion != 1 || len(plain.PIIPeppers) != 1 || plain.PIIPeppers[0].Secret != plain.PIIPepper {
+		t.Fatalf("plain pepper = %d %+v", plain.PIIPepperVersion, plain.PIIPeppers)
+	}
+	if d := Default(); d.PIIPepperVersion != 1 || d.PIIPeppers[0].Secret != DevPIIPepper {
+		t.Fatalf("default pepper = %+v", d.PIIPeppers)
+	}
+	cases := map[string]map[string]string{
+		"must be the pepper's version":                                    with(prodEnv(), "OWLETLY_PII_PEPPER", "v2:"+newP+",v1:"+oldP),
+		"share the version 1":                                             with(prodEnv(), "OWLETLY_PII_PEPPER", "01:"+newP+",1:"+oldP),
+		"entry 2 must be at least 32 characters":                          with(prodEnv(), "OWLETLY_PII_PEPPER", "2:"+newP+",1:short"),
+		"refusing dev secrets with OWLETLY_ENV=prod (OWLETLY_PII_PEPPER)": with(prodEnv(), "OWLETLY_PII_PEPPER", "2:"+newP+",1:"+DevPIIPepper),
+		"no ring may repeat a secret":                                     with(prodEnv(), "OWLETLY_PII_PEPPER", "2:"+newP+",1:"+newP),
+		"three different secrets":                                         with(prodEnv(), "OWLETLY_PII_PEPPER", "2:"+newP+",1:"+strings.Repeat("j", 40)),
+	}
+	for want, env := range cases {
+		_, err := FromLookup(lookup(env))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v", want, err)
+		}
+		if err != nil && (strings.Contains(err.Error(), newP) || strings.Contains(err.Error(), oldP)) {
+			t.Errorf("%s: the error echoes a pepper", want)
+		}
+	}
+	// a half-read ring never becomes the pepper: the raw value stays (and is refused), version 1
+	if c, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_PII_PEPPER", "v2:"+newP))); err == nil || c.PIIPepper != "v2:"+newP || c.PIIPepperVersion != 1 {
+		t.Fatalf("malformed ring: %v %d", err, c.PIIPepperVersion)
+	}
+}
+
+func FromLookupMust(t *testing.T, env map[string]string) Config {
+	t.Helper()
+	c, err := FromLookup(lookup(env))
+	must.NoErr(t, err)
+	return c
+}
+
+// OWLETLY_TRAINING_EXPORT_PEPPER (beta D5): optional (unset = no training export); when set, 32 characters or more and
+// in prod its own secret, so an export's pseudonyms can never be joined with the phone hashes of OWLETLY_PII_PEPPER.
+func TestTrainingExportPepper(t *testing.T) {
+	if c, err := FromLookup(lookup(prodEnv())); err != nil || c.TrainingExportPepper != "" {
+		t.Fatalf("unset: %q %v", c.TrainingExportPepper, err)
+	}
+	own := strings.Repeat("t", 48)
+	if c, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_TRAINING_EXPORT_PEPPER", own))); err != nil || c.TrainingExportPepper != own {
+		t.Fatalf("own pepper: %v", err)
+	}
+	pii := prodEnv()["OWLETLY_PII_PEPPER"]
+	for name, v := range map[string]string{"short": "too-short", "the PII pepper": pii, "dev": "dev-only-training-pepper-0123456789abcdef"} {
+		if _, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_TRAINING_EXPORT_PEPPER", v))); err == nil ||
+			!strings.Contains(err.Error(), "OWLETLY_TRAINING_EXPORT_PEPPER") || strings.Contains(err.Error(), v) {
+			t.Errorf("%s: err = %v", name, err)
 		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A-13 (founders, 2026-12-07): the ops console needs a named operator whose session passed two-step login
@@ -23,9 +24,8 @@ func TestOpsConsoleNeedsOperatorTwoStepLogin(t *testing.T) {
 	env := testkit.NewWith(t, []module.Module{identity.New(), ops.New()}, []testkit.Option{testkit.WithConfig(func(c *config.Config) {
 		c.OperatorMFA = config.OperatorMFARequired
 	})})
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatal(err)
-	}
+	_, err := seed.Run(context.Background(), env.Deps)
+	must.NoErr(t, err)
 	const pw = "owletly-dev-password"
 	code := func(body []byte) string {
 		var p struct {
@@ -34,12 +34,8 @@ func TestOpsConsoleNeedsOperatorTwoStepLogin(t *testing.T) {
 		_ = json.Unmarshal(body, &p)
 		return p.Code
 	}
-	rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": identity.PlatformAdminEmail, "password": pw})
-	testkit.Status(t, rec, 200)
-	pwOnly := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, rec).AccessToken
-	rec = env.Do(t, "GET", "/ops/v1/system", pwOnly, nil)
+	pwOnly := env.Login(t, identity.PlatformAdminEmail, pw)
+	rec := env.Do(t, "GET", "/ops/v1/system", pwOnly, nil)
 	if rec.Code != 403 || code(rec.Body.Bytes()) != "mfa_required" {
 		t.Fatalf("ops with a password-only operator session: %d %s", rec.Code, rec.Body)
 	}
@@ -53,12 +49,10 @@ func TestOpsConsoleNeedsOperatorTwoStepLogin(t *testing.T) {
 	}
 	// set up two-step login, then ops opens
 	rec = env.Do(t, "POST", "/v1/identity/mfa/totp/setup", pwOnly, map[string]string{"password": pw})
-	testkit.Status(t, rec, 200)
-	secret := testkit.JSON[identity.TOTPSetup](t, rec).Secret
+	secret := testkit.StatusJSON[identity.TOTPSetup](t, rec, 200).Secret
 	c, _ := auth.TOTPCode(secret, env.Clock.Now())
 	rec = env.Do(t, "POST", "/v1/identity/mfa/totp/enable", pwOnly, map[string]string{"code": c})
-	testkit.Status(t, rec, 200)
-	mfa := testkit.JSON[identity.TOTPEnabled](t, rec).Session.AccessToken
+	mfa := testkit.StatusJSON[identity.TOTPEnabled](t, rec, 200).Session.AccessToken
 	testkit.Status(t, env.Do(t, "GET", "/ops/v1/system", mfa, nil), 200)
 	// the password-only session stays locked out
 	if rec := env.Do(t, "GET", "/ops/v1/system", pwOnly, nil); rec.Code != 403 {

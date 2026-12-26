@@ -27,7 +27,7 @@ const (
 	ActionRebuildPush    = "connect.rebuild_inventory_push"
 	ActionDisconnect     = "connect.disconnect_connection"
 	ActionKillConnection = "connect.kill_connection"
-	ActionSetAppCreds    = "connect.set_app_credentials"
+	ActionSetAppExtras   = "connect.set_app_extras"
 	ActionRewrapSecrets  = "connect.rewrap_secrets"
 	ActionEnsureWebhooks = "connect.ensure_webhooks"
 )
@@ -54,20 +54,26 @@ const (
 	JobCatchUp = "connect.catch_up"
 )
 
+// ConnectionStatus is one of the connection statuses below.
+type ConnectionStatus = string
+
 // Connection statuses.
 const (
-	StatusActive       = "active"
-	StatusPaused       = "paused" // by the owner (or the platform flag / ops kill switch stops sync without changing it)
-	StatusError        = "error"  // reconnect needed, or too many consecutive failures
-	StatusDisconnected = "disconnected"
+	StatusActive       ConnectionStatus = "active"
+	StatusPaused       ConnectionStatus = "paused" // by the owner (or the platform flag / ops kill switch stops sync without changing it)
+	StatusError        ConnectionStatus = "error"  // reconnect needed, or too many consecutive failures
+	StatusDisconnected ConnectionStatus = "disconnected"
 )
+
+// LinkStatus is one of the link statuses and match methods below.
+type LinkStatus = string
 
 // Link statuses and match methods.
 const (
-	LinkLinked    = "linked"
-	LinkProposed  = "proposed" // a title match the owner confirms
-	LinkUnmatched = "unmatched"
-	LinkIgnored   = "ignored"
+	LinkLinked    LinkStatus = "linked"
+	LinkProposed  LinkStatus = "proposed" // a title match the owner confirms
+	LinkUnmatched LinkStatus = "unmatched"
+	LinkIgnored   LinkStatus = "ignored"
 
 	MatchSKU       = "sku"
 	MatchBarcode   = "barcode"
@@ -96,48 +102,51 @@ const (
 	TriggerConnect  = "connect"
 )
 
+// CatalogSource is one of the catalog sources (who leads catalog data for a connection, ADR-0025 §2) below.
+type CatalogSource = string
+
 // Catalog sources (who leads catalog data for a connection, ADR-0025 §2).
 const (
-	CatalogOwletly = "owletly"
-	CatalogChannel = "channel"
+	CatalogOwletly CatalogSource = "owletly"
+	CatalogChannel CatalogSource = "channel"
 )
 
 // Connection is the API view of a connection (never carries a token).
 type Connection struct {
-	ID                  uuid.UUID    `json:"id"`
-	Platform            string       `json:"platform"`
-	PlatformName        string       `json:"platform_name"`
-	Mode                string       `json:"mode"`
-	Status              string       `json:"status"`
-	DisplayName         string       `json:"display_name"`
-	ExternalAccountID   string       `json:"external_account_id"`
-	ExternalAccountName string       `json:"external_account_name"`
-	ShopDomain          string       `json:"shop_domain,omitempty"`
-	Currency            string       `json:"currency,omitempty"`
-	Capabilities        []string     `json:"capabilities"`
-	Settings            ConnSettings `json:"settings"`
-	ClearingAccountCode string       `json:"clearing_account_code,omitempty"`
-	APIVersion          string       `json:"api_version"`
-	PauseReason         string       `json:"pause_reason,omitempty"`
-	OpsKilled           bool         `json:"ops_killed"`
-	OpsKilledReason     string       `json:"ops_killed_reason,omitempty"`
-	LastSuccessAt       *time.Time   `json:"last_success_at,omitempty"`
-	LastErrorCode       string       `json:"last_error_code,omitempty"`
-	LastError           string       `json:"last_error,omitempty"`
-	LastErrorAt         *time.Time   `json:"last_error_at,omitempty"`
-	ConsecutiveFailures int          `json:"consecutive_failures"`
-	RateLimitedUntil    *time.Time   `json:"rate_limited_until,omitempty"`
-	NextOrdersPollAt    *time.Time   `json:"next_orders_poll_at,omitempty"`
-	NextPayoutsPollAt   *time.Time   `json:"next_payouts_poll_at,omitempty"`
-	NextReconcileAt     *time.Time   `json:"next_reconcile_at,omitempty"`
-	ConnectedBy         string       `json:"connected_by,omitempty"`
-	ConnectedAt         time.Time    `json:"connected_at"`
-	DisconnectedAt      *time.Time   `json:"disconnected_at,omitempty"`
-	CreatedAt           time.Time    `json:"created_at"`
-	UpdatedAt           time.Time    `json:"updated_at"`
-	Version             int          `json:"version"`
+	ID                  uuid.UUID                 `json:"id"`
+	Platform            commerce.Platform         `json:"platform"`
+	PlatformName        string                    `json:"platform_name"`
+	Mode                contracts.IntegrationMode `json:"mode"`
+	Status              ConnectionStatus          `json:"status"`
+	DisplayName         string                    `json:"display_name"`
+	ExternalAccountID   string                    `json:"external_account_id"`
+	ExternalAccountName string                    `json:"external_account_name"`
+	ShopDomain          string                    `json:"shop_domain,omitempty"`
+	Currency            string                    `json:"currency,omitempty"`
+	Capabilities        []string                  `json:"capabilities" ts:"Capability[]"`
+	Settings            ConnSettings              `json:"settings"`
+	ClearingAccountCode string                    `json:"clearing_account_code,omitempty"`
+	APIVersion          string                    `json:"api_version"`
+	PauseReason         string                    `json:"pause_reason,omitempty"`
+	OpsKilled           bool                      `json:"ops_killed"`
+	OpsKilledReason     string                    `json:"ops_killed_reason,omitempty"`
+	LastSuccessAt       *time.Time                `json:"last_success_at,omitempty"`
+	LastErrorCode       string                    `json:"last_error_code,omitempty"`
+	LastError           string                    `json:"last_error,omitempty"`
+	LastErrorAt         *time.Time                `json:"last_error_at,omitempty"`
+	ConsecutiveFailures int                       `json:"consecutive_failures"`
+	RateLimitedUntil    *time.Time                `json:"rate_limited_until,omitempty"`
+	NextOrdersPollAt    *time.Time                `json:"next_orders_poll_at,omitempty"`
+	NextPayoutsPollAt   *time.Time                `json:"next_payouts_poll_at,omitempty"`
+	NextReconcileAt     *time.Time                `json:"next_reconcile_at,omitempty"`
+	ConnectedBy         string                    `json:"connected_by,omitempty"`
+	ConnectedAt         time.Time                 `json:"connected_at"`
+	DisconnectedAt      *time.Time                `json:"disconnected_at,omitempty"`
+	CreatedAt           time.Time                 `json:"created_at"`
+	UpdatedAt           time.Time                 `json:"updated_at"`
+	Version             int                       `json:"version"`
 	// CredentialKind: oauth (consent flow) | api_key (a pasted account API key, Profile.APIKeyPaste).
-	CredentialKind string `json:"credential_kind"`
+	CredentialKind string `json:"credential_kind" ts:"'api_key' | 'oauth'"`
 	// WebhooksURL is where the platform was last told to deliver webhooks (WebhookRegistrar platforms).
 	WebhooksURL   string          `json:"webhooks_url,omitempty"`
 	WebhooksAt    *time.Time      `json:"webhooks_at,omitempty"`
@@ -157,13 +166,13 @@ type Connection struct {
 
 // PrivacyReview flags a connection for an operator's privacy review.
 type PrivacyReview struct {
-	Reason string     `json:"reason"` // meta_data_deletion
-	Ref    string     `json:"ref"`    // the request's confirmation code
-	At     *time.Time `json:"at,omitempty"`
+	Reason PrivacyReviewReason `json:"reason"` // meta_data_deletion
+	Ref    string              `json:"ref"`    // the request's confirmation code
+	At     *time.Time          `json:"at,omitempty"`
 	// DueAt: the operator decides by then (P2i: meta_deletion_review_days after the request); Overdue: DueAt has
 	// passed and no operator has decided yet.
 	DueAt   *time.Time `json:"due_at,omitempty"`
-	Overdue bool       `json:"overdue"`
+	Overdue bool       `json:"overdue" ts:"?"`
 	// DisconnectedAt: the catalog was disconnected automatically (P2i, NEW-16); the owner may reconnect it in one click.
 	DisconnectedAt *time.Time `json:"disconnected_at,omitempty"`
 }
@@ -189,8 +198,8 @@ type SyncToggles struct {
 
 // ConnSettings are a connection's own settings (PATCH /v1/connect/connections/{id}).
 type ConnSettings struct {
-	CatalogSource string      `json:"catalog_source"` // owletly (default) | channel
-	Sync          SyncToggles `json:"sync"`
+	CatalogSource CatalogSource `json:"catalog_source"` // owletly (default) | channel
+	Sync          SyncToggles   `json:"sync"`
 	// DefaultBuffer is held back from every listing of this connection (units; a link's buffer_qty overrides it).
 	DefaultBuffer int64 `json:"default_buffer"`
 	// AutoPauseOnOversell nil = the module setting auto_pause_on_oversell.
@@ -210,7 +219,7 @@ type ConnSettings struct {
 	// AutoCourierBooking (P2j, NEW-20, D-1077): the merchant's switch for booking its default courier automatically
 	// for this connection's merchant-shipped orders (shield's auto-dispatch). Off by default: no courier is booked
 	// (or charged) unexpectedly; contracts.ConnectPolicies answers it for shield.
-	AutoCourierBooking bool `json:"auto_courier_booking"`
+	AutoCourierBooking bool `json:"auto_courier_booking" ts:"?"`
 	// DefaultLocationID (P2n, NEW-37, CF-19): the one channel location that is not in LocationMap and still gets
 	// stock — the stock of the warehouses no location shows (WarehouseID when set). Never the same quantity twice:
 	// it may not be a mapped location, and the warehouse it shows may not be mapped to another location.
@@ -248,7 +257,7 @@ func defaultConnSettings(p commerce.Profile, defaultBuffer int64) ConnSettings {
 // SettingsPatch edits a connection's settings (every field optional).
 type SettingsPatch struct {
 	DisplayName           *string               `json:"display_name,omitempty"`
-	CatalogSource         *string               `json:"catalog_source,omitempty"`
+	CatalogSource         *string               `json:"catalog_source,omitempty" ts:"'channel' | 'owletly'"`
 	Sync                  *SyncToggles          `json:"sync,omitempty"`
 	DefaultBuffer         *int64                `json:"default_buffer,omitempty"`
 	AutoPauseOnOversell   *bool                 `json:"auto_pause_on_oversell,omitempty"`
@@ -440,7 +449,7 @@ func (c ConnSettings) locationConflicts() []apperr.FieldError {
 
 // Health is a connection's sync health (console + ops).
 type Health struct {
-	Status              string     `json:"status"` // ok | degraded | down | paused
+	Status              string     `json:"status" ts:"HealthStatus"` // ok | degraded | down | paused
 	LastSuccessAt       *time.Time `json:"last_success_at,omitempty"`
 	LagSeconds          *int64     `json:"lag_seconds,omitempty"` // since the last successful sync
 	Runs24h             int        `json:"runs_24h"`
@@ -456,10 +465,10 @@ type Health struct {
 	// Exact counts of the connection's orders needing attention (2026-12-05 review: the console counted the first
 	// page): imports that failed (not dismissed), shipments owed to the channel and not pushed yet (fulfillment_due)
 	// of which fulfillment_errors carry an error, and ready-to-ship requests queued for the channel.
-	FailedImports     int `json:"failed_imports"`
-	FulfillmentsDue   int `json:"fulfillments_due"`
-	FulfillmentErrors int `json:"fulfillment_errors"`
-	RTSPending        int `json:"rts_pending"`
+	FailedImports     int `json:"failed_imports" ts:"?"`
+	FulfillmentsDue   int `json:"fulfillments_due" ts:"?"`
+	FulfillmentErrors int `json:"fulfillment_errors" ts:"?"`
+	RTSPending        int `json:"rts_pending" ts:"?"`
 }
 
 // Link is a listing link (API view).
@@ -476,8 +485,8 @@ type Link struct {
 	Currency           string     `json:"currency,omitempty"`
 	ChannelStatus      string     `json:"channel_status,omitempty"`
 	ProductID          *uuid.UUID `json:"product_id,omitempty"`
-	Status             string     `json:"status"`
-	MatchMethod        string     `json:"match_method,omitempty"`
+	Status             LinkStatus `json:"status"`
+	MatchMethod        string     `json:"match_method,omitempty" ts:"'' | 'barcode' | 'created' | 'manual' | 'published' | 'sku' | 'title'"`
 	BufferQty          *qty.Qty   `json:"buffer_qty,omitempty"`
 	MaxQty             *qty.Qty   `json:"max_qty,omitempty"`
 	Paused             bool       `json:"paused"`
@@ -495,7 +504,7 @@ type Link struct {
 	// owner: corrected by hand, audited).
 	ChannelQty       *qty.Qty   `json:"channel_qty,omitempty"`
 	ChannelQtyAt     *time.Time `json:"channel_qty_at,omitempty"`
-	ChannelQtySource string     `json:"channel_qty_source,omitempty"`
+	ChannelQtySource string     `json:"channel_qty_source,omitempty" ts:"'' | 'channel' | 'order' | 'owner'"`
 	// Issues are the channel's review findings (Google / Meta disapprovals) from the last publish or catalog pull.
 	Issues    []commerce.ListingIssue `json:"issues"`
 	IssuesAt  *time.Time              `json:"issues_at,omitempty"`
@@ -503,21 +512,11 @@ type Link struct {
 	UpdatedAt time.Time               `json:"updated_at"`
 }
 
-// disapproved reports whether an issue keeps the listing off the channel.
-func (l Link) disapproved() bool {
-	for _, is := range l.Issues {
-		if is.Severity == commerce.IssueDisapproved {
-			return true
-		}
-	}
-	return false
-}
-
 // LinkPatch edits a link.
 type LinkPatch struct {
-	BufferQty   *qty.Qty   `json:"buffer_qty,omitempty"`
+	BufferQty   *qty.Qty   `json:"buffer_qty,omitempty" ts:"string"`
 	ClearBuffer bool       `json:"clear_buffer,omitempty"`
-	MaxQty      *qty.Qty   `json:"max_qty,omitempty"`
+	MaxQty      *qty.Qty   `json:"max_qty,omitempty" ts:"string"`
 	ClearMax    bool       `json:"clear_max,omitempty"`
 	Paused      *bool      `json:"paused,omitempty"`
 	ProductID   *uuid.UUID `json:"product_id,omitempty"` // relink (manual match)
@@ -546,14 +545,14 @@ func pushQty(available qty.Qty, buffer qty.Qty, max *qty.Qty, paused bool) int64
 type SyncRun struct {
 	ID           uuid.UUID       `json:"id"`
 	ConnectionID uuid.UUID       `json:"connection_id"`
-	Kind         string          `json:"kind"`
-	Trigger      string          `json:"trigger"`
-	Status       string          `json:"status"`
+	Kind         string          `json:"kind" ts:"RunKind"`
+	Trigger      string          `json:"trigger" ts:"'connect' | 'event' | 'manual' | 'ops' | 'schedule' | 'webhook'"`
+	Status       string          `json:"status" ts:"RunStatus"`
 	ItemsOK      int             `json:"items_ok"`
 	ItemsFailed  int             `json:"items_failed"`
 	ErrorCode    string          `json:"error_code,omitempty"`
 	Error        string          `json:"error,omitempty"`
-	Detail       json.RawMessage `json:"detail,omitempty"`
+	Detail       json.RawMessage `json:"detail,omitempty" ts:"Record<string, unknown> & { item_errors?: RunItemError[] }"`
 	StartedAt    time.Time       `json:"started_at"`
 	FinishedAt   *time.Time      `json:"finished_at,omitempty"`
 }
@@ -565,7 +564,7 @@ type OrderLink struct {
 	ExternalOrderID     string     `json:"external_order_id"`
 	ExternalNumber      string     `json:"external_number,omitempty"`
 	OrderID             *uuid.UUID `json:"order_id,omitempty"`
-	State               string     `json:"state"` // imported | failed | skipped
+	State               string     `json:"state" ts:"OrderLinkState"` // imported | failed | skipped
 	ExternalStatus      string     `json:"external_status"`
 	PaymentStatus       string     `json:"payment_status"`
 	PlatformCollected   bool       `json:"platform_collected"`
@@ -588,7 +587,7 @@ type OrderLink struct {
 	CollectedAt     *time.Time `json:"collected_at,omitempty"`
 	SettledPayoutID *uuid.UUID `json:"settled_payout_id,omitempty"`
 	SettledAt       *time.Time `json:"settled_at,omitempty"`
-	Settlement      string     `json:"settlement,omitempty"` // payout | manual
+	Settlement      string     `json:"settlement,omitempty" ts:"'manual' | 'payout'"` // payout | manual
 	ChannelCarrier  string     `json:"channel_carrier,omitempty"`
 	ChannelTracking string     `json:"channel_tracking,omitempty"`
 	ChannelLabelRef string     `json:"channel_label_ref,omitempty"`
@@ -619,18 +618,18 @@ type OrderLink struct {
 	// ReducedMinor (2026-12-05 review): what the channel took off the order after import (items it cancelled, partial
 	// refunds) that connect applied — the sales order or its invoice lowered and the channel payment refunded by it.
 	// The channel still owes total_minor − fee_minor − reduced_minor.
-	ReducedMinor int64 `json:"reduced_minor"`
+	ReducedMinor int64 `json:"reduced_minor" ts:"?"`
 	// ChannelRemittedTaxMinor (2026-12-05): tax the channel charged the buyer and collects and remits itself (Amazon
 	// marketplace facilitator), in Currency. The order was imported net of it and untaxed, so it is in neither
 	// total_minor nor tax_minor (sales source.marketplace.channel_remitted_tax_minor records it too); 0 otherwise.
-	ChannelRemittedTaxMinor int64 `json:"channel_remitted_tax_minor"`
+	ChannelRemittedTaxMinor int64 `json:"channel_remitted_tax_minor" ts:"?"`
 	// 2026-12-05 review (reliability): when the fulfillment owed to the channel is tried again (nil = not by itself:
 	// the owner fixes the refusal in fulfillment_error), when the channel order reached a final status (the
 	// marketplace buyer-data retention counts from it), and RTSPending — a ready-to-ship request queued for the
 	// channel (rts_requested_at set, not ready to ship yet; rts_error says why it is waiting or failed).
 	FulfillmentRetryAt *time.Time `json:"fulfillment_retry_at,omitempty"`
 	ClosedAt           *time.Time `json:"closed_at,omitempty"`
-	RTSPending         bool       `json:"rts_pending"`
+	RTSPending         bool       `json:"rts_pending" ts:"?"`
 }
 
 // Alert is an oversell alert.
@@ -639,11 +638,11 @@ type Alert struct {
 	ProductID    uuid.UUID  `json:"product_id"`
 	ConnectionID *uuid.UUID `json:"connection_id,omitempty"`
 	OrderID      *uuid.UUID `json:"order_id,omitempty"`
-	Source       string     `json:"source"` // import (oversell) | push (repeated failures) | push_failed (refused for good)
+	Source       string     `json:"source" ts:"'import' | 'push' | 'push_failed'"` // import (oversell) | push (repeated failures) | push_failed (refused for good)
 	LinkID       *uuid.UUID `json:"link_id,omitempty"`
 	Detail       string     `json:"detail"`
 	LinksPaused  int        `json:"links_paused"`
-	Status       string     `json:"status"`
+	Status       string     `json:"status" ts:"'open' | 'resolved'"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
 	ResolvedBy   string     `json:"resolved_by,omitempty"`
@@ -663,7 +662,7 @@ type Payout struct {
 	AdjustmentsMinor int64      `json:"adjustments_minor"`
 	NetMinor         int64      `json:"net_minor"`
 	PaidAt           *time.Time `json:"paid_at,omitempty"`
-	PostingStatus    string     `json:"posting_status"` // pending (not final / not booked yet) | posted | failed | reversed
+	PostingStatus    string     `json:"posting_status" ts:"'failed' | 'pending' | 'posted' | 'reversed'"` // pending (not final / not booked yet) | posted | failed | reversed
 	PostingError     string     `json:"posting_error,omitempty"`
 	JournalEntryID   *uuid.UUID `json:"journal_entry_id,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
@@ -679,11 +678,11 @@ type Payout struct {
 
 // PayoutLine is one settlement line of a payout (matched to orders by external order id).
 type PayoutLine struct {
-	LineNo          int    `json:"line_no"`
-	Type            string `json:"type"`
-	ExternalOrderID string `json:"external_order_id,omitempty"`
-	AmountMinor     int64  `json:"amount_minor"`
-	Description     string `json:"description,omitempty"`
+	LineNo          int                 `json:"line_no"`
+	Type            commerce.PayoutType `json:"type"`
+	ExternalOrderID string              `json:"external_order_id,omitempty"`
+	AmountMinor     int64               `json:"amount_minor"`
+	Description     string              `json:"description,omitempty"`
 }
 
 // fingerprint identifies a payout version: what a posting was made from.
@@ -696,47 +695,47 @@ func (p Payout) final() bool { return p.Status == commerce.PayoutPaidOut }
 
 // WebhookRow is a webhook inbox row (API / ops view; the body is never returned).
 type WebhookRow struct {
-	ID           uuid.UUID  `json:"id"`
-	ConnectionID uuid.UUID  `json:"connection_id"`
-	Platform     string     `json:"platform"`
-	EventID      string     `json:"event_id"`
-	Topic        string     `json:"topic"`
-	ObjectID     string     `json:"object_id,omitempty"`
-	Status       string     `json:"status"`
-	Attempts     int        `json:"attempts"`
-	Error        string     `json:"error,omitempty"`
-	BodyRetained bool       `json:"body_retained"`
-	ReceivedAt   time.Time  `json:"received_at"`
-	ProcessedAt  *time.Time `json:"processed_at,omitempty"`
+	ID           uuid.UUID         `json:"id"`
+	ConnectionID uuid.UUID         `json:"connection_id"`
+	Platform     commerce.Platform `json:"platform"`
+	EventID      string            `json:"event_id"`
+	Topic        string            `json:"topic"`
+	ObjectID     string            `json:"object_id,omitempty"`
+	Status       string            `json:"status" ts:"WebhookStatus"`
+	Attempts     int               `json:"attempts"`
+	Error        string            `json:"error,omitempty"`
+	BodyRetained bool              `json:"body_retained"`
+	ReceivedAt   time.Time         `json:"received_at"`
+	ProcessedAt  *time.Time        `json:"processed_at,omitempty"`
 }
 
 // PlatformView is a platform in the "Apps & channels" catalog.
 type PlatformView struct {
 	commerce.Profile
-	Enabled       bool   `json:"enabled"`        // flag connect.<platform>.enabled
-	Mode          string `json:"mode"`           // simulator | live
-	LiveAvailable bool   `json:"live_available"` // a live adapter is registered and owletly's app credentials are set
-	Available     bool   `json:"available"`      // the owner can connect it now
-	Reason        string `json:"reason,omitempty"`
-	Connections   int    `json:"connections"`
+	Enabled       bool                      `json:"enabled"`        // flag connect.<platform>.enabled
+	Mode          contracts.IntegrationMode `json:"mode"`           // simulator | live
+	LiveAvailable bool                      `json:"live_available"` // a live adapter is registered and owletly's app credentials are set
+	Available     bool                      `json:"available"`      // the owner can connect it now
+	Reason        string                    `json:"reason,omitempty" ts:"'disabled_by_operations' | 'live_gate_pending'"`
+	Connections   int                       `json:"connections"`
 }
 
 // StartInput starts a connection (POST /v1/connect/connections).
 type StartInput struct {
-	Platform    string         `json:"platform"`
-	ShopDomain  string         `json:"shop_domain,omitempty"`
-	DisplayName string         `json:"display_name,omitempty"`
-	Region      string         `json:"region,omitempty"`
-	ReturnPath  string         `json:"return_path,omitempty"` // console path to land on after the callback ("/apps")
-	Settings    *SettingsPatch `json:"settings,omitempty"`
+	Platform    commerce.Platform `json:"platform" ts:"!"`
+	ShopDomain  string            `json:"shop_domain,omitempty"`
+	DisplayName string            `json:"display_name,omitempty"`
+	Region      string            `json:"region,omitempty"`
+	ReturnPath  string            `json:"return_path,omitempty"` // console path to land on after the callback ("/apps")
+	Settings    *SettingsPatch    `json:"settings,omitempty"`
 }
 
 // StartResult is where to send the owner's browser.
 type StartResult struct {
-	AuthorizeURL string    `json:"authorize_url"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	Mode         string    `json:"mode"`
-	Platform     string    `json:"platform"`
+	AuthorizeURL string                    `json:"authorize_url"`
+	ExpiresAt    time.Time                 `json:"expires_at"`
+	Mode         contracts.IntegrationMode `json:"mode"`
+	Platform     commerce.Platform         `json:"platform"`
 	// ConnectionID / Reconnect: an in-place reconnect of that connection (POST /connections/{id}/reconnect).
 	ConnectionID *uuid.UUID `json:"connection_id,omitempty"`
 	Reconnect    bool       `json:"reconnect,omitempty"`

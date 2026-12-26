@@ -3,6 +3,7 @@ package sales
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -49,24 +50,15 @@ func (p redactionPort) RedactOrders(ctx context.Context, tenantID uuid.UUID, ord
 				}
 				return err
 			}
-			switch {
-			case o.PIIErasedAt != nil:
-				continue
-			case o.Status != contracts.StatusDraft && !o.Status.Terminal():
-				if o.erasureRequestedAt != nil {
-					continue
-				}
-				o.erasureRequestedAt = &now
-				scheduled++
-			default:
-				if err := s.erasePII(tctx, tx, &o, now); err != nil {
-					return err
-				}
+			gone, later, err := s.eraseOrder(tctx, tx, &o, now)
+			if err != nil {
+				return err
+			}
+			if gone {
 				erased++
 			}
-			o.UpdatedAt = now
-			if err := s.st.updateOrder(tctx, tx, &o); err != nil {
-				return err
+			if later {
+				scheduled++
 			}
 		}
 		if erased+scheduled == 0 {
@@ -77,4 +69,27 @@ func (p redactionPort) RedactOrders(ctx context.Context, tenantID uuid.UUID, ord
 			Actor: audit.System("sales"), At: now})
 	})
 	return erased, scheduled, err
+}
+
+// eraseOrder erases the personal data of a locked order at once (a draft, or an order that has ended), or marks one
+// still with the courier or being verified to be erased when it ends (later); an order erased or marked already is
+// left as it is (neither).
+func (s *service) eraseOrder(tctx context.Context, tx pgx.Tx, o *Order, now time.Time) (gone, later bool, err error) {
+	switch {
+	case o.PIIErasedAt != nil:
+		return false, false, nil
+	case o.Status != contracts.StatusDraft && !o.Status.Terminal(): // with the courier / being verified
+		if o.erasureRequestedAt != nil {
+			return false, false, nil
+		}
+		o.erasureRequestedAt = &now
+		later = true
+	default:
+		if err := s.erasePII(tctx, tx, o, now); err != nil {
+			return false, false, err
+		}
+		gone = true
+	}
+	o.UpdatedAt = now
+	return gone, later, s.st.updateOrder(tctx, tx, o)
 }

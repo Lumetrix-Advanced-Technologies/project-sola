@@ -11,10 +11,12 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 )
 
-// metaAppPort implements contracts.MetaApp from the app credentials of platform meta_catalog (one Meta app for the
-// catalog login, one-click Pages / Instagram / WhatsApp connect, webhooks and the Conversions API). closer asks on
-// every settings read, so the opened configuration is cached for metaAppTTL in this process and dropped when
-// connect.set_app_credentials changes it here; another process sees a change within metaAppTTL.
+// metaAppPort implements contracts.MetaApp for platform meta_catalog: Owletly's one Meta app as the server environment
+// holds it (OWLETLY_META_*, D-1676, through the integrations hub) with the configuration ids and the API version the
+// operator keeps in connect (connect.set_app_extras), for the catalog login, one-click Pages / Instagram / WhatsApp
+// connect, webhooks and the Conversions API. closer asks on every settings read, so the configuration is cached for
+// metaAppTTL in this process and dropped when connect.set_app_extras changes it here; another process sees a change
+// within metaAppTTL.
 type metaAppPort struct{ s *service }
 
 var _ contracts.MetaApp = metaAppPort{}

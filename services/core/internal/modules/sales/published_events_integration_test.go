@@ -9,8 +9,8 @@ import (
 )
 
 // rowsOfType keeps the outbox rows of one event type.
-func rowsOfType(rows []outboxRow, typ string) []outboxRow {
-	var out []outboxRow
+func rowsOfType(rows []testkit.OutboxEvent, typ string) []testkit.OutboxEvent {
+	var out []testkit.OutboxEvent
 	for _, r := range rows {
 		if r.Type == typ {
 			out = append(out, r)
@@ -53,8 +53,7 @@ func TestTrackingAttachedAndReturnRejectedArePublished(t *testing.T) {
 	line := o.Lines[0]
 	rec := h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID, "reason": "too big",
 		"lines": []any{map[string]any{"order_line_id": line.ID, "qty": "1"}}, "refund_minor": 100000})
-	testkit.Status(t, rec, 201)
-	ret := testkit.JSON[sales.Return](t, rec)
+	ret := testkit.StatusJSON[sales.Return](t, rec, 201)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/reject", "sales", map[string]any{"reason": "worn"}), 200)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/reject", "sales", map[string]any{"reason": "worn"}), 200) // idempotent
 	rej := rowsOfType(h.events(t, ret.ID.String()), sales.EventReturnRejected)

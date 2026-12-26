@@ -7,8 +7,11 @@
 #      simulator state;
 #   3. restic: the local repository (/backups/restic) and, when OWLETLY_BACKUP_REMOTE_REPO is set, the S3-compatible
 #      one; both encrypted with RESTIC_PASSWORD; then retention (--keep-within 14d) and a quick integrity check;
-#   4. metrics for the alerts (BackupMissing, BackupOffsiteMissing).
-# Runs as root in the backup container; connects as owletly_backup (read-only, BYPASSRLS: every tenant's rows).
+#   4. with OWLETLY_PITR=on (backups.md §6): the nightly pgBackRest FULL backup into the archive repository (the WAL
+#      the database archives continuously belongs to it: together they restore to any second of the last 7 days);
+#   5. metrics for the alerts (BackupMissing, BackupOffsiteMissing, PITRBackupMissing).
+# Runs as root in the backup container; connects as owletly_backup (read-only, BYPASSRLS: every tenant's rows);
+# pgBackRest as the database's user over the shared socket (pitr.sh).
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -133,7 +136,31 @@ else
 fi
 metrics="$metrics
 owletly_backup_remote_configured $([ -n "${OWLETLY_BACKUP_REMOTE_REPO:-}" ] && echo 1 || echo 0)"
+
+# ---- 4. point-in-time recovery: the nightly pgBackRest full (backups.md §6) ----
+# The dump above is the logical copy; the full backup plus the archived WAL is what restores to any second of the last
+# OWLETLY_PITR_KEEP_FULL days (restore-test.sh proves it weekly). Like the off-site copy it never fails the dump: the
+# alerts PITRBackupMissing and PITRArchiveFailing say when it keeps failing.
+pitr_ok=0
+if pitr_on; then
+  pitr_env
+  if pitr_ensure_stanza && pgbr backup --type=full --log-level-console=warn; then
+    read -r full_end pitr_backups pitr_bytes pitr_wal <<<"$(pitr_info || echo '0 0 0 -')"
+    pitr_ok=1
+    log "pgBackRest full backup written to $PGBACKREST_REPO1_TYPE repository $PGBACKREST_REPO1_PATH ($pitr_backups backups kept, archive up to WAL $pitr_wal)"
+    metrics="$metrics
+owletly_pitr_last_full_timestamp_seconds ${full_end:-0}
+owletly_pitr_backups ${pitr_backups:-0}
+owletly_pitr_repo_bytes ${pitr_bytes:-0}"
+  else
+    log "WARNING: the pgBackRest full backup failed (the dump is fine; backups.md §6)"
+    metrics="$metrics
+owletly_pitr_last_failure_timestamp_seconds $(date +%s)"
+  fi
+fi
+metrics="$metrics
+owletly_pitr_configured $(pitr_on && echo 1 || echo 0)"
 printf '%s\n' "$metrics" | push_metrics
 # the last restore test's result (written by restore-test.sh, which may have run without network)
 [ -s /backups/restore-test-last.prom ] && push_metrics </backups/restore-test-last.prom
-log "backup done in $(( $(date +%s) - started ))s: $tables tables, dump $dump_bytes bytes, off-site $([ $remote_ok = 1 ] && echo yes || echo no)"
+log "backup done in $(( $(date +%s) - started ))s: $tables tables, dump $dump_bytes bytes, off-site $([ $remote_ok = 1 ] && echo yes || echo no), PITR full $(if ! pitr_on; then echo off; elif [ $pitr_ok = 1 ]; then echo yes; else echo FAILED; fi)"

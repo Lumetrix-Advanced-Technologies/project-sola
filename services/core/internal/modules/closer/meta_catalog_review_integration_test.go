@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeCatalogReview records what closer asked connect to flag.
@@ -118,20 +119,16 @@ func TestMetaUserHashSurvivesAppSecretRotation(t *testing.T) {
 	mp := ports.MustGet[contracts.MetaPrivacy](h.env.Deps.Ports)
 	userID := "10229876543219999"
 	stored, err := mp.MetaUserHash(ctx, userID) // what connect stored when the catalog was connected
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored != pepperHash(h.env.Deps.Config.PIIPepper, userID) {
 		t.Fatalf("the user hash is not keyed with OWLETLY_PII_PEPPER: %s", stored)
 	}
 	if stored == legacyHash(channel.SimulatorAppSecret, userID) {
 		t.Fatal("the user hash is still the app-secret hash")
 	}
-	// the operator rotates owletly's Meta app secret (closer's development fallback app here)
+	// the operator rotates Owletly's Meta app secret (OWLETLY_META_APP_SECRET, a restart)
 	rotated := "rotated-meta-app-secret-0123456789abcdef"
-	if _, err := h.env.Deps.Settings.Set(ctx, nil, "closer", map[string]any{"meta_app_id": "1234567890", "meta_app_secret": rotated}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	h.setMetaApp(t, "1234567890", rotated, "")
 	if again, _ := mp.MetaUserHash(ctx, userID); again != stored {
 		t.Fatalf("rotating the app secret changed the user hash: %s → %s", stored, again)
 	}

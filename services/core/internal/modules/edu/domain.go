@@ -51,9 +51,6 @@ var products = []string{"owletly", "erp", "keeper", "live", "edu", "xr", "paymen
 // Difficulties.
 var difficulties = []string{"beginner", "intermediate", "advanced"}
 
-// Languages of the academy (every lesson has both).
-var languages = []string{"bn", "en"}
-
 var (
 	slugRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,79}$`)
 	contextRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
@@ -75,8 +72,8 @@ const (
 type Course struct {
 	ID         uuid.UUID `json:"id"`
 	Slug       string    `json:"slug"`
-	Product    string    `json:"product"`
-	Difficulty string    `json:"difficulty"`
+	Product    string    `json:"product" ts:"EduProduct"`
+	Difficulty string    `json:"difficulty" ts:"Difficulty"`
 	TitleEN    string    `json:"title_en"`
 	TitleBN    string    `json:"title_bn"`
 	SummaryEN  string    `json:"summary_en"`
@@ -87,7 +84,7 @@ type Course struct {
 	Completed  int       `json:"completed"` // lessons this user completed
 	Started    int       `json:"started"`   // lessons this user started (completed included)
 	Percent    int       `json:"percent"`
-	Status     string    `json:"status"` // not_started | in_progress | completed (this user's)
+	Status     string    `json:"status" ts:"CourseStatus"` // not_started | in_progress | completed (this user's)
 	// CompletedAt is set once the user completed every lesson.
 	CompletedAt *time.Time `json:"completed_at"`
 }
@@ -97,15 +94,15 @@ type LessonSummary struct {
 	ID         uuid.UUID `json:"id"`
 	Slug       string    `json:"slug"`
 	Position   int       `json:"position"`
-	Product    string    `json:"product"`
-	Difficulty string    `json:"difficulty"`
+	Product    string    `json:"product" ts:"EduProduct"`
+	Difficulty string    `json:"difficulty" ts:"Difficulty"`
 	TitleEN    string    `json:"title_en"`
 	TitleBN    string    `json:"title_bn"`
 	SummaryEN  string    `json:"summary_en"`
 	SummaryBN  string    `json:"summary_bn"`
 	Minutes    int       `json:"minutes"`
 	HasQuiz    bool      `json:"has_quiz"`
-	Status     string    `json:"status"` // not_started | started | completed (this user's)
+	Status     string    `json:"status" ts:"LessonStatus"` // not_started | started | completed (this user's)
 }
 
 // CourseDetail is a course with its published lessons.
@@ -140,7 +137,7 @@ type Lesson struct {
 type Progress struct {
 	LessonID      uuid.UUID  `json:"lesson_id"`
 	CourseID      uuid.UUID  `json:"course_id"`
-	Status        string     `json:"status"` // started | completed
+	Status        string     `json:"status" ts:"'completed' | 'started'"` // started | completed
 	StartedAt     time.Time  `json:"started_at"`
 	CompletedAt   *time.Time `json:"completed_at"`
 	QuizAttempts  int        `json:"quiz_attempts"`
@@ -207,14 +204,14 @@ type Streak struct {
 
 // LearnerSettings are the workspace settings a learner's UI needs.
 type LearnerSettings struct {
-	DefaultLanguage string `json:"default_language"`
+	DefaultLanguage string `json:"default_language" ts:"EduLanguage"`
 	ShowTips        bool   `json:"show_tips"`
 	TipsEnabled     bool   `json:"tips_enabled"`    // show_tips AND flag edu.tips
 	QuizzesEnabled  bool   `json:"quizzes_enabled"` // flag edu.quizzes
 	QuizPassPercent int    `json:"quiz_pass_percent"`
 	// QuizRequired: a lesson with a quiz completes only by passing it (setting require_quiz_pass AND flag edu.quizzes;
 	// B-10). Added 2026-12-07.
-	QuizRequired bool `json:"quiz_required"`
+	QuizRequired bool `json:"quiz_required" ts:"?"`
 }
 
 // CodeQuizRequired is the 409 refusing to complete a lesson whose quiz has not been passed (B-10).
@@ -223,20 +220,12 @@ const CodeQuizRequired = "quiz_required"
 // Tips is the contextual tips answer.
 type Tips struct {
 	Enabled bool            `json:"enabled"`
-	Product string          `json:"product,omitempty"`
+	Product string          `json:"product,omitempty" ts:"'edu' | 'erp' | 'keeper' | 'live' | 'owletly' | 'payments' | 'xr'"`
 	Context string          `json:"context,omitempty"`
 	Data    []LessonSummary `json:"data"`
 }
 
 // --- validation ------------------------------------------------------------------------------------------------
-
-func trimPtr(p *string) *string {
-	if p == nil {
-		return nil
-	}
-	v := strings.TrimSpace(*p)
-	return &v
-}
 
 func checkText(fes *[]apperr.FieldError, field, v string, minLen, maxLen int) {
 	n := utf8.RuneCountInString(v)

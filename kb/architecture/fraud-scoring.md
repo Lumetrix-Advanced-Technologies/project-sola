@@ -19,6 +19,13 @@
 > assessment stores the amount due it used (`inputs.order.amount_minor`) next to the fee, so each stored fee stays
 > reproducible. Precedent: the 2026-11-18 revision added `advance_fee_cap_minor` to §11 under `srs-2` the same way.
 
+> **Amendment 2026-12-25 (public beta D6, [ADR-0031](../adr/0031-device-reuse-signal-and-calibration.md); new
+> `model_version` `srs-2.1`).** One reason code is added, `DEVICE_REUSE` (§3.8, §5 step 4): a device that placed orders
+> with several other phone numbers on Owletly's own checkout pages adds bounded points. It is scored only in a workspace
+> with the flag `shield.device_reuse` on (off by default), whose assessments record `model_version = "srs-2.1"`; every
+> srs-2 vector (T01 to T33) scores the same under srs-2.1 when no device was reused, and the new vectors are T34 to T41
+> (§7.3). Calibration as built is §9's last subsection. Workspaces with the flag off score `srs-2` exactly as before.
+
 This document specifies exactly how owlERP's order-risk module (`shield`) turns what we know about a cash-on-delivery (COD) order
 into a refusal probability, a 0–100 risk score, a decision (`auto_approve` | `voice_confirm` |
 `advance_fee`) and an explanation. The shield team implements it in `internal/modules/shield` and its
@@ -173,6 +180,34 @@ explicitly allow-listed in the RLS coverage test (ADR-0003). Access rule:
 * **MAY (v0.1 only):** read via `db.InPlatformTx` from a single, allow-listed file
   `internal/modules/shield/network_store.go`; must migrate to the SHOULD design before GA.
 
+### 3.8 Device reuse → `d` (srs-2.1, beta D6)
+
+Only in a workspace with `shield.device_reuse` on, and only for an order taken on Owletly's own checkout page under a
+shopper notice version that names the device code (2026-12-25 and later; legal footer draft §3). The flag also decides
+collection: only such a workspace's pages make and send a device code (`rules.device_check`); every other workspace's
+shoppers carry none.
+
+* **The device code.** The checkout page keeps one random code per browser (128 random bits, 32 lowercase hex, in
+  `localStorage` on the checkout origin; nothing is read from the device) and sends it with the order. Checkout stores
+  only `device_hmac = HMAC-SHA256(OWLETLY_PII_PEPPER, "owletly:device:v1|" + code)` on the order's consent record
+  (`contracts.DeviceHMAC`; any other shape is ignored). Storage blocked: no code, `d = 0`.
+* `d` = number of **distinct phone pseudonyms other than `h`** with an order from the same `device_hmac` placed in
+  `(t − device_reuse_window_hours, t]` (default 168 h, at most 720), **excluding the order being assessed**:
+  * the requester's own orders always (`shield.assessments.device_hmac`, written by each assessment; each order with
+    its latest assessment only, so a phone number corrected on an amended re-assessment counts once, the corrected one);
+  * other merchants' orders (`shield.network_devices`, written for an order whose placement reaches the network:
+    provenance, notice and participation as for `shield.network_orders`) only when they come from ≥ `min_merchants`
+    distinct other merchants (the k-threshold of §3.1, floored at 2 inside the SECURITY DEFINER function
+    `shield.net_device_signals`, which returns counts only). The two sets are united, so a number seen at the requester
+    and elsewhere counts once.
+* With `network_participation = false` only own orders count. An order with no valid phone has no `d`.
+* **Retention.** Every copy of the pseudonym is forgotten 30 days after checkout's consent recorded it, when the order
+  was taken (`contracts.DeviceKeyRetention`; security.md §6.3): the assessment and the network sighting keep that time
+  (`device_recorded_at`, `recorded_at`; shield 0046), so a re-assessment on day 29 does not keep its copy past day 30. Erasure of a phone, of a merchant's contribution and the provenance withdrawal delete the network
+  sightings too; a contact's erasure blanks the pseudonym on its assessments and, at once, on checkout's consents.
+* The snapshot records `inputs.device = {enabled, recorded, other_phones, own_phones, k_other_merchants, suppressed,
+  window_hours}`; never the pseudonym.
+
 ---
 
 ## 4. Parameters (shield module settings — all tunable per tenant in ops)
@@ -227,10 +262,17 @@ PUT surfaces the error.
 | `courier_history_providers` | `[]` (all configured) | array of provider ids | §3.2 |
 | `courier_history_timeout_ms` | `2500` | integer 100–10 000 | §3.2 |
 | `courier_history_cache_ttl_hours` | `24` | integer ≥ 0 | §3.2 |
+| `device_reuse_window_hours` (srs-2.1) | `168` | integer 1–720 | §3.8 |
+| `device_reuse_min_phones` (srs-2.1, k) | `2` | integer ≥ 2 | DEVICE_REUSE |
+| `device_reuse_points_per_phone` (srs-2.1) | `5` | integer ≥ 0 | DEVICE_REUSE |
+| `device_reuse_points_cap` (srs-2.1) | `15` | integer ≥ 0 | DEVICE_REUSE |
+| `calibration_window_days` | `90` | integer 7–730 | §9 |
+| `calibration_min_labels` | `400` | integer ≥ 1 | §9 (a snapshot is ready from this many labels) |
 
 Suggested feature flags: `shield.network_signals` (off ⇒ behave as `network_participation=false`),
 `shield.voice_calls` (off ⇒ `voice_confirm` decisions go to `manual_review`), `shield.advance_fee`
-(off ⇒ `advance_fee` decisions go to `manual_review`).
+(off ⇒ `advance_fee` decisions go to `manual_review`). As built 2026-12-25: `shield.device_reuse` (off ⇒ `srs-2`, no
+device code collected, no device pseudonym read or recorded; on ⇒ `srs-2.1`, §3.8).
 
 ---
 
@@ -256,6 +298,8 @@ output: Assessment (§6)
 4  reasons = []   (appended in this fixed order)
    if b > 0:                       BLACKLISTED     + min(blacklist_points_cap, blacklist_points_per_report·b)
    if v > velocity_free_orders:    VELOCITY        + min(velocity_points_cap, velocity_points_per_order·(v − velocity_free_orders))
+   if srs-2.1 and d ≥ device_reuse_min_phones:                                  # §3.8; defaults k = 2
+                                   DEVICE_REUSE    + min(device_reuse_points_cap, device_reuse_points_per_phone·(d − device_reuse_min_phones + 1))
    if new and amount > high_value_threshold_minor:
                                    HIGH_VALUE_NEW  + high_value_new_points
    if q < poor_address_threshold:  POOR_ADDRESS    + poor_address_points
@@ -308,7 +352,9 @@ Invariants (property-tested):
 * `0 < p < 1`, `0 ≤ confidence < 1`, `confidence = 0 ⇔ D + R = 0`.
 
 Reason codes (binding): `BLACKLISTED`, `VELOCITY`, `HIGH_VALUE_NEW`, `POOR_ADDRESS`,
-`LOYAL_CUSTOMER`, `NEW_CUSTOMER`, `TELEMETRY_DEGRADED`, `PREPAID`. Points are integers; detail strings are
+`LOYAL_CUSTOMER`, `NEW_CUSTOMER`, `TELEMETRY_DEGRADED`, `PREPAID`; `srs-2.1` adds `DEVICE_REUSE` (ADR-0031), example
+detail `"this device placed orders with 3 other phone numbers in 7 days"`. Invariants added for srs-2.1 (property-tested):
+monotonic in `d`; `0 < DEVICE_REUSE ≤ device_reuse_points_cap`; with `d = 0` the score equals srs-2's. Points are integers; detail strings are
 English templates (not binding), localised by the UI by `code`. Example details:
 `"verified reports from 1 merchant"`, `"5 orders across the network in 24 h (2 free)"`,
 `"new customer; ৳6,000.00 due > ৳5,000.00"`, `"address looks incomplete (district, area or road missing)"`,
@@ -447,6 +493,22 @@ Notes on specific vectors:
   T32. This is the documented, bounded non-monotonicity of §5 (BUG-0011); `srs-3` may replace the step
   with a smooth evidence ramp.
 
+### 7.3 srs-2.1 vectors (DEVICE_REUSE, ADR-0031)
+
+Defaults as above, `srs-2.1` (shield.device_reuse on) unless stated, `d` the device's other phone numbers (§3.8).
+Every T01 to T33 row also holds under srs-2.1 with `d = 0` (the unit test runs them both ways).
+
+| # | Case | D | R | Base | Σadj | **S** | decision | reasons (in order) | basis |
+|---|---|---|---|---|---|---|---|---|---|
+| T34 | new; `d = 1` (below k = 2) | 0 | 0 | 18.00 | 0 | **18** | `auto_approve` | NEW_CUSTOMER 0 | score |
+| T35 | new; `d = 2` | 0 | 0 | 18.00 | +5 | **23** | `auto_approve` | DEVICE_REUSE +5, NEW_CUSTOMER 0 | score |
+| T36 | new; `d = 4` (5·3 = 15) | 0 | 0 | 18.00 | +15 | **33** | `voice_confirm` | DEVICE_REUSE +15, NEW_CUSTOMER 0 | score |
+| T37 | new; `d = 9` (5·8 = 40 → cap 15) | 0 | 0 | 18.00 | +15 | **33** | `voice_confirm` | DEVICE_REUSE +15, NEW_CUSTOMER 0 | score |
+| T38 | srs-2 (flag off); `d = 9` | 0 | 0 | 18.00 | 0 | **18** | `auto_approve` | NEW_CUSTOMER 0 | score |
+| T39 | courier 6/4; `d = 3` | 6 | 4 | 31.75 | +10 | **42** | `voice_confirm` | DEVICE_REUSE +10 | score |
+| T40 | new; `v = 5`, `d = 2` | 0 | 0 | 18.00 | +29 | **47** | `voice_confirm` | VELOCITY +24, DEVICE_REUSE +5, NEW_CUSTOMER 0 | score |
+| T41 | prepaid; `d = 9` | 0 | 0 | 18.00 | — | **0** | `auto_approve` | PREPAID | prepaid |
+
 Implementation note: the scoring core should be a **pure function** `Score(inputs, settings) Assessment`
 (no I/O), tested with these vectors; input gathering (§3) is tested separately against fixtures.
 
@@ -518,6 +580,26 @@ measurements.)*
 consenting tenants (arms recorded in the assessment snapshot as `settings_version` + `experiment_arm`),
 primary metric = net refusal loss per 100 orders, guardrails = conversion rate and complaint rate.
 Minimum run: until each arm has ≥ 400 labelled outcomes in the affected band.
+
+**As built (2026-12-25, public beta D6).** The daily job `shield.calibration_snapshot` (its first run when the schedule is
+created; the ops action of the same key runs it now, for all workspaces or one) computes, per workspace with a recorded outcome, the snapshot of the
+day: every order with an outcome in `shield.local_outcomes` (`delivered` y = 0, `refused`/`returned` y = 1) in the
+trailing `calibration_window_days` (90), labelled with its **last assessment before the outcome**; orders without one,
+prepaid orders (`decision_basis = prepaid`: nothing was at risk on delivery) and seeded demo rows are left out.
+`shield.calibration_snapshots` keeps, per workspace and UTC day (recomputing a day replaces it), the **sums** the
+metrics are made of: N, refusals, Σp, Σ(p − y)², Σ log loss, ten equal-width bins `{n, refused, Σp}`, the same sums per
+decision band and per `model_version`, and a 100-bin histogram of p by label. Derived on read: Brier, the reference
+μ(1 − μ) and the Brier skill score, log loss, ECE and the reliability bins with Wilson 95 % intervals, calibration in
+the large (mean p against μ), ROC-AUC from the histogram (ties within a bin count half). Because sums add, the ops
+network view combines every workspace's latest snapshot exactly; it shows its sums and verdict counts only from
+`contracts.CalibrationMinWorkspaces` (3) workspaces with labelled orders (below, `suppressed`: one or two workspaces'
+sums would be their own figures, or one audited read away from them). A snapshot is **ready** from `calibration_min_labels`
+(400) labels; each one publishes `shield.calibration.snapshot_computed` (aggregates only). Merchants read theirs at
+`GET /v1/shield/calibration` (console: Shield → Calibration); operators read the network at
+`GET /ops/v1/shield/calibration` (added up, the workspaces counted by verdict, none named; suppressed below 3 workspaces with labelled orders) and a workspace at `GET /ops/v1/tenants/{id}/shield/calibration` (reason required,
+audited). Rule (shield.md §9 and §10.3): no SRS-2 weight changes and `shield.device_reuse` is not switched on for a
+workspace without a ready snapshot as the baseline; afterwards the per-model rows compare `srs-2.1` with `srs-2`.
+Not built yet: the exploration arm, the per-district disparity report of §12, the monthly re-estimate of μ0.
 
 **Promotion to `srs-3`.** When ≥ 50 000 labelled outcomes exist, a supervised model (gradient-boosted
 trees or regularised logistic regression on the same features + time/category features) is trained and
@@ -695,7 +777,8 @@ is retained (other income offsetting the return fee) or refunded (books, overvie
 * **Ops console** (ADR-0014): all §4 settings per tenant; actions `shield.reassess_order`,
   `shield.verify_blacklist_report`, `shield.reject_blacklist_report`, `shield.purge_courier_cache`,
   `shield.recompute_local_outcomes` (dangerous, confirm); custom panel with score distribution,
-  decision mix, calibration charts.
+  decision mix, calibration charts. As built: `shield.calibration_snapshot` (compute now) and the ops module page's
+  calibration card (§9).
 * **Metrics:** `shield_assessments_total{decision,basis}`, `shield_score` histogram,
   `shield_assess_duration_seconds`, `shield_courier_history_errors_total{provider}`,
   `shield_voice_calls_total{outcome}`, `shield_advance_fee_total{state}`.

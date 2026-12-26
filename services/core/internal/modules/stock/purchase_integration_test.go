@@ -1,6 +1,7 @@
 package stock_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -10,6 +11,8 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestPurchaseOrderLifecycleAndMovingAverage(t *testing.T) {
@@ -138,13 +141,10 @@ func TestReorderRulesAndLowStock(t *testing.T) {
 		t.Fatalf("second run = %+v", again)
 	}
 	// stock-decreasing operations schedule a debounced check (job)
-	if _, err := h.inventory(t).Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:p", Lines: []contracts.ReserveLine{
-		{ProductID: plenty.ID, Qty: q(38)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.inventory(t).Commit(ctx, h.env.Tenant, "order:p"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.inventory(t).Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:p", Lines: []contracts.ReserveLine{
+		{ProductID: plenty.ID, Qty: q(38)}}})
+	must.NoErr(t, err)
+	must.NoErr(t, h.inventory(t).Commit(ctx, h.env.Tenant, "order:p"))
 	h.env.Clock.Advance(2 * time.Minute)
 	h.env.RunJobs(t, stock.JobRunReorder)
 	if n := len(h.outbox(t, stock.EvtReorderTriggered)); n != 3 {
@@ -153,6 +153,39 @@ func TestReorderRulesAndLowStock(t *testing.T) {
 	// threshold 0 switches the low-stock alerts off; rules keep working
 	h.setSettings(t, map[string]any{"low_stock_threshold": 0})
 	call[stock.ReorderRule](t, h, "PATCH", "/v1/stock/reorder-rules/"+rule.ID.String(), h.owner, map[string]any{"min_qty": 9}, 200)
+}
+
+// One reorder tick that puts two products on the same vendor's draft announces it once, with both lines and its
+// whole total (BUG-1411); the PO port reads the same total.
+func TestReorderPOCreatedCarriesEveryLine(t *testing.T) {
+	h := newHarness(t)
+	saree := h.product(t, "SAR-2", 2850, map[string]any{"cost_minor": 170000})
+	gamcha := h.product(t, "GAM-2", 350, map[string]any{"cost_minor": 15000})
+	h.receive(t, saree.ID, 5, 170000, nil)
+	h.receive(t, gamcha.ID, 2, 15000, nil)
+	vendor := uuid.New()
+	for _, p := range []uuid.UUID{saree.ID, gamcha.ID} {
+		call[stock.ReorderRule](t, h, "POST", "/v1/stock/reorder-rules", h.owner, map[string]any{"product_id": p,
+			"min_qty": 8, "max_qty": 20, "vendor_contact_id": vendor, "vendor_name": "Tangail Tant Weavers Co."}, 201)
+	}
+	res := call[stock.ReorderResult](t, h, "POST", "/v1/stock/reorder-rules/run", h.owner, nil, 200)
+	if res.Triggered != 2 || len(res.PurchaseOrders) != 1 {
+		t.Fatalf("run = %+v", res)
+	}
+	po := call[stock.PurchaseOrder](t, h, "GET", "/v1/stock/purchase-orders/"+res.PurchaseOrders[0].String(), h.owner, nil, 200)
+	ev := h.outbox(t, stock.EvtPOCreated)
+	if len(po.Lines) != 2 || len(ev) != 1 {
+		t.Fatalf("po %+v, %d created events", po, len(ev))
+	}
+	if lines, _ := ev[0]["lines"].([]any); len(lines) != 2 || fmt.Sprint(ev[0]["total_minor"]) != fmt.Sprint(float64(po.TotalMinor)) ||
+		ev[0]["po_id"] != po.ID.String() || ev[0]["origin"] != "reorder" {
+		t.Fatalf("created event %v, PO total %d", ev[0], po.TotalMinor)
+	}
+	pos, err := ports.Get[contracts.PurchaseOrders](h.env.Deps.Ports)
+	must.NoErr(t, err)
+	if got, err := pos.GetPurchaseOrder(ctx, h.env.Tenant, po.ID); err != nil || got.TotalMinor != po.TotalMinor {
+		t.Fatalf("port %+v %v, want total %d", got, err, po.TotalMinor)
+	}
 }
 
 func TestSeasonAlertsAndTick(t *testing.T) {

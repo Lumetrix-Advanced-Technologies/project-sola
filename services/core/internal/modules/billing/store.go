@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -23,7 +24,8 @@ const subCols = `id, tenant_id, plan_code, coalesce(pending_plan_code,''), rail,
 	coalesce(provider_customer_id,''), coalesce(provider_subscription_id,''), coalesce(checkout_ref,''),
 	coalesce(checkout_plan_code,''), past_due_since, grace_until, suspended_at, suspended_by_billing, version,
 	created_at, updated_at, coalesce(contingency,''), array_to_string(opted_out, ','), pilot_until,
-	coalesce(checkout_session_id,''), coalesce(checkout_url,''), checkout_expires_at, coalesce(checkout_amount_minor,0)`
+	coalesce(checkout_session_id,''), coalesce(checkout_url,''), checkout_expires_at, coalesce(checkout_amount_minor,0),
+	coalesce(provider_invoice_footer,'')`
 
 func scanSub(row pgx.Row) (Subscription, error) {
 	var s Subscription
@@ -31,7 +33,8 @@ func scanSub(row pgx.Row) (Subscription, error) {
 		&s.AmountMinor, &s.Interval, &s.CurrentPeriodStart, &s.CurrentPeriodEnd, &s.TrialEnd, &s.CancelAtPeriodEnd,
 		&s.CancelledAt, &s.ProviderCustomerID, &s.ProviderSubscriptionID, &s.CheckoutRef, &s.CheckoutPlanCode,
 		&s.PastDueSince, &s.GraceUntil, &s.SuspendedAt, &s.SuspendedByBilling, &s.Version, &s.CreatedAt, &s.UpdatedAt, &s.Contingency,
-		&s.OptedOut, &s.PilotUntil, &s.CheckoutSessionID, &s.CheckoutURL, &s.CheckoutExpiresAt, &s.CheckoutAmountMinor)
+		&s.OptedOut, &s.PilotUntil, &s.CheckoutSessionID, &s.CheckoutURL, &s.CheckoutExpiresAt, &s.CheckoutAmountMinor,
+		&s.ProviderInvoiceFooter)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Subscription{}, apperr.NotFound("subscription", nil)
 	}
@@ -67,13 +70,15 @@ func (store) insertSubscription(ctx context.Context, tx pgx.Tx, s Subscription) 
 	_, err := tx.Exec(ctx, `INSERT INTO billing.subscriptions (id, tenant_id, plan_code, pending_plan_code, rail, collection,
 		status, currency, amount_minor, "interval", current_period_start, current_period_end, trial_end, cancel_at_period_end,
 		cancelled_at, provider_customer_id, provider_subscription_id, checkout_ref, checkout_plan_code, past_due_since,
-		grace_until, suspended_at, suspended_by_billing, version, created_at, updated_at, contingency, opted_out, pilot_until)
+		grace_until, suspended_at, suspended_by_billing, version, created_at, updated_at, contingency, opted_out, pilot_until,
+		provider_invoice_footer)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,1,$24,$24,$25,
-		coalesce(string_to_array(nullif($26,''), ','), '{}'), $27)`,
+		coalesce(string_to_array(nullif($26,''), ','), '{}'), $27, $28)`,
 		s.ID, s.TenantID, s.PlanCode, nullStr(s.PendingPlanCode), s.Rail, s.Collection, s.Status, s.Currency, s.AmountMinor,
 		s.Interval, s.CurrentPeriodStart, s.CurrentPeriodEnd, s.TrialEnd, s.CancelAtPeriodEnd, s.CancelledAt,
 		nullStr(s.ProviderCustomerID), nullStr(s.ProviderSubscriptionID), nullStr(s.CheckoutRef), nullStr(s.CheckoutPlanCode),
-		s.PastDueSince, s.GraceUntil, s.SuspendedAt, s.SuspendedByBilling, s.CreatedAt, nullStr(s.Contingency), s.OptedOut, s.PilotUntil)
+		s.PastDueSince, s.GraceUntil, s.SuspendedAt, s.SuspendedByBilling, s.CreatedAt, nullStr(s.Contingency), s.OptedOut, s.PilotUntil,
+		nullStr(s.ProviderInvoiceFooter))
 	return err
 }
 
@@ -85,13 +90,15 @@ func (store) updateSubscription(ctx context.Context, tx pgx.Tx, s Subscription, 
 		cancel_at_period_end=$14, cancelled_at=$15, provider_customer_id=$16, provider_subscription_id=$17, checkout_ref=$18,
 		checkout_plan_code=$19, past_due_since=$20, grace_until=$21, suspended_at=$22, suspended_by_billing=$23,
 		version = version + 1, updated_at=$25, contingency=$26, opted_out=coalesce(string_to_array(nullif($27,''), ','), '{}'),
-		pilot_until=$28, checkout_session_id=$29, checkout_url=$30, checkout_expires_at=$31, checkout_amount_minor=$32
+		pilot_until=$28, checkout_session_id=$29, checkout_url=$30, checkout_expires_at=$31, checkout_amount_minor=$32,
+		provider_invoice_footer=$33
 		WHERE tenant_id=$1 AND id=$2 AND version=$24`,
 		s.TenantID, s.ID, s.PlanCode, nullStr(s.PendingPlanCode), s.Rail, s.Collection, s.Status, s.Currency, s.AmountMinor,
 		s.Interval, s.CurrentPeriodStart, s.CurrentPeriodEnd, s.TrialEnd, s.CancelAtPeriodEnd, s.CancelledAt,
 		nullStr(s.ProviderCustomerID), nullStr(s.ProviderSubscriptionID), nullStr(s.CheckoutRef), nullStr(s.CheckoutPlanCode),
 		s.PastDueSince, s.GraceUntil, s.SuspendedAt, s.SuspendedByBilling, s.Version, now, nullStr(s.Contingency), s.OptedOut,
-		s.PilotUntil, nullStr(s.CheckoutSessionID), nullStr(s.CheckoutURL), s.CheckoutExpiresAt, nullInt(s.CheckoutAmountMinor, s.CheckoutSessionID != ""))
+		s.PilotUntil, nullStr(s.CheckoutSessionID), nullStr(s.CheckoutURL), s.CheckoutExpiresAt, nullInt(s.CheckoutAmountMinor, s.CheckoutSessionID != ""),
+		nullStr(s.ProviderInvoiceFooter))
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -340,22 +347,12 @@ func (store) insertNotification(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 }
 
 func (store) notifications(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, includeDismissed bool, limit int) ([]Notification, error) {
-	rows, err := tx.Query(ctx, `SELECT id, kind, severity, title, body, invoice_id, recipients, created_at, dismissed_at
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (n Notification, err error) {
+		err = row.Scan(&n.ID, &n.Kind, &n.Severity, &n.Title, &n.Body, &n.InvoiceID, &n.Recipients, &n.CreatedAt, &n.DismissedAt)
+		return n, err
+	}, `SELECT id, kind, severity, title, body, invoice_id, recipients, created_at, dismissed_at
 		FROM billing.notifications WHERE tenant_id=$1 AND ($2 OR dismissed_at IS NULL)
 		ORDER BY created_at DESC, id DESC LIMIT $3`, tenantID, includeDismissed, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Notification{}
-	for rows.Next() {
-		var n Notification
-		if err := rows.Scan(&n.ID, &n.Kind, &n.Severity, &n.Title, &n.Body, &n.InvoiceID, &n.Recipients, &n.CreatedAt, &n.DismissedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
 }
 
 func (store) dismissNotification(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, now time.Time) error {

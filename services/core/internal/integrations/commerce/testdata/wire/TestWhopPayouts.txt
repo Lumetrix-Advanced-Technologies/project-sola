@@ -1,0 +1,14 @@
+# TestWhopPayouts: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /api/v1/payouts?account_id=biz_DhakaThreads01&created_after=2026-09-05T06%3A00%3A00Z&first=50
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/payouts?account_id=biz_DhakaThreads01&created_after=2026-11-20T06%3A00%3A00Z&first=50
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1

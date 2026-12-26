@@ -29,7 +29,7 @@ const en = {
   variants: (n: string) => `${n} options available at checkout`,
 }
 
-export type TryCopy = typeof en
+type TryCopy = typeof en
 
 const bn: TryCopy = {
   docTitle: '৩ডি-তে দেখুন',

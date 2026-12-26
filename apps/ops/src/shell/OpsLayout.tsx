@@ -13,9 +13,7 @@ import {
   DateTime,
   FeedbackButton,
   Dialog,
-  Field,
   IconButton,
-  Input,
   Kbd,
   Menu,
   PageTransition,
@@ -25,6 +23,7 @@ import {
   SidebarItem,
   SidebarNav,
   SidebarSection,
+  TextField,
   Tooltip,
   markColor,
   useCommandShortcut,
@@ -145,9 +144,7 @@ function AccessReasonButton() {
             setOpen(false)
           }}
         >
-          <Field label="Reason" help="An incident code (INC-0007) or a support ticket works best.">
-            <Input value={draft} maxLength={200} autoFocus onChange={(e) => setDraft(e.target.value)} placeholder="INC-0003: checking Meta spend sync" />
-          </Field>
+          <TextField label="Reason" help="An incident code (INC-0007) or a support ticket works best." value={draft} maxLength={200} autoFocus onChange={(e) => setDraft(e.target.value)} placeholder="INC-0003: checking Meta spend sync" />
         </form>
       </Dialog>
     </>

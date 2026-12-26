@@ -24,6 +24,8 @@
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, OrderStatus, Page, Timestamp } from '../types'
+import type { Address, AddressVerdict, AdvanceMode, AdvancePayment, AdvanceStatus, AdvanceView, Assessment, BlacklistReport, BookInput, CalibrationReport, CalibrationView, CallNumber, CallStatus, ComplianceView, Decision, NetworkNotice, OrderView, OverrideInput, PayStart, Reason, RecordRefundInput, RefundInput, ReportInput, RiskAssessment, SettlementInput, SettlementResult, Shipment, ShipmentStatus, Stats, Verification, VerificationState, VoiceCall } from '../generated/shield.generated'
+export type * from '../generated/shield.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 type PublicOpts = Omit<Opts, 'auth'>
@@ -31,94 +33,17 @@ type PublicOpts = Omit<Opts, 'auth'>
 const enc = encodeURIComponent
 const API = '/v1/shield'
 const PUB = '/public/v1/shield'
-
-// ── enums ────────────────────────────────────────────────────────────────────────────────────
-
-export type Decision = 'auto_approve' | 'voice_confirm' | 'advance_fee'
 export type OverrideDecision = Decision | 'cancel'
 export type DecisionBasis = 'score' | 'prepaid' | 'new_customer_policy' | 'blacklist_rule'
-/** Binding reason codes (fraud-scoring §5). Localise the UI by `code`; `detail` is an English template. */
-export type ReasonCode =
-  | 'BLACKLISTED'
-  | 'VELOCITY'
-  | 'HIGH_VALUE_NEW'
-  | 'POOR_ADDRESS'
-  | 'LOYAL_CUSTOMER'
-  | 'NEW_CUSTOMER'
-  | 'TELEMETRY_DEGRADED'
-  | 'PREPAID'
 export type AssessmentTrigger = 'order' | 'amended' | 'reassess' | 'port' | 'seed'
-/** Verification state machine (fraud-scoring §10). `manual_review` is the merchant's queue. */
-export type VerificationState =
-  | 'assessing'
-  | 'voice_pending'
-  | 'calling'
-  | 'retry_wait'
-  | 'exhausted'
-  | 'advance_pending'
-  | 'awaiting_payment'
-  | 'paid'
-  | 'expired'
-  | 'manual_review'
-  | 'approved'
-  | 'rejected'
-export type CallStatus = 'queued' | 'ringing' | 'answered' | 'confirmed' | 'declined' | 'no_answer' | 'failed'
 /** Providers of advance fees in Bangladesh (payments rail: bKash and Nagad, both first-class since 2026-12-02; the shopper chooses). */
 export type WalletProvider = 'bkash' | 'nagad'
 /** `payments`: collected through online payments (since 2026-12-02); `wallet`: the deprecated wallet kind (in flight). */
 export type AdvanceRail = 'payments' | 'wallet'
-export type AdvanceStatus = 'initiated' | 'paid' | 'failed' | 'expired' | 'cancelled' | 'refunded'
-/**
- * What an advance asks for: the delivery charge, a share of the order, an amount a teammate set (override), or
- * `prepayment` — the whole amount due of an order the customer chose to prepay by wallet (legacy `collect_prepayment`,
- * off by default since ADR-0021; shield migration 0005).
- */
-export type AdvanceMode = 'delivery_charge' | 'percent' | 'manual' | 'prepayment'
 export type CourierProvider = 'steadfast' | 'pathao' | 'redx'
-export type ShipmentStatus = 'booked' | 'in_transit' | 'delivered' | 'returned' | 'cancelled'
 export type BlacklistReasonCode = 'refused_delivery' | 'fake_order' | 'repeated_returns' | 'abusive' | 'payment_fraud' | 'other'
 /** `expired`: past `blacklist_report_ttl_days` — no longer counts; the customer can be reported again. */
 export type ReportStatus = 'active' | 'withdrawn' | 'rejected' | 'expired'
-
-// ── assessments ──────────────────────────────────────────────────────────────────────────────
-
-export interface Reason {
-  code: ReasonCode
-  points: number
-  detail: string
-}
-
-/** Stored assessment (GET /assessments). `inputs` is the audit snapshot (no raw phone). */
-export interface Assessment {
-  id: ID
-  order_id: ID
-  contact_id: ID | null
-  trigger: AssessmentTrigger
-  model_version: string
-  score: number
-  decision: Decision
-  decision_basis: DecisionBasis
-  probability: number
-  confidence: number
-  /** The SRS-2 adjustments only (fraud-scoring §5): empty when delivery history alone drove the score; read `summary`. */
-  reasons: Reason[]
-  /**
-   * One or two merchant sentences explaining the decision (English): the delivery history behind the score in whole
-   * parcels, the estimated refusal risk and any adjustment or policy. Always set by owletly-core ≥ 0.7; optional for
-   * older servers.
-   */
-  summary?: string
-  advance_fee_minor: number | null
-  amount_minor: number
-  currency: string
-  inputs: AssessmentInputs
-  settings_hash: string
-  overridden_by: string | null
-  override_decision: OverrideDecision | null
-  override_reason: string | null
-  overridden_at: Timestamp | null
-  created_at: Timestamp
-}
 
 /** Input snapshot (fraud-scoring §6). Extra keys may appear; treat unknown ones as opaque. */
 export interface AssessmentInputs {
@@ -150,35 +75,20 @@ export interface AssessmentInputs {
   pepper_version?: number
   advance_fee?: { amount_minor: number; currency: string; mode: AdvanceMode }
   what_if?: Evidence
+  /**
+   * srs-2.1's device signal (fraud-scoring §3.8, owletly-core ≥ beta D6): counts only, never the device pseudonym.
+   * `enabled` false where `shield.device_reuse` is off.
+   */
+  device?: {
+    enabled: boolean
+    recorded: boolean
+    other_phones: number
+    own_phones: number
+    k_other_merchants: number
+    suppressed: boolean
+    window_hours: number
+  }
   [key: string]: unknown
-}
-
-/** How the bd-v1 address parser read the shipping address (inputs.order.address). */
-export interface AddressVerdict {
-  q: number
-  parser: string
-  district?: string
-  district_resolved?: boolean
-  /** field · gazetteer · brain */
-  district_source?: string
-  upazila_resolved?: boolean
-  street_detail?: boolean
-  landmark?: boolean
-}
-
-/** The contracts.Risk DTO, as returned inside a simulation. */
-export interface RiskAssessment {
-  assessment_id: ID
-  order_id: ID
-  model_version: string
-  score: number
-  decision: Decision
-  decision_basis: DecisionBasis
-  probability: number
-  confidence: number
-  reasons: Reason[]
-  advance_fee?: { amount_minor: number; currency: string; mode: AdvanceMode }
-  inputs?: AssessmentInputs
 }
 
 /** What-if evidence overrides for /simulate (replace the gathered inputs). */
@@ -192,16 +102,8 @@ export type Evidence = {
   b?: number
   v?: number
   q?: number
-}
-
-export interface Address {
-  line1: string
-  area?: string
-  upazila?: string
-  district?: string
-  division?: string
-  post_code?: string
-  country?: string
+  /** srs-2.1: the order's device placed orders with this many other phone numbers (scores DEVICE_REUSE in the what-if). */
+  device_phones?: number
 }
 
 export interface SimulateInput {
@@ -258,214 +160,32 @@ export type AssessmentListParams = {
   to?: string
 }
 
-// ── verification ─────────────────────────────────────────────────────────────────────────────
+/** A call staff placed themselves, marked from the manual queue (`markCalled`; D-1683: automated voice is off by default). */
+export type ManualCallResult = 'confirmed' | 'declined' | 'no_answer'
 
-export interface Verification {
-  id: ID
-  order_id: ID
-  contact_id: ID | null
-  assessment_id: ID
-  decision: Decision
-  state: VerificationState
-  voice_attempts: number
-  voice_attempt_base: number
-  next_attempt_at: Timestamp | null
-  review_reason: string | null
-  advance_due_at: Timestamp | null
-  advance_paid_at: Timestamp | null
-  outcome_reason: string | null
-  last_voice_outcome: 'confirmed' | 'declined' | 'no_answer' | 'unclear' | 'failed' | null
-  version: number
-  created_at: Timestamp
-  updated_at: Timestamp
+/** A row of `listVerifications` with `include: 'call'`: a verification in manual review carries the number to call. */
+export interface VerificationWithCall extends Verification {
+  /** Absent when the order has no callable number, its personal data was erased, or it is outside your branches. */
+  call?: CallNumber
 }
 
-export interface VoiceCall {
-  id: ID
-  verification_id: ID
+/** `GET /v1/shield/orders/{id}/call-script`: what staff need to call the customer themselves. */
+export interface CallScript extends CallNumber {
   order_id: ID
-  attempt: number
-  provider: string
-  provider_call_id: string | null
-  status: CallStatus
-  outcome: string | null
-  /** owletly-brain VoiceScript: {turns, ssml, language}. */
-  script: { turns?: string[]; ssml?: string; language?: string }
-  dtmf: string | null
-  transcript: string | null
-  new_address: string | null
-  duration_s: number | null
-  polls: number
-  started_at: Timestamp | null
-  ended_at: Timestamp | null
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
-export interface AdvancePayment {
-  id: ID
-  verification_id: ID
-  order_id: ID
-  attempt: number
-  /** Added 2026-12-02. */
-  rail?: AdvanceRail
-  /**
-   * The payments provider the shopper chose, or the wallet (legacy rail). '' on the payments rail until the shopper
-   * chooses; `sslcommerz` for the Bangladesh card contingency (BUG-1052: typed as a wallet, although shield migration
-   * 0006 stores any payments provider name on that rail).
-   */
-  provider: AdvanceProvider | ''
-  /** The payments attempt holding (or last trying to collect) the money (payments rail). Added 2026-12-02. */
-  payment_attempt_id?: ID | null
-  /**
-   * Refund clock: the money must go back to the shopper by then (order cancelled after paying, late or duplicate
-   * payment; Bangladesh: DCOG 2021 ৩.৫.১). Cleared once refunded or applied. Added 2026-12-02.
-   */
-  refund_due_at?: Timestamp | null
-  refund_due_reason?: string | null
-  amount_minor: number
-  currency: string
-  mode: AdvanceMode
-  provider_payment_id: string | null
-  payment_url: string | null
-  /** Customer-facing link (checkout advance page or shield's payment page). */
-  link_url: string | null
-  link_jti: ID | null
-  status: AdvanceStatus
-  trx_id: string | null
-  failure_code: string | null
-  paid_amount_minor: number | null
-  /** Paid late / twice / wrong amount: held as a customer advance until the merchant reinstates or refunds. */
-  unallocated: boolean
-  expires_at: Timestamp
-  paid_at: Timestamp | null
-  refunded_at: Timestamp | null
-  refund_ref: string | null
-  /** Sum refunded so far (partial refunds); null until the first refund. */
-  refunded_amount_minor?: number | null
-  notified_at: Timestamp | null
-  reminded_at: Timestamp | null
-  created_at: Timestamp
-  updated_at: Timestamp
-  /**
-   * Why the money still held can only go back to the shopper outside Owletly: refund it from the provider's merchant
-   * panel, then record it (`recordAdvanceRefund`) and in Books. Absent when Owletly refunds it (`refundAdvance`) or
-   * nothing is held. Response-only; added 2026-12-18 (BUG-1021).
-   */
-  refund_outside?: AdvanceRefundOutside
+  language: 'bn' | 'en'
+  /** owletly-brain's call script (`/v1/voice/script`, the automated call's), read aloud in order. */
+  turns: Array<{ id?: string; text: string }>
 }
 
 /**
  * `no_online_payment`: paid without an Owletly payment (the demo seed's history); `refund_window_closed`: bKash
  * refunds a payment only within 60 days (on both rails); `wallet_rest`: what a partial refund left on the deprecated
- * wallet rail; `no_refund_api`: the deprecated wallet rail's provider has no refund call (Nagad; added 2026-12-19).
+ * wallet rail; `no_refund_api`: the deprecated wallet rail's provider has no refund call (Nagad; added 2026-12-19);
+ * `refund_outcome_unknown`: the deprecated wallet rail sent the refund to bKash and lost its answer, so bKash may
+ * already have refunded the shopper and Owletly never sends it again: look in the bKash merchant panel FIRST, then
+ * record the refund found or made there (added 2026-12-22, BUG-1092).
  */
-export type AdvanceRefundOutside = 'no_online_payment' | 'refund_window_closed' | 'wallet_rest' | 'no_refund_api'
-
-export interface OverrideInput {
-  decision: OverrideDecision
-  /** 3–500 characters; stored in the audit log. */
-  reason: string
-  /** advance_fee only: explicit amount (mode "manual"). */
-  amount_minor?: number
-}
-
-/**
- * Refunds go back to the original payment only (never store credit). Errors: 409 `refund_in_progress`,
- * 422 `refund_window_closed` (bKash refunds only within 60 days of the payment: refund outside Owletly),
- * 422 `refund_outside_owletly` (Nagad has no refund API, or the advance has no online payment behind it: the demo seed's
- * history, since 2026-12-12; on the deprecated wallet rail also Nagad and the rest after a partial refund, since
- * 2026-12-19; refund it outside Owletly, then `recordAdvanceRefund`), 422 `insufficient_provider_balance` (the bKash merchant
- * account's collection balance is too low: add funds, then refund again; since 2026-12-12), 422 `refund_failed`.
- */
-export interface RefundInput {
-  reason: string
-  /** Default: everything still held. */
-  amount_minor?: number
-}
-
-/**
- * Records a refund the merchant made outside Owletly, of an advance Owletly cannot refund (`refund_outside` set). The
- * advance's refunded amount grows; once nothing is held its refund clock and overdue alert stop. Books does not see the
- * money move: record the refund there too. Errors: 409 `refund_through_owletly` (Owletly refunds this advance: use
- * `refundAdvance`), 409 `not_refundable` (nothing held), 409 `refund_in_progress`, 400 for the fields. Added 2026-12-18
- * (BUG-1021).
- */
-export interface RecordRefundInput {
-  /** Default: everything still held. */
-  amount_minor?: number
-  /** The refund's transaction id at the provider (3–100 characters). */
-  reference: string
-  /** 3–500 characters; stored in the audit log. */
-  reason: string
-}
-
-// ── dispatch ─────────────────────────────────────────────────────────────────────────────────
-
-export interface ShipmentEvent {
-  status: ShipmentStatus
-  courier_status: string
-  at: Timestamp
-  note?: string
-  source: 'booking' | 'webhook' | 'poll' | 'manual' | 'seed'
-}
-
-export interface Shipment {
-  id: ID
-  order_id: ID
-  attempt: number
-  courier: CourierProvider
-  merchant_ref: string
-  consignment_id: string | null
-  tracking_code: string | null
-  status: ShipmentStatus
-  courier_status: string | null
-  cod_amount_minor: number
-  delivery_fee_minor: number
-  return_fee_minor: number
-  cod_collected_minor: number | null
-  cod_fee_minor: number | null
-  currency: string
-  events: ShipmentEvent[]
-  return_reason: 'refused' | 'undeliverable' | null
-  settlement_id: string | null
-  settled_at: Timestamp | null
-  source: 'auto' | 'manual' | 'seed'
-  booked_by: string | null
-  track_failures: number
-  needs_attention: boolean
-  last_tracked_at: Timestamp | null
-  booked_at: Timestamp
-  picked_up_at: Timestamp | null
-  delivered_at: Timestamp | null
-  returned_at: Timestamp | null
-  cancelled_at: Timestamp | null
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
-export interface BookInput {
-  order_id: ID
-  /** Default: the default_courier setting. */
-  courier?: CourierProvider
-  weight_grams?: number
-  note?: string
-}
-
-export interface SettlementInput {
-  courier: CourierProvider
-  settlement_id: string
-  settled_at?: Timestamp
-  bank_ref?: string
-  parcels: { tracking_code: string; cod_fee_minor: number; delivery_fee_minor?: number }[]
-}
-
-export interface SettlementResult {
-  settled: number
-  skipped: string[]
-  net_minor: number
-  currency: string
-}
+export type AdvanceRefundOutside = 'no_online_payment' | 'refund_window_closed' | 'wallet_rest' | 'no_refund_api' | 'refund_outcome_unknown'
 
 export type ShipmentListParams = {
   limit?: number
@@ -474,82 +194,6 @@ export type ShipmentListParams = {
   status?: ShipmentStatus
   courier?: CourierProvider
   needs_attention?: boolean
-}
-
-// ── blacklist ────────────────────────────────────────────────────────────────────────────────
-
-export interface BlacklistReport {
-  id: ID
-  order_id: ID | null
-  contact_id: ID | null
-  reason_code: BlacklistReasonCode
-  note: string | null
-  status: ReportStatus
-  /** Only verified, unexpired reports count (evidence: the cited order was refused; or Owletly trust & safety). */
-  verified: boolean
-  verified_at: Timestamp | null
-  verified_by: string | null
-  created_by: string | null
-  expires_at: Timestamp
-  withdrawn_at: Timestamp | null
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
-/** One of order_id (lets shield verify the report from the refusal), contact_id or phone. */
-export interface ReportInput {
-  order_id?: ID
-  contact_id?: ID
-  phone?: string
-  reason_code: BlacklistReasonCode
-  note?: string
-}
-
-// ── order view, stats, settings ─────────────────────────────────────────────────────────────
-
-export interface OrderView {
-  order_id: ID
-  assessment: Assessment | null
-  assessments: Assessment[]
-  verification: Verification | null
-  voice_calls: VoiceCall[]
-  advance_payments: AdvancePayment[]
-  shipments: Shipment[]
-}
-
-export interface Stats {
-  from: Timestamp
-  to: Timestamp
-  /** The workspace's currency: the money figures below (`return_cost_minor`, `savings_estimate_minor`) are in it (BUG-1048). */
-  currency: string
-  assessed: number
-  decisions: Record<Decision, number>
-  decision_basis: Partial<Record<DecisionBasis, number>>
-  avg_score: number
-  delivered: number
-  refused: number
-  returned: number
-  refusal_rate: number
-  bands: { decision: Decision; finished: number; refused: number; refusal_rate: number; avg_probability: number }[]
-  verification_states: Partial<Record<VerificationState, number>>
-  voice_calls: Partial<Record<CallStatus, number>>
-  advance_fees: {
-    requested: number
-    paid: number
-    expired: number
-    refunded: number
-    unallocated: number
-    collected_minor: number
-    conversion_permil: number
-  }
-  shipments: Partial<Record<ShipmentStatus, number>>
-  /** Σ refusal probability of orders shield stopped before dispatch. */
-  prevented_rto: number
-  return_cost_minor: number
-  /** prevented_rto × return_cost_minor. */
-  savings_estimate_minor: number
-  return_fees_minor: number
-  network_participation: boolean
 }
 
 /** Shield settings (fraud-scoring §4 + operational keys). All keys optional in a PUT (partial update). */
@@ -561,6 +205,10 @@ export interface ShieldSettings {
   network_max_age_days: number
   min_merchants: number
   network_participation: boolean
+  /** Your own WooCommerce shop shows the fraud-check notice snippet (`networkNotice`), so its orders may be shared. */
+  network_share_woocommerce?: boolean
+  /** Platform-wide (read-only here): the shopper notice version recorded as current; '' = nothing is shared (D-1686). */
+  network_notice_version?: string
   blacklist_points_per_report: number
   blacklist_points_cap: number
   blacklist_hard_rule_reports: number
@@ -570,6 +218,14 @@ export interface ShieldSettings {
   velocity_free_orders: number
   velocity_points_per_order: number
   velocity_points_cap: number
+  /** srs-2.1 DEVICE_REUSE (scored only with `shield.device_reuse` on): window ≤ 720 h, k ≥ 2, points, cap. */
+  device_reuse_window_hours?: number
+  device_reuse_min_phones?: number
+  device_reuse_points_per_phone?: number
+  device_reuse_points_cap?: number
+  /** Calibration snapshots (fraud-scoring §9): trailing window, labels before a snapshot is ready. */
+  calibration_window_days?: number
+  calibration_min_labels?: number
   high_value_threshold_minor: number
   high_value_new_points: number
   poor_address_threshold: number
@@ -651,61 +307,8 @@ export interface SettingsView {
   overridden_keys: string[]
 }
 
-export type SettingsPatch = Partial<ShieldSettings> & { credentials?: ShieldCredentials }
-
-// ── public payment page ──────────────────────────────────────────────────────────────────────
-
-/** One statement the advance page shows before payment (Bangla governs; Bangladesh only, not removable). */
-export interface AdvanceDisclosure {
-  key: 'seller' | 'advance_covers' | 'delivery_time' | 'refund' | 'refusal' | 'consent' | 'complaints' | (string & {})
-  bn: string
-  en: string
-  /** The KB section and the rule it implements. */
-  source: string
-  /** The wording depends on an open counsel question (show it; it is the conservative reading). */
-  needs_counsel?: boolean
-}
-
-export interface AdvanceNextAction {
-  type: 'redirect' | 'none'
-  /** The provider's page (bKash) or the simulator's TEST page. */
-  url?: string
-}
-
-export interface AdvanceView {
-  order_number: string
-  amount_minor: number
-  currency: string
-  status: 'awaiting_payment' | 'paid' | 'expired' | 'closed'
-  /**
-   * Payments rail: the workspace's usable payments providers, default first (Bangladesh: bkash; plus `sslcommerz` while
-   * the card contingency is on and the shop's details and policies are complete, BUG-0600, see `provider_options`;
-   * elsewhere e.g. `stripe`). Typed as wallets until BUG-0590.
-   */
-  providers: AdvanceProvider[]
-  /** The provider the page preselects (the chosen one once paid); '' when the workspace has no usable provider. */
-  provider: AdvanceProvider | ''
-  expires_at: Timestamp
-  merchant: string
-  message: string
-  // added 2026-12-02 (payments rail)
-  rail?: AdvanceRail
-  /** An open payments attempt the payer can resume (send them to `url`); absent = call `payAdvance`. */
-  next_action?: AdvanceNextAction
-  attempt_status?: string
-  /** Why the last attempt failed (e.g. `insufficient_balance`, `payment_expired`); the payer may try again. */
-  failure_code?: string
-  country?: string
-  /** Bangladesh: show before the pay buttons, Bangla first. Empty elsewhere. */
-  disclosures?: AdvanceDisclosure[]
-  /**
-   * The pay buttons: `providers` with their labels and refund mode, default first. While the operator's Bangladesh
-   * card contingency is on (and the shop has connected its own SSLCommerz store) `providers` / `provider_options`
-   * also carry `sslcommerz` — label "Card (Visa / Mastercard)" with a `note` saying the shop is paid directly. From
-   * 2026-12-02 (`note` from 2026-12-03).
-   */
-  provider_options?: AdvanceProviderOption[]
-}
+/** A workspace cannot set the platform-wide `network_notice_version` (400 `global_only`). */
+export type SettingsPatch = Partial<Omit<ShieldSettings, 'network_notice_version'>> & { credentials?: ShieldCredentials }
 
 /**
  * The provider of an advance payment: any usable payments provider of the workspace. Bangladesh: a wallet, or the card
@@ -714,66 +317,6 @@ export interface AdvanceView {
  * `AdvanceView.provider_options`.
  */
 export type AdvanceProvider = WalletProvider | 'sslcommerz' | 'stripe' | (string & {})
-
-/** One pay button of the advance page. */
-export interface AdvanceProviderOption {
-  name: AdvanceProvider
-  label: string
-  label_bn: string
-  /** `api` (Owletly sends the refund) or `manual` (Nagad: the shop refunds in its Nagad merchant panel). */
-  refund_mode?: 'api' | 'manual'
-  /** Who the shopper pays, when the provider's page carries a gateway's brand (SSLCommerz). From 2026-12-03. */
-  note?: string
-  note_bn?: string
-}
-
-export interface PayStart {
-  /** The provider the attempt was opened on (`sslcommerz` for the card contingency, `stripe` outside Bangladesh). */
-  provider: AdvanceProvider
-  /** Send the customer here (the provider's page, or the simulator's TEST page). */
-  redirect_url: string
-  /** The payments attempt id (payments rail) or the wallet payment id (legacy). */
-  payment_id: string
-  // added 2026-12-02
-  rail?: AdvanceRail
-  attempt_id?: ID
-  next_action?: AdvanceNextAction
-}
-
-// ── compliance (GET /v1/shield/compliance) ──────────────────────────────────────────────────
-
-/** One advance-fee rule of the workspace's country (research, NOT reviewed by counsel: never legal advice). */
-export interface ComplianceRule {
-  /** A1…A19 of kb/legal/bangladesh-payments-and-bkash.md §5. */
-  id: string
-  rule: string
-  enforcement: 'invariant' | 'default' | 'validation' | 'clamp' | 'ui_copy' | 'note'
-  settings?: string[]
-  value?: unknown
-  source: string
-  citation: string
-  url?: string
-  accessed_on: string
-  /** P primary · S secondary · W weak · C conflicting. */
-  confidence: 'P' | 'S' | 'W' | 'C'
-  needs_counsel: boolean
-  counsel_question?: string
-  /** Always false until counsel confirms. */
-  verified_by_advisor: boolean
-  note?: string
-}
-
-export interface ComplianceView {
-  country: string
-  /** false: no advance-fee rules are encoded for this country (country-locked). */
-  applies: boolean
-  status: 'research_not_reviewed_by_counsel'
-  source: string
-  rules: ComplianceRule[]
-  /** Current settings that may conflict with a rule (never blocking). */
-  warnings: { rule_id: string; setting: string; message: string }[]
-  disclaimer: string
-}
 
 type ListParams = { limit?: number; cursor?: string | null }
 
@@ -791,11 +334,18 @@ export const shield = {
     c.post<Verification>(`${API}/orders/${enc(orderId)}/override`, input, { idempotencyKey: true, ...opts }),
 
   // verification
-  /** A page of verifications plus `total`: the exact count of the state filter (e.g. the manual-review queue). */
-  listVerifications: (c: OwletlyClient, params?: ListParams & { state?: VerificationState | VerificationState[] }, opts?: Opts) => {
+  /**
+   * A page of verifications plus `total`: the exact count of the state filter (e.g. the manual-review queue). With
+   * `include: 'call'` each row in manual review carries the customer's number to call, normalised on the server.
+   */
+  listVerifications: (
+    c: OwletlyClient,
+    params?: ListParams & { state?: VerificationState | VerificationState[]; include?: 'call' },
+    opts?: Opts,
+  ) => {
     const { state, ...rest } = params ?? {}
-    return c.page<Verification>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts) as Promise<
-      Page<Verification> & { total: number }
+    return c.page<VerificationWithCall>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts) as Promise<
+      Page<VerificationWithCall> & { total: number }
     >
   },
   listVoiceCalls: (c: OwletlyClient, params?: ListParams & { order_id?: ID; status?: CallStatus }, opts?: Opts) =>
@@ -803,6 +353,20 @@ export const shield = {
   getVoiceCall: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<VoiceCall>(`${API}/voice-calls/${enc(id)}`, opts),
   retryVoiceCall: (c: OwletlyClient, callId: ID, opts?: Opts) => c.post<Verification>(`${API}/voice-calls/${enc(callId)}/retry`, undefined, opts),
   retryOrderCall: (c: OwletlyClient, orderId: ID, opts?: Opts) => c.post<Verification>(`${API}/orders/${enc(orderId)}/retry-call`, undefined, opts),
+  /**
+   * Records a call staff made themselves (provider `manual`) and applies its result as an automated call's: confirmed
+   * approves, declined cancels, no answer keeps the order in the queue until `voice_max_attempts`. Needs
+   * `shield.verification.manage`. `attempt` is the attempt being marked (the verification's `voice_attempts + 1`), so a
+   * repeat of the same mark is refused with 409 `attempt_already_marked` instead of counting another unanswered call;
+   * the request also carries an Idempotency-Key. 409 `not_voice_confirming` / `call_in_progress` / `not_callable`.
+   */
+  markCalled: (c: OwletlyClient, orderId: ID, input: { result: ManualCallResult; attempt: number; note?: string }, opts?: Opts) =>
+    c.post<Verification>(`${API}/orders/${enc(orderId)}/manual-call`, input, { idempotencyKey: true, ...opts }),
+  /** The customer's normalised number and the Bangla call script (`language` default `bn`). */
+  callScript: (c: OwletlyClient, orderId: ID, params?: { language?: 'bn' | 'en' }, opts?: Opts) =>
+    c.get<CallScript>(`${API}/orders/${enc(orderId)}/call-script`, { ...opts, query: params }),
+  /** The shopper fraud-check notice, whether it is current, and the WooCommerce snippet (D-1686). */
+  networkNotice: (c: OwletlyClient, opts?: Opts) => c.get<NetworkNotice>(`${API}/network-notice`, opts),
   listAdvancePayments: (c: OwletlyClient, params?: ListParams & { order_id?: ID; status?: AdvanceStatus }, opts?: Opts) =>
     c.page<AdvancePayment>(`${API}/advance-payments`, params, opts),
   getAdvancePayment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<AdvancePayment>(`${API}/advance-payments/${enc(id)}`, opts),
@@ -828,6 +392,8 @@ export const shield = {
 
   // stats & settings
   stats: (c: OwletlyClient, params?: { from?: string; to?: string }, opts?: Opts) => c.get<Stats>(`${API}/stats`, { ...opts, query: params }),
+  /** The workspace's calibration (beta D6): the latest daily snapshot and up to `history` (0–366, default 30) earlier days. */
+  calibration: (c: OwletlyClient, params?: { history?: number }, opts?: Opts) => c.get<CalibrationView>(`${API}/calibration`, { ...opts, query: params }),
   getSettings: (c: OwletlyClient, opts?: Opts) => c.get<SettingsView>(`${API}/settings`, opts),
   /** Partial update; send masked secrets back unchanged to keep them, null to remove a tenant override. */
   updateSettings: (c: OwletlyClient, patch: SettingsPatch, opts?: Opts) => c.put<SettingsView>(`${API}/settings`, patch, opts),
@@ -864,12 +430,28 @@ export const shieldKeys = {
   shipments: (params?: ShipmentListParams) => ['shield', 'shipments', params ?? {}] as const,
   reports: (status?: ReportStatus) => ['shield', 'blacklist', status ?? 'all'] as const,
   stats: (params?: { from?: string; to?: string }) => ['shield', 'stats', params ?? {}] as const,
+  calibration: () => ['shield', 'calibration'] as const,
   settings: () => ['shield', 'settings'] as const,
   compliance: () => ['shield', 'compliance'] as const,
+  callScript: (orderId: ID, language = 'bn') => ['shield', 'call-script', orderId, language] as const,
+  networkNotice: () => ['shield', 'network-notice'] as const,
   advance: (token: string) => ['shield', 'advance', token] as const,
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * What a calibration snapshot says, in one word for the screens (beta D6, fraud-scoring §9): `none` before any labelled
+ * order, `gathering` below `min_labels` (the figures are shown but no weight may change on them), then `skilled` when
+ * the Brier skill is above 0 (the probabilities beat always predicting the observed rate) or `unskilled` otherwise.
+ */
+export type CalibrationVerdict = 'none' | 'gathering' | 'skilled' | 'unskilled'
+
+export function calibrationVerdict(r: Pick<CalibrationReport, 'labelled' | 'ready' | 'brier_skill'> | null | undefined): CalibrationVerdict {
+  if (!r || r.labelled === 0) return 'none'
+  if (!r.ready) return 'gathering'
+  return r.brier_skill !== null && r.brier_skill > 0 ? 'skilled' : 'unskilled'
+}
 
 /** Score band for colouring (thresholds default 30 / 70; pass the tenant's when known). */
 export function riskBand(score: number, low = 30, high = 70): 'low' | 'medium' | 'high' {

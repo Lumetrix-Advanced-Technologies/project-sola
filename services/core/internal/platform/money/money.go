@@ -161,7 +161,7 @@ func (a Amount) MulFrac(num, den int64) (Amount, error) {
 		return Amount{}, errors.New("money: division by zero")
 	}
 	n := new(big.Int).Mul(big.NewInt(a.Minor), big.NewInt(num))
-	r, ok := divRoundHalfEven(n, big.NewInt(den))
+	r, ok := DivRoundHalfEven(n, big.NewInt(den))
 	if !ok {
 		return Amount{}, ErrOverflow
 	}
@@ -229,20 +229,8 @@ func (a Amount) Allocate(weights ...int64) ([]Amount, error) {
 	return out, nil
 }
 
-// Sum adds amounts that must all be in currency.
-func Sum(currency string, xs ...Amount) (Amount, error) {
-	acc := Zero(currency)
-	var err error
-	for _, x := range xs {
-		if acc, err = acc.Add(x); err != nil {
-			return Amount{}, err
-		}
-	}
-	return acc, nil
-}
-
-// divRoundHalfEven computes n/d rounded half-to-even.
-func divRoundHalfEven(n, d *big.Int) (int64, bool) {
+// DivRoundHalfEven computes n/d rounded half to even: false when it does not fit an int64.
+func DivRoundHalfEven(n, d *big.Int) (int64, bool) {
 	if d.Sign() < 0 {
 		n = new(big.Int).Neg(n)
 		d = new(big.Int).Neg(d)
@@ -365,7 +353,7 @@ func groupIndian(d string) string {
 // Exponent(currency) fractional digits: "৳1,23,456.78", "1234.5", "-১২.৫০ BDT".
 func Parse(s, currency string) (Amount, error) {
 	cur := normCur(currency)
-	in := strings.TrimSpace(toASCIIDigits(s))
+	in := strings.TrimSpace(ASCIIDigits(s))
 	in = strings.ReplaceAll(in, " ", "")
 	in = strings.ReplaceAll(in, " ", "")
 	neg := false
@@ -418,7 +406,16 @@ func Parse(s, currency string) (Amount, error) {
 	return Amount{Minor: v, Currency: cur}, nil
 }
 
-func toASCIIDigits(s string) string {
+// RatMinor is r, an amount in major units of currency, in minor units rounded half to even: false when it does not
+// fit an int64.
+func RatMinor(r *big.Rat, currency string) (int64, bool) {
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(Exponent(currency))), nil)
+	x := new(big.Rat).Mul(r, new(big.Rat).SetInt(scale))
+	return DivRoundHalfEven(x.Num(), x.Denom())
+}
+
+// ASCIIDigits is s with its Bangla digits (০-৯) as ASCII ones.
+func ASCIIDigits(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		if r >= '০' && r <= '৯' {

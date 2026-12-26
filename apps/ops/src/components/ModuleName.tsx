@@ -27,7 +27,7 @@ export function ModuleName({ id, name, to, showId = true, className }: { id: str
 }
 
 /** "owlERP books", "owletly identity", "owletly ops": the product's name and the module id, when no manifest name is at hand. */
-export function moduleLabel(id: string): string {
+function moduleLabel(id: string): string {
   const p = productOf(id)
   return p.id === 'ops' ? p.name : `${p.name} ${id}`
 }

@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AdvancePayment } from '@owletly/sdk/modules/shield'
 import type { AttemptDetail } from '@owletly/sdk/modules/payments'
-import { fakeApi, renderAt } from '../../payments/test/harness'
+import { fakeApi, renderAt } from '../../../test/harness'
 import { AdvanceCard } from './Panels'
 
 // BUG-1002: a bKash refund whose answer was lost is handed to the merchant as a pending manual refund. bKash may
@@ -77,5 +77,41 @@ describe('a refund whose answer was lost (BUG-1002)', () => {
     expect(await screen.findByText('Refund waiting for you')).toBeInTheDocument()
     expect(screen.getByText(/lost its answer, so it may already be made\. Look for it in your bKash merchant panel before refunding/)).toBeInTheDocument()
     expect(screen.queryByText('Refund sent')).toBeNull()
+  })
+})
+
+// BUG-1092: on the earlier wallet connection shield itself sent the bKash refund and lost the answer. It never sends
+// it again (refund_outside: refund_outcome_unknown) and the card says to look in the bKash panel first, then record
+// what is found or made there. The default refund_outside wording ("refund the customer from your bKash merchant
+// panel") would have instructed exactly the second refund the server refuses.
+describe('a wallet-rail refund whose answer was lost (BUG-1092)', () => {
+  const lost = () =>
+    adv({ rail: 'wallet', payment_attempt_id: null, refund_mode: undefined, refund_outside: 'refund_outcome_unknown', trx_id: 'BKTRX1092' } as Partial<AdvancePayment>)
+
+  it('offers to record, not to refund, and says to look in the bKash panel first', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = fakeApi([])
+    renderAt(<AdvanceCard payment={lost()} canRefund />, { path: '/shield/verification', client, roles: ['owner'] })
+    expect(screen.queryByRole('button', { name: 'Refund to the customer' })).toBeNull()
+    expect(screen.getByText(/bKash may already have refunded the customer\. Look in your bKash merchant panel first; record the refund you find or make there\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Owletly has no payment to refund/)).toBeNull()
+    // the refund clock's line too: look first, not "Refund it from your bKash merchant panel"
+    const due = screen.getByText(/Refund due by/)
+    expect(due).toHaveTextContent(/bKash may already have refunded it: look in your bKash merchant panel first, then record the refund you find there/)
+    expect(due).not.toHaveTextContent(/Refund it from your bKash merchant panel/)
+    await user.click(screen.getByRole('button', { name: 'Record refund made outside Owletly' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Record a refund made outside Owletly' })
+    expect(within(dialog).getByText(/lost its answer, so bKash may already have refunded the customer: look in your bKash merchant panel first/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/refund the customer from your bKash merchant panel to the same account first/)).toBeNull()
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+  })
+
+  it('an overdue one still never says to refund it now outright', () => {
+    const { client } = fakeApi([])
+    const overdue = adv({ ...lost(), refund_due_at: '2020-12-05T00:00:00Z' } as Partial<AdvancePayment>)
+    renderAt(<AdvanceCard payment={overdue} canRefund />, { path: '/shield/verification', client, roles: ['owner'] })
+    const line = screen.getByText(/Refund overdue since/)
+    expect(line).toHaveTextContent(/look in your bKash merchant panel first, then record the refund you find there, or make it there now and record it here/)
+    expect(line).not.toHaveTextContent(/Refund it now from your/)
   })
 })

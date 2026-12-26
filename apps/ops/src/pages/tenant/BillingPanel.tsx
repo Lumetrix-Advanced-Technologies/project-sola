@@ -17,9 +17,11 @@ import {
   Input,
   KeyValue,
   Money,
+  SectionCard,
   Select,
   Skeleton,
-  Textarea,
+  TextField,
+  TextareaField,
   Tooltip,
   buttonClass,
   formatMoney,
@@ -45,7 +47,7 @@ import {
 import { count } from '../../lib/format'
 
 /** billing's manifest action keys (services/core/internal/modules/billing/domain.go). */
-export const BILLING_ACTION = {
+const BILLING_ACTION = {
   setPlan: 'billing.set_plan',
   extendTrial: 'billing.extend_trial',
   markPaid: 'billing.mark_invoice_paid',
@@ -64,7 +66,7 @@ type Pending =
   | { kind: 'sync' }
   | null
 
-export const billingKey = (tid: string) => [...opsKeys.tenant(tid), 'billing'] as const
+const billingKey = (tid: string) => [...opsKeys.tenant(tid), 'billing'] as const
 
 /**
  * The workspace's owletly subscription (ADR-0021 Flow A) and the operator levers for it. Every button runs one of
@@ -128,11 +130,9 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
       <section aria-labelledby="billing-h">
         {header}
         {off ? (
-          <Card>
-            <CardBody>
-              <p className="text-sm text-fg-muted">The billing module is not running on this API replica, so this workspace’s subscription cannot be read here.</p>
-            </CardBody>
-          </Card>
+          <SectionCard>
+            <p className="text-sm text-fg-muted">The billing module is not running on this API replica, so this workspace’s subscription cannot be read here.</p>
+          </SectionCard>
         ) : (
           <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
         )}
@@ -383,9 +383,7 @@ function BillingActionDialogs({
   }
 
   const reasonField = (required: boolean) => (
-    <Field label="Reason" required={required} help="Recorded in the audit log next to this run.">
-      <Textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
-    </Field>
+    <TextareaField label="Reason" required={required} help="Recorded in the audit log next to this run." rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
   )
 
   const k = pending?.kind
@@ -456,9 +454,7 @@ function BillingActionDialogs({
         }}
       >
         <div className="flex flex-col gap-4">
-          <Field label="Days to add" required help="1 to 90.">
-            <Input type="number" inputMode="numeric" min={1} max={90} value={days} onChange={(e) => setDays(e.target.value)} className="max-w-32" />
-          </Field>
+          <TextField label="Days to add" required help="1 to 90." type="number" inputMode="numeric" min={1} max={90} value={days} onChange={(e) => setDays(e.target.value)} className="max-w-32" />
           {reasonField(false)}
         </div>
       </ConfirmDialog>

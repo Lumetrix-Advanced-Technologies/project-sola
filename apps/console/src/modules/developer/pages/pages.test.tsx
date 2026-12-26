@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { McpTool, ScopedApiKey, WebhookDelivery, WebhookEndpoint, WebhookEventType } from '@owletly/sdk/modules/developer'
-import { fakeApi, me, renderAt, type Handler } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { Component as Keys } from './Keys'
 import { Component as Webhooks } from './Webhooks'
 import { Component as EndpointDetail } from './EndpointDetail'
 import { Component as Mcp } from './Mcp'
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
-const SALES = { roles: ['sales'], permissions: ['*.read', 'connect.read'] }
+// a role without identity.api_key.read: `*.read` would grant it, as rbac.Match does on the server (BUG-1545)
+const SALES = { roles: ['sales'], permissions: ['connect.read', 'crm.read', 'sales.read'] }
 
 const key = (over: Partial<ScopedApiKey> = {}): ScopedApiKey => ({
   id: 'k1',
@@ -351,6 +351,25 @@ describe('Developer: the key policy (NEW-18, P2p)', () => {
     const confirm = await screen.findByRole('dialog', { name: 'Disconnect Claude?' })
     await user.click(within(confirm).getByRole('button', { name: 'Disconnect' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/identity/api-keys/k2')).toBe(true))
+  })
+
+  it('lists the autopilot’s agent principal with what it holds, and revoking it says the autopilot stops', async () => {
+    const user = userEvent.setup()
+    const pilotKey = key({ id: 'k3', name: 'pilot@dhaka-threads', prefix: 'owletly_agent', roles: [], scopes: ['read', 'write'], kind: 'agent', agent: 'pilot',
+      agent_permissions: ['sales.order.manage', 'shield.override'], last_used_at: null })
+    const { client, calls } = api(OWNER, [
+      ({ path, method }) => (path === '/v1/identity/api-keys' && method === 'GET' ? { body: { data: [pilotKey] } } : undefined),
+      ({ path, method }) => (path === '/v1/identity/api-keys/k3' && method === 'DELETE' ? { status: 204, body: null } : undefined),
+    ])
+    renderAt(<Keys />, { path: '/developer', client, roles: OWNER.roles })
+    expect(await screen.findByText('Autopilot · no secret · 2 permissions')).toBeInTheDocument()
+    expect(screen.queryByText('owletly_agent')).not.toBeInTheDocument() // no key hint: no secret exists
+    expect(screen.getAllByText('Autopilot')[0]).toHaveAttribute('title', 'sales.order.manage, shield.override')
+    await user.click(screen.getByRole('button', { name: 'Revoke pilot@dhaka-threads' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Revoke the autopilot’s access?' })
+    expect(within(confirm).getByText(/The autopilot stops at once/)).toBeInTheDocument()
+    await user.click(within(confirm).getByRole('button', { name: 'Revoke key' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/identity/api-keys/k3')).toBe(true))
   })
 
   it('shows assistant orders above the confirmation amount; a person confirms or rejects them', async () => {

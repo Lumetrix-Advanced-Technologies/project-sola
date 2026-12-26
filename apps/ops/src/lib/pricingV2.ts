@@ -16,13 +16,13 @@
  * pack. Pure helpers; every other field of the setting is kept as read.
  */
 import { formatMoney } from '@owletly/ui'
-import { isIsoDate, parsePrice, priceInput, type Approval } from './catalog'
+import { parsePrice, priceInput, type Approval } from './catalog'
 
 export type PricingStatus = 'proposal' | 'approved'
-export type TierKind = 'free' | 'payg' | 'plan' | 'add_on'
-export type Prices = Record<string, number>
+type TierKind = 'free' | 'payg' | 'plan' | 'add_on'
+type Prices = Record<string, number>
 
-export interface V2Tier {
+interface V2Tier {
   code: string
   kind: TierKind
   name: string
@@ -174,7 +174,7 @@ export function v2Input(p: PricingV2, r: V2Ref): string {
   }
 }
 
-export function tierByCode(p: Pick<PricingV2, 'products'>, code: string): V2Tier | undefined {
+function tierByCode(p: Pick<PricingV2, 'products'>, code: string): V2Tier | undefined {
   for (const pr of p.products) for (const t of pr.tiers) if (t.code === code) return t
   return undefined
 }
@@ -279,7 +279,7 @@ export function actionCost(a: Pick<V2Action, 'tokens' | 'country_tokens'>, count
 }
 
 /** The biggest pack (most tokens). */
-export function biggestPack(p: Pick<PricingV2, 'packs'>): V2Pack | undefined {
+function biggestPack(p: Pick<PricingV2, 'packs'>): V2Pack | undefined {
   return [...p.packs].sort((a, b) => b.tokens - a.tokens)[0]
 }
 
@@ -405,4 +405,3 @@ export function pricingPatch(p: PricingV2): Record<string, unknown> {
   return { pricing: p }
 }
 
-export { isIsoDate }

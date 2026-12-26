@@ -12,12 +12,15 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
+// ReservationState is one of the reservation statuses below.
+type ReservationState = string
+
 // Reservation statuses.
 const (
-	ReservationActive    = "active"
-	ReservationCommitted = "committed" // turned into an outgoing stock move
-	ReservationReleased  = "released"
-	ReservationExpired   = "expired" // TTL elapsed (live-stream timed locks)
+	ReservationActive    ReservationState = "active"
+	ReservationCommitted ReservationState = "committed" // turned into an outgoing stock move
+	ReservationReleased  ReservationState = "released"
+	ReservationExpired   ReservationState = "expired" // TTL elapsed (live-stream timed locks)
 )
 
 // ReserveDefaultTTL asks stock to apply the tenant's reservation_ttl_minutes
@@ -38,6 +41,11 @@ type ReserveRequest struct {
 	Ref   string        `json:"ref"`
 	Lines []ReserveLine `json:"lines"`
 	TTL   time.Duration `json:"ttl"`
+	// AllowNegative holds what the stock cannot cover anyway (the quant goes below zero at the commit), as the tenant's
+	// allow_negative_stock setting does for every reservation: a POS register that sells past its stock (owlERP POS,
+	// pos.registers.allow_negative; the sale is flagged oversold to the manager, D-1680). Added 2026-12-25 by stock
+	// (public beta, track B3; additive).
+	AllowNegative bool `json:"allow_negative,omitempty"`
 }
 
 // ReservedLine is the resolved allocation.

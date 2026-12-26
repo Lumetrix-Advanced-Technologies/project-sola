@@ -19,7 +19,7 @@ Contents: 1 Summary · 2 What is synced · 3 API version · 4 Connect flow and s
    Apps created on or after 2026-12-01 must use expiring offline tokens; public apps since 2026-04-01; public apps still on non-expiring tokens are delisted
    2027-01-01 and rejected from 2027-04-01 [P: S2]. Owletly's app is new, so it is built expiring from day one; connect refreshes 10 minutes before expiry.
 2. **API.** GraphQL Admin API only (no REST), pinned to **2026-10**, the latest stable version on 2026-12-04, supported until 2027-10-16 [P: S3]. Operators can pin
-   another version per platform (`AppCredentials.APIVersion`, set with `connect.set_app_credentials`).
+   another version per platform (`AppCredentials.APIVersion`, set with `connect.set_app_extras`).
 3. **Leaders (ADR-0025 §2).** Owletly leads stock (absolute `available` sets) and, by default, the catalog; Shopify leads orders and Shopify Payments payouts.
 4. **Money.** Owletly never collects. A Shopify order paid online is `platform_collected` (recorded, never held); a cash-on-delivery order is collected by the
    merchant's courier through Owletly's courier booking.
@@ -41,7 +41,7 @@ Contents: 1 Summary · 2 What is synced · 3 API version · 4 Connect flow and s
 
 `2026-10` (constant `shopifyAPIVersion`, also `Profile.APIVersion`). Endpoint `https://{shop}/admin/api/2026-10/graphql.json`, header `X-Shopify-Access-Token` [P: S4].
 Shopify releases quarterly; each version is supported at least 12 months [P: S3]. **Upgrade by 2027-10**: re-run the contract tests against the new version's documented shapes,
-then change the constant (or pin with `connect.set_app_credentials`). Version-sensitive points used here: `inventorySetQuantities` needs `@idempotent` and
+then change the constant (or pin with `connect.set_app_extras`). Version-sensitive points used here: `inventorySetQuantities` needs `@idempotent` and
 `changeFromQuantity` since 2026-04 [P: S5]; `ProductVariantSetInput.barcode` is deprecated in favour of `barcodes` [P: S6].
 
 ## 4. Connect flow and scopes
@@ -169,8 +169,9 @@ compared with `hmac.Equal`. The shop domain is validated at every entry (consent
 3. **Protected customer data** request in the Dev Dashboard (Level 2 for name, phone, address; data-protection review) [P: S9]. Until it is granted, buyers are masked
    (orders still import; Owletly's courier booking then lacks the phone).
 4. **App review** for a public listing (mandatory compliance webhooks verified, uninstall clean-up, no AI training on merchant data per the 2026-02-27 API terms).
-5. Operators: `connect.set_app_credentials` (platform `shopify`, client id, `client_secret_env`, optional `webhook_secret_env`; secrets read from `OWLETLY_CONNECT_*`),
-   set `callback_base_url` to the public https origin, then switch `connect.shopify.enabled` on (live mode).
+5. Operators: put the app in the server's `.env` — `OWLETLY_SHOPIFY_CLIENT_ID`, `OWLETLY_SHOPIFY_CLIENT_SECRET` (D-1676; `deploy/prod/.env.example` §5.7, `gen-secrets.sh --check`, restart
+   `core-api` and `core-worker`; the client secret also signs Shopify's webhooks, so no separate webhook variable), optionally pin a version with `connect.set_app_extras`
+   (`api_version`), set `callback_base_url` to the public https origin, then switch `connect.shopify.enabled` on (live mode).
 6. Before the first live shop: run one development store end to end (install, publish a product, set stock, place a test order, fulfil it, uninstall) and record the
    real request ids in this document.
 

@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (a Dhaka clothing brand selling on
@@ -34,20 +35,16 @@ import (
 // source "import": pre-Owletly orders migrated from the merchant's sheet); real
 // orders seeded by sales arrive through sales.order.* and add to it.
 
-// SeedNamespace is the UUIDv5 namespace of crm's deterministic demo ids.
-var SeedNamespace = uuid.MustParse("6f0c7f4e-2c1b-5a7d-9e1f-63726d736565")
+// SeedNamespace is the UUIDv5 namespace of crm's deterministic demo ids (seed.CRMNamespace, which the other modules'
+// seeders derive crm's contact ids in).
+var SeedNamespace = seed.CRMNamespace
 
 func seedID(tenantID uuid.UUID, kind string, key any) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(fmt.Sprintf("%s:%s:%v", tenantID, kind, key)))
+	return seed.ID(SeedNamespace, tenantID, kind, key)
 }
 
-var seedOps = []string{"17", "18", "19", "15", "16", "13"}
-
 // SeedPhone returns the E.164 phone of demo contact n (1–40).
-func SeedPhone(n int) string { return fmt.Sprintf("+880%s115000%02d", seedOps[(n-1)%len(seedOps)], n) }
-
-func seedPSID(n int) string  { return fmt.Sprintf("24%014d", 7310000000+n*7919) }
-func seedIGSID(n int) string { return fmt.Sprintf("17841%011d", 40000000000+n*104729) }
+func SeedPhone(n int) string { return seed.Phone(n) }
 
 type seedContact struct {
 	n         int
@@ -418,9 +415,9 @@ func (s *service) seedContact(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID
 		var ext string
 		switch ch {
 		case contracts.ChannelMessenger:
-			ext = seedPSID(sc.n)
+			ext = seed.PSID(sc.n)
 		case contracts.ChannelInstagram:
-			ext = seedIGSID(sc.n)
+			ext = seed.IGSID(sc.n)
 		case contracts.ChannelWhatsApp:
 			if sc.noPhone {
 				continue

@@ -1,6 +1,6 @@
-import { Activity, BookMarked, Building2, FlaskConical, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, MessageSquareText, Percent, Plug, ReceiptText, Route, ScrollText, Server, Siren, Tags, type LucideIcon } from 'lucide-react'
+import { Activity, BookMarked, Building2, FlaskConical, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, MessageSquareText, Percent, Plug, ReceiptText, Route, ScrollText, Server, ShieldCheck, Siren, Tags, type LucideIcon } from 'lucide-react'
 
-export interface OpsNavItem {
+interface OpsNavItem {
   to: string
   label: string
   icon: LucideIcon
@@ -30,6 +30,13 @@ export const OPS_NAV: OpsNavItem[] = [
     keywords: ['reports', 'bugs', 'triage', 'testers', 'screenshot', 'a-19'],
   },
   { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on Owletly: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  {
+    to: '/privacy',
+    label: 'Privacy',
+    icon: ShieldCheck,
+    description: 'Merchants’ privacy requests: workspace exports and closures (30-day deletion), purges that are waiting, and cancelling a closure on the owner’s request to privacy@.',
+    keywords: ['data subject', 'erasure', 'export', 'close workspace', 'deletion', 'pdpo', 'app', 'privacy@', 'e7'],
+  },
   {
     to: '/connect',
     label: 'Connect',
@@ -66,7 +73,7 @@ export const OPS_NAV: OpsNavItem[] = [
     description: 'Owletly’s own billing queues that wait for a person: VAT withholding declarations and Mushak-6.6 certificates, and refunds of duplicate payments.',
     keywords: ['withholding', 'mushak', 'vds', 'certificate', 'chaser', 'refunds', 'duplicate payment', 'credit'],
   },
-  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'Owletly’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates and the month-end close in AUD.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv', 'aud', 'month end', 'close month', 'rba', 'bangladesh bank'] },
+  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'Owletly’s own subscription revenue: a converted total, Lumetrix’s settlement accounts (bKash, Nagad, Stripe) per currency, with FX rates and the month-end close in AUD.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'lumetrix', 'csv', 'aud', 'month end', 'close month', 'rba', 'bangladesh bank'] },
   { to: '/tax', label: 'Tax', icon: Percent, description: 'VAT and GST per market, locked to each country: rates with sources, operator overrides, scheduled rate changes with notice and tax collected.', keywords: ['vat', 'gst', 'mushak', 'regime', 'country', 'rate change', 'finance act', 'notice'] },
   { to: '/jobs', label: 'Jobs', icon: ListChecks, description: 'Background jobs by status, with retry for the failed ones.', keywords: ['queue', 'retry', 'workers'] },
   { to: '/events', label: 'Events & Outbox', icon: Activity, description: 'Recent domain events, outbox lag and failed deliveries you can replay.', keywords: ['outbox', 'nats', 'replay'] },

@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -21,13 +22,13 @@ import (
 // to the caller, an explicit null leaves a task unassigned (team queue).
 type ActivityInput struct {
 	Type      ActivityType `json:"type"`
-	Subject   string       `json:"subject"`
+	Subject   string       `json:"subject" ts:"!"`
 	Body      string       `json:"body"`
-	DueAt     *time.Time   `json:"due_at"`
+	DueAt     *time.Time   `json:"due_at" ts:"null"`
 	Done      bool         `json:"done"`
 	ContactID *uuid.UUID   `json:"contact_id"`
 	DealID    *uuid.UUID   `json:"deal_id"`
-	UserID    *uuid.UUID   `json:"user_id"`
+	UserID    *uuid.UUID   `json:"user_id" ts:"null"`
 	sourceRef string
 	createdBy *uuid.UUID
 	userSet   bool // user_id was present in the request (null = unassigned)
@@ -178,12 +179,7 @@ func (s *service) CreateActivity(ctx context.Context, tenantID uuid.UUID, in Act
 
 // GetActivity returns one activity.
 func (s *service) GetActivity(ctx context.Context, tenantID, id uuid.UUID) (Activity, error) {
-	var x Activity
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		x, err = s.st.activityByID(ctx, tx, id, false)
-		return err
-	})
+	x, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Activity, error) { return s.st.activityByID(ctx, tx, id, false) })
 	decorateActivity(&x, s.now())
 	return x, err
 }
@@ -402,12 +398,12 @@ func (s *service) Timeline(ctx context.Context, tenantID, contactID uuid.UUID, a
 type OrderSummary struct {
 	OrderID     uuid.UUID  `json:"order_id"`
 	Number      string     `json:"number"`
-	Status      string     `json:"status"`
+	Status      string     `json:"status" ts:"OrderStatus"`
 	TotalMinor  int64      `json:"total_minor"`
 	Currency    string     `json:"currency"`
 	PlacedAt    *time.Time `json:"placed_at"`
 	DeliveredAt *time.Time `json:"delivered_at"`
-	Source      string     `json:"source"` // sales | import
+	Source      string     `json:"source" ts:"'import' | 'sales'"` // sales | import
 }
 
 // ContactOrders lists the order facts crm holds for a contact (newest first).

@@ -11,7 +11,12 @@ import (
 )
 
 // Memory is an in-process Cache (dev without Redis, tests). Expired entries
-// are evicted lazily and by a periodic sweep on writes.
+// are evicted lazily and by a periodic sweep on writes; a token bucket that
+// has sat idle long enough to refill is evicted by the same sweep, so the
+// map is bounded by the keys active within one refill window plus one sweep
+// interval, not by every address ever seen (a Limiter falls back to a
+// Memory during a Redis outage, when a flood of distinct client addresses
+// must not become a memory leak).
 type Memory struct {
 	mu      sync.Mutex
 	clk     clock.Clock
@@ -28,7 +33,15 @@ type memItem struct {
 type bucket struct {
 	tokens float64
 	last   time.Time
+	// idle is how long the bucket may go untouched before it is full again
+	// (max(Per, Burst/rate)); after that it is indistinguishable from a
+	// fresh one and the sweep drops it.
+	idle time.Duration
 }
+
+// sweepEvery is how many writes (Set, Incr, token takes) pass between two
+// sweeps; between sweeps at most this many new buckets can appear.
+const sweepEvery = 1024
 
 // NewMemory returns an empty in-memory cache using clk (nil = real clock).
 func NewMemory(clk clock.Clock) *Memory {
@@ -52,12 +65,17 @@ func (m *Memory) live(key string, now time.Time) (memItem, bool) {
 
 func (m *Memory) sweep(now time.Time) {
 	m.writes++
-	if m.writes%1024 != 0 {
+	if m.writes%sweepEvery != 0 {
 		return
 	}
 	for k, it := range m.items {
 		if !it.exp.IsZero() && !now.Before(it.exp) {
 			delete(m.items, k)
+		}
+	}
+	for k, b := range m.buckets {
+		if now.Sub(b.last) >= b.idle {
+			delete(m.buckets, k)
 		}
 	}
 }
@@ -148,15 +166,28 @@ func (m *Memory) takeToken(_ context.Context, key string, r Rate) (Decision, err
 		b = &bucket{tokens: float64(r.Burst), last: now}
 		m.buckets[key] = b
 	}
+	b.idle = refillAfter(r, rate)
 	elapsed := now.Sub(b.last).Seconds()
 	if elapsed > 0 {
 		b.tokens = math.Min(float64(r.Burst), b.tokens+elapsed*rate)
 		b.last = now
 	}
+	m.sweep(now) // after the touch, so the bucket in hand is never the one swept
 	if b.tokens >= 1 {
 		b.tokens--
 		return Decision{Allowed: true, Remaining: int(b.tokens)}, nil
 	}
 	wait := time.Duration((1 - b.tokens) / rate * float64(time.Second))
 	return Decision{Allowed: false, Remaining: 0, RetryAfter: wait}, nil
+}
+
+// refillAfter is how long an idle bucket at rate r takes to be full again:
+// the time Burst tokens need at rate tokens per second, and at least Per.
+// RateLimit only calls takeToken with a positive Limit, Per and Burst.
+func refillAfter(r Rate, rate float64) time.Duration {
+	full := time.Duration(float64(r.Burst) / rate * float64(time.Second))
+	if full < r.Per {
+		return r.Per
+	}
+	return full
 }

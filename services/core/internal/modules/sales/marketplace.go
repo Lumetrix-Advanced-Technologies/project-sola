@@ -1,6 +1,7 @@
 package sales
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -43,6 +44,9 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 	ref.ExternalOrderID = cleanText(ref.ExternalOrderID, 150)
 	ref.ExternalNumber = cleanText(ref.ExternalNumber, 80)
 	ref.PaymentMethod = strings.ToLower(cleanText(ref.PaymentMethod, 40))
+	if ref.NoticeVersion = cleanText(ref.NoticeVersion, 32); !contracts.KnownShopperNotice(ref.NoticeVersion) {
+		ref.NoticeVersion = "" // the channel's text: only a version the shopper pages have shown is evidence (D-1686)
+	}
 	ref.ShippingTaxMinor = 0 // computed below, never taken from the caller
 	ref.ChannelRemittedTaxMinor = max(ref.ChannelRemittedTaxMinor, 0)
 	if !in.TaxRemittedByChannel {
@@ -183,7 +187,11 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 	if !ref.PlatformCollected {
 		requested = PayCOD // the merchant's courier collects (e.g. a WooCommerce COD order)
 	}
-	o := Order{ID: ids.New(), Status: contracts.StatusDraft, Channel: contracts.ChannelMarketplace, ContactID: ci.ContactID,
+	branch, err := s.resolveBranch(ctx, tenantID, nil) // channel orders belong to the default branch (the channel is not an outlet)
+	if err != nil {
+		return contracts.ImportOrderResult{}, err
+	}
+	o := Order{ID: ids.New(), Status: contracts.StatusDraft, Channel: contracts.ChannelMarketplace, BranchID: branch.ID, ContactID: ci.ContactID,
 		Customer: ci.Customer, ShippingAddress: ci.ShippingAddress, PaymentProvider: normPaymentProvider(ref.Platform),
 		Notes: cleanText(in.Notes, 2000), Source: Source{Marketplace: &ref}, ReservationStatus: ResNone,
 		DeliveryChargeOverrideMinor: &delivery, CreatedAt: now, UpdatedAt: now, Version: 1, idempotencyKey: key}
@@ -206,7 +214,7 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 		if at.IsZero() {
 			at = now
 		}
-		pay = &paymentRow{OrderID: o.ID, Kind: kind, DedupeKey: dk, Method: orDefaultStr(cleanText(p.Method, 40), ref.Platform),
+		pay = &paymentRow{OrderID: o.ID, Kind: kind, DedupeKey: dk, Method: cmp.Or(cleanText(p.Method, 40), ref.Platform),
 			Reference: cleanText(p.Reference, 200), AmountMinor: amt, Currency: o.Currency, ReceivedAt: at}
 		o.PaidMinor, o.AdvancePaidMinor = amt, amt
 	}
@@ -261,7 +269,7 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 				return err
 			}
 			rref := reservationRefFor(o.ID)
-			rerr := savepoint(tctx, tx, func() error {
+			rerr := db.Savepoint(tctx, tx, func() error {
 				res, err := inv.Reserve(tctx, tenantID, contracts.ReserveRequest{Ref: rref, Lines: lines, TTL: 0})
 				if err == nil && res.Ref != "" {
 					rref = res.Ref
@@ -395,13 +403,6 @@ func sumAmounts(ls []priceLineInput) int64 {
 	return max(t, 0)
 }
 
-func orDefaultStr(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
-}
-
 // resolveImportLines prices lines at the channel's prices: products must exist and be sellable leaves (a template
 // with variants is refused: connect links variants), tax follows the workspace's country lock.
 func (s *service) resolveImportLines(ctx context.Context, tenantID uuid.UUID, cfg Settings, cur string, in []contracts.ImportLine) ([]priceLineInput, error) {
@@ -427,7 +428,7 @@ func (s *service) resolveImportLines(ctx context.Context, tenantID uuid.UUID, cf
 			return nil, contracts.ErrVariantRequired.WithMessage("%s (%s) comes in variants; link the variant", p.Name, p.SKU).
 				WithMeta("product_id", p.ID).WithMeta("line", i)
 		}
-		pc := strings.ToUpper(orDefaultStr(l.UnitPrice.Currency, cur))
+		pc := strings.ToUpper(cmp.Or(l.UnitPrice.Currency, cur))
 		if cur != "" && pc != "" && pc != cur {
 			return nil, apperr.Unprocessable("currency_mismatch", fmt.Sprintf("%s is sold in %s but the order is in %s", p.SKU, pc, cur))
 		}

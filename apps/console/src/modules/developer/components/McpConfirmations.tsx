@@ -4,7 +4,7 @@ import { Bot, Check, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { developer, developerKeys, type McpConfirmation } from '@owletly/sdk/modules/developer'
-import { Badge, Button, Card, CardBody, CardHeader, DateTime, Dialog, Field, Input, Money, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, DateTime, Dialog, Money, TextField, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useDeveloperAccess } from '../lib/access'
 import { problemMessage, ProblemNotice } from '../lib/problem'
 
@@ -124,9 +124,7 @@ export function McpConfirmations() {
         }
       >
         {reject.error ? <ProblemNotice error={reject.error} /> : null}
-        <Field label="Reason (optional)">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="For example: the customer did not ask for this" />
-        </Field>
+        <TextField label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="For example: the customer did not ask for this" />
       </Dialog>
     </Card>
   )

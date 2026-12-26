@@ -6,12 +6,13 @@ import { closer, closerKeys, type Audience, type AudienceKind, type Broadcast, t
 import { crm, crmKeys } from '@owletly/sdk/modules/crm'
 import { stock, stockKeys } from '@owletly/sdk/modules/stock'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, Drawer, Field, Input, Select, Skeleton, Textarea, cn, formatDateTime, useToast } from '@owletly/ui'
+import { Button, Drawer, Field, Select, Skeleton, TextField, Textarea, cn, formatDateTime, useToast } from '@owletly/ui'
 import { ContactPicker } from '../components/ContactPicker'
 import { ProblemNotice, fieldError } from '../components/ProblemNotice'
 import { CHANNEL_LABEL } from '../lib/labels'
-import { fromDhakaInput, toDhakaInput, useNow } from '../lib/time'
+import { fromDhakaInput, toDhakaInput } from '../lib/time'
 import { langOf } from '../lib/text'
+import { useNow } from '../../../lib/hooks'
 
 const KINDS: { kind: AudienceKind; title: string; help: string }[] = [
   { kind: 'past_buyers', title: 'Past buyers', help: 'People who bought from a category before.' },
@@ -133,7 +134,7 @@ function WindowRules({ channel, hasTemplate }: { channel: Broadcast['channel']; 
   )
 }
 
-export interface BroadcastFormProps {
+interface BroadcastFormProps {
   open: boolean
   onClose: () => void
   /** Edit this broadcast; omitted = create a draft. */
@@ -147,7 +148,7 @@ export function BroadcastForm({ open, onClose, broadcast, onSaved }: BroadcastFo
   const [f, setF] = useState<FormState>(() => initial(broadcast))
   // Client-side checks show only after the first submit; the server re-checks everything (its field errors still show).
   const [tried, setTried] = useState(false)
-  const now = useNow()
+  const now = useNow(30_000)
   // Opening the drawer (or switching broadcast) starts from the saved values. Keyed on the id, not the object, so a
   // background refetch never wipes a half-edited form. State is adjusted while rendering, not in an effect.
   const formKey = open ? (broadcast?.id ?? 'new') : null
@@ -235,9 +236,7 @@ export function BroadcastForm({ open, onClose, broadcast, onSaved }: BroadcastFo
       }
     >
       <form id="broadcast-form" onSubmit={submit} className="flex flex-col gap-6 px-5 py-5" noValidate>
-        <Field label="Name" required error={le('name') ?? fe('name')} help="Only your team sees this.">
-          <Input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="Winter restock for past buyers" maxLength={160} />
-        </Field>
+        <TextField label="Name" required error={le('name') ?? fe('name')} help="Only your team sees this." value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="Winter restock for past buyers" maxLength={160} />
 
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-2 text-sm font-medium text-fg">Who gets it</legend>
@@ -327,28 +326,23 @@ export function BroadcastForm({ open, onClose, broadcast, onSaved }: BroadcastFo
             <legend className="px-1 text-sm font-medium text-fg">WhatsApp template</legend>
             <p className="text-xs text-fg-subtle">Approved in Meta Business Manager. Needed to reach WhatsApp customers outside the 24-hour window.</p>
             <div className="grid gap-3 sm:grid-cols-[1fr_96px]">
-              <Field label="Template name" error={fe('template_name')}>
-                <Input value={f.templateName} onChange={(e) => set('templateName', e.target.value)} placeholder="winter_restock" autoComplete="off" spellCheck={false} />
-              </Field>
-              <Field label="Language" error={fe('template_language')}>
-                <Input value={f.templateLanguage} onChange={(e) => set('templateLanguage', e.target.value)} placeholder="en" autoComplete="off" spellCheck={false} />
-              </Field>
+              <TextField label="Template name" error={fe('template_name')} value={f.templateName} onChange={(e) => set('templateName', e.target.value)} placeholder="winter_restock" autoComplete="off" spellCheck={false} />
+              <TextField label="Language" error={fe('template_language')} value={f.templateLanguage} onChange={(e) => set('templateLanguage', e.target.value)} placeholder="en" autoComplete="off" spellCheck={false} />
             </div>
-            <Field label="Parameters" help="In template order, separated by |" error={fe('template_params')}>
-              <Input value={f.templateParams} onChange={(e) => set('templateParams', e.target.value)} placeholder="Fleece Hoodie | 30 November" />
-            </Field>
+            <TextField label="Parameters" help="In template order, separated by |" error={fe('template_params')} value={f.templateParams} onChange={(e) => set('templateParams', e.target.value)} placeholder="Fleece Hoodie | 30 November" />
           </fieldset>
         ) : null}
 
         <WindowRules channel={f.channel} hasTemplate={Boolean(f.templateName.trim())} />
 
-        <Field
+        <TextField
           label="Planned send time (Dhaka)"
           error={fe('scheduled_at') ?? (scheduleInPast ? 'That time has passed. Leave it empty to send when you press Send.' : undefined)}
           help={scheduledIso && !scheduleInPast ? `Goes out ${formatDateTime(scheduledIso, 'datetime')} once you press Schedule.` : 'Optional. Leave empty to send right away from the broadcast page.'}
-        >
-          <Input type="datetime-local" value={f.scheduledAt} onChange={(e) => set('scheduledAt', e.target.value)} />
-        </Field>
+          type="datetime-local"
+          value={f.scheduledAt}
+          onChange={(e) => set('scheduledAt', e.target.value)}
+        />
 
         {err && !(err instanceof ProblemError && err.errors.some((x) => x.field !== '$')) ? <ProblemNotice error={err} /> : null}
         {err instanceof ProblemError && err.errors.some((x) => x.field !== '$') ? <ProblemNotice error={err} compact title="Check the highlighted fields" /> : null}

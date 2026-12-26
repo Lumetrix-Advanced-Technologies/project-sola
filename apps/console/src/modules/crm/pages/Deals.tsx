@@ -3,12 +3,12 @@ import { Link } from 'react-router'
 import { Plus, Search } from 'lucide-react'
 import { crm, crmKeys, type Deal, type DealListParams, type DealStatus } from '@owletly/sdk/modules/crm'
 import { Button, DataTable, DateTime, EmptyState, Input, Money, PageContainer, PageHeader, Select, TabList, Tabs, type Column } from '@owletly/ui'
+import { pagingProps, useCursorList } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { DealDialog, DealDrawer, DealStatusBadge } from '../components/DealParts'
 import { formatPhone, shortDay } from '../shared/format'
-import { useDebounced, useParamState } from '../shared/hooks'
-import { useCursorList } from '../shared/paging'
+import { useDebounced, useParamState } from '../../../lib/hooks'
 import { NO_PERMISSION, PERM, usePermissions, useTeam, useUserName } from '../shared/permissions'
 import { ProblemNotice } from '../shared/problem'
 import { Bn } from '../shared/ui'
@@ -114,9 +114,7 @@ export function Component() {
             getRowId={(d) => d.id}
             onRowClick={(d) => setOpen(d.id)}
             selectedId={open || undefined}
-            hasMore={list.hasMore}
-            onLoadMore={list.loadMore}
-            loadingMore={list.loadingMore}
+            {...pagingProps(list)}
             density="compact"
             caption="Deals"
             empty={<EmptyState size="sm" title={st === 'open' ? 'No open deals' : 'No deals here'} description={owner === 'me' ? 'None of these deals are yours.' : undefined} action={canDeal && st === 'open' ? <Button variant="secondary" onClick={() => setCreating(true)}>New deal</Button> : undefined} />}

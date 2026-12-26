@@ -60,8 +60,7 @@ func TestUIReviewCloserRegressions(t *testing.T) {
 	}
 	rec = h.env.Do(t, "POST", "/v1/closer/broadcasts", h.env.Token(t, "admin"), map[string]any{"name": "Named",
 		"audience": map[string]any{"kind": "contacts", "contact_ids": []uuid.UUID{uuid.New()}}, "channel": "any", "body": "hi"})
-	testkit.Status(t, rec, 201)
-	if b := testkit.JSON[closer.Broadcast](t, rec); !strings.HasPrefix(b.CreatedBy, "user:") || !strings.HasSuffix(b.CreatedBy, ")") {
+	if b := testkit.StatusJSON[closer.Broadcast](t, rec, 201); !strings.HasPrefix(b.CreatedBy, "user:") || !strings.HasSuffix(b.CreatedBy, ")") {
 		t.Fatalf("created_by without a name: %q", b.CreatedBy)
 	}
 }

@@ -12,10 +12,10 @@
 #   docker run --rm --entrypoint owletly owletly-core migrate up
 #
 # services/core/Dockerfile.dockerignore keeps the context small (BuildKit reads it for this Dockerfile only).
-ARG GO_VERSION=1.27.5
-ARG ALPINE_VERSION=3.24
-
-FROM golang:${GO_VERSION}-alpine AS build
+#
+# Both FROM lines are pinned by digest and checked by deploy/prod/images.sh (BUG-1507): the official Go image of the
+# release the voice gateway builds with, and the stack's Alpine. Move them with `deploy/prod/images.sh bump`.
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src/services/core
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 COPY services/core/go.mod services/core/go.sum ./
@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -tags timetzdata -ldflags "-s -w -X main.version=${VERSION}" -o /out/ ./cmd/owletly-core ./cmd/owletly \
     && /out/owletly version
 
-FROM alpine:${ALPINE_VERSION}
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="owletly-core" \
       org.opencontainers.image.description="Owletly core: API, workers and the owletly CLI" \

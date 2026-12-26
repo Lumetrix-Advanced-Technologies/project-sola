@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -14,23 +15,23 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeBkashAPI is a bKash tokenized checkout (v1.2.0-beta shapes) that executes refunds and can lose their answers.
 type fakeBkashAPI struct {
-	mu       sync.Mutex
-	status   string // transactionStatus of the payment query
-	lost     string // the next refund's answer: "drop" (executed, connection closed unanswered), "hang" (executed, no answer before the caller gives up), "hold" (executed, answered once release is closed), "429" (throttled, not executed)
-	posts    int    // refund calls received
-	executed int    // refunds executed
+	mu     sync.Mutex
+	status string // transactionStatus of the payment query
+	lost   string // the next refund's answer: "drop" (executed, connection closed unanswered), "hang" (executed, no answer before the caller gives up), "hold" (executed, answered once release is closed), "cut" (executed, a 200 whose body never arrives), "empty" (executed, a 200 with an empty body), "429" (throttled, not executed)
+	// cutExecute: the next execute is made, its 200 answer cut off part way
+	cutExecute bool
+	posts      int // refund calls received
+	executed   int // refunds executed
 	// hold mode: arrived is signalled once bKash executes the refund; its answer waits for release
 	arrived, release chan struct{}
 	// during, when set, runs once while bKash executes the next refund (before it answers)
@@ -55,6 +56,11 @@ func (f *fakeBkashAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"amount": body["amount"], "currency": "BDT", "transactionStatus": "Initiated", "merchantInvoiceNumber": body["merchantInvoiceNumber"],
 			"statusCode": "0000"})
 	case "/tokenized/checkout/payment/status", "/tokenized/checkout/execute":
+		if r.URL.Path == "/tokenized/checkout/execute" && f.cutExecute {
+			f.cutExecute, f.status = false, "Completed" // executed; the answer is lost on the way
+			cutOff(w, `{"paymentID":"`+body["paymentID"]+`","trxID":"TRX7LOST","transactionStatus":"Comp`)
+			return
+		}
 		reply(200, map[string]any{"paymentID": body["paymentID"], "trxID": "TRX7LOST", "transactionStatus": f.status, "amount": "499.00",
 			"currency": "BDT", "payerReference": "01711500001", "statusCode": "0000"})
 	case "/tokenized/checkout/payment/refund":
@@ -69,6 +75,14 @@ func (f *fakeBkashAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if lost == "drop" { // bKash executed the refund; its answer never arrives
 			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
 				_ = conn.Close()
+			}
+			return
+		}
+		if lost == "cut" || lost == "empty" { // bKash executed the refund; its answer cannot be read
+			if lost == "cut" {
+				cutOff(w, "")
+			} else {
+				w.WriteHeader(http.StatusOK)
 			}
 			return
 		}
@@ -98,6 +112,17 @@ func (f *fakeBkashAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// cutOff answers 200 with a Content-Length the body never reaches (body is what arrives), then drops the connection.
+func cutOff(w http.ResponseWriter, body string) {
+	conn, buf, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		return
+	}
+	_, _ = fmt.Fprintf(buf, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body)+64, body)
+	_ = buf.Flush()
+	_ = conn.Close()
+}
+
 func (f *fakeBkashAPI) counts() (posts, executed int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -107,25 +132,24 @@ func (f *fakeBkashAPI) counts() (posts, executed int) {
 func newBkashLiveHarness(t *testing.T) (*harness, *fakeBkashAPI, uuid.UUID) {
 	t.Helper()
 	fake := &fakeBkashAPI{status: "Initiated"}
+	h, bd := newBkashTestHarness(t, fake, "app-key-refund-lost")
+	return h, fake, bd
+}
+
+// newBkashTestHarness wires payments in live mode against fake, a stand-in for bKash's API, for a BD workspace whose
+// bKash credentials carry appKey and point at it.
+func newBkashTestHarness(t *testing.T, fake http.Handler, appKey string) (*harness, uuid.UUID) {
+	t.Helper()
 	srv := httptest.NewTLSServer(fake) // the endpoint override must be https (operator-only base_url)
 	t.Cleanup(srv.Close)
-	mod := payments.New().(*payments.Module)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log,
-		HTTP: srv.Client()})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	h := wire(t, env, mod)
+	h := liveWith(t, srv.Client())
 	bd := h.tenant(t, "BD")
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
-		"app_key": "app-key-refund-lost", "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL,
-		"mode": "test"}}}, "ops"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
+		"app_key": appKey, "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL,
+		"mode": "test"}}}, "ops")
+	must.NoErr(t, err)
 	h.enable(t, bd, "bkash")
-	return h, fake, bd
+	return h, bd
 }
 
 // BUG-1002: bKash's refund call takes no idempotency key and allows up to 10 partial refunds per payment. A refund bKash
@@ -136,17 +160,7 @@ func newBkashLiveHarness(t *testing.T) (*harness, *fakeBkashAPI, uuid.UUID) {
 // executed (throttled) is still retried by the reconcile job.
 func TestBkashRefundWhoseAnswerWasLostIsNeverSentAgain(t *testing.T) {
 	h, fake, bd := newBkashLiveHarness(t)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	fake.status = "Completed" // the shopper paid; the pull records it
-	fake.mu.Unlock()
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", h.owner(t, bd), nil), 200)
-	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountCaptured.Minor != 49900 {
-		t.Fatalf("captured first: %+v", g.Attempt)
-	}
+	a := capturedBkash(t, h, fake, bd) // the shopper paid; the pull records it
 
 	fake.mu.Lock()
 	fake.lost = "drop"
@@ -160,18 +174,8 @@ func TestBkashRefundWhoseAnswerWasLostIsNeverSentAgain(t *testing.T) {
 		t.Fatalf("handing the refund to the merchant audited %d times", n)
 	}
 	// the reconcile job and the ops action never send it again
-	for range 3 {
-		h.env.Clock.Advance(10 * time.Minute)
-		h.env.RunJobs(t, payments.JobReconcile)
-		h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "bkash"})
-	}
-	if posts, executed := fake.counts(); posts != 1 || executed != 1 {
-		t.Fatalf("the refund was sent to bKash %d times (%d executed)", posts, executed)
-	}
-	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 ||
-		len(h.events(t, bd, contracts.EventPaymentRefunded)) != 0 {
-		t.Fatalf("nothing is refunded in Owletly before the merchant confirms: %+v", g.Attempt)
-	}
+	sentOnce(t, h, fake, bd)
+	nothingRefunded(t, h, bd, a.ID)
 
 	// the merchant finds it in the bKash panel and confirms it with bKash's refund transaction id
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/refunds/"+r.ID.String()+"/confirm", h.owner(t, bd),
@@ -206,19 +210,51 @@ func TestBkashRefundWhoseAnswerWasLostIsNeverSentAgain(t *testing.T) {
 	}
 }
 
+// Compaction F5 (R2's review): a 2xx refund answer that cannot be read (cut off before its body, or empty) read as an
+// empty answer, so a refund bKash executed was recorded as failed (refund_failed) and the merchant was invited to refund
+// again: the shopper paid twice. Its outcome is unknown now, as for a dropped connection: a pending manual refund the
+// reconcile job never sends again. An execute whose answer was lost is settled by bKash's query, at once.
+func TestBkashRefundWhoseAnswerCannotBeReadIsNeverSentAgain(t *testing.T) {
+	for _, lost := range []string{"cut", "empty"} {
+		t.Run(lost, func(t *testing.T) {
+			h, fake, bd := newBkashLiveHarness(t)
+			a := h.pay(t, bd, 49900, "BDT", "bkash")
+			fake.mu.Lock()
+			fake.cutExecute = true
+			fake.mu.Unlock()
+			testkit.Status(t, h.do(t, "GET", "/hooks/payments/bkash?paymentID=TRLOST01&status=success", "", nil), 200)
+			if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountCaptured.Minor != 49900 {
+				t.Fatalf("an execute whose answer was cut off is settled by the query: %+v", g.Attempt)
+			}
+
+			fake.mu.Lock()
+			fake.lost = lost
+			fake.mu.Unlock()
+			r, err := h.port.Refund(h.ctx, bd, a.ID, money.New(10000, "BDT"), "size exchange")
+			if err != nil || r.Status != contracts.PaymentRefundPending || r.Origin != contracts.PaymentRefundOriginManual {
+				t.Fatalf("a refund whose answer cannot be read must wait for the merchant: %+v %v", r, err)
+			}
+			if n := auditCount(t, h, `SELECT count(*) FROM platform.audit_log WHERE tenant_id = $1 AND action = 'payments.refund.manual_required'
+				AND after->>'reason' = $2`, bd, payment.RefundOutcomeUnknown); n != 1 {
+				t.Fatalf("handing the refund to the merchant audited %d times", n)
+			}
+			sentOnce(t, h, fake, bd) // never recorded as failed, never sent again
+			if row := onlyRefund(t, h, bd, a.ID); row.status != contracts.PaymentRefundPending || row.origin != contracts.PaymentRefundOriginManual {
+				t.Fatalf("the refund %+v", row)
+			}
+			if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 {
+				t.Fatalf("nothing is refunded in Owletly before the merchant confirms: %+v", g.Attempt)
+			}
+		})
+	}
+}
+
 // BUG-1002: the caller giving up (its request's deadline, a client that went away) while bKash executes the refund is a
 // lost answer too. Recording it used the caller's cancelled context, so the hand-off to the merchant failed and the
 // refund stayed pending for the reconcile job to send again. Its answer is now recorded whatever happened to the caller.
 func TestBkashRefundWhoseCallerGaveUpIsNeverSentAgain(t *testing.T) {
 	h, fake, bd := newBkashLiveHarness(t)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	fake.status = "Completed"
-	fake.mu.Unlock()
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", h.owner(t, bd), nil), 200)
+	a := capturedBkash(t, h, fake, bd)
 
 	fake.mu.Lock()
 	fake.lost = "hang"
@@ -244,13 +280,34 @@ func TestBkashRefundWhoseCallerGaveUpIsNeverSentAgain(t *testing.T) {
 	}
 }
 
+// sentOnce runs the reconcile job and action three times, ten minutes apart, and fails the test unless bKash got the
+// refund once and executed it once.
+func sentOnce(t *testing.T, h *harness, fake *fakeBkashAPI, bd uuid.UUID) {
+	t.Helper()
+	for range 3 {
+		h.env.Clock.Advance(10 * time.Minute)
+		h.env.RunJobs(t, payments.JobReconcile)
+		h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "bkash"})
+	}
+	if posts, executed := fake.counts(); posts != 1 || executed != 1 {
+		t.Fatalf("the refund was sent to bKash %d times (%d executed)", posts, executed)
+	}
+}
+
+// nothingRefunded fails unless the attempt is still captured, with nothing refunded in Owletly and no
+// payments.payment.refunded: what a refund the merchant has not confirmed leaves.
+func nothingRefunded(t *testing.T, h *harness, bd, attemptID uuid.UUID) {
+	t.Helper()
+	if g := h.attempt(t, bd, attemptID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 ||
+		len(h.events(t, bd, contracts.EventPaymentRefunded)) != 0 {
+		t.Fatalf("nothing is refunded in Owletly before the merchant confirms: %+v", g.Attempt)
+	}
+}
+
 // capturedBkash is a bKash payment of BDT 499 the shopper paid, as recorded by a pull.
 func capturedBkash(t *testing.T, h *harness, fake *fakeBkashAPI, bd uuid.UUID) contracts.PaymentAttempt {
 	t.Helper()
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 49900, "BDT", "bkash")
 	fake.mu.Lock()
 	fake.status = "Completed"
 	fake.mu.Unlock()
@@ -271,12 +328,10 @@ type refundRow struct {
 func onlyRefund(t *testing.T, h *harness, tenant, attemptID uuid.UUID) refundRow {
 	t.Helper()
 	var r refundRow
-	if err := h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT id, status, origin, coalesce(provider_refund_id, ''), sending_since FROM payments.refunds
 			WHERE attempt_id = $1`, attemptID).Scan(&r.id, &r.status, &r.origin, &r.ref, &r.sendingSince)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return r
 }
 
@@ -333,14 +388,7 @@ func TestBkashRefundAnsweredButNotRecordedIsNeverSentAgain(t *testing.T) {
 		AND after->>'reason' = $2`, bd, payment.RefundOutcomeUnknown); n != 1 {
 		t.Fatalf("handing the refund to the merchant audited %d times", n)
 	}
-	for range 3 {
-		h.env.Clock.Advance(10 * time.Minute)
-		h.env.RunJobs(t, payments.JobReconcile)
-		h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "bkash"})
-	}
-	if posts, executed := fake.counts(); posts != 1 || executed != 1 {
-		t.Fatalf("the refund was sent to bKash %d times (%d executed)", posts, executed)
-	}
+	sentOnce(t, h, fake, bd)
 }
 
 // BUG-1002 (review): the ops action payments.reconcile retries pending refunds with cutoff now, and nothing claimed a
@@ -399,10 +447,7 @@ func TestStaleRefundClaimIsSentAgainToAnIdempotentProvider(t *testing.T) {
 	au := h.tenant(t, "AU")
 	h.enable(t, au, "stripe")
 	sim := h.stripeSim(t)
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(10000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 10000, "AUD", "")
 	h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 	sim.FailWith("refund", ikit.Unavailable("stripe", errors.New("timeout")))
 	r, err := h.port.Refund(h.ctx, au, a.ID, money.New(2500, "AUD"), "size exchange")
@@ -415,12 +460,10 @@ func TestStaleRefundClaimIsSentAgainToAnIdempotentProvider(t *testing.T) {
 	}
 	// a call that ended without its answer recorded (the process killed while Stripe answered) leaves its claim
 	claimed := h.env.Clock.Now().Add(-time.Minute)
-	if err := h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `UPDATE payments.refunds SET sending_since = $2 WHERE id = $1`, r.ID, claimed)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	stripeRefunds := func() (n int) {
 		for _, sr := range sim.Refunds() {
 			if sr.Amount.Minor == 2500 && sr.Amount.Currency == "AUD" {

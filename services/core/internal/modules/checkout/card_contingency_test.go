@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // vendorNamed reports shopper copy that names the software vendor, old or new (D-587: owletly appears to shoppers
@@ -76,7 +77,7 @@ func TestPayFirstByCardContingency(t *testing.T) {
 
 	// pay-first by card: the attempt is opened with sslcommerz, the order records it; decline → retry → captured
 	_, tok = h.issue(t, h.cart(cl(h.hoodie, 1)))
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("sslcommerz"), h.agreeing(t, tok))), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("sslcommerz"), h.agreeing(t, tok))), 201)
 	if res.NextAction.Type != checkout.NextPayOnline || res.NextAction.Provider != "sslcommerz" || res.Payment == nil ||
 		res.Payment.Provider != "sslcommerz" || res.Payment.Method != "card" {
 		t.Fatalf("submit = %+v (payment %+v)", res.NextAction, res.Payment)
@@ -94,11 +95,11 @@ func TestPayFirstByCardContingency(t *testing.T) {
 	stURL := "/orders/" + res.PublicStatusToken
 	a1 := attemptOf(res.NextAction.PaymentURL)
 	h.publishPayment(t, contracts.EventPaymentFailed, h.pay.settle(a1, contracts.PaymentFailed))
-	st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+	st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
 	if st.NextAction.Type != checkout.NextPaymentFailed || !st.NextAction.CanRetry || st.Payment.Method != "card" {
 		t.Fatalf("after the decline = %+v", st)
 	}
-	st = mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200)
+	st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200)
 	a2 := attemptOf(st.NextAction.PaymentURL)
 	if a2 == a1 || h.pay.lastRequest().Provider != "sslcommerz" {
 		t.Fatalf("retry = %+v", h.pay.lastRequest())

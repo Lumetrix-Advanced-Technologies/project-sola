@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '../lib/cn'
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
@@ -52,12 +52,4 @@ export function Avatar({ name, size = 28, className }: { name: string; size?: nu
       {initials(name)}
     </span>
   )
-}
-
-export function Divider({ className, ...rest }: HTMLAttributes<HTMLHRElement>) {
-  return <hr className={cn('border-0 border-t border-line', className)} {...rest} />
-}
-
-export function VisuallyHidden({ children }: { children: ReactNode }) {
-  return <span className="sr-only">{children}</span>
 }

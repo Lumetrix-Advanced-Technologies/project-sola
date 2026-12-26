@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, ExternalLink, RotateCcw } from 'lucide-react'
 import { books, booksKeys, type EntryLine, type JournalEntry } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, DateTime, Dialog, Field, Input, KeyValue, Money, Skeleton, SkeletonText, Textarea, useToast } from '@owletly/ui'
+import { DateTime, Field, FormDialog, Input, KeyValue, Money, Skeleton, SkeletonText, Textarea, useToast } from '@owletly/ui'
 import { AccountName, BackLink, BooksPage, CheckMark, EntryStateBadge, GatedButton, Panel, SectionTitle, SideAmount, TOTAL_ROW } from '../components/ui'
 import { formatBizDate, todayDhaka } from '../lib/dates'
 import { DOCUMENT_SOURCE_TYPES, JOURNAL_TYPE, createdByLabel, sourceLink, sourceTypeLabel } from '../lib/labels'
@@ -258,44 +258,36 @@ function ReverseDialog({ entry: e, onClose }: { entry: JournalEntry; onClose: ()
   const locked = Boolean(lock && date && date <= lock)
   // Left at the original date, the server picks it (or the first open day when that is locked).
   const moved = locked && date === e.date
-  const submit = (ev: FormEvent) => {
-    ev.preventDefault()
+  const submit = () => {
     if (!reverse.isPending) reverse.mutate()
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !reverse.isPending && onClose()}
       title={`Reverse ${e.number}?`}
       description="Owletly posts a mirror entry (every debit becomes a credit) and marks this one reversed. Nothing is deleted: both stay in the ledger."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={reverse.isPending}>
-            Cancel
-          </Button>
-          <Button variant="danger" type="submit" form="reverse-form" loading={reverse.isPending} icon={<RotateCcw />}>
-            Post reversal
-          </Button>
-        </>
-      }
+      tone="danger"
+      onCancel={onClose}
+      submitLabel="Post reversal"
+      submitIcon={<RotateCcw />}
+      pending={reverse.isPending}
+      onSubmit={submit}
     >
-      <form id="reverse-form" onSubmit={submit} className="flex flex-col gap-4">
-        {reverse.error ? <ProblemNotice error={reverse.error} compact /> : null}
-        <Field
-          label="Reversal date"
-          help={
-            moved
-              ? `The original date is locked (books are closed through ${formatBizDate(lock)}), so the reversal posts on the first open day.`
-              : 'Usually the original date, or the first day of the next open period to correct a closed month.'
-          }
-          error={locked && !moved ? `Books are locked through ${formatBizDate(lock)}. Pick a later date.` : fieldError(reverse.error, 'date')}
-        >
-          <Input type="date" value={date} max={todayDhaka()} onChange={(ev) => setDate(ev.target.value)} />
-        </Field>
-        <Field label="Reason" help="Kept on the mirror entry and in the audit log." error={fieldError(reverse.error, 'reason')}>
-          <Textarea rows={2} value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder="Posted to the wrong account" />
-        </Field>
-      </form>
-    </Dialog>
+      {reverse.error ? <ProblemNotice error={reverse.error} compact /> : null}
+      <Field
+        label="Reversal date"
+        help={
+          moved
+            ? `The original date is locked (books are closed through ${formatBizDate(lock)}), so the reversal posts on the first open day.`
+            : 'Usually the original date, or the first day of the next open period to correct a closed month.'
+        }
+        error={locked && !moved ? `Books are locked through ${formatBizDate(lock)}. Pick a later date.` : fieldError(reverse.error, 'date')}
+      >
+        <Input type="date" value={date} max={todayDhaka()} onChange={(ev) => setDate(ev.target.value)} />
+      </Field>
+      <Field label="Reason" help="Kept on the mirror entry and in the audit log." error={fieldError(reverse.error, 'reason')}>
+        <Textarea rows={2} value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder="Posted to the wrong account" />
+      </Field>
+    </FormDialog>
   )
 }

@@ -11,7 +11,9 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (`owletly seed`).
@@ -35,13 +37,8 @@ import (
 var seedNamespace = uuid.MustParse("6f3a1d52-0c44-5b2a-8e6d-706c61795345")
 
 func seedID(tenantID uuid.UUID, kind, key string) uuid.UUID {
-	return uuid.NewSHA1(seedNamespace, []byte(fmt.Sprintf("%s:%s:%s", tenantID, kind, key)))
+	return seed.ID(seedNamespace, tenantID, kind, key)
 }
-
-var seedOps = []string{"17", "18", "19", "15", "16", "13"}
-
-// seedPhone is crm's coordination key for demo contact n (1–40).
-func seedPhone(n int) string { return fmt.Sprintf("+880%s115000%02d", seedOps[(n-1)%len(seedOps)], n) }
 
 type seedPrize struct {
 	label, labelBN, typ string
@@ -160,7 +157,7 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 			return p, p.ID != uuid.Nil
 		}
 		p := seedPerson{}
-		if c, err := cp.FindByPhone(ctx, tenantID, seedPhone(n)); err == nil {
+		if c, err := cp.FindByPhone(ctx, tenantID, seed.Phone(n)); err == nil {
 			p.ID = c.ID
 			if orders != nil {
 				if os, err := orders.ListOrdersByContact(ctx, tenantID, c.ID, 5); err == nil && len(os) > 0 {
@@ -267,7 +264,7 @@ func (s *service) seedCampaign(ctx context.Context, tenantID uuid.UUID, cfg Sett
 		}
 		link := Link{ID: lid, CampaignID: cid, ContactID: &cid2, ExpiresAt: exp, IssuedVia: ViaSeed, CreatedAt: at.Add(-time.Hour),
 			OpenedAt: ptr(at.Add(-2 * time.Minute)), LastPlayedAt: &at, PlaysCount: 1}
-		link.TokenHash = hashToken(s.sign.Token(lid, tenantID, link.ExpiresAt))
+		link.TokenHash = linktoken.Hash(s.sign.Token(lid, tenantID, link.ExpiresAt))
 		sr := seededPlay{link: link, play: play}
 		if pz.GivesVoucher() {
 			c.AwardsCount++
@@ -297,7 +294,7 @@ func (s *service) seedCampaign(ctx context.Context, tenantID uuid.UUID, cfg Sett
 			lid := seedID(cid, "link-unused", fmt.Sprint(n))
 			at := now.Add(-5 * time.Hour)
 			link := Link{ID: lid, CampaignID: cid, ContactID: &cid2, ExpiresAt: now.Add(67 * time.Hour).Truncate(time.Second), IssuedVia: ViaSeed, CreatedAt: at}
-			link.TokenHash = hashToken(s.sign.Token(lid, tenantID, link.ExpiresAt))
+			link.TokenHash = linktoken.Hash(s.sign.Token(lid, tenantID, link.ExpiresAt))
 			rows = append(rows, seededPlay{link: link})
 		}
 	}

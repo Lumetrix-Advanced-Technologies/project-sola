@@ -14,12 +14,13 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
-// Flow A providers and settlement accounts (founders' decisions of 2026-12-02).
+// Flow A providers and settlement accounts (founders' decisions of 2026-12-02; one holder since D-1675, ADR-0028).
 //
-// A billing RAIL is the legal side of Owletly's invoices: its issuer (the HOLDER entity), its gapless invoice sequence
-// and its country-locked tax. A rail has one or more PROVIDERS, each a settlement ACCOUNT of that holder:
+// A billing RAIL is the legal side of Owletly's invoices: its invoice profile (public issuer line, country-locked tax
+// regime, filing time zone), its gapless invoice sequence. A rail has one or more PROVIDERS, each a settlement ACCOUNT
+// of the one HOLDER, Lumetrix (Owletly's sole owner, seller of record and issuer on every rail):
 //
-//	rail bkash (Bangladesh)       holder patiHash   accounts: bKash merchant account, Nagad merchant account
+//	rail bkash (Bangladesh)       holder Lumetrix   accounts: bKash merchant account, Nagad merchant account
 //	rail stripe (international)   holder Lumetrix   account:  Stripe account
 //
 // The payer of a Bangladeshi invoice chooses bKash or Nagad at pay time (console buttons, or the pay link's
@@ -28,8 +29,8 @@ import (
 // default on; per workspace or global) and ready (its PLATFORM credentials complete in billing's global settings,
 // or simulator mode). Attempts already opened always finish (callbacks, pulls), whatever the flags.
 
-// Holder entities (contracts.Holder*) of the rails.
-var railHolders = map[string]string{countrypack.RailBkash: contracts.HolderPatiHash, countrypack.RailStripe: contracts.HolderLumetrix}
+// rails are the billing rails, in display order.
+var rails = []string{countrypack.RailBkash, countrypack.RailStripe}
 
 // accountLabels name each settlement account (the revenue report, the console's pay buttons).
 var accountLabels = map[string][3]string{ // label, Bangla label, account label
@@ -41,7 +42,7 @@ var accountLabels = map[string][3]string{ // label, Bangla label, account label
 // railOf is the rail an account (provider) settles for ("" for an unknown provider).
 func railOf(provider string) string {
 	p := strings.ToLower(strings.TrimSpace(provider))
-	for _, rail := range []string{countrypack.RailBkash, countrypack.RailStripe} {
+	for _, rail := range rails {
 		if slices.Contains(countrypack.BillingProvidersOf(rail), p) {
 			return rail
 		}
@@ -49,10 +50,11 @@ func railOf(provider string) string {
 	return ""
 }
 
-// holderOf is the holder entity id of a rail (contracts.HolderPatiHash / HolderLumetrix).
+// holderOf is the holder entity id of a rail: contracts.HolderLumetrix for every rail (ADR-0028); an unknown rail is
+// its own holder (a label the report shows as it is).
 func holderOf(rail string) string {
-	if h, ok := railHolders[rail]; ok {
-		return h
+	if slices.Contains(rails, rail) {
+		return contracts.HolderLumetrix
 	}
 	return rail
 }
@@ -105,28 +107,31 @@ var (
 // PayProvider is one provider that can collect a workspace's invoices (GET /v1/billing/subscription,
 // pay_providers): the console shows one pay button per usable provider.
 type PayProvider struct {
-	Name         string `json:"name"` // bkash | nagad | stripe (= the settlement account)
+	Name         string `json:"name" ts:"BillingProvider"` // bkash | nagad | stripe (= the settlement account)
 	Label        string `json:"label"`
 	LabelBN      string `json:"label_bn"`
 	AccountLabel string `json:"account_label"` // "Nagad merchant account"
-	// Holder is the internal holder entity (contracts.HolderPatiHash | HolderLumetrix). Never serialised (review
-	// 2026-12-08, B-01): these providers are served to merchants, and patiHash appears in no public text; the
-	// holder is reported to operators by the revenue reports only.
-	Holder       string `json:"-"`
-	HolderEntity string `json:"holder_entity"` // the public issuer of the rail ("Lumetrix · Owletly team")
-	Default      bool   `json:"default"`
-	Enabled      bool   `json:"enabled"` // flag billing.provider.<name>.enabled
-	Ready        bool   `json:"ready"`   // platform credentials complete, or simulator mode
-	Usable       bool   `json:"usable"`  // Enabled && Ready: offered to the payer
-	Mode         string `json:"mode"`    // simulator | test | live
+	// Holder is the internal holder entity (contracts.HolderLumetrix). Never serialised (review 2026-12-08, B-01): these
+	// providers are served to merchants, and internal entity ids appear in no public text; the holder is reported to
+	// operators by the revenue reports only.
+	Holder       string               `json:"-"`
+	HolderEntity string               `json:"holder_entity"` // the public issuer of the rail ("Lumetrix · Owletly team")
+	Default      bool                 `json:"default"`
+	Enabled      bool                 `json:"enabled"` // flag billing.provider.<name>.enabled
+	Ready        bool                 `json:"ready"`   // platform credentials complete, or simulator mode
+	Usable       bool                 `json:"usable"`  // Enabled && Ready: offered to the payer
+	Mode         payment.ProviderMode `json:"mode"`    // simulator | test | live
 	// Reason the provider is not usable: killed | credentials_missing.
-	Reason string `json:"reason,omitempty"`
+	Reason payReason `json:"reason,omitempty"`
 }
+
+// payReason is one of the reasons a Flow A provider is not usable below.
+type payReason = string
 
 // Reasons a Flow A provider is not usable.
 const (
-	payReasonKilled       = "killed"
-	payReasonCredsMissing = "credentials_missing"
+	payReasonKilled       payReason = "killed"
+	payReasonCredsMissing payReason = "credentials_missing"
 )
 
 // credentialsComplete reports whether the team's platform credentials of provider name are complete.

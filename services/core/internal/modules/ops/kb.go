@@ -36,7 +36,7 @@ const kbMarkdownExt = ".md"
 type KBEntry struct {
 	Path      string     `json:"path"` // slash-separated, relative to the KB root ("adr/0014-...md")
 	Title     string     `json:"title"`
-	Kind      string     `json:"kind"` // file | dir
+	Kind      string     `json:"kind" ts:"'dir' | 'file'"` // file | dir
 	Size      int64      `json:"size,omitempty"`
 	MediaType string     `json:"media_type,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
@@ -47,7 +47,7 @@ type KBDocument struct {
 	Path      string     `json:"path"`
 	Title     string     `json:"title"`
 	Markdown  string     `json:"markdown"`
-	Size      int64      `json:"size"`
+	Size      int64      `json:"size" ts:"?"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 

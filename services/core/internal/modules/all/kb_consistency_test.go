@@ -2,6 +2,7 @@ package all
 
 import (
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,18 +43,14 @@ func repoMarkdown(t *testing.T, skip func(rel string) bool) []string {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return files
 }
 
 func readRepoFile(t *testing.T, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -219,9 +216,7 @@ func TestKBCitesWrittenADRsAsWritten(t *testing.T) {
 		for i, l := range strings.Split(readRepoFile(t, rel), "\n") {
 			for _, m := range adrToBeWritten.FindAllStringSubmatch(l, -1) {
 				adr, err := filepath.Glob(filepath.Join(repoRoot, "kb", "adr", m[1]+"-*.md"))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				if len(adr) > 0 {
 					t.Errorf("%s:%d: ADR-%s is cited as to be written, but %s exists; link it instead", rel, i+1, m[1],
 						filepath.Base(adr[0]))

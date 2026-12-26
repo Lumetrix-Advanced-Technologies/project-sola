@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { PaymentSettings } from '@owletly/sdk/modules/payments'
-import { fakeApi, renderAt } from '../test/harness'
+import { fakeApi, renderAt } from '../../../test/harness'
 import { CredentialsDialog } from './CredentialsDialog'
 
 type Bkash = PaymentSettings['credentials']['bkash']

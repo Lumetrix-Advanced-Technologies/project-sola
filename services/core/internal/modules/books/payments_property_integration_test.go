@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // propProviders are the payments providers of the property test with their clearing accounts (the defaults of the
@@ -63,14 +64,6 @@ type propAttempt struct {
 	captured, refunded, lost int64
 	open                     *contracts.DisputeEvent // the dispute holding part of it (nil when none is open)
 	disputed                 bool                    // one dispute per payment
-}
-
-// held is what the open dispute holds.
-func (a *propAttempt) held() int64 {
-	if a.open == nil {
-		return 0
-	}
-	return a.open.Amount.Minor
 }
 
 // refundable is what can still be refunded or disputed: nothing while a dispute is open (providers refuse a refund
@@ -172,9 +165,7 @@ func (p *paymentsProperty) deliver(t *testing.T) {
 	p.e.Clock.Advance(time.Minute)
 	p.e.drain(t)
 	tb, err := p.e.s.TrialBalance(p.e.ctx, p.e.Tenant, uuid.Nil, NewDate(2020, 1, 1), p.e.today(), true)
-	if err != nil {
-		t.Fatalf("trial balance: %v", err)
-	}
+	must.NoErr(t, err, "trial balance")
 	got := map[string]int64{}
 	for _, r := range tb.Rows {
 		got[r.Code] = r.BalanceMinor

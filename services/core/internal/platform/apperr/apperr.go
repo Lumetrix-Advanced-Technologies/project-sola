@@ -10,6 +10,7 @@
 package apperr
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -151,49 +152,42 @@ func BadRequest(code, message string) *Error {
 
 // Conflict: 409 (duplicates, version mismatch, state races).
 func Conflict(code, message string) *Error {
-	return &Error{Kind: KindConflict, Code: orDefault(code, "conflict"), Message: message}
+	return &Error{Kind: KindConflict, Code: cmp.Or(code, "conflict"), Message: message}
 }
 
 // Forbidden: 403 (authenticated but not allowed).
 func Forbidden(code, message string) *Error {
-	return &Error{Kind: KindForbidden, Code: orDefault(code, "forbidden"), Message: message}
+	return &Error{Kind: KindForbidden, Code: cmp.Or(code, "forbidden"), Message: message}
 }
 
 // Unauthorized: 401 (missing/invalid credentials).
 func Unauthorized(message string) *Error {
-	return &Error{Kind: KindUnauthorized, Code: "unauthorized", Message: orDefault(message, "authentication required")}
+	return &Error{Kind: KindUnauthorized, Code: "unauthorized", Message: cmp.Or(message, "authentication required")}
 }
 
 // UnauthorizedCode: 401 with a specific code (two-step login: invalid_code, mfa_challenge_expired).
 func UnauthorizedCode(code, message string) *Error {
-	return &Error{Kind: KindUnauthorized, Code: orDefault(code, "unauthorized"), Message: orDefault(message, "authentication required")}
+	return &Error{Kind: KindUnauthorized, Code: cmp.Or(code, "unauthorized"), Message: cmp.Or(message, "authentication required")}
 }
 
 // Unprocessable: 422 business-rule violation with a specific code.
 func Unprocessable(code, message string) *Error {
-	return &Error{Kind: KindUnprocessable, Code: orDefault(code, "unprocessable"), Message: message}
+	return &Error{Kind: KindUnprocessable, Code: cmp.Or(code, "unprocessable"), Message: message}
 }
 
 // RateLimited: 429 rate_limited.
 func RateLimited(message string) *Error {
-	return &Error{Kind: KindRateLimited, Code: "rate_limited", Message: orDefault(message, "too many requests")}
+	return &Error{Kind: KindRateLimited, Code: "rate_limited", Message: cmp.Or(message, "too many requests")}
 }
 
 // Unavailable: 503 (module killed, dependency down).
 func Unavailable(code, message string) *Error {
-	return &Error{Kind: KindUnavailable, Code: orDefault(code, "unavailable"), Message: message}
+	return &Error{Kind: KindUnavailable, Code: cmp.Or(code, "unavailable"), Message: message}
 }
 
 // Internal: 500; the cause is logged, never shown.
 func Internal(cause error) *Error {
 	return &Error{Kind: KindInternal, Code: "internal", Message: "internal error", Err: cause}
-}
-
-func orDefault(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
 }
 
 // As extracts an *Error from err's chain.

@@ -20,16 +20,17 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const appSecret = "app-secret-1"
 
-// connect connects a channel account (route claim) and sets the tenant's Meta app secret.
+// connect connects a channel account (route claim) under Owletly's Meta app (the environment's secret and the verify
+// token recorded with the route).
 func (h *harness) connect(t *testing.T, ch, account string) {
 	t.Helper()
-	h.setSettings(t, map[string]any{"meta_app_secret": appSecret, "meta_verify_token": "vt-tenant"})
-	rec := h.env.Do(t, "POST", "/v1/closer/channel-accounts", h.env.Token(t, "admin"), map[string]any{"channel": ch, "account_id": account, "name": "Shop " + ch})
-	testkit.Status(t, rec, 201)
+	h.setMetaApp(t, "1234567890", appSecret, "vt-tenant")
+	h.env.Expect(t, "POST", "/v1/closer/channel-accounts", h.env.Token(t, "admin"), map[string]any{"channel": ch, "account_id": account, "name": "Shop " + ch}, 201)
 }
 
 func postHook(t *testing.T, h *harness, path string, body []byte, hdr http.Header) *httptest.ResponseRecorder {
@@ -59,40 +60,33 @@ func (h *harness) inbound(t *testing.T, in channel.Inbound) closer.HookResult {
 		path = "/hooks/closer/whatsapp"
 	}
 	rec := postHook(t, h, path, body, hdr)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[closer.HookResult](t, rec)
+	return testkit.StatusJSON[closer.HookResult](t, rec, 200)
 }
 
 func (h *harness) hubSim(t *testing.T, ch string) *channel.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Channel(ch, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sim, err := channel.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return sim
 }
 
 func (h *harness) list(t *testing.T, query string, token string) ([]closer.Conversation, *string) {
 	t.Helper()
 	rec := h.env.Do(t, "GET", "/v1/closer/conversations"+query, token, nil)
-	testkit.Status(t, rec, 200)
-	p := testkit.JSON[struct {
+	p := testkit.StatusJSON[struct {
 		Data       []closer.Conversation `json:"data"`
 		NextCursor *string               `json:"next_cursor"`
-	}](t, rec)
+	}](t, rec, 200)
 	return p.Data, p.NextCursor
 }
 
 func TestMetaWebhookVerifySignatureDedupeAndAgentJob(t *testing.T) {
 	h := newHarness(t)
-	// subscription handshake: the platform-wide token and the tenant's token at connect time
-	h.setGlobalSettings(t, map[string]any{"meta_verify_token": "vt-global"})
-	rec := h.env.Do(t, "GET", "/hooks/closer/meta?hub.mode=subscribe&hub.verify_token=vt-global&hub.challenge=8812", "", nil)
-	testkit.Status(t, rec, 200)
+	// subscription handshake: Owletly's token (OWLETLY_META_VERIFY_TOKEN) and the token recorded with a route at connect time
+	h.setMetaApp(t, "1234567890", appSecret, "vt-global")
+	rec := h.env.Expect(t, "GET", "/hooks/closer/meta?hub.mode=subscribe&hub.verify_token=vt-global&hub.challenge=8812", "", nil, 200)
 	if rec.Body.String() != "8812" {
 		t.Fatalf("challenge echo: %q", rec.Body.String())
 	}
@@ -248,11 +242,10 @@ func TestInboxOperations(t *testing.T) {
 	wa := all[0]
 	// messages are newest first with a cursor
 	rec := h.env.Do(t, "GET", "/v1/closer/conversations/"+wa.ID.String()+"/messages?limit=1", viewer, nil)
-	testkit.Status(t, rec, 200)
-	mp := testkit.JSON[struct {
+	mp := testkit.StatusJSON[struct {
 		Data       []closer.Message `json:"data"`
 		NextCursor *string          `json:"next_cursor"`
-	}](t, rec)
+	}](t, rec, 200)
 	if len(mp.Data) != 1 || mp.Data[0].Body != "price?" || mp.NextCursor == nil {
 		t.Fatalf("messages page: %+v", mp)
 	}
@@ -264,16 +257,14 @@ func TestInboxOperations(t *testing.T) {
 		t.Fatalf("viewer replied: %d", rec.Code)
 	}
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/messages", sales, map[string]any{"text": "Ji, ache! ৳1,850"})
-	testkit.Status(t, rec, 201)
-	if m := testkit.JSON[closer.Message](t, rec); m.Sender != closer.SenderHuman || m.SenderUserID == nil || *m.SenderUserID != agent || m.Status != closer.MsgSent {
+	if m := testkit.StatusJSON[closer.Message](t, rec, 201); m.Sender != closer.SenderHuman || m.SenderUserID == nil || *m.SenderUserID != agent || m.Status != closer.MsgSent {
 		t.Fatalf("human message: %+v", m)
 	}
 	if c := h.conversation(t, wa.ID); c.UnreadCount != 0 || c.Autopilot {
 		t.Fatalf("after human reply: unread=%d autopilot=%v", c.UnreadCount, c.Autopilot)
 	}
 	// assignment and filters
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/assign", sales, map[string]any{"me": true})
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/assign", sales, map[string]any{"me": true}, 200)
 	if l, _ := h.list(t, "?assignee=me", sales); len(l) != 1 || l[0].ID != wa.ID {
 		t.Fatalf("assignee=me: %+v", l)
 	}
@@ -289,8 +280,7 @@ func TestInboxOperations(t *testing.T) {
 	}
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/messages", sales,
 		map[string]any{"template_name": "order_followup", "template_params": []string{"Karim"}})
-	testkit.Status(t, rec, 201)
-	if m := testkit.JSON[closer.Message](t, rec); m.Type != closer.TypeTemplate {
+	if m := testkit.StatusJSON[closer.Message](t, rec, 201); m.Type != closer.TypeTemplate {
 		t.Fatalf("template type: %s", m.Type)
 	}
 	if s := h.hubSim(t, "whatsapp").Sent(); s[len(s)-1].TemplateName != "order_followup" {
@@ -298,19 +288,16 @@ func TestInboxOperations(t *testing.T) {
 	}
 	ms := all[1]
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/messages", sales, map[string]any{"text": "Sorry for the delay!"})
-	testkit.Status(t, rec, 201)
-	if m := testkit.JSON[closer.Message](t, rec); m.Payload["tag"] != "HUMAN_AGENT" {
+	if m := testkit.StatusJSON[closer.Message](t, rec, 201); m.Payload["tag"] != "HUMAN_AGENT" {
 		t.Fatalf("messenger tag: %+v", m.Payload)
 	}
 	// take over, close with an outcome, reopen, status pending
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/takeover", sales, nil)
-	testkit.Status(t, rec, 200)
-	if c := testkit.JSON[closer.Conversation](t, rec); c.Stage != closer.StageHandoff || c.AssigneeUserID == nil {
+	if c := testkit.StatusJSON[closer.Conversation](t, rec, 200); c.Stage != closer.StageHandoff || c.AssigneeUserID == nil {
 		t.Fatalf("takeover: %+v", c)
 	}
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/close", sales, map[string]any{"outcome": "resolved"})
-	testkit.Status(t, rec, 200)
-	if c := testkit.JSON[closer.Conversation](t, rec); c.Status != closer.StatusClosed || c.Outcome == nil || *c.Outcome != "resolved" {
+	if c := testkit.StatusJSON[closer.Conversation](t, rec, 200); c.Status != closer.StatusClosed || c.Outcome == nil || *c.Outcome != "resolved" {
 		t.Fatalf("close: %+v", c)
 	}
 	if ev := h.outboxEvents(t, closer.EvConversationClosed); len(ev) != 1 || ev[0]["outcome"] != "resolved" {
@@ -319,10 +306,8 @@ func TestInboxOperations(t *testing.T) {
 	if rec := h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/close", sales, map[string]any{"outcome": "won"}); rec.Code != 422 && rec.Code != 400 {
 		t.Fatalf("bad outcome: %d", rec.Code)
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/reopen", sales, nil)
-	testkit.Status(t, rec, 200)
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/status", sales, map[string]any{"status": "pending"})
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/reopen", sales, nil, 200)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/status", sales, map[string]any{"status": "pending"}, 200)
 	if l, _ := h.list(t, "?status=pending", viewer); len(l) != 1 {
 		t.Fatalf("pending filter: %d", len(l))
 	}
@@ -331,15 +316,13 @@ func TestInboxOperations(t *testing.T) {
 	if c := h.conversation(t, ms.ID); c.Status != closer.StatusOpen || c.UnreadCount != 1 {
 		t.Fatalf("reopen by customer: %+v", c)
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/read", sales, nil)
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/read", sales, nil, 200)
 	if l, _ := h.list(t, "?unread=true", viewer); len(l) != 0 {
 		t.Fatalf("unread after read: %d", len(l))
 	}
 	// overview counters
 	rec = h.env.Do(t, "GET", "/v1/closer/overview", viewer, nil)
-	testkit.Status(t, rec, 200)
-	if ov := testkit.JSON[closer.Overview](t, rec); len(ov.Accounts) != 2 || ov.Counts["handoff"] != 1 {
+	if ov := testkit.StatusJSON[closer.Overview](t, rec, 200); len(ov.Accounts) != 2 || ov.Counts["handoff"] != 1 {
 		t.Fatalf("overview: %+v", ov)
 	}
 	if rec := h.env.Do(t, "GET", "/v1/closer/meta", viewer, nil); rec.Code != 200 {
@@ -351,8 +334,7 @@ func TestQuickReplies(t *testing.T) {
 	h := newHarness(t)
 	sales := h.env.Token(t, "sales")
 	rec := h.env.Do(t, "POST", "/v1/closer/quick-replies", sales, map[string]any{"shortcut": "/Greet", "title": "Greeting", "body": "Assalamu alaikum! Kivabe help korte pari?", "language": "banglish", "tags": []string{"hello"}})
-	testkit.Status(t, rec, 201)
-	q := testkit.JSON[closer.QuickReply](t, rec)
+	q := testkit.StatusJSON[closer.QuickReply](t, rec, 201)
 	if q.Shortcut != "greet" {
 		t.Fatalf("shortcut normalised: %q", q.Shortcut)
 	}
@@ -366,21 +348,18 @@ func TestQuickReplies(t *testing.T) {
 		t.Fatalf("viewer created a quick reply: %d", rec.Code)
 	}
 	rec = h.env.Do(t, "PATCH", "/v1/closer/quick-replies/"+q.ID.String(), sales, map[string]any{"title": "Salam"})
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[closer.QuickReply](t, rec); got.Title != "Salam" || got.Body != q.Body {
+	if got := testkit.StatusJSON[closer.QuickReply](t, rec, 200); got.Title != "Salam" || got.Body != q.Body {
 		t.Fatalf("patch: %+v", got)
 	}
 	rec = h.env.Do(t, "GET", "/v1/closer/quick-replies?q=gre", h.env.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	if l := testkit.JSON[struct{ Data []closer.QuickReply }](t, rec).Data; len(l) != 1 {
+	if l := testkit.StatusJSON[struct{ Data []closer.QuickReply }](t, rec, 200).Data; len(l) != 1 {
 		t.Fatalf("search: %+v", l)
 	}
 	// use it in a reply
 	r := h.sandbox(t, "messenger", "qr-user", "hi")
 	h.setSettings(t, map[string]any{"autopilot_default": true})
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+r.Conversation.ID.String()+"/messages", sales, map[string]any{"quick_reply_id": q.ID, "keep_autopilot": true})
-	testkit.Status(t, rec, 201)
-	if m := testkit.JSON[closer.Message](t, rec); m.Body != q.Body {
+	if m := testkit.StatusJSON[closer.Message](t, rec, 201); m.Body != q.Body {
 		t.Fatalf("quick reply body: %q", m.Body)
 	}
 	if c := h.conversation(t, r.Conversation.ID); !c.Autopilot {
@@ -404,14 +383,10 @@ func TestMessengerPort(t *testing.T) {
 	convs, _ := h.list(t, "", h.env.Token(t, "viewer"))
 	contactID := *convs[0].ContactID
 	port, err := ports.Get[contracts.Messenger](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	msg := contracts.Message{Text: "Your order SO-2026-000007 is on its way", Link: "https://track.test/x", IdempotencyKey: "shield:notify:1"}
 	a, err := port.SendToContact(h.ctx, h.env.Tenant, contactID, "", msg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, err := port.SendToContact(h.ctx, h.env.Tenant, contactID, "", msg)
 	if err != nil || b.MessageID != a.MessageID || a.ConversationID != convs[0].ID.String() || a.Channel != contracts.ChannelMessenger {
 		t.Fatalf("idempotent send: %+v vs %+v (%v)", a, b, err)
@@ -429,9 +404,7 @@ func TestMessengerPort(t *testing.T) {
 	}
 	// Private Replies to a comment
 	sm, err := port.ReplyToComment(h.ctx, h.env.Tenant, contracts.ChannelMessenger, "c-123", &contactID, contracts.Message{Text: "Inbox e details pathalam!", IdempotencyKey: "live:c-123"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sent := h.hubSim(t, "messenger").Sent()
 	if last := sent[len(sent)-1]; last.CommentID != "c-123" || sm.ConversationID == "" {
 		t.Fatalf("private reply: %+v", last)
@@ -448,9 +421,8 @@ func TestKilledModuleStillPersistsWebhooks(t *testing.T) {
 	h := newHarness(t)
 	h.connect(t, "messenger", "PAGE-1")
 	tid := h.env.Tenant
-	if _, err := h.env.Deps.Platform.Tenancy.Kill(h.ctx, "closer", &tid, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Platform.Tenancy.Kill(h.ctx, "closer", &tid, "incident", "test")
+	must.NoErr(t, err)
 	if res := h.inbound(t, channel.Inbound{Channel: "messenger", AccountID: "PAGE-1", SenderID: "PSID-K", Text: "A2 koto?"}); res.Stored != 1 {
 		t.Fatalf("killed module dropped a webhook: %+v", res)
 	}
@@ -461,9 +433,8 @@ func TestKilledModuleStillPersistsWebhooks(t *testing.T) {
 	if n := len(h.hubSim(t, "messenger").Sent()); n != 0 {
 		t.Fatalf("the agent answered while killed: %d", n)
 	}
-	if _, err := h.env.Deps.Platform.Tenancy.Revive(h.ctx, "closer", &tid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Platform.Tenancy.Revive(h.ctx, "closer", &tid)
+	must.NoErr(t, err)
 	h.env.Clock.Advance(6 * time.Minute)
 	h.env.RunJobs(t)
 	if sent := h.hubSim(t, "messenger").Sent(); len(sent) != 1 || !strings.Contains(sent[0].Text, "৳1,850") {
@@ -572,8 +543,7 @@ func TestInboxPhotoProxy(t *testing.T) {
 	conv, _ := h.list(t, "?channel=messenger", viewer)
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+conv[0].ID.String()+"/messages", h.env.Token(t, "sales"),
 		map[string]any{"text": "This one?", "attachments": []map[string]any{{"type": "image", "url": own}}})
-	testkit.Status(t, rec, 201)
-	if rec := get(testkit.JSON[closer.Message](t, rec).ID, "0", viewer); rec.Code != 404 || testkit.ProblemCode(rec) != "media_unavailable" {
+	if rec := get(testkit.StatusJSON[closer.Message](t, rec, 201).ID, "0", viewer); rec.Code != 404 || testkit.ProblemCode(rec) != "media_unavailable" {
 		t.Fatalf("merchant's own photo: %d %s", rec.Code, rec.Body)
 	}
 }

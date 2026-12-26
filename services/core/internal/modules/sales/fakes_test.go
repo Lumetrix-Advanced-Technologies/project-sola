@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Fakes embed the port interface and override only what sales calls, so a
@@ -20,89 +21,39 @@ import (
 // --- catalog ------------------------------------------------------------------
 
 type fakeCatalog struct {
-	contracts.Catalog
-	mu       sync.Mutex
-	products map[uuid.UUID]contracts.Product
-	quotes   map[uuid.UUID]contracts.Quote // explicit quote overrides (seasonal, hidden, pre-order)
-	cost     map[uuid.UUID]int64
+	*testkit.Catalog
+	cost map[uuid.UUID]int64
 }
 
 func newFakeCatalog() *fakeCatalog {
-	return &fakeCatalog{products: map[uuid.UUID]contracts.Product{}, quotes: map[uuid.UUID]contracts.Quote{}, cost: map[uuid.UUID]int64{}}
+	return &fakeCatalog{Catalog: testkit.NewCatalog(), cost: map[uuid.UUID]int64{}}
 }
 
 func (c *fakeCatalog) add(sku, name string, priceMinor int64, tracked bool) contracts.Product {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p := contracts.Product{ID: uuid.New(), SKU: sku, Name: name, Unit: "pcs", BasePrice: money.BDT(priceMinor), Tracked: tracked,
-		Active: true, Attributes: map[string]string{"size": "M"}, Type: contracts.ProductStockable}
-	c.products[p.ID] = p
-	return p
+	return c.Put(contracts.Product{SKU: sku, Name: name, Unit: "pcs", BasePrice: money.BDT(priceMinor), Tracked: tracked,
+		Active: true, Attributes: map[string]string{"size": "M"}, Type: contracts.ProductStockable})
+}
+
+// addIn is add with the base price in another currency than taka.
+func (c *fakeCatalog) addIn(sku, name string, price money.Amount, tracked bool) contracts.Product {
+	p := c.add(sku, name, price.Minor, tracked)
+	return c.Update(p.ID, func(p *contracts.Product) { p.BasePrice = price })
 }
 
 // addVariants adds a template product with n sellable variants (stock models variants as products with ParentID).
 func (c *fakeCatalog) addVariants(sku, name string, priceMinor int64, sizes ...string) (contracts.Product, []contracts.Product) {
-	tpl := c.add(sku, name, priceMinor, true)
-	var vs []contracts.Product
-	for _, sz := range sizes {
-		v := c.add(sku+"-"+sz, name+" "+sz, priceMinor, true)
-		c.mu.Lock()
-		v.ParentID, v.Attributes = &tpl.ID, map[string]string{"size": sz}
-		c.products[v.ID] = v
-		c.mu.Unlock()
-		vs = append(vs, v)
-	}
-	c.mu.Lock()
-	tpl.VariantCount = len(vs)
-	c.products[tpl.ID] = tpl
-	c.mu.Unlock()
-	return tpl, vs
-}
-
-func (c *fakeCatalog) setQuote(id uuid.UUID, q contracts.Quote) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	q.ProductID = id
-	c.quotes[id] = q
+	return c.AddVariants(c.add(sku, name, priceMinor, true), func(sku, name string) contracts.Product { return c.add(sku, name, priceMinor, true) }, sizes...)
 }
 
 func (c *fakeCatalog) setTax(id uuid.UUID, bp int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p := c.products[id]
-	p.TaxRateBP = bp
-	c.products[id] = p
-}
-
-func (c *fakeCatalog) GetProduct(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.Product, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p, ok := c.products[id]
-	if !ok {
-		return contracts.Product{}, contracts.ErrProductNotFound
-	}
-	return p, nil
-}
-
-func (c *fakeCatalog) QuotePrice(_ context.Context, _ uuid.UUID, id uuid.UUID, at time.Time) (contracts.Quote, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p, ok := c.products[id]
-	if !ok {
-		return contracts.Quote{}, contracts.ErrProductNotFound
-	}
-	if q, ok := c.quotes[id]; ok {
-		q.At = at
-		return q, nil
-	}
-	return contracts.Quote{ProductID: id, Price: p.BasePrice, ListPrice: p.BasePrice, Rule: contracts.RuleBase, Available: true, At: at}, nil
+	c.Update(id, func(p *contracts.Product) { p.TaxRateBP = bp })
 }
 
 func (c *fakeCatalog) SearchProducts(_ context.Context, _ uuid.UUID, q string, limit int) ([]contracts.Product, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
 	var out []contracts.Product
-	for _, p := range c.products {
+	for _, p := range c.Products {
 		if q == "" || strings.Contains(strings.ToLower(p.Name), strings.ToLower(q)) {
 			out = append(out, p)
 		}
@@ -116,17 +67,18 @@ func (c *fakeCatalog) SearchProducts(_ context.Context, _ uuid.UUID, q string, l
 
 // UnitCost implements sales' optional unitCoster extension.
 func (c *fakeCatalog) UnitCost(_ context.Context, _ uuid.UUID, id uuid.UUID) (money.Amount, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
 	return money.BDT(c.cost[id]), nil
 }
 
 // --- inventory -------------------------------------------------------------------
 
 type fakeRes struct {
-	lines  []contracts.ReserveLine
-	status string
-	ttl    time.Duration
+	lines    []contracts.ReserveLine
+	status   string
+	ttl      time.Duration
+	allowNeg bool // ReserveRequest.AllowNegative (a POS register selling past its stock, B3)
 }
 
 type fakeInventory struct {
@@ -174,11 +126,11 @@ func (f *fakeInventory) Reserve(_ context.Context, _ uuid.UUID, req contracts.Re
 		need[l.ProductID] = need[l.ProductID].Add(l.Qty)
 	}
 	for id, q := range need {
-		if f.onHand[id].Sub(f.reservedLocked(id)) < q {
+		if f.onHand[id].Sub(f.reservedLocked(id)) < q && !req.AllowNegative {
 			return contracts.Reservation{}, contracts.ErrInsufficientStock
 		}
 	}
-	f.res[req.Ref] = &fakeRes{lines: req.Lines, status: contracts.ReservationActive, ttl: req.TTL}
+	f.res[req.Ref] = &fakeRes{lines: req.Lines, status: contracts.ReservationActive, ttl: req.TTL, allowNeg: req.AllowNegative}
 	return contracts.Reservation{ID: uuid.New(), Ref: req.Ref, Status: contracts.ReservationActive}, nil
 }
 

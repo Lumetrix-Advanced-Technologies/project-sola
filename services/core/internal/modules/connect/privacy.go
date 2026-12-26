@@ -35,30 +35,33 @@ import (
 //
 // Orders, their amounts and books entries always stay (the owner's records). Platforms give 30 days (due_at).
 
+// privacyKind is one of the constants below.
+type privacyKind = string
+
 const (
-	privacyCustomerRedact = "customer_redact"
-	privacyShopRedact     = "shop_redact"
-	privacyDataRequest    = "customer_data_request"
-	privacyDisconnect     = "disconnect_erasure"
+	privacyCustomerRedact privacyKind = "customer_redact"
+	privacyShopRedact     privacyKind = "shop_redact"
+	privacyDataRequest    privacyKind = "customer_data_request"
+	privacyDisconnect     privacyKind = "disconnect_erasure"
 )
 
 // PrivacyRequest is the API view of a privacy request.
 type PrivacyRequest struct {
-	ID                uuid.UUID  `json:"id"`
-	ConnectionID      uuid.UUID  `json:"connection_id"`
-	Kind              string     `json:"kind"`
-	PlatformRequestID string     `json:"platform_request_id,omitempty"`
-	CustomerRef       string     `json:"customer_ref,omitempty"`
-	ExternalOrderIDs  []string   `json:"external_order_ids"`
-	Status            string     `json:"status"` // received | export_ready | completed | failed | cancelled
-	OrdersFound       int        `json:"orders_found"`
-	OrdersRedacted    int        `json:"orders_redacted"`
-	ContactsErased    int        `json:"contacts_erased"`
-	ContactsKept      int        `json:"contacts_kept"`
-	Error             string     `json:"error,omitempty"`
-	DueAt             time.Time  `json:"due_at"`
-	ExportedAt        *time.Time `json:"exported_at,omitempty"`
-	CompletedAt       *time.Time `json:"completed_at,omitempty"`
+	ID                uuid.UUID   `json:"id"`
+	ConnectionID      uuid.UUID   `json:"connection_id"`
+	Kind              privacyKind `json:"kind"`
+	PlatformRequestID string      `json:"platform_request_id,omitempty"`
+	CustomerRef       string      `json:"customer_ref,omitempty"`
+	ExternalOrderIDs  []string    `json:"external_order_ids"`
+	Status            string      `json:"status" ts:"'cancelled' | 'completed' | 'export_ready' | 'failed' | 'received'"` // received | export_ready | completed | failed | cancelled
+	OrdersFound       int         `json:"orders_found"`
+	OrdersRedacted    int         `json:"orders_redacted"`
+	ContactsErased    int         `json:"contacts_erased"`
+	ContactsKept      int         `json:"contacts_kept"`
+	Error             string      `json:"error,omitempty"`
+	DueAt             time.Time   `json:"due_at"`
+	ExportedAt        *time.Time  `json:"exported_at,omitempty"`
+	CompletedAt       *time.Time  `json:"completed_at,omitempty"`
 	// CancelledAt: a disconnect erasure cancelled because the owner connected the same account again before it ran
 	// (status cancelled, error says so). Added 2026-12-05.
 	CancelledAt *time.Time `json:"cancelled_at,omitempty"`
@@ -453,20 +456,10 @@ func (m *Module) listPrivacy(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := []PrivacyRequest{}
 	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(r.Context(), `SELECT `+privacyCols+` FROM connect.privacy_requests WHERE ($1::uuid IS NULL OR connection_id=$1)
+		var err error
+		out, err = db.AllOrEmpty(r.Context(), tx, scanPrivacy, `SELECT `+privacyCols+` FROM connect.privacy_requests WHERE ($1::uuid IS NULL OR connection_id=$1)
 			AND ($2 = '' OR status = $2) ORDER BY created_at DESC, id DESC LIMIT 100`, cid, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			p, err := scanPrivacy(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, p)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		return err
 	}
@@ -474,11 +467,7 @@ func (m *Module) listPrivacy(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) exportPrivacy(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"strings"
 	"time"
 
@@ -13,9 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // SeedNamespace is the UUIDv5 namespace of demo link and submission ids. Link id =
@@ -25,20 +26,12 @@ var SeedNamespace = uuid.MustParse("c4e0d1a2-7b53-5c8e-9f61-636865636b00")
 
 // SeedLinkID is the deterministic id of a demo link.
 func SeedLinkID(tenantID uuid.UUID, key string) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(tenantID.String()+":checkout-link:"+key))
+	return seed.ID(SeedNamespace, tenantID, "checkout-link", key)
 }
 
 // SeedSubmissionID is the deterministic id of a demo submission.
 func SeedSubmissionID(tenantID uuid.UUID, key string) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(tenantID.String()+":checkout-submission:"+key))
-}
-
-// crm's demo phones (kb/architecture/modules/crm.md: SeedPhone): +880 + operator cycling 17,18,19,15,16,13
-// + "115000" + NN. Re-derived here because modules do not import each other.
-var seedOperators = []string{"17", "18", "19", "15", "16", "13"}
-
-func demoPhone(n int) string {
-	return fmt.Sprintf("+880%s115000%02d", seedOperators[(n-1)%len(seedOperators)], n)
+	return seed.ID(SeedNamespace, tenantID, "checkout-submission", key)
 }
 
 const (
@@ -49,12 +42,6 @@ const (
 // demoChannels cycles the chat channels the demo links "came from".
 var demoChannels = []contracts.Channel{contracts.ChannelMessenger, contracts.ChannelInstagram, contracts.ChannelWhatsApp,
 	contracts.ChannelMessenger, contracts.ChannelWeb}
-
-func seedJitter(key string, mod int) int {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(key))
-	return int(h.Sum32() % uint32(mod))
-}
 
 // Seed implements module.Seeder (tenant "Dhaka Threads Ltd."): the store name on the page, a few open links
 // whose URLs are printed to the seed log, and ~30 days of link history (opened, ordered, expired, revoked)
@@ -90,7 +77,7 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 		if crm == nil {
 			return nil
 		}
-		c, err := crm.FindByPhone(ctx, tenantID, demoPhone(n))
+		c, err := crm.FindByPhone(ctx, tenantID, seed.Phone(n))
 		if err != nil {
 			return nil
 		}
@@ -143,23 +130,8 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 }
 
 func (m *Module) seedSettings(ctx context.Context, d *module.Deps, tenantID uuid.UUID) error {
-	cur, err := d.Settings.Get(ctx, &tenantID, ModuleID)
-	if err != nil {
-		return err
-	}
-	want := map[string]any{"merchant_name": "Dhaka Threads", "logo_color": "#F26B0F", "require_address_area": true}
-	changed := false
-	for k, v := range want {
-		if _, ok := cur[k]; !ok {
-			cur[k] = v
-			changed = true
-		}
-	}
-	if !changed {
-		return nil
-	}
-	_, err = d.Settings.Set(ctx, &tenantID, ModuleID, cur, "seed")
-	return err
+	return seed.FillSettings(ctx, d.Settings, tenantID, ModuleID,
+		map[string]any{"merchant_name": "Dhaka Threads", "logo_color": "#F26B0F", "require_address_area": true})
 }
 
 // seedProducts returns sellable, priced catalog products in SKU order (stock's browse listing).
@@ -274,7 +246,7 @@ func (m *Module) seedActiveGeneration(ctx context.Context, tenantID uuid.UUID, c
 	token := m.svc.sign.Token(id, tenantID, expires)
 	err = m.deps.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE checkout.links SET expires_at=$2, token_hash=$3, revoked_at=NULL, revoke_reason=NULL, expired_at=NULL,
-			updated_at=$4 WHERE id=$1`, id, expires, hashToken(token), now)
+			updated_at=$4 WHERE id=$1`, id, expires, linktoken.Hash(token), now)
 		if err != nil {
 			return err
 		}
@@ -292,7 +264,7 @@ func (m *Module) seedOrderLinks(ctx context.Context, d *module.Deps, tenantID uu
 	var statusDone, advanceDone bool
 	converted := 0
 	for n := 1; n <= 40; n++ {
-		c, err := crm.FindByPhone(ctx, tenantID, demoPhone(n))
+		c, err := crm.FindByPhone(ctx, tenantID, seed.Phone(n))
 		if err != nil {
 			continue
 		}
@@ -329,7 +301,7 @@ func (m *Module) seedOrderLinks(ctx context.Context, d *module.Deps, tenantID uu
 				o.Channel == contracts.ChannelWhatsApp || o.Channel == contracts.ChannelWeb) {
 				continue
 			}
-			if seedJitter(key, 3) == 2 { // two of three orders came through a checkout link
+			if seed.Jitter(key, 3) == 2 { // two of three orders came through a checkout link
 				continue
 			}
 			ok, err := m.seedSubmittedLink(ctx, tenantID, now, key, o, c.ID)
@@ -355,8 +327,8 @@ func (m *Module) seedSubmittedLink(ctx context.Context, tenantID uuid.UUID, now 
 	if placed.After(now) {
 		placed = now.Add(-time.Hour)
 	}
-	created := placed.Add(-time.Duration(8+seedJitter(key+"c", 40)) * time.Minute)
-	opened := created.Add(time.Duration(1+seedJitter(key+"o", 6)) * time.Minute)
+	created := placed.Add(-time.Duration(8+seed.Jitter(key+"c", 40)) * time.Minute)
+	opened := created.Add(time.Duration(1+seed.Jitter(key+"o", 6)) * time.Minute)
 	if opened.After(placed) {
 		opened = placed.Add(-time.Minute)
 	}
@@ -371,9 +343,9 @@ func (m *Module) seedSubmittedLink(ctx context.Context, tenantID uuid.UUID, now 
 	cid := contactID
 	link := Link{ID: id, TenantID: tenantID, Kind: KindCart, Purpose: PurposeCheckout, OrderID: &oid, Cart: cart, ContactID: &cid, Channel: o.Channel,
 		Source: LinkSource{ConversationID: "demo-" + strings.ToLower(o.Number)}, ExpiresAt: created.Add(72 * time.Hour).Truncate(time.Second),
-		OpenedAt: &opened, LastOpenedAt: &opened, OpenCount: 1 + seedJitter(key+"n", 4), SubmittedAt: &placed, Uses: 1, MaxUses: 1,
+		OpenedAt: &opened, LastOpenedAt: &opened, OpenCount: 1 + seed.Jitter(key+"n", 4), SubmittedAt: &placed, Uses: 1, MaxUses: 1,
 		CreatedBy: "system:seed", Seeded: true, CreatedAt: created, UpdatedAt: placed}
-	link.TokenHash = hashToken(m.svc.sign.Token(link.ID, tenantID, link.ExpiresAt))
+	link.TokenHash = linktoken.Hash(m.svc.sign.Token(link.ID, tenantID, link.ExpiresAt))
 
 	pm := PayCOD
 	if o.PaymentMethod != "" && o.PaymentMethod != "cod" {
@@ -382,7 +354,7 @@ func (m *Module) seedSubmittedLink(ctx context.Context, tenantID uuid.UUID, now 
 	payload, _ := json.Marshal(map[string]any{"lines": orderLines(o), "totals": totalsOf(o), "district": o.ShippingAddress.District,
 		"payment_method": pm, "client": "mobile", "link_purpose": PurposeCheckout, "seeded": true})
 	sub := Submission{ID: SeedSubmissionID(tenantID, key), LinkID: id, Outcome: OutcomeCreated, OrderID: &oid, OrderNumber: o.Number,
-		PaymentMethod: pm, IP: fmt.Sprintf("203.0.113.%d", 10+seedJitter(key+"ip", 200)), UserAgent: "Mozilla/5.0 (Linux; Android 13) FBAV/seed",
+		PaymentMethod: pm, IP: fmt.Sprintf("203.0.113.%d", 10+seed.Jitter(key+"ip", 200)), UserAgent: "Mozilla/5.0 (Linux; Android 13) FBAV/seed",
 		Payload: payload, SubmittedAt: placed, PhoneHMAC: contracts.PhoneHMAC(m.deps.Config.PIIPepper, o.Customer.Phone)}
 
 	inserted := false
@@ -403,7 +375,7 @@ func (m *Module) seedSubmittedLink(ctx context.Context, tenantID uuid.UUID, now 
 			exp := placed.Add(30 * 24 * time.Hour).Truncate(time.Second)
 			st := Link{ID: sid, TenantID: tenantID, Kind: KindOrder, Purpose: PurposeOrderStatus, OrderID: &oid, ParentLinkID: &id, Cart: []contracts.CartLine{},
 				ContactID: &cid, Channel: o.Channel, ExpiresAt: exp, MaxUses: 1, CreatedBy: "system:checkout", Seeded: true, CreatedAt: placed, UpdatedAt: placed}
-			st.TokenHash = hashToken(m.svc.sign.Token(sid, tenantID, exp))
+			st.TokenHash = linktoken.Hash(m.svc.sign.Token(sid, tenantID, exp))
 			return m.svc.st.insertLink(ctx, tx, &st)
 		}
 		return nil
@@ -430,7 +402,7 @@ func (m *Module) seedDeadLinks(ctx context.Context, tenantID uuid.UUID, now time
 	for i, sp := range specs {
 		key := fmt.Sprintf("dead-%02d-%s", i, sp.kind)
 		id := SeedLinkID(tenantID, key)
-		created := now.Add(-time.Duration(sp.daysAgo)*24*time.Hour - time.Duration(seedJitter(key, 600))*time.Minute)
+		created := now.Add(-time.Duration(sp.daysAgo)*24*time.Hour - time.Duration(seed.Jitter(key, 600))*time.Minute)
 		p1, p2 := products[(i*3)%len(products)], products[(i*3+1)%len(products)]
 		cart := []contracts.CartLine{{ProductID: p1.ID, Qty: qty.Int(1)}}
 		if i%2 == 0 {
@@ -442,8 +414,8 @@ func (m *Module) seedDeadLinks(ctx context.Context, tenantID uuid.UUID, now time
 			MaxUses: 1, CreatedBy: "system:seed", Seeded: true, CreatedAt: created, UpdatedAt: created}
 		switch sp.kind {
 		case "abandoned":
-			opened := created.Add(time.Duration(2+seedJitter(key+"o", 30)) * time.Minute)
-			l.OpenedAt, l.LastOpenedAt, l.OpenCount, l.UpdatedAt = &opened, &opened, 1+seedJitter(key+"n", 3), opened
+			opened := created.Add(time.Duration(2+seed.Jitter(key+"o", 30)) * time.Minute)
+			l.OpenedAt, l.LastOpenedAt, l.OpenCount, l.UpdatedAt = &opened, &opened, 1+seed.Jitter(key+"n", 3), opened
 			if exp := l.ExpiresAt; exp.Before(now) {
 				l.ExpiredAt = &exp
 			}
@@ -456,7 +428,7 @@ func (m *Module) seedDeadLinks(ctx context.Context, tenantID uuid.UUID, now time
 			reason := []string{"customer asked for a different size", "wrong product on the link"}[i%2]
 			l.RevokedAt, l.RevokeReason, l.UpdatedAt = &rv, reason, rv
 		}
-		l.TokenHash = hashToken(m.svc.sign.Token(l.ID, tenantID, l.ExpiresAt))
+		l.TokenHash = linktoken.Hash(m.svc.sign.Token(l.ID, tenantID, l.ExpiresAt))
 		rejected := sp.kind == "abandoned" && i%3 == 0
 		inserted := false
 		err := m.deps.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -474,7 +446,7 @@ func (m *Module) seedDeadLinks(ctx context.Context, tenantID uuid.UUID, now time
 				at := *l.OpenedAt
 				at = at.Add(4 * time.Minute)
 				return m.svc.st.insertSubmission(ctx, tx, tenantID, Submission{ID: SeedSubmissionID(tenantID, key), LinkID: id, Outcome: OutcomeRejected,
-					RejectCode: code, PaymentMethod: PayCOD, IP: fmt.Sprintf("203.0.113.%d", 10+seedJitter(key+"ip", 200)), UserAgent: "Mozilla/5.0 (iPhone) Instagram/seed",
+					RejectCode: code, PaymentMethod: PayCOD, IP: fmt.Sprintf("203.0.113.%d", 10+seed.Jitter(key+"ip", 200)), UserAgent: "Mozilla/5.0 (iPhone) Instagram/seed",
 					Payload: payload, SubmittedAt: at})
 			}
 			return nil

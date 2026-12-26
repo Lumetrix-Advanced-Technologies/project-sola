@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // owletly connect: per-connection clearing accounts, channel-collected payments and payout postings (D-742).
@@ -23,9 +24,7 @@ func TestConnectClearingAccountsAndPlatformPayments(t *testing.T) {
 	spec := contracts.AccountSpec{Code: "1158.0001", Name: "Daraz clearing", Type: contracts.AccountAsset, Subtype: "platform_clearing",
 		ParentCode: PlatformClearingCode, Reconcilable: true}
 	a1, err := p.EnsureAccount(e.ctx, e.Tenant, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	spec.Name = "renamed"
 	a2, err := p.EnsureAccount(e.ctx, e.Tenant, spec)
 	if err != nil || a2.ID != a1.ID || a2.Name != "Daraz clearing" {
@@ -41,9 +40,7 @@ func TestConnectClearingAccountsAndPlatformPayments(t *testing.T) {
 	order := uuid.New()
 	ref, err := p.RecordPayment(e.ctx, e.Tenant, contracts.PaymentInput{OrderID: &order, Amount: money.BDT(50000), Method: contracts.PayPlatform,
 		Reference: "daraz:DZ-1", AccountCode: "1158.0001"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ref.Unapplied.Minor != 50000 || e.balance(t, "1158.0001", Date{}) != 50000 || e.balance(t, "2310", Date{}) != 50000 {
 		t.Fatalf("payment %+v clearing=%d advances=%d", ref, e.balance(t, "1158.0001", Date{}), e.balance(t, "2310", Date{}))
 	}
@@ -58,14 +55,11 @@ func TestConnectClearingAccountsAndPlatformPayments(t *testing.T) {
 	}
 	// the payout clears it: Dr bank (net) + Dr fees / Cr clearing (gross)
 	fees, err := p.EnsureAccount(e.ctx, e.Tenant, contracts.AccountSpec{Code: "6330", Name: "Marketplace & platform fees", Type: contracts.AccountExpense, Subtype: "platform_fees"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Post(e.ctx, e.Tenant, contracts.JournalEntryInput{Memo: "Daraz payout P1", SourceModule: "connect", SourceRef: "payout:c1:P1", Currency: "BDT",
+	must.NoErr(t, err)
+	_, err = p.Post(e.ctx, e.Tenant, contracts.JournalEntryInput{Memo: "Daraz payout P1", SourceModule: "connect", SourceRef: "payout:c1:P1", Currency: "BDT",
 		Lines: []contracts.JournalLine{{AccountCode: "1110", Debit: money.BDT(45000)}, {AccountCode: fees.Code, Debit: money.BDT(5000)},
-			{AccountCode: "1158.0001", Credit: money.BDT(50000)}}}); err != nil {
-		t.Fatal(err)
-	}
+			{AccountCode: "1158.0001", Credit: money.BDT(50000)}}})
+	must.NoErr(t, err)
 	if e.balance(t, "1158.0001", Date{}) != 0 || e.balance(t, "6330", Date{}) != 5000 {
 		t.Fatal("payout did not clear the clearing account")
 	}

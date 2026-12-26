@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -32,9 +33,7 @@ func TestOutboxInProcessDeliveryAndInboxIdempotency(t *testing.T) {
 	}
 
 	it, err := mod.CreateItem(ctx, env.Tenant, testmod.CreateInput{Name: "kurta", PriceMinor: 150000})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if mod.ReceivedCount() != 0 {
 		t.Fatal("event delivered before the relay ran")
 	}
@@ -62,9 +61,7 @@ func TestOutboxInProcessDeliveryAndInboxIdempotency(t *testing.T) {
 		_, err := tx.Exec(ctx, `UPDATE platform.outbox SET published_at=NULL, next_attempt_at=$1`, env.Clock.Now())
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if env.Drain(t) != 1 || mod.ReceivedCount() != 1 {
 		t.Fatalf("duplicate delivery: received %d", mod.ReceivedCount())
 	}
@@ -119,9 +116,7 @@ func TestOutboxRetryBackoffAndDeadLetter(t *testing.T) {
 		env.Clock.Advance(time.Minute)
 	}
 	dead, err := env.Deps.Platform.Relay.DeadLetters(ctx, "", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(dead) != 1 || dead[0].Consumer != "testmod__on_item_created" {
 		t.Fatalf("dead letters = %+v", dead)
 	}
@@ -190,16 +185,13 @@ func TestKillSwitchPausesTheModulesConsumersAndJobs(t *testing.T) {
 	env := testkit.New(t, mod)
 	tid := env.Tenant
 	other := testkit.NewTenant(t, env.DB)
-	if _, err := env.Deps.Platform.Tenancy.Kill(ctx, testmod.ID, &tid, "drill", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Platform.Tenancy.Kill(ctx, testmod.ID, &tid, "drill", "test")
+	must.NoErr(t, err)
 	time.Sleep(5 * time.Millisecond) // tenancy cache TTL in testkit is 1 ms (real clock)
-	if _, err := mod.CreateItem(ctx, tid, testmod.CreateInput{Name: "killed tenant"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := mod.CreateItem(ctx, other, testmod.CreateInput{Name: "other tenant"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = mod.CreateItem(ctx, tid, testmod.CreateInput{Name: "killed tenant"})
+	must.NoErr(t, err)
+	_, err = mod.CreateItem(ctx, other, testmod.CreateInput{Name: "other tenant"})
+	must.NoErr(t, err)
 	env.Drain(t)
 	env.RunJobs(t)
 	if mod.ReceivedCount() != 1 || mod.Received[0].TenantID != other {
@@ -220,9 +212,8 @@ func TestKillSwitchPausesTheModulesConsumersAndJobs(t *testing.T) {
 		t.Fatalf("paused work ran: events %d jobs %d", mod.ReceivedCount(), mod.JobRuns)
 	}
 
-	if _, err := env.Deps.Platform.Tenancy.Revive(ctx, testmod.ID, &tid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = env.Deps.Platform.Tenancy.Revive(ctx, testmod.ID, &tid)
+	must.NoErr(t, err)
 	time.Sleep(5 * time.Millisecond)
 	env.Clock.Advance(events.PausedRetryDelay + time.Minute) // both the relay and the job retry delays
 	env.Drain(t)

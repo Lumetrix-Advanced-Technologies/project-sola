@@ -21,8 +21,7 @@ func TestGameLinkSurvivesSecretRotation(t *testing.T) {
 
 	testkit.Status(t, h.publicGame(sent.Token), 200)
 	rec := h.do("POST", "/v1/play/campaigns/"+c.ID.String()+"/links", h.owner, map[string]any{"contact_id": rina.ID})
-	testkit.Status(t, rec, 200)
-	again := testkit.JSON[linkView](t, rec)
+	again := testkit.StatusJSON[linkView](t, rec, 200)
 	if !again.Reused || again.ID != sent.ID || again.Token == sent.Token {
 		t.Fatalf("re-issued after the rotation: %+v (sent %+v)", again, sent)
 	}

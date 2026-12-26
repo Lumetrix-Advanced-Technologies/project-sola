@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var schema = map[string]any{
@@ -42,13 +43,9 @@ func TestRegisterAndValidate(t *testing.T) {
 	if err := s.Register("books", schema, map[string]any{"vat_bp": -1}); err == nil {
 		t.Fatal("defaults violating the schema were accepted")
 	}
-	if err := s.Register("books", schema, map[string]any{"vat_bp": 1500, "enabled": true}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Register("books", schema, map[string]any{"vat_bp": 1500, "enabled": true}))
 	ctx := context.Background()
-	if err := s.Validate(ctx, nil, "books", map[string]any{"vat_bp": 750}); err != nil {
-		t.Fatalf("valid global write rejected: %v", err)
-	}
+	must.NoErr(t, s.Validate(ctx, nil, "books", map[string]any{"vat_bp": 750}), "valid global write rejected")
 	err := s.Validate(ctx, nil, "books", map[string]any{"vat_bp": 20000, "bogus": 1})
 	ae, ok := apperr.As(err)
 	if !ok || ae.Code != "validation_failed" || len(ae.Fields) == 0 {
@@ -70,16 +67,12 @@ func TestGlobalOnlySettings(t *testing.T) {
 		"limit": map[string]any{"type": "integer", "x-global-only": true},
 		"open":  map[string]any{"type": "object", "properties": map[string]any{"ip_rate": map[string]any{"type": "integer", "x-global-only": true}, "per_key": map[string]any{"type": "integer"}}},
 	}}
-	if err := s.Register("m", sch, map[string]any{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Register("m", sch, map[string]any{}))
 	if sp, _ := s.Spec("m"); !reflect.DeepEqual(sp.GlobalOnly, []string{"limit", "open.ip_rate"}) {
 		t.Fatalf("global-only paths %v", sp.GlobalOnly)
 	}
 	ctx := context.Background()
-	if err := s.Validate(ctx, nil, "m", map[string]any{"limit": 5, "open": map[string]any{"ip_rate": 9}}); err != nil {
-		t.Fatalf("global layer refused: %v", err)
-	}
+	must.NoErr(t, s.Validate(ctx, nil, "m", map[string]any{"limit": 5, "open": map[string]any{"ip_rate": 9}}), "global layer refused")
 	tid := uuid.New()
 	err := s.Validate(ctx, &tid, "m", map[string]any{"open": map[string]any{"ip_rate": 9, "per_key": 3}})
 	ae, ok := apperr.As(err)
@@ -131,12 +124,8 @@ func TestXCheckRunsOnChangedValuesOnly(t *testing.T) {
 	s.cache[cacheKey{"xc", tid}] = cacheEntry{layer: map[string]any{"nested": map[string]any{"ver": "old"}}, exp: clk.Now().Add(time.Hour)}
 
 	// unchanged at its scope: an unrelated edit goes through
-	if err := s.Validate(ctx, nil, "xc", map[string]any{"ver": "old", "other": 3}); err != nil {
-		t.Fatalf("an unchanged stored value blocked an edit: %v", err)
-	}
-	if err := s.Validate(ctx, &tid, "xc", map[string]any{"nested": map[string]any{"ver": "old"}, "other": 1}); err != nil {
-		t.Fatalf("an unchanged workspace value blocked an edit: %v", err)
-	}
+	must.NoErr(t, s.Validate(ctx, nil, "xc", map[string]any{"ver": "old", "other": 3}), "an unchanged stored value blocked an edit")
+	must.NoErr(t, s.Validate(ctx, &tid, "xc", map[string]any{"nested": map[string]any{"ver": "old"}, "other": 1}), "an unchanged workspace value blocked an edit")
 	// set or changed: checked, with the store's clock
 	err := s.Validate(ctx, &tid, "xc", map[string]any{"ver": "old"})
 	ae, ok := apperr.As(err)
@@ -146,13 +135,9 @@ func TestXCheckRunsOnChangedValuesOnly(t *testing.T) {
 	if err := s.Validate(ctx, nil, "xc", map[string]any{"nested": map[string]any{"ver": "old"}}); err == nil {
 		t.Fatal("a nested value set on another layer was not checked")
 	}
-	if err := s.Validate(ctx, nil, "xc", map[string]any{"ver": "new"}); err != nil {
-		t.Fatalf("a valid change refused: %v", err)
-	}
+	must.NoErr(t, s.Validate(ctx, nil, "xc", map[string]any{"ver": "new"}), "a valid change refused")
 	// null (clearing) is never checked; a check that is not registered refuses rather than accepting blindly
-	if err := s.Validate(ctx, nil, "xc", map[string]any{"ver": nil}); err != nil {
-		t.Fatalf("clearing refused: %v", err)
-	}
+	must.NoErr(t, s.Validate(ctx, nil, "xc", map[string]any{"ver": nil}), "clearing refused")
 	err = s.Validate(ctx, nil, "xc", map[string]any{"broken": "x"})
 	if ae, ok := apperr.As(err); !ok || ae.Fields[0].Code != "check_unavailable" {
 		t.Fatalf("unregistered check: %v", err)

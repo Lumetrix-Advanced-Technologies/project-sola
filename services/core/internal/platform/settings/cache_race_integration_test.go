@@ -7,6 +7,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/settings"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Regression (E2E suite 2026-12-02): a read of a settings layer that overlapped a write (it read the old row, the
@@ -18,9 +19,7 @@ func TestSettingsReadOverlappingAWriteIsNotCached(t *testing.T) {
 	ctx := context.Background()
 	st := settings.NewStore(database, nil, time.Hour) // a long TTL: a stale entry would survive the whole test
 	schema := map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}}
-	if err := st.Register("probe", schema, map[string]any{"n": 1}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.Register("probe", schema, map[string]any{"n": 1}))
 	wrote := false
 	settings.SetTestHookLoaded(func() {
 		settings.SetTestHookLoaded(nil) // once: the write below reads too
@@ -40,9 +39,7 @@ func TestSettingsReadOverlappingAWriteIsNotCached(t *testing.T) {
 	var v struct {
 		N int `json:"n"`
 	}
-	if err := st.Decode(ctx, tenant, "probe", &v); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.Decode(ctx, tenant, "probe", &v))
 	if v.N != 2 {
 		t.Fatalf("the read that overlapped the write cached the old layer: n = %d, want 2", v.N)
 	}

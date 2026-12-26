@@ -48,7 +48,8 @@ import { parseArgs } from 'node:util'
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright'
 import { DEMO_APPS, countByKind, fixtureKey, type DemoApp, type DemoClaims, type FixtureFile, type RecordedResponse } from '../src/fixtures.ts'
 import { Scrubber, audit } from '../src/scrub.ts'
-import { Capture, crawl, firstLine, keyFor, outsideBlocker, settled, timeboxed } from './lib/crawl.ts'
+import { crawl } from './lib/crawl.ts'
+import { Capture, firstLine, keyFor, outsideBlocker, settled, timeboxed } from './lib/capture'
 import { CONSOLE_CHOICES, QUOTE_BUDGET_MAX, checkoutQuotes, setQuoteBudget, tryChoices } from './lib/quotes.ts'
 import { AI_CHATS, AI_CHATS_AGAIN, playScenes } from './lib/scenes.ts'
 import { ROOT, Stack, demoLlm, type AppName } from './lib/stack.ts'
@@ -522,7 +523,7 @@ async function main(): Promise<void> {
       if (!cap) continue
       const responses: Record<string, RecordedResponse> = {}
       for (const [k, r] of cap.responses) {
-        // a write's body key is taken again of its scrubbed body: the body the demo's page sends (lib/crawl.ts keyFor)
+        // a write's body key is taken again of its scrubbed body: the body the demo's page sends (lib/capture.ts keyFor)
         const key = keyFor(k, cap.sent.get(k), scrubber)
         const rec: RecordedResponse = { status: r.status, type: r.type, body: scrubber.value(r.body) }
         const had = responses[key]

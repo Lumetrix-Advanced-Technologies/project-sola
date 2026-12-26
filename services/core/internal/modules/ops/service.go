@@ -128,10 +128,10 @@ func validReason(field, reason string) error {
 type SettingsView struct {
 	ModuleID        string         `json:"module_id"`
 	TenantID        *uuid.UUID     `json:"tenant_id"`
-	Schema          map[string]any `json:"schema"`
+	Schema          map[string]any `json:"schema" ts:"JsonSchema"`
 	Defaults        map[string]any `json:"defaults"`
-	Global          map[string]any `json:"global"` // null when no global override
-	Tenant          map[string]any `json:"tenant"` // null unless a tenant was asked and overrides
+	Global          map[string]any `json:"global" ts:"null"` // null when no global override
+	Tenant          map[string]any `json:"tenant" ts:"null"` // null unless a tenant was asked and overrides
 	Effective       map[string]any `json:"effective"`
 	GlobalMeta      layerMeta      `json:"global_meta"`
 	TenantMeta      *layerMeta     `json:"tenant_meta,omitempty"`
@@ -141,7 +141,7 @@ type SettingsView struct {
 	GlobalOnly      bool           `json:"global_only"`
 	// GlobalOnlyPaths are settings only the platform-wide layer may set ("x-global-only" in the schema; a workspace
 	// value is refused with 422 settings_invalid / global_only).
-	GlobalOnlyPaths []string `json:"global_only_paths"`
+	GlobalOnlyPaths []string `json:"global_only_paths" ts:"?"`
 }
 
 // PutSettingsInput is PUT (replace layer) / PATCH (merge into layer).
@@ -369,9 +369,9 @@ type FlagDetail struct {
 
 // PutFlagInput is PUT /ops/v1/flags (key in the body) or /flags/{key}.
 type PutFlagInput struct {
-	Key      string     `json:"key,omitempty"`
-	Value    *bool      `json:"value"` // null clears the override at this scope
-	TenantID *uuid.UUID `json:"tenant_id,omitempty"`
+	Key      string     `json:"key,omitempty" ts:"!"`
+	Value    *bool      `json:"value" ts:"! null"` // null clears the override at this scope
+	TenantID *uuid.UUID `json:"tenant_id,omitempty" ts:"null"`
 	Reason   string     `json:"reason,omitempty"`
 }
 

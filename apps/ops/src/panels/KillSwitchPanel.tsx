@@ -3,9 +3,9 @@ import { Link } from 'react-router'
 import { Lock, OctagonX, Power, Siren } from 'lucide-react'
 import type { ID } from '@owletly/sdk'
 import type { KillSwitch, KillSwitchInput, ReleaseResult } from '@owletly/sdk/modules/ops'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Input, Textarea } from '@owletly/ui'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Input, SectionCard, TextField, Textarea, TextareaField } from '@owletly/ui'
 
-export interface KillSwitchPanelProps {
+interface KillSwitchPanelProps {
   moduleId: string
   moduleName: string
   /** Engaged switches for this module (global has tenant_id null). */
@@ -60,15 +60,12 @@ export function KillSwitchPanel({ moduleId, moduleName, switches, tenantId = nul
 
   if (protectedModule) {
     return (
-      <Card>
-        <CardHeader title="Kill switch" />
-        <CardBody>
-          <p className="flex items-start gap-2 text-sm text-fg-muted">
-            <Lock className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
-            {moduleName} is a protected platform module. It can never be killed or disabled, so operators can always sign in and reach this console.
-          </p>
-        </CardBody>
-      </Card>
+      <SectionCard title="Kill switch">
+        <p className="flex items-start gap-2 text-sm text-fg-muted">
+          <Lock className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+          {moduleName} is a protected platform module. It can never be killed or disabled, so operators can always sign in and reach this console.
+        </p>
+      </SectionCard>
     )
   }
 
@@ -150,9 +147,7 @@ export function KillSwitchPanel({ moduleId, moduleName, switches, tenantId = nul
                 <Input value={incident} onChange={(e) => setIncident(e.target.value)} placeholder="INC-0007" disabled={readOnly} spellCheck={false} />
               </Field>
               {tenantId === null ? (
-                <Field label="Approved by" help="A second operator, when the two-person rule is on.">
-                  <Input value={approver} onChange={(e) => setApprover(e.target.value)} placeholder="their email" disabled={readOnly} autoComplete="off" />
-                </Field>
+                <TextField label="Approved by" help="A second operator, when the two-person rule is on." value={approver} onChange={(e) => setApprover(e.target.value)} placeholder="their email" disabled={readOnly} autoComplete="off" />
               ) : null}
             </div>
             {policy ? <PolicyNotice policy={policy} linksIncident={linksIncident} global={tenantId === null} needsApproval={needsApproval} /> : null}
@@ -205,9 +200,7 @@ export function KillSwitchPanel({ moduleId, moduleName, switches, tenantId = nul
           setConfirmRelease(false)
         }}
       >
-        <Field label="Reason" help="Recorded in the audit log and on the linked incident.">
-          <Textarea rows={2} value={releaseReason} onChange={(e) => setReleaseReason(e.target.value)} placeholder="Courier statuses back to normal" />
-        </Field>
+        <TextareaField label="Reason" help="Recorded in the audit log and on the linked incident." rows={2} value={releaseReason} onChange={(e) => setReleaseReason(e.target.value)} placeholder="Courier statuses back to normal" />
       </ConfirmDialog>
     </Card>
   )

@@ -8,10 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/modules/stock"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // editingBrain records every text sent to Embed and runs during() inside the first call: an edit that commits
@@ -61,12 +60,7 @@ func TestEmbedJobRerunsForAnEditMadeWhileItRuns(t *testing.T) {
 	}
 
 	// the stored embedding is the new text's, not the one the first run computed
-	var stored string
-	if err := h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT content_hash FROM stock.product_embeddings WHERE product_id = $1`, p.ID).Scan(&stored)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	stored := testkit.TenantScalar[string](t, h.env.DB, h.env.Tenant, `SELECT content_hash FROM stock.product_embeddings WHERE product_id = $1`, p.ID)
 	sum := sha256.Sum256([]byte(rec.texts[1][0]))
 	if want := hex.EncodeToString(sum[:]); stored != want {
 		t.Fatalf("stored content hash %s, want the edited text's %s", stored, want)

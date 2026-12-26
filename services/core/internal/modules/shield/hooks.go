@@ -2,7 +2,6 @@ package shield
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/courier"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -33,16 +33,7 @@ func (m *Module) Hooks(r chi.Router) {
 	r.Get("/nagad/callback", httpx.H(m.walletCallback("nagad")))
 }
 
-func readBody(r *http.Request) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
-	if err != nil {
-		return nil, apperr.BadRequest("invalid_body", "cannot read body")
-	}
-	if len(b) > maxHookBody {
-		return nil, apperr.BadRequest("body_too_large", "webhook body too large")
-	}
-	return b, nil
-}
+func readBody(r *http.Request) ([]byte, error) { return httpx.ReadBody(r, maxHookBody) }
 
 // refsIn collects candidate provider references from a JSON webhook body (any provider's field
 // names), in the priority order of keys — never in map order: the first reference that resolves
@@ -127,7 +118,7 @@ func (m *Module) courierHook(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	prov, err := m.svc.d.Integr.Courier(provider, cfg.Credentials.Provider(provider))
+	prov, err := m.svc.courierFor(tenantID, cfg, provider)
 	if err != nil {
 		return err
 	}
@@ -190,12 +181,10 @@ func (m *Module) telephonyHook(w http.ResponseWriter, r *http.Request) error {
 		inc(m.svc.met.webhooks, "telephony", "rejected")
 		return err
 	}
-	var vc VoiceCall
-	if err := m.svc.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		vc, err = m.svc.st.callByProviderIDRead(ctx, tx, provider, call.ID)
-		return err
-	}); err != nil {
+	vc, err := db.TenantRead(ctx, m.svc.d.DB, tenantID, func(tx pgx.Tx) (VoiceCall, error) {
+		return m.svc.st.callByProviderIDRead(ctx, tx, provider, call.ID)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return ack(w, "ignored")
 		}
@@ -283,18 +272,24 @@ func (m *Module) walletCallback(provider string) httpx.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		if out.ReturnURL != "" && !wantsJSON(r) {
-			u, perr := url.Parse(out.ReturnURL)
-			if perr == nil {
-				qq := u.Query()
-				qq.Set("payment", out.Status)
-				u.RawQuery = qq.Encode()
-				http.Redirect(w, r, u.String(), http.StatusFound)
-				return nil
-			}
-		}
-		return httpx.OK(w, map[string]string{"status": out.Status, "order_id": out.OrderID.String()})
+		return answerPayment(w, r, out.Status, out.OrderID, out.ReturnURL)
 	}
+}
+
+// answerPayment answers a payer back from the wallet: a redirect to returnURL with ?payment=status, or (asked for
+// JSON, or with no page to return to) {"status", "order_id"}.
+func answerPayment(w http.ResponseWriter, r *http.Request, status string, orderID uuid.UUID, returnURL string) error {
+	if returnURL != "" && !wantsJSON(r) {
+		u, perr := url.Parse(returnURL)
+		if perr == nil {
+			qq := u.Query()
+			qq.Set("payment", status)
+			u.RawQuery = qq.Encode()
+			http.Redirect(w, r, u.String(), http.StatusFound)
+			return nil
+		}
+	}
+	return httpx.OK(w, map[string]string{"status": status, "order_id": orderID.String()})
 }
 
 func wantsJSON(r *http.Request) bool {

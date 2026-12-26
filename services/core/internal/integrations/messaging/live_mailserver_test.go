@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestLiveMailServer runs against a real docker-mailserver started by deploy/mail/test/live.sh (skipped otherwise):
@@ -23,27 +24,20 @@ func TestLiveMailServer(t *testing.T) {
 	}
 	domain := os.Getenv("OWLETLY_TEST_LIVE_DOMAIN")
 	sc, err := ParseServerURL(smtpURL, "smtp")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sc.Password = os.Getenv("OWLETLY_TEST_LIVE_SMTP_PASSWORD")
 	pc, err := ParseServerURL(popURL, "pop3")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pc.Password = os.Getenv("OWLETLY_TEST_LIVE_POP3_PASSWORD")
 	m, err := NewSMTPMailer(sc, 30*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ref := uuid.NewString()
 	// sent to no-reply@ itself (the mailbox the bounce reader drains), with MAIL FROM no-reply@ (EnvelopeFrom empty)
 	e := Email{From: mail.Address{Name: "Owletly", Address: "no-reply@" + domain}, To: mail.Address{Address: "no-reply@" + domain},
 		Subject: "আপনার Owletly পরীক্ষা " + ref[:8], Text: "Hello from the live test",
 		HTML: "<p>Hello</p>", MessageID: ref + "@" + domain, Headers: map[string]string{"Auto-Submitted": "auto-generated"}}
-	if _, err := m.Send(context.Background(), e); err != nil {
-		t.Fatalf("submission: %v", err)
-	}
+	_, err = m.Send(context.Background(), e)
+	must.NoErr(t, err, "submission")
 	// sender-spoof protection: the no-reply@ login can send neither as another mailbox nor with a VERP extension
 	for _, forged := range []string{"security@" + domain, "no-reply+" + ref + "@" + domain} {
 		f := e
@@ -63,9 +57,7 @@ func TestLiveMailServer(t *testing.T) {
 		t.Fatalf("unknown mailbox: %v", err)
 	}
 	r, err := NewBounceReader(pc, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var got string
 	var dsn []BounceReport
 	deadline := time.Now().Add(90 * time.Second)
@@ -80,9 +72,7 @@ func TestLiveMailServer(t *testing.T) {
 			}
 			return nil
 		})
-		if err != nil {
-			t.Fatalf("pop3: %v", err)
-		}
+		must.NoErr(t, err, "pop3")
 		if got == "" || dsn == nil {
 			time.Sleep(2 * time.Second)
 		}
@@ -94,9 +84,7 @@ func TestLiveMailServer(t *testing.T) {
 		t.Fatalf("bounce report %+v", dsn)
 	}
 	msg, err := mail.ReadMessage(strings.NewReader(got))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sig := msg.Header.Get("Dkim-Signature")
 	if !strings.Contains(sig, "d="+domain) || !strings.Contains(sig, "s=owl1") {
 		t.Fatalf("not DKIM-signed by the server: %q\n%s", sig, got[:min(len(got), 1500)])

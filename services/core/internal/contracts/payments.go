@@ -28,11 +28,36 @@ const (
 	PaymentPurposeAdvanceFee      = "advance_fee"      // advance delivery charge on a COD order (shield)
 )
 
+// PaymentProviderName is the provider a payment, refund, settlement or provider row of Flow B names. Nagad is one: a
+// merchant's own Nagad account took shoppers' payments until the founders' decision of 2026-12-07, and those rows stay
+// (BUG-1541). SSLCommerz, the dormant Bangladesh card contingency, is left out on purpose: the SDK types it apart
+// (SSLCommerzProviderName, AnyProviderName where it can appear) so that exhaustive label maps keep compiling.
+type PaymentProviderName = string
+
+// Payment providers (PaymentProviderName).
+const (
+	PaymentProviderBkash  PaymentProviderName = "bkash"
+	PaymentProviderNagad  PaymentProviderName = "nagad"
+	PaymentProviderStripe PaymentProviderName = "stripe"
+)
+
+// PaymentMode is a payment provider's mode.
+type PaymentMode = string
+
 // Payment provider modes.
 const (
-	PaymentModeSimulator = "simulator" // OWLETLY_INTEGRATIONS_MODE=simulator: no provider is called
-	PaymentModeTest      = "test"      // provider sandbox / test mode (bKash sandbox, Stripe test keys)
-	PaymentModeLive      = "live"      // real money; gated by ADR-0021 (counsel items, sandbox runs)
+	PaymentModeSimulator PaymentMode = "simulator" // OWLETLY_INTEGRATIONS_MODE=simulator: no provider is called
+	PaymentModeTest      PaymentMode = "test"      // provider sandbox / test mode (bKash sandbox, Stripe test keys)
+	PaymentModeLive      PaymentMode = "live"      // real money; gated by ADR-0021 (counsel items, sandbox runs)
+)
+
+// IntegrationMode is how the integrations run (OWLETLY_INTEGRATIONS_MODE).
+type IntegrationMode = string
+
+// Integration modes.
+const (
+	IntegrationsSimulator IntegrationMode = "simulator" // every provider is its simulator
+	IntegrationsLive      IntegrationMode = "live"
 )
 
 // Payment attempt statuses: the ADR-0021 state machine.
@@ -85,10 +110,13 @@ func PaymentStatusPaid(s string) bool {
 	return false
 }
 
+// PaymentNextType is one of the next action types below.
+type PaymentNextType = string
+
 // Next action types.
 const (
-	PaymentNextRedirect = "redirect" // send the shopper to URL (provider-hosted page; Owletly never sees card data)
-	PaymentNextNone     = "none"     // nothing to do (e.g. already captured)
+	PaymentNextRedirect PaymentNextType = "redirect" // send the shopper to URL (provider-hosted page; Owletly never sees card data)
+	PaymentNextNone     PaymentNextType = "none"     // nothing to do (e.g. already captured)
 )
 
 // Why a provider is not usable (PaymentProviderStatus.Reason).
@@ -136,27 +164,36 @@ type PaymentProviderOverrides interface {
 	ProviderOverride(ctx context.Context, tenantID uuid.UUID) (PaymentProviderOverride, error)
 }
 
+// RefundStatus is one of the payment refund statuses below.
+type RefundStatus = string
+
 // Payment refund statuses.
 const (
-	PaymentRefundPending   = "pending"
-	PaymentRefundSucceeded = "succeeded"
-	PaymentRefundFailed    = "failed"
+	PaymentRefundPending   RefundStatus = "pending"
+	PaymentRefundSucceeded RefundStatus = "succeeded"
+	PaymentRefundFailed    RefundStatus = "failed"
 )
+
+// PaymentRefundOrigin is one of the constants below.
+type PaymentRefundOrigin = string
 
 // Payment refund origins (PaymentRefund.Origin). Added 2026-12-02 (additive).
 const (
-	PaymentRefundOriginOwletly  = "owletly"  // sent through the provider's refund API by Owletly
-	PaymentRefundOriginProvider = "provider" // made outside Owletly and detected on a pull (the provider's dashboard)
+	PaymentRefundOriginOwletly  PaymentRefundOrigin = "owletly"  // sent through the provider's refund API by Owletly
+	PaymentRefundOriginProvider PaymentRefundOrigin = "provider" // made outside Owletly and detected on a pull (the provider's dashboard)
 	// PaymentRefundOriginManual: the provider has no refund API in Owletly (Nagad): Refund records a PENDING manual
 	// refund the merchant makes in the provider's merchant panel and then confirms in Owletly with the provider's
 	// reference (or cancels); only the confirmation moves money in Owletly's records (payments.payment.refunded).
-	PaymentRefundOriginManual = "manual"
+	PaymentRefundOriginManual PaymentRefundOrigin = "manual"
 )
+
+// PaymentRefundMode is one of the constants below.
+type PaymentRefundMode = string
 
 // Refund modes of a provider (PaymentProviderStatus.RefundMode). Added 2026-12-02 (additive).
 const (
-	PaymentRefundModeAPI    = "api"    // Refund sends the refund through the provider
-	PaymentRefundModeManual = "manual" // refunds are made in the provider's merchant panel and recorded in Owletly
+	PaymentRefundModeAPI    PaymentRefundMode = "api"    // Refund sends the refund through the provider
+	PaymentRefundModeManual PaymentRefundMode = "manual" // refunds are made in the provider's merchant panel and recorded in Owletly
 )
 
 // Event types published by payments (payloads: PaymentEvent, DisputeEvent, SettlementEvent, ProviderEvent below
@@ -251,17 +288,17 @@ type ProviderEvent struct {
 // PaymentProviderStatus is one provider as a tenant sees it. A provider can take payments only when
 // Available && Enabled && Ready.
 type PaymentProviderStatus struct {
-	Name      string   `json:"name"`      // payment-kind adapter: "bkash", "nagad", "stripe", "sslcommerz"
-	Available bool     `json:"available"` // offered by the tenant's country pack (and not withheld by an operator override)
-	Enabled   bool     `json:"enabled"`   // enabled for the tenant and not killed
-	Ready     bool     `json:"ready"`     // credentials present / connected account can take charges
-	Default   bool     `json:"default"`   // the pack's default provider (used when PaymentRequest.Provider is "")
-	Mode      string   `json:"mode"`      // PaymentModeSimulator | PaymentModeTest | PaymentModeLive
-	Methods   []string `json:"methods"`   // checkout methods it serves (countrypack.MethodCard, MethodBkash, MethodNagad)
-	Reason    string   `json:"reason,omitempty"`
+	Name      PaymentProviderName `json:"name"`                          // payment-kind adapter: "bkash", "nagad", "stripe", "sslcommerz"
+	Available bool                `json:"available"`                     // offered by the tenant's country pack (and not withheld by an operator override)
+	Enabled   bool                `json:"enabled"`                       // enabled for the tenant and not killed
+	Ready     bool                `json:"ready"`                         // credentials present / connected account can take charges
+	Default   bool                `json:"default"`                       // the pack's default provider (used when PaymentRequest.Provider is "")
+	Mode      PaymentMode         `json:"mode"`                          // PaymentModeSimulator | PaymentModeTest | PaymentModeLive
+	Methods   []string            `json:"methods" ts:"CheckoutMethod[]"` // checkout methods it serves (countrypack.MethodCard, MethodBkash, MethodNagad)
+	Reason    string              `json:"reason,omitempty" ts:"'credentials_missing' | 'disabled_for_tenant' | 'disconnected' | 'live_mode_gated' | 'not_in_country_pack' | 'onboarding_incomplete' | 'platform_not_configured' | 'provider_killed'"`
 	// RefundMode is how refunds of this provider's payments are made: PaymentRefundModeAPI or
 	// PaymentRefundModeManual (Nagad: in the merchant panel, then recorded in Owletly). Added 2026-12-02 (additive).
-	RefundMode string `json:"refund_mode"`
+	RefundMode PaymentRefundMode `json:"refund_mode" ts:"?"`
 }
 
 // PaymentCustomer is the payer as known to the merchant (optional fields; passed to the hosted page).
@@ -291,8 +328,8 @@ type PaymentRequest struct {
 
 // PaymentNextAction tells the caller what the shopper must do next.
 type PaymentNextAction struct {
-	Type string `json:"type"`          // PaymentNextRedirect | PaymentNextNone
-	URL  string `json:"url,omitempty"` // provider-hosted page (or the simulator's TEST page)
+	Type PaymentNextType `json:"type"`          // PaymentNextRedirect | PaymentNextNone
+	URL  string          `json:"url,omitempty"` // provider-hosted page (or the simulator's TEST page)
 }
 
 // PaymentAttempt is one try at collecting a payment.

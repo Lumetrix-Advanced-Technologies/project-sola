@@ -21,12 +21,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- fakes (embed the port interfaces so providers adding methods never break this build) -------
@@ -38,6 +40,7 @@ type fakeOrders struct {
 	transitions []string // "<order>:<to>:<reason>"
 	addresses   map[uuid.UUID]contracts.Address
 	byContact   map[uuid.UUID][]uuid.UUID
+	onAttach    func() // runs once as the next AttachTracking starts: inside the booking's transaction
 }
 
 func newFakeOrders() *fakeOrders {
@@ -55,14 +58,22 @@ func (f *fakeOrders) put(o contracts.OrderSnapshot) {
 	}
 }
 
-func (f *fakeOrders) GetOrder(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.OrderSnapshot, error) {
+// drop forgets an order, as if sales no longer held it.
+func (f *fakeOrders) drop(id uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.orders, id)
+}
+
+// GetOrder applies the caller's branch scope as sales does (403 branch_forbidden for another branch's order).
+func (f *fakeOrders) GetOrder(ctx context.Context, _ uuid.UUID, id uuid.UUID) (contracts.OrderSnapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	o, ok := f.orders[id]
 	if !ok {
 		return contracts.OrderSnapshot{}, contracts.ErrOrderNotFound
 	}
-	return *o, nil
+	return *o, httpx.BranchScopeFrom(ctx).Check(o.BranchID)
 }
 
 func (f *fakeOrders) Transition(_ context.Context, _ uuid.UUID, id uuid.UUID, to contracts.OrderStatus, reason string) (contracts.OrderSnapshot, error) {
@@ -84,6 +95,13 @@ func (f *fakeOrders) Transition(_ context.Context, _ uuid.UUID, id uuid.UUID, to
 }
 
 func (f *fakeOrders) AttachTracking(_ context.Context, _ uuid.UUID, id uuid.UUID, c, tracking string) error {
+	f.mu.Lock()
+	hook := f.onAttach
+	f.onAttach = nil
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if o, ok := f.orders[id]; ok {
@@ -121,6 +139,14 @@ func (f *fakeOrders) setStatus(id uuid.UUID, st contracts.OrderStatus) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.orders[id].Status = st
+}
+
+// beforeAttach runs hook once as the next AttachTracking starts, inside the booking's transaction (its shipment row
+// locked).
+func (f *fakeOrders) beforeAttach(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onAttach = hook
 }
 
 func (f *fakeOrders) setPaid(id uuid.UUID, paid int64) {
@@ -188,7 +214,80 @@ type harness struct {
 	orders   *fakeOrders
 	msgr     *fakeMessenger
 	contacts *fakeContacts
+	notices  *fakeNotices
 	ctx      context.Context
+}
+
+// fakeNotices is checkout's record of the shopper fraud-check notice (contracts.ShopperNotices): every order was taken
+// on a checkout page showing the current notice unless the test says otherwise (D-1686).
+type fakeNotices struct {
+	mu      sync.Mutex
+	version string
+	orders  map[uuid.UUID]string
+	devices map[uuid.UUID]string    // order → device pseudonym (beta D6; none unless a test sets one)
+	at      map[uuid.UUID]time.Time // order → when the consent recorded it
+	now     func() time.Time
+}
+
+// DeviceKey answers like checkout's: nothing once contracts.DeviceKeyRetention has passed since the consent.
+func (f *fakeNotices) DeviceKey(_ context.Context, _ uuid.UUID, orderID uuid.UUID) (string, time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d, at := f.devices[orderID], f.at[orderID]
+	if d == "" || at.Before(f.now().Add(-contracts.DeviceKeyRetention)) {
+		return "", time.Time{}, nil
+	}
+	return d, at, nil
+}
+
+// setDevice says which device pseudonym the order's checkout consent recorded now ("" none).
+func (f *fakeNotices) setDevice(orderID uuid.UUID, device string) {
+	f.setDeviceAt(orderID, device, f.now())
+}
+
+// setDeviceAt says which device pseudonym the order's checkout consent recorded, and when.
+func (f *fakeNotices) setDeviceAt(orderID uuid.UUID, device string, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.devices[orderID], f.at[orderID] = device, at
+}
+
+func (f *fakeNotices) NoticeVersion(_ context.Context, _ uuid.UUID, orderID uuid.UUID) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if v, ok := f.orders[orderID]; ok {
+		return v, nil
+	}
+	return f.version, nil
+}
+
+// set says which notice version the order's checkout page showed ("" none).
+func (f *fakeNotices) set(orderID uuid.UUID, v string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.orders[orderID] = v
+}
+
+// recordNotice records the version the shopper pages show as current (shield's global network_notice_version).
+func recordNotice(t *testing.T, env *testkit.Env, v string) {
+	t.Helper()
+	layer, err := env.Deps.Settings.Get(context.Background(), nil, "shield")
+	must.NoErr(t, err)
+	layer["network_notice_version"] = v
+	_, err = env.Deps.Settings.Set(context.Background(), nil, "shield", layer, "test")
+	must.NoErr(t, err, "record the notice version")
+}
+
+// harnessDefaults are what every harness starts from: automated voice on (a SIP trunk; the shipped default is off,
+// D-1683) and the shopper notice recorded and shown on every order's page (D-1686), so the network and voice flows
+// run as they do in a workspace with both.
+func harnessDefaults(t *testing.T, h *harness) {
+	t.Helper()
+	h.notices = &fakeNotices{version: contracts.ShopperNoticeVersion, orders: map[uuid.UUID]string{}, devices: map[uuid.UUID]string{},
+		at: map[uuid.UUID]time.Time{}, now: h.env.Clock.Now}
+	ports.Replace[contracts.ShopperNotices](h.env.Deps.Ports, h.notices)
+	recordNotice(t, h.env, contracts.ShopperNoticeVersion)
+	h.setFlag(t, h.env.Tenant, shield.FlagVoice, true)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -207,70 +306,78 @@ func newHarness(t *testing.T) *harness {
 	// advances of that time could be paid by bKash or Nagad (Nagad left the shopper rails on 2026-12-07; the
 	// deprecated wallet kind still lets such an old advance finish)
 	h.setSettings(t, env.Tenant, map[string]any{"wallet_providers_offered": []any{"bkash", "nagad"}})
+	harnessDefaults(t, h)
 	return h
 }
 
 func (h *harness) setSettings(t *testing.T, tenant uuid.UUID, values map[string]any) {
 	t.Helper()
-	layer, err := h.env.Deps.Settings.Get(h.ctx, &tenant, "shield")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for k, v := range values {
-		layer[k] = v
-	}
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &tenant, "shield", layer, "test"); err != nil {
-		t.Fatalf("set settings: %v", err)
-	}
+	h.env.MergeSettings(t, tenant, "shield", values)
 }
 
 func (h *harness) setFlag(t *testing.T, tenant uuid.UUID, key string, on bool) {
 	t.Helper()
-	if err := h.env.Deps.Flags.Set(h.ctx, &tenant, key, on, "test"); err != nil {
-		t.Fatalf("set flag: %v", err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &tenant, key, on, "test"), "set flag")
 }
 
 func (h *harness) courierSim(t *testing.T, name string) *courier.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Courier(name, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := courier.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s
 }
 
 func (h *harness) phoneSim(t *testing.T) *telephony.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Telephony("gateway", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := telephony.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s
 }
 
 func (h *harness) walletSim(t *testing.T, name string) *wallet.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Wallet(name, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := wallet.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s
 }
 
 var orderSeq int
+
+// voiceOrder places a COD order of 1,500 taka (120 of it delivery) for phone in branch (uuid.Nil: none) that
+// shield sends to voice confirmation (a courier history scoring 32), and settles its assessment.
+func (h *harness) voiceOrder(t *testing.T, phone string, branch uuid.UUID) contracts.OrderSnapshot {
+	t.Helper()
+	h.courierSim(t, "steadfast").SetHistory(phone, courier.History{Delivered: 6, Returned: 4})
+	o := h.newOrder(t, phone, 150000, 12000)
+	if branch != uuid.Nil {
+		o.BranchID = branch
+		h.orders.put(o)
+	}
+	h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
+	h.settle(t)
+	return o
+}
+
+// unlabelBranches clears the branch of the tenant's verifications and assessments, as rows written before the
+// branch labelling (BUG-1460) are.
+func (h *harness) unlabelBranches(t *testing.T) {
+	t.Helper()
+	must.NoErr(t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+		for _, q := range []string{`UPDATE shield.verifications SET branch_id = NULL WHERE tenant_id = $1`,
+			`UPDATE shield.assessments SET branch_id = NULL WHERE tenant_id = $1`} {
+			if _, err := tx.Exec(h.ctx, q, h.env.Tenant); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+}
 
 // newOrder registers a COD order (status pending_verification) with the fake sales.
 func (h *harness) newOrder(t *testing.T, phone string, totalMinor, deliveryMinor int64) contracts.OrderSnapshot {
@@ -332,36 +439,14 @@ func (h *harness) settle(t *testing.T) {
 // outbox returns the shield events written for tenant (type → count) and their payloads.
 func (h *harness) outbox(t *testing.T, tenant uuid.UUID, typ string) []map[string]any {
 	t.Helper()
-	var out []map[string]any
-	err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(h.ctx, `SELECT data FROM platform.outbox WHERE tenant_id=$1 AND type=$2 ORDER BY created_at, id`, tenant, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			var m map[string]any
-			_ = json.Unmarshal(b, &m)
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatalf("outbox: %v", err)
-	}
-	return out
+	return testkit.OutboxData(t, h.env.DB, tenant, typ)
 }
 
 // view fetches GET /v1/shield/orders/{id}.
 func (h *harness) view(t *testing.T, orderID uuid.UUID) shield.OrderView {
 	t.Helper()
 	rec := h.env.Do(t, "GET", "/v1/shield/orders/"+orderID.String(), h.env.Token(t), nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[shield.OrderView](t, rec)
+	return testkit.StatusJSON[shield.OrderView](t, rec, 200)
 }
 
 func (h *harness) do(t *testing.T, method, path string, body any, roles ...string) *httptest.ResponseRecorder {
@@ -426,8 +511,6 @@ func actionCall(key string, tenant *uuid.UUID, input map[string]any) module.Acti
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import type { Conversation, Message } from '@owletly/sdk/modules/closer'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { fakeApi, me, renderAt } from '../../../test/harness'
 import { billedTypeHint, billedTypeLabel, billingFlags, flagLabel } from '../lib/labels'
 import { ConversationList } from './ConversationList'
 import { Thread } from './Thread'
@@ -117,7 +117,7 @@ describe('the seller’s inbox', () => {
       ({ path }) => (path === '/v1/closer/conversations/c9/messages' ? { body: { data: messages, next_cursor: null } } : undefined),
       ({ path }) => (path === '/v1/closer/quick-replies' ? { body: { data: [] } } : undefined),
     ])
-    const perms = { loading: false, can: () => true, userId: 'u1' }
+    const perms = { loading: false, can: () => true, userId: 'u1', roles: [] }
     renderAt(<Thread conversation={c} perms={perms} teamName={() => undefined} />, { path: '/closer/c/c9', client, roles: AGENT.roles })
     const header = screen.getByRole('banner')
     expect(within(header).getByText('AI chat')).toBeInTheDocument()

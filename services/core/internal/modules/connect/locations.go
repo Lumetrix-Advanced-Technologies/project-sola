@@ -71,19 +71,12 @@ func (s *service) Locations(ctx context.Context, tid, id uuid.UUID) (LocationsRe
 }
 
 func (m *Module) listLocations(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	res, err := m.svc.Locations(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 // liveRead refuses a live platform call for a connection that cannot make one.

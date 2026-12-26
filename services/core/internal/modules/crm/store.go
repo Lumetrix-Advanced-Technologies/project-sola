@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds crm's SQL. Every method takes the caller's transaction, which
@@ -25,13 +26,6 @@ func nullStr(s string) any {
 		return nil
 	}
 	return s
-}
-
-func nullInt(p *int) any {
-	if p == nil {
-		return nil
-	}
-	return *p
 }
 
 func mustJSON(v any) []byte {
@@ -57,7 +51,7 @@ const contactCols = `c.id, c.kind, c.name, coalesce(c.phone_e164, ''), coalesce(
 	c.marketing_opt_in, c.opted_in_at, c.owner_user_id, c.notes, coalesce(c.avatar_url, ''),
 	c.orders_count, c.delivered_count, c.refused_count, c.returned_count, c.cancelled_count, c.ltv_minor, c.currency,
 	c.last_order_at, c.first_seen_at, c.risk_score, coalesce(c.risk_decision, ''), c.risk_assessed_at,
-	c.merged_into_id, c.archived_at, c.anonymized_at, c.version, c.created_at, c.updated_at`
+	c.merged_into_id, c.archived_at, c.anonymized_at, c.version, c.created_at, c.updated_at, coalesce(c.pepper_version, 0)`
 
 func scanContact(row pgx.Row) (Contact, error) {
 	var c Contact
@@ -70,7 +64,7 @@ func scanContact(row pgx.Row) (Contact, error) {
 		&c.MarketingOptIn, &c.OptedInAt, &c.OwnerUserID, &c.Notes, &c.AvatarURL,
 		&c.Stats.OrdersCount, &c.Stats.DeliveredCount, &c.Stats.RefusedCount, &c.Stats.ReturnedCount, &c.Stats.CancelledCount,
 		&c.Stats.LTVMinor, &c.Stats.Currency, &c.Stats.LastOrderAt, &c.FirstSeenAt, &riskScore, &riskDecision, &riskAt,
-		&c.MergedIntoID, &c.ArchivedAt, &c.AnonymizedAt, &c.Version, &c.CreatedAt, &c.UpdatedAt)
+		&c.MergedIntoID, &c.ArchivedAt, &c.AnonymizedAt, &c.Version, &c.CreatedAt, &c.UpdatedAt, &c.pepperVersion)
 	if err != nil {
 		return c, err
 	}
@@ -168,7 +162,7 @@ func (store) resolveContactID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (uui
 func (store) insertContact(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c Contact) (bool, error) {
 	var pv any
 	if c.phoneHMAC != "" {
-		pv = pepperVersion
+		pv = c.pepperVersion
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO crm.contacts (id, tenant_id, kind, name, phone_e164, phone_hmac, pepper_version, email,
 			addresses, district, tags, lifecycle, source_channel, locale, marketing_opt_in, opted_in_at, owner_user_id, notes,
@@ -190,7 +184,7 @@ func (store) insertContact(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c
 func (store) updateContact(ctx context.Context, tx pgx.Tx, c Contact, now time.Time, bumpVersion bool) (int, error) {
 	var pv any
 	if c.phoneHMAC != "" {
-		pv = pepperVersion
+		pv = c.pepperVersion
 	}
 	bump := 0
 	if bumpVersion {
@@ -332,10 +326,7 @@ func searchConds(f contactFilter, a *sqlArgs) []string {
 		if e164, err := contracts.NormalizePhone(q); err == nil {
 			conds = append(conds, "c.phone_e164 = "+a.add(e164))
 		} else if d, ok := phoneDigits(q); ok {
-			if strings.HasPrefix(d, "880") {
-				d = d[3:]
-			}
-			d = strings.TrimPrefix(d, "0")
+			d = strings.TrimPrefix(strings.TrimPrefix(d, "880"), "0")
 			conds = append(conds, "c.phone_e164 LIKE "+a.add("%"+d+"%"))
 		} else {
 			pat := a.add("%" + escapeLike(q) + "%")
@@ -383,21 +374,11 @@ type TagCount struct {
 }
 
 func (store) tagCounts(ctx context.Context, tx pgx.Tx, limit int) ([]TagCount, error) {
-	rows, err := tx.Query(ctx, `SELECT t, count(*) FROM crm.contacts c, unnest(c.tags) AS t
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (tc TagCount, err error) {
+		err = row.Scan(&tc.Tag, &tc.Count)
+		return tc, err
+	}, `SELECT t, count(*) FROM crm.contacts c, unnest(c.tags) AS t
 		WHERE c.merged_into_id IS NULL AND c.archived_at IS NULL GROUP BY t ORDER BY count(*) DESC, t LIMIT $1`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []TagCount{}
-	for rows.Next() {
-		var tc TagCount
-		if err := rows.Scan(&tc.Tag, &tc.Count); err != nil {
-			return nil, err
-		}
-		out = append(out, tc)
-	}
-	return out, rows.Err()
 }
 
 // ---------------------------------------------------------------------------
@@ -417,20 +398,7 @@ func scanIdentity(row pgx.Row) (Identity, error) {
 }
 
 func (store) identitiesOf(ctx context.Context, tx pgx.Tx, contactIDs ...uuid.UUID) ([]Identity, error) {
-	rows, err := tx.Query(ctx, `SELECT `+identityCols+` FROM crm.channel_identities WHERE contact_id = ANY($1) ORDER BY created_at, id`, contactIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Identity{}
-	for rows.Next() {
-		x, err := scanIdentity(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanIdentity, `SELECT `+identityCols+` FROM crm.channel_identities WHERE contact_id = ANY($1) ORDER BY created_at, id`, contactIDs)
 }
 
 func (store) identityByExternal(ctx context.Context, tx pgx.Tx, ch contracts.Channel, ext string, forUpdate bool) (Identity, error) {

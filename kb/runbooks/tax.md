@@ -9,7 +9,8 @@
 > it and the review is recorded in the research's *Counsel status* table. This runbook is how to *operate* the configuration, not how to decide what is right. When in doubt, ask the adviser and write down the answer.
 
 Contents: 1 The model in one page · 2 Who may change what · 3 Answering "which tax does this workspace use?" · 4 Change a country's rate · 5 Owletly's own invoices: issuer, code, price basis · 6 Workspaces in a country with no regime ·
-7 Add a new country regime · 8 Filing-support exports and the monthly close · 9 VAT withheld at source, credit notes, certificates · 10 Go-live checklist and recording an adviser's review · 11 Troubleshooting · 12 Limitations
+7 Add a new country regime · 8 Filing-support exports and the monthly close · 9 VAT withheld at source, credit notes, certificates · 10 Go-live checklist and recording an adviser's review · 11 Troubleshooting · 12 Limitations ·
+13 The Mushak-6.3 document (PDF)
 
 ---
 
@@ -22,7 +23,7 @@ Contents: 1 The model in one page · 2 Who may change what · 3 Answering "which
 | Registration statuses | `below_enlistment`, `enlisted_turnover_tax`, `registered_vat`, `registered_startup_exempt` | `not_registered`, `registered_gst` | — |
 | Tax invoice | "Tax Invoice", Mushak-6.3 (credit note Mushak-6.7) | "Tax invoice" | plain "Invoice" + footer "No tax has been calculated…" |
 | Rounding | half up, per line | half up, per document | n/a |
-| Owletly's own subscription | issued by **patiHash** on the bKash or Nagad rail: `VAT15` by default | issued by **Lumetrix** on the Stripe rail: `GST10` in Australia, `GST_EXPORT` for a documented business abroad | the Lumetrix rules; the customer country's own VAT / GST is **never computed** |
+| Owletly's own subscription | issued by **Lumetrix** on the Bangladesh rail (bKash or Nagad; ADR-0028): `VAT15` by default | issued by **Lumetrix** on the Stripe rail: `GST10` in Australia, `GST_EXPORT` for a documented business abroad | the international rail's rules; the customer country's own VAT / GST is **never computed** |
 
 **One dormant exception (2026-12-03, D-586; [ADR-0022 v0.4 note](../adr/0022-tax-per-market-country-locked.md)).** While an operator has switched `billing.bd_card_contingency` on, a Bangladeshi workspace may pay Owletly's subscription by card; its subscription then moves to Lumetrix's Stripe rail and its invoices are Lumetrix's, taxed under the Australian regime: `GST_EXPORT` **only** with the documented evidence (a declared business, its BIN, no Australian establishment, or an operator review with `billing.review_tax_profile`), otherwise the purchase is **held** (422 `tax_review_required`) and never taxed with `GST10`. Every such invoice's tax snapshot carries the warning that the treatment awaits counsel and an adviser. Procedure and the counsel gate: [`payments.md`](payments.md) §10.5; questions: legal Q14, Q20.
 
@@ -143,9 +144,11 @@ All in the **billing** global settings (ops → Modules → billing → Settings
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `issuer_bd` (`name`, `address`, `country` = `BD` only, `registration_id` = patiHash's **BIN**, `tax_registered`, `timezone`, `fiscal_year_start_month` = 7) | the legal issuer of Bangladesh-rail invoices; holder of the bKash and Nagad merchant accounts | `tax_registered: true`, empty BIN (a warning until set) |
-| `issuer_intl` (same keys, `country` = `AU`, `registration_id` = Lumetrix's **ABN**) | the legal issuer of Stripe-rail invoices; holder of the Stripe account | `tax_registered: true`, empty ABN |
-| `tax.rules.BD.domestic_code` | `VAT15` \| `VAT5` \| `VATEX` (C-BD-6): patiHash's rate on a Bangladeshi subscription | `VAT15` (cannot under-collect; `VAT5` = ITES, `VATEX` = registered startup are adviser decisions: [`tax-per-market.md`](../legal/tax-per-market.md) §3.3) |
+| `issuer` (`legal_name`, `abn`, `address_lines`, `email`) | the one legal seller and invoice issuer on every rail: Lumetrix (D-1675, [ADR-0028](../adr/0028-lumetrix-sole-owner.md)); its ABN is printed as an additional seller field (`abn`) on both rails once set — the registration under the regime's label stays the rail profile's `registration_id` (the BIN on the Bangladesh rail; on the international rail the ABN is that registration) — and its legal name, address and email on the tax snapshot's seller line | `legal_name: "Lumetrix"`, everything else empty (operators enter the legal values in ops) |
+| `bd_collection_agent` (`legal_name`, `bin`, `address`) | optional: a Bangladesh-registered collection agent holding a wallet merchant account on Lumetrix's behalf; one extra legal line on Bangladesh invoices, never a holder (CF-01 open) | empty |
+| `issuer_bd` (`name`, `address`, `country` = `BD` only, `registration_id` = the **BIN** (the Mushak-6.3 seller registration; the ABN never replaces it), `tax_registered`, `timezone`, `fiscal_year_start_month` = 7) | the Bangladesh rail's invoice profile (regime BD VAT, filing zone, fiscal year); issued by Lumetrix; settled by the bKash and Nagad accounts | `tax_registered: true`, empty BIN (a warning until a registration is set), empty `address` (the seller's address is `issuer.address_lines`; §10 gate 2) |
+| `issuer_intl` (same keys, `country` = `AU`, `registration_id` = Lumetrix's **ABN**) | the international rail's invoice profile (AU GST); issued by Lumetrix; settled by the Stripe account | `tax_registered: true`, empty ABN |
+| `tax.rules.BD.domestic_code` | `VAT15` \| `VAT5` \| `VATEX` (C-BD-6): the rate on a Bangladeshi subscription | `VAT15` (cannot under-collect; `VAT5` = ITES, `VATEX` = registered startup are adviser decisions: [`tax-per-market.md`](../legal/tax-per-market.md) §3.3) |
 | `tax.rules.AU.domestic_code`, `foreign_code`, `foreign_fallback_code` | Lumetrix to Australia / to a documented business abroad / when the evidence is missing | `GST10`, `GST_EXPORT`, `GST10` |
 | `tax.price_basis` per currency (`inclusive` \| `exclusive`) | whether the catalog price already contains the tax | BDT and AUD inclusive, USD exclusive; changes affect invoices issued afterwards only |
 | each rule's `verified_by_adviser` and `note` | the adviser's name and date when set | `false` |
@@ -192,7 +195,7 @@ Adding a country is an **engineering change with an ADR note and an adviser**, n
 **Owletly's own VAT / GST** (platform administrators, permission `ops.billing.read`, read-only operators included):
 
 ```bash
-# month in UTC dates; `to` is exclusive; add &holder=patihash|lumetrix and &country=BD|AU to narrow
+# month in UTC dates; `to` is exclusive; add &country=BD|AU to narrow (&holder=lumetrix is the only holder since ADR-0028; patihash → 400)
 curl -s -H "authorization: Bearer $OPS_TOKEN" "$API/ops/v1/billing/tax-summary?from=2026-12-01&to=2027-01-01&format=csv" -o tax-summary-2026-12.csv
 curl -s -H "authorization: Bearer $OPS_TOKEN" "$API/ops/v1/billing/revenue?from=2026-12-01&to=2027-01-01&reporting_currency=USD&format=csv" -o revenue-2026-12.csv
 ```
@@ -200,7 +203,7 @@ curl -s -H "authorization: Bearer $OPS_TOKEN" "$API/ops/v1/billing/revenue?from=
 Both are also buttons in the ops console (**Tax** and **Revenue** pages, Export CSV).
 
 * **Tax summary columns:** `holder, holder_entity, country, regime, tax_name, code, rate_bps, currency, period, invoices, taxable, tax, tax_paid, vat_withheld, certificates_pending, credit_notes, credit_note_tax, voids, voided_taxable, voided_tax, net_tax, verified_by_adviser`.
-  One row per holder entity (bKash and Nagad together under patiHash; never split by account) × regime × code × currency × month. Holders and regimes are **never netted**.
+  One row per regime (holder always `lumetrix` since ADR-0028; bKash and Nagad together under BD VAT, never split by account) × code × currency × month. Regimes are **never netted**.
   `net_tax = tax − credit_note_tax − voided_tax`. An invoice voided in a later month stays in its issue month's `invoices` / `tax` (a filed month never changes) and is
   reversed in the month of the void (`voids`, `voided_tax`: a decreasing adjustment, like a credit note); one voided in its own month appears in neither (BUG-0990,
   2026-12-18; the revenue report's rule, P2-08 / D-1442). Columns `voids … voided_tax` were inserted before `net_tax` that day.
@@ -211,11 +214,11 @@ Both are also buttons in the ops console (**Tax** and **Revenue** pages, Export 
 
 1. Enter **month-end FX rates** (`billing.set_fx_rate`) for BDT, AUD and USD with a citable source (Bangladesh Bank reference rate, RBA, a bank statement). The revenue report's `complete: false` and `missing_currencies` name any gap.
 2. Run the revenue and tax summary for the month. **`reconciliation.balanced` must be true** (CSV: the `reconciliation` row). `false` is a defect: report it to the billing team, never adjust figures by hand.
-3. Chase **certificates pending** (Mushak-6.6) for the patiHash lines (§9): the adjustment needs the certificate within 6 tax periods (s.50).
+3. Chase **certificates pending** (Mushak-6.6) for the Bangladesh-rail lines (§9): the adjustment needs the certificate within 6 tax periods (s.50).
 4. Check the `credit_notes` columns against refunds actually made in the bKash, Nagad and Stripe panels (refunds are recorded, not executed, §9).
 5. Hand the CSVs and the `verified_by_adviser` column to the adviser. Anything `false` is an *unreviewed* figure: say so.
 6. Keep the files: Bangladeshi financial records are kept **12 years** in the conservative default (research R16); billing never deletes invoices or credit notes.
-7. Keep the **bank-transfer record** for money swept from the bKash and Nagad collection balances to patiHash's bank account (the ITES income-tax exemption is reported to need income received through bank transfer: research R23, counsel Q12).
+7. Keep the **bank-transfer record** for money swept from the bKash and Nagad collection balances to the owner's bank account (the ITES income-tax exemption is reported to need income received through bank transfer: research R23, counsel Q12).
 
 **A merchant's own VAT / GST** is the merchant's to file. Owletly gives the merchant `GET /v1/books/reports/vat-summary`, its tax documents and the books reports. Mushak-9.1 and BAS exports, the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor and the Mushak-6.3 PDF are **not built** (§12).
 
@@ -236,6 +239,7 @@ Both are also buttons in the ops console (**Tax** and **Revenue** pages, Export 
   (`billing.record_vds_certificate {invoice_id, certificate_number, certificate_date}`) → `received`. The tax summary's `certificates_pending` counts the rest per month.
 * **Refunds are recorded after the fact:** refund the customer in the provider's merchant panel (bKash, Nagad) or the Stripe dashboard or by bank transfer, then `billing.record_refund {invoice_id, amount_minor, reference, reason, off_platform?}` (dangerous: `confirm: true`).
   It issues a numbered **credit note** (`OWL-BD-CN-…`, `OWL-INT-CN-…`) with the original invoice's number and date, the nature, the tax effect pro rata (the last refund takes the remainder) and, for Bangladesh, a flag when the VAT effect exceeds Tk 5,000 (recipient BIN needed, s.52).
+  Its seller line (`tax.issuer`) is the same as an invoice's — Lumetrix on every rail, the regime's registration (BIN / ABN) plus the ABN once setting `issuer.abn` is recorded (ADR-0028); the regime country is the invoice's — and a Bangladesh credit note carries the collection agent's line only when `bd_collection_agent` is set. Credit notes recorded before 2026-12-22 have no seller line.
   bKash refunds are refused after 60 days or beyond 10 partial refunds unless `off_platform: true`; **an invoice paid net of VAT withheld cannot be refunded here** (`vds_refund_manual`): handle it with the adviser.
 * **A consumer outside Australia** tries to buy a plan: 422 `tax_review_required`. Check with the adviser, then `billing.review_tax_profile {note}` for that tenant (audited). A **business** abroad without a tax ID: 422 `tax_profile_required`, the owner adds it in Tax details.
 
@@ -247,7 +251,7 @@ Tick every line, per rail, and write the outcome in the logbook (`kb/logbook`, a
 | # | Item | Owner | Done when |
 |---|---|---|---|
 | 1 | The ADR-0021 live gates for the rail (counsel items, a recorded sandbox run, the four switches) | founders, ops | [`payments.md`](payments.md) §5 and §9 |
-| 2 | Issuer entity registered for VAT / GST: patiHash's **BIN** (Bangladesh rail), Lumetrix's **ABN and GST registration** (Stripe rail) | founders | `issuer_bd.registration_id` / `issuer_intl.registration_id` set; `tax_registered` true, or false with a conscious decision to issue plain invoices |
+| 2 | Lumetrix registered for VAT / GST: its **ABN and GST registration** (setting `issuer.abn`; printed on both rails), its **registered address and billing email** (`issuer.address_lines`, `issuer.email`: the seller's address on every invoice — the Bangladesh profile ships without an address, so until these are recorded a Bangladesh invoice prints no seller address) and, for the Bangladesh rail, the BIN of whoever the Bangladeshi authority treats as the supplier (Lumetrix or a collection agent, CF-01: `issuer_bd.registration_id` or `bd_collection_agent.bin`) | founders | `issuer.abn`, `issuer.address_lines` and `issuer.email` set; `issuer_bd.registration_id` or `bd_collection_agent` recorded as counsel decides; `tax_registered` true, or false with a conscious decision to issue plain invoices |
 | 3 | The rate code for Owletly's subscription confirmed by a **Bangladeshi VAT adviser** (15 % standard, 5 % ITES or exempt as a registered startup) and whether VDS applies | founders, adviser | `tax.rules.BD.domestic_code` set; the adviser's name and date in `note`; `verified_by_adviser: true` |
 | 4 | Lumetrix's treatment of customers outside Australia (export evidence, Australian establishment, consumers) confirmed by an **Australian registered tax agent** | founders, adviser | `tax.rules.AU.*` set, `verified_by_adviser: true`; consumer policy decided |
 | 5 | Mushak-6.3 may be issued electronically from billing; invoice particulars confirmed | adviser | recorded in Counsel status |
@@ -282,7 +286,58 @@ regime to reviewed on a partial review.
 * **Only `BD` and `AU` have regimes.** Every other country is `UNCONFIGURED`; there is no sales-tax, EU VAT or GST-for-India logic and no reverse-charge text. The customer country's own tax on Owletly's invoices is not computed.
 * **Rate changes:** billing, sales and new workspaces follow an override at once; stored books codes and products move on its `effective_from` (`books.tax_rate_switch`, §4; a date is required since 2026-12-13); **existing Stripe subscriptions do not**. One override per code. Removing an override **after** it was applied, or setting the built-in rate back, is not switched: stored codes keep the applied rate (engineering).
 * **Changing a workspace's country** after taxed documents exist is not a guarded action (research C-LOCK-5): the company keeps its old country, its lines then refuse the old codes, and engineering must migrate it.
-* **Not built:** the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor, Mushak-9.1 and BAS exports, the Mushak-6.3 PDF, the turnover-tax invoice (Mushak-6.9), non-creditable GST (`INPUT_TAXED_P`), a list of workspaces in unconfigured countries, executing refunds on the provider, mirroring Stripe refunds, switching
-  stored codes back when an applied override is removed.
+* **Not built:** the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor, Mushak-9.1 and BAS exports, the turnover-tax invoice (Mushak-6.9), non-creditable GST (`INPUT_TAXED_P`), a list of workspaces in unconfigured countries, executing refunds on the provider, mirroring Stripe refunds, switching
+  stored codes back when an applied override is removed. The Mushak-6.3 PDF exists since 2026-12-23 (§13); electronic Mushak-6.3 through NBR-approved software and the Mushak-6.7 credit note of Owletly's own invoices do not.
 * **Rounding** is implemented in `taxpack` (half up on the tax amount) and in books' own line computation (D-518); they agree on all tested cases.
 * Dates in this runbook are 2026-12-02 research. Re-check Bangladeshi rules after each June Finance Act and at least every six months ([`kb/legal/README.md`](../legal/README.md)).
+
+## 13. The Mushak-6.3 document (PDF)
+
+Since 2026-12-23 (beta track E13) every **Bangladesh invoice** — Owletly's own on the bKash / Nagad rail (`billing`) and a
+merchant's customer documents behind the Bangladesh pack (`books`) — can be produced as a PDF laid out to the NBR's
+**form Mushak-6.3** (VAT and SD Rules 2016, rule 40(1)(c) and (f)): the government header, the registered person's
+name, BIN and address of issue, the buyer's name, BIN and address, the serial number with the date and time of issue,
+the table (description and service code, unit, quantity, unit price excluding VAT, value, SD rate and amount, VAT rate
+and amount, value including all duties and taxes), the totals, VAT deducted at source and the amount payable, the
+footer notes and the signature line of the responsible person. Labels are **Bangla or English** (`?lang=bn|en`);
+amounts keep Western digits either way. The renderer is pure Go (`services/core/internal/platform/pdf`): Bengali is
+shaped with `github.com/go-text/typesetting` (a HarfBuzz port) into the embedded, subset **Noto Sans** and **Noto Sans
+Bengali** fonts (SIL Open Font License 1.1, which permits embedding in documents; `platform/pdf/fonts/README.md`). No
+browser is involved. An unregistered issuer's document is a plain "Invoice" without the form reference (§5).
+
+**What the document prints is the invoice's own tax snapshot.** The rate, the code, the price basis, VDS and whether an
+adviser verified the rule (`verified_by_adviser`) are taken from the invoice as issued and never recomputed; the footer
+says "Rate and treatment confirmed by a tax adviser." or "… not yet confirmed …" accordingly (D-1678: the flags flip
+through the acceptance route, §10, and documents issued afterwards print the new value). The **service code** column
+carries `S099.10` (ITES) on a `VAT5` line — the code the VAT5 decision rests on (D-1049) — and is left blank for every
+other code until the adviser names one; books lines carry none (an open item for the adviser's review).
+
+Owletly's own invoices (billing):
+
+* **When:** job `billing.document` is queued in the transaction that issues the invoice and renders both languages into
+  `billing.invoice_documents` (bytea, 2 MiB cap per file; a document is tens of kilobytes). A link used before the job
+  ran renders on the spot, so the e-mail never waits for the job.
+* **E-mailed:** the `billing.invoice.issued` event carries `document_url` and `document_urls`, and notify prints both
+  links (English and Bangla) in the `billing_invoice_issued` e-mail the owners receive for every open invoice; there is
+  no second notice. The unit column speaks the document's language (সেবা, একক, প্যাক in Bangla).
+* **Where:** `GET /v1/billing/invoices/{id}` carries `document_url` (English) and `document_urls` (`bn`, `en`): signed
+  public links `GET /public/v1/billing/document/{token}?lang=…` (the pay-link token scheme, `OWLETLY_LINK_SECRET`, seven
+  years from issue, rate limited per IP, 404 for anything forged or expired). Signed-in readers (owner, admin,
+  accountant) also have `GET /v1/billing/invoices/{id}/document?lang=…`. The console's invoice page has **Download PDF**
+  and **বাংলা PDF**.
+* **Not yet:** the PDF travels as its signed links, not as a MIME attachment (the mail transport sends text and HTML
+  only; a stored copy is a tax record of one workspace, and the link is MAC-checked, kind-bound and rate limited). A
+  credit note (Mushak-6.7) has no PDF.
+
+A merchant's documents (books, Bangladesh pack): `GET /v1/books/invoices/{id}/print?lang=bn|en` (`books.read`) renders
+a posted customer invoice or credit note from its `tax_document` block (the company's legal name, address and BIN as
+recorded on the company, the buyer's BIN as entered on the document, the lines' own rates) inline for the browser's
+print dialogue. A draft has no number and answers 409; a document of another regime answers 422 `print_not_available`
+(the NBR form is not an Australian tax invoice). Two gaps are the books domain's, not the renderer's: a books document
+records the buyer's name and BIN but no address, so the form's "Buyer's address" line prints "—" (a B2B Mushak-6.3 wants
+it; books needs a buyer address on `tax_document.buyer`), and books lines carry no service code (the adviser item
+above).
+
+**Checking a document:** `pdftotext file.pdf -` reads it back in logical order (every text run carries its text as
+`ActualText`); the layout is frozen by golden files in `platform/pdf/mushak/testdata` (`go test -update` after a
+reviewed layout change; `OWLETLY_PDF_DUMP=<dir>` writes the PDFs to look at with `pdftoppm`).

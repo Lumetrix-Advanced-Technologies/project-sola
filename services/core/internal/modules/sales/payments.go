@@ -39,6 +39,7 @@ import (
 
 const (
 	srcPayments          = "payments"
+	methodCODCourier     = "cod_courier" // books' method of the courier's COD collection (books.MethodCODCourier; BUG-1084)
 	refTypeOrder         = "sales.order" // contracts.PaymentRequest.RefType of an order
 	dedupeOnlinePrefix   = "payments:"
 	JobRefundOnline      = "sales.refund_online_payment" // per return; refunds a return through contracts.Payments
@@ -456,21 +457,11 @@ func (store) heldAttempts(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (ma
 }
 
 func (store) onlineRefundsOf(ctx context.Context, tx pgx.Tx, returnID uuid.UUID) ([]onlineRefundRow, error) {
-	rows, err := tx.Query(ctx, `SELECT id, return_id, attempt_id, amount_minor, currency, refunded_before_minor, refund_id, status, error
+	return db.All(ctx, tx, func(row pgx.Row) (r onlineRefundRow, err error) {
+		err = row.Scan(&r.ID, &r.ReturnID, &r.AttemptID, &r.AmountMinor, &r.Currency, &r.RefundedBefore, &r.RefundID, &r.Status, &r.Error)
+		return r, err
+	}, `SELECT id, return_id, attempt_id, amount_minor, currency, refunded_before_minor, refund_id, status, error
 		FROM sales.online_refunds WHERE return_id = $1 ORDER BY created_at, id`, returnID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []onlineRefundRow
-	for rows.Next() {
-		var r onlineRefundRow
-		if err := rows.Scan(&r.ID, &r.ReturnID, &r.AttemptID, &r.AmountMinor, &r.Currency, &r.RefundedBefore, &r.RefundID, &r.Status, &r.Error); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 func (store) insertOnlineRefund(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, r onlineRefundRow, now time.Time) error {

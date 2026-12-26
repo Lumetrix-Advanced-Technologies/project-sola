@@ -42,13 +42,7 @@ func TestPricingFollowsTheTaxRegime(t *testing.T) {
 	h.inv.stock(odd.ID, 50)
 	taxed := h.cat.add("RATE-1500", "Product with its own 15% rate", 100000, true)
 	h.inv.stock(taxed.ID, 50)
-	setRate := func(p contracts.Product, bp int64) {
-		h.cat.mu.Lock()
-		x := h.cat.products[p.ID]
-		x.TaxRateBP = bp
-		h.cat.products[p.ID] = x
-		h.cat.mu.Unlock()
-	}
+	setRate := func(p contracts.Product, bp int64) { h.cat.setTax(p.ID, bp) }
 	setRate(vat, 750)
 	setRate(taxed, 1500)
 	use := func(country, status string) {
@@ -117,19 +111,17 @@ func TestPricingFollowsTheTaxRegime(t *testing.T) {
 	}
 	// the stored code survives a reload
 	rec := h.do(t, "GET", "/orders/"+o.ID.String(), "sales", nil)
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[sales.Order](t, rec); got.Lines[1].TaxRuleCode != "VAT15" || got.Lines[0].TaxRuleCode != "VATEX" {
+	if got := testkit.StatusJSON[sales.Order](t, rec, 200); got.Lines[1].TaxRuleCode != "VAT15" || got.Lines[0].TaxRuleCode != "VATEX" {
 		t.Fatalf("reloaded codes: %+v", got.Lines)
 	}
 	// the order-entry metadata names the regime
 	rec = h.do(t, "GET", "/meta", "sales", nil)
-	testkit.Status(t, rec, 200)
-	meta := testkit.JSON[struct {
+	meta := testkit.StatusJSON[struct {
 		Settings struct {
 			TaxRegime string `json:"tax_regime"`
 			TaxName   string `json:"tax_name"`
 		} `json:"settings"`
-	}](t, rec)
+	}](t, rec, 200)
 	if meta.Settings.TaxRegime != "BD_VAT" || meta.Settings.TaxName != "VAT" {
 		t.Fatalf("meta: %+v", meta.Settings)
 	}

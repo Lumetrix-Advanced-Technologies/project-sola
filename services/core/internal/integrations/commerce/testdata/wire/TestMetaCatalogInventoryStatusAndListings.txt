@@ -1,0 +1,23 @@
+# TestMetaCatalogInventoryStatusAndListings: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /v26.0/1230000000000001/products?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e&fields=id%2Cretailer_id%2Cretailer_product_group_id%2Cname%2Cdescription%2Cavailability%2Cprice%2Csale_price%2Ccurrency%2Curl%2Cimage_url%2Cadditional_image_urls%2Cinventory%2Ccolor%2Csize%2Cgtin%2Cvisibility&limit=50
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   User-Agent: Go-http-client/1.1
+> POST /v26.0/1230000000000001/items_batch?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 178
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [178 bytes] {"allow_upsert":false,"item_type":"PRODUCT_ITEM","requests":[{"method":"UPDATE","data":{"id":"A","status":"archived"}},{"method":"UPDATE","data":{"id":"B","status":"archived"}}]}
+> POST /v26.0/1230000000000001/items_batch?appsecret_proof=5c2a5d6d5b769e113dfa0b1bc3600b33c4e1f0203d1216b6b5f69d3385114e7e
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-catalog
+>   Content-Length: 391
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [391 bytes] {"allow_upsert":false,"item_type":"PRODUCT_ITEM","requests":[{"method":"UPDATE","data":{"availability":"in stock","id":"DT-HOOD-001-M-BLACK","quantity_to_sell_on_facebook":5}},{"method":"UPDATE","data":{"availability":"in stock","id":"GONE-SKU","quantity_to_sell_on_facebook":2}},{"method":"UPDATE","data":{"availability":"out of stock","id":"DT-PNJ-001","quantity_to_sell_on_facebook":0}}]}

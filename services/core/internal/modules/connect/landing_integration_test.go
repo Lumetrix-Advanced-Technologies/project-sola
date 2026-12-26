@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Catalog landing links (follow-up, 2026-12-04): a Meta catalog / Google product links to a stable owletly landing
@@ -69,9 +70,7 @@ func TestCatalogLandingLinks(t *testing.T) {
 	resolve := func(loc string) contracts.LinkInfo {
 		t.Helper()
 		u, err := url.Parse(loc)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		info, err := ports.MustGet[contracts.Links](w.env.Deps.Ports).ResolveLink(w.ctx, path.Base(u.Path))
 		if err != nil {
 			t.Fatalf("redirect target %q is not a checkout link: %v", loc, err)
@@ -122,12 +121,10 @@ func TestCatalogLandingLinks(t *testing.T) {
 	}
 
 	// a listing published with the old single-use link: the sweep re-publishes it with the landing link
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.landing_links SET published_at=NULL WHERE slug=$1`, slug)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if err := w.env.Deps.Jobs.EnsureSchedules(w.ctx); err != nil { // the worker schedules the sweep every 15 minutes
 		t.Fatal(err)
 	}
@@ -143,10 +140,9 @@ func TestCatalogLandingLinks(t *testing.T) {
 
 	// disconnected: the shopper is told the product is gone (the page names the shop, never owletly internals)
 	in, _ := json.Marshal(map[string]any{"connection_id": gmc})
-	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionDisconnect, TenantID: &w.tid, Input: in,
-		Confirm: true, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionDisconnect, TenantID: &w.tid, Input: in,
+		Confirm: true, Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	rec := w.env.Do(t, "GET", landing, "", nil)
 	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "Connect Test Ltd.") || strings.Contains(rec.Body.String(), "owletly") {
 		t.Fatalf("after disconnect: %d %s", rec.Code, rec.Body.String())

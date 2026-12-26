@@ -10,34 +10,25 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // defaultSettings decodes the manifest defaults exactly as Settings.Decode would.
 func defaultSettings(t testing.TB) Settings {
 	t.Helper()
-	b, err := json.Marshal(settingsDefaults())
-	if err != nil {
-		t.Fatal(err)
-	}
+	b, err := json.Marshal(settingsSpec().Defaults)
+	must.NoErr(t, err)
 	var s Settings
-	if err := json.Unmarshal(b, &s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &s))
 	return s
 }
 
 func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
-	sch, err := jsonschemax.Compile("shield", settingsSchema)
-	if err != nil {
-		t.Fatalf("schema does not compile: %v", err)
-	}
-	if err := sch.Validate(settingsDefaults()); err != nil {
-		t.Fatalf("defaults do not validate: %v", err)
-	}
+	sch, err := jsonschemax.Compile("shield", settingsSpec().Schema)
+	must.NoErr(t, err, "schema does not compile")
+	must.NoErr(t, sch.Validate(settingsSpec().Defaults), "defaults do not validate")
 	cfg := defaultSettings(t)
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("defaults fail cross-field validation: %v", err)
-	}
+	must.NoErr(t, cfg.Validate(), "defaults fail cross-field validation")
 	// binding SRS-2 defaults (fraud-scoring §4)
 	want := map[string]float64{"prior_refusal_rate": 0.18, "prior_strength": 6, "local_weight": 1.5, "half_life_days": 180,
 		"network_max_age_days": 730, "min_merchants": 2, "blacklist_points_per_report": 20, "blacklist_points_cap": 40,
@@ -47,8 +38,11 @@ func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 		"loyal_min_delivered": 3, "loyal_points": -10, "new_customer_evidence": 1, "low_threshold": 30, "high_threshold": 70,
 		"default_delivery_charge_minor": 12000, "advance_fee_percent": 10, "advance_fee_round_to_minor": 1000, "advance_fee_cap_minor": 0,
 		"advance_fee_ttl_hours": 24, "advance_fee_reminder_hours": 6, "dispatch_sla_hours": 48, "voice_max_attempts": 3,
-		"voice_retry_interval_minutes": 30, "courier_history_timeout_ms": 2500, "courier_history_cache_ttl_hours": 24}
-	d := settingsDefaults()
+		"voice_retry_interval_minutes": 30, "courier_history_timeout_ms": 2500, "courier_history_cache_ttl_hours": 24,
+		// srs-2.1 (ADR-0031, fraud-scoring §4) and the calibration programme (§9)
+		"device_reuse_window_hours": 168, "device_reuse_min_phones": 2, "device_reuse_points_per_phone": 5, "device_reuse_points_cap": 15,
+		"calibration_window_days": 90, "calibration_min_labels": 400}
+	d := settingsSpec().Defaults
 	for k, v := range want {
 		got, ok := toFloat(d[k])
 		if !ok || got != v {
@@ -87,6 +81,8 @@ func TestSettingsCrossFieldValidation(t *testing.T) {
 		"default courier":    func(s *Settings) { s.DefaultCourier, s.EnabledCouriers = "redx", []string{"steadfast"} },
 		"positive loyal":     func(s *Settings) { s.LoyalPoints = 5 },
 		"prior out of (0,1)": func(s *Settings) { s.PriorRefusalRate = 1 },
+		"device k<2":         func(s *Settings) { s.DeviceReuseMinPhones = 1 },
+		"device window>30d":  func(s *Settings) { s.DeviceReuseWindowHours = 721 },
 	} {
 		s := defaultSettings(t)
 		mut(&s)
@@ -94,13 +90,13 @@ func TestSettingsCrossFieldValidation(t *testing.T) {
 			t.Errorf("%s: expected a validation error", name)
 		}
 	}
-	sch := jsonschemax.MustCompile("shield", settingsSchema)
-	bad := settingsDefaults()
+	sch := jsonschemax.MustCompile("shield", settingsSpec().Schema)
+	bad := settingsSpec().Defaults
 	bad["min_merchants"] = 1
 	if sch.Validate(bad) == nil {
 		t.Error("schema accepted min_merchants = 1")
 	}
-	bad = settingsDefaults()
+	bad = settingsSpec().Defaults
 	bad["unknown_key"] = true
 	if sch.Validate(bad) == nil {
 		t.Error("schema accepted an unknown key")
@@ -180,6 +176,30 @@ func srs2Vectors() []vector {
 	}
 }
 
+// deviceVectors are the srs-2.1 rows of fraud-scoring.md §7.3 (DEVICE_REUSE, beta D6; defaults: window 168 h, k = 2
+// other phone numbers, 5 points each from the first qualifying one, cap 15).
+func deviceVectors() []vector {
+	dev := func(n int, mut func(*ScoreInputs)) ScoreInputs {
+		return base(func(i *ScoreInputs) {
+			i.DeviceReuse, i.DevicePhones = true, n
+			if mut != nil {
+				mut(i)
+			}
+		})
+	}
+	return []vector{
+		{"T34", dev(1, nil), "", 0, 0, 0.18, 0, 18, 18, auto, []string{"NEW_CUSTOMER 0"}, BasisScore},
+		{"T35", dev(2, nil), "", 0, 0, 0.18, 0, 18, 23, auto, []string{"DEVICE_REUSE 5", "NEW_CUSTOMER 0"}, BasisScore},
+		{"T36", dev(4, nil), "", 0, 0, 0.18, 0, 18, 33, voice, []string{"DEVICE_REUSE 15", "NEW_CUSTOMER 0"}, BasisScore},
+		{"T37", dev(9, nil), "", 0, 0, 0.18, 0, 18, 33, voice, []string{"DEVICE_REUSE 15", "NEW_CUSTOMER 0"}, BasisScore},
+		{"T38", base(func(i *ScoreInputs) { i.DevicePhones = 9 }), "", 0, 0, 0.18, 0, 18, 18, auto, []string{"NEW_CUSTOMER 0"}, BasisScore},
+		{"T39", dev(3, func(i *ScoreInputs) { i.Dc, i.Rc = 6, 4 }), "", 6, 4, 0.3175, 0.625, 31.75, 42, voice, []string{"DEVICE_REUSE 10"}, BasisScore},
+		{"T40", dev(2, func(i *ScoreInputs) { i.V = 5 }), "", 0, 0, 0.18, 0, 18, 47, voice,
+			[]string{"VELOCITY 24", "DEVICE_REUSE 5", "NEW_CUSTOMER 0"}, BasisScore},
+		{"T41", dev(9, func(i *ScoreInputs) { i.Prepaid = true }), "", 0, 0, 0.18, 0, 18, 0, auto, []string{"PREPAID 0"}, BasisPrepaid},
+	}
+}
+
 func reasonStrings(rs []contracts.Reason) []string {
 	var out []string
 	for _, r := range rs {
@@ -193,7 +213,15 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 // TestSRS2Vectors reproduces every row of fraud-scoring.md §7 (tolerance 1e-4 for p/conf, §6;
 // D/R/Base to the table's printed precision).
 func TestSRS2Vectors(t *testing.T) {
+	vectors := srs2Vectors()
+	// srs-2.1 scores every srs-2 row the same while no device was reused (ADR-0031), then the DEVICE_REUSE rows
 	for _, v := range srs2Vectors() {
+		v.id += "/srs-2.1"
+		v.in.DeviceReuse = true
+		vectors = append(vectors, v)
+	}
+	vectors = append(vectors, deviceVectors()...)
+	for _, v := range vectors {
 		t.Run(v.id, func(t *testing.T) {
 			cfg := defaultSettings(t)
 			if v.policy != "" {
@@ -305,6 +333,23 @@ func TestSRS2Invariants(t *testing.T) {
 				t.Fatalf("not monotonic in b/v: %+v", in)
 			}
 		}
+		// srs-2.1: monotonic in the device's other phone numbers, and DEVICE_REUSE never exceeds its cap
+		dev := in
+		dev.DeviceReuse, dev.DevicePhones = true, r.IntN(8)
+		gd := Score(dev, cfg)
+		more := dev
+		more.DevicePhones++
+		if Score(more, cfg).Score < gd.Score {
+			t.Fatalf("not monotonic in device phones: %+v", dev)
+		}
+		for _, rs := range gd.Reasons {
+			if rs.Code == contracts.ReasonDeviceReuse && (rs.Points > cfg.DeviceReusePointsCap || rs.Points <= 0) {
+				t.Fatalf("DEVICE_REUSE %d points outside (0, cap]: %+v", rs.Points, dev)
+			}
+		}
+		if dev.DevicePhones = 0; Score(dev, cfg).Score != got.Score {
+			t.Fatalf("srs-2.1 without a reused device scores differently from srs-2: %+v", in)
+		}
 		// monotonic in D (courier delivered): never raises the score
 		moreD := in
 		moreD.Dc++
@@ -343,6 +388,19 @@ func TestReasonDetailsAndOrder(t *testing.T) {
 	if got.Reasons[2].Detail != "new customer; ৳6,000.00 due > ৳5,000.00" || got.Reasons[5].Detail != "pathao: timeout" ||
 		got.Reasons[3].Detail != "address looks incomplete (district, area or road missing)" || got.Reasons[4].Detail != "no delivery history yet" {
 		t.Fatalf("details: %+v", got.Reasons)
+	}
+	// srs-2.1: DEVICE_REUSE follows VELOCITY, in plain words with the window
+	in.DeviceReuse, in.DevicePhones = true, 3
+	got = Score(in, cfg)
+	if got.Reasons[2].Code != contracts.ReasonDeviceReuse || got.Reasons[2].Detail != "this device placed orders with 3 other phone numbers in 7 days" {
+		t.Fatalf("device reason: %+v", got.Reasons)
+	}
+	cfg.DeviceReuseWindowHours = 36
+	if d := Score(base(func(i *ScoreInputs) { i.DeviceReuse, i.DevicePhones = true, 2 }), cfg).Reasons[0].Detail; d != "this device placed orders with 2 other phone numbers in 36 h" {
+		t.Fatalf("detail with a 36 h window: %q", d)
+	}
+	if modelVersion(false) != "srs-2" || modelVersion(true) != "srs-2.1" {
+		t.Fatal("model versions")
 	}
 }
 
@@ -391,15 +449,11 @@ func TestStoredFormulaDetailsAreShownInPlainWords(t *testing.T) {
 			{Code: contracts.ReasonTelemetryDegraded, Points: 0, Detail: "pathao: timeout"},
 		}}
 	b, err := json.Marshal(a)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var out struct {
 		Reasons []contracts.Reason `json:"reasons"`
 	}
-	if err := json.Unmarshal(b, &out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &out))
 	want := []contracts.Reason{
 		{Code: contracts.ReasonPoorAddress, Points: 8, Detail: "address looks incomplete (district, area or road missing)"},
 		{Code: contracts.ReasonNewCustomer, Points: 0, Detail: "little delivery history (about 1 parcel delivered or refused)"},

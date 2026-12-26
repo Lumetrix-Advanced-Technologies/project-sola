@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, BellRing, Clock, Plus } from 'lucide-react'
 import type { Connection, PlatformView } from '@owletly/sdk/modules/connect'
-import { Badge, Button, buttonClass, cn, formatRelative } from '@owletly/ui'
+import { Badge, Button, cn, formatRelative } from '@owletly/ui'
 import { channelHealth } from '../lib/health'
 import { capabilityWords, connectionName, gateLine, infoOf, type ChannelKey } from '../lib/platforms'
 import { NO_PERMISSION } from '../lib/access'
@@ -48,7 +48,7 @@ export function PlatformCard({
   )
 }
 
-export interface GalleryCardProps {
+interface GalleryCardProps {
   channel: ChannelKey
   name: string
   mode: 'simulator' | 'live'
@@ -134,14 +134,5 @@ export function ConnectionRow({ connection: c }: { connection: Connection }) {
         <span className="sr-only">{h.detail}</span>
       </Link>
     </li>
-  )
-}
-
-/** "Open" link styled as a button. */
-export function OpenLink({ to, children }: { to: string; children: ReactNode }) {
-  return (
-    <Link to={to} className={buttonClass({ variant: 'secondary', size: 'sm' })}>
-      {children}
-    </Link>
   )
 }

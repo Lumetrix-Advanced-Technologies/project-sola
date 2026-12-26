@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0992: in a period given as calendar dates every invoiced, collected, refunded and voided figure falls in a month
@@ -26,9 +27,7 @@ func TestRevenueOutstandingStaysUnderTheMonthOfIssue(t *testing.T) {
 		bd("dec-open", at(12, 3), nil, InvoiceOpen),
 	}}
 	q, err := normaliseRevenueQuery(contracts.RevenueQuery{FromDate: "2026-12-01", ToDate: "2027-01-01"}, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rep := buildRevenue(q, cfg, f, q.To)
 	rows := map[string]contracts.RevenueRow{}
 	for _, r := range rep.Rows {
@@ -49,7 +48,7 @@ func TestRevenueOutstandingStaysUnderTheMonthOfIssue(t *testing.T) {
 	if r := rows["dec-open@2026-12"]; r.InvoicedMinor != 149_000 || r.OutstandingMinor != 149_000 {
 		t.Errorf("December's own open invoice: %+v", r)
 	}
-	if h := holderRow(rep, contracts.HolderPatiHash, "BDT"); h.OutstandingMinor != 2*149_000 || h.InvoicedMinor != 149_000 ||
+	if h := holderRow(rep, contracts.HolderLumetrix, "BDT"); h.OutstandingMinor != 2*149_000 || h.InvoicedMinor != 149_000 ||
 		h.CollectedMinor != 149_000 || !rep.Reconciliation.Balanced {
 		t.Errorf("holder figures %+v, reconciliation %+v", h.RevenueFigures, rep.Reconciliation)
 	}

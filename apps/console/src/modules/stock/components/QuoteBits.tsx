@@ -3,14 +3,14 @@ import { Badge, Money, Skeleton, cn, type Tone } from '@owletly/ui'
 import type { Quote } from '@owletly/sdk/modules/stock'
 import { useQuote } from '../lib/hooks'
 
-export interface RuleMeta {
+interface RuleMeta {
   label: string
   tone: Tone
   icon: LucideIcon
 }
 
 /** What the quote's rule means, in a word or two (the full sentence is `quote.detail`). */
-export function ruleMeta(q: Pick<Quote, 'rule' | 'available' | 'pre_order' | 'event_name'>): RuleMeta {
+function ruleMeta(q: Pick<Quote, 'rule' | 'available' | 'pre_order' | 'event_name'>): RuleMeta {
   if (q.rule.startsWith('event:')) return { label: q.event_name ?? 'Price event', tone: 'product', icon: Tag }
   if (!q.available) return { label: 'Not sold now', tone: 'neutral', icon: EyeOff }
   if (q.pre_order || q.rule === 'pre_order') return { label: 'Pre-order', tone: 'info', icon: CalendarClock }

@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -22,16 +23,12 @@ func insertItem(ctx context.Context, tx pgx.Tx, tenant any, name string) error {
 func names(t *testing.T, ctx context.Context, tx pgx.Tx) []string {
 	t.Helper()
 	rows, err := tx.Query(ctx, `SELECT name FROM testmod.items ORDER BY name`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var n string
-		if err := rows.Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&n))
 		out = append(out, n)
 	}
 	return out
@@ -43,21 +40,15 @@ func TestRLSTenantIsolation(t *testing.T) {
 	a := testkit.NewTenant(t, database)
 	b := testkit.NewTenant(t, database)
 
-	if err := database.InTenantTx(ctx, a, func(tx pgx.Tx) error { return insertItem(ctx, tx, a, "a1") }); err != nil {
-		t.Fatal(err)
-	}
-	if err := database.InTenantTx(ctx, b, func(tx pgx.Tx) error { return insertItem(ctx, tx, b, "b1") }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, database.InTenantTx(ctx, a, func(tx pgx.Tx) error { return insertItem(ctx, tx, a, "a1") }))
+	must.NoErr(t, database.InTenantTx(ctx, b, func(tx pgx.Tx) error { return insertItem(ctx, tx, b, "b1") }))
 
 	t.Run("runtime role is owletly_app without BYPASSRLS", func(t *testing.T) {
 		var user string
 		var super, bypass bool
 		err := database.Pool().QueryRow(ctx, `SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user`).
 			Scan(&user, &super, &bypass)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if user != db.AppRole || super || bypass {
 			t.Fatalf("runtime role = %s super=%v bypassrls=%v; want owletly_app, false, false", user, super, bypass)
 		}
@@ -104,17 +95,13 @@ func TestRLSTenantIsolation(t *testing.T) {
 
 	t.Run("queries outside InTenantTx see zero rows", func(t *testing.T) {
 		var n int
-		if err := database.Pool().QueryRow(ctx, `SELECT count(*) FROM testmod.items`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, database.Pool().QueryRow(ctx, `SELECT count(*) FROM testmod.items`).Scan(&n))
 		if n != 0 {
 			t.Fatalf("raw pool sees %d rows, want 0", n)
 		}
 		// and after a tenant tx ran on the same pooled connection (setting is tx-local)
 		_ = database.InTenantReadTx(ctx, a, func(pgx.Tx) error { return nil })
-		if err := database.Pool().QueryRow(ctx, `SELECT count(*) FROM testmod.items`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, database.Pool().QueryRow(ctx, `SELECT count(*) FROM testmod.items`).Scan(&n))
 		if n != 0 {
 			t.Fatalf("raw pool after tenant tx sees %d rows, want 0", n)
 		}
@@ -143,9 +130,7 @@ func TestRLSTenantIsolation(t *testing.T) {
 			_, err := tx.Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES ($1,'system','test.audit.written',now())`, ids.New())
 			return err
 		})
-		if err != nil {
-			t.Fatalf("insert audit: %v", err)
-		}
+		must.NoErr(t, err, "insert audit")
 		err = database.InPlatformTx(ctx, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `UPDATE platform.audit_log SET action='x'`)
 			return err
@@ -172,8 +157,6 @@ func TestRLSTenantIsolation(t *testing.T) {
 				return nil
 			})
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	})
 }

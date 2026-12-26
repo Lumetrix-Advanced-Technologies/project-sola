@@ -236,22 +236,22 @@ func actorKey(s string) string {
 
 // PendingConsent describes a connect request waiting for its starter's confirmation (never any credential).
 type PendingConsent struct {
-	Platform     string     `json:"platform"`
-	PlatformName string     `json:"platform_name"`
-	Account      string     `json:"account"`
-	DisplayName  string     `json:"display_name,omitempty"`
-	ShopDomain   string     `json:"shop_domain,omitempty"`
-	ConnectionID *uuid.UUID `json:"connection_id,omitempty"` // a reconnect of this connection
-	Reconnect    bool       `json:"reconnect"`
-	StartedAt    time.Time  `json:"started_at"`
-	ExpiresAt    time.Time  `json:"expires_at"`
+	Platform     commerce.Platform `json:"platform"`
+	PlatformName string            `json:"platform_name"`
+	Account      string            `json:"account"`
+	DisplayName  string            `json:"display_name,omitempty"`
+	ShopDomain   string            `json:"shop_domain,omitempty"`
+	ConnectionID *uuid.UUID        `json:"connection_id,omitempty"` // a reconnect of this connection
+	Reconnect    bool              `json:"reconnect"`
+	StartedAt    time.Time         `json:"started_at"`
+	ExpiresAt    time.Time         `json:"expires_at"`
 	// Verification (P2k): the shop code the starter must type (WooCommerce), never the code itself.
 	Verification *PendingVerification `json:"verification,omitempty"`
 }
 
 // ConsentResult is the answer of a confirmation.
 type ConsentResult struct {
-	Outcome    string     `json:"outcome"` // connected | reconnected
+	Outcome    string     `json:"outcome" ts:"'connected' | 'reconnected'"` // connected | reconnected
 	Connection Connection `json:"connection"`
 }
 
@@ -373,44 +373,29 @@ func (m *Module) consentRoutes(r chi.Router) {
 }
 
 func (m *Module) consentPending(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in ConsentInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	v, err := m.svc.Pending(r.Context(), tid, in.Confirm)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) consentConfirm(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in ConsentInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	v, err := m.svc.Confirm(r.Context(), tid, in.Confirm, in.Code)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) consentDecline(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in ConsentInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if err := m.svc.Decline(r.Context(), tid, in.Confirm); err != nil {

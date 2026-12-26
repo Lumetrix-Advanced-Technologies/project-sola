@@ -32,7 +32,7 @@ const en = {
   close: 'Close',
 }
 
-export type SiteCopy = typeof en
+type SiteCopy = typeof en
 
 const bn: SiteCopy = {
   policy: { terms: 'শর্তাবলি', refund: 'রিফান্ড ও রিটার্ন নীতি', privacy: 'গোপনীয়তা নীতি', delivery: 'ডেলিভারি তথ্য' },
@@ -55,9 +55,3 @@ const bn: SiteCopy = {
 }
 
 export const SITE: Record<Lang, SiteCopy> = { en, bn }
-
-/** "A, B and C" in the page's language. */
-export function listOf(items: string[], lang: Lang): string {
-  if (items.length < 2) return items.join('')
-  return `${items.slice(0, -1).join(', ')}${SITE[lang].listAnd}${items[items.length - 1]}`
-}

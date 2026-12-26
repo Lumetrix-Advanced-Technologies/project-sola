@@ -1,0 +1,10 @@
+# Owletly's own model: pinned releases (beta D5 M2, D-1693; kb/runbooks/ai-models.md §8.7). One line per release, the
+# format of fetch-model.sh's catalog, as training/release.sh prints it after the upload to the PRIVATE organisation:
+#
+#   name|<org>/<repository>|<40-hex commit>|<file>.gguf|<bytes>|<64-hex SHA-256>|<licence>
+#
+# fetch-model.sh refuses a malformed line and fetches these only with OWLETLY_HUGGINGFACE_TOKEN (read-only). A release
+# listed here is only downloadable: it answers shoppers only while the committed scorecards show it beats the current
+# path (owletly_brain.ownmodel, the adapter gate).
+#
+# No release yet (2026-12-25): the first adapter waits for gate G19 (GPU budget, private Hugging Face organisation).

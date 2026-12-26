@@ -4,11 +4,12 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { cspString, metaDirectives } from '../../../deploy/web/headers'
 import { PRODUCTS } from '../../../packages/ui/src/brand/products'
-import { COMPANY, FAMILY, LEGAL_PAGES, SUPPORT_EMAIL } from './content'
-import { pageFor, renderSite } from './render'
+import { COMPANY, FAMILY, LEGAL_ENTITY, LEGAL_PAGES, SECURITY_EMAIL, SUPPORT_EMAIL, legalFooterLine } from './content'
+import { SECURITY_PATH, pageFor, renderSite, securityTxt } from './render'
 
 const legalDir = fileURLToPath(new URL('../../../kb/legal/drafts', import.meta.url))
-const site = renderSite({ legalDir, stylesheets: ['/assets/site-abc.css'], year: 2026 })
+const builtAt = new Date('2026-12-23T09:30:00Z')
+const site = renderSite({ legalDir, stylesheets: ['/assets/site-abc.css'], year: 2026, builtAt })
 const pages = [...site].filter(([path]) => path.endsWith('.html'))
 const page = (p: string) => site.get(p)!
 /** What a visitor reads: the markup without tags, attributes and the inline SVG. */
@@ -22,12 +23,21 @@ const visible = (doc: string) =>
 const decode = (s: string) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
 
 describe('owletly.com pages', () => {
-  it('builds the landing, the pricing page and its stylesheet, the legal index, every legal page and the 404 page', () => {
+  it('builds the landing, the pricing page and its stylesheet, the legal index, every legal page, the security page and security.txt, and the 404 page', () => {
     const css = [...site.keys()].filter((k) => k.endsWith('.css'))
     expect(css).toHaveLength(1)
     expect(css[0]).toMatch(/^assets\/pricing-[0-9a-f]{10}\.css$/)
     expect([...site.keys()].filter((k) => !k.endsWith('.css')).sort()).toEqual(
-      ['404.html', 'index.html', 'pricing/index.html', 'legal/index.html', ...LEGAL_PAGES.map((l) => `legal/${l.slug}/index.html`)].sort(),
+      [
+        '404.html',
+        'index.html',
+        'pricing/index.html',
+        'legal/index.html',
+        'legal/security/index.html',
+        '.well-known/security.txt',
+        'security.txt',
+        ...LEGAL_PAGES.map((l) => `legal/${l.slug}/index.html`),
+      ].sort(),
     )
   })
 
@@ -49,6 +59,71 @@ describe('owletly.com pages', () => {
       expect(doc, path).toContain(`&copy; 2026 ${COMPANY}`)
     }
     expect(COMPANY).toBe('Lumetrix · Owletly team')
+  })
+
+  // CF-02 / D-1675 (beta E15): the legal line under the issuer line, from brand/legal-entity.json, the file billing's
+  // Stripe invoice footer follows too (TestLegalFooterMatchesTheSharedFile holds the Go constants to the same templates)
+  it('every page ends with "Owletly is a business name of <legal name>, ABN …" from brand/legal-entity.json', () => {
+    const shared = JSON.parse(readFileSync(new URL('../../../brand/legal-entity.json', import.meta.url), 'utf8'))
+    expect(shared.footer_line).toBe('Owletly is a business name of {legal_name}, ABN {abn}.')
+    expect(shared.footer_line_without_abn).toBe('Owletly is a business name of {legal_name}.')
+    expect(LEGAL_ENTITY.legalName).toBe(shared.legal_name)
+    expect(LEGAL_ENTITY.legalName).toMatch(/^Lumetrix/)
+    // the same fixtures as billing's TestLegalFooterLine
+    expect(legalFooterLine({ legalName: 'Lumetrix Pty Ltd', abn: '12 345 678 901' })).toBe('Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901.')
+    expect(legalFooterLine({ legalName: 'Lumetrix Pty Ltd', abn: '12345678901' })).toBe('Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901.')
+    expect(legalFooterLine({ legalName: 'Lumetrix', abn: '' })).toBe('Owletly is a business name of Lumetrix.')
+    expect(legalFooterLine({ legalName: '  Lumetrix  ', abn: '' })).toBe('Owletly is a business name of Lumetrix.')
+    expect(legalFooterLine({ legalName: '', abn: '12345678901' })).toBe('')
+    const line = legalFooterLine()
+    expect(line).toMatch(/^Owletly is a business name of Lumetrix/)
+    if (shared.abn === '') expect(line).not.toContain('ABN') // an empty ABN is never printed
+    for (const [path, doc] of pages) expect(doc, path).toContain(`<p class="legal-line">${line.replace(/&/g, '&amp;')}</p>`)
+  })
+
+  // E11: the security contact (RFC 9116) and the disclosure policy, engineering's page: in force, indexed, no draft note
+  it('serves security.txt at /.well-known/security.txt and /security.txt, pointing at /legal/security/', () => {
+    const txt = site.get('.well-known/security.txt')!
+    expect(site.get('security.txt')).toBe(txt)
+    expect(txt).toBe(securityTxt('owletly.com', builtAt))
+    expect(txt).toContain(`Contact: mailto:${SECURITY_EMAIL}\n`)
+    expect(txt).toContain('Expires: 2027-06-23T00:00:00Z\n') // six months after the build, never a year (RFC 9116 §2.5.5)
+    expect(txt).toContain('Canonical: https://owletly.com/.well-known/security.txt\n')
+    expect(txt).toContain(`Policy: https://owletly.com${SECURITY_PATH}\n`)
+    expect(txt).toContain('Preferred-Languages: en, bn\n')
+    expect(txt.endsWith('\n')).toBe(true)
+    expect(txt).not.toMatch(/<|&amp;/)
+    // the expiry rolls over the year and never carries a time of day
+    expect(securityTxt('owletly.test', new Date('2026-09-05T23:59:59Z'))).toContain('Expires: 2027-03-05T00:00:00Z\n')
+    expect(securityTxt('owletly.test', builtAt)).toContain('Canonical: https://owletly.test/.well-known/security.txt')
+    expect(pageFor(site, '/.well-known/security.txt')).toBe('.well-known/security.txt')
+  })
+
+  it('the disclosure policy page: linked from the footer and the legal index, indexed, no draft note, in scope every host of the Caddyfile', () => {
+    const sec = page('legal/security/index.html')
+    expect(sec).toContain('<h1>Security and responsible disclosure</h1>')
+    expect(sec).not.toContain('<aside class="draft"')
+    expect(sec).not.toContain('<meta name="robots" content="noindex">')
+    expect(sec).toContain(`<link rel="canonical" href="https://owletly.com${SECURITY_PATH}">`)
+    expect(sec).toContain(`href="mailto:${SECURITY_EMAIL}"`)
+    expect(sec).toContain('<a href="/.well-known/security.txt">')
+    // the scope list is the Caddyfile's host blocks (`{$OWLETLY_DOMAIN} {`, `app.{$OWLETLY_DOMAIN} {`, …), read from
+    // the repo so that a block added or removed at the edge fails here until render.ts follows
+    const caddyfile = readFileSync(new URL('../../../deploy/prod/caddy/Caddyfile', import.meta.url), 'utf8')
+    const caddyHosts = [...caddyfile.matchAll(/^((?:[a-z0-9-]+\.)?)\{\$OWLETLY_DOMAIN\} \{$/gm)].map((m) => `${m[1]}owletly.com`)
+    expect(caddyHosts.length).toBeGreaterThanOrEqual(10)
+    const listed = [...sec.matchAll(/<li><code>([a-z0-9.-]+)<\/code><\/li>/g)].map((m) => m[1])
+    expect(listed.sort()).toEqual([...caddyHosts].sort())
+    // the sentence about who may sign up lives on the landing page only, so the two never contradict each other
+    expect(visible(sec)).not.toMatch(/sign-up is open/i)
+    expect(visible(sec)).toMatch(/90 days/)
+    expect(visible(sec)).toMatch(/3 business days/)
+    for (const [path, doc] of pages) expect(doc, path).toContain(`<li><a href="${SECURITY_PATH}">Security</a></li>`)
+    expect(page('legal/index.html')).toContain(`<a href="${SECURITY_PATH}"><span class="doc-name">Security</span><span class="doc-sum">`)
+    expect(page('legal/index.html')).not.toMatch(new RegExp(`${SECURITY_PATH.replace(/\//g, '\\/')}"><span class="doc-name">Security</span><span class="badge">`))
+    // the hosts follow the site domain
+    const staging = renderSite({ legalDir, stylesheets: [], domain: 'owletly.test', builtAt })
+    expect(staging.get('legal/security/index.html')).toContain('<code>api.owletly.test</code>')
   })
 
   it('the landing: the brand promise, the five products with their colours and taglines, the waitlist by email', () => {

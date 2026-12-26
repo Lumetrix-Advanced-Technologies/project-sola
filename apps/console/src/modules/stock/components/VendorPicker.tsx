@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Building2, Search, X } from 'lucide-react'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { crm, crmKeys } from '@owletly/sdk/modules/crm'
 import { cn, useFieldControl } from '@owletly/ui'
+import { useCombobox } from '../../../lib/combobox'
 import { PERM, usePermissions } from '../lib/permissions'
 
 export interface VendorValue {
@@ -20,9 +21,8 @@ export function VendorPicker({ value, onChange, disabled, id, ...rest }: { value
   const canSearch = perms.can(PERM.crmRead)
   const [text, setText] = useState(value.name)
   const [q, setQ] = useState('')
-  const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(0)
-  const listId = useId()
+  const cb = useCombobox()
+  const { open, setOpen, active, listId } = cb
 
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 200)
@@ -36,31 +36,13 @@ export function VendorPicker({ value, onChange, disabled, id, ...rest }: { value
   })
   const list = results.data?.data ?? []
 
-  function pick(i: number) {
-    const c = list[i]
-    if (!c) return
+  function pick(c: (typeof list)[number]) {
     onChange({ contact_id: c.id, name: c.name })
     setText(c.name)
     setOpen(false)
   }
 
-  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setOpen(true)
-      setActive((a) => Math.min(list.length - 1, a + 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setActive((a) => Math.max(0, a - 1))
-    } else if (e.key === 'Enter' && open && list[active]) {
-      e.preventDefault()
-      pick(active)
-    } else if (e.key === 'Escape' && open) {
-      e.preventDefault()
-      e.stopPropagation()
-      setOpen(false)
-    }
-  }
+  const { input, option } = cb.bind(list, pick)
 
   return (
     <div className="relative min-w-0">
@@ -71,26 +53,17 @@ export function VendorPicker({ value, onChange, disabled, id, ...rest }: { value
       )}
       <input
         id={p.id}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
+        {...input}
         aria-invalid={p['aria-invalid']}
         aria-describedby={p['aria-describedby']}
-        aria-activedescendant={open && list[active] ? `${listId}-${list[active]!.id}` : undefined}
         disabled={disabled}
         value={text}
-        autoComplete="off"
         placeholder={canSearch ? 'Search suppliers in owlKEEPER' : 'Supplier name'}
         onChange={(e) => {
           setText(e.target.value)
-          setActive(0)
-          setOpen(true)
+          cb.typed()
           onChange({ contact_id: null, name: e.target.value })
         }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
-        onKeyDown={onKeyDown}
         className={cn(
           'h-8.5 w-full min-w-0 rounded-md border border-line-strong bg-surface pl-8.5 pr-8 text-sm text-fg shadow-xs outline-none placeholder:text-fg-faint',
           'focus-visible:border-[var(--stock-ink)] focus-visible:ring-3 focus-visible:ring-[var(--stock-season)]/20 disabled:opacity-70',
@@ -123,14 +96,7 @@ export function VendorPicker({ value, onChange, disabled, id, ...rest }: { value
             list.map((c, i) => (
               <li
                 key={c.id}
-                id={`${listId}-${c.id}`}
-                role="option"
-                aria-selected={i === active}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  pick(i)
-                }}
-                onMouseEnter={() => setActive(i)}
+                {...option(c, i)}
                 className={cn('flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5', i === active && 'bg-surface-2')}
               >
                 <span className="min-w-0">

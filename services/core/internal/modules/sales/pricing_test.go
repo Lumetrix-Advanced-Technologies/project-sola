@@ -8,6 +8,8 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func ps(inclusive bool) pricingSettings {
@@ -131,9 +133,7 @@ func TestComputePricing(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := computePricing(tc.in)
-			if err != nil {
-				t.Fatalf("computePricing: %v", err)
-			}
+			must.NoErr(t, err, "computePricing")
 			got := []int64{p.ItemsTotal, p.Subtotal, p.Discount, p.Tax, p.Delivery, p.Total}
 			want := []int64{tc.items, tc.subtotal, tc.discount, tc.tax, tc.delivery, tc.total}
 			names := []string{"items", "subtotal", "discount", "tax", "delivery", "total"}
@@ -202,9 +202,7 @@ func TestComputePricingRejects(t *testing.T) {
 
 func TestVoucherDiscountIsCappedAtItems(t *testing.T) {
 	p, err := computePricing(pricingInput{Lines: []priceLineInput{line(1000, 1, 0, 0)}, VoucherDiscount: 5000, Settings: ps(true), District: "Dhaka"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p.Discount != 1000 || p.Total != 7000 {
 		t.Fatalf("voucher not capped: %+v", p)
 	}
@@ -212,9 +210,7 @@ func TestVoucherDiscountIsCappedAtItems(t *testing.T) {
 
 func TestPaidAndDue(t *testing.T) {
 	p, err := computePricing(pricingInput{Lines: []priceLineInput{line(100000, 1, 0, 0)}, Paid: 7000, Settings: ps(true), District: "Dhaka"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p.Paid != 7000 || p.Due != 100000 {
 		t.Fatalf("paid/due = %d/%d", p.Paid, p.Due)
 	}
@@ -290,8 +286,8 @@ func TestSeedPlan(t *testing.T) {
 	}
 	// crm's coordination key (crm.md §4.1): contact NN → +880 <op> 115000 NN
 	for n, want := range map[int]string{1: "+8801711500001", 2: "+8801811500002", 6: "+8801311500006", 34: "+8801511500034"} {
-		if got := seedPhone(n); got != want {
-			t.Errorf("seedPhone(%d) = %s, want %s", n, got, want)
+		if got := seed.Phone(n); got != want {
+			t.Errorf("seed.Phone(%d) = %s, want %s", n, got, want)
 		}
 	}
 	if risky != 4 {
@@ -328,5 +324,20 @@ func TestMerchantShippingPricing(t *testing.T) {
 		if p.Delivery != c.delivery || p.Total != c.total || p.Zone != c.zone {
 			t.Errorf("%s: delivery %d total %d zone %s, want %d %d %s", c.name, p.Delivery, p.Total, p.Zone, c.delivery, c.total, c.zone)
 		}
+	}
+}
+
+// Stock B7: counter sales and orders keyed in for a branch are priced at their branch; the online channels never are.
+func TestPricingBranch(t *testing.T) {
+	b := uuid.MustParse("00000000-0000-7000-8000-0000000000b1")
+	for _, ch := range contracts.Channels {
+		got := pricingBranch(ch, b)
+		want := ch == contracts.ChannelPOS || ch == contracts.ChannelManual
+		if (got != nil) != want || (got != nil && *got != b) {
+			t.Errorf("pricingBranch(%s) = %v, want branch %v", ch, got, want)
+		}
+	}
+	if pricingBranch(contracts.ChannelPOS, uuid.Nil) != nil {
+		t.Error("a nil branch prices nothing at a branch")
 	}
 }

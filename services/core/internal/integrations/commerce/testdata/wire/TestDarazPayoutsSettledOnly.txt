@@ -1,0 +1,10 @@
+# TestDarazPayoutsSettledOnly: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /rest/finance/payout/status/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&created_after=2026-11-30&sign=E2ECCA4DFF003FBD1B12619BA8846FB193D224B03AEEEC45DC1773E91B86522D&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/finance/payout/status/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&created_after=2026-12-04&sign=B1996B45153B5E139750BD57E5A2D4D9CEB38B4865E8B1A63D9BF369D271B6AF&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1

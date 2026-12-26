@@ -14,13 +14,12 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifest(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(m))
 	if m.ID != "edu" || m.Product != "edu" || m.Color != "#1D85C4" || m.Tier != module.TierSuite || !strings.HasPrefix(m.Name, "owlEDU") {
 		t.Fatalf("manifest identity %+v", m)
 	}
@@ -65,8 +64,8 @@ func TestManifest(t *testing.T) {
 	if !slices.Equal(m.Publishes, []string{EventLessonCompleted, EventCourseCompleted}) {
 		t.Fatalf("publishes %v", m.Publishes)
 	}
-	for k, v := range settingsDefaults() {
-		if _, ok := settingsSchema["properties"].(map[string]any)[k]; !ok {
+	for k, v := range m.Settings.Defaults {
+		if _, ok := m.Settings.Schema["properties"].(map[string]any)[k]; !ok {
 			t.Errorf("default %s=%v has no schema property", k, v)
 		}
 	}
@@ -189,9 +188,7 @@ func TestGradeQuiz(t *testing.T) {
 
 func TestPublicQuizHidesAnswers(t *testing.T) {
 	raw, err := json.Marshal(publicQuiz(quizFixture()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s := string(raw)
 	if strings.Contains(s, `"answer"`) || strings.Contains(s, "explain") || strings.Contains(s, "because") || !strings.Contains(s, `"prompt_bn"`) {
 		t.Fatalf("public quiz leaks or loses fields: %s", s)

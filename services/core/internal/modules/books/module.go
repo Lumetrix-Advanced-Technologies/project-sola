@@ -6,7 +6,8 @@
 // books.mark_entry_reversed), nothing posts into a locked period. Go validates the same rules first so callers
 // get clean problem codes.
 //
-// Ports provided: contracts.Ledger, contracts.Invoicing, contracts.PaymentRefunds (connect, 2026-12-04), contracts.TaxRegimes (country-locked tax, tax.go). Events: event catalog §3.6 (published) and §4
+// Ports provided: contracts.Ledger, contracts.Invoicing, contracts.PaymentRefunds (connect, 2026-12-04), contracts.TaxRegimes (country-locked tax, tax.go),
+// contracts.PaymentStatements (pos, public beta B5: the payments a statement line confirmed). Events: event catalog §3.6 (published) and §4
 // (consumed). Module doc: kb/architecture/modules/books.md.
 package books
 
@@ -74,7 +75,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermSettings, Description: "Manage the chart of accounts, taxes and exchange rates"},
 			{Key: PermPeriodLock, Description: "Lock and reopen accounting periods"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagMultiCurrency, Description: "Allow documents and entries in foreign currencies (converted at books.fx_rates)", Default: false},
 			{Key: FlagBankReconcilation, Description: "Bank/wallet statement import and reconciliation", Default: true},
@@ -121,8 +122,9 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	p := &portImpl{s: m.svc}
 	ports.ProvideAs[contracts.Ledger](d.Ports, ModuleID, p)
 	ports.ProvideAs[contracts.Invoicing](d.Ports, ModuleID, p)
-	ports.ProvideAs[contracts.PaymentRefunds](d.Ports, ModuleID, p) // connect: a channel paid the buyer back (2026-12-04)
-	ports.ProvideAs[contracts.OrderCredits](d.Ports, ModuleID, p)   // connect: a channel lowered an invoiced order (2026-12-05)
+	ports.ProvideAs[contracts.PaymentRefunds](d.Ports, ModuleID, p)    // connect: a channel paid the buyer back (2026-12-04)
+	ports.ProvideAs[contracts.OrderCredits](d.Ports, ModuleID, p)      // connect: a channel lowered an invoiced order (2026-12-05)
+	ports.ProvideAs[contracts.PaymentStatements](d.Ports, ModuleID, p) // pos: counter receipts a statement confirmed (B5)
 	ports.ProvideAs[contracts.TaxRegimes](d.Ports, ModuleID, taxPort{s: m.svc})
 	if d.Jobs != nil {
 		d.Jobs.Register(JobIntegrityDaily, m.svc.integrityJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
@@ -199,7 +201,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 func (m *Module) Health(ctx context.Context) module.Health {
 	h := module.Health{Status: module.HealthOK, Details: map[string]any{}}
 	if m.svc == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	h.Details["ledger_port"] = ports.Has[contracts.Ledger](m.deps.Ports)
 	h.Details["invoicing_port"] = ports.Has[contracts.Invoicing](m.deps.Ports)

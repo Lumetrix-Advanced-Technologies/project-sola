@@ -17,26 +17,37 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
+
+// Tier is one of the tiers below.
+type Tier = string
 
 // Tiers.
 const (
-	TierPlatform  = "platform"  // identity, ops — always on, exempt from tenant enablement
-	TierCore      = "core"      // books, stock, crm, sales
-	TierSuite     = "suite"     // closer, checkout, shield, live, pulse, edu
-	TierExtension = "extension" // try, play
+	TierPlatform  Tier = "platform"  // identity, ops — always on, exempt from tenant enablement
+	TierCore      Tier = "core"      // books, stock, crm, sales
+	TierSuite     Tier = "suite"     // closer, checkout, shield, live, pulse, edu
+	TierExtension Tier = "extension" // try, play
 )
+
+// ActionScope is one of the action scopes below.
+type ActionScope = string
 
 // Action scopes.
 const (
-	ScopeTenant = "tenant" // ActionCall.TenantID is required
-	ScopeGlobal = "global" // ActionCall.TenantID is nil
+	ScopeTenant ActionScope = "tenant" // ActionCall.TenantID is required
+	ScopeGlobal ActionScope = "global" // ActionCall.TenantID is nil
 )
 
 // Health statuses.
@@ -59,7 +70,7 @@ type Permission struct {
 // satisfy it. Ops edits settings globally or per tenant; every write is
 // validated against Schema.
 type SettingsSpec struct {
-	Schema   map[string]any `json:"schema"`
+	Schema   map[string]any `json:"schema" ts:"JsonSchema"`
 	Defaults map[string]any `json:"defaults"`
 }
 
@@ -77,9 +88,37 @@ type ActionSpec struct {
 	Key         string         `json:"key"`
 	Title       string         `json:"title"`
 	Description string         `json:"description"`
-	InputSchema map[string]any `json:"input_schema,omitempty"`
+	InputSchema map[string]any `json:"input_schema,omitempty" ts:"JsonSchema"`
 	Dangerous   bool           `json:"dangerous"`
-	Scope       string         `json:"scope"` // "tenant" | "global"
+	Scope       ActionScope    `json:"scope"` // "tenant" | "global"
+}
+
+// ObjectSchema is the JSON Schema of an action's input: an object of props with no other member, required naming the
+// members it must have (none when empty).
+func ObjectSchema(required []any, props map[string]any) map[string]any {
+	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+// NotInitialised is the Health of a module asked before its Init ran.
+func NotInitialised() Health {
+	return Health{Status: HealthDown, Details: map[string]any{"error": "not initialised"}}
+}
+
+// PingDB records the database in a Health's details: "ok", or the error of a ping that did not answer within 2 s
+// (false: the module is down).
+func PingDB(ctx context.Context, database *db.DB, details map[string]any) bool {
+	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := database.Ping(pctx); err != nil {
+		details["db"] = err.Error()
+		return false
+	}
+	details["db"] = "ok"
+	return true
 }
 
 // Manifest describes a module (contract §4). Everything an operator may need
@@ -91,7 +130,7 @@ type Manifest struct {
 	Tagline      string       `json:"tagline"`
 	Color        string       `json:"color"`   // brand hex
 	Version      string       `json:"version"` // semver of the module
-	Tier         string       `json:"tier"`    // platform | core | suite | extension
+	Tier         Tier         `json:"tier"`    // platform | core | suite | extension
 	DependsOn    []string     `json:"depends_on"`
 	Permissions  []Permission `json:"permissions"`
 	Settings     SettingsSpec `json:"settings"`
@@ -182,6 +221,17 @@ type AlphaPurger interface {
 	PurgeAlpha(ctx context.Context, dryRun bool) (map[string]int64, error)
 }
 
+// LiveEpochStarter brings a module's PLATFORM-WIDE state into the live epoch (optional capability; ADR-0026 §1): it
+// runs once, the moment a database becomes live — the first migrate of a fresh data plane born live (app.Migrate, in
+// the transaction that writes the epoch marker, on the owner connection, before any module is initialised) and a
+// completed in-place graduation (`owletly alpha graduate --confirm`, in the transaction of the run-once marker). It
+// must work from tx alone (no Deps) and be idempotent. It returns counts per kind of change, which graduation reports
+// and audits. Example: shield switches shield.network_sharing off unless the shopper notice the pages show is recorded
+// as current (D-1686).
+type LiveEpochStarter interface {
+	StartLiveEpoch(ctx context.Context, tx pgx.Tx) (map[string]int64, error)
+}
+
 // ActionCall is one invocation of a manifest action.
 type ActionCall struct {
 	Key      string          `json:"key"`
@@ -189,6 +239,18 @@ type ActionCall struct {
 	Input    json.RawMessage `json:"input,omitempty"`
 	Actor    audit.Actor     `json:"actor"`
 	Confirm  bool            `json:"confirm"`
+}
+
+// TenantScoped is the workspace of an action that runs per workspace (400 tenant_required for a call without one),
+// and ctx with the call's actor, so the module's own audit names whoever invoked it.
+func (c ActionCall) TenantScoped(ctx context.Context) (context.Context, uuid.UUID, error) {
+	if c.TenantID == nil {
+		return ctx, uuid.Nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
+	}
+	if c.Actor.Type != "" {
+		ctx = audit.WithActor(ctx, c.Actor)
+	}
+	return ctx, *c.TenantID, nil
 }
 
 // DecodeInput unmarshals Input into dst (no-op when Input is empty).
@@ -201,6 +263,12 @@ func (c ActionCall) DecodeInput(dst any) error {
 
 // Health is a module health report.
 type Health struct {
-	Status  string         `json:"status"` // ok | degraded | down
+	Status  string         `json:"status" ts:"HealthStatus"` // ok | degraded | down
 	Details map[string]any `json:"details,omitempty"`
+}
+
+// SettingsOf is the SettingsSpec a module's settings struct T declares in its fields' tags (settings.Describe).
+func SettingsOf[T any](opts ...settings.Option) SettingsSpec {
+	schema, defaults := settings.Describe[T](opts...)
+	return SettingsSpec{Schema: schema, Defaults: defaults}
 }

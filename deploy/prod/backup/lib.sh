@@ -32,3 +32,7 @@ COUNTS_SQL="SELECT n.nspname || '.' || c.relname, (xpath('/row/c/text()', query_
 # Tables with row-level security enabled and forced (ADR-0003): the restore must keep exactly these.
 RLS_SQL="SELECT n.nspname || '.' || c.relname || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity ORDER BY 1;"
 EXT_SQL="SELECT extname FROM pg_extension ORDER BY 1;"
+
+# point-in-time recovery: pgBackRest's settings from OWLETLY_PITR_* (pitr_on, pitr_env, pgbr, pitr_info, …)
+# shellcheck source=pitr.sh
+. "$(dirname "${BASH_SOURCE[0]}")/pitr.sh"

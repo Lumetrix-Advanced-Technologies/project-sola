@@ -12,6 +12,7 @@ import {
   PackageCheck,
   Send,
   Trash2,
+  Truck,
   Undo2,
   Unlock,
   type LucideIcon,
@@ -28,6 +29,7 @@ import type {
   PurchaseOrderState,
   ReservationState,
   Tracking,
+  TransferState,
 } from '@owletly/sdk/modules/stock'
 
 export interface StateMeta {
@@ -67,6 +69,8 @@ export const STOCK_PROBLEM: Record<string, string> = {
   currency_mismatch: 'One operation can only use one currency.',
   serial_in_stock: 'That serial number is already in stock.',
   feature_disabled: 'This feature is turned off for the workspace.',
+  transfer_state: 'This transfer has already moved on (sent, received or cancelled). Reload it to see where it is.',
+  branch_forbidden: 'That branch is outside your branches.',
   module_killed: 'Stock is paused by the operations team. Nothing is lost; it resumes shortly.',
 }
 
@@ -131,6 +135,13 @@ export const PO_STATE: Record<PurchaseOrderState, StateMeta> = {
   cancelled: { label: 'Cancelled', tone: 'neutral', icon: CircleDashed },
 }
 
+export const TRANSFER_STATE: Record<TransferState, StateMeta> = {
+  requested: { label: 'Requested', tone: 'neutral', icon: FilePen },
+  dispatched: { label: 'In transit', tone: 'info', icon: Truck },
+  received: { label: 'Received', tone: 'ok', icon: CircleCheck },
+  cancelled: { label: 'Cancelled', tone: 'neutral', icon: CircleDashed },
+}
+
 export const PO_ORIGIN: Record<string, string> = { manual: 'Manual', reorder: 'Reorder rule', import: 'Import', seed: 'Demo data' }
 
 /** Where a hold came from, from its ref prefix ("order:…", "live:…", anything else = manual). */
@@ -151,4 +162,20 @@ export function shortRef(ref: string): string {
   if (m) return m[2] ? `Order ${m[1]} return ${m[2]}` : `Order ${m[1]}`
   if (ref.startsWith('live:')) return `Live ${ref.slice(5, 22)}`
   return ref
+}
+
+/**
+ * The product form's tax field, named by the workspace's country-locked regime (books §3.9): Bangladesh VAT with the
+ * NBR's Mushak 6.3 form, Australian GST, a plain "Tax" elsewhere or until /me has answered (BUG-1067: every workspace
+ * used to read "VAT … for invoices and Mushak 6.3").
+ */
+export function taxField(country: string | undefined): { label: string; help: string } {
+  switch ((country ?? '').toUpperCase()) {
+    case 'BD':
+      return { label: 'VAT', help: 'Percent, for invoices and Mushak 6.3.' }
+    case 'AU':
+      return { label: 'GST', help: 'Percent, for tax invoices.' }
+    default:
+      return { label: 'Tax', help: 'Percent, for invoices.' }
+  }
 }

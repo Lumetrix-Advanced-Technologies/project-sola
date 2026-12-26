@@ -6,6 +6,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // notify.send_test answers with the outcome it recorded: an SMS through the simulator route is "simulated" by
@@ -15,9 +16,7 @@ func TestSendTestReportsTheRecordedOutcome(t *testing.T) {
 	h := newHarness(t)
 	res, err := h.env.Deps.Platform.Registry.Invoke(h.ctx, module.ActionCall{Key: ActionSendTest, Actor: audit.System("ops-test"),
 		Input: json.RawMessage(`{"channel":"sms","to":"+8801712345671"}`)}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out := res.(map[string]any)
 	if out["status"] != StatusSimulated || out["provider"] != "simulator" || out["left_the_server"] != false {
 		t.Fatalf("send_test answered %v, want status simulated by the simulator", out)

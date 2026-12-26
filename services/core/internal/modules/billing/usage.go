@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -20,13 +21,14 @@ import (
 
 // Usage counters with warn-first limits (founders' P2-14, D-1059; alpha-plan P2a "usage counters (warn first, enforce
 // with the first paid plans)"; billing.md §3.11.8). The limits are published per plan and per module
-// (Entitlements.Limits: seats, orders_per_month, ai_conversations, shield_checks) and COUNTED by the module that owns
-// the data — identity (seats), sales (orders), shield (checks), closer (AI conversations) — through
+// (Entitlements.Limits: seats, orders_per_month, ai_conversations, shield_checks, locations, pos_outlets) and COUNTED by
+// the module that owns the data — identity (seats), sales (orders), shield (checks), closer (AI conversations), stock
+// (locations), pos (POS outlets) — through
 // contracts.UsageCounter, an optional extension of the port each already provides. Billing only compares:
 //
-//   - GET /v1/billing/usage shows each limit's use this month (the workspace's time zone; seats now), its limit
-//     (absent = unlimited) and a state: ok | near (at or above usage.warn_percent) | over | unlimited | unknown (the
-//     counting module is not running or failed: never a guess).
+//   - GET /v1/billing/usage shows each limit's use this month (the workspace's time zone; seats, locations and POS outlets now), its limit
+//     (absent = unlimited) and a state: ok | near (at or above usage.warn_percent; never for POS outlets, noNearWarning)
+//     | over | unlimited | unknown (the counting module is not running or failed: never a guess).
 //   - Job billing.usage_check (hourly) tells the owner in billing's notices when a limit is near and when it is
 //     exceeded, once per limit, level and month (setting usage.notify).
 //   - NOTHING IS REFUSED: enforcement comes with the first paid plans (P2-14 recommendation); the view says
@@ -38,35 +40,25 @@ const JobUsage = "billing.usage_check"
 // UsageInterval is how often the usage check runs.
 const UsageInterval = time.Hour
 
+// UsageState is one of the usage states below.
+type UsageState = string
+
 // Usage states.
 const (
-	UsageOK        = "ok"
-	UsageNear      = "near"      // at or above usage.warn_percent of the limit
-	UsageOver      = "over"      // above the limit (warned; never refused while limits are not enforced)
-	UsageUnlimited = "unlimited" // no limit: the key is absent from the entitlements
-	UsageUnknown   = "unknown"   // the counting module is not running, or its count failed
+	UsageOK        UsageState = "ok"
+	UsageNear      UsageState = "near"      // at or above usage.warn_percent of the limit
+	UsageOver      UsageState = "over"      // above the limit (warned; never refused while limits are not enforced)
+	UsageUnlimited UsageState = "unlimited" // no limit: the key is absent from the entitlements
+	UsageUnknown   UsageState = "unknown"   // the counting module is not running, or its count failed
 )
 
 // UsageSettings is billing's settings object "usage".
 type UsageSettings struct {
 	// WarnPercent: the owner is warned when a limit's use reaches this share of it (default 80).
-	WarnPercent int `json:"warn_percent"`
+	WarnPercent int `json:"warn_percent" min:"1" max:"100" default:"80" doc:"The owner is warned when a limit's use reaches this share of it (percent)."`
 	// Notify: notices to the owner when a limit is near or exceeded (default true). Off: the counts are still shown.
-	Notify bool `json:"notify"`
+	Notify bool `json:"notify" default:"true" doc:"Tell the owner in billing's notices when a limit is near and when it is exceeded (once per limit, level and month)."`
 }
-
-func usageSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-		"description": "Usage of the plan and module limits (seats, orders, AI conversations, shield checks; P2-14): counted by the modules that own the data and WARNED about, never enforced yet.",
-		"properties": map[string]any{
-			"warn_percent": map[string]any{"type": "integer", "minimum": 1, "maximum": 100,
-				"description": "The owner is warned when a limit's use reaches this share of it (percent)."},
-			"notify": map[string]any{"type": "boolean",
-				"description": "Tell the owner in billing's notices when a limit is near and when it is exceeded (once per limit, level and month)."},
-		}}
-}
-
-func usageDefaults() map[string]any { return map[string]any{"warn_percent": 80, "notify": true} }
 
 func (u UsageSettings) warnPercent() int {
 	if u.WarnPercent <= 0 || u.WarnPercent > 100 {
@@ -79,14 +71,14 @@ func (u UsageSettings) warnPercent() int {
 type UsageItem struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
-	// Period: month (counted from the start of the month in the workspace's time zone) or now (seats).
-	Period string `json:"period"`
+	// Period: month (counted from the start of the month in the workspace's time zone) or now (seats, locations, POS outlets).
+	Period string `json:"period" ts:"'month' | 'now'"`
 	Used   int64  `json:"used"`
 	// Limit is absent when unlimited.
 	Limit *int64 `json:"limit,omitempty"`
 	// Percent is Used / Limit (floor; 0 when unlimited or unknown).
-	Percent int    `json:"percent"`
-	State   string `json:"state"`
+	Percent int        `json:"percent"`
+	State   UsageState `json:"state"`
 }
 
 // UsageView answers GET /v1/billing/usage.
@@ -107,7 +99,15 @@ var usageKeys = []struct{ key, label, period string }{
 	{LimitOrdersPerMonth, "Orders this month", "month"},
 	{LimitAIConversations, "AI conversations this month", "month"},
 	{LimitShieldChecks, "Shield checks this month", "month"},
+	{LimitLocations, "Branches and warehouses", "now"},
+	{LimitPOSOutlets, "POS outlets", "now"},
 }
+
+// noNearWarning are the limits whose use is never "near": a POS outlet is opened deliberately, one shop at a time, and
+// bought one by one (ERP Pro includes one), so a workspace running the outlets it has is using its plan, not running
+// out of it (track B9 review). It is ok up to the limit, at 100 %, and over (warned) once an outlet past it has a
+// register.
+var noNearWarning = map[string]bool{LimitPOSOutlets: true}
 
 // usageCounter resolves the module that counts key (nil when it is not running or does not count).
 func (s *service) usageCounter(key string) contracts.UsageCounter {
@@ -122,6 +122,10 @@ func (s *service) usageCounter(key string) contracts.UsageCounter {
 		impl, err = ports.Get[contracts.Risk](s.d.Ports)
 	case LimitAIConversations:
 		impl, err = ports.Get[contracts.Messenger](s.d.Ports)
+	case LimitLocations:
+		impl, err = ports.Get[contracts.Branches](s.d.Ports)
+	case LimitPOSOutlets:
+		impl, err = ports.Get[contracts.POSDays](s.d.Ports)
 	}
 	if err != nil || impl == nil {
 		return nil
@@ -209,6 +213,9 @@ func (s *service) usage(ctx context.Context, tenantID uuid.UUID) (UsageView, err
 		}
 		it.Used = n
 		it.State, it.Percent = usageState(n, it.Limit, v.WarnPercent)
+		if it.State == UsageNear && noNearWarning[k.key] {
+			it.State = UsageOK // all of what was bought in use: told only when one more goes past it
+		}
 		v.Items = append(v.Items, it)
 	}
 	return v, nil
@@ -216,15 +223,7 @@ func (s *service) usage(ctx context.Context, tenantID uuid.UUID) (UsageView, err
 
 // getUsage is GET /v1/billing/usage (read: owner, admin, accountant).
 func (m *Module) getUsage(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.usage(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.usage)
 }
 
 // Usage is a port extension (asserted by callers: ops, the modules that will enforce): a workspace's usage view.
@@ -244,20 +243,10 @@ func (s *service) runUsageJob(ctx context.Context, _ jobs.Job) error {
 	}
 	var tenants []uuid.UUID
 	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id FROM billing.subscriptions WHERE status IN ('trialing','active','past_due','grace')
+		var err error
+		tenants, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM billing.subscriptions WHERE status IN ('trialing','active','past_due','grace')
 			ORDER BY tenant_id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			tenants = append(tenants, id)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		return err
 	}

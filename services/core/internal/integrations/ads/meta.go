@@ -4,16 +4,11 @@ package ads
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math/big"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -72,35 +67,7 @@ const (
 	maxSpendDays = 93
 )
 
-var (
-	graphVersionRe = regexp.MustCompile(`^v[0-9]{1,2}\.[0-9]{1,2}$`)
-	adAccountRe    = regexp.MustCompile(`^(act_)?[0-9]{5,20}$`)
-)
-
-// ValidGraphVersion reports whether v looks like a Graph API version ("v21.0").
-func ValidGraphVersion(v string) bool { return graphVersionRe.MatchString(v) }
-
-// ValidGraphBase reports whether base is an acceptable Graph API base URL: https, or http only for
-// loopback hosts (tests, local mocks).
-func ValidGraphBase(base string) bool {
-	u, err := url.Parse(base)
-	if err != nil || u.Host == "" || u.RawQuery != "" || u.User != nil {
-		return false
-	}
-	if u.Scheme == "https" {
-		return true
-	}
-	if u.Scheme == "http" {
-		host := u.Hostname()
-		if host == "localhost" {
-			return true
-		}
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			return true
-		}
-	}
-	return false
-}
+var adAccountRe = regexp.MustCompile(`^(act_)?[0-9]{5,20}$`)
 
 // NormalizeAccountID turns "123456789" or "act_123456789" into "act_123456789". Simulator and demo
 // account ids ("act_dt_demo") are passed through by callers that do not need the live format; use
@@ -127,7 +94,7 @@ type meta struct {
 }
 
 func init() {
-	Register(MetaName, newMeta)
+	Adapters.Register(MetaName, newMeta)
 }
 
 func newMeta(cfg ikit.Config) (Provider, error) {
@@ -135,33 +102,17 @@ func newMeta(cfg ikit.Config) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &meta{token: token, http: cfg.HTTP, log: cfg.Log, clk: cfg.Clock,
-		base:      strings.TrimRight(strings.TrimSpace(cfg.Credentials[CredGraphBase]), "/"),
-		version:   strings.TrimSpace(cfg.Credentials[CredGraphVersion]),
+	base, version, err := metaapi.Endpoint(MetaName, cfg.Credentials[CredGraphBase], cfg.BaseURL, cfg.Credentials[CredGraphVersion], DefaultGraphVersion, "v21.0")
+	if err != nil {
+		return nil, err
+	}
+	m := &meta{token: token, http: cfg.HTTP, log: cfg.Log, clk: cfg.ClockOrReal(), base: base, version: version,
 		appSecret: strings.TrimSpace(cfg.Credentials[CredAppSecret])}
-	if cfg.BaseURL != "" {
-		m.base = strings.TrimRight(cfg.BaseURL, "/")
-	}
-	if m.base == "" {
-		m.base = DefaultGraphBase
-	}
-	if m.version == "" {
-		m.version = DefaultGraphVersion
-	}
-	if !ValidGraphBase(m.base) {
-		return nil, ikit.NotConfigured(MetaName, "graph_api_base must be an https URL")
-	}
-	if !ValidGraphVersion(m.version) {
-		return nil, ikit.NotConfigured(MetaName, "graph_api_version must look like v21.0")
-	}
 	if m.http == nil {
 		m.http = ikit.DefaultHTTPClient()
 	}
 	if m.log == nil {
 		m.log = slog.Default()
-	}
-	if m.clk == nil {
-		m.clk = clock.Real{}
 	}
 	return m, nil
 }
@@ -173,9 +124,7 @@ func (m *meta) proof() string {
 	if m.appSecret == "" {
 		return ""
 	}
-	h := hmac.New(sha256.New, []byte(m.appSecret))
-	h.Write([]byte(m.token))
-	return hex.EncodeToString(h.Sum(nil))
+	return metaapi.Proof(m.appSecret, m.token)
 }
 
 func (m *meta) get(ctx context.Context, path string, q url.Values, out any) error {
@@ -183,67 +132,37 @@ func (m *meta) get(ctx context.Context, path string, q url.Values, out any) erro
 		q.Set("appsecret_proof", p)
 	}
 	u := m.base + "/" + m.version + "/" + strings.TrimLeft(path, "/") + "?" + q.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	return m.send(ctx, ikit.Request{Method: http.MethodGet, URL: u}, 8<<20, out)
+}
+
+// send sends one Graph call with the token in the Authorization header and decodes its answer into out.
+func (m *meta) send(ctx context.Context, r ikit.Request, limit int64, out any) error {
+	r.Accept, r.Header = ikit.JSONType, map[string]string{"Authorization": "Bearer " + m.token}
+	req, err := ikit.NewRequest(ctx, r)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+m.token)
-	req.Header.Set("Accept", "application/json")
-	resp, err := m.http.Do(req)
+	resp, err := ikit.Do(m.http, req, limit)
 	if err != nil {
-		return ikit.Unavailable(MetaName, redactURLError(err))
+		return ikit.Unavailable(MetaName, ikit.RedactURL(err))
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return ikit.Unavailable(MetaName, err)
+	if resp.ReadErr != nil {
+		return ikit.Unavailable(MetaName, resp.ReadErr)
 	}
-	if resp.StatusCode >= 300 {
-		return mapGraphError(resp.StatusCode, body)
+	if resp.Status >= 300 {
+		return mapGraphError(resp.Status, resp.Body)
 	}
-	if err := json.Unmarshal(body, out); err != nil {
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable(MetaName, fmt.Errorf("unexpected response: %w", err))
 	}
 	return nil
 }
 
-// redactURLError drops the URL (it may carry appsecret_proof) from transport errors.
-func redactURLError(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return fmt.Errorf("%s request failed: %w", ue.Op, ue.Err)
-	}
-	return err
-}
-
-type graphError struct {
-	Error struct {
-		Message      string `json:"message"`
-		Type         string `json:"type"`
-		Code         int    `json:"code"`
-		ErrorSubcode int    `json:"error_subcode"`
-		FBTraceID    string `json:"fbtrace_id"`
-	} `json:"error"`
-}
-
 // mapGraphError turns a Graph error envelope into an apperr, or a retryable ikit.Unavailable for
 // outages and rate limits. The access token never appears in the result.
 func mapGraphError(status int, body []byte) error {
-	var ge graphError
-	_ = json.Unmarshal(body, &ge)
-	e := ge.Error
-	msg := strings.TrimSpace(e.Message)
-	if msg == "" {
-		msg = http.StatusText(status)
-	}
-	detail := fmt.Sprintf("meta ads: %s (code %d", msg, e.Code)
-	if e.ErrorSubcode != 0 {
-		detail += fmt.Sprintf("/%d", e.ErrorSubcode)
-	}
-	if e.FBTraceID != "" {
-		detail += ", trace " + e.FBTraceID
-	}
-	detail += ")"
+	e := metaapi.DecodeGraphError(body)
+	detail := e.Detail("meta ads", status)
 	switch {
 	case status >= 500, status == http.StatusTooManyRequests,
 		// 1/2 temporary issue, 4/17/32/613 call-volume limits, 80000-80014 Marketing API business-use-case limits
@@ -430,23 +349,11 @@ func ParseMinor(s, currency string) (int64, error) {
 	if !ok {
 		return 0, fmt.Errorf("not a decimal number")
 	}
-	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(money.Exponent(currency))), nil)
-	r.Mul(r, new(big.Rat).SetInt(scale))
-	num, den := r.Num(), r.Denom()
-	q, rem := new(big.Int).QuoRem(num, den, new(big.Int))
-	twice := new(big.Int).Abs(rem)
-	twice.Lsh(twice, 1)
-	if c := twice.Cmp(den); c > 0 || (c == 0 && q.Bit(0) == 1) {
-		if num.Sign() < 0 {
-			q.Sub(q, big.NewInt(1))
-		} else {
-			q.Add(q, big.NewInt(1))
-		}
-	}
-	if !q.IsInt64() {
+	v, ok := money.RatMinor(r, currency)
+	if !ok {
 		return 0, fmt.Errorf("amount too large")
 	}
-	return q.Int64(), nil
+	return v, nil
 }
 
 // MapStatus normalises a Meta (effective) status to active | paused | archived.

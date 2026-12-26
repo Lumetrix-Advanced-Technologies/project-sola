@@ -6,6 +6,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/checkout"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // The seller on the shopper's checkout page is the business owner (D-587, founders 2026-12-03): a store that never set
@@ -19,7 +20,7 @@ func TestCheckoutPageNamesTheBusinessOwnerAsSeller(t *testing.T) {
 	page := func() checkout.PublicMerchant {
 		t.Helper()
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-		return mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200).Merchant
+		return testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200).Merchant
 	}
 	if m := page(); m.Name != "Rupa Boutique" || m.Initials != "RB" {
 		t.Fatalf("no merchant_name: the workspace's name is the seller, got %+v", m)

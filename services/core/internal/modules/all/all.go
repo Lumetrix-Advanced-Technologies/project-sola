@@ -19,7 +19,9 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/notify"
 	"github.com/patihash/owletly/core/internal/modules/ops"
 	"github.com/patihash/owletly/core/internal/modules/payments"
+	"github.com/patihash/owletly/core/internal/modules/pilot"
 	"github.com/patihash/owletly/core/internal/modules/play"
+	"github.com/patihash/owletly/core/internal/modules/pos"
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/modules/shield"
@@ -48,5 +50,7 @@ func Modules() []module.Module {
 		edu.New(),
 		connect.New(),
 		notify.New(),
+		pos.New(),
+		pilot.New(),
 	}
 }

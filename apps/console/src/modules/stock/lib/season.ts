@@ -2,8 +2,8 @@
  * Season months are a SET of months 1–12 evaluated in the tenant's pricing time zone (Asia/Dhaka). Wrap-around is
  * just membership: Nov–Feb is {11, 12, 1, 2}. These helpers turn a set into readable runs ("Nov–Feb") and back.
  */
-export const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
-export const MONTHS_LONG = [
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+const MONTHS_LONG = [
   'January',
   'February',
   'March',
@@ -32,7 +32,7 @@ export function normalizeMonths(months: readonly number[] | null | undefined): n
 }
 
 /** The month after m (Dec → Jan). */
-export function nextMonth(m: number): number {
+function nextMonth(m: number): number {
   return (m % 12) + 1
 }
 
@@ -79,11 +79,6 @@ export function formatOffSeason(months: readonly number[] | null | undefined): s
   return formatSeason(off)
 }
 
-/** Does any run cross December → January? (The picker draws it as one arc.) */
-export function wrapsYear(months: readonly number[] | null | undefined): boolean {
-  return seasonRuns(months).some(([a, b]) => a > b)
-}
-
 /** Months from `from` (inclusive) until the season starts again: 0 when in season, null when never. */
 export function monthsUntilSeason(months: readonly number[] | null | undefined, from: number): number | null {
   const set = new Set(normalizeMonths(months))
@@ -94,25 +89,6 @@ export function monthsUntilSeason(months: readonly number[] | null | undefined, 
     m = nextMonth(m)
   }
   return null
-}
-
-/** Toggle one month in a set. */
-export function toggleMonth(months: readonly number[], m: number): number[] {
-  const set = new Set(normalizeMonths(months))
-  if (set.has(m)) set.delete(m)
-  else set.add(m)
-  return normalizeMonths([...set])
-}
-
-/** Inclusive range following the calendar forward, wrapping: (11, 2) → [11, 12, 1, 2]. */
-export function monthRange(from: number, to: number): number[] {
-  const out = [from]
-  let m = from
-  while (m !== to && out.length < 12) {
-    m = nextMonth(m)
-    out.push(m)
-  }
-  return out
 }
 
 export const SEASON_PRESETS: Array<{ id: string; label: string; months: number[] }> = [

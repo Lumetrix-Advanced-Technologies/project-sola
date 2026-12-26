@@ -75,7 +75,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "See the workspace's Owletly plan, invoices and billing notices (owner, admin, accountant)"},
 			{Key: PermManage, Description: "Buy, change or cancel the Owletly plan and pay Owletly invoices (owner only)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: append([]module.FlagSpec{
 			{Key: FlagSuspendOnNonpayment, Default: true,
 				Description: "Suspend a workspace when its invoice is still unpaid after the dunning reminders and grace_days (tenant_suspended). Off: dunning stops at grace."},
@@ -84,9 +84,9 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: FlagLiveMode, Default: false,
 				Description: "Allow live payment credentials for Owletly's own subscriptions (with settings mode=live). Only after the ADR-0021 counsel items and the sandbox run for that rail are closed."},
 			{Key: FlagProviderBkash, Default: true,
-				Description: "Kill switch: Bangladeshi workspaces may pay Owletly invoices by bKash (patiHash's bKash merchant account). Off (per workspace or globally): bKash is not offered; payments already opened still finish."},
+				Description: "Kill switch: Bangladeshi workspaces may pay Owletly invoices by bKash (Lumetrix's bKash merchant account, D-1675). Off (per workspace or globally): bKash is not offered; payments already opened still finish."},
 			{Key: FlagProviderNagad, Default: true,
-				Description: "Kill switch: Bangladeshi workspaces may pay Owletly invoices by Nagad (patiHash's Nagad merchant account; ready once credentials.nagad is complete or in simulator mode). Off: Nagad is not offered; payments already opened still finish."},
+				Description: "Kill switch: Bangladeshi workspaces may pay Owletly invoices by Nagad (Lumetrix's Nagad merchant account, D-1675; ready once credentials.nagad is complete or in simulator mode). Off: Nagad is not offered; payments already opened still finish."},
 			{Key: FlagAutoRefund, Default: true,
 				Description: "Kill switch: refund money paid twice (a duplicate card subscription, a wallet payment on an invoice already closed) to the paying card or wallet automatically (P2-09). Off (per workspace or globally): refunds wait for an operator (billing.resolve_refund)."},
 			{Key: FlagBDCardContingency, Default: false,
@@ -113,6 +113,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobTenant, m.svc.runTenantJob, jobs.WithMaxAttempts(8), jobs.WithTimeout(2*time.Minute))
 	d.Jobs.Every(JobSweep, SweepInterval)
 	d.Jobs.Register(JobRefund, m.svc.runRefundJob, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobDocument, m.svc.runDocumentJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(time.Minute)) // mushak.go (E13)
 	d.Jobs.Register(JobFXFetch, m.svc.runFXFetchJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(2*time.Minute))
 	d.Jobs.Every(JobFXFetch, FXFetchInterval)
 	d.Jobs.Register(JobVDSAlerts, m.svc.runVDSAlerts, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute)) // withholding.go (P2-07)

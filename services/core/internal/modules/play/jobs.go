@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
@@ -94,12 +95,10 @@ func (s *service) tick(ctx context.Context, tenantID uuid.UUID) (TickResult, err
 	res.Expired = exp.Expired
 
 	// keep the chain alive while there is time-driven work left
-	var pending bool
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		pending, err = s.st.tickPending(ctx, tx)
-		return err
-	}); err != nil {
+	pending, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (bool, error) {
+		return s.st.tickPending(ctx, tx)
+	})
+	if err != nil {
 		return res, err
 	}
 	if pending {

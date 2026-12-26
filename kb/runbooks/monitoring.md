@@ -2,14 +2,15 @@
 
 > Status: **Living** · Owner: Platform / infra · Created 2026-12-07 · Reviewed 2026-12-08 (the slot probes, notify outcomes
 > from the database, the Watchdog and the heartbeat) · Code: `deploy/prod/monitoring/`, `deploy/watch/` ·
-> Related: [deploy](deploy.md), [backups](backups.md), [incident response](incident-response.md), [kill switch](kill-switch.md),
+> Related: [deploy](deploy.md), [backups](backups.md), [incident response](incident-response.md), [on call](on-call.md) (the rota,
+> the escalation chain, the status page, the game day), [kill switch](kill-switch.md),
 > [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md) §2-§3
 
 Lean and self-hosted (A-22, ADR-0026 §3), alerts to the person on duty: a named primary and backup, **10:00-22:00
 Asia/Dhaka**, a founder as sponsor (A-20).
 
 Contents: 1 The choice · 2 What is collected · 3 Alerts (one entry per alert) · 4 The outside view · 5 Logs ·
-6 Dashboards and UIs · 7 Changing things
+6 Dashboards and UIs · 7 Changing things · 8 The status page
 
 ## 1. The choice
 
@@ -49,7 +50,11 @@ what it sends is counted from the database (`owletly_notify_messages`), not from
 Rules: `monitoring/vmalert/rules/owletly.yml`. Routing: `monitoring/alertmanager/render.sh` renders Alertmanager's config
 at start from `OWLETLY_ALERT_*` (never written to the repository):
 
-- **critical**: at once, any hour, repeated hourly while firing;
+- **critical**: at once, any hour, repeated hourly while firing; then the **escalation chain** (beta E12, [on call §4](on-call.md#4-the-critical-escalation-chain)):
+  the same alert reaches the backup after 15 minutes (`OWLETLY_ALERT_BACKUP_*`) and the founder sponsor after 30
+  (`OWLETLY_ALERT_SPONSOR_*`) unless it was acknowledged — a silence with the on-duty person's name — or resolved
+  first; the delays are `OWLETLY_ALERT_ESCALATE_BACKUP_AFTER=15m` and `_SPONSOR_AFTER=30m`. Alertmanager prints the
+  chain at start, or `WARNING no escalation chain` when no address is set;
 - **warning**: only inside the on-call window 10:00-22:00 Asia/Dhaka; outside it the message waits for 10:00;
 - channels: **Telegram** (`OWLETLY_ALERT_TELEGRAM_BOT_TOKEN`, `OWLETLY_ALERT_TELEGRAM_CHAT_ID`: the bot of the accounts
   runbook, A11) and **email** (`OWLETLY_ALERT_EMAIL_TO` with `OWLETLY_ALERT_SMTP_SMARTHOST=mail.<domain>:587`, the
@@ -59,7 +64,9 @@ at start from `OWLETLY_ALERT_*` (never written to the repository):
 - `PostgresDown` silences the API alerts it causes;
 - **Watchdog** (always firing, `severity=none`) goes to a receiver that tells nobody: the heartbeat checks it (§4).
 
-Silence during planned work: Alertmanager UI → New silence (matcher, duration, your name, the reason).
+Silence during planned work: Alertmanager UI → New silence (matcher, duration, your name, the reason). A silence is
+also how an alert is **acknowledged** (it stops the escalation chain): match the alert name, never `severity=critical`
+alone, and expire it at resolution ([on call §4](on-call.md#4-the-critical-escalation-chain)).
 
 #### PublicEndpointDown
 A public address does not answer through Caddy for 3 minutes (critical). `compose.sh ps`; `compose.sh logs --tail 100
@@ -183,6 +190,28 @@ Less than 10 % of memory available for 10 minutes (warning): the host dashboard 
 [backups](backups.md) §3-§4. The rules look back with `last_over_time`: the backup pushes its metrics once a run, and an
 instant query alone loses a once-a-day sample after a few minutes (found in the rehearsal).
 
+#### PITRArchiveFailing, PITRArchiveLag
+WAL archiving for point-in-time recovery ([backups](backups.md) §6, "When archiving fails"). The counters come from
+postgres-exporter (`owletly_wal_archive_*`: `pg_stat_archiver` and the `.ready` files, as `pg_monitor` may read them).
+`PITRArchiveFailing` (critical): segments wait and `archive_command` has failed in the last 15 minutes — recovery to a
+second stops at the last archived segment and `pg_wal` grows. `PITRArchiveLag` (warning): more than four segments have
+waited for 30 minutes — the bucket is slow or unreachable. Both are **ungated** on purpose: with `OWLETLY_PITR=off`
+the archiver accepts every segment at once, so any failure is a fault (a typo in `OWLETLY_PITR` is one: the wrapper
+makes PostgreSQL retry and the backup scheduler refuses to start, so `owletly_pitr_configured` never arrives).
+
+#### PITRBackupMissing, PITRRestoreTestStale
+Gated on `owletly_pitr_configured == 1` (pushed by the backup scheduler at start and with every backup): no pgBackRest
+full in 26 hours, or no passed restore-to-a-second test in 8 days ([backups](backups.md) §6-§6.1). `compose.sh logs
+backup` names the step; `compose.sh run --rm backup pitr check` says why the archive does not answer.
+
+#### StandbyStale, StandbyBehind, StandbyNotReady
+Gated on `owletly_standby_configured == 1` (`OWLETLY_STANDBY=on`). The warm standby reports every 15 minutes through
+the off-site restic repository, and `standby-watch.sh` on this server turns the newest report into
+`owletly_standby_*` ([backups](backups.md) §7.3). Stale: no report for 45 minutes (its server, its timer, or the bucket).
+Behind: more than one WAL segment behind the archive for 45 minutes (it is not replaying; a promotion would lose that
+much). Not ready: its images are not pulled and verified, it is not in recovery (promoted?), or it runs another release
+than this server, for an hour. On the standby: `journalctl -u owletly-standby-refresh`, `standby.sh status`.
+
 ## 4. The outside view (the watch VPS)
 
 Monitoring on the monitored box cannot report its own death (ADR-0026 §2). On the small watch VPS at another
@@ -232,3 +261,31 @@ Also: VictoriaMetrics' own UI `/vm/vmui/` (ad-hoc queries), VictoriaLogs `/logs/
 Edit the files under `deploy/prod/monitoring/`, run `deploy/prod/tests/run.sh configs` (vmalert `-dryRun`, the scrape
 config's dry run, `amtool check-config`, blackbox `--config.check`, Fluent Bit `--dry-run`, dashboard JSON), deploy,
 then `compose.sh restart <service>` (they read their files at start). A new alert gets an entry in §3 in the same change.
+
+## 8. The status page
+
+`https://status.<domain>` is rendered by **Caddy itself** from the probes of §2, no other process (beta E12;
+`deploy/prod/status/`, shipped in the owletly-web image; the Caddyfile's `status.` block imports `site.caddy`). On every
+request Caddy's `templates` makes two sub-requests of the same host: `/api/probes`, a **fixed** rewrite to
+VictoriaMetrics' `probe_success{job="probe-public"}` (the only VictoriaMetrics path reachable there, **GET and HEAD
+only** — anything else is a 405 before the proxy, because VictoriaMetrics reads `query` from a POST form body before
+the URL — and the rewrite replaces the query string too: a visitor cannot ask anything else, and the answer names only
+public hostnames and 0/1), and `/notice.html`, the on-duty person's notice from Caddy's data volume
+(`deploy/prod/status/notice.sh set|show|clear`; absent = nothing). One row per public name (`api.` API, `app.` the
+merchant console, `pay.` checkout, `auth.` sign-in, `ops.`, the website), a headline ("All systems operational",
+"N of M public services down", or "Status unknown: monitoring is not reporting" when the query returns nothing **or
+VictoriaMetrics does not answer** — a deploy restarting it, OOM, the monitoring network: `handle_errors` turns the
+proxy's 502/504 or its own 5xx into a 200 `{"status":"error"}` sub-request, so the page still renders, with a 200,
+instead of an empty 500; the dial is capped at 2 s), a `data-state` attribute (`ok`, `down`, `unknown`) the game day
+and the tests read. Never
+gated, never cached (`Cache-Control: no-store`), no script (CSP `default-src 'none'`), refreshed every minute by a meta
+tag, `noindex`. Rate limited per client address (caddy-ratelimit, as the `edge_limits` of the API hosts): the page and
+a direct `/api/probes` each 120 a minute per address, a 429 with `Retry-After` beyond it before any query is made —
+every render is one instant query on the VictoriaMetrics vmalert evaluates; the probes zone leaves out the loopback,
+where the page's own sub-requests come from (one address for every visitor), and `handle_errors` turns only a 5xx
+into the 200 error document, so a limited probe stays a 429. When the server is down the page is down too: that is
+the outside heartbeat's case (§4). How it is used
+in an incident, and why this rather than a product: [on call §5](on-call.md#5-the-status-page-statusdomain).
+`smoke.sh` loads it, `dns.sh` and `doctor.sh` know the name, and `deploy/prod/tests/run.sh` serves it with the
+owletly-web binary: first with no VictoriaMetrics at all (200, `unknown`), then against a fake one that echoes any
+POST body and reports the URI it received (a POST is a 405 and nothing reaches it; a visitor's `?query=` is replaced).

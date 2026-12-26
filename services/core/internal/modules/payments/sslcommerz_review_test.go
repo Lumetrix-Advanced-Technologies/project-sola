@@ -1,10 +1,8 @@
 package payments_test
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -13,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review of the SSLCommerz card contingency (2026-12-03).
@@ -24,21 +23,7 @@ import (
 // the rest (refund_in_progress). Now the refund is handed to the merchant as a manual refund: it is not re-sent, and the
 // merchant confirms it with SSLCommerz's reference from its merchant panel (or cancels it when SSLCommerz shows none).
 func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
-	h, fake, bd := newSSLLiveHarness(t)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "sslcommerz"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tranID := payment.SSLCommerzTranID(a.ID)
-	fake.markPaid(tranID, "1250.00")
-	req := httptest.NewRequest(http.MethodPost, "/hooks/payments/sslcommerz", strings.NewReader(ipn(map[string]string{"tran_id": tranID,
-		"status": "VALID", "store_id": sslStoreID}, sslPasswd)))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	h.env.Handler.ServeHTTP(rec, req)
-	if g := h.attempt(t, bd, a.ID); rec.Code != 200 || g.Status != contracts.PaymentCaptured {
-		t.Fatalf("captured first: %d %+v", rec.Code, g.Attempt)
-	}
+	h, fake, bd, a := capturedSSL(t)
 
 	initiations := func() int {
 		fake.mu.Lock()
@@ -47,12 +32,10 @@ func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
 	}
 	refundRow := func() (origin, status, provRef string) {
 		t.Helper()
-		if err := h.env.DB.InTenantReadTx(h.ctx, bd, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, bd, func(tx pgx.Tx) error {
 			return tx.QueryRow(h.ctx, `SELECT origin, status, coalesce(provider_refund_id,'') FROM payments.refunds WHERE attempt_id = $1`, a.ID).
 				Scan(&origin, &status, &provRef)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return
 	}
 
@@ -82,7 +65,7 @@ func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
 	}
 
 	// the merchant finds the refund in its SSLCommerz panel and confirms it with SSLCommerz's reference
-	rec = h.do(t, "POST", "/v1/payments/refunds/"+r.ID.String()+"/confirm", h.owner(t, bd),
+	rec := h.do(t, "POST", "/v1/payments/refunds/"+r.ID.String()+"/confirm", h.owner(t, bd),
 		map[string]any{"external_ref": "59bd63fea5455", "note": "seen in the SSLCommerz panel"})
 	testkit.Status(t, rec, 200)
 	// BUG-0539: the answer carries the reference as external_ref, as the SDK documents it (provider_refund_id stays)
@@ -102,5 +85,40 @@ func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
 	}
 	if _, status, ref := refundRow(); status != "succeeded" || ref != "59bd63fea5455" {
 		t.Fatalf("refund row %s %s", status, ref)
+	}
+}
+
+// BUG-1567: SSLCommerz initiated the refund but its 200 answer could not be read (the connection dropped before the
+// length it announced, even with the whole object read; or an empty body). The refund may be made and a retry would
+// answer without the reference the status query needs, so it is handed to the merchant at once, as bKash's is
+// (provider_outcome_unknown): never recorded as made or failed, never sent again.
+func TestSSLCommerzRefundWhoseAnswerCannotBeReadIsNeverSentAgain(t *testing.T) {
+	for _, lost := range []string{"cut", "empty"} {
+		t.Run(lost, func(t *testing.T) {
+			h, fake, bd, a := capturedSSL(t)
+			fake.mu.Lock()
+			fake.unreadable = lost
+			fake.mu.Unlock()
+			r, err := h.port.Refund(h.ctx, bd, a.ID, money.New(50000, "BDT"), "size exchange")
+			if err != nil || r.Status != contracts.PaymentRefundPending || r.Origin != contracts.PaymentRefundOriginManual {
+				t.Fatalf("a refund whose answer cannot be read must wait for the merchant: %+v %v", r, err)
+			}
+			if n := h.count(t, bd, `SELECT count(*) FROM platform.audit_log WHERE tenant_id = $1 AND action = 'payments.refund.manual_required'
+				AND after->>'reason' = $2`, bd, payment.RefundOutcomeUnknown); n != 1 {
+				t.Fatalf("handing the refund to the merchant audited %d times", n)
+			}
+			for range 3 {
+				h.env.Clock.Advance(10 * time.Minute)
+				h.env.RunJobs(t, payments.JobReconcile)
+				h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "sslcommerz"})
+			}
+			fake.mu.Lock()
+			initiations := fake.initiations
+			fake.mu.Unlock()
+			if initiations != 1 {
+				t.Fatalf("the refund was sent to SSLCommerz %d times", initiations)
+			}
+			nothingRefunded(t, h, bd, a.ID)
+		})
 	}
 }

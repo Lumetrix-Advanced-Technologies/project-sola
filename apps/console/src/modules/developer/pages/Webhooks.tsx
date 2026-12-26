@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronRight, FlaskConical, Plus, ShieldCheck, Webhook } from 'lucide-react'
 import type { WebhookEndpoint } from '@owletly/sdk/modules/developer'
-import { Badge, Button, Card, CardBody, CardHeader, CodeBlock, DateTime, EmptyState, Skeleton, StatusPill, cn } from '@owletly/ui'
+import { Badge, Button, CodeBlock, DateTime, EmptyState, SectionCard, Skeleton, StatusPill, cn } from '@owletly/ui'
 import { DeveloperPage } from '../components/DeveloperPage'
 import { EndpointDialog } from '../components/EndpointDialog'
 import { NO_PERMISSION, useDeveloperAccess } from '../lib/access'
@@ -100,32 +100,30 @@ export function Component() {
             )}
           </section>
 
-          <Card>
-            <CardHeader
-              title={
-                <span className="flex items-center gap-2">
-                  <ShieldCheck className="size-4 text-fg-subtle" aria-hidden="true" />
-                  Check that a delivery came from Owletly
-                </span>
-              }
-              description={
-                types.data ? (
-                  <>
-                    Every delivery carries <code className="font-mono text-xs">{types.data.signature.header ?? 'X-Owletly-Signature'}</code>:{' '}
-                    <code className="font-mono text-xs">{types.data.signature.scheme ?? 't=<unix>,v1=<hex HMAC-SHA256>'}</code>. API version {types.data.api_version}.
-                  </>
-                ) : (
-                  'Every delivery is signed with the endpoint’s secret.'
-                )
-              }
-            />
-            <CardBody className="pt-0">
-              <CodeBlock code={VERIFY_NODE} language="javascript" />
-              <p className="mt-2 text-xs text-fg-subtle">
-                After a secret rotation both the old and the new secret sign deliveries for 24 hours. Refuse deliveries older than 5 minutes.
-              </p>
-            </CardBody>
-          </Card>
+          <SectionCard
+            title={
+              <span className="flex items-center gap-2">
+                <ShieldCheck className="size-4 text-fg-subtle" aria-hidden="true" />
+                Check that a delivery came from Owletly
+              </span>
+            }
+            description={
+              types.data ? (
+                <>
+                  Every delivery carries <code className="font-mono text-xs">{types.data.signature.header ?? 'X-Owletly-Signature'}</code>:{' '}
+                  <code className="font-mono text-xs">{types.data.signature.scheme ?? 't=<unix>,v1=<hex HMAC-SHA256>'}</code>. API version {types.data.api_version}.
+                </>
+              ) : (
+                'Every delivery is signed with the endpoint’s secret.'
+              )
+            }
+            bodyClassName="pt-0"
+          >
+            <CodeBlock code={VERIFY_NODE} language="javascript" />
+            <p className="mt-2 text-xs text-fg-subtle">
+              After a secret rotation both the old and the new secret sign deliveries for 24 hours. Refuse deliveries older than 5 minutes.
+            </p>
+          </SectionCard>
         </>
       )}
       <EndpointDialog open={adding} onClose={() => setAdding(false)} types={types.data?.data} mode={mode} />

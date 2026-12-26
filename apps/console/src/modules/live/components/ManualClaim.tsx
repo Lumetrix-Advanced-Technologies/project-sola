@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Hand } from 'lucide-react'
 import { live, type LiveComment, type LiveFeatured, type LiveProcessResult } from '@owletly/sdk/modules/live'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, Dialog, Field, Input, Select } from '@owletly/ui'
+import { Button, Dialog, SelectField, TextField } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { COMMENT_ACTION, reasonLabel } from '../lib/labels'
 import { CommentText } from './CommentText'
@@ -63,18 +63,10 @@ function ManualClaimForm({
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Product" required error={fieldError(claim.error, 'code', 'product_id')}>
-          <Select value={code} onChange={(e) => setCode(e.target.value)} options={codes.map((f) => ({ value: f.code, label: `${f.code}  ${f.name}` }))} />
-        </Field>
-        <Field label="Quantity" required error={qtyError ?? fieldError(claim.error, 'qty')}>
-          <Input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" className="tabular-nums" />
-        </Field>
-        <Field label="Size" help="Leave empty for products without sizes." error={fieldError(claim.error, 'size')}>
-          <Input value={size} onChange={(e) => setSize(e.target.value)} placeholder="M, XL, 40" />
-        </Field>
-        <Field label="Colour" error={fieldError(claim.error, 'color')}>
-          <Input value={color} onChange={(e) => setColor(e.target.value)} placeholder="black, kalo, লাল" lang="bn" />
-        </Field>
+        <SelectField label="Product" required error={fieldError(claim.error, 'code', 'product_id')} value={code} onChange={(e) => setCode(e.target.value)} options={codes.map((f) => ({ value: f.code, label: `${f.code}  ${f.name}` }))} />
+        <TextField label="Quantity" required error={qtyError ?? fieldError(claim.error, 'qty')} value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" className="tabular-nums" />
+        <TextField label="Size" help="Leave empty for products without sizes." error={fieldError(claim.error, 'size')} value={size} onChange={(e) => setSize(e.target.value)} placeholder="M, XL, 40" />
+        <TextField label="Colour" error={fieldError(claim.error, 'color')} value={color} onChange={(e) => setColor(e.target.value)} placeholder="black, kalo, লাল" lang="bn" />
       </div>
       {claim.isError ? <ProblemNotice error={claim.error} handledFields={['code', 'product_id', 'qty', 'size', 'color']} compact /> : null}
       <div className="flex justify-end gap-2">

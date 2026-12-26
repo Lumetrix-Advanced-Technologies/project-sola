@@ -1,11 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query'
 import { CalendarClock, Megaphone, Plus, Sparkles } from 'lucide-react'
-import type { Page, ProblemError } from '@owletly/sdk'
 import { closer, closerKeys, type Broadcast, type BroadcastStatus } from '@owletly/sdk/modules/closer'
-import { useOwletlyClient } from '@owletly/sdk/react'
 import { Badge, Button, DataTable, DateTime, EmptyState, PageContainer, PageHeader, Tabs, TabList, Tooltip, type Column } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
@@ -27,17 +25,12 @@ const FILTERS: { value: string; label: string }[] = [
 ]
 
 export function Component() {
-  const client = useOwletlyClient()
   const navigate = useNavigate()
   const perms = usePermissions()
   const [status, setStatus] = useState('')
   const [creating, setCreating] = useState(false)
   const params = status ? { status: status as BroadcastStatus } : {}
-  const list = useInfiniteQuery<Page<Broadcast>, ProblemError, InfiniteData<Page<Broadcast>>, ReturnType<typeof closerKeys.broadcasts>, string | null>({
-    queryKey: closerKeys.broadcasts(params),
-    queryFn: ({ pageParam, signal }) => closer.listBroadcasts(client, { ...params, limit: 30, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (p) => p.next_cursor,
+  const list = usePagedQuery(closerKeys.broadcasts(params), (c, cursor, signal) => closer.listBroadcasts(c, { ...params, limit: 30, cursor }, { signal }), {
     refetchInterval: (q) => (q.state.data?.pages.some((p) => p.data.some((b) => b.status === 'sending')) ? 4000 : false),
   })
   const rows = list.data?.pages.flatMap((p) => p.data)
@@ -167,9 +160,7 @@ export function Component() {
             loading={list.isPending}
             getRowId={(b) => b.id}
             onRowClick={(b) => navigate(`/closer/broadcasts/${b.id}`)}
-            hasMore={list.hasNextPage}
-            onLoadMore={() => void list.fetchNextPage()}
-            loadingMore={list.isFetchingNextPage}
+            {...pagingProps(list)}
             caption="Broadcasts"
             empty={
               <EmptyState

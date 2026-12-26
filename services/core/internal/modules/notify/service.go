@@ -17,15 +17,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
-	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Flags (kill switches per channel; the module kill switch stops everything).
@@ -89,7 +88,7 @@ func newService(d *module.Deps, tr *transports) *service {
 func (s *service) now() time.Time { return s.d.Clock.Now() }
 
 func decodeDefaults(dst *Settings) error {
-	b, _ := json.Marshal(settingsDefaults())
+	b, _ := json.Marshal(settingsSpec().Defaults)
 	return json.Unmarshal(b, dst)
 }
 
@@ -136,6 +135,7 @@ type outgoing struct {
 	Workspace   string
 	DedupeKey   string
 	SourceEvent string
+	Member      bool           // a member who is not an owner (the footer says so)
 	Prefs       *Preferences   // the member's quiet hours (nil: none)
 	TZ          *time.Location // the workspace's time zone (quiet hours)
 	Defaults    Settings
@@ -178,15 +178,23 @@ func (s *service) prepare(ctx context.Context, tx pgx.Tx, o outgoing, redact boo
 	if optOutable(t.Category) && o.UserID != nil && o.TenantID != nil && o.Channel == ChannelEmail {
 		unsub = s.unsubscribeURL(*o.TenantID, *o.UserID, t.Category, o.Channel)
 	}
-	in := renderInput{Locale: m.Locale, Workspace: o.Workspace, UnsubscribeURL: unsub}
+	in := renderInput{Locale: m.Locale, Workspace: o.Workspace, UnsubscribeURL: unsub, Member: o.Member}
 	full, err := t.render(data, in, false)
 	if err != nil {
 		return Message{}, rendered{}, apperr.Internal(err)
 	}
 	stored := full
-	if redact || len(t.Secrets) > 0 {
+	if redact || len(t.Secrets) > 0 || len(t.Links) > 0 {
 		if stored, err = t.render(data, in, true); err != nil {
 			return Message{}, rendered{}, apperr.Internal(err)
+		}
+	}
+	for _, k := range t.Links { // kept apart until the message is sent (a redacted copy is never sent: sendNow)
+		if v := data[k]; v != "" && !redact {
+			if m.links == nil {
+				m.links = map[string]string{}
+			}
+			m.links[k] = v
 		}
 	}
 	if o.Channel == ChannelEmail {
@@ -210,7 +218,7 @@ func (s *service) prepare(ctx context.Context, tx pgx.Tx, o outgoing, redact boo
 		if start == "" || end == "" {
 			start, end = o.Defaults.QuietHours.Start, o.Defaults.QuietHours.End
 		}
-		if until, quiet := quietUntil(now, o.TZ, start, end); quiet {
+		if until, quiet := clock.QuietUntil(now, o.TZ, start, end); quiet {
 			m.NotBefore = &until
 		}
 	}
@@ -360,12 +368,15 @@ func (s *service) deliver(ctx context.Context, tenantID *uuid.UUID, id uuid.UUID
 // attemptResult is what a transport reported.
 type attemptResult struct {
 	provider, ref, status string
+	note                  string // the status reason of a message sent whose outcome is not known (messaging.NoteAnswerLost)
 	segments              int
 	real                  bool
 }
 
-// transmit sends a stored message (its body was rendered at enqueue time; it never holds a secret).
+// transmit sends a stored message (its body was rendered at enqueue time; it never holds a secret, and its Links
+// values are put back only here, in the copy that leaves).
 func (s *service) transmit(ctx context.Context, m Message, cfg Settings) (attemptResult, error) {
+	m = m.sendable()
 	if m.Channel == ChannelEmail {
 		e := s.buildEmail(m, cfg)
 		res, err := s.tr.mailer.Send(ctx, e)
@@ -388,7 +399,7 @@ func (s *service) sendSMS(ctx context.Context, id uuid.UUID, to, text string, cf
 			if res.Status == messaging.SMSDelivered {
 				st = StatusDelivered
 			}
-			return attemptResult{provider: p.Name(), ref: res.ProviderRef, status: st, segments: res.Segments, real: p.Real()}, nil
+			return attemptResult{provider: p.Name(), ref: res.ProviderRef, status: st, note: res.Note, segments: res.Segments, real: p.Real()}, nil
 		}
 		lastErr = err
 		var pe *messaging.PermanentError
@@ -409,7 +420,7 @@ func (s *service) recordAttempt(ctx context.Context, m Message, res attemptResul
 		m.Provider = res.provider
 		switch {
 		case sendErr == nil:
-			m.Status, m.ProviderRef, m.Segments, m.StatusReason = res.status, res.ref, max(m.Segments, res.segments), ""
+			m.Status, m.ProviderRef, m.Segments, m.StatusReason = res.status, res.ref, max(m.Segments, res.segments), res.note
 			if !res.real {
 				m.Status = StatusSimulated
 			}
@@ -567,214 +578,6 @@ func (s *service) sendNow(ctx context.Context, o outgoing, timeout time.Duration
 	return res.real, m, nil
 }
 
-// --- invitations (contracts.Invitations) ----------------------------------------------------------------------
-
-type invitations struct{ s *service }
-
-// SendInvitation implements contracts.Invitations. Sent is true only when a real mail server accepted the email;
-// otherwise (no SMTP configured, the setting off, a suppressed address, the server refusing or too slow) identity
-// shows the one-time password to the operator instead (A-27 option 1), so nobody is ever locked out by email.
-func (i invitations) SendInvitation(ctx context.Context, tenantID uuid.UUID, in contracts.Invitation) (contracts.InvitationResult, error) {
-	s := i.s
-	cfg := s.settings(ctx, tenantID)
-	if !cfg.DeliverInvitations || !s.tr.realEmail() {
-		return contracts.InvitationResult{}, nil
-	}
-	tpl := ""
-	switch in.Kind {
-	case contracts.InvitationWorkspaceUser:
-		tpl = TplInviteUser
-	case contracts.InvitationPlatformAdmin:
-		tpl = TplInviteAdmin
-	case contracts.InvitationPasswordReset:
-		tpl = TplPasswordReset
-	case contracts.InvitationTwoStepReset:
-		tpl = TplTwoStepReset
-	default:
-		return contracts.InvitationResult{}, fmt.Errorf("notify: unknown invitation kind %q", in.Kind)
-	}
-	if in.Kind != contracts.InvitationTwoStepReset && in.TemporaryPassword == "" {
-		return contracts.InvitationResult{}, errors.New("notify: invitation without a one-time password")
-	}
-	locale, workspace := "en", in.WorkspaceName
-	if tenantID != uuid.Nil {
-		if prof, err := s.workspace(ctx, tenantID); err == nil {
-			locale = prof.Locale
-			if workspace == "" {
-				workspace = prof.Name
-			}
-		}
-	}
-	login := s.consoleURL(cfg) + "/login"
-	if in.Kind == contracts.InvitationPlatformAdmin {
-		login = s.opsURL(cfg)
-	}
-	name := in.Name
-	if name == "" {
-		name = strings.SplitN(in.Email, "@", 2)[0]
-	}
-	o := outgoing{TenantID: tenantPtr(tenantID), Channel: ChannelEmail, Template: tpl, Locale: locale, Recipient: in.Email,
-		Workspace: workspace, Data: map[string]string{"name": name, "email": in.Email, "workspace": workspace,
-			"temporary_password": in.TemporaryPassword, "action_url": login, "security_email": cfg.Email.SecurityAddress}}
-	timeout := time.Duration(cfg.InvitationTimeoutSeconds) * time.Second
-	sent, m, err := s.sendNow(ctx, o, timeout)
-	if err != nil {
-		s.d.Log.Warn("notify: invitation not delivered by email", "kind", in.Kind, "to", messaging.MaskEmail(in.Email), "err", err)
-		return contracts.InvitationResult{}, nil
-	}
-	if !sent {
-		s.d.Log.Info("notify: invitation not emailed", "kind", in.Kind, "status", m.Status, "reason", m.StatusReason)
-		return contracts.InvitationResult{}, nil
-	}
-	return contracts.InvitationResult{Sent: true, Channel: ChannelEmail}, nil
-}
-
-// --- notifier (contracts.Notifier) ---------------------------------------------------------------------------
-
-type notifier struct{ s *service }
-
-// Notify implements contracts.Notifier.
-func (n notifier) Notify(ctx context.Context, tenantID uuid.UUID, in contracts.Notice) (contracts.NoticeResult, error) {
-	t, ok := templates[in.Template]
-	if !ok || t.Category == CatTeam || len(t.Secrets) > 0 {
-		return contracts.NoticeResult{}, apperr.Invalid("unknown template", apperr.Field("template", "unknown", in.Template))
-	}
-	switch in.Audience {
-	case "", contracts.NoticeOwners:
-		if tenantID == uuid.Nil {
-			return contracts.NoticeResult{}, apperr.BadRequest("tenant_required", "owners of which workspace?")
-		}
-		return n.s.notifyMembers(ctx, tenantID, nil, in.Template, in.Data, in.DedupeKey, "")
-	case contracts.NoticeUser:
-		if tenantID == uuid.Nil || in.UserID == uuid.Nil {
-			return contracts.NoticeResult{}, apperr.BadRequest("user_required", "audience user needs a workspace and a user id")
-		}
-		return n.s.notifyMembers(ctx, tenantID, &in.UserID, in.Template, in.Data, in.DedupeKey, "")
-	case contracts.NoticeEmail:
-		cfg := n.s.settings(ctx, tenantID)
-		data := map[string]string{"name": in.Name, "email": in.Email, "security_email": cfg.Email.SecurityAddress}
-		for k, v := range in.Data {
-			data[k] = v
-		}
-		dk := ""
-		if in.DedupeKey != "" {
-			dk = in.DedupeKey + ":" + addressHash(n.s.pepper, ChannelEmail, in.Email)[:16]
-		}
-		_, created, err := n.s.enqueue(ctx, outgoing{TenantID: tenantPtr(tenantID), Channel: ChannelEmail, Template: in.Template,
-			Recipient: in.Email, Data: data, DedupeKey: dk})
-		if err != nil {
-			return contracts.NoticeResult{}, err
-		}
-		if created {
-			return contracts.NoticeResult{Queued: 1}, nil
-		}
-		return contracts.NoticeResult{Skipped: 1}, nil
-	}
-	return contracts.NoticeResult{}, apperr.Invalid("unknown audience", apperr.Field("audience", "unknown", in.Audience))
-}
-
-// workspace resolves the workspace profile through identity's port (lazily: identity may init later).
-func (s *service) workspace(ctx context.Context, tenantID uuid.UUID) (contracts.WorkspaceProfile, error) {
-	w, err := ports.Get[contracts.Workspace](s.d.Ports)
-	if err != nil {
-		return contracts.WorkspaceProfile{}, err
-	}
-	return w.Profile(ctx, tenantID)
-}
-
-func loadTZ(name string) *time.Location {
-	if name == "" {
-		name = "Asia/Dhaka"
-	}
-	l, err := time.LoadLocation(name)
-	if err != nil {
-		return time.UTC
-	}
-	return l
-}
-
-// notifyMembers sends a template to the workspace's owners (or one member) on every channel they accept. Each
-// recipient and channel is de-duplicated by dedupe (event redeliveries never send twice).
-func (s *service) notifyMembers(ctx context.Context, tenantID uuid.UUID, only *uuid.UUID, tpl string, data map[string]string, dedupe, sourceEvent string) (contracts.NoticeResult, error) {
-	var res contracts.NoticeResult
-	t := templates[tpl]
-	prof, err := s.workspace(ctx, tenantID)
-	if err != nil {
-		return res, err
-	}
-	w, err := ports.Get[contracts.Workspace](s.d.Ports)
-	if err != nil {
-		return res, err
-	}
-	owners, err := w.Owners(ctx, tenantID)
-	if err != nil {
-		return res, err
-	}
-	var people []contracts.WorkspaceUser
-	for _, o := range owners {
-		if only == nil || o.ID == *only {
-			people = append(people, o)
-		}
-	}
-	if only != nil && len(people) == 0 {
-		// a member who is not an owner: notify still reaches them through their own address (identity has no port
-		// for members by id yet, so only owners are reachable; a gap noted in the module doc)
-		return res, apperr.NotFound("member", *only)
-	}
-	cfg := s.settings(ctx, tenantID)
-	tz := loadTZ(prof.Timezone)
-	tid := tenantID
-	for _, person := range people {
-		var prefs Preferences
-		if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-			var err error
-			prefs, _, err = s.st.preferences(ctx, tx, tenantID, person.ID)
-			return err
-		}); err != nil {
-			return res, err
-		}
-		d := map[string]string{"workspace": prof.Name, "name": person.Name}
-		for k, v := range data {
-			d[k] = v
-		}
-		if p := d["action_path"]; p != "" && d["action_url"] == "" && strings.HasPrefix(p, "/") {
-			d["action_url"] = s.consoleURL(cfg) + p
-		}
-		uid := person.ID
-		for _, ch := range t.Channels {
-			if !prefs.wants(ch, t.Category) {
-				res.Skipped++
-				continue
-			}
-			rcpt := person.Email
-			if ch == ChannelSMS {
-				rcpt = prefs.SMSPhone
-			}
-			dk := ""
-			if dedupe != "" {
-				dk = clip(dedupe+":"+uid.String(), 200)
-			}
-			p := prefs
-			_, created, err := s.enqueue(ctx, outgoing{TenantID: &tid, Channel: ch, Template: tpl, Data: d,
-				Locale: localeFor(prefs.Locale, prof.Locale), Recipient: rcpt, UserID: &uid, Workspace: prof.Name,
-				DedupeKey: dk, SourceEvent: sourceEvent, Prefs: &p, TZ: tz})
-			if err != nil && apperr.From(err).Code == "validation_failed" {
-				res.Skipped++ // an owner without a valid address
-				continue
-			}
-			if err != nil {
-				return res, err
-			}
-			if created {
-				res.Queued++
-			} else {
-				res.Skipped++
-			}
-		}
-	}
-	return res, nil
-}
-
 // --- unsubscribe tokens ----------------------------------------------------------------------------------------
 
 // unsubscribeURL is the signed one-click link for (workspace, member, category, channel), valid 180 days.
@@ -798,8 +601,8 @@ func (s *service) parseUnsubscribe(tok string) (unsubscribe, error) {
 	if !ok {
 		return unsubscribe{}, bad
 	}
-	payload, err1 := base64.RawURLEncoding.DecodeString(p)
-	got, err2 := base64.RawURLEncoding.DecodeString(sig)
+	payload, err1 := base64.RawURLEncoding.Strict().DecodeString(p)
+	got, err2 := base64.RawURLEncoding.Strict().DecodeString(sig)
 	if err1 != nil || err2 != nil {
 		return unsubscribe{}, bad
 	}

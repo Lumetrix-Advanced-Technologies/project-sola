@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Per-module billing on the card rail (Stripe Billing on the team's account; P2a, P2c, BUG-0571).
@@ -157,11 +158,9 @@ func (s *service) stripeSelection(ctx context.Context, cfg Settings, sub Subscri
 	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, nil); err != nil {
 		return ModulesResult{}, err
 	}
-	var taxRates []string
-	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+	taxRates, err := s.providerTaxRates(ctx, p, sub.TenantID, dec)
+	if err != nil {
 		return ModulesResult{}, err
-	} else if id != "" {
-		taxRates = []string{id}
 	}
 	label := "Owletly modules: "
 	if anyTierItem(q.Codes()) {
@@ -193,12 +192,10 @@ func (s *service) stripeSelection(ctx context.Context, cfg Settings, sub Subscri
 	if !ok {
 		return ModulesResult{}, apperr.Unprocessable("subscription_update_not_supported", "the billing provider cannot change a running subscription")
 	}
-	var items []Item
-	if err := s.d.DB.InTenantReadTx(ctx, sub.TenantID, func(tx pgx.Tx) error {
-		var err error
-		items, err = s.st.items(ctx, tx, sub.TenantID)
-		return err
-	}); err != nil {
+	items, err := db.TenantRead(ctx, s.d.DB, sub.TenantID, func(tx pgx.Tx) ([]Item, error) {
+		return s.st.items(ctx, tx, sub.TenantID)
+	})
+	if err != nil {
 		return ModulesResult{}, err
 	}
 	want, wantQty := q.Codes(), lineQuantities(q)

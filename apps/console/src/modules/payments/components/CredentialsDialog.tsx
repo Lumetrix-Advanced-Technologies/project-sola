@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
-import { Button, Dialog, Field, Input, Select, Textarea, useToast } from '@owletly/ui'
+import { Field, FormDialog, Input, Select, TextField, Textarea, useToast } from '@owletly/ui'
 import { WALLET_FIELDS, bkashAPIText, ipnStatusText, ipnTopicError, storedWallet, walletPatch, withIPNTopic, type WalletProvider } from '../lib/credentials'
 import { ProblemNotice, fieldError } from '../lib/problem'
 
@@ -73,106 +73,90 @@ function CredentialsForm({ settings, onClose, provider }: { settings: PaymentSet
   })
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title={t.title}
       description={t.description}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} disabled={!patch} onClick={() => patch && save.mutate(patch)}>
-            Save credentials
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form="detached"
+      autoComplete="off"
+      submitLabel="Save credentials"
+      pending={save.isPending}
+      submitDisabled={!patch}
+      onSubmit={() => patch && save.mutate(patch)}
     >
-      <form
-        className="flex flex-col gap-4"
-        autoComplete="off"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (patch) save.mutate(patch)
-        }}
-      >
-        {fields.map((f) => {
-          const current = stored?.[f.key]
-          const saved = typeof current === 'string' && current ? current : ''
-          return (
-            <Field
-              key={f.key}
-              label={f.label}
-              help={saved ? `Saved: ${saved}` : (f.help ?? 'Not set yet.')}
-              error={fieldError(save.error, `credentials.${provider}.${f.key}`)}
-            >
-              {f.multiline && !f.secret ? (
-                <Textarea
-                  rows={3}
-                  spellCheck={false}
-                  className="font-mono text-xs"
-                  placeholder={saved ? 'Keep saved value' : ''}
-                  value={draft[f.key] ?? ''}
-                  onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-                />
-              ) : (
-                <Input
-                  type={f.secret ? 'password' : 'text'}
-                  autoComplete={f.secret ? 'new-password' : 'off'}
-                  spellCheck={false}
-                  placeholder={saved ? 'Keep saved value' : ''}
-                  value={draft[f.key] ?? ''}
-                  onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-                />
-              )}
-            </Field>
-          )
-        })}
-        <Field label={t.env} help="Use sandbox credentials with Test. Live payments are switched on by Owletly after the go-live checks.">
-          <Select
-            value={mode}
-            onChange={(e) => setMode(e.target.value as 'test' | 'live')}
-            options={[
-              { value: 'test', label: t.testEnv },
-              { value: 'live', label: 'Live' },
-            ]}
-          />
-        </Field>
-        {bkash ? (
+      {fields.map((f) => {
+        const current = stored?.[f.key]
+        const saved = typeof current === 'string' && current ? current : ''
+        return (
           <Field
-            label="Instant Payment Notification topic (optional)"
-            help={
-              topicError ??
-              (bkash.ipn_url
-                ? `The AWS SNS topic bKash gives you when it sets up IPN for your wallet. Give bKash this listener URL: ${bkash.ipn_url}`
-                : 'The AWS SNS topic bKash gives you when it sets up IPN for your wallet. Leave it empty to keep IPN off.')
-            }
-            error={topicError ?? fieldError(save.error, 'credentials.bkash.ipn_topic_arn')}
+            key={f.key}
+            label={f.label}
+            help={saved ? `Saved: ${saved}` : (f.help ?? 'Not set yet.')}
+            error={fieldError(save.error, `credentials.${provider}.${f.key}`)}
           >
-            <Input
-              type="text"
-              spellCheck={false}
-              className="font-mono text-xs"
-              placeholder="arn:aws:sns:ap-southeast-1:…"
-              value={ipnTopic}
-              onChange={(e) => setIPNTopic(e.target.value)}
-            />
+            {f.multiline && !f.secret ? (
+              <Textarea
+                rows={3}
+                spellCheck={false}
+                className="font-mono text-xs"
+                placeholder={saved ? 'Keep saved value' : ''}
+                value={draft[f.key] ?? ''}
+                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+              />
+            ) : (
+              <Input
+                type={f.secret ? 'password' : 'text'}
+                autoComplete={f.secret ? 'new-password' : 'off'}
+                spellCheck={false}
+                placeholder={saved ? 'Keep saved value' : ''}
+                value={draft[f.key] ?? ''}
+                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+              />
+            )}
           </Field>
-        ) : null}
-        {ipn ? (
-          <p role="status" className={`text-xs ${ipn.tone === 'ok' ? 'text-ok' : ipn.tone === 'warn' ? 'text-degraded' : 'text-fg-muted'}`}>
-            {ipn.text}
-          </p>
-        ) : null}
-        {api ? (
-          <p className="text-xs text-fg-muted">
-            {api.label} (set by Owletly).{api.note ? ` ${api.note}` : ''}
-          </p>
-        ) : null}
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-        <button type="submit" hidden />
-      </form>
-    </Dialog>
+        )
+      })}
+      <Field label={t.env} help="Use sandbox credentials with Test. Live payments are switched on by Owletly after the go-live checks.">
+        <Select
+          value={mode}
+          onChange={(e) => setMode(e.target.value as 'test' | 'live')}
+          options={[
+            { value: 'test', label: t.testEnv },
+            { value: 'live', label: 'Live' },
+          ]}
+        />
+      </Field>
+      {bkash ? (
+        <TextField
+          label="Instant Payment Notification topic (optional)"
+          help={
+            topicError ??
+            (bkash.ipn_url
+              ? `The AWS SNS topic bKash gives you when it sets up IPN for your wallet. Give bKash this listener URL: ${bkash.ipn_url}`
+              : 'The AWS SNS topic bKash gives you when it sets up IPN for your wallet. Leave it empty to keep IPN off.')
+          }
+          error={topicError ?? fieldError(save.error, 'credentials.bkash.ipn_topic_arn')}
+          type="text"
+          spellCheck={false}
+          className="font-mono text-xs"
+          placeholder="arn:aws:sns:ap-southeast-1:…"
+          value={ipnTopic}
+          onChange={(e) => setIPNTopic(e.target.value)}
+        />
+      ) : null}
+      {ipn ? (
+        <p role="status" className={`text-xs ${ipn.tone === 'ok' ? 'text-ok' : ipn.tone === 'warn' ? 'text-degraded' : 'text-fg-muted'}`}>
+          {ipn.text}
+        </p>
+      ) : null}
+      {api ? (
+        <p className="text-xs text-fg-muted">
+          {api.label} (set by Owletly).{api.note ? ` ${api.note}` : ''}
+        </p>
+      ) : null}
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+      <button type="submit" hidden />
+    </FormDialog>
   )
 }

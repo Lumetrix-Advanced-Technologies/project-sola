@@ -2,10 +2,13 @@ package notify
 
 import (
 	"context"
-	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // Settings are the notify module settings (ops edits them globally; the per-workspace layer may change only the
@@ -13,56 +16,56 @@ import (
 // from the server's environment (messaging.Config, kb/runbooks/email-and-sms.md §6).
 type Settings struct {
 	Email struct {
-		FromName        string `json:"from_name"`
-		FromAddress     string `json:"from_address"`
-		ReplyTo         string `json:"reply_to"`
-		BounceAddress   string `json:"bounce_address"`
-		SecurityAddress string `json:"security_address"`
-	} `json:"email"`
-	ConsoleURL string `json:"console_url"`
-	OpsURL     string `json:"ops_url"`
+		FromName        string `json:"from_name" max:"80" default:"Owletly" doc:"Display name of the sender."`
+		FromAddress     string `json:"from_address" max:"254" pattern:"^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$" default:"no-reply@owletly.com" doc:"From address (a mailbox on our mail server; never a person's own)."`
+		ReplyTo         string `json:"reply_to" max:"254" pattern:"^([^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+)?$" default:"support@owletly.com" doc:"Where replies go (support@)."`
+		BounceAddress   string `json:"bounce_address" max:"254" pattern:"^([^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+)?$" default:"" doc:"Envelope sender for a relay that allows address extensions: each message is then sent as <local>+<message id>@. Empty (the default) = the From address itself, as the own mail server's sender-spoof protection requires (core's login may send only as no-reply@); bounces then return to no-reply@ and are matched by the original Message-ID."`
+		SecurityAddress string `json:"security_address" max:"254" pattern:"^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$" default:"security@owletly.com" doc:"Shown in two-step and password notices for \"this was not me\" reports."`
+	} `json:"email" global:"true" doc:"Sender identity of every email (aligned with the DKIM domain of the mail server: owletly.com)."`
+	ConsoleURL string `json:"console_url" max:"200" pattern:"^(https?://[^\\s]+)?$" global:"true" default:"" doc:"Origin of the merchant console used in links (empty = derived from OWLETLY_PUBLIC_BASE_URL: pay.<domain> → app.<domain>)."`
+	OpsURL     string `json:"ops_url" max:"200" pattern:"^(https?://[^\\s]+)?$" global:"true" default:"" doc:"Origin of the ops console used in team mail (empty = derived: ops.<domain>)."`
 	// SMSRoutes lists the SMS providers to try, in order, per destination country ("BD", "AU", "default").
-	SMSRoutes map[string][]string `json:"sms_routes"`
+	SMSRoutes map[string][]string `json:"sms_routes" global:"true" doc:"SMS providers to try in order, per destination: BD, AU or default. Only providers configured on the server are used; the simulator is used when none is. android is the alpha-only phone gateway (refused in live mode)."`
 	Limits    struct {
-		EmailPerRecipientPerHour int `json:"email_per_recipient_per_hour"`
-		SMSPerRecipientPerHour   int `json:"sms_per_recipient_per_hour"`
-		SMSPerTenantPerDay       int `json:"sms_per_tenant_per_day"`
-		EmailGlobalPerMinute     int `json:"email_global_per_minute"`
-		SMSGlobalPerMinute       int `json:"sms_global_per_minute"`
-		PhoneCodesPerHour        int `json:"phone_codes_per_hour"`
-	} `json:"limits"`
+		EmailPerRecipientPerHour int `json:"email_per_recipient_per_hour" min:"1" max:"1000" global:"true" default:"30" doc:"Emails one address may receive per hour."`
+		SMSPerRecipientPerHour   int `json:"sms_per_recipient_per_hour" min:"1" max:"100" global:"true" default:"5" doc:"SMS one number may receive per hour."`
+		SMSPerTenantPerDay       int `json:"sms_per_tenant_per_day" min:"0" max:"10000" default:"50" doc:"SMS one workspace may cause per day (cost guard)."`
+		EmailGlobalPerMinute     int `json:"email_global_per_minute" min:"1" max:"10000" global:"true" default:"30" doc:"Emails the whole server sends per minute (IP warm-up: raise slowly)."`
+		SMSGlobalPerMinute       int `json:"sms_global_per_minute" min:"1" max:"10000" global:"true" default:"20" doc:"SMS the whole server sends per minute."`
+		PhoneCodesPerHour        int `json:"phone_codes_per_hour" min:"1" max:"20" global:"true" default:"3" doc:"Verification codes one member may request per hour."`
+	} `json:"limits" doc:"Rate limits. A message over a limit waits (it is never dropped); a burst of alerts is also de-duplicated per event."`
 	QuietHours struct {
-		Start string `json:"start"`
-		End   string `json:"end"`
-	} `json:"quiet_hours"`
-	SyncFailureAlertAfter    int  `json:"sync_failure_alert_after"`
-	DeliverInvitations       bool `json:"deliver_invitations"`
-	InvitationTimeoutSeconds int  `json:"invitation_timeout_seconds"`
-	MaxAttempts              int  `json:"max_attempts"`
+		Start string `json:"start" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]$" default:"22:00" doc:"HH:MM"`
+		End   string `json:"end" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]$" default:"09:00" doc:"HH:MM"`
+	} `json:"quiet_hours" doc:"Default quiet hours in the workspace's time zone (members may change theirs): SMS (and, if a member asks, alert emails) wait until the end. Account messages are never held."`
+	SyncFailureAlertAfter    int  `json:"sync_failure_alert_after" min:"1" max:"100" default:"3" doc:"Alert owners when a connection's sync has failed this many times in a row (once per connection per day)."`
+	DeliverInvitations       bool `json:"deliver_invitations" global:"true" default:"true" doc:"Email new accounts' one-time passwords (identity's invitations). Off: identity shows the password to the operator once, as before (A-27)."`
+	InvitationTimeoutSeconds int  `json:"invitation_timeout_seconds" min:"3" max:"60" global:"true" default:"15" doc:"How long identity waits for the mail server to accept an invitation before showing the password instead."`
+	MaxAttempts              int  `json:"max_attempts" min:"1" max:"20" global:"true" default:"8" doc:"Delivery attempts before a message is marked failed (exponential backoff up to an hour)."`
 	Feedback                 struct {
-		ForwardTo        string `json:"forward_to"`
-		DigestTo         string `json:"digest_to"`
-		DigestHourDhaka  int    `json:"digest_hour_dhaka"`
-		MaxScreenshotKB  int    `json:"max_screenshot_kb"`
-		PerUserPerHour   int    `json:"per_user_per_hour"`
-		ForwardChat      bool   `json:"forward_chat"`
-		ScreenshotWindow int    `json:"screenshot_window_minutes"`
+		ForwardTo        string `json:"forward_to" max:"254" pattern:"^([^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+)?$" default:"support@owletly.com" doc:"Team address every report is copied to (empty = no copy)."`
+		DigestTo         string `json:"digest_to" max:"254" pattern:"^([^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+)?$" default:"support@owletly.com" doc:"Address of the daily digest of open reports (empty = no digest)."`
+		DigestHourDhaka  int    `json:"digest_hour_dhaka" min:"0" max:"23" default:"10" doc:"Hour (Dhaka time) the digest goes out; on-call runs 10:00-22:00 (A-20)."`
+		MaxScreenshotKB  int    `json:"max_screenshot_kb" min:"64" max:"8192" default:"2048" doc:"Largest screenshot accepted, KiB."`
+		PerUserPerHour   int    `json:"per_user_per_hour" min:"1" max:"200" default:"20" doc:"Reports one person may send per hour."`
+		ForwardChat      bool   `json:"forward_chat" default:"true" doc:"Also post each report to the team chat (Telegram / Slack, when the server configures one)."`
+		ScreenshotWindow int    `json:"screenshot_window_minutes" min:"1" max:"1440" default:"60" doc:"How long after sending a report its author may attach the screenshot."`
 		// automatic triage (D-1127, triage.go)
-		OncallTo                   string                  `json:"oncall_to"`
-		OncallPhones               []string                `json:"oncall_phones"`
-		Teams                      map[string]FeedbackTeam `json:"teams"`
-		Routing                    map[string]string       `json:"routing"`
-		ClusterSimilarityPercent   int                     `json:"cluster_similarity_percent"`
-		DuplicateSimilarityPercent int                     `json:"duplicate_similarity_percent"`
-		CrossAreaSimilarityPercent int                     `json:"cross_area_similarity_percent"`
-		ClusterWindowDays          int                     `json:"cluster_window_days"`
-		WidespreadReporters        int                     `json:"widespread_reporters"`
-	} `json:"feedback"`
+		OncallTo                   string                  `json:"oncall_to" max:"254" pattern:"^([^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+)?$" default:"" doc:"The on-call alert address: high-severity clusters are escalated here at once (a team's own oncall_to wins; empty = forward_to)."`
+		OncallPhones               []string                `json:"oncall_phones" max:"4" unique:"true" elem.pattern:"^\\+?[0-9 -]{8,20}$" default:"" doc:"On-call phones texted for critical escalations only (a blocker, or a security or data-loss report), any hour; high ones go by email and chat."`
+		Teams                      map[string]FeedbackTeam `json:"teams" default:""`
+		Routing                    map[string]string       `json:"routing" default:"" doc:"Send an area to another team than its product's (area → team)."`
+		ClusterSimilarityPercent   int                     `json:"cluster_similarity_percent" min:"20" max:"95" default:"45" doc:"How similar (local text similarity, %) a report must be to join a cluster of the same area and kind."`
+		DuplicateSimilarityPercent int                     `json:"duplicate_similarity_percent" min:"50" max:"100" default:"85" doc:"Above this similarity (%) a report is a duplicate of an earlier one."`
+		CrossAreaSimilarityPercent int                     `json:"cross_area_similarity_percent" min:"30" max:"100" default:"70" doc:"Similarity (%) a report needs to join a cluster of another area."`
+		ClusterWindowDays          int                     `json:"cluster_window_days" min:"1" max:"365" default:"30" doc:"Reports join open clusters seen within this many days."`
+		WidespreadReporters        int                     `json:"widespread_reporters" min:"2" max:"100" default:"3" doc:"A problem reported by this many different testers is at least high severity."`
+	} `json:"feedback" global:"true" doc:"In-app feedback (A-19): where reports go and the daily digest for the person sorting them."`
 	Retention struct {
-		MessagesDays    int `json:"messages_days"`
-		FeedbackDays    int `json:"feedback_days"`
-		ScreenshotsDays int `json:"screenshots_days"`
-	} `json:"retention"`
+		MessagesDays    int `json:"messages_days" min:"7" max:"3650" default:"180" doc:"Delivery records older than this are deleted."`
+		FeedbackDays    int `json:"feedback_days" min:"30" max:"3650" default:"365" doc:"Closed reports older than this are deleted."`
+		ScreenshotsDays int `json:"screenshots_days" min:"7" max:"3650" default:"90" doc:"Screenshots older than this are deleted (the report stays)."`
+	} `json:"retention" global:"true"`
 }
 
 func str(desc string, extra map[string]any) map[string]any {
@@ -73,123 +76,20 @@ func str(desc string, extra map[string]any) map[string]any {
 	return m
 }
 
-func integer(desc string, min, max int, extra ...map[string]any) map[string]any {
-	m := map[string]any{"type": "integer", "minimum": min, "maximum": max, "description": desc}
-	for _, e := range extra {
-		for k, v := range e {
-			m[k] = v
-		}
-	}
-	return m
-}
-
-var globalOnly = map[string]any{"x-global-only": true}
-
-const (
-	emailPattern = `^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$`
-	hhmmPattern  = `^([01][0-9]|2[0-3]):[0-5][0-9]$`
-	urlPattern   = `^(https?://[^\s]+)?$`
-)
-
 var providerEnum = []any{"simulator", "sslwireless", "alphasms", "twilio", "android"}
 
-var settingsSchema = map[string]any{
-	"type": "object", "additionalProperties": false,
-	"properties": map[string]any{
-		"email": map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-			"description": "Sender identity of every email (aligned with the DKIM domain of the mail server: owletly.com).",
-			"properties": map[string]any{
-				"from_name":        str("Display name of the sender.", map[string]any{"maxLength": 80}),
-				"from_address":     str("From address (a mailbox on our mail server; never a person's own).", map[string]any{"pattern": emailPattern, "maxLength": 254}),
-				"reply_to":         str("Where replies go (support@).", map[string]any{"pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`, "maxLength": 254}),
-				"bounce_address":   str("Envelope sender for a relay that allows address extensions: each message is then sent as <local>+<message id>@. Empty (the default) = the From address itself, as the own mail server's sender-spoof protection requires (core's login may send only as no-reply@); bounces then return to no-reply@ and are matched by the original Message-ID.", map[string]any{"pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`, "maxLength": 254}),
-				"security_address": str("Shown in two-step and password notices for \"this was not me\" reports.", map[string]any{"pattern": emailPattern, "maxLength": 254}),
-			}},
-		"console_url": str("Origin of the merchant console used in links (empty = derived from OWLETLY_PUBLIC_BASE_URL: pay.<domain> → app.<domain>).", map[string]any{"pattern": urlPattern, "maxLength": 200, "x-global-only": true}),
-		"ops_url":     str("Origin of the ops console used in team mail (empty = derived: ops.<domain>).", map[string]any{"pattern": urlPattern, "maxLength": 200, "x-global-only": true}),
-		"sms_routes": map[string]any{"type": "object", "x-global-only": true,
-			"description":          "SMS providers to try in order, per destination: BD, AU or default. Only providers configured on the server are used; the simulator is used when none is. android is the alpha-only phone gateway (refused in live mode).",
-			"additionalProperties": false,
-			"properties": map[string]any{
-				"BD":      map[string]any{"type": "array", "maxItems": 5, "uniqueItems": true, "items": map[string]any{"type": "string", "enum": providerEnum}},
-				"AU":      map[string]any{"type": "array", "maxItems": 5, "uniqueItems": true, "items": map[string]any{"type": "string", "enum": providerEnum}},
-				"default": map[string]any{"type": "array", "maxItems": 5, "uniqueItems": true, "items": map[string]any{"type": "string", "enum": providerEnum}},
-			}},
-		"limits": map[string]any{"type": "object", "additionalProperties": false,
-			"description": "Rate limits. A message over a limit waits (it is never dropped); a burst of alerts is also de-duplicated per event.",
-			"properties": map[string]any{
-				"email_per_recipient_per_hour": integer("Emails one address may receive per hour.", 1, 1000, globalOnly),
-				"sms_per_recipient_per_hour":   integer("SMS one number may receive per hour.", 1, 100, globalOnly),
-				"sms_per_tenant_per_day":       integer("SMS one workspace may cause per day (cost guard).", 0, 10000),
-				"email_global_per_minute":      integer("Emails the whole server sends per minute (IP warm-up: raise slowly).", 1, 10000, globalOnly),
-				"sms_global_per_minute":        integer("SMS the whole server sends per minute.", 1, 10000, globalOnly),
-				"phone_codes_per_hour":         integer("Verification codes one member may request per hour.", 1, 20, globalOnly),
-			}},
-		"quiet_hours": map[string]any{"type": "object", "additionalProperties": false,
-			"description": "Default quiet hours in the workspace's time zone (members may change theirs): SMS (and, if a member asks, alert emails) wait until the end. Account messages are never held.",
-			"properties": map[string]any{
-				"start": str("HH:MM", map[string]any{"pattern": hhmmPattern}),
-				"end":   str("HH:MM", map[string]any{"pattern": hhmmPattern}),
-			}},
-		"sync_failure_alert_after":   integer("Alert owners when a connection's sync has failed this many times in a row (once per connection per day).", 1, 100),
-		"deliver_invitations":        map[string]any{"type": "boolean", "x-global-only": true, "description": "Email new accounts' one-time passwords (identity's invitations). Off: identity shows the password to the operator once, as before (A-27)."},
-		"invitation_timeout_seconds": integer("How long identity waits for the mail server to accept an invitation before showing the password instead.", 3, 60, globalOnly),
-		"max_attempts":               integer("Delivery attempts before a message is marked failed (exponential backoff up to an hour).", 1, 20, globalOnly),
-		"feedback": map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-			"description": "In-app feedback (A-19): where reports go and the daily digest for the person sorting them.",
-			"properties": map[string]any{
-				"forward_to":                str("Team address every report is copied to (empty = no copy).", map[string]any{"pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`, "maxLength": 254}),
-				"digest_to":                 str("Address of the daily digest of open reports (empty = no digest).", map[string]any{"pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`, "maxLength": 254}),
-				"digest_hour_dhaka":         integer("Hour (Dhaka time) the digest goes out; on-call runs 10:00-22:00 (A-20).", 0, 23),
-				"max_screenshot_kb":         integer("Largest screenshot accepted, KiB.", 64, 8192),
-				"per_user_per_hour":         integer("Reports one person may send per hour.", 1, 200),
-				"forward_chat":              map[string]any{"type": "boolean", "description": "Also post each report to the team chat (Telegram / Slack, when the server configures one)."},
-				"screenshot_window_minutes": integer("How long after sending a report its author may attach the screenshot.", 1, 1440),
-				// automatic triage (D-1127: no named sorter)
-				"oncall_to": str("The on-call alert address: high-severity clusters are escalated here at once (a team's own oncall_to wins; empty = forward_to).",
-					map[string]any{"pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`, "maxLength": 254}),
-				"oncall_phones": map[string]any{"type": "array", "maxItems": 4, "uniqueItems": true,
-					"description": "On-call phones texted for critical escalations only (a blocker, or a security or data-loss report), any hour; high ones go by email and chat.",
-					"items":       map[string]any{"type": "string", "pattern": `^\+?[0-9 -]{8,20}$`}},
-				"teams": feedbackTeamsSchema(),
-				"routing": map[string]any{"type": "object", "description": "Send an area to another team than its product's (area → team).",
-					"propertyNames": map[string]any{"enum": areaEnum()}, "additionalProperties": map[string]any{"type": "string", "enum": teamEnum()}},
-				"cluster_similarity_percent":    integer("How similar (local text similarity, %) a report must be to join a cluster of the same area and kind.", 20, 95),
-				"duplicate_similarity_percent":  integer("Above this similarity (%) a report is a duplicate of an earlier one.", 50, 100),
-				"cross_area_similarity_percent": integer("Similarity (%) a report needs to join a cluster of another area.", 30, 100),
-				"cluster_window_days":           integer("Reports join open clusters seen within this many days.", 1, 365),
-				"widespread_reporters":          integer("A problem reported by this many different testers is at least high severity.", 2, 100),
-			}},
-		"retention": map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-			"properties": map[string]any{
-				"messages_days":    integer("Delivery records older than this are deleted.", 7, 3650),
-				"feedback_days":    integer("Closed reports older than this are deleted.", 30, 3650),
-				"screenshots_days": integer("Screenshots older than this are deleted (the report stays).", 7, 3650),
-			}},
-	},
-}
-
-func settingsDefaults() map[string]any {
-	return map[string]any{
-		"email": map[string]any{"from_name": "Owletly", "from_address": "no-reply@owletly.com", "reply_to": "support@owletly.com",
-			"bounce_address": "", "security_address": "security@owletly.com"},
-		"console_url": "",
-		"ops_url":     "",
-		"sms_routes":  map[string]any{"BD": []any{"sslwireless", "alphasms", "android"}, "AU": []any{"twilio"}, "default": []any{"twilio"}},
-		"limits": map[string]any{"email_per_recipient_per_hour": 30, "sms_per_recipient_per_hour": 5, "sms_per_tenant_per_day": 50,
-			"email_global_per_minute": 30, "sms_global_per_minute": 20, "phone_codes_per_hour": 3},
-		"quiet_hours":                map[string]any{"start": "22:00", "end": "09:00"},
-		"sync_failure_alert_after":   3,
-		"deliver_invitations":        true,
-		"invitation_timeout_seconds": 15,
-		"max_attempts":               8,
-		"feedback": map[string]any{"forward_to": "support@owletly.com", "digest_to": "support@owletly.com", "digest_hour_dhaka": 10,
-			"max_screenshot_kb": 2048, "per_user_per_hour": 20, "forward_chat": true, "screenshot_window_minutes": 60,
-			"oncall_to": "", "oncall_phones": []any{}, "teams": map[string]any{}, "routing": map[string]any{},
-			"cluster_similarity_percent": 45, "duplicate_similarity_percent": 85, "cross_area_similarity_percent": 70,
-			"cluster_window_days": 30, "widespread_reporters": 3},
-		"retention": map[string]any{"messages_days": 180, "feedback_days": 365, "screenshots_days": 90},
-	}
+// settingsSpec is the manifest's settings: Settings, with the SMS routes per destination, the feedback teams and the
+// areas a report can be routed from.
+func settingsSpec() module.SettingsSpec {
+	route := map[string]any{"type": "array", "maxItems": 5, "uniqueItems": true, "items": map[string]any{"type": "string", "enum": providerEnum}}
+	return module.SettingsOf[Settings](
+		settings.Merge("sms_routes", map[string]any{"additionalProperties": false,
+			"properties": map[string]any{"BD": route, "AU": route, "default": route}}),
+		settings.Default("sms_routes", map[string]any{"BD": []any{"sslwireless", "alphasms", "android"}, "AU": []any{"twilio"},
+			"default": []any{"twilio"}}),
+		settings.Node("feedback.teams", feedbackTeamsSchema()),
+		settings.Merge("feedback.routing", map[string]any{"propertyNames": map[string]any{"enum": areaEnum()},
+			"additionalProperties": map[string]any{"type": "string", "enum": teamEnum()}}))
 }
 
 func (s *service) settings(ctx context.Context, tenantID uuid.UUID) Settings {
@@ -207,7 +107,7 @@ func (s *service) consoleURL(cfg Settings) string {
 	if u := strings.TrimRight(cfg.ConsoleURL, "/"); u != "" {
 		return u
 	}
-	return deriveHost(s.d.Config.PublicBaseURL, "app", "http://localhost:5173")
+	return config.DeriveHost(s.d.Config.PublicBaseURL, "app", "http://localhost:5173")
 }
 
 // opsURL is the ops console's origin.
@@ -215,27 +115,5 @@ func (s *service) opsURL(cfg Settings) string {
 	if u := strings.TrimRight(cfg.OpsURL, "/"); u != "" {
 		return u
 	}
-	return deriveHost(s.d.Config.PublicBaseURL, "ops", "http://localhost:5174")
-}
-
-// deriveHost swaps the first label of base's host ("pay") for label; local or unparsable bases give fallback.
-func deriveHost(base, label, fallback string) string {
-	u, err := url.Parse(base)
-	if err != nil || u.Host == "" {
-		return fallback
-	}
-	host := u.Hostname()
-	if host == "localhost" || host == "127.0.0.1" || !strings.Contains(host, ".") {
-		return fallback
-	}
-	parts := strings.SplitN(host, ".", 2)
-	if parts[0] == "pay" || parts[0] == "api" || parts[0] == "app" || parts[0] == "ops" {
-		host = label + "." + parts[1]
-	} else {
-		host = label + "." + host
-	}
-	if p := u.Port(); p != "" {
-		host += ":" + p
-	}
-	return u.Scheme + "://" + host
+	return config.DeriveHost(s.d.Config.PublicBaseURL, "ops", "http://localhost:5174")
 }

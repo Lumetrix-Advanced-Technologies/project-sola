@@ -25,7 +25,7 @@ import (
 //     (bKash query / execute) and must belong to the token's invoice.
 //   - GET|POST /hooks/billing/nagad?t=<return token>&payment_ref_id=&status=: Nagad's unsigned callback, a hint
 //     like bKash's: the payment is pulled (Nagad verify) on the Nagad provider and must belong to the token's
-//     invoice (added 2026-12-02 with patiHash's Nagad merchant account).
+//     invoice (added 2026-12-02 with the team's Nagad merchant account).
 //   - POST /hooks/billing/simulator: the payment simulators' signed deliveries (X-Owletly-Signature), simulator
 //     mode only.
 //

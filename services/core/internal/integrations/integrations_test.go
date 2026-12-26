@@ -7,14 +7,13 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/integrations/telephony"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestHubSimulatorModeCachesInstances(t *testing.T) {
 	h := NewHub(Options{Mode: config.ModeSimulator})
 	a, err := h.Courier("steadfast", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, _ := h.Courier("steadfast", nil)
 	if a != b {
 		t.Fatal("simulator instances must be cached per kind+name so tests can inspect them")
@@ -48,17 +47,13 @@ func TestTelephonySimulatorOutcomeByLastDigit(t *testing.T) {
 	h := NewHub(Options{})
 	p, _ := h.Telephony("", nil)
 	sim, err := telephony.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
 	want := map[string]string{"+8801712345671": telephony.OutcomeConfirmed, "+8801712345675": telephony.OutcomeDeclined,
 		"+8801712345676": telephony.OutcomeAddressChanged}
 	for phone, outcome := range want {
 		c, err := p.PlaceCall(ctx, telephony.CallRequest{Ref: "r" + phone, To: phone, Language: "bn"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got, err := p.GetCall(ctx, c.ID)
 		if err != nil || got.Outcome != outcome {
 			t.Errorf("%s: outcome %q (%v), want %q", phone, got.Outcome, err, outcome)
@@ -77,9 +72,7 @@ func TestBrainHeuristicFallback(t *testing.T) {
 		t.Fatal("Health should report not configured")
 	}
 	u, err := b.Understand(context.Background(), brain.UnderstandRequest{Text: "আমার নম্বর ০১৭১২৩৪৫৬৭৮, দাম কত?"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if u.Language != brain.LangBengali || u.Entities.Phone != "+8801712345678" {
 		t.Fatalf("understanding %+v", u)
 	}

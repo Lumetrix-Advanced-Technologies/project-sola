@@ -5,12 +5,12 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // P2v (2026-12-07; D-746, NEW-13): only orders taken on Owletly's own surfaces (and, with the network notice, the
@@ -20,20 +20,14 @@ import (
 func TestNetworkProvenance(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 	pepper := h.env.Deps.Config.PIIPepper
 	tenant := h.env.Tenant
 	contributor := shield.ContributorKey(pepper, tenant)
 	netRows := func(table string, orderID uuid.UUID) int {
 		t.Helper()
 		var n int
-		if err := owner.QueryRow(ctx, `SELECT count(*) FROM shield.`+table+` WHERE order_key = $1`, shield.OrderKey(pepper, orderID)).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.QueryRow(ctx, `SELECT count(*) FROM shield.`+table+` WHERE order_key = $1`, shield.OrderKey(pepper, orderID)).Scan(&n))
 		return n
 	}
 	platformOrder := func(phone, platform string) contracts.OrderSnapshot {
@@ -86,14 +80,19 @@ func TestNetworkProvenance(t *testing.T) {
 		}
 	}
 
-	// the merchant's own WooCommerce shop: shared only once the merchant shows the network notice there
+	// the merchant's own WooCommerce shop: shared only once the merchant shows the network notice there, and only the
+	// orders whose checkout recorded it (the snippet's order meta, D-1686)
 	woo := platformOrder("+8801711000104", "woocommerce")
+	woo.Source.Marketplace.NoticeVersion = contracts.ShopperNoticeVersion
+	h.orders.put(woo)
 	finish(woo, contracts.StatusDelivered)
 	if netRows("network_outcomes", woo.ID) != 0 {
 		t.Fatal("a WooCommerce order was shared without the network notice")
 	}
 	h.setSettings(t, tenant, map[string]any{"network_share_woocommerce": true})
 	woo2 := platformOrder("+8801711000105", "woocommerce")
+	woo2.Source.Marketplace.NoticeVersion = contracts.ShopperNoticeVersion
+	h.orders.put(woo2)
 	finish(woo2, contracts.StatusDelivered)
 	if netRows("network_outcomes", woo2.ID) != 1 {
 		t.Fatal("a WooCommerce order with the notice was not shared")
@@ -101,9 +100,7 @@ func TestNetworkProvenance(t *testing.T) {
 
 	// backfill contributes native orders only
 	bf, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActBackfill, &tenant, map[string]any{}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if netRows("network_outcomes", shop.ID) != 0 || bf.(map[string]any)["kept_local"].(int) < 6 {
 		t.Fatalf("backfill shared a platform order: %v", bf)
 	}
@@ -115,14 +112,12 @@ func TestNetworkProvenance(t *testing.T) {
 	gone := ids.New() // an order sales no longer has: withdrawn (fail closed)
 	ph := contracts.PhoneHMAC(pepper, "+8801711000106")
 	for _, id := range []uuid.UUID{legacyDaraz.ID, legacyNative.ID, gone} {
-		if _, err := owner.Exec(ctx, `INSERT INTO shield.local_outcomes (id, tenant_id, order_id, phone_hmac, outcome, occurred_at, source, created_at)
-			VALUES ($1,$2,$3,$4,'refused',now(),'event',now())`, ids.New(), tenant, id, ph); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := owner.Exec(ctx, `INSERT INTO shield.network_outcomes (id, phone_hmac, pepper_version, contributor_hmac, order_key, outcome, occurred_at)
-			VALUES ($1,$2,1,$3,$4,'refused',now())`, ids.New(), ph, contributor, shield.OrderKey(pepper, id)); err != nil {
-			t.Fatal(err)
-		}
+		_, err := owner.Exec(ctx, `INSERT INTO shield.local_outcomes (id, tenant_id, order_id, phone_hmac, outcome, occurred_at, source, created_at)
+			VALUES ($1,$2,$3,$4,'refused',now(),'event',now())`, ids.New(), tenant, id, ph)
+		must.NoErr(t, err)
+		_, err = owner.Exec(ctx, `INSERT INTO shield.network_outcomes (id, phone_hmac, pepper_version, contributor_hmac, order_key, outcome, occurred_at)
+			VALUES ($1,$2,1,$3,$4,'refused',now())`, ids.New(), ph, contributor, shield.OrderKey(pepper, id))
+		must.NoErr(t, err)
 	}
 	if _, err := owner.Exec(ctx, `INSERT INTO shield.assessments (id, tenant_id, order_id, phone_hmac, trigger, model_version, score, decision,
 		decision_basis, probability, confidence, amount_minor, placed_at, created_at)
@@ -142,9 +137,8 @@ func TestNetworkProvenance(t *testing.T) {
 	}
 	if n := h.env.RunJobs(t, shield.JobNetworkProvenance); n == 0 {
 		// the hourly schedule may not be due in the test clock: run the action instead
-		if _, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActWithdrawPlatform, nil, map[string]any{})); err != nil {
-			t.Fatal(err)
-		}
+		_, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActWithdrawPlatform, nil, map[string]any{}))
+		must.NoErr(t, err)
 	}
 	res, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActWithdrawPlatform, &tenant, map[string]any{}))
 	if err != nil || res.(shield.ProvenanceResult).Pending != 0 {

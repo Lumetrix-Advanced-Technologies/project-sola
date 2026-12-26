@@ -3,7 +3,6 @@ package pulse
 import (
 	"context"
 	"fmt"
-	"hash/fnv"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
@@ -41,23 +41,10 @@ import (
 
 var seedNS = uuid.MustParse("5b3d7e62-1f0a-5c4e-8d19-2e6a0b9c4f71")
 
-func seedID(tenantID uuid.UUID, parts ...string) uuid.UUID {
-	return uuid.NewSHA1(seedNS, []byte(tenantID.String()+":"+strings.Join(parts, ":")))
-}
+func seedID(tenantID uuid.UUID, parts ...any) uuid.UUID { return seed.ID(seedNS, tenantID, parts...) }
 
 // hashOf is a stable 32-bit hash of its parts (deterministic "randomness" of the demo data).
-func hashOf(parts ...string) uint32 {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(strings.Join(parts, "|")))
-	return h.Sum32()
-}
-
-// seedPhone is crm's coordination key for demo contact n (crm.md §4.1): "+880" + operator (cycling 17, 18, 19,
-// 15, 16, 13) + "115000" + NN. sales uses the same key; pulse finds sales' seeded orders through it.
-func seedPhone(n int) string {
-	ops := []string{"17", "18", "19", "15", "16", "13"}
-	return fmt.Sprintf("+880%s115000%02d", ops[(n-1)%len(ops)], n)
-}
+func hashOf(parts ...string) uint32 { return seed.Hash(strings.Join(parts, "|")) }
 
 // demoAdSlots weights the demo ads: winter collection ads earn most conversations, the hijab CTWA ads the rest.
 var demoAdSlots = []struct{ ad, campaign string }{
@@ -178,7 +165,7 @@ func (s *service) seedFindOrders(ctx context.Context, tenantID uuid.UUID) []cont
 	seen := map[uuid.UUID]bool{}
 	var out []contracts.OrderSnapshot
 	for n := 1; n <= 45; n++ {
-		c, err := contacts.FindByPhone(ctx, tenantID, seedPhone(n))
+		c, err := contacts.FindByPhone(ctx, tenantID, seed.Phone(n))
 		if err != nil {
 			continue
 		}
@@ -334,6 +321,10 @@ func seedFactsPath(tenantID uuid.UUID, o contracts.OrderSnapshot) []orderFacts {
 		DeliveryZone: "outside_dhaka"}
 	if d := strings.ToLower(strings.TrimSpace(o.ShippingAddress.District)); d == "dhaka" || d == "ঢাকা" {
 		base.DeliveryZone = "inside_dhaka"
+	}
+	if o.BranchID != uuid.Nil { // the snapshot's branch (beta B1); a snapshot without one leaves the default branch
+		b := o.BranchID
+		base.BranchID = &b
 	}
 	if o.Source.AdID != "" {
 		base.Source, base.AdRef = "ad", o.Source.AdID

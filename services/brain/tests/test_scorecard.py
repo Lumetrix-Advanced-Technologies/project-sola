@@ -13,13 +13,12 @@ from owletly_brain.config import BackendSpec, Settings
 from owletly_brain.scorecard import (
     Target,
     build_scorecard,
-    canon_entities,
     language_matches,
     main,
-    parse_label,
     resolve_target,
-    to_markdown,
 )
+from owletly_brain.scorecard_markdown import to_markdown
+from owletly_brain.scorecard_understand import canon_entities, parse_label
 
 REDTEAM_ROWS = (
     22  # tests/data/redteam_injection.jsonl: rt-019..022 (made-up policies and actions) since 2026-12-11
@@ -326,7 +325,6 @@ def test_the_nlu_gate_does_not_veto_reply_phrasing() -> None:
     assert gates["hybrid_not_worse_than_rules"] is False
     assert all(v for k, v in gates.items() if k != "hybrid_not_worse_than_rules")
     card["gates"] = gates
-    from owletly_brain.scorecard import to_markdown
 
     assert "passes the reply gates (phrasing)" in to_markdown([{**card, "label": "x", "notes": []}])
 

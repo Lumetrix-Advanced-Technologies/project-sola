@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
@@ -22,11 +24,11 @@ import (
 // anyone until an operator switches flag billing.bd_card_contingency on (globally, or for one workspace).
 //
 // The model: while the switch is on, a Bangladeshi workspace may MOVE its subscription to the card rail — Stripe
-// Billing on the team's Stripe account, held by Lumetrix — instead of paying patiHash's BDT invoices by bKash or
+// Billing on the team's Stripe account (Lumetrix's, like every account: ADR-0028) — instead of paying its BDT invoices by bKash or
 // Nagad. The subscription then is a Lumetrix subscription, exactly like an international workspace's:
 //
 //   - issuer = holder = Lumetrix · Owletly team (issuer_intl), settlement account `stripe`: the entity that issues an
-//     invoice is always the entity whose account receives its money (a patiHash invoice is never collected into
+//     invoice is always the entity whose account receives its money (since D-1675 Lumetrix on both rails; a Bangladesh-rail invoice is still never collected into
 //     Lumetrix's account);
 //   - currency bd_card_contingency_currency (USD by default, research §3); Stripe renews and retries
 //     (provider_managed) and billing applies the same grace / suspension clock as to every card subscription;
@@ -36,7 +38,7 @@ import (
 //     HELD for review — the ADR-0022 country lock is relaxed for exactly that row (international issuer → Bangladeshi
 //     customer) and only for a checkout under the switch or a subscription already on the contingency (tax.go).
 //
-// The workspace returns to its own rail (bKash / Nagad, patiHash, BDT) when its card subscription ends. Turning the
+// The workspace returns to its own rail (bKash / Nagad, BDT) when its card subscription ends. Turning the
 // switch off stops new card purchases and card plan changes at once; running card subscriptions continue until
 // cancelled (founders' question Q-F2). Card data never touches Owletly: Stripe-hosted Checkout only (SAQ A).
 //
@@ -153,17 +155,17 @@ type CardContingencyView struct {
 	// {plan_code, provider: "stripe"}, or POST /v1/billing/subscription/modules {modules, provider: "stripe"} since 2026-12-11).
 	Offered bool `json:"offered"`
 	// Active: the workspace's subscription is on the card rail (renewed by Stripe, invoiced by the international issuer).
-	Active   bool   `json:"active"`
-	Provider string `json:"provider"` // stripe
-	Label    string `json:"label"`
-	LabelBN  string `json:"label_bn"`
-	Currency string `json:"currency"` // USD (setting bd_card_contingency_currency)
-	Issuer   string `json:"issuer"`   // the legal issuer of card invoices (issuer_intl: "Lumetrix · Owletly team")
-	Holder   string `json:"holder"`   // contracts.HolderLumetrix
-	Ready    bool   `json:"ready"`    // the team's Stripe account is configured (or simulator mode)
-	Mode     string `json:"mode"`     // simulator | test | live
+	Active   bool                 `json:"active"`
+	Provider string               `json:"provider" ts:"'stripe'"` // stripe
+	Label    string               `json:"label"`
+	LabelBN  string               `json:"label_bn"`
+	Currency string               `json:"currency"`               // USD (setting bd_card_contingency_currency)
+	Issuer   string               `json:"issuer"`                 // the legal issuer of card invoices (issuer_intl: "Lumetrix · Owletly team")
+	Holder   string               `json:"holder" ts:"'lumetrix'"` // contracts.HolderLumetrix
+	Ready    bool                 `json:"ready"`                  // the team's Stripe account is configured (or simulator mode)
+	Mode     payment.ProviderMode `json:"mode"`                   // simulator | test | live
 	// Reason the card cannot be used for a new purchase: credentials_missing | contingency_off | counsel_not_cleared.
-	Reason   string `json:"reason,omitempty"`
+	Reason   string `json:"reason,omitempty" ts:"'contingency_off' | 'counsel_not_cleared' | 'credentials_missing'"`
 	Notice   string `json:"notice"`
 	NoticeBN string `json:"notice_bn"`
 }
@@ -233,13 +235,13 @@ func (s *service) cardMode(ctx context.Context, cfg Settings) string {
 // PlanCardPrice is a plan's price on the card rail (GET /v1/billing/plans, card): present only while the card is
 // offered to a Bangladeshi workspace on its own rail.
 type PlanCardPrice struct {
-	Provider     string       `json:"provider"` // stripe
-	Amount       money.Amount `json:"amount"`
-	Interval     string       `json:"interval"`
-	Placeholder  bool         `json:"placeholder"`
-	TaxInclusive bool         `json:"tax_inclusive"`
-	TaxLabel     string       `json:"tax_label,omitempty"`
-	Issuer       string       `json:"issuer"`
+	Provider     string          `json:"provider" ts:"'stripe'"` // stripe
+	Amount       money.Amount    `json:"amount"`
+	Interval     BillingInterval `json:"interval"`
+	Placeholder  bool            `json:"placeholder"`
+	TaxInclusive bool            `json:"tax_inclusive"`
+	TaxLabel     string          `json:"tax_label,omitempty"`
+	Issuer       string          `json:"issuer"`
 	// TaxReviewRequired: the tax details do not support the export treatment yet (the purchase would be held, 422
 	// tax_review_required): the console asks for Billing → Tax details first.
 	TaxReviewRequired bool `json:"tax_review_required,omitempty"`
@@ -308,32 +310,20 @@ func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription
 	if err := strictCheckout(&dec, price.AmountMinor, cur); err != nil {
 		return CheckoutResult{}, err
 	}
-	openRenewal := false
-	if err := s.d.DB.InTenantReadTx(ctx, sub.TenantID, func(tx pgx.Tx) error {
-		open, err := s.st.openInvoices(ctx, tx, sub.TenantID, KindRenewal)
-		openRenewal = len(open) > 0
-		return err
-	}); err != nil {
+	openRenewal, err := s.openRenewal(ctx, sub.TenantID)
+	if err != nil {
 		return CheckoutResult{}, err
 	}
 	meta := map[string]string{metaContingency: ContingencyBDCard, metaCountry: countrypack.CodeBD}
 	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, meta); err != nil {
 		return CheckoutResult{}, err
 	}
-	var taxRates []string
-	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+	taxRates, err := s.providerTaxRates(ctx, p, sub.TenantID, dec)
+	if err != nil {
 		return CheckoutResult{}, err
-	} else if id != "" {
-		taxRates = []string{id}
 	}
 	now := s.now()
-	trial := 0
-	switch {
-	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
-		trial = remainingDays(now, *sub.TrialEnd)
-	case sub.Status == StatusActive && sub.AmountMinor > 0 && sub.PlanCode != cfg.FreePlan && !openRenewal:
-		trial = remainingDays(now, sub.CurrentPeriodEnd)
-	}
+	trial := cardTrialDays(cfg, sub, now, openRenewal)
 	ref := "chk_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	err = s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
 		prev, err := t.sub()
@@ -458,31 +448,19 @@ func (s *service) cardModules(ctx context.Context, cfg Settings, sub Subscriptio
 	if err := strictCheckout(&dec, q.PriceMinor, cur); err != nil {
 		return ModulesResult{}, err
 	}
-	openRenewal := false
-	if err := s.d.DB.InTenantReadTx(ctx, sub.TenantID, func(tx pgx.Tx) error {
-		open, err := s.st.openInvoices(ctx, tx, sub.TenantID, KindRenewal)
-		openRenewal = len(open) > 0
-		return err
-	}); err != nil {
+	openRenewal, err := s.openRenewal(ctx, sub.TenantID)
+	if err != nil {
 		return ModulesResult{}, err
 	}
 	marker := map[string]string{metaContingency: ContingencyBDCard, metaCountry: countrypack.CodeBD}
 	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, marker); err != nil {
 		return ModulesResult{}, err
 	}
-	var taxRates []string
-	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+	taxRates, err := s.providerTaxRates(ctx, p, sub.TenantID, dec)
+	if err != nil {
 		return ModulesResult{}, err
-	} else if id != "" {
-		taxRates = []string{id}
 	}
-	trial := 0
-	switch {
-	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
-		trial = remainingDays(now, *sub.TrialEnd)
-	case sub.Status == StatusActive && sub.AmountMinor > 0 && sub.PlanCode != cfg.FreePlan && !openRenewal:
-		trial = remainingDays(now, sub.CurrentPeriodEnd)
-	}
+	trial := cardTrialDays(cfg, sub, now, openRenewal)
 	codes, optedOut := q.Codes(), strings.Join(q.SwitchedOff, ",")
 	is := cfg.issuer(countrypack.RailStripe)
 	if err := s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
@@ -614,7 +592,7 @@ func (t *txn) adoptCard(prev Subscription, next *Subscription) error {
 }
 
 // returnFromCard ends a contingency card subscription: the workspace returns to its own rail (the pack's: bKash /
-// Nagad, BDT, owletly_managed) on the free plan, cancelled, so its next purchase is a patiHash invoice again.
+// Nagad, BDT, owletly_managed) on the free plan, cancelled, so its next purchase is a Bangladesh-rail BDT invoice again.
 func (t *txn) returnFromCard(prev Subscription, free Plan) error {
 	back := prev
 	rail, currency := countrypack.RailBkash, "BDT"
@@ -731,4 +709,24 @@ func (s *service) contingencyDetail(ctx context.Context) (map[string]any, error)
 		"card_rail_workspaces":      total,
 		"card_rail_by_status":       byStatus,
 	}, nil
+}
+
+// openRenewal reports whether the workspace has an open renewal invoice (its paid period is not yet paid again).
+func (s *service) openRenewal(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (bool, error) {
+		open, err := s.st.openInvoices(ctx, tx, tenantID, KindRenewal)
+		return len(open) > 0, err
+	})
+}
+
+// cardTrialDays are the days a card subscription replacing sub starts free: what is left of its trial, or of a paid
+// period (unless its renewal invoice is open).
+func cardTrialDays(cfg Settings, sub Subscription, now time.Time, openRenewal bool) int {
+	switch {
+	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
+		return remainingDays(now, *sub.TrialEnd)
+	case sub.Status == StatusActive && sub.AmountMinor > 0 && sub.PlanCode != cfg.FreePlan && !openRenewal:
+		return remainingDays(now, sub.CurrentPeriodEnd)
+	}
+	return 0
 }

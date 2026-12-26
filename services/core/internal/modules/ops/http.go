@@ -13,9 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
-	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
 // routes is mounted at /ops/v1 behind Authenticate → RequireAuth →
@@ -53,6 +51,10 @@ func (m *Module) routes(r chi.Router) {
 	r.With(req(PermFlagRead)).Get("/flags/{key}", h(m.getFlag))
 	r.With(req(PermFlagWrite)).Put("/flags/{key}", h(m.putFlag))
 	r.With(req(PermFlagWrite)).Delete("/flags/{key}", h(m.clearFlag))
+
+	// the de-identified training-data export (beta D5, training_export.go): run it, and its ledger (manifests only)
+	r.With(req(PermTrainingExport)).Post("/training/exports", h(m.postTrainingExport))
+	r.With(req(PermAuditRead)).Get("/training/exports", h(m.listTrainingExports))
 
 	r.With(req(PermTenantRead)).Get("/tenants", h(m.listTenants))
 	r.With(req(PermTenantManage)).Post("/tenants", h(m.createTenant))
@@ -93,10 +95,15 @@ func (m *Module) routes(r chi.Router) {
 	r.With(req(PermSystemRead)).Get("/system", h(m.system))
 	r.With(req(PermSystemRead)).Get("/metrics/summary", h(m.metricsSummary))
 	r.With(req(PermIntegrationRead)).Get("/integrations", h(m.integrations))
+	r.With(req(PermIntegrationRead)).Get("/credentials", h(m.platformCredentials))          // presence only (D-1676, CRED-2)
+	r.With(req(PermIntegrationRead)).Get("/platform-credentials", h(m.platformCredentials)) // alias of /credentials (the first SDK name)
 
 	m.eduRoutes(r)      // owlEDU authoring (edu.go)
 	m.connectRoutes(r)  // owletly connect read views (connect_reads.go)
 	m.feedbackRoutes(r) // the in-app feedback desk (feedback.go)
+	m.privacyRoutes(r)  // the merchants' privacy requests: closures and exports (privacy.go)
+	m.posRoutes(r)      // the POS day of a workspace (pos_reads.go, B5)
+	m.shieldRoutes(r)   // shield's fraud-score calibration (shield_reads.go, D6)
 }
 
 // opsPrincipal scopes the (already platform-admin) principal to ops
@@ -159,6 +166,26 @@ func decodeIDCursor(s string) (uuid.UUID, error) {
 }
 
 // keyset reads ?limit= & ?cursor= for (time, id) keysets.
+// tenantKeyset is keyset, then the ?tenant_id= filter.
+func tenantKeyset(r *http.Request) (limit int, after *tenantCursor, tid *uuid.UUID, err error) {
+	if limit, after, err = keyset(r); err == nil {
+		tid, err = httpx.QueryUUID(r, "tenant_id")
+	}
+	return limit, after, tid, err
+}
+
+// jobPage reads a list of jobs' page (newest first: the cursor is the last id shown), then its ?tenant_id= filter.
+func jobPage(r *http.Request) (limit int, before uuid.UUID, tid *uuid.UUID, err error) {
+	limit, cur, err := httpx.PageParams(r)
+	if err != nil {
+		return 0, uuid.Nil, nil, err
+	}
+	if before, err = decodeIDCursor(cur); err == nil {
+		tid, err = httpx.QueryUUID(r, "tenant_id")
+	}
+	return limit, before, tid, err
+}
+
 func keyset(r *http.Request) (int, *tenantCursor, error) {
 	limit, cur, err := httpx.PageParams(r)
 	if err != nil {
@@ -186,6 +213,14 @@ func querySince(r *http.Request, def time.Time) (time.Time, error) {
 
 func moduleParam(r *http.Request) string { return chi.URLParam(r, "id") }
 
+// viewed records an operator's read of one workspace's data (tid nil: a read across the workspaces, not recorded).
+func (m *Module) viewed(r *http.Request, tid *uuid.UUID, resource, resourceID string) error {
+	if tid == nil {
+		return nil
+	}
+	return m.svc.viewedTenantData(r.Context(), *tid, resource, resourceID, readReason(r))
+}
+
 // --- me / overview / maintenance --------------------------------------------
 
 func (m *Module) me(w http.ResponseWriter, r *http.Request) error {
@@ -201,10 +236,7 @@ func (m *Module) getOverview(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ov, err := m.svc.getOverview(r.Context(), fresh)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, ov)
+	return httpx.Reply(w, ov, err)
 }
 
 func (m *Module) getMaintenance(w http.ResponseWriter, r *http.Request) error {
@@ -217,28 +249,19 @@ func (m *Module) putMaintenance(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.setMaintenance(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 // --- modules -----------------------------------------------------------------
 
 func (m *Module) listModules(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.moduleSummaries(r.Context(), "")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[ModuleSummary]{Data: out})
+	return httpx.Reply(w, httpx.Page[ModuleSummary]{Data: out}, err)
 }
 
 func (m *Module) getModule(w http.ResponseWriter, r *http.Request) error {
 	d, err := m.svc.moduleDetail(r.Context(), moduleParam(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, d)
+	return httpx.Reply(w, d, err)
 }
 
 func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
@@ -250,12 +273,7 @@ func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if tid != nil {
-		if err := m.svc.viewedTenantData(r.Context(), *tid, "platform.module_settings", moduleParam(r), readReason(r)); err != nil {
-			return err
-		}
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, m.viewed(r, tid, "platform.module_settings", moduleParam(r)))
 }
 
 func (m *Module) putSettings(merge bool) httpx.HandlerFunc {
@@ -269,10 +287,7 @@ func (m *Module) putSettings(merge bool) httpx.HandlerFunc {
 			return err
 		}
 		v, err := m.svc.putSettings(r.Context(), moduleParam(r), tid, in, merge)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, v)
+		return httpx.Reply(w, v, err)
 	}
 }
 
@@ -282,10 +297,7 @@ func (m *Module) resetSettings(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.resetSettings(r.Context(), moduleParam(r), tid, readReason(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) moduleFlags(w http.ResponseWriter, r *http.Request) error {
@@ -294,18 +306,12 @@ func (m *Module) moduleFlags(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.listFlags(r.Context(), moduleParam(r), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) listActions(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.listActions(r.Context(), moduleParam(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) runAction(w http.ResponseWriter, r *http.Request) error {
@@ -370,18 +376,12 @@ func (m *Module) moduleKillSwitches(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	out, err := m.svc.killSwitches(r.Context(), moduleParam(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) allKillSwitches(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.killSwitches(r.Context(), "")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) engageKill(w http.ResponseWriter, r *http.Request) error {
@@ -393,10 +393,7 @@ func (m *Module) engageKill(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if created {
-		return httpx.Created(w, v)
-	}
-	return httpx.OK(w, v)
+	return httpx.JSON(w, httpx.CreatedUnless(!created), v)
 }
 
 func (m *Module) releaseKill(w http.ResponseWriter, r *http.Request) error {
@@ -405,10 +402,7 @@ func (m *Module) releaseKill(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := m.svc.releaseKill(r.Context(), moduleParam(r), tid, readReason(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 func (m *Module) moduleEvents(w http.ResponseWriter, r *http.Request) error {
@@ -416,11 +410,7 @@ func (m *Module) moduleEvents(w http.ResponseWriter, r *http.Request) error {
 	if _, err := m.svc.manifest(id); err != nil {
 		return err
 	}
-	limit, after, err := keyset(r)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
+	limit, after, tid, err := tenantKeyset(r)
 	if err != nil {
 		return err
 	}
@@ -451,29 +441,16 @@ func (m *Module) moduleEvents(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if tid != nil {
-		if err := m.svc.viewedTenantData(r.Context(), *tid, "platform.outbox", id, readReason(r)); err != nil {
-			return err
-		}
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(e EventRecord) any {
+	return httpx.ReplyPage(w, rows, limit, m.viewed(r, tid, "platform.outbox", id), func(e EventRecord) tenantCursor {
 		if e.ConsumedAt != nil {
 			return tenantCursor{At: *e.ConsumedAt, ID: e.ID}
 		}
 		return tenantCursor{At: e.CreatedAt, ID: e.ID}
-	}))
+	})
 }
 
 func (m *Module) moduleJobs(w http.ResponseWriter, r *http.Request) error {
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	before, err := decodeIDCursor(cur)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
+	limit, before, tid, err := jobPage(r)
 	if err != nil {
 		return err
 	}
@@ -482,20 +459,12 @@ func (m *Module) moduleJobs(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if tid != nil {
-		if err := m.svc.viewedTenantData(r.Context(), *tid, "platform.jobs", moduleParam(r), readReason(r)); err != nil {
-			return err
-		}
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, m.viewed(r, tid, "platform.jobs", moduleParam(r)))
 }
 
 func (m *Module) moduleMetrics(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.moduleMetrics(r.Context(), moduleParam(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 // --- flags -------------------------------------------------------------------
@@ -506,18 +475,12 @@ func (m *Module) listFlags(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.listFlags(r.Context(), strings.TrimSpace(r.URL.Query().Get("module")), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) getFlag(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.getFlag(r.Context(), chi.URLParam(r, "key"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) putFlag(w http.ResponseWriter, r *http.Request) error {
@@ -535,10 +498,7 @@ func (m *Module) putFlag(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("key required", apperr.Field("key", "required", "the flag key"))
 	}
 	out, err := m.svc.putFlag(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) clearFlag(w http.ResponseWriter, r *http.Request) error {
@@ -547,10 +507,7 @@ func (m *Module) clearFlag(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.putFlag(r.Context(), PutFlagInput{Key: chi.URLParam(r, "key"), TenantID: tid, Reason: readReason(r)})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 // --- tenants -----------------------------------------------------------------
@@ -564,10 +521,7 @@ func (m *Module) listTenants(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := r.URL.Query()
 	rows, err := m.svc.listTenants(r.Context(), q.Get("q"), q.Get("status"), after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(t TenantRow) any { return tenantCursor{At: t.CreatedAt, ID: t.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(t TenantRow) any { return tenantCursor{At: t.CreatedAt, ID: t.ID} })
 }
 
 func (m *Module) createTenant(w http.ResponseWriter, r *http.Request) error {
@@ -591,10 +545,7 @@ func (m *Module) getTenant(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.getTenant(r.Context(), id, readReason(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) updateTenant(w http.ResponseWriter, r *http.Request) error {
@@ -607,10 +558,7 @@ func (m *Module) updateTenant(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.updateTenant(r.Context(), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) tenantModules(w http.ResponseWriter, r *http.Request) error {
@@ -619,10 +567,7 @@ func (m *Module) tenantModules(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.tenantModulesView(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) setTenantModule(w http.ResponseWriter, r *http.Request) error {
@@ -635,441 +580,5 @@ func (m *Module) setTenantModule(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.setTenantModule(r.Context(), id, chi.URLParam(r, "module"), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
-}
-
-// --- jobs --------------------------------------------------------------------
-
-func (m *Module) listJobs(w http.ResponseWriter, r *http.Request) error {
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	before, err := decodeIDCursor(cur)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
-	if err != nil {
-		return err
-	}
-	q := r.URL.Query()
-	status := strings.TrimSpace(q.Get("status"))
-	if !validJobStatus(status) {
-		return errJobStatus()
-	}
-	list, next, err := m.svc.jobPage(r.Context(), jobs.Filter{Status: status, Kind: strings.TrimSpace(q.Get("kind")), TenantID: tid,
-		Before: before}, limit)
-	if err != nil {
-		return err
-	}
-	if tid != nil { // job payloads are tenant data (security.md §2.2, D-226)
-		if err := m.svc.viewedTenantData(r.Context(), *tid, "platform.jobs", "", readReason(r)); err != nil {
-			return err
-		}
-	}
-	return httpx.OK(w, httpx.Page[jobs.Job]{Data: list, NextCursor: next})
-}
-
-func (m *Module) jobStats(w http.ResponseWriter, r *http.Request) error {
-	st, err := m.deps.Jobs.Stats(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
-}
-
-func (m *Module) getJob(w http.ResponseWriter, r *http.Request) error {
-	id, err := httpx.URLParamUUID(r, "jid")
-	if err != nil {
-		return err
-	}
-	j, err := m.deps.Jobs.Get(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	if j.TenantID != nil { // one tenant's job payload
-		if err := m.svc.viewedTenantData(r.Context(), *j.TenantID, "platform.job", id.String(), readReason(r)); err != nil {
-			return err
-		}
-	}
-	return httpx.OK(w, j)
-}
-
-type reasonBody struct {
-	Reason string `json:"reason"`
-}
-
-// optionalBody decodes a JSON body when one was sent.
-func optionalBody(r *http.Request, dst any) error {
-	if r.ContentLength == 0 && r.Header.Get("Content-Type") == "" {
-		return nil
-	}
-	if r.ContentLength == 0 {
-		return nil
-	}
-	return httpx.Decode(r, dst)
-}
-
-func (m *Module) retryJob(w http.ResponseWriter, r *http.Request) error {
-	id, err := httpx.URLParamUUID(r, "jid")
-	if err != nil {
-		return err
-	}
-	var in reasonBody
-	if err := optionalBody(r, &in); err != nil {
-		return err
-	}
-	j, err := m.svc.retryJob(r.Context(), id, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, j)
-}
-
-func (m *Module) cancelJob(w http.ResponseWriter, r *http.Request) error {
-	id, err := httpx.URLParamUUID(r, "jid")
-	if err != nil {
-		return err
-	}
-	var in reasonBody
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	j, err := m.svc.cancelJob(r.Context(), id, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, j)
-}
-
-// --- outbox & events ---------------------------------------------------------
-
-func (m *Module) getOutbox(w http.ResponseWriter, r *http.Request) error {
-	v, err := m.svc.outbox(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
-}
-
-func (m *Module) deadLetters(w http.ResponseWriter, r *http.Request) error {
-	limit, err := httpx.QueryInt(r, "limit", 50)
-	if err != nil {
-		return err
-	}
-	if limit < 1 || limit > 200 {
-		return apperr.Invalid("invalid limit", apperr.Field("limit", "out_of_range", "1..200"))
-	}
-	dl, err := m.deps.Platform.Relay.DeadLetters(r.Context(), strings.TrimSpace(r.URL.Query().Get("consumer")), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[events.DeadLetter]{Data: dl})
-}
-
-func (m *Module) replay(w http.ResponseWriter, r *http.Request) error {
-	var in ReplayInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	res, err := m.svc.replay(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
-}
-
-func (m *Module) recentEvents(w http.ResponseWriter, r *http.Request) error {
-	limit, after, err := keyset(r)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
-	if err != nil {
-		return err
-	}
-	since, err := querySince(r, m.svc.now().Add(-24*time.Hour))
-	if err != nil {
-		return err
-	}
-	pending, err := httpx.QueryBool(r, "pending", false)
-	if err != nil {
-		return err
-	}
-	q := r.URL.Query()
-	var rows []EventRecord
-	err = m.svc.inReadTx(r.Context(), func(tx pgx.Tx) error {
-		var err error
-		rows, err = m.svc.st.listEvents(r.Context(), tx, eventFilter{Source: strings.TrimSpace(q.Get("source")),
-			TypePrefix: strings.TrimSpace(q.Get("type")), TenantID: tid, Since: since, Pending: pending, After: after, Limit: limit + 1})
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	if tid != nil {
-		if err := m.svc.viewedTenantData(r.Context(), *tid, "platform.outbox", "", readReason(r)); err != nil {
-			return err
-		}
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(e EventRecord) any { return tenantCursor{At: e.CreatedAt, ID: e.ID} }))
-}
-
-// --- audit -------------------------------------------------------------------
-
-func (m *Module) listAudit(w http.ResponseWriter, r *http.Request) error {
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
-	if err != nil {
-		return err
-	}
-	q := r.URL.Query()
-	f := auditFilter(q, tid, limit, cur)
-	if v := strings.TrimSpace(q.Get("from")); v != "" {
-		if f.From, err = time.Parse(time.RFC3339, v); err != nil {
-			return apperr.Invalid("invalid from", apperr.Field("from", "invalid_time", "RFC 3339"))
-		}
-	}
-	if v := strings.TrimSpace(q.Get("to")); v != "" {
-		if f.To, err = time.Parse(time.RFC3339, v); err != nil {
-			return apperr.Invalid("invalid to", apperr.Field("to", "invalid_time", "RFC 3339"))
-		}
-	}
-	recs, next, err := m.deps.Audit.Query(r.Context(), f)
-	if err != nil {
-		return err
-	}
-	if tid != nil {
-		if err := m.svc.viewedTenantData(r.Context(), *tid, "platform.audit_log", "", readReason(r)); err != nil {
-			return err
-		}
-	}
-	return httpx.OK(w, httpx.Page[audit.Record]{Data: recs, NextCursor: next})
-}
-
-func auditFilter(q map[string][]string, tid *uuid.UUID, limit int, cur string) audit.Filter {
-	get := func(k string) string {
-		if v := q[k]; len(v) > 0 {
-			return strings.TrimSpace(v[0])
-		}
-		return ""
-	}
-	f := audit.Filter{TenantID: tid, ActorID: get("actor"), Resource: get("resource"), ResourceID: get("resource_id"),
-		Limit: limit, Cursor: cur}
-	switch {
-	case get("action") != "":
-		f.ActionPrefix = get("action")
-	case get("module") != "":
-		f.ActionPrefix = get("module") + "."
-	}
-	return f
-}
-
-// --- incidents ---------------------------------------------------------------
-
-func (m *Module) listIncidents(w http.ResponseWriter, r *http.Request) error {
-	limit, after, err := keyset(r)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
-	if err != nil {
-		return err
-	}
-	q := r.URL.Query()
-	f := incidentFilter{Status: strings.ToLower(strings.TrimSpace(q.Get("status"))), ModuleID: strings.TrimSpace(q.Get("module")),
-		Severity: strings.ToLower(strings.TrimSpace(q.Get("severity"))), TenantID: tid, After: after, Limit: limit + 1}
-	if v := strings.TrimSpace(q.Get("draft")); v != "" {
-		b, err := httpx.QueryBool(r, "draft", false)
-		if err != nil {
-			return err
-		}
-		f.Draft = &b
-	}
-	rows, err := m.svc.listIncidents(r.Context(), f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(i Incident) any { return tenantCursor{At: i.OpenedAt, ID: i.ID} }))
-}
-
-func (m *Module) createIncident(w http.ResponseWriter, r *http.Request) error {
-	var in IncidentInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.createIncident(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, out)
-}
-
-func (m *Module) getIncident(w http.ResponseWriter, r *http.Request) error {
-	out, err := m.svc.getIncident(r.Context(), chi.URLParam(r, "iid"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
-}
-
-func (m *Module) patchIncident(w http.ResponseWriter, r *http.Request) error {
-	var in IncidentPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.patchIncident(r.Context(), chi.URLParam(r, "iid"), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
-}
-
-func (m *Module) deleteIncident(w http.ResponseWriter, r *http.Request) error {
-	if err := m.svc.deleteIncident(r.Context(), chi.URLParam(r, "iid")); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
-}
-
-func (m *Module) appendTimeline(w http.ResponseWriter, r *http.Request) error {
-	var in TimelineInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.appendTimeline(r.Context(), chi.URLParam(r, "iid"), in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, out)
-}
-
-func (m *Module) resolveIncident(w http.ResponseWriter, r *http.Request) error {
-	var in ResolveInput
-	if err := optionalBody(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.resolveIncident(r.Context(), chi.URLParam(r, "iid"), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
-}
-
-// --- knowledge base -----------------------------------------------------------
-
-func (m *Module) listKB(w http.ResponseWriter, r *http.Request) error {
-	st := m.svc.settings(r.Context())
-	entries, docs, err := m.svc.kb.index(m.svc.now(), time.Duration(st.KBIndexTTLSeconds)*time.Second, st.KBMaxFiles, int64(st.KBMaxFileBytes))
-	if err != nil {
-		m.svc.kbRequests.WithLabelValues("unavailable").Inc()
-		return err
-	}
-	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
-		if len(q) > 200 {
-			return apperr.Invalid("query too long", apperr.Field("q", "too_long", "at most 200 characters"))
-		}
-		limit, err := httpx.QueryInt(r, "limit", 20)
-		if err != nil {
-			return err
-		}
-		if limit < 1 || limit > 100 {
-			return apperr.Invalid("invalid limit", apperr.Field("limit", "out_of_range", "1..100"))
-		}
-		m.svc.kbRequests.WithLabelValues("search").Inc()
-		return httpx.OK(w, map[string]any{"query": q, "data": searchKB(entries, docs, q, limit)})
-	}
-	m.svc.kbRequests.WithLabelValues("tree").Inc()
-	if entries == nil {
-		entries = []KBEntry{}
-	}
-	return httpx.OK(w, map[string]any{"data": entries})
-}
-
-func (m *Module) readKB(w http.ResponseWriter, r *http.Request) error {
-	clean, err := kbCleanPath(chi.URLParam(r, "*"))
-	if err != nil {
-		m.svc.kbRequests.WithLabelValues("rejected").Inc()
-		return err
-	}
-	st := m.svc.settings(r.Context())
-	b, info, err := m.svc.kb.read(clean, int64(st.KBMaxFileBytes))
-	if err != nil {
-		m.svc.kbRequests.WithLabelValues("not_found").Inc()
-		return err
-	}
-	m.svc.kbRequests.WithLabelValues("served").Inc()
-	mt, _ := kbMediaType(clean)
-	mod := info.ModTime().UTC()
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox")
-	w.Header().Set("Cache-Control", "private, max-age=60")
-	w.Header().Set("Last-Modified", mod.Format(http.TimeFormat))
-	if !strings.HasSuffix(strings.ToLower(clean), kbMarkdownExt) {
-		w.Header().Set("Content-Type", mt)
-		w.WriteHeader(http.StatusOK)
-		_, err := w.Write(b)
-		return err
-	}
-	if raw, _ := httpx.QueryBool(r, "raw", false); raw {
-		w.Header().Set("Content-Type", mt)
-		w.WriteHeader(http.StatusOK)
-		_, err := w.Write(b)
-		return err
-	}
-	name := clean[strings.LastIndexByte(clean, '/')+1:]
-	return httpx.OK(w, KBDocument{Path: clean, Title: markdownTitle(b, name), Markdown: string(b), Size: info.Size(), UpdatedAt: &mod})
-}
-
-// --- system & integrations ----------------------------------------------------
-
-func (m *Module) system(w http.ResponseWriter, r *http.Request) error {
-	return httpx.OK(w, m.svc.system(r.Context()))
-}
-
-func (m *Module) metricsSummary(w http.ResponseWriter, r *http.Request) error {
-	var prefixes []string
-	for _, p := range r.URL.Query()["prefix"] {
-		if p = strings.TrimSpace(p); p != "" {
-			prefixes = append(prefixes, p)
-		}
-	}
-	out, err := m.svc.metricsSummary(prefixes)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
-}
-
-func (m *Module) integrations(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.QueryUUID(r, "tenant_id")
-	if err != nil {
-		return err
-	}
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	if r.URL.Query().Get("limit") == "" {
-		limit = 20
-	}
-	var after *tenantCursor
-	var c tenantCursor
-	if ok, err := httpx.DecodeCursor(cur, &c); err != nil {
-		return err
-	} else if ok {
-		after = &c
-	}
-	v, err := m.svc.integrationsView(r.Context(), tid, after, limit, readReason(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, out, err)
 }

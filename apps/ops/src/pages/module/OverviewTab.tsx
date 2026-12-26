@@ -3,12 +3,13 @@ import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ops, opsKeys, type MetricSample } from '@owletly/sdk/modules/ops'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Card, CardBody, CardHeader, DataTable, DateTime, KeyValue, Skeleton, type Column } from '@owletly/ui'
+import { Badge, Card, CardBody, CardHeader, DataTable, DateTime, KeyValue, SectionCard, Skeleton, type Column } from '@owletly/ui'
 import { BarList } from '../../components/BarList'
 import { ModuleName } from '../../components/ModuleName'
 import { ProblemNotice } from '../../components/QueryState'
 import { count, plural } from '../../lib/format'
 import { HealthPanel } from '../../panels/HealthPanel'
+import { ShieldCalibrationCard } from './ShieldCalibrationCard'
 import type { ModuleTabProps } from './ModuleDetailPage'
 
 function chips(values: string[] | undefined, mono = true) {
@@ -101,43 +102,42 @@ export function OverviewTab({ module: m }: ModuleTabProps) {
         }}
       />
 
-      <Card>
-        <CardHeader title="Last 24 hours" description="Events this module published, its outbox backlog and its jobs." />
-        <CardBody className="flex flex-col gap-5">
-          <div className="grid grid-cols-3 gap-3 text-sm">
-            <div>
-              <p className="text-fg-subtle">Outbox pending</p>
-              <p className="mt-0.5 text-lg font-semibold tabular-nums text-fg">{count(stats?.outbox_pending ?? 0)}</p>
-            </div>
-            <div>
-              <p className="text-fg-subtle">Dead letters</p>
-              <p className={`mt-0.5 text-lg font-semibold tabular-nums ${stats?.dead_letters ? 'text-down' : 'text-fg'}`}>{count(stats?.dead_letters ?? 0)}</p>
-            </div>
-            <div>
-              <p className="text-fg-subtle">Jobs</p>
-              <p className="mt-0.5 text-sm text-fg">
-                {Object.entries(m.jobs ?? {}).length
-                  ? Object.entries(m.jobs ?? {})
-                      .map(([k, v]) => `${count(v)} ${k}`)
-                      .join(', ')
-                  : 'None'}
-              </p>
-            </div>
+      <SectionCard title="Last 24 hours" description="Events this module published, its outbox backlog and its jobs." bodyClassName="flex flex-col gap-5">
+        <div className="grid grid-cols-3 gap-3 text-sm">
+          <div>
+            <p className="text-fg-subtle">Outbox pending</p>
+            <p className="mt-0.5 text-lg font-semibold tabular-nums text-fg">{count(stats?.outbox_pending ?? 0)}</p>
           </div>
           <div>
-            <p className="mb-2 text-xs font-medium text-fg-subtle">Published by type</p>
-            <BarList
-              label="Events published in the last 24 hours, by type"
-              tone="product"
-              items={Object.entries(stats?.published_24h_by_type ?? {}).map(([k, v]) => ({ key: k, label: <span className="font-mono text-xs">{k}</span>, value: v }))}
-              empty="Nothing published in the last 24 hours."
-            />
+            <p className="text-fg-subtle">Dead letters</p>
+            <p className={`mt-0.5 text-lg font-semibold tabular-nums ${stats?.dead_letters ? 'text-down' : 'text-fg'}`}>{count(stats?.dead_letters ?? 0)}</p>
           </div>
-          <Link to="?tab=events" className="text-sm text-fg-muted underline underline-offset-2 hover:text-fg">
-            Browse this module’s events
-          </Link>
-        </CardBody>
-      </Card>
+          <div>
+            <p className="text-fg-subtle">Jobs</p>
+            <p className="mt-0.5 text-sm text-fg">
+              {Object.entries(m.jobs ?? {}).length
+                ? Object.entries(m.jobs ?? {})
+                    .map(([k, v]) => `${count(v)} ${k}`)
+                    .join(', ')
+                : 'None'}
+            </p>
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-medium text-fg-subtle">Published by type</p>
+          <BarList
+            label="Events published in the last 24 hours, by type"
+            tone="product"
+            items={Object.entries(stats?.published_24h_by_type ?? {}).map(([k, v]) => ({ key: k, label: <span className="font-mono text-xs">{k}</span>, value: v }))}
+            empty="Nothing published in the last 24 hours."
+          />
+        </div>
+        <Link to="?tab=events" className="text-sm text-fg-muted underline underline-offset-2 hover:text-fg">
+          Browse this module’s events
+        </Link>
+      </SectionCard>
+
+      {man.id === 'shield' ? <ShieldCalibrationCard /> : null}
 
       <Card className="xl:col-span-2">
         <CardHeader
@@ -172,33 +172,30 @@ export function OverviewTab({ module: m }: ModuleTabProps) {
         )}
       </Card>
 
-      <Card>
-        <CardHeader title="Manifest" description="What this module declares to the platform." />
-        <CardBody>
-          <KeyValue
-            items={[
-              { label: 'Depends on', value: m.manifest.depends_on.length ? <span className="flex flex-wrap gap-2">{m.manifest.depends_on.map((d) => <ModuleName key={d} id={d} to={`/modules/${d}`} showId={false} />)}</span> : 'Nothing' },
-              { label: 'Provides ports', value: chips(m.ports) },
-              { label: 'Publishes', value: chips(man.publishes) },
-              { label: 'Consumes', value: chips(man.consumes) },
-              { label: 'Integrations', value: chips(man.integrations) },
-              { label: 'Permissions', value: man.permissions.length ? plural(man.permissions.length, 'permission') : null },
-              {
-                label: 'Capabilities',
-                value: m.capabilities
-                  ? chips(
-                      Object.entries(m.capabilities)
-                        .filter(([, v]) => v)
-                        .map(([k]) => CAPS[k] ?? k),
-                      false,
-                    )
-                  : null,
-              },
-              { label: 'Tenant overrides', value: m.settings_overrides ? plural(m.settings_overrides, 'tenant') : 'None' },
-            ]}
-          />
-        </CardBody>
-      </Card>
+      <SectionCard title="Manifest" description="What this module declares to the platform.">
+        <KeyValue
+          items={[
+            { label: 'Depends on', value: m.manifest.depends_on.length ? <span className="flex flex-wrap gap-2">{m.manifest.depends_on.map((d) => <ModuleName key={d} id={d} to={`/modules/${d}`} showId={false} />)}</span> : 'Nothing' },
+            { label: 'Provides ports', value: chips(m.ports) },
+            { label: 'Publishes', value: chips(man.publishes) },
+            { label: 'Consumes', value: chips(man.consumes) },
+            { label: 'Integrations', value: chips(man.integrations) },
+            { label: 'Permissions', value: man.permissions.length ? plural(man.permissions.length, 'permission') : null },
+            {
+              label: 'Capabilities',
+              value: m.capabilities
+                ? chips(
+                    Object.entries(m.capabilities)
+                      .filter(([, v]) => v)
+                      .map(([k]) => CAPS[k] ?? k),
+                    false,
+                  )
+                : null,
+            },
+            { label: 'Tenant overrides', value: m.settings_overrides ? plural(m.settings_overrides, 'tenant') : 'None' },
+          ]}
+        />
+      </SectionCard>
 
       <div className="flex flex-col gap-4">
         <Card>

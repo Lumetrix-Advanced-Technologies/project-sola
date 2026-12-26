@@ -26,6 +26,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -46,13 +47,7 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-func objectSchema(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var objectSchema = module.ObjectSchema
 
 // Published event types.
 func publishedEvents() []string {
@@ -91,9 +86,9 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermManage, Description: "Enable payment providers, connect accounts, change payment settings, create and cancel payment requests"},
 			{Key: PermRefund, Description: "Refund online payments (money leaves the merchant's account)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema(), Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags:    flags,
-		Actions: []module.ActionSpec{
+		Actions: append([]module.ActionSpec{
 			{Key: ActionReconcile, Title: "Reconcile a provider", Scope: module.ScopeTenant,
 				Description: "Pulls the provider's record of every not-final attempt (and paid ones, for refunds made outside Owletly) created since `since`, and retries pending refunds with their original idempotency keys. A record that disagrees with its attempt is never applied: needs_review counts attempts held for review (their provider says money was taken for another amount or currency, or without its amount; payments.resolve_review closes one), mismatched the disagreeing records that took no money. One whose money was refunded in full closes its attempt as failed (counted as changed).",
 				InputSchema: objectSchema([]any{"provider"}, map[string]any{
@@ -111,9 +106,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActionSyncConnect, Title: "Sync the Stripe connected account", Scope: module.ScopeTenant,
 				Description: "Refreshes charges_enabled / details_submitted / requirements of the workspace's Stripe Connect account and checks it is the merchant's own full Stripe account (Standard controller properties, D-587); any other account is refused for charges (reason reconnect_required).",
 				InputSchema: objectSchema(nil, map[string]any{})},
-			{Key: ActionSealCredentials, Title: "Seal stored provider credentials", Scope: module.ScopeGlobal,
-				Description: "Seals (platform vault) every provider secret still stored in plaintext in the payments settings (merchant bKash / Nagad / SSLCommerz credentials, the platform Stripe keys), e.g. after an edit in the ops settings editor. The worker does it at start and every 10 minutes; idempotent.",
-				InputSchema: objectSchema(nil, map[string]any{})},
+
 			{Key: ActionSetProviderOverride, Title: "Override the workspace's payment providers", Scope: module.ScopeTenant,
 				Description: "Limits the payment providers this workspace may use to the ones listed, within what its country pack offers now: never a provider the country does not offer (no Stripe or cards for a Bangladeshi workspace outside the card contingency, never bKash elsewhere; SSLCommerz only while payments.bd_card_contingency is on). The pack's other providers are withheld (reason operator_override): new payments by them are refused, payments already started still finish. An empty list leaves cash on delivery only. Replaces an earlier override. The reason is required, audited and shown to the workspace's owners on their payments page.",
 				InputSchema: objectSchema([]any{"providers", "reason"}, map[string]any{
@@ -139,7 +132,7 @@ func (m *Module) Manifest() module.Manifest {
 				InputSchema: objectSchema(nil, map[string]any{
 					"since": map[string]any{"type": "string", "format": "date-time", "description": "Default: since the last recorded payout (30 days at most)."},
 				})},
-		},
+		}, liveRailActionSpecs()...), // the live rails (status.go; beta plan A5)
 		Publishes:    publishedEvents(),
 		Integrations: []string{"payment.bkash", "payment.nagad", "payment.stripe", "payment.sslcommerz"},
 		Metrics: []string{"payments_attempts_created_total", "payments_attempts_finished_total", "payments_webhooks_total",
@@ -176,8 +169,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	return nil
 }
 
-// Start implements module.Starter: the data migration of credentials stored in plaintext before 2026-12-04 (sealed
-// once when the worker starts; the periodic job catches later plaintext writes).
+// Start implements module.Starter: the data migration of merchant credentials stored in plaintext before 2026-12-04
+// (sealed once when the worker starts; the periodic job catches later plaintext writes, e.g. the ops settings editor).
 func (m *Module) Start(ctx context.Context) error {
 	if _, err := m.svc.SealStoredCredentials(ctx); err != nil {
 		m.d.Log.Warn("payments: sealing stored credentials failed (retried by the job)", "code", apperr.From(err).Code)
@@ -239,9 +232,10 @@ func (s *service) runConnectRefresh(ctx context.Context, _ jobs.Job) error {
 
 // RunAction implements module.ActionRunner.
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
-	if call.Key == ActionSealCredentials {
-		return m.svc.SealStoredCredentials(ctx)
+	if out, handled, err := m.runLiveRailAction(ctx, call); handled { // global: the live rails (status.go)
+		return out, err
 	}
+
 	if call.TenantID == nil {
 		return nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
 	}
@@ -275,12 +269,10 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		if err := call.DecodeInput(&in); err != nil {
 			return nil, apperr.BadRequest("invalid_input", err.Error())
 		}
-		var w WebhookEvent
-		if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			w, err = getWebhookByEventID(ctx, tx, strings.TrimSpace(in.EventID))
-			return err
-		}); err != nil {
+		w, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (WebhookEvent, error) {
+			return getWebhookByEventID(ctx, tx, strings.TrimSpace(in.EventID))
+		})
+		if err != nil {
 			return nil, err
 		}
 		status, err := s.replayWebhook(ctx, tid, w)
@@ -376,6 +368,9 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	if p, err := s.platformStripe(ctx); err == nil {
 		details["platform_stripe_configured"] = p.Configured()
 		details["platform_stripe_mode"] = p.Mode
+		if missing := p.Missing(); len(missing) > 0 { // which OWLETLY_STRIPE_* variable Flow B still waits for (D-1676)
+			details["platform_stripe_missing"] = missing
+		}
 	}
 	if cfg, err := s.settings(ctx, uuid.Nil); err == nil {
 		if local := s.unreachableURLs(cfg); len(local) > 0 { // shoppers' returns and merchants' onboarding lead nowhere

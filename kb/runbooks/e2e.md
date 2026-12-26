@@ -94,6 +94,10 @@ until `down`. What differs from a dev stack, inside the suite:
   database owner, see below). On the alpha and in live
   mode they answer `as_of_not_allowed` / refuse.
 * **Clean-up**: `rehearse.sh down` deletes the whole copy (containers, volumes, files).
+* **Not the staging set**: the staging set ([deploy §7.3](deploy.md#73-the-staging-set-deployprodstagingsh)) runs the
+  production compose in **live mode** (its database is born in the live epoch, ADR-0026), so it is never disposable
+  and the suite refuses it, by design: the scenarios lean on the TEST tools, which answer 404 in live mode. E2E runs
+  stay on this simulator copy; a suite mode for the staging set after graduation is an open item of beta plan A1.
 
 Recorded 2026-12-07: every scenario passed on the copy (24 tests, 62 sub-tests, about two minutes) and, with the same
 harness, on the dev stack (`make e2e`).
@@ -102,7 +106,7 @@ harness, on the dev stack (`make e2e`).
 
 | Test | What a user does | What is asserted across modules |
 |---|---|---|
-| `TestQuoteToCash/{auto_approve,voice_confirm,advance_fee}` | Banglish chat with the closer agent (sandbox) → checkout link → public page + submit (Idempotency-Key, replay, resubmit) → shield decision → (call confirmed by the signed telephony webhook / advance paid on the payments rail — bKash TEST page, return chain `payment=paid`) → parcel → courier "delivered" webhook | price in the chat = stock's seasonal quote = page = order line (the reply quotes today's price first; the list price may follow only as the regular price, which the core fallback adds when owletly-brain is down); invalid phone not "noted"; shield what-if decision = real decision; assessment reasons; order paid/due; books invoice paid, its tax = the order's tax and net + tax = total, the entry Dr receivable = Cr revenue + delivery income + **output VAT** (the demo company is VAT-registered: `registered_vat`, VAT-inclusive prices), COD on the courier receivable, trial balance + integrity; crm stats; pulse economics add up; conversation `ordered` |
+| `TestQuoteToCash/{auto_approve,voice_confirm,advance_fee}` | Banglish chat with the closer agent (sandbox) → checkout link → public page + submit (Idempotency-Key, replay, resubmit) → shield decision (the voice path switches `shield.voice_enabled` on for the demo tenant, then restores it: it is off by default until a SIP trunk exists, D-1683) → (call confirmed by the signed telephony webhook / advance paid on the payments rail — bKash TEST page, return chain `payment=paid`) → parcel → courier "delivered" webhook | price in the chat = stock's seasonal quote = page = order line (the reply quotes today's price first; the list price may follow only as the regular price, which the core fallback adds when owletly-brain is down); invalid phone not "noted"; shield what-if decision = real decision; assessment reasons; order paid/due; books invoice paid, its tax = the order's tax and net + tax = total, the entry Dr receivable = Cr revenue + delivery income + **output VAT** (the demo company is VAT-registered: `registered_vat`, VAT-inclusive prices), COD on the courier receivable, trial balance + integrity; crm stats; pulse economics add up; conversation `ordered` |
 | `TestRefusal` | approved COD order dispatched, courier reports "returned / refused" | order refused; credit note for the whole invoice, reversing net **and** output VAT (its tax = the invoice's); RTO loss = shield's return fee; COGS taken back; unit restocked; shield local history `rl=1`; **another merchant** sees the network outcome only as k-suppressed; crm `refused_count`; pulse loss |
 | `TestLiveCommerce` (+`/expired_lock`) | live session featuring `A2`; comments `A2 2ta`, `#A2 x1`, `A২ ২টা`, a price question; checkout through a private link; staff release; session end; a 1-minute lock left to expire | parse (code, qty, Bangla digits); locks reserve stock with the TTL; private replies sent; the order adopts the reservation and the claim converts; releases/expiry free stock, dead links 404; the expired lock's reservation is `expired` (stock's TTL job) or `released` (live's expiry job — the two race at grace 0; reported) |
 | `TestPlayVoucher` | spin-the-wheel campaign → personal game link → public play (idempotent tap) → order with the voucher → cancel before dispatch | discount applied by sales, voucher redeemed (not reusable), released by the cancellation and usable again; stock released; crm `cancelled_count`; pulse |
@@ -303,10 +307,11 @@ time only for your own workspace (`e.RunDunning(t, workspaceID, asOf)`) or order
 (`e.OpsGlobalSettings`, `e.EffectiveSettings`, `ExpectedTax`, `e.EnsureFXRate`, `Convert`, `CSVRows`, `e.BuyPlanBD`) in
 `tax_fixtures_test.go`; advance-fee helpers (`e.newAdvanceOrder`, `e.payAdvanceOnline`, `e.followReturn`,
 `e.verifyAdvanceBookedOnce`) in `advance_payments_test.go`; contingency helpers (`e.waitProviders`, `optionMethods`,
-`entryByCode`, `trialNet`, `e.verifyDormantShopperSide`, `e.verifyNoCardSubscription`) in `card_contingency_test.go`; connect
-helpers (`connectRun`: `connectStore` / `consent` (TEST consent round trip), `simOrder`, `setStatus`, `waitImported`,
-`channelQty` / `waitChannel` (the channel's own stock), `commerceHook` (`e.commerceHookKey()`), `waitRun` / `runIDs`,
-`clearing`, `metaConsent`, `noSecrets`) in `connect_test.go`, and
+`entryByCode`, `trialNet`, `e.verifyDormantShopperSide`, `e.verifyNoCardSubscription`) in
+`card_contingency_helpers_test.go`; connect helpers (`connectRun`: `connectStore` / `consent` (TEST consent round trip),
+`simOrder`, `setStatus`, `waitImported`, `channelQty` / `waitChannel` (the channel's own stock), `commerceHook`
+(`e.commerceHookKey()`), `waitRun` / `runIDs`, `noSecrets`) in `connect_test.go`, its steps in `connect_flows_test.go`
+(with `clearing`) and `connect_ops_test.go` (with `metaConsent`), and
 `e.LedgerBalancedFor(t, client)` checks any workspace's books. `e.loginTo(name, email, password, tenantSlug)` signs a
 person who belongs to several workspaces in to one of them (`TestOwlEDU`); `noVendorName` checks that a shopper-facing
 answer names neither Owletly nor the former name Sola (`TestOwletlyBrand`); `Problem` also checks the `urn:owletly:problem:` type. A flag switched with `OpsTenantFlag` registers its restore on

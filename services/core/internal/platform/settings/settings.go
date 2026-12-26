@@ -328,13 +328,7 @@ func (s *Store) layer(ctx context.Context, moduleID string, tenant uuid.UUID) (m
 	// Inside a caller's transaction (db.WithTx) read through it: a second pool connection here deadlocks the
 	// pool under load (module_settings has no RLS, so any transaction may read it; see db.Ambient). A platform
 	// transaction may have written settings it has not committed yet, so its reads are not cached.
-	cacheIt := true
-	var err error
-	if tx, platform, ok := db.Ambient(ctx); ok {
-		err, cacheIt = read(tx), !platform
-	} else {
-		err = s.db.InPlatformReadTx(ctx, read)
-	}
+	cacheIt, err := s.db.AmbientRead(ctx, read)
 	if err != nil {
 		return nil, fmt.Errorf("settings: load %s: %w", moduleID, err)
 	}

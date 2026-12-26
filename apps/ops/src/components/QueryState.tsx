@@ -4,7 +4,7 @@ import { ProblemError, describeError } from '@owletly/sdk'
 import { Button, Skeleton, cn } from '@owletly/ui'
 
 /** Plain-language headline for a problem+json error from the owletly API (owletly-core). */
-export function problemHeadline(error: unknown): string {
+function problemHeadline(error: unknown): string {
   if (!(error instanceof ProblemError)) return 'Something went wrong'
   if (error.isNetwork) return 'The Owletly API is not reachable from this browser'
   if (error.status === 400) return error.errors.length ? 'Some values are not valid' : 'The request was refused'
@@ -114,5 +114,17 @@ export function SectionTitle({ id, children, aside, description }: { id?: string
       </div>
       {aside ? <div className="flex flex-wrap items-center gap-2">{aside}</div> : null}
     </div>
+  )
+}
+
+/** A page section under its SectionTitle, labelled by it (`anchor` is the section's own id, for links to it). */
+export function TitledSection({ id, anchor, className, title, description, aside, children }: { id: string; anchor?: string; className?: string; title: ReactNode; description?: ReactNode; aside?: ReactNode; children?: ReactNode }) {
+  return (
+    <section aria-labelledby={id} id={anchor} className={className}>
+      <SectionTitle id={id} description={description} aside={aside}>
+        {title}
+      </SectionTitle>
+      {children}
+    </section>
   )
 }

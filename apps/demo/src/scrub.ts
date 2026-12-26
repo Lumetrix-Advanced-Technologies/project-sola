@@ -19,7 +19,7 @@
  */
 import { PLACEHOLDER } from './fixtures.ts'
 
-export interface ScrubOptions {
+interface ScrubOptions {
   /**
    * Origins of the scratch stack: links on them become links on the demo site. A plain origin becomes
    * PLACEHOLDER.origin; a pair says where on the demo it lives (the console's origin → PLACEHOLDER.origin + '/app').
@@ -291,7 +291,7 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export interface AuditOptions {
+interface AuditOptions {
   /** The run's own secrets and passwords: none may appear. */
   secrets?: string[]
   /** Other words that must not appear (the recording machine's user and host name). */
