@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@owletly/ui'
 
-export interface BarRow {
+interface BarRow {
   key: string
   label: ReactNode
   value: number

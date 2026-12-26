@@ -24,7 +24,7 @@ export function ReturnStatePill({ state }: { state: ReturnState }) {
   )
 }
 
-export const RETURN_REASONS = ['Size does not fit', 'Colour differs from the photo', 'Damaged on arrival', 'Wrong item sent', 'Changed their mind']
+const RETURN_REASONS = ['Size does not fit', 'Colour differs from the photo', 'Damaged on arrival', 'Wrong item sent', 'Changed their mind']
 
 function useReturnWritten() {
   const qc = useQueryClient()

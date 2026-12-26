@@ -51,7 +51,7 @@ export function shopApiError(error: unknown): string | undefined {
 
 type Method = 'oauth' | 'api_key'
 
-export interface ConnectDialogProps {
+interface ConnectDialogProps {
   platform: PlatformView | null
   onClose: () => void
   /** Called after an API-key connection was created (no consent round trip). */

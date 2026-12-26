@@ -19,6 +19,9 @@ import (
 // seed loads the "Dhaka Threads Ltd." demo catalog and stock (idempotent: every step is keyed by a natural key —
 // category code, SKU, warehouse code, price-event code, operation ref, purchase-order note, reorder rule
 // product × warehouse — so re-running changes nothing and a run interrupted half-way resumes).
+// The reorder and season evaluations run only on a pass that wrote stock data: on a later pass the other seeders
+// (sales' orders) have moved the stock since, and evaluating it again raised low-stock flags and events the first pass
+// never made (BUG-1537); the tenant tick (jobs.go) evaluates it in the running server anyway.
 // Catalog and quantities are in seed_data.go.
 func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	ctx = audit.WithActor(ctx, audit.System("stock.seed"))
@@ -41,22 +44,27 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("price events: %w", err)
 	}
-	if err := s.seedOpeningStock(ctx, tenantID, whs); err != nil {
+	opened, err := s.seedOpeningStock(ctx, tenantID, whs)
+	if err != nil {
 		return fmt.Errorf("opening stock: %w", err)
 	}
-	if err := s.seedOperations(ctx, tenantID, whs); err != nil {
+	moved, err := s.seedOperations(ctx, tenantID, whs)
+	if err != nil {
 		return fmt.Errorf("operations: %w", err)
 	}
-	if err := s.seedPurchasing(ctx, tenantID, whs); err != nil {
+	bought, err := s.seedPurchasing(ctx, tenantID, whs)
+	if err != nil {
 		return fmt.Errorf("purchasing: %w", err)
 	}
-	reorder, err := s.RunReorder(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("reorder: %w", err)
-	}
-	season, err := s.RunSeasonAlerts(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("season alerts: %w", err)
+	var reorder ReorderResult
+	var season SeasonResult
+	if created+events+opened+moved+bought > 0 {
+		if reorder, err = s.RunReorder(ctx, tenantID); err != nil {
+			return fmt.Errorf("reorder: %w", err)
+		}
+		if season, err = s.RunSeasonAlerts(ctx, tenantID); err != nil {
+			return fmt.Errorf("season alerts: %w", err)
+		}
 	}
 	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error { return s.scheduleTick(ctx, tx, tenantID, 0) }); err != nil {
 		return fmt.Errorf("tick: %w", err)
@@ -305,16 +313,18 @@ func (s *service) opExists(ctx context.Context, tenantID uuid.UUID, ref string) 
 
 // seedOpeningStock books the opening balance of each warehouse as one manual receipt from vendors at the
 // product cost (books ignores bare receipts: no GRNI noise for migrated stock).
-// Each warehouse is keyed separately: a run interrupted after MAIN books CTG on the next run.
-func (s *service) seedOpeningStock(ctx context.Context, tenantID uuid.UUID, whs map[string]uuid.UUID, codes ...string) error {
+// Each warehouse is keyed separately: a run interrupted after MAIN books CTG on the next run. It returns how many
+// receipts it booked.
+func (s *service) seedOpeningStock(ctx context.Context, tenantID uuid.UUID, whs map[string]uuid.UUID, codes ...string) (int, error) {
 	if len(codes) == 0 {
 		codes = []string{"MAIN", "CTG"}
 	}
+	booked := 0
 	for _, wh := range codes {
 		ref := "SEED-OPENING-" + wh
 		done, err := s.opExists(ctx, tenantID, ref)
 		if err != nil {
-			return err
+			return booked, err
 		}
 		if done {
 			continue
@@ -343,14 +353,16 @@ func (s *service) seedOpeningStock(ctx context.Context, tenantID uuid.UUID, whs 
 		}
 		if _, err := s.CreateOperation(ctx, tenantID, OperationInput{Kind: OpReceipt, Ref: ref,
 			Note: "Opening stock migrated from the merchant's spreadsheet", Lines: lines}); err != nil {
-			return err
+			return booked, err
 		}
+		booked++
 	}
-	return nil
+	return booked, nil
 }
 
-// seedOperations adds day-to-day history: an inter-warehouse transfer, a cycle-count adjustment and a write-off.
-func (s *service) seedOperations(ctx context.Context, tenantID uuid.UUID, whs map[string]uuid.UUID) error {
+// seedOperations adds day-to-day history: an inter-warehouse transfer, a cycle-count adjustment and a write-off. It
+// returns how many it recorded.
+func (s *service) seedOperations(ctx context.Context, tenantID uuid.UUID, whs map[string]uuid.UUID) (int, error) {
 	main, ctg := whs["MAIN"], whs["CTG"]
 	q := func(n int64) *qty.Qty { v := qty.Int(n); return &v }
 	ops := []OperationInput{
@@ -365,19 +377,21 @@ func (s *service) seedOperations(ctx context.Context, tenantID uuid.UUID, whs ma
 			{ProductID: SeedProductID(tenantID, "DT-RAIN-001-L"), Qty: q(1), WarehouseID: &ctg},
 		}},
 	}
+	recorded := 0
 	for _, op := range ops {
 		done, err := s.opExists(ctx, tenantID, op.Ref)
 		if err != nil {
-			return err
+			return recorded, err
 		}
 		if done {
 			continue
 		}
 		if _, err := s.CreateOperation(ctx, tenantID, op); err != nil {
-			return fmt.Errorf("%s: %w", op.Ref, err)
+			return recorded, fmt.Errorf("%s: %w", op.Ref, err)
 		}
+		recorded++
 	}
-	return nil
+	return recorded, nil
 }
 
 // seedPO returns the PO carrying note (seed idempotency key), if any.
@@ -395,16 +409,18 @@ func (s *service) seedPO(ctx context.Context, tenantID uuid.UUID, note string) (
 }
 
 // seedPurchasing creates a received PO (history, moving-average cost), a sent PO (incoming stock) and reorder
-// rules; the seeder's RunReorder then turns the Taant saree rule into the draft reorder PO.
-func (s *service) seedPurchasing(ctx context.Context, tenantID uuid.UUID, whs map[string]uuid.UUID) error {
+// rules; the seeder's RunReorder then turns the Taant saree rule into the draft reorder PO. It returns how many writes
+// it made (orders created, sent or received, rules created).
+func (s *service) seedPurchasing(ctx context.Context, tenantID uuid.UUID, whs map[string]uuid.UUID) (int, error) {
 	if !s.flag(ctx, tenantID, FlagPurchaseOrders) {
 		s.d.Log.Info("stock seed: purchase orders disabled (flag stock.purchase_orders); skipping purchasing demo data")
-		return nil
+		return 0, nil
 	}
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	writes := 0
 	main := whs["MAIN"]
 	vendor := seed.ContactID(tenantID, 39) // crm demo contact 39 (crm.md §4.1)
 	cost := func(t int64) *int64 { v := t * 100; return &v }
@@ -416,43 +432,48 @@ func (s *service) seedPurchasing(ctx context.Context, tenantID uuid.UUID, whs ma
 	const recvNote = "Eid panjabi restock (demo)"
 	po, found, err := s.seedPO(ctx, tenantID, recvNote)
 	if err != nil {
-		return err
+		return writes, err
 	}
 	if !found {
 		if po, err = s.CreatePO(ctx, tenantID, POInput{VendorName: "Rangpur Panjabi Karkhana", WarehouseID: &main, Note: recvNote,
 			Lines: []POLineInput{line("DT-PNJ-001-40", 10, 1400), line("DT-PNJ-001-42", 10, 1400)}}); err != nil {
-			return err
+			return writes, err
 		}
+		writes++
 	}
 	if po.State == POStateDraft {
 		if po, err = s.SendPO(ctx, tenantID, po.ID); err != nil {
-			return err
+			return writes, err
 		}
+		writes++
 	}
 	if po.State == POStateSent {
 		if _, err = s.ReceivePO(ctx, tenantID, po.ID, POReceiveInput{}); err != nil {
-			return err
+			return writes, err
 		}
+		writes++
 	}
 
 	// 2. sent: Puja & wedding sarees from Tangail Tant Weavers (crm contact 39), arriving in 6 days
 	const sentNote = "Puja and wedding saree order (demo)"
 	po, found, err = s.seedPO(ctx, tenantID, sentNote)
 	if err != nil {
-		return err
+		return writes, err
 	}
 	if !found {
 		expected := s.now().In(cfg.location()).AddDate(0, 0, 6).Format("2006-01-02")
 		if po, err = s.CreatePO(ctx, tenantID, POInput{VendorContactID: &vendor, VendorName: "Tangail Tant Weavers Co.",
 			WarehouseID: &main, ExpectedOn: &expected, Note: sentNote,
 			Lines: []POLineInput{line("DT-SAR-002", 6, 4800), line("DT-SAR-003", 8, 3500)}}); err != nil {
-			return err
+			return writes, err
 		}
+		writes++
 	}
 	if po.State == POStateDraft {
 		if _, err = s.SendPO(ctx, tenantID, po.ID); err != nil {
-			return err
+			return writes, err
 		}
+		writes++
 	}
 
 	// 3. reorder rules (the Taant saree one is below min on purpose)
@@ -469,14 +490,15 @@ func (s *service) seedPurchasing(ctx context.Context, tenantID uuid.UUID, whs ma
 	for _, r := range rules {
 		have, err := s.ListReorderRules(ctx, tenantID, &r.ProductID, r.WarehouseID)
 		if err != nil {
-			return err
+			return writes, err
 		}
 		if len(have) > 0 {
 			continue
 		}
 		if _, err := s.CreateReorderRule(ctx, tenantID, r); err != nil {
-			return err
+			return writes, err
 		}
+		writes++
 	}
-	return nil
+	return writes, nil
 }

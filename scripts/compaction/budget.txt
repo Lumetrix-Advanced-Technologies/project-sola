@@ -33,14 +33,13 @@ loc py brain tests 6218
 
 file-lines 800
 
-# knip at K6: no unused export or type. The 12 files are entry points knip does not know (deploy's k6 load scripts and
-# its eslint config, the status page's stylesheet, the n8n app's index.js, the site's entry.ts); the 23 unlisted
-# dependencies are lucide-react in 16 of checkout's files, @owletly/demo in the main.tsx of console, ops and checkout,
-# n8n-workflow in the n8n app's 3 files and zapier-platform-core in the Zapier app (compaction.md §6, §10)
+# knip: no unused export, type or file, and no unlisted dependency. The 12 files K6 counted were entry points knip did
+# not know, now declared in knip.json; the 23 unlisted imports are listed in their workspaces' package.json, and the
+# n8n and Zapier apps are knip workspaces of their own (batch F4, BUG-1532, BUG-1533, BUG-1548; compaction.md §10.5)
 knip exports 0
 knip types 0
-knip files 12
-knip unlisted 23
+knip files 0
+knip unlisted 0
 knip dependencies 0
 knip devDependencies 0
 

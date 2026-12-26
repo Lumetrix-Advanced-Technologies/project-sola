@@ -25,7 +25,7 @@ export function ShippingSetting({ canChange }: { canChange: boolean }) {
 }
 
 /** Minor units as the amount a merchant types ("9.95"); '' for zero when zero means "off". */
-export function amountText(minor: number, currency: string, blankZero = false): string {
+function amountText(minor: number, currency: string, blankZero = false): string {
   if (blankZero && minor === 0) return ''
   const exp = minorExponent(currency)
   return exp === 0 ? String(minor) : (minor / 10 ** exp).toFixed(exp)
@@ -48,7 +48,7 @@ export function shippingUpdate(d: Draft, currency: string): { update: ShippingSe
   }
 }
 
-export interface Draft {
+interface Draft {
   flat: string
   freeOver: string
   pickup: boolean

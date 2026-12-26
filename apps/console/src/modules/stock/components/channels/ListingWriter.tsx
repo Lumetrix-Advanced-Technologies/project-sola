@@ -19,7 +19,7 @@ const TONES: { value: NonNullable<GenerateDrafts['tone']>; label: string }[] = [
 ]
 
 /** The facts-only promise, shown wherever drafts are written. */
-export function FactsOnlyNote() {
+function FactsOnlyNote() {
   return (
     <p className="flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm text-fg-muted">
       <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
@@ -31,7 +31,7 @@ export function FactsOnlyNote() {
   )
 }
 
-export interface ListingWriterProps {
+interface ListingWriterProps {
   /** Templates (or standalone products): drafts are written per product, not per variant. One on the product page. */
   productIds: readonly string[]
   /** The workspace's connections; the writer offers those it can write for. */
@@ -253,7 +253,7 @@ export function ListingWriter({ productIds, connections, canManage, onDetails, l
 }
 
 /** A listing job's progress: the owl thinks while it runs, then the outcome in words, with per-product errors. */
-export function JobProgress({ job: j, running, error }: { job: ListingJob | undefined; running: boolean; error: unknown }): ReactNode {
+function JobProgress({ job: j, running, error }: { job: ListingJob | undefined; running: boolean; error: unknown }): ReactNode {
   return (
     <div aria-live="polite" className="flex flex-col gap-2 rounded-lg border border-line px-4 py-3">
       {running ? (

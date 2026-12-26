@@ -27,7 +27,7 @@ export function pinError(pin: string): string | null {
 /** A consent state is single use: never complete the same one twice (React's strict mode runs effects twice). */
 const completed = new Set<string>()
 
-export interface WhatsAppPending {
+interface WhatsAppPending {
   state: string
   code: string
   waba_id: string

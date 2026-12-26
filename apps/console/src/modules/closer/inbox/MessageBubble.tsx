@@ -7,7 +7,7 @@ import { billingFlagHint, billingFlags, flagLabel, intentLabel, languageLabel } 
 import { langOf, shortUrl, splitLinks } from '../lib/text'
 
 /** Who wrote it, as the merchant reads it. */
-export function senderName(m: Pick<Message, 'sender' | 'sender_user_id'>, teamName?: (id: string) => string | undefined): string {
+function senderName(m: Pick<Message, 'sender' | 'sender_user_id'>, teamName?: (id: string) => string | undefined): string {
   if (m.sender === 'ai') return 'AI agent'
   if (m.sender === 'human') return (m.sender_user_id && teamName?.(m.sender_user_id)) || 'Team'
   if (m.sender === 'system') return 'Owletly'
@@ -131,7 +131,7 @@ function DeliveryState({ m }: { m: Message }) {
 }
 
 /** Understanding chips under an inbound message: intent (+confidence), language, agent flags. */
-export function UnderstandingChips({ m, className }: { m: Pick<Message, 'intent' | 'confidence' | 'language' | 'flags'>; className?: string }) {
+function UnderstandingChips({ m, className }: { m: Pick<Message, 'intent' | 'confidence' | 'language' | 'flags'>; className?: string }) {
   if (!m.intent && !m.language && !m.flags?.length) return null
   const conf = typeof m.confidence === 'number' ? Math.round(m.confidence * 100) : null
   const low = conf !== null && conf < 45
@@ -160,7 +160,7 @@ export function UnderstandingChips({ m, className }: { m: Pick<Message, 'intent'
  * the conversation is charged as ("Auto-reply conversation" / "AI chat conversation"), an AI reply that upgraded one says
  * so, and the holding reply sent at a zero balance is named.
  */
-export function BillingChips({ m, className }: { m: Pick<Message, 'direction' | 'flags'>; className?: string }) {
+function BillingChips({ m, className }: { m: Pick<Message, 'direction' | 'flags'>; className?: string }) {
   const flags = billingFlags(m)
   if (!flags.length) return null
   return (
@@ -174,7 +174,7 @@ export function BillingChips({ m, className }: { m: Pick<Message, 'direction' | 
   )
 }
 
-export interface MessageBubbleProps {
+interface MessageBubbleProps {
   m: Message
   teamName?: (id: string) => string | undefined
   /** Show understanding chips under inbound messages (inbox: yes; sandbox renders its own trace). */

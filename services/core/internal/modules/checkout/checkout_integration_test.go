@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 const (
@@ -671,13 +672,7 @@ func TestDeadLinks(t *testing.T) {
 	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
 
 	// tampered, truncated, random and foreign tokens are all the same 404
-	flip := []byte(token)
-	if flip[10] == 'A' {
-		flip[10] = 'B'
-	} else {
-		flip[10] = 'A'
-	}
-	for name, bad := range map[string]string{"flipped": string(flip), "short": token[:40], "random": strings.Repeat("Ab3_", 20)[:71], "garbage": "not-a-token!", "nul": "%00%00"} {
+	for name, bad := range map[string]string{"flipped": tamper.At(token, 10), "short": token[:40], "random": strings.Repeat("Ab3_", 20)[:71], "garbage": "not-a-token!", "nul": "%00%00"} {
 		for _, path := range []string{"/links/" + bad, "/orders/" + bad + "/status"} {
 			rec := h.pub(t, "GET", path, nil)
 			if rec.Code != 404 || code(rec) != "link_not_found" {

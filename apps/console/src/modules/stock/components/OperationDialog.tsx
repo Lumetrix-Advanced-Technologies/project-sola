@@ -115,7 +115,7 @@ function LinePreview({ kind, line }: { kind: OpKind; line: LineDraft }) {
   )
 }
 
-export interface OperationDialogProps {
+interface OperationDialogProps {
   kind?: OpKind
   productId?: string | null
   /** Pre-select the warehouse's main shelf. */

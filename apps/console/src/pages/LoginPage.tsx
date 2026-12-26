@@ -25,7 +25,7 @@ function safeFrom(state: unknown): string {
  * What a sign-in problem means for the person (A-14: the alpha admits only allow-listed testers; two-step login;
  * rate limits). Exported for the tests.
  */
-export function signInMessage(err: unknown): ReactNode {
+function signInMessage(err: unknown): ReactNode {
   if (!(err instanceof ProblemError)) return err ? describeError(err) : null
   if (err.code === 'access_not_allowlisted') return null // the invite-only panel says it
   if (err.code === 'email_unverified') return null // the verify page says it (beta E1)
@@ -347,7 +347,7 @@ function NewPassword({ currentPassword, session, onDone }: { currentPassword: st
 }
 
 /** A refused new password: the server's own words under the field when it is about the password. */
-export function passwordProblem(err: unknown): { message: string; field?: boolean } {
+function passwordProblem(err: unknown): { message: string; field?: boolean } {
   const f = err instanceof ProblemError ? err.errors.find((e) => e.field === 'new_password') : undefined
   if (f) return { message: f.message, field: true }
   return { message: String(signInMessage(err) ?? 'Could not save the password.') }

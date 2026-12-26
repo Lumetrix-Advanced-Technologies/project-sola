@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 // linkReturn follows the Stripe OAuth return for code and the state of authorizeURL, and returns the console redirect.
@@ -91,7 +92,7 @@ func TestLinkExistingStripeAccount(t *testing.T) {
 		t.Fatalf("forged state %d", rec.Code)
 	}
 	state := q.Get("state")
-	tampered := state[:len(state)-2] + "AA"
+	tampered := tamper.Symbol(state)
 	if rec := h.do(t, "GET", "/public/v1/payments/stripe/oauth?code=ac_standard&state="+url.QueryEscape(tampered), "", nil); rec.Code != 400 {
 		t.Fatalf("tampered state %d", rec.Code)
 	}

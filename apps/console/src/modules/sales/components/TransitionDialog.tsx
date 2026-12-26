@@ -7,7 +7,7 @@ import { ProblemNotice, fieldError } from '../../crm/shared/problem'
 import { COURIERS, REASON_PRESETS, REASON_REQUIRED, TRANSITION_VERB, statusLabel } from '../lib/labels'
 import { useOrderWritten } from '../lib/queries'
 
-export interface TransitionDialogProps {
+interface TransitionDialogProps {
   order: Order
   to: OrderStatus | null
   onClose: () => void

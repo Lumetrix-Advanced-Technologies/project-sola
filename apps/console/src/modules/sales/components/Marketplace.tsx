@@ -32,7 +32,7 @@ export function OrderChannel({ order, compact, className }: { order: Pick<Order,
 }
 
 /** Query key of one sales order's channel record (under connect's keys, so connect's refreshes reach it). */
-export const orderLinkKey = (orderId: string) => [...connectKeys.all, 'order-link', orderId] as const
+const orderLinkKey = (orderId: string) => [...connectKeys.all, 'order-link', orderId] as const
 
 /**
  * The order's channel record (connect order link: the channel's own status, fees, payment, shipment, payout), found
@@ -441,12 +441,12 @@ export function SourcingCard({ order }: { order: Order }) {
  * The channel's reduction already shows in the order itself (lowered before dispatch: its total is below what was
  * imported), rather than as a credit note on its invoice (after dispatch).
  */
-export function orderLowered(order: Pick<Order, 'total_minor'>, link: Pick<OrderLink, 'total_minor' | 'reduced_minor'>): boolean {
+function orderLowered(order: Pick<Order, 'total_minor'>, link: Pick<OrderLink, 'total_minor' | 'reduced_minor'>): boolean {
   return (link.reduced_minor ?? 0) > 0 && order.total_minor < link.total_minor
 }
 
 /** How the buyer pays the channel, for the marketplace card ("Cash on delivery", "Online (bkash)"). */
-export function payWords(mp: MarketplaceRef, link?: { payment_method?: string; payment_status: string }): string {
+function payWords(mp: MarketplaceRef, link?: { payment_method?: string; payment_status: string }): string {
   if (isChannelCod(mp, link)) return link?.payment_status === 'paid' ? 'Cash on delivery (paid)' : 'Cash on delivery'
   const method = (link?.payment_method ?? mp.payment_method ?? '').replace(/_/g, ' ').trim()
   if (link?.payment_status === 'paid') return method ? `Paid online (${method})` : 'Paid online'

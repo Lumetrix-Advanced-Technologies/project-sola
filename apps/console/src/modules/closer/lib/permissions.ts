@@ -1,8 +1,7 @@
 import { identity, identityKeys, type ID } from '@owletly/sdk'
 import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
-import { usePermissions as useMePermissions, type Permissions } from '../../../lib/me'
 
-export type { Permissions } from '../../../lib/me'
+export { usePermissions, type Permissions } from '../../../lib/me'
 
 export const PERM = {
   closerRead: 'closer.read',
@@ -16,9 +15,6 @@ export const PERM = {
   /** The shop's own shipping outside Bangladesh (flat rate, free-over threshold, pickup; BUG-0490). */
   salesSettings: 'sales.settings.manage',
 } as const
-
-/** The signed-in user's permissions (closer never honoured `*.read`, lib/me.ts). */
-export const usePermissions = (): Permissions => useMePermissions({ anyRead: false })
 
 export interface TeamMember {
   id: ID

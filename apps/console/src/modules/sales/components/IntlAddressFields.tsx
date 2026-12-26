@@ -25,7 +25,7 @@ export function looksLikeIntlPhone(p: string): boolean {
 }
 
 /** The rules of a country shipped to, or generic ones. */
-export function rulesFor(s: MetaSettings | undefined, country: string): CountryRules {
+function rulesFor(s: MetaSettings | undefined, country: string): CountryRules {
   return (
     s?.address_countries?.find((c) => c.country === country) ?? {
       country,
@@ -40,7 +40,7 @@ export function rulesFor(s: MetaSettings | undefined, country: string): CountryR
 }
 
 /** The workspace's own country (the default of an address that names none). */
-export function homeCountry(s: MetaSettings | undefined): string {
+function homeCountry(s: MetaSettings | undefined): string {
   return s?.ship_to_countries?.[0] ?? s?.address_countries?.[0]?.country ?? ''
 }
 

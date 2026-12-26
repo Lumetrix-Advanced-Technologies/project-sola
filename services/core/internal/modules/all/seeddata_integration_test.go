@@ -28,7 +28,8 @@ import (
 // than 5), timestamps of the wall clock (the stores stamp updated_at with the real clock; the seeders' data follows
 // the test's fixed clock), password hashes, sealed credentials and link tokens, and the rows naming the simulated
 // sales channels, whose shop ids, buyers and order numbers the commerce simulator draws at random (counted, not
-// compared). The seed then runs again, and the tables the second run changed are pinned after the first run's.
+// compared). The seed then runs again, and must change nothing: a table it changed fails the test (and is written
+// after the first run's, to show what changed).
 // Needs OWLETLY_TEST_DATABASE_URL (skipped without):
 //
 //	golock.sh test ./internal/modules/all -run TestSeedData -update
@@ -59,6 +60,9 @@ func TestSeedData(t *testing.T) {
 	for _, tbl := range second {
 		if !slices.Contains(first, tbl) {
 			b.WriteString(tbl)
+			// "running it twice changes nothing" (platform/seed): until BUG-1537 the stock seeder's second pass raised
+			// low-stock flags, rearmed a reorder rule and published again
+			t.Errorf("a second seed.Run changed %s", strings.SplitN(tbl, "\n", 2)[0])
 		}
 	}
 	checkSnapshot(t, "seeddata.txt", b.String())

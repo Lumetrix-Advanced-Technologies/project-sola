@@ -11,18 +11,21 @@ export function useMe() {
 }
 
 /**
- * Permission check against the effective list from /me. Owners carry `*`; a prefix wildcard (`stock.*`, the warehouse
- * role's `shield.dispatch.*`) grants every permission below it; `*.read` grants every module's read, except where
- * `anyRead` is false (the sales, crm, closer and books screens never honoured it). Anything else matches exactly.
+ * The server's rule, rbac.Match (services/core/internal/platform/rbac/rbac.go): `*` and the key itself match; a pattern
+ * ending in `*` matches every key it prefixes (`stock.*`, the warehouse role's `shield.dispatch.*`); a leading `*.`
+ * matches every key ending in the rest (`*.read` grants `books.reports.read` as well as `crm.read`, `*.settings.manage`
+ * every module's settings). The cases are shared with the Go test (rbac/testdata/match.json, BUG-1545).
  */
-export function hasPermission(perms: readonly string[] | undefined, permission: string, anyRead = true): boolean {
-  if (!perms || perms.length === 0) return false
-  if (perms.includes('*') || perms.includes(permission)) return true
-  const parts = permission.split('.')
-  for (let i = parts.length - 1; i > 0; i--) {
-    if (perms.includes(`${parts.slice(0, i).join('.')}.*`)) return true
-  }
-  return anyRead && parts.length === 2 && parts[1] === 'read' && perms.includes('*.read')
+export function matchPermission(pattern: string, key: string): boolean {
+  if (pattern === '*' || pattern === key) return true
+  if (pattern.endsWith('*')) return key.startsWith(pattern.slice(0, -1))
+  if (pattern.startsWith('*.')) return key.endsWith(pattern.slice(1))
+  return false
+}
+
+/** Permission check against the effective list from /me (owners carry `*`), by the server's rule (matchPermission). */
+export function hasPermission(perms: readonly string[] | undefined, permission: string): boolean {
+  return perms?.some((p) => matchPermission(p, permission)) ?? false
 }
 
 export interface Permissions {
@@ -34,14 +37,14 @@ export interface Permissions {
   roles: readonly string[]
 }
 
-/** The signed-in user's permissions; `anyRead` as for hasPermission. */
-export function usePermissions({ anyRead = true }: { anyRead?: boolean } = {}): Permissions {
+/** The signed-in user's permissions (hasPermission). */
+export function usePermissions(): Permissions {
   const session = useSession()
   const me = useMe()
   const perms = me.data?.permissions
   return {
     loading: me.isPending,
-    can: (p) => hasPermission(perms, p, anyRead),
+    can: (p) => hasPermission(perms, p),
     userId: me.data?.user.id ?? session?.claims.sub ?? null,
     roles: me.data?.roles ?? [],
   }

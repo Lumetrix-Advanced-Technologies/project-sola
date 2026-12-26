@@ -15,7 +15,7 @@ export const PERM = {
 
 type BooksPermission = (typeof PERM)[keyof typeof PERM]
 
-/** The signed-in user's books permissions (books never honoured `*.read`, lib/me.ts). */
+/** The signed-in user's permissions, typed to the books keys. */
 export function usePermissions(): Omit<Permissions, 'can'> & { can: (permission: BooksPermission) => boolean } {
-  return useMePermissions({ anyRead: false })
+  return useMePermissions()
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 const testSecret = "dev-only-insecure-link-secret-change-me-000"
@@ -118,7 +119,7 @@ func TestSimulatorPaymentApprove(t *testing.T) {
 	if _, err := ParseSimToken("another-secret", tok); !apperr.IsNotFound(err) {
 		t.Fatal("token verified with the wrong secret")
 	}
-	if _, err := ParseSimToken(testSecret, tok[:len(tok)-2]+"AA"); !apperr.IsNotFound(err) {
+	if _, err := ParseSimToken(testSecret, tamper.Symbol(tok)); !apperr.IsNotFound(err) {
 		t.Fatal("tampered token accepted")
 	}
 	view, err := s.Session(tok)

@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 func (w *world) approvals(token, status string) pilot.ApprovalsView {
@@ -277,7 +278,7 @@ func TestApprovalLinkOneTapOnceAndExpiry(t *testing.T) {
 	}
 
 	// tampered: the same 404 as no link at all
-	tampered := own[:len(own)-2] + map[bool]string{true: "AA", false: "BB"}[!strings.HasSuffix(own, "AA")]
+	tampered := tamper.Symbol(own)
 	for _, bad := range []string{tampered, pilot.DecidePath + "nonsense", pilot.DecidePath + "x.y",
 		pilot.DecidePath + w.pilot.DecideToken(w.tid, ids.New(), w.env.Clock.Now().Add(time.Hour))} {
 		if rec := w.link("GET", bad, "", "application/json"); rec.Code != 404 {

@@ -81,7 +81,8 @@ renamed. The snapshots stay byte for byte the same (compaction.md §10).
   2 % fails. Lowering a budget follows a deletion; raising one is a reviewed change of `budget.txt`.
 * **File length**: no hand-written Go, TypeScript, JavaScript or Python file longer than 800 lines.
 * **knip and jscpd at their K6 counts** (no unused export or type; 12 entry-point files and 23 unlisted imports knip
-  cannot see; jscpd's clones per language).
+  cannot see; jscpd's clones per language). Since F4 (compaction.md §12) knip counts no file and no unlisted import:
+  the entry points are declared in `knip.json` and the imports listed in their workspaces.
 * In the Go jobs: **golangci-lint** (`/.golangci.yml`) with `dupl` at its default of 150 tokens (the K6 tree passes: its
   three real clones were merged, two of ops' route tables carry a `//nolint:dupl` that says why) and `gocyclo` at 128 for
   code outside the tests (today's most complex function, billing's `PricingSettings.validate`); **staticcheck's U1000**

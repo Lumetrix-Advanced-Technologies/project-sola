@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 // history writes n past proposals of action, as the runtime would have recorded them, daysAgo workspace days before
@@ -328,7 +329,7 @@ func TestDigestFansOutAndItsLinkStops(t *testing.T) {
 		t.Fatal("a GET stopped the autopilot")
 	}
 	exp := w.env.Clock.Now().Add(time.Hour)
-	for _, bad := range []string{adminLink[:len(adminLink)-2] + "zz", pilot.StopPath + url.PathEscape(w.pilot.DecideToken(w.tid, adminID, exp)),
+	for _, bad := range []string{tamper.Symbol(adminLink), pilot.StopPath + url.PathEscape(w.pilot.DecideToken(w.tid, adminID, exp)),
 		pilot.StopPath + url.PathEscape(w.pilot.StopToken(w.tid, adminID, w.env.Clock.Now().Add(-time.Minute)))} {
 		if rec := w.link("POST", bad, "", "application/json"); rec.Code != 404 {
 			t.Fatalf("POST %s = %d %s", bad, rec.Code, rec.Body)

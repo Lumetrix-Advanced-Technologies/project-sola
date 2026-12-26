@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/telemetry"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 func TestQuietUntil(t *testing.T) {
@@ -394,13 +395,7 @@ func TestUnsubscribeTokens(t *testing.T) {
 	}
 	// a different character in the signature's last full symbol (writing "AA" over the end left about one token in a
 	// thousand unchanged: a flaky test)
-	sig := []byte(tok)
-	if sig[len(sig)-2] == 'A' {
-		sig[len(sig)-2] = 'B'
-	} else {
-		sig[len(sig)-2] = 'A'
-	}
-	if _, err := s.parseUnsubscribe(string(sig)); err == nil {
+	if _, err := s.parseUnsubscribe(tamper.Symbol(tok)); err == nil {
 		t.Fatal("tampered signature accepted")
 	}
 	// another server's secret

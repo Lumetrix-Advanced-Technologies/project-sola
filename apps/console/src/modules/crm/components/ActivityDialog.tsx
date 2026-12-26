@@ -27,7 +27,7 @@ function preset(kind: 'today' | 'tomorrow' | 'week', tz: string): string {
   return `${d}T${kind === 'today' ? '17' : '11'}:00`
 }
 
-export interface ActivityDialogProps {
+interface ActivityDialogProps {
   open: boolean
   onClose: () => void
   /** Fixed contact (contact page); otherwise a picker is shown. */

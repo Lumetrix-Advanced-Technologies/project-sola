@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-export interface PaletteApi {
+interface PaletteApi {
   open: () => void
 }
 

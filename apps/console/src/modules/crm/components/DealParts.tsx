@@ -13,7 +13,7 @@ import { Bn } from '../shared/ui'
 import { useWorkspaceZone, zonePlace } from '../../../lib/zone'
 import { ACTIVITY_TYPE, ActivityDialog } from './ActivityDialog'
 
-export const LOST_REASONS = ['Price too high', 'Went with another supplier', 'No reply', 'Timeline did not work', 'Out of stock']
+const LOST_REASONS = ['Price too high', 'Went with another supplier', 'No reply', 'Timeline did not work', 'Out of stock']
 
 export function usePipelines() {
   return useOwletlyQuery(crmKeys.pipelines(), (c, { signal }) => crm.listPipelines(c, undefined, { signal }), { staleTime: 5 * 60_000 })
@@ -27,7 +27,7 @@ export function DealStatusBadge({ deal }: { deal: Pick<Deal, 'status' | 'is_stal
 }
 
 /** After any deal write: refresh the boards, lists, the deal and the contact's timeline. */
-export function useDealWritten() {
+function useDealWritten() {
   const qc = useQueryClient()
   return (d: Deal) => {
     qc.setQueryData(crmKeys.deal(d.id), d)
@@ -179,7 +179,7 @@ function DealBody({ onClose, deal, contact, pipelineId, stageId, onSaved }: { on
 // ───────────────────────── move with a reason ─────────────────────────
 
 /** Asks why a deal was lost (required when the require_lost_reason setting is on; always offered). */
-export function LostReasonDialog({ deal, stage, onClose, onConfirm, pending, error }: { deal: Deal | null; stage: Stage | null; onClose: () => void; onConfirm: (reason: string) => void; pending: boolean; error: unknown }) {
+function LostReasonDialog({ deal, stage, onClose, onConfirm, pending, error }: { deal: Deal | null; stage: Stage | null; onClose: () => void; onConfirm: (reason: string) => void; pending: boolean; error: unknown }) {
   const [preset, setPreset] = useState(LOST_REASONS[0]!)
   const [text, setText] = useState('')
   if (!deal || !stage) return null

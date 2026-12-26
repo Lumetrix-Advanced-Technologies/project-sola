@@ -26,7 +26,7 @@ import (
 // maxProxiedImageBytes caps a photo served through the proxy (WhatsApp images are at most 5 MB).
 const maxProxiedImageBytes = 10 << 20
 
-// mediaFetchTimeout bounds the provider call (the voice-note fetch uses the same, agent.go transcribe).
+// mediaFetchTimeout bounds the provider call (the voice-note fetch uses the same, agent_decide.go transcribe).
 const mediaFetchTimeout = 15 * time.Second
 
 // metaMediaHostSuffixes are Meta's media CDNs, where Messenger and Instagram attachment URLs live: the hosts the

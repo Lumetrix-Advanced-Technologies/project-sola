@@ -3,7 +3,7 @@
 //
 // Fairness is server-side and auditable: one transaction holding the campaign row lock decides the
 // outcome with crypto/rand over the prizes that still have stock and fit the budgets, and stores the
-// candidate table and the roll with the play (see engine.go, domain.go DrawPrize). The client only
+// candidate table and the roll with the play (see engine.go, draw.go DrawPrize). The client only
 // animates to the result.
 //
 // play PROVIDES contracts.Vouchers (Validate / Redeem / Release plus game-link and voucher lookups for

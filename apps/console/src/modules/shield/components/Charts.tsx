@@ -14,7 +14,7 @@ export interface TrendPoint {
 }
 
 /** Weeks with fewer finished orders than this are drawn hollow: the rate is too noisy to read. */
-export const SMALL_SAMPLE = 5
+const SMALL_SAMPLE = 5
 
 function useWidth(min = 280) {
   const ref = useRef<HTMLDivElement>(null)

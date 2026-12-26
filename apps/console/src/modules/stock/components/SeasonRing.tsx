@@ -35,7 +35,7 @@ function runArcs(months: number[]): Array<[number, number]> {
   })
 }
 
-export interface SeasonRingProps {
+interface SeasonRingProps {
   value: number[]
   onChange?: (months: number[]) => void
   /** Current Dhaka month, marked on the rim. */

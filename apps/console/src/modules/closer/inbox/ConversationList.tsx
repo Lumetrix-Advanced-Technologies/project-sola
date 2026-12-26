@@ -21,7 +21,7 @@ export const VIEWS: { id: InboxView; label: string; count?: string }[] = [
   { id: 'closed', label: 'Closed', count: 'closed' },
 ]
 
-export function viewParams(view: InboxView, channel: string, q: string): ConversationListParams {
+function viewParams(view: InboxView, channel: string, q: string): ConversationListParams {
   const p: ConversationListParams = {}
   if (view === 'open') p.status = 'open'
   if (view === 'pending') p.status = 'pending'
@@ -147,7 +147,7 @@ function RowSkeleton() {
   )
 }
 
-export interface ConversationListProps {
+interface ConversationListProps {
   view: InboxView
   channel: string
   q: string

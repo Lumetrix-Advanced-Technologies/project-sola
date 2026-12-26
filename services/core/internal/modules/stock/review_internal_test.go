@@ -180,7 +180,7 @@ func TestReviewSeedResumesOpeningStockPerWarehouse(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the interrupted run: only MAIN's opening receipt was recorded
-	if err := s.seedOpeningStock(ctx, tid, whs, "MAIN"); err != nil {
+	if _, err := s.seedOpeningStock(ctx, tid, whs, "MAIN"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.seed(ctx, tid); err != nil {

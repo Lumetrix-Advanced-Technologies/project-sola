@@ -1,7 +1,7 @@
 import { CircleCheck, CircleDashed, CircleX, SkipForward } from 'lucide-react'
 import { cn } from '@owletly/ui'
 
-export interface DeliveryCounts {
+interface DeliveryCounts {
   sent: number
   skipped: number
   failed: number

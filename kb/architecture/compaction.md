@@ -1,15 +1,15 @@
 # Compaction — the line-of-code reduction without a change in behaviour
 
 > Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline); K6 (the splits, the
-> guards and the result, §10 and §11) 2026-12-26 · Decision: D-1695 (the founder, 2026-12-22),
-> [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on `feat/beta-ai` (every
-> beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`, `apishape_source_test.go`
-> (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6), `apishape_events_test.go`,
-> `apishape_http_test.go` (with `apishape_handlers_test.go`), `apishape_errors_test.go`, `apishape_config_test.go`,
-> `apishape_answers_integration_test.go` and `testdata/apishape/`; `packages/sdk/scripts/api-surface.ts`,
-> `packages/sdk/api-surface.txt`, `packages/ui/api-surface.txt` and the two `src/api-surface.test.ts`;
-> `packages/sdk/scripts/api-requests.ts`, `packages/sdk/api-requests.txt` and `src/api-requests.test.ts`;
-> `services/brain/tests/test_api_shape.py` and `tests/data/api_shape.json`;
+> guards and the result, §10 and §11) 2026-12-26; F4 (the round-1 follow-ups, §12) 2026-12-26 · Decision: D-1695 (the
+> founder, 2026-12-22), [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on
+> `feat/beta-ai` (every beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`,
+> `apishape_source_test.go` (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6),
+> `apishape_events_test.go`, `apishape_http_test.go` (with `apishape_handlers_test.go`), `apishape_errors_test.go`,
+> `apishape_config_test.go`, `apishape_answers_integration_test.go` and `testdata/apishape/`;
+> `packages/sdk/scripts/api-surface.ts`, `packages/sdk/api-surface.txt`, `packages/ui/api-surface.txt` and the two
+> `src/api-surface.test.ts`; `packages/sdk/scripts/api-requests.ts`, `packages/sdk/api-requests.txt` and
+> `src/api-requests.test.ts`; `services/brain/tests/test_api_shape.py` and `tests/data/api_shape.json`;
 > `services/telephony-gateway/internal/gateway/apishape_test.go` and `testdata/apishape.txt` · Measuring:
 > `scripts/compaction/measure.sh`, `scripts/compaction/finders.sh`, `knip.json`, `.jscpd.json` · Guards (K6):
 > `scripts/compaction/budget.sh`, `scripts/compaction/budget.txt`, `.golangci.yml`, `.github/workflows/ci.yml` (job
@@ -264,9 +264,10 @@ of the wall clock (the stores stamp `updated_at` with the real clock; the seeder
 password hashes, sealed credentials and their hints, link tokens and token hashes, keyed phone hashes, the clearing
 account code books derives from a connection's random id, and the rows naming the simulated sales channels, whose shop
 ids, buyers and order numbers the commerce simulator draws at random (counted, not compared: 21 of the rows written
-out). The seed then runs a second time and the tables that run changed are pinned after the first run's (at K3:
-`platform.audit_log` +2, `platform.outbox` +5, `stock.low_stock_flags` 1 → 6 and a reorder rule's `triggered`, so
-`owletly seed` is not quite idempotent; reported as a bug, pinned as it is). Regenerate with
+out). The seed then runs a second time and must change nothing: a table it changed fails the test (and is written
+after the first run's, to show what). At K3 it changed four (`platform.audit_log` +2, `platform.outbox` +5,
+`stock.low_stock_flags` 1 → 6 and a reorder rule's `triggered`), pinned as they were until F4 fixed them (BUG-1537,
+§12). Regenerate with
 `golock.sh test ./internal/modules/all -run TestSeedData -update` (from `services/core`).
 
 The module test suites (unit and integration, 640 Go test files at K0), the console, ops, checkout, site and demo
@@ -294,7 +295,7 @@ and adds a test where it merges code no test covers.
 | Headers read through `*http.Request`'s accessors (`BasicAuth`, `UserAgent`, `Referer`) | `handlers.txt` (`header Authorization`, `header User-Agent`, `header Referer`, §3.1) | the module suites: what the value is used for (`identity`'s OAuth client authentication, the consent and evidence records of `checkout`, `play` and `try`, `notify`'s feedback) |
 | Cookies (connect's consent cookie: name, `HttpOnly`, `SameSite`, `Path`) | `handlers.txt` (`cookie ?`: that the callback reads one, not its name) | `connect_integration_test.go`, `minors_integration_test.go` |
 | The environment | `config.txt` (`config`, `messaging`) | `cmd/owletly`'s and notify's own tests |
-| The demo data (`owletly seed`) | `seeddata.txt` (§3.4: every table's rows, counted and digested; the second run's changes) | the seeders' own tests (`*/seed*_test.go`): what the demo shows; the simulated channels' rows |
+| The demo data (`owletly seed`) | `seeddata.txt` (§3.4: every table's rows, counted and digested; a second run changes nothing) | the seeders' own tests (`*/seed*_test.go`): what the demo shows; the simulated channels' rows |
 | The SDK | `api-surface.txt` (types), `api-requests.txt` (requests, query keys) | the SDK's tests (pure helpers, the client itself) |
 | The console and the other apps | §3.5 | their own suites |
 
@@ -585,8 +586,9 @@ ApprovalParts.tsx`: the status card and the save dialog) and the academy's cours
   compared both forms);
 * stock's and shield's `handledFields` also cover the bracketed paths their APIs send (`lines[0].qty` under `lines`),
   so a line error already shown at its input is not listed twice;
-* the permission checks and the `/me` reads are the same function in every module: `*.read` still counts only where it
-  counted (`usePermissions({ anyRead: false })` in crm, sales, closer and books).
+* the permission checks and the `/me` reads are the same function in every module: `*.read` still counted only where it
+  counted (`usePermissions({ anyRead: false })` in crm, sales, closer and books) until F4 made every screen follow the
+  server's rule (BUG-1545, §12).
 
 The module permission tests (stock, shield, pulse, payments, connect, crm, books) are now one table test with all their
 cases (`src/lib/me.test.ts`); the kits have their own (`packages/ui/src/problem/problem.test.tsx`,
@@ -736,7 +738,7 @@ demo runbook and README (`capture.ts`, `records.ts`), connect's test list, the A
 |---|---|---|
 | Code budget per area | `scripts/compaction/budget.sh loc` against `budget.txt`: scc's code lines of every area `measure.sh` prints (§4), each with and without its tests | the figures of §11; an area fails above its budget plus 2 %, and an area without a budget fails |
 | File length | `budget.sh files`: every Go, TypeScript, JavaScript and Python file git tracks or would track, generated files, `testdata` and `tests/data` aside | 800 lines |
-| knip | `budget.sh knip` (`knip.json`) | exports 0, types 0, files 12, unlisted 23, dependencies 0, devDependencies 0 (the files and unlisted imports are entry points and imports knip does not see; `budget.txt` lists them) |
+| knip | `budget.sh knip` (`knip.json`) | exports 0, types 0, files 12, unlisted 23, dependencies 0, devDependencies 0 (the files and unlisted imports are entry points and imports knip does not see; `budget.txt` lists them); since F4 files 0 and unlisted 0 (§12) |
 | jscpd | `budget.sh jscpd` (`.jscpd.json`, per language as `finders.sh` counts) | TypeScript and TSX 225 clones, Go 916, Python 6 |
 | golangci-lint | `/.golangci.yml`, the Go and voice jobs | `dupl` 150 tokens (its default); `gocyclo` over 128 outside the tests (the most complex function, billing's `PricingSettings.validate`, is 128; 154 functions outside the tests are over the default of 30) |
 | unused | `staticcheck -checks U1000` in the Go and voice jobs | 0 in both Go modules |
@@ -827,3 +829,32 @@ What the finders report after K6, against K0 (§6):
 | ruff | 0 | 0 |
 | vulture (60 %) | 47 | 45 |
 | golangci-lint `dupl` (150 tokens), `gocyclo` (over 30, outside the tests) | not run | 0 (§10.3); 154 |
+
+## 12. Round-1 follow-ups (F4)
+
+The bugs round 1 logged as first reported, each fixed with a regression test or kept open as a tool limit written
+here. No route, JSON key, setting, event or migration changed; the snapshots that changed did so because a bug was
+fixed, and say so below.
+
+| Bug | What F4 did | The proof |
+|---|---|---|
+| BUG-1545 | The console's permission rule is the server's: `hasPermission` matches each held pattern as `rbac.Match` does (`*`, the key, a trailing `*` as a prefix, a leading `*.` as a suffix), on every screen. `*.read` now grants `books.reports.read` and the crm, sales, closer and books screens, which it did not; `usePermissions({ anyRead })` is gone | `platform/rbac/testdata/match.json`: one table of cases that `TestMatchCases` (Go) and `apps/console/src/lib/me.test.ts` both run; the console test also checks every role of `roles.txt` against every declared permission of `manifests.json` |
+| BUG-1535, BUG-1538 | The tamper tests changed a token's last two characters, which in unpadded base64 carry only part of a byte: about one token in a thousand stayed valid. `testkit/tamper.Symbol` changes the second-to-last character, which always carries six bits of its own, in billing's document token, the simulator's token (payments and `integrations/payment`), the Stripe link state, pilot's approval and stop links, notify's unsubscribe token and checkout's link token (`tamper.At`) | `tamper_test.go`: every MAC length from 1 to 33 bytes, every byte value |
+| BUG-1537 | `owletly seed` run twice changes nothing: the stock seeder evaluates reorder and season alerts only on a pass that wrote stock data (the other seeders had moved the stock since); books' seeder provisions without an audit row when nothing changed (`provisionBooks`, the action still audits every run); edu's seeder installs the starter academy only when its version is not installed | `TestSeedData` fails on any table the second run changes; `seeddata.txt` lost its second-run section (14 lines), the first run's tables are unchanged |
+| BUG-1539 | Settings → Workspace shows the plan from billing's subscription (`plan_name`), and only to the roles that see billing (owner, admin, accountant); `/me` has no plan | `SettingsPage.test.tsx` |
+| BUG-1541 | Flow B has its own provider constants (`contracts.PaymentProvider*`); the union gains `nagad`, which a payment row of a merchant's Nagad account still carries. SSLCommerz stays apart on purpose (the SDK's `SSLCommerzProviderName` and `AnyProviderName`). The SDK's surface changed by that one member (`api-surface.txt`, 5 lines) | `TestGeneratedSDKIsCurrent`, `api-surface.test.ts` |
+| BUG-1532, BUG-1548 | `lucide-react` is a dependency of checkout; `@owletly/demo` an optional peer dependency of console, ops and checkout (only the demo build resolves it, and the production web image installs without `apps/demo`: a dev dependency would pull the demo's tree into its build stage). The n8n and Zapier apps are knip workspaces of their own, so their listed dependencies count | knip `unlisted` 0 (budget 23 → 0) |
+| BUG-1533 | `knip.json` declares the entry points knip did not know: the k6 scenarios, `deploy/eslint.config.js`, the status page's stylesheet, the site's `src/entry.ts` (k6's own modules are not npm packages: `ignoreDependencies`) | knip `files` 0 (budget 12 → 0) |
+| BUG-1534 | knip read the console's `frames.test.ts` glob of every `.tsx` file (`import.meta.glob`, `?raw`) as an import of each module whole, so it checked the exports of none of the console's 353 `.tsx` files. The test reads the files from the disk now; the 115 exports and types knip then reported were used only in their own file and lost their `export` | knip `exports` and `types` 0 over the files it now reads |
+| BUG-1549 | `name_casing_scan.py` formatted; the brain's `make lint` (CI) checks `kb/product/tools` as well | `ruff format --check` |
+| BUG-1550 | The six comments name the files their symbols moved to | |
+| BUG-1526, BUG-1528 | Already fixed in the tool (BUG-1527, BUG-1529; §3.1) | `TestAPIShapeHandlerInputs` |
+
+Still open, as limits of the tools:
+
+* **knip and dynamic imports** (BUG-1534). A module loaded with `import()` (React's `lazy`, react-router's `lazy`, a
+  lazy helper) counts as used whole, and a package's entry points are its public API: 182 of the 805 source files
+  of the apps and packages, every lazily loaded page among them, have their exports unchecked. Planting an unused
+  export in each file and running knip is how the count was taken.
+* **golangci-lint 1.64.8 and Go 1.27** (BUG-1546, §10.5): `unused` runs as staticcheck's U1000 until golangci-lint v2
+  can be installed.

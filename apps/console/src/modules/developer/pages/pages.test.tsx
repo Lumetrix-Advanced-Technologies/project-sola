@@ -9,7 +9,8 @@ import { Component as EndpointDetail } from './EndpointDetail'
 import { Component as Mcp } from './Mcp'
 
 const OWNER = { roles: ['owner'], permissions: ['*'] }
-const SALES = { roles: ['sales'], permissions: ['*.read', 'connect.read'] }
+// a role without identity.api_key.read: `*.read` would grant it, as rbac.Match does on the server (BUG-1545)
+const SALES = { roles: ['sales'], permissions: ['connect.read', 'crm.read', 'sales.read'] }
 
 const key = (over: Partial<ScopedApiKey> = {}): ScopedApiKey => ({
   id: 'k1',

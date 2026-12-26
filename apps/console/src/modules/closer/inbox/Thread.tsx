@@ -60,7 +60,7 @@ function AdBanner({ c }: { c: Conversation }) {
   )
 }
 
-export interface ThreadProps {
+interface ThreadProps {
   conversation: Conversation
   perms: Permissions
   teamName: (id: string) => string | undefined

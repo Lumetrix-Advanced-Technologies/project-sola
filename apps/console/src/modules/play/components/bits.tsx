@@ -4,7 +4,7 @@ import { PHASE, PRIZE_TYPE, VOUCHER_STATUS, type StateMeta } from '../lib/labels
 
 export { Bn } from '../../../lib/bengali'
 
-export function StateBadge({ meta, className }: { meta: StateMeta; className?: string }) {
+function StateBadge({ meta, className }: { meta: StateMeta; className?: string }) {
   const Icon = meta.icon
   return (
     <Badge tone={meta.tone} icon={<Icon aria-hidden="true" />} className={className} title={meta.hint}>

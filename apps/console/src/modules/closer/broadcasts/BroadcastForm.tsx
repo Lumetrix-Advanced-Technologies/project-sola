@@ -133,7 +133,7 @@ function WindowRules({ channel, hasTemplate }: { channel: Broadcast['channel']; 
   )
 }
 
-export interface BroadcastFormProps {
+interface BroadcastFormProps {
   open: boolean
   onClose: () => void
   /** Edit this broadcast; omitted = create a draft. */

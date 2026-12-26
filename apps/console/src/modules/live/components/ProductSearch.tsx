@@ -7,7 +7,7 @@ import { Money, cn } from '@owletly/ui'
 import { useDebounced } from '../../../lib/hooks'
 import { Bn } from './bits'
 
-export interface ProductSearchProps {
+interface ProductSearchProps {
   onPick: (product: Product) => void
   /** Products already featured (shown, not offered twice). */
   exclude?: ReadonlySet<string>

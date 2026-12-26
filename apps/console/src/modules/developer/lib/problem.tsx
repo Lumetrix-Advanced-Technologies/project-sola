@@ -5,7 +5,7 @@ import { problemMessage as connectMessage } from '../../connect/lib/problem'
 export { fieldError } from '@owletly/ui/problem'
 
 /** Problem codes of the keys, webhooks and MCP APIs in words the owner can act on (open-platform.md §2-§4). */
-export const DEV_PROBLEM_TEXT: Record<string, string> = {
+const DEV_PROBLEM_TEXT: Record<string, string> = {
   unsafe_url:
     'Owletly cannot send to that address: it must be a public https address (no private or local addresses, no user name or password in it).',
   too_many_endpoints: 'This workspace has the most webhook endpoints it can have. Delete one you no longer use first.',

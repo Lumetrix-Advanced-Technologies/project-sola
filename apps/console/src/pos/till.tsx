@@ -26,7 +26,7 @@ export interface MeSnapshot {
   posEnabled: boolean
 }
 
-export interface TillData {
+interface TillData {
   ready: boolean
   register: Register | null
   branch: Branch | null
@@ -42,7 +42,7 @@ export interface TillData {
 }
 
 /** What went wrong with the last refresh: the bar shows it in the till's language (the server's detail as it came). */
-export type TillProblem = { code: 'offline' | 'waiting' | 'refresh' } | { code: 'server'; detail: string }
+type TillProblem = { code: 'offline' | 'waiting' | 'refresh' } | { code: 'server'; detail: string }
 
 export interface Till extends TillData {
   store: PosStore
@@ -63,7 +63,7 @@ const k = (registerId: string, name: string) => `${registerId}:${name}`
 export const ME_KEY = 'pos:me'
 
 /** The member's snapshot from /me. */
-export function meSnapshot(me: Awaited<ReturnType<typeof identity.me>>): MeSnapshot {
+function meSnapshot(me: Awaited<ReturnType<typeof identity.me>>): MeSnapshot {
   return {
     userName: me.user?.name || me.user?.email || '',
     tenantName: me.tenant?.name ?? '',
@@ -75,7 +75,7 @@ export function meSnapshot(me: Awaited<ReturnType<typeof identity.me>>): MeSnaps
 const EMPTY: TillData = { ready: false, register: null, branch: null, session: null, me: null, items: [], meta: null, queue: [], recent: [], syncing: false, problem: null }
 
 /** The till's state for one register, outside React. */
-export class TillState {
+class TillState {
   private data: TillData = EMPTY
   private readonly listeners = new Set<() => void>()
   private busy = false

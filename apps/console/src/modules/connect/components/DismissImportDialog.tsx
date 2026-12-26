@@ -8,8 +8,8 @@ import { fieldError, ProblemNotice } from '../lib/problem'
 import { useRefreshConnect } from '../lib/queries'
 
 /** The API keeps 3 to 300 characters of the reason (dismiss.go). */
-export const REASON_MIN = 3
-export const REASON_MAX = 300
+const REASON_MIN = 3
+const REASON_MAX = 300
 
 /** The reason as the API will take it, or what is wrong with it. Exported for tests. */
 export function dismissReasonError(raw: string): string | null {

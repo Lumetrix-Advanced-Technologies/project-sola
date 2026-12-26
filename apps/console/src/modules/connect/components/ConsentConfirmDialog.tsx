@@ -16,7 +16,7 @@ export function confirmedReturn(r: ConsentResult): NonNullable<ConnectReturn> {
 }
 
 /** The account a pending consent is for, in the owner's words ("Dhaka Threads (dhaka.myshopify.com)"). */
-export function pendingAccount(p: Pick<PendingConsent, 'account' | 'shop_domain'>): string {
+function pendingAccount(p: Pick<PendingConsent, 'account' | 'shop_domain'>): string {
   const name = p.account?.trim()
   const shop = p.shop_domain?.trim()
   if (name && shop && name !== shop) return `${name} (${shop})`

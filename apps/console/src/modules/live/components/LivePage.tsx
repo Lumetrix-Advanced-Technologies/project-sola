@@ -13,7 +13,7 @@ import { productStyle } from '../../../shell/productStyle'
  *  - `--live-fill` the product button fill: the `-text` variant (§4.5 fill rule), white label 5.9:1, fixed in
  *                  both themes because the label is white.
  */
-export const LIVE_STYLE = {
+const LIVE_STYLE = {
   // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
   ...productStyle('live'),
   '--live-ink': 'var(--color-p-live-text)',

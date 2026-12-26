@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/pdf/mushak"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 // documents counts the stored documents of an invoice per language.
@@ -138,7 +139,7 @@ func TestBangladeshInvoiceGetsItsMushakDocument(t *testing.T) {
 	}
 
 	// a forged, an expired and a wrong-kind token are the same 404 (nothing is read before the MAC check)
-	forged := tok[:len(tok)-2] + "zz"
+	forged := tamper.Symbol(tok)
 	if rec := h.do("GET", "/public/v1/billing/document/"+forged, "", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("forged token: %d", rec.Code)
 	}

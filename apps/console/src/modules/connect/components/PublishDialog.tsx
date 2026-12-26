@@ -26,7 +26,7 @@ interface PublishOutcome {
 }
 
 /** Platforms that need a category (and its attributes) before they create a product (Daraz: D-784). */
-export const NEEDS_CATEGORY: ReadonlySet<string> = new Set(['daraz'])
+const NEEDS_CATEGORY: ReadonlySet<string> = new Set(['daraz'])
 
 /** Where the category and attribute names come from, per platform (keys are the channel's own names). */
 const CATEGORY_HELP: Record<string, string> = {

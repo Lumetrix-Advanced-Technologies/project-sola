@@ -299,7 +299,7 @@ func optionsText(lang string, variants []contracts.Product) string {
 
 // readableStatus is a linked order's status as the agent says it ("apnar order {order} {status}"). An order is
 // confirmed only at ready_for_dispatch (D-796, BUG-0821): before that it is received, in the brain's words for each
-// status (reply.py _STATUS_TEXT; BUG-1037).
+// status (reply_facts.py _STATUS_TEXT; BUG-1037).
 func readableStatus(lang string, st contracts.OrderStatus) string {
 	switch st {
 	case contracts.StatusPendingVerification:

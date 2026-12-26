@@ -231,7 +231,7 @@ export function OverviewTab({ connection: c, canManage, onTab }: DetailProps) {
   )
 }
 
-export function RunLine({ run: r }: { run: SyncRun }) {
+function RunLine({ run: r }: { run: SyncRun }) {
   const s = RUN_STATUS[r.status] ?? { label: r.status, pill: 'neutral' as const }
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm first:pt-0 last:pb-0">

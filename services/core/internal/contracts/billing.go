@@ -206,9 +206,6 @@ type Billing interface {
 
 // --- revenue and tax reporting (Owletly's own subscription revenue) -----------------------------------------------
 
-// PaymentProviderName is one of the constants below.
-type PaymentProviderName = string
-
 // Settlement accounts and their holder entity (ADR-0021; ADR-0028, D-1675). Owletly's own subscription money lands in a
 // SETTLEMENT ACCOUNT (the provider that collected it); every account belongs to the ONE holder, Lumetrix — Owletly's sole
 // owner, seller of record and invoice issuer in every market. Revenue is reported per account, per holder and per
@@ -225,9 +222,9 @@ type PaymentProviderName = string
 // the account is in Account. Changed 2026-12-22: the second holder was removed (D-1675, ADR-0028); billing migration
 // 0076 relabelled the stored rows.
 const (
-	AccountBkash  PaymentProviderName = "bkash"
-	AccountNagad                      = "nagad"
-	AccountStripe PaymentProviderName = "stripe"
+	AccountBkash  = "bkash"
+	AccountNagad  = "nagad"
+	AccountStripe = "stripe"
 
 	HolderLumetrix = "lumetrix"
 )

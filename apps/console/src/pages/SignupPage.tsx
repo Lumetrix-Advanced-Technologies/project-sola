@@ -12,7 +12,7 @@ export const termsUrl = (hostname?: string) => `${siteOrigin(hostname)}/legal/te
 export const privacyUrl = (hostname?: string) => `${siteOrigin(hostname)}/legal/privacy`
 
 /** The option that is not a country: the person's country is not open yet, so the waiting list takes over. */
-export const OTHER_COUNTRY = 'OTHER'
+const OTHER_COUNTRY = 'OTHER'
 
 /** A workspace slug suggested from the business name: lowercase letters, digits and dashes, 2-63 characters. */
 export function slugify(name: string): string {
@@ -31,7 +31,7 @@ export function slugInput(raw: string): string {
 }
 
 /** What a refused sign-up means for the person (exported for the tests). */
-export interface SignupProblem {
+interface SignupProblem {
   /** The line above the button (null when every refusal is said under a field). */
   message: ReactNode
   /** Refusals that belong under a field, by field name. */

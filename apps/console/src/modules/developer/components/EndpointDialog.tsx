@@ -11,7 +11,7 @@ import { fieldError, problemMessage, ProblemNotice } from '../lib/problem'
 import { EventPicker } from './EventPicker'
 import { SECRET_LOCK_REASON, SecretReveal } from './SecretReveal'
 
-export interface EndpointDialogProps {
+interface EndpointDialogProps {
   open: boolean
   onClose: () => void
   /** Absent: create a new endpoint. */

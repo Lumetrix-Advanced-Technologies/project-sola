@@ -3,7 +3,7 @@ import { cn } from '@owletly/ui'
 import { shortDay, weekday } from '../lib/range'
 
 /** Width of an element, tracked with a ResizeObserver (charts draw in real pixels so text never scales). */
-export function useWidth<T extends HTMLElement>(initial = 640): [React.RefObject<T | null>, number] {
+function useWidth<T extends HTMLElement>(initial = 640): [React.RefObject<T | null>, number] {
   const ref = useRef<T>(null)
   const [w, setW] = useState(initial)
   useEffect(() => {
@@ -18,7 +18,7 @@ export function useWidth<T extends HTMLElement>(initial = 640): [React.RefObject
 }
 
 /** Clean axis ticks (0 / 2,000 / 4,000) covering [lo, hi]; always includes 0. */
-export function niceTicks(lo: number, hi: number, target = 4): number[] {
+function niceTicks(lo: number, hi: number, target = 4): number[] {
   const min = Math.min(0, lo)
   const max = Math.max(0, hi)
   if (min === max) return [0, 1]
@@ -32,7 +32,7 @@ export function niceTicks(lo: number, hi: number, target = 4): number[] {
   return out
 }
 
-export interface ChartSeries {
+interface ChartSeries {
   key: string
   label: string
   values: number[]
@@ -43,7 +43,7 @@ export interface ChartSeries {
   legendValue?: string
 }
 
-export interface DailyChartProps {
+interface DailyChartProps {
   /** Workspace days (the range's `timezone`), oldest first. */
   days: string[]
   series: ChartSeries[]

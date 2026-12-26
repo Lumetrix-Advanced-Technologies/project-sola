@@ -71,7 +71,7 @@ function QuickReplyPicker({
   )
 }
 
-export interface ComposerProps {
+interface ComposerProps {
   conversation: Conversation
   canReply: boolean
   onReopen?: () => void

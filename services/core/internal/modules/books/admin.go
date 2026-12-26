@@ -58,13 +58,19 @@ func (s *service) GetCompany(ctx context.Context, tid uuid.UUID) (CompanyView, e
 // and journal plus the current fiscal year's periods. Never changes existing rows (action
 // books.provision_chart_of_accounts; idempotent).
 func (s *service) Provision(ctx context.Context, tid uuid.UUID, name string) (ProvisionResult, error) {
+	return s.provisionBooks(ctx, tid, name, false)
+}
+
+// provisionBooks is Provision. quiet leaves out the audit row of a run that changed nothing: the seeder's second pass
+// added one every time (BUG-1537), while the action audits every run it is asked for.
+func (s *service) provisionBooks(ctx context.Context, tid uuid.UUID, name string, quiet bool) (ProvisionResult, error) {
 	var res ProvisionResult
 	st, err := s.settings(ctx, tid)
 	if err != nil {
 		return res, err
 	}
 	name = strings.TrimSpace(name)
-	created := false
+	created, renamed := false, false
 	err = s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
 		c, err := defaultCompany(ctx, tx)
 		switch {
@@ -73,6 +79,7 @@ func (s *service) Provision(ctx context.Context, tid uuid.UUID, name string) (Pr
 				if _, err := tx.Exec(ctx, `UPDATE books.companies SET name = $2, updated_at = $3 WHERE id = $1`, c.ID, truncate(name, 200), s.now()); err != nil {
 					return err
 				}
+				renamed = true
 			}
 		case isNoRows(err):
 			if c, err = s.provision(ctx, tx, tid, uuid.Nil, orDefault(name, "Main company"), st); err != nil {
@@ -94,6 +101,9 @@ func (s *service) Provision(ctx context.Context, tid uuid.UUID, name string) (Pr
 		}
 		if err := ensurePeriods(ctx, tx, tid, c, FiscalYear(s.today(), c.FiscalYearStartMonth), s.now()); err != nil {
 			return err
+		}
+		if quiet && !created && !renamed && res.Accounts+res.Taxes+res.Journals == 0 {
+			return nil
 		}
 		return s.audit(ctx, tx, "books.chart.provisioned", "books.company", c.ID.String(), nil, res)
 	})

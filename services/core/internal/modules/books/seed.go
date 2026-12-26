@@ -79,7 +79,7 @@ func (s *service) seed(ctx context.Context, tid uuid.UUID) error {
 			name = t.Name
 		}
 	}
-	if _, err := s.Provision(ctx, tid, name); err != nil {
+	if _, err := s.provisionBooks(ctx, tid, name, true); err != nil {
 		return fmt.Errorf("books seed: provision: %w", err)
 	}
 	if err := s.seedTaxRegistration(ctx, tid, name); err != nil {

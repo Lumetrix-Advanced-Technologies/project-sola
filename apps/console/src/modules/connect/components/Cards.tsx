@@ -48,7 +48,7 @@ export function PlatformCard({
   )
 }
 
-export interface GalleryCardProps {
+interface GalleryCardProps {
   channel: ChannelKey
   name: string
   mode: 'simulator' | 'live'

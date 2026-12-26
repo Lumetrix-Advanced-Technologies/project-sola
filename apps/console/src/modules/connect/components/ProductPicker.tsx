@@ -10,7 +10,7 @@ import { ProblemNotice } from '../lib/problem'
  *  - `link`: a sellable unit, i.e. a variant or a product without variants (a channel listing links to one of those).
  *  - `publish`: a product as a whole, i.e. a template (its variants go along) or a product without variants.
  */
-export type PickMode = 'link' | 'publish'
+type PickMode = 'link' | 'publish'
 
 export function pickable(p: Pick<Product, 'parent_id' | 'variant_count' | 'archived_at' | 'type'>, mode: PickMode): boolean {
   if (p.archived_at || p.type === 'service') return false
@@ -24,7 +24,7 @@ interface BaseProps {
   initialQuery?: string
 }
 
-export function useProductSearch(q: string, mode: PickMode) {
+function useProductSearch(q: string, mode: PickMode) {
   const query = useDeferredValue(q.trim())
   return useOwletlyQuery(
     ['connect', 'product-search', mode, query],

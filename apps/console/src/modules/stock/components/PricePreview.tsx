@@ -67,7 +67,7 @@ function quickDates(events: PriceEvent[], months: number[], seasonal: boolean, n
   return out.sort((a, b) => a.date.localeCompare(b.date))
 }
 
-export interface PricePreviewProps {
+interface PricePreviewProps {
   product: ProductDetail
   events: PriceEvent[]
   eventsLoading?: boolean

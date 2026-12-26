@@ -5,7 +5,7 @@ import { formatCountdown } from '../lib/dates'
 import { formatQty } from '../lib/qty'
 
 /** A clock that ticks every `ms` while mounted (TTL countdowns). */
-export function useNow(ms = 1000): number {
+function useNow(ms = 1000): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), ms)
@@ -54,7 +54,7 @@ export function StockLegend({ className }: { className?: string }) {
 }
 
 /** Time left on a hold. Urgent under 5 minutes; "Expiring" once past due (the expiry job runs within a minute). */
-export function Countdown({ until, now }: { until: string | null; now: number }) {
+function Countdown({ until, now }: { until: string | null; now: number }) {
   if (!until) return <span className="whitespace-nowrap text-fg-subtle">No expiry</span>
   const left = new Date(until).getTime() - now
   if (left <= 0)

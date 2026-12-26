@@ -6,7 +6,7 @@ import { formatTokens, type DayBar } from '../lib/tokens'
 const PALETTE = Array.from({ length: 8 }, (_, i) => `var(--color-chart-${i + 1})`)
 
 /** "2026-12-09" → "9 Dec" (a calendar date, read as such). */
-export function shortDate(key: string): string {
+function shortDate(key: string): string {
   const d = new Date(`${key}T12:00:00Z`)
   return Number.isNaN(d.getTime()) ? key : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(d)
 }

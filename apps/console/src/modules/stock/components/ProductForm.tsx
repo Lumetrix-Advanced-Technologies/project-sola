@@ -11,7 +11,7 @@ import { SeasonRing } from './SeasonRing'
 import { MoneyInput } from '../../../lib/MoneyInput'
 import { WORKSPACE_PRICES } from '../lib/permissions'
 
-export interface ProductFormProps {
+interface ProductFormProps {
   draft: ProductDraft
   onChange: (patch: Partial<ProductDraft>) => void
   /** Field errors by API field name (client checks and problem+json `errors`). */

@@ -523,7 +523,7 @@ async function main(): Promise<void> {
       if (!cap) continue
       const responses: Record<string, RecordedResponse> = {}
       for (const [k, r] of cap.responses) {
-        // a write's body key is taken again of its scrubbed body: the body the demo's page sends (lib/crawl.ts keyFor)
+        // a write's body key is taken again of its scrubbed body: the body the demo's page sends (lib/capture.ts keyFor)
         const key = keyFor(k, cap.sent.get(k), scrubber)
         const rec: RecordedResponse = { status: r.status, type: r.type, body: scrubber.value(r.body) }
         const had = responses[key]

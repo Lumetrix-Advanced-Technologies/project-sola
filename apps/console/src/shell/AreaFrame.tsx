@@ -19,7 +19,7 @@ export interface AreaTab {
 
 const isActive = (tab: AreaTab, pathname: string) => (tab.match ? tab.match(pathname) : pathname === tab.to || pathname.startsWith(`${tab.to}/`))
 
-export interface AreaTabsProps {
+interface AreaTabsProps {
   items: AreaTab[]
   /** The nav landmark's name. */
   label: string
@@ -140,7 +140,7 @@ export interface AreaPageProps {
   children: ReactNode
 }
 
-export interface AreaFrameProps extends Omit<AreaPageProps, 'nav'> {
+interface AreaFrameProps extends Omit<AreaPageProps, 'nav'> {
   /** The area's colour tokens (shell/productStyle.ts and its own). */
   style: CSSProperties
   className?: string

@@ -10,7 +10,7 @@ import { fieldError, ProblemNotice } from '../lib/problem'
 import { PRESETS, isMcpKey, keyNameError, newKeyProblem, presetById, rolesFor, type PresetId } from '../lib/scopes'
 import { SECRET_LOCK_REASON, SecretReveal } from './SecretReveal'
 
-export interface CreateKeyDialogProps {
+interface CreateKeyDialogProps {
   open: boolean
   onClose: () => void
   /** Pre-selected access (the MCP page opens it on "AI assistant"). */

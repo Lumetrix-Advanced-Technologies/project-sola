@@ -28,6 +28,19 @@ const (
 	PaymentPurposeAdvanceFee      = "advance_fee"      // advance delivery charge on a COD order (shield)
 )
 
+// PaymentProviderName is the provider a payment, refund, settlement or provider row of Flow B names. Nagad is one: a
+// merchant's own Nagad account took shoppers' payments until the founders' decision of 2026-12-07, and those rows stay
+// (BUG-1541). SSLCommerz, the dormant Bangladesh card contingency, is left out on purpose: the SDK types it apart
+// (SSLCommerzProviderName, AnyProviderName where it can appear) so that exhaustive label maps keep compiling.
+type PaymentProviderName = string
+
+// Payment providers (PaymentProviderName).
+const (
+	PaymentProviderBkash  PaymentProviderName = "bkash"
+	PaymentProviderNagad  PaymentProviderName = "nagad"
+	PaymentProviderStripe PaymentProviderName = "stripe"
+)
+
 // PaymentMode is a payment provider's mode.
 type PaymentMode = string
 

@@ -20,7 +20,7 @@ export interface TimelineBar {
   onSelect?: () => void
 }
 
-export interface YearTimelineProps {
+interface YearTimelineProps {
   bars: TimelineBar[]
   /** First Dhaka day shown ("YYYY-MM-01"). Default: first of the current month. */
   from?: string

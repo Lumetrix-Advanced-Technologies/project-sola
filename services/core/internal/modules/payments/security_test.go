@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
@@ -265,7 +266,7 @@ func TestSimulatorWebhookSecurity(t *testing.T) {
 	}
 	// the simulator TEST page API: forged tokens are 404
 	testkit.Status(t, h.do(t, "GET", "/public/v1/payments/sim/sim_forged.token", "", nil), 404)
-	testkit.Status(t, h.do(t, "GET", "/public/v1/payments/sim/"+tok[:len(tok)-2]+"xx", "", nil), 404)
+	testkit.Status(t, h.do(t, "GET", "/public/v1/payments/sim/"+tamper.Symbol(tok), "", nil), 404)
 	// return tokens: forged ones are 404, and another tenant's attempt id inside a forged token resolves nowhere
 	testkit.Status(t, h.do(t, "GET", "/public/v1/payments/return/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "", nil), 404)
 	_ = context.Background()

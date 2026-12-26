@@ -30,7 +30,7 @@ export function matchProducts(products: Product[], q: string, limit = 30): Produ
     .map(([, p]) => p)
 }
 
-export interface ProductPickerProps {
+interface ProductPickerProps {
   value: string | null
   onChange: (id: string | null, product: Product | null) => void
   /** Default: stock-holding products (no services, no templates). */
