@@ -224,7 +224,7 @@ describe('<SchemaForm>', () => {
   })
 })
 
-/** The shape of billing.plans (core billing settings.go planSchema), trimmed. */
+/** The shape of billing.plans (core billing settings.go, the Plans field and Plan type), trimmed. */
 const plansSchema: JSONSchema = {
   type: 'object',
   properties: {

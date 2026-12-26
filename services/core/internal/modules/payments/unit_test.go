@@ -195,11 +195,11 @@ func TestPublicURLsFromTheDeployment(t *testing.T) {
 		}
 	}
 	// the defaults leave both unset (an empty value is valid; a host must still be http(s))
-	sch, err := jsonschemax.Compile("payments.settings", settingsSchema())
+	sch, err := jsonschemax.Compile("payments.settings", settingsSpec().Schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := settingsDefaults(); d["return_base_url"] != "" || d["connect_return_url"] != "" {
+	if d := settingsSpec().Defaults; d["return_base_url"] != "" || d["connect_return_url"] != "" {
 		t.Errorf("defaults %v", d)
 	}
 	if err := sch.Validate(map[string]any{"return_base_url": "javascript:alert(1)"}); err == nil {
@@ -216,11 +216,11 @@ func TestPublicURLsFromTheDeployment(t *testing.T) {
 }
 
 func TestSettingsSchemaAndDefaults(t *testing.T) {
-	sch, err := jsonschemax.Compile("payments.settings", settingsSchema())
+	sch, err := jsonschemax.Compile("payments.settings", settingsSpec().Schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sch.Validate(settingsDefaults()); err != nil {
+	if err := sch.Validate(settingsSpec().Defaults); err != nil {
 		t.Fatalf("defaults: %v", err)
 	}
 	for _, bad := range []map[string]any{
@@ -253,7 +253,7 @@ func TestSettingsSchemaAndDefaults(t *testing.T) {
 		!strings.Contains(fe[0].Message, "D-587") || !strings.Contains(fe[0].Message, "no cut of buyer payments") {
 		t.Errorf("platform fee: %v", err)
 	}
-	props := settingsSchema()["properties"].(map[string]any)
+	props := settingsSpec().Schema["properties"].(map[string]any)
 	if d := props["platform_fee_bps"].(map[string]any); d["maximum"] != 0 || !strings.Contains(d["description"].(string), "D-587") {
 		t.Errorf("schema %v", d)
 	}

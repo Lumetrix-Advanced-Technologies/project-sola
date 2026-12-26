@@ -47,39 +47,39 @@ const (
 
 // PricingSettings is the v2 catalogue (setting pricing). Documentation fields of pricing-v2.json are kept as they are.
 type PricingSettings struct {
-	Spec            string                     `json:"spec"`
-	Version         int                        `json:"version"`
-	Status          string                     `json:"status"` // proposal | approved
-	ProposedBy      string                     `json:"proposed_by,omitempty"`
-	ProposedOn      string                     `json:"proposed_on,omitempty"`
-	ApprovedBy      string                     `json:"approved_by,omitempty"`
-	ApprovedOn      string                     `json:"approved_on,omitempty"`
-	Note            string                     `json:"note,omitempty"`
-	Decisions       []string                   `json:"decisions,omitempty"`
-	Currencies      map[string]PricingCurrency `json:"currencies"`
-	CountryCurrency map[string]string          `json:"country_currency"`
-	AnnualMonths    int                        `json:"annual_months"`
+	Spec            string                     `json:"spec" max:"60"`
+	Version         int                        `json:"version" min:"1"`
+	Status          string                     `json:"status" enum:"proposal,approved"` // proposal | approved
+	ProposedBy      string                     `json:"proposed_by,omitempty" max:"200" null:"true"`
+	ProposedOn      string                     `json:"proposed_on,omitempty" max:"20" null:"true"`
+	ApprovedBy      string                     `json:"approved_by,omitempty" max:"200" null:"true"`
+	ApprovedOn      string                     `json:"approved_on,omitempty" pattern:"^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$" null:"true"`
+	Note            string                     `json:"note,omitempty" max:"2000"`
+	Decisions       []string                   `json:"decisions,omitempty" max:"100" elem.max:"20"`
+	Currencies      map[string]PricingCurrency `json:"currencies" keys:"^[A-Z]{3}$"`
+	CountryCurrency map[string]string          `json:"country_currency" elem.pattern:"^[A-Z]{3}$"`
+	AnnualMonths    int                        `json:"annual_months" min:"1" max:"12" doc:"A yearly plan costs this many months (tokens still arrive monthly)."`
 	Token           TokenUnit                  `json:"token"`
-	Actions         []TokenAction              `json:"actions"`
-	NeverMetered    []string                   `json:"never_metered,omitempty"`
-	Autopilot       *AutopilotTerms            `json:"autopilot,omitempty"`
+	Actions         []TokenAction              `json:"actions" max:"60"`
+	NeverMetered    []string                   `json:"never_metered,omitempty" max:"60" elem.max:"500"`
+	Autopilot       *AutopilotTerms            `json:"autopilot,omitempty" doc:"The autopilot's terms (D-1681): no token per action, the approvals inbox on every plan, act on the tiers listing act_feature."`
 	Buckets         BucketRules                `json:"buckets"`
 	BalanceNotices  BalanceNotices             `json:"balance_notices"`
-	Modes           map[string]any             `json:"modes,omitempty"`
-	Products        []Product                  `json:"products"`
-	AddOns          []PricedAddOn              `json:"add_ons,omitempty"`
-	SeatRule        string                     `json:"seat_rule,omitempty"`
-	TokenRule       string                     `json:"token_rule,omitempty"`
-	Bundles         []TierBundle               `json:"bundles"`
-	BundleRule      string                     `json:"bundle_rule,omitempty"`
-	Packs           []TokenPack                `json:"packs"`
-	PackRule        string                     `json:"pack_rule,omitempty"`
-	Upgrades        map[string]string          `json:"upgrades,omitempty"`
+	Modes           map[string]any             `json:"modes,omitempty" max:"40"`
+	Products        []Product                  `json:"products" max:"30"`
+	AddOns          []PricedAddOn              `json:"add_ons,omitempty" max:"20"`
+	SeatRule        string                     `json:"seat_rule,omitempty" max:"500"`
+	TokenRule       string                     `json:"token_rule,omitempty" max:"500"`
+	Bundles         []TierBundle               `json:"bundles" max:"20"`
+	BundleRule      string                     `json:"bundle_rule,omitempty" max:"500"`
+	Packs           []TokenPack                `json:"packs" max:"20"`
+	PackRule        string                     `json:"pack_rule,omitempty" max:"500"`
+	Upgrades        map[string]string          `json:"upgrades,omitempty" elem.max:"1000"`
 	Refunds         TokenRefundRules           `json:"refunds"`
 	Ops             TokenOpsRules              `json:"ops"`
-	Accounting      map[string]string          `json:"accounting,omitempty"`
-	Invariants      []string                   `json:"invariants,omitempty"`
-	Replaces        string                     `json:"replaces,omitempty"`
+	Accounting      map[string]string          `json:"accounting,omitempty" elem.max:"1000"`
+	Invariants      []string                   `json:"invariants,omitempty" max:"60" elem.max:"500"`
+	Replaces        string                     `json:"replaces,omitempty" max:"1000"`
 }
 
 // AutopilotTerms are the owner-controlled autopilot's commercial terms (D-1681, decision 5 of the public beta plan;
@@ -91,12 +91,12 @@ type PricingSettings struct {
 // block (a null deletes a key when the settings layers merge), which validation refuses — without the block nothing
 // would tie the act feature on the pricing page to the tiers pilot lets act.
 type AutopilotTerms struct {
-	Decision        string   `json:"decision,omitempty"`
-	TokensPerAction int64    `json:"tokens_per_action"` // always 0 (D-1681)
-	ApprovalsInbox  string   `json:"approvals_inbox"`   // AutopilotInboxEveryPlan
-	ActFeature      string   `json:"act_feature"`
-	ActTiers        []string `json:"act_tiers"`
-	Rule            string   `json:"rule,omitempty"`
+	Decision        string   `json:"decision,omitempty" max:"20"`
+	TokensPerAction int64    `json:"tokens_per_action" const:"0" required:"true" doc:"D-1681: the autopilot adds no token; a command keeps its own cost."` // always 0 (D-1681)
+	ApprovalsInbox  string   `json:"approvals_inbox" enum:"every_plan" required:"true"`                                                                    // AutopilotInboxEveryPlan
+	ActFeature      string   `json:"act_feature" const:"autopilot_act" required:"true"`
+	ActTiers        []string `json:"act_tiers" max:"60" unique:"true" required:"true" elem.pattern:"^[a-z][a-z0-9_]{1,30}$"`
+	Rule            string   `json:"rule,omitempty" max:"1500"`
 }
 
 // AutopilotInboxEveryPlan: the approvals inbox is on every plan (D-1681).
@@ -117,178 +117,178 @@ func AutopilotActTiers() []string { return slices.Clone(autopilotActTiers) }
 
 // PricingCurrency is one billing currency of the catalogue.
 type PricingCurrency struct {
-	MinorPerMajor int      `json:"minor_per_major"`
-	TaxIncluded   string   `json:"tax_included,omitempty"`
-	Rails         []string `json:"rails,omitempty"`
+	MinorPerMajor int      `json:"minor_per_major" min:"1" max:"1000" required:"true"`
+	TaxIncluded   string   `json:"tax_included,omitempty" max:"300"`
+	Rails         []string `json:"rails,omitempty" max:"10" elem.max:"20"`
 }
 
 // TokenUnit describes the action token.
 type TokenUnit struct {
-	Name             string           `json:"name"`
-	NameBN           string           `json:"name_bn,omitempty"`
-	WhatItIs         string           `json:"what_it_is,omitempty"`
-	ListPricePer1000 map[string]int64 `json:"list_price_per_1000"`
-	ExplainBDT       string           `json:"explain_bdt,omitempty"`
+	Name             string           `json:"name" max:"60" required:"true"`
+	NameBN           string           `json:"name_bn,omitempty" max:"60"`
+	WhatItIs         string           `json:"what_it_is,omitempty" max:"1000"`
+	ListPricePer1000 map[string]int64 `json:"list_price_per_1000" keys:"^[A-Z]{3}$" required:"true" elem.min:"0" elem.max:"100000000000" doc:"Price per currency in minor units (paisa, cents), tax-inclusive."`
+	ExplainBDT       string           `json:"explain_bdt,omitempty" max:"300"`
 }
 
 // TokenAction is one metered action.
 type TokenAction struct {
-	Code       string          `json:"code"`
-	Name       string          `json:"name"`
-	Tokens     int64           `json:"tokens"`
-	Unit       string          `json:"unit,omitempty"`
-	Definition string          `json:"definition,omitempty"`
+	Code       string          `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Name       string          `json:"name" max:"80" required:"true"`
+	Tokens     int64           `json:"tokens" min:"1" max:"1000000" required:"true"`
+	Unit       string          `json:"unit,omitempty" max:"120"`
+	Definition string          `json:"definition,omitempty" max:"1000"`
 	Extra      *TokenExtraUnit `json:"extra,omitempty"`
-	MeteredBy  []string        `json:"metered_by,omitempty"`
+	MeteredBy  []string        `json:"metered_by,omitempty" max:"20" elem.pattern:"^[a-z][a-z0-9]{1,30}$"`
 	Reserve    bool            `json:"reserve"`
 	// ReserveTokens per unit held by Reserve (0 = Tokens).
-	ReserveTokens int64 `json:"reserve_tokens,omitempty"`
+	ReserveTokens int64 `json:"reserve_tokens,omitempty" min:"0" max:"1000000000"`
 	// CountryTokens are per-country costs of channel actions ("default" for every other country).
-	CountryTokens    map[string]int64 `json:"country_tokens,omitempty"`
-	Availability     string           `json:"availability,omitempty"` // "" or available | coming_soon (not metered yet)
-	AvailabilityNote string           `json:"availability_note,omitempty"`
+	CountryTokens    map[string]int64 `json:"country_tokens,omitempty" keys:"^([A-Z]{2}|default)$" elem.min:"1" elem.max:"1000000"`
+	Availability     string           `json:"availability,omitempty" enum:"available,coming_soon"` // "" or available | coming_soon (not metered yet)
+	AvailabilityNote string           `json:"availability_note,omitempty" max:"500"`
 	// MeteredOnlyWithoutFeature: unmetered for a workspace whose tiers list this feature.
-	MeteredOnlyWithoutFeature string         `json:"metered_only_without_feature,omitempty"`
-	PassThrough               map[string]any `json:"pass_through,omitempty"`
-	AtZero                    string         `json:"at_zero,omitempty"`
+	MeteredOnlyWithoutFeature string         `json:"metered_only_without_feature,omitempty" pattern:"^[a-z][a-z0-9_]{1,40}$"`
+	PassThrough               map[string]any `json:"pass_through,omitempty" max:"40"`
+	AtZero                    string         `json:"at_zero,omitempty" max:"500"`
 	// Supersedes: the cheaper action of a pair this one replaces for the same action id (ai_chat supersedes auto_reply,
 	// founders' fix of 2026-12-12: a customer conversation is charged at the highest type used in it, never both). An
 	// action id already charged the cheaper action pays only the difference; one already charged this action is never
 	// charged the cheaper one.
-	Supersedes string `json:"supersedes,omitempty"`
+	Supersedes string `json:"supersedes,omitempty" pattern:"^[a-z][a-z0-9_]{1,30}$" doc:"The cheaper action this one replaces for the same action id (ai_chat supersedes auto_reply: a customer conversation is charged at the highest type used, never both)."`
 }
 
 // TokenExtraUnit is an action's per-extra-unit cost (a call's minutes after the first two).
 type TokenExtraUnit struct {
-	Code   string `json:"code"`
-	Tokens int64  `json:"tokens"`
-	Unit   string `json:"unit,omitempty"`
+	Code   string `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Tokens int64  `json:"tokens" min:"1" required:"true"`
+	Unit   string `json:"unit,omitempty" max:"120"`
 }
 
 // BucketRules are the token buckets' rules.
 type BucketRules struct {
-	ConsumptionOrder    []string `json:"consumption_order"`
-	WithinSource        string   `json:"within_source,omitempty"`
-	FreeStartExpiryDays int      `json:"free_start_expiry_days"`
-	PlanExpiry          string   `json:"plan_expiry,omitempty"`
+	ConsumptionOrder    []string `json:"consumption_order" max:"4" unique:"true" elem.enum:"free_start,grant,plan,pack"`
+	WithinSource        string   `json:"within_source,omitempty" max:"300"`
+	FreeStartExpiryDays int      `json:"free_start_expiry_days" min:"1" max:"3650" doc:"Free start tokens expire after this many days."`
+	PlanExpiry          string   `json:"plan_expiry,omitempty" max:"300"`
 	// PlanRollover: unused plan tokens carry over once (D-1131, tokens_rollover.go).
 	PlanRollover     PlanRollover `json:"plan_rollover"`
-	PackExpiryDays   int          `json:"pack_expiry_days"`
-	GrantExpiry      string       `json:"grant_expiry,omitempty"`
-	YearlyPlansGrant string       `json:"yearly_plans_grant,omitempty"`
-	Overdraft        string       `json:"overdraft,omitempty"`
-	Transferable     bool         `json:"transferable"`
-	CashRedeemable   bool         `json:"cash_redeemable"`
+	PackExpiryDays   int          `json:"pack_expiry_days" min:"1" max:"3650" doc:"Pack tokens expire after this many days."`
+	GrantExpiry      string       `json:"grant_expiry,omitempty" max:"300"`
+	YearlyPlansGrant string       `json:"yearly_plans_grant,omitempty" max:"300"`
+	Overdraft        string       `json:"overdraft,omitempty" max:"500"`
+	Transferable     bool         `json:"transferable" const:"false"`
+	CashRedeemable   bool         `json:"cash_redeemable" const:"false"`
 }
 
 // PlanRollover is how unused plan tokens carry over (D-1131): once, into the following period, at most CapMonths of the
 // allowance of the plan held when the period ends.
 type PlanRollover struct {
-	Enabled   bool   `json:"enabled"`
-	CapMonths int    `json:"cap_months"`
-	Rule      string `json:"rule,omitempty"`
+	Enabled   bool   `json:"enabled" doc:"Unused plan tokens carry over once into the following period (D-1131)."`
+	CapMonths int    `json:"cap_months" min:"1" max:"12" doc:"At most this many months of the allowance of the plan held carry over."`
+	Rule      string `json:"rule,omitempty" max:"1500"`
 }
 
 // BalanceNotices are the low-balance rules (the operative values are the tokens settings; these are the catalogue's).
 type BalanceNotices struct {
-	LowWhen        string   `json:"low_when,omitempty"`
-	LowPercent     int      `json:"low_percent"`
-	LowFloorTokens int64    `json:"low_floor_tokens"`
-	Notices        []string `json:"notices,omitempty"`
-	Channels       []string `json:"channels,omitempty"`
+	LowWhen        string   `json:"low_when,omitempty" max:"500"`
+	LowPercent     int      `json:"low_percent" min:"0" max:"100" doc:""`
+	LowFloorTokens int64    `json:"low_floor_tokens" min:"0" max:"1000000000"`
+	Notices        []string `json:"notices,omitempty" max:"60" elem.max:"500"`
+	Channels       []string `json:"channels,omitempty" max:"60" elem.max:"500"`
 	Charged        bool     `json:"charged"`
 }
 
 // Product is one product (owlKEEPER, owlERP, Owletly connect, owlLIVE, owlXR, owlEDU, POS) with its tiers.
 type Product struct {
-	Code            string `json:"code"`
-	Name            string `json:"name"`
-	Suite           string `json:"suite,omitempty"`
-	Summary         string `json:"summary,omitempty"`
-	RequiresProduct string `json:"requires_product,omitempty"`
-	Availability    string `json:"availability,omitempty"`
-	Note            string `json:"note,omitempty"`
-	Tiers           []Tier `json:"tiers"`
+	Code            string `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Name            string `json:"name" max:"80" required:"true"`
+	Suite           string `json:"suite,omitempty" max:"40"`
+	Summary         string `json:"summary,omitempty" max:"500"`
+	RequiresProduct string `json:"requires_product,omitempty" pattern:"^[a-z][a-z0-9_]{1,30}$"`
+	Availability    string `json:"availability,omitempty" enum:"available,coming_soon"`
+	Note            string `json:"note,omitempty" max:"500"`
+	Tiers           []Tier `json:"tiers" min:"1" max:"12" required:"true"`
 }
 
 // Tier is one tier of a product.
 type Tier struct {
-	Code                string            `json:"code"`
-	Kind                string            `json:"kind"` // free | payg | plan | add_on
-	Name                string            `json:"name"`
+	Code                string            `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Kind                string            `json:"kind" enum:"free,payg,plan,add_on" required:"true"` // free | payg | plan | add_on
+	Name                string            `json:"name" max:"80" required:"true"`
 	Recommended         bool              `json:"recommended,omitempty"`
-	Prices              map[string]int64  `json:"prices"`
-	FreeStartTokens     int64             `json:"free_start_tokens,omitempty"`
-	FreeStartEquivalent string            `json:"free_start_equivalent,omitempty"`
-	TokensPerPeriod     int64             `json:"tokens_per_period"`
-	Equivalent          string            `json:"equivalent,omitempty"`
-	Seats               *int              `json:"seats"`
-	Entitlements        []string          `json:"entitlements"`
-	Features            []string          `json:"features,omitempty"`
-	Limits              map[string]int64  `json:"limits,omitempty"`
-	PriceExamplesBDT    map[string]string `json:"price_examples_bdt,omitempty"`
-	Note                string            `json:"note,omitempty"`
+	Prices              map[string]int64  `json:"prices" keys:"^[A-Z]{3}$" required:"true" elem.min:"0" elem.max:"100000000000" doc:"Price per currency in minor units (paisa, cents), tax-inclusive."`
+	FreeStartTokens     int64             `json:"free_start_tokens,omitempty" min:"0" max:"1000000000"`
+	FreeStartEquivalent string            `json:"free_start_equivalent,omitempty" max:"200"`
+	TokensPerPeriod     int64             `json:"tokens_per_period" min:"0" max:"1000000000"`
+	Equivalent          string            `json:"equivalent,omitempty" max:"300"`
+	Seats               *int              `json:"seats" min:"0" max:"10000" null:"true"`
+	Entitlements        []string          `json:"entitlements" max:"60" unique:"true" required:"true" elem.pattern:"^[a-z][a-z0-9_]{1,30}$"`
+	Features            []string          `json:"features,omitempty" max:"60" unique:"true" elem.pattern:"^[a-z][a-z0-9_]{1,40}$"`
+	Limits              map[string]int64  `json:"limits,omitempty" keys:"^[a-z][a-z0-9_]{1,40}$" elem.min:"0"`
+	PriceExamplesBDT    map[string]string `json:"price_examples_bdt,omitempty" elem.max:"40"`
+	Note                string            `json:"note,omitempty" max:"500"`
 	Optional            bool              `json:"optional,omitempty"`
-	Per                 string            `json:"per,omitempty"`
-	RequiresTier        []string          `json:"requires_tier,omitempty"`
+	Per                 string            `json:"per,omitempty" max:"40"`
+	RequiresTier        []string          `json:"requires_tier,omitempty" max:"60" unique:"true" elem.pattern:"^[a-z][a-z0-9_]{1,30}$"`
 }
 
 // PricedAddOn is a priced extra outside the products (an extra seat).
 type PricedAddOn struct {
-	Code   string           `json:"code"`
-	Name   string           `json:"name"`
-	Per    string           `json:"per,omitempty"`
-	Prices map[string]int64 `json:"prices"`
+	Code   string           `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Name   string           `json:"name" max:"80" required:"true"`
+	Per    string           `json:"per,omitempty" max:"40"`
+	Prices map[string]int64 `json:"prices" keys:"^[A-Z]{3}$" required:"true" elem.min:"0" elem.max:"100000000000" doc:"Price per currency in minor units (paisa, cents), tax-inclusive."`
 }
 
 // TierBundle discounts a set of plan tiers.
 type TierBundle struct {
-	Code        string           `json:"code"`
-	Name        string           `json:"name"`
-	Tiers       []string         `json:"tiers"`
-	Prices      map[string]int64 `json:"prices"`
-	List        map[string]int64 `json:"list,omitempty"`
-	Description string           `json:"description,omitempty"`
+	Code        string           `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Name        string           `json:"name" max:"80" required:"true"`
+	Tiers       []string         `json:"tiers" max:"60" unique:"true" required:"true" elem.pattern:"^[a-z][a-z0-9_]{1,30}$"`
+	Prices      map[string]int64 `json:"prices" keys:"^[A-Z]{3}$" required:"true" elem.min:"0" elem.max:"100000000000" doc:"Price per currency in minor units (paisa, cents), tax-inclusive."`
+	List        map[string]int64 `json:"list,omitempty" keys:"^[A-Z]{3}$" elem.min:"0" elem.max:"100000000000" doc:"Price per currency in minor units (paisa, cents), tax-inclusive."`
+	Description string           `json:"description,omitempty" max:"500"`
 }
 
 // TokenPack is a pack of prepaid tokens.
 type TokenPack struct {
-	Code   string           `json:"code"`
-	Tokens int64            `json:"tokens"`
-	Prices map[string]int64 `json:"prices"`
+	Code   string           `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Tokens int64            `json:"tokens" min:"1" max:"100000000" required:"true"`
+	Prices map[string]int64 `json:"prices" keys:"^[A-Z]{3}$" required:"true" elem.min:"0" elem.max:"100000000000" doc:"Price per currency in minor units (paisa, cents), tax-inclusive."`
 }
 
 // TokenRefundRules are the refund rules of tokens.
 type TokenRefundRules struct {
-	UnusedTokens      string `json:"unused_tokens,omitempty"`
-	DuplicatePayments string `json:"duplicate_payments,omitempty"`
+	UnusedTokens      string `json:"unused_tokens,omitempty" max:"1000"`
+	DuplicatePayments string `json:"duplicate_payments,omitempty" max:"1000"`
 	// UnusedPackRefundBusinessDays: an untouched pack is refunded on the owner's request within this many business days
 	// of its purchase (D-1133; 0 = no such refund). Business days: businessdays.go.
-	UnusedPackRefundBusinessDays int    `json:"unused_pack_refund_business_days"`
-	UnusedPackRefund             string `json:"unused_pack_refund,omitempty"`
+	UnusedPackRefundBusinessDays int    `json:"unused_pack_refund_business_days" min:"0" max:"30" doc:"An untouched pack is refunded on request within this many business days of its purchase (D-1133); 0 = never."`
+	UnusedPackRefund             string `json:"unused_pack_refund,omitempty" max:"1500"`
 	// WeekendDays per country ("default" for the others): sun, mon, tue, wed, thu, fri, sat.
-	WeekendDays map[string][]string `json:"weekend_days,omitempty"`
+	WeekendDays map[string][]string `json:"weekend_days,omitempty" keys:"^([A-Z]{2}|default)$" elem.max:"6" elem.unique:"true" elem.elem.enum:"sun,mon,tue,wed,thu,fri,sat"`
 	// PublicHolidays per country (YYYY-MM-DD, the workspace's local dates): an operator-kept calendar; empty = none known.
-	PublicHolidays        map[string][]string `json:"public_holidays,omitempty"`
-	PlanDowngradeOrCancel string              `json:"plan_downgrade_or_cancel,omitempty"`
+	PublicHolidays        map[string][]string `json:"public_holidays,omitempty" keys:"^[A-Z]{2}$" elem.max:"60" elem.unique:"true" elem.elem.pattern:"^[0-9]{4}-[0-9]{2}-[0-9]{2}$" doc:"Public holidays per country (YYYY-MM-DD) that are not business days for the pack refund window."`
+	PlanDowngradeOrCancel string              `json:"plan_downgrade_or_cancel,omitempty" max:"1000"`
 }
 
 // TokenOpsRules are the operators' grant and adjustment rules.
 type TokenOpsRules struct {
 	Grant struct {
-		Action                    string   `json:"action,omitempty"`
-		Fields                    []string `json:"fields,omitempty"`
-		Kinds                     []string `json:"kinds"`
+		Action                    string   `json:"action,omitempty" max:"80"`
+		Fields                    []string `json:"fields,omitempty" max:"60" elem.max:"500"`
+		Kinds                     []string `json:"kinds" max:"20" unique:"true" elem.pattern:"^[a-z][a-z0-9_]{1,30}$"`
 		ReasonRequired            bool     `json:"reason_required"`
-		SecondApproverAboveTokens int64    `json:"second_approver_above_tokens"`
+		SecondApproverAboveTokens int64    `json:"second_approver_above_tokens" min:"0" max:"1000000000"`
 	} `json:"grant"`
 	Adjust struct {
-		Action string   `json:"action,omitempty"`
-		Fields []string `json:"fields,omitempty"`
-		Note   string   `json:"note,omitempty"`
+		Action string   `json:"action,omitempty" max:"80"`
+		Fields []string `json:"fields,omitempty" max:"60" elem.max:"500"`
+		Note   string   `json:"note,omitempty" max:"500"`
 	} `json:"adjust"`
-	Alpha string `json:"alpha,omitempty"`
-	Pilot string `json:"pilot,omitempty"`
+	Alpha string `json:"alpha,omitempty" max:"500"`
+	Pilot string `json:"pilot,omitempty" max:"500"`
 }
 
 // --- lookups ---------------------------------------------------------------------------------------------------------
@@ -869,136 +869,4 @@ func normalizeNumbers(v any) any {
 		return f
 	}
 	return v
-}
-
-// pricingSchema is the JSON Schema of setting pricing: the operative fields are typed; the documentation fields are
-// free text (they are shown, never computed with).
-func pricingSchema() map[string]any {
-	str := func(n int) map[string]any { return map[string]any{"type": "string", "maxLength": n} }
-	optStr := func(n int) map[string]any { return map[string]any{"type": []any{"string", "null"}, "maxLength": n} }
-	code := map[string]any{"type": "string", "pattern": catalogCodeRe.String()}
-	codes := map[string]any{"type": "array", "uniqueItems": true, "maxItems": 60, "items": code}
-	texts := map[string]any{"type": "array", "maxItems": 60, "items": str(500)}
-	priceMap := map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
-		"additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 100_000_000_000},
-		"description":          "Price per currency in minor units (paisa, cents), tax-inclusive."}
-	nonNeg := map[string]any{"type": "integer", "minimum": 0, "maximum": 1_000_000_000}
-	freeObj := map[string]any{"type": "object", "maxProperties": 40}
-	action := map[string]any{"type": "object", "additionalProperties": false, "required": []any{"code", "name", "tokens"},
-		"properties": map[string]any{
-			"code": code, "name": str(80), "tokens": map[string]any{"type": "integer", "minimum": 1, "maximum": 1_000_000},
-			"unit": str(120), "definition": str(1000),
-			"extra": map[string]any{"type": "object", "additionalProperties": false, "required": []any{"code", "tokens"},
-				"properties": map[string]any{"code": code, "tokens": map[string]any{"type": "integer", "minimum": 1}, "unit": str(120)}},
-			"metered_by": map[string]any{"type": "array", "maxItems": 20, "items": map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9]{1,30}$"}},
-			"reserve":    map[string]any{"type": "boolean"}, "reserve_tokens": nonNeg,
-			"country_tokens": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^([A-Z]{2}|default)$"},
-				"additionalProperties": map[string]any{"type": "integer", "minimum": 1, "maximum": 1_000_000}},
-			"availability":                 map[string]any{"type": "string", "enum": []any{ModuleAvailable, ModuleComingSoon}},
-			"availability_note":            str(500),
-			"metered_only_without_feature": map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$"},
-			"pass_through":                 freeObj, "at_zero": str(500),
-			"supersedes": map[string]any{"type": "string", "pattern": catalogCodeRe.String(),
-				"description": "The cheaper action this one replaces for the same action id (ai_chat supersedes auto_reply: a customer conversation is charged at the highest type used, never both)."},
-		}}
-	tier := map[string]any{"type": "object", "additionalProperties": false, "required": []any{"code", "kind", "name", "prices", "entitlements"},
-		"properties": map[string]any{
-			"code": code, "kind": map[string]any{"type": "string", "enum": []any{TierFree, TierPAYG, TierPlan, TierAddOn}},
-			"name": str(80), "recommended": map[string]any{"type": "boolean"}, "prices": priceMap,
-			"free_start_tokens": nonNeg, "free_start_equivalent": str(200), "tokens_per_period": nonNeg, "equivalent": str(300),
-			"seats":        map[string]any{"type": []any{"integer", "null"}, "minimum": 0, "maximum": 10_000},
-			"entitlements": codes,
-			"features":     map[string]any{"type": "array", "uniqueItems": true, "maxItems": 60, "items": map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$"}},
-			"limits": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[a-z][a-z0-9_]{1,40}$"},
-				"additionalProperties": map[string]any{"type": "integer", "minimum": 0}},
-			"price_examples_bdt": map[string]any{"type": "object", "additionalProperties": str(40)},
-			"note":               str(500), "optional": map[string]any{"type": "boolean"}, "per": str(40), "requires_tier": codes,
-		}}
-	product := map[string]any{"type": "object", "additionalProperties": false, "required": []any{"code", "name", "tiers"},
-		"properties": map[string]any{
-			"code": code, "name": str(80), "suite": str(40), "summary": str(500), "requires_product": code,
-			"availability": map[string]any{"type": "string", "enum": []any{ModuleAvailable, ModuleComingSoon}}, "note": str(500),
-			"tiers": map[string]any{"type": "array", "minItems": 1, "maxItems": 12, "items": tier},
-		}}
-	bundle := map[string]any{"type": "object", "additionalProperties": false, "required": []any{"code", "name", "tiers", "prices"},
-		"properties": map[string]any{"code": code, "name": str(80), "tiers": codes, "prices": priceMap, "list": priceMap, "description": str(500)}}
-	pack := map[string]any{"type": "object", "additionalProperties": false, "required": []any{"code", "tokens", "prices"},
-		"properties": map[string]any{"code": code, "tokens": map[string]any{"type": "integer", "minimum": 1, "maximum": 100_000_000}, "prices": priceMap}}
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Action tokens (ADR-0027): products and tiers, metered actions and their token costs, token packs and bundles. Default: kb/product/pricing-v2.json, approved by the founders on 2026-12-11. A price edit is a proposal until status is approved again (approved_by, approved_on).",
-		"properties": map[string]any{
-			"spec": str(60), "version": map[string]any{"type": "integer", "minimum": 1},
-			"status":      map[string]any{"type": "string", "enum": []any{CatalogProposal, CatalogApproved}},
-			"proposed_by": optStr(200), "proposed_on": optStr(20), "approved_by": optStr(200),
-			"approved_on": map[string]any{"type": []any{"string", "null"}, "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
-			"note":        str(2000), "decisions": map[string]any{"type": "array", "maxItems": 100, "items": str(20)},
-			"currencies": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
-				"additionalProperties": map[string]any{"type": "object", "additionalProperties": false, "required": []any{"minor_per_major"},
-					"properties": map[string]any{"minor_per_major": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000},
-						"tax_included": str(300), "rails": map[string]any{"type": "array", "maxItems": 10, "items": str(20)}}}},
-			"country_currency": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$"}},
-			"annual_months":    intRange(1, 12, "A yearly plan costs this many months (tokens still arrive monthly)."),
-			"token": map[string]any{"type": "object", "additionalProperties": false, "required": []any{"name", "list_price_per_1000"},
-				"properties": map[string]any{"name": str(60), "name_bn": str(60), "what_it_is": str(1000), "list_price_per_1000": priceMap, "explain_bdt": str(300)}},
-			"actions":       map[string]any{"type": "array", "maxItems": 60, "items": action},
-			"never_metered": texts,
-			"autopilot": map[string]any{"type": "object", "additionalProperties": false,
-				"required":    []any{"tokens_per_action", "approvals_inbox", "act_feature", "act_tiers"},
-				"description": "The autopilot's terms (D-1681): no token per action, the approvals inbox on every plan, act on the tiers listing act_feature.",
-				"properties": map[string]any{"decision": str(20),
-					"tokens_per_action": map[string]any{"type": "integer", "const": 0, "description": "D-1681: the autopilot adds no token; a command keeps its own cost."},
-					"approvals_inbox":   map[string]any{"type": "string", "enum": []any{AutopilotInboxEveryPlan}},
-					"act_feature":       map[string]any{"type": "string", "const": AutopilotActFeature},
-					"act_tiers":         codes, "rule": str(1500)}},
-			"buckets": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-				"consumption_order":      map[string]any{"type": "array", "uniqueItems": true, "maxItems": 4, "items": map[string]any{"type": "string", "enum": []any{SourceFreeStart, SourceGrant, SourcePlan, SourcePack}}},
-				"within_source":          str(300),
-				"free_start_expiry_days": intRange(1, 3650, "Free start tokens expire after this many days."),
-				"plan_expiry":            str(300),
-				"plan_rollover": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-					"enabled":    map[string]any{"type": "boolean", "description": "Unused plan tokens carry over once into the following period (D-1131)."},
-					"cap_months": intRange(1, 12, "At most this many months of the allowance of the plan held carry over."),
-					"rule":       str(1500)}},
-				"pack_expiry_days": intRange(1, 3650, "Pack tokens expire after this many days."),
-				"grant_expiry":     str(300), "yearly_plans_grant": str(300), "overdraft": str(500),
-				"transferable": map[string]any{"type": "boolean", "const": false}, "cash_redeemable": map[string]any{"type": "boolean", "const": false},
-			}},
-			"balance_notices": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-				"low_when": str(500), "low_percent": intRange(0, 100, ""), "low_floor_tokens": nonNeg,
-				"notices": texts, "channels": texts, "charged": map[string]any{"type": "boolean"},
-			}},
-			"modes":     freeObj,
-			"products":  map[string]any{"type": "array", "maxItems": 30, "items": product},
-			"add_ons":   map[string]any{"type": "array", "maxItems": 20, "items": map[string]any{"type": "object", "additionalProperties": false, "required": []any{"code", "name", "prices"}, "properties": map[string]any{"code": code, "name": str(80), "per": str(40), "prices": priceMap}}},
-			"seat_rule": str(500), "token_rule": str(500),
-			"bundles":     map[string]any{"type": "array", "maxItems": 20, "items": bundle},
-			"bundle_rule": str(500),
-			"packs":       map[string]any{"type": "array", "maxItems": 20, "items": pack},
-			"pack_rule":   str(500),
-			"upgrades":    map[string]any{"type": "object", "additionalProperties": str(1000)},
-			"refunds": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-				"unused_tokens": str(1000), "duplicate_payments": str(1000),
-				"unused_pack_refund_business_days": intRange(0, 30, "An untouched pack is refunded on request within this many business days of its purchase (D-1133); 0 = never."),
-				"unused_pack_refund":               str(1500),
-				"weekend_days": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^([A-Z]{2}|default)$"},
-					"additionalProperties": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 6,
-						"items": map[string]any{"type": "string", "enum": []any{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}}}},
-				"public_holidays": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{2}$"},
-					"description": "Public holidays per country (YYYY-MM-DD) that are not business days for the pack refund window.",
-					"additionalProperties": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 60,
-						"items": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}}},
-				"plan_downgrade_or_cancel": str(1000),
-			}},
-			"ops": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-				"grant": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-					"action": str(80), "fields": texts, "kinds": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 20, "items": code},
-					"reason_required": map[string]any{"type": "boolean"}, "second_approver_above_tokens": nonNeg}},
-				"adjust": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-					"action": str(80), "fields": texts, "note": str(500)}},
-				"alpha": str(500), "pilot": str(500),
-			}},
-			"accounting": map[string]any{"type": "object", "additionalProperties": str(1000)},
-			"invariants": texts,
-			"replaces":   str(1000),
-		}}
 }

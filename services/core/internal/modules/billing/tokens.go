@@ -77,37 +77,20 @@ var meteredActionFlags = []string{contracts.ActionAIChat, contracts.ActionAutoRe
 // TokenSettings is billing's settings object "tokens" (operators may override it per workspace).
 type TokenSettings struct {
 	// Mode: off | shadow | enforce.
-	Mode string `json:"mode"`
+	Mode string `json:"mode" enum:"off,shadow,enforce" doc:"off: nothing metered. shadow: metered, shown and warned about, never refused. enforce: metered actions stop at zero (order taking never stops)."`
 	// LowPercent and LowFloorTokens: the balance is low below max(LowPercent of the allowance, LowFloorTokens).
-	LowPercent     int   `json:"low_percent"`
-	LowFloorTokens int64 `json:"low_floor_tokens"`
+	LowPercent     int   `json:"low_percent" min:"0" max:"100" doc:"The balance is low below this share of the period's allowance plus packs (or below low_floor_tokens, whichever is higher)."`
+	LowFloorTokens int64 `json:"low_floor_tokens" min:"0" max:"10000000" doc:"The balance is always low below this many tokens (1,500 ≈ 100 AI chats)."`
 	// Notify: in-app and email notices of a low or empty balance, an expiring pack, unused plan tokens.
-	Notify bool `json:"notify"`
+	Notify bool `json:"notify" doc:"In-app and email notices: low or empty balance, a pack expiring in 14 days, unused plan tokens 3 days before the period ends."`
 	// UnmeteredActions: an operator's kill list (these actions are not metered at once).
-	UnmeteredActions []string `json:"unmetered_actions"`
+	UnmeteredActions []string `json:"unmetered_actions" max:"60" unique:"true" elem.pattern:"^[a-z][a-z0-9_]{1,40}$" doc:"Kill list: these actions are not metered (at once)."`
 	// DailyFailOpenCap: tokens per workspace and day that may proceed while billing fails (queued and charged later).
-	DailyFailOpenCap int64 `json:"daily_fail_open_cap"`
+	DailyFailOpenCap int64 `json:"daily_fail_open_cap" min:"0" max:"10000000" doc:"Tokens per workspace and day that may proceed while billing fails; the charges are queued and applied later. Beyond it, enforce refuses."`
 	// AlphaMonthlyTokens: the monthly grant of alpha workspaces (kind alpha, never invoiced), so the meter is exercised.
-	AlphaMonthlyTokens int64 `json:"alpha_monthly_tokens"`
+	AlphaMonthlyTokens int64 `json:"alpha_monthly_tokens" min:"0" max:"100000000" doc:"Monthly grant of alpha workspaces (kind alpha, never invoiced) while tokens are metered."`
 	// GrantExpiryDays: an ops grant's default validity.
-	GrantExpiryDays int `json:"grant_expiry_days"`
-}
-
-func tokensSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Action tokens (ADR-0027): how metering runs. Operators may override it per workspace (for example shadow for the alpha, enforce for a pilot).",
-		"properties": map[string]any{
-			"mode": map[string]any{"type": "string", "enum": []any{contracts.TokenModeOff, contracts.TokenModeShadow, contracts.TokenModeEnforce},
-				"description": "off: nothing metered. shadow: metered, shown and warned about, never refused. enforce: metered actions stop at zero (order taking never stops)."},
-			"low_percent":      intRange(0, 100, "The balance is low below this share of the period's allowance plus packs (or below low_floor_tokens, whichever is higher)."),
-			"low_floor_tokens": map[string]any{"type": "integer", "minimum": 0, "maximum": 10_000_000, "description": "The balance is always low below this many tokens (1,500 ≈ 100 AI chats)."},
-			"notify":           map[string]any{"type": "boolean", "description": "In-app and email notices: low or empty balance, a pack expiring in 14 days, unused plan tokens 3 days before the period ends."},
-			"unmetered_actions": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 60,
-				"items": map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$"}, "description": "Kill list: these actions are not metered (at once)."},
-			"daily_fail_open_cap":  map[string]any{"type": "integer", "minimum": 0, "maximum": 10_000_000, "description": "Tokens per workspace and day that may proceed while billing fails; the charges are queued and applied later. Beyond it, enforce refuses."},
-			"alpha_monthly_tokens": map[string]any{"type": "integer", "minimum": 0, "maximum": 100_000_000, "description": "Monthly grant of alpha workspaces (kind alpha, never invoiced) while tokens are metered."},
-			"grant_expiry_days":    intRange(1, 3650, "Default validity of an operator's grant."),
-		}}
+	GrantExpiryDays int `json:"grant_expiry_days" min:"1" max:"3650" doc:"Default validity of an operator's grant."`
 }
 
 func tokensDefaults() map[string]any {

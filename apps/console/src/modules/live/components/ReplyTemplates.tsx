@@ -4,7 +4,7 @@ import { Card, CardBody, CardHeader, TabList, Tabs, formatMoney, toBengaliDigits
 import type { LiveFeatured } from '@owletly/sdk/modules/live'
 
 /**
- * The module's default reply wording (services/core/internal/modules/live/settings.go, settingsDefaults).
+ * The module's default reply wording (services/core/internal/modules/live/settings.go, settingsSpec).
  * owletly-core has no tenant endpoint to read or change the live settings (only owletly ops can), so the console shows
  * the defaults as a reference and says so. Workspaces with custom wording see their own text in Messenger.
  */

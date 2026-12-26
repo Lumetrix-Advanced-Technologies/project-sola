@@ -57,7 +57,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "Open the academy, take lessons and quizzes and keep your own progress (every role)"},
 			{Key: PermManage, Description: "Author academy courses and lessons (Owletly team only: platform administrators on /ops/v1/edu with ops.edu.manage; grants nothing inside a workspace)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagTips, Description: "Contextual owlEDU tips on product screens (GET /v1/edu/tips); off = no tips, the academy stays", Default: true},
 			{Key: FlagQuizzes, Description: "Lesson quizzes (shown without answers, graded on the server); off = lessons without quizzes", Default: true},

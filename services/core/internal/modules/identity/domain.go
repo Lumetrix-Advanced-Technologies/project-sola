@@ -46,25 +46,25 @@ const (
 
 // Settings is the decoded identity settings object.
 type Settings struct {
-	AllowSelfSignup   bool `json:"allow_self_signup"`
-	SessionTTLHours   int  `json:"session_ttl_hours"`
-	PasswordMinLength int  `json:"password_min_length"`
+	AllowSelfSignup   bool `json:"allow_self_signup" default:"true" doc:"Allow POST /public/v1/identity/auth/signup. Default true for dev; set a global override to false in production."`
+	SessionTTLHours   int  `json:"session_ttl_hours" min:"1" max:"720" default:"12" doc:"Access-token lifetime in hours."`
+	PasswordMinLength int  `json:"password_min_length" min:"8" max:"128" default:"10" doc:"Minimum password length for sign-up, invites and resets."`
 	// AccessAllowlist: only emails on the access allow-list (and platform operators) get a console session, and
 	// sign-up is closed (A-14). Always on while OWLETLY_ALPHA=1, whatever this says.
-	AccessAllowlist bool `json:"access_allowlist"`
+	AccessAllowlist bool `json:"access_allowlist" default:"false" doc:"Only emails on the access list (and platform operators) may sign in to the console, and sign-up is closed. Always on while OWLETLY_ALPHA=1 (the internal alpha). Manage the list with the identity.access_allowlist_* actions. While it is on, an API key or a connected AI assistant stops working when the person who created it is taken off the list."`
 	// OAuth configures AI-assistant sign-in (oauth.go; global only).
-	OAuth OAuthSettings `json:"oauth"`
+	OAuth OAuthSettings `json:"oauth" global:"true" doc:"AI-assistant sign-in: Owletly as the OAuth 2.1 authorization server of its MCP server (NEW-27; open-platform.md §4.4)."`
 	// SignupCountries are the ISO countries sign-up is open to (D-1691: Bangladesh and Australia); everyone else leaves
 	// an address on the waiting list (signup.go). Global only.
-	SignupCountries []string `json:"signup_countries"`
+	SignupCountries []string `json:"signup_countries" max:"250" unique:"true" global:"true" elem.pattern:"^[A-Za-z]{2}$" doc:"ISO 3166-1 alpha-2 countries sign-up is open to (D-1691: BD and AU). A sign-up from any other country answers 403 signup_country_closed and the console offers the waiting list (identity.waitlist_list)."`
 	// CurrentTermsVersion is the version of the merchant terms and privacy policy a sign-up must accept
 	// (SignupInput.AcceptedTermsVersion); a change shows every owner a banner until they accept the new one. Empty (the
 	// default, dev) asks for nothing. Global only.
-	CurrentTermsVersion string `json:"current_terms_version"`
+	CurrentTermsVersion string `json:"current_terms_version" max:"40" global:"true" default:"" doc:"The version of the terms of service and privacy policy in force (e.g. 2026-12-23). A sign-up must accept it (accepted_terms_version); a change shows every owner a banner until they accept the new one. Empty = nothing to accept (dev)."`
 	// OwnerTwoStep is the owner two-step policy (D-1682): "optional" (the default, with a strong prompt in the console)
 	// or "required" (a 7-day grace, then owner sessions without two-step login lose their roles; twostep_policy.go).
 	// Global with a per-workspace override.
-	OwnerTwoStep string `json:"owner_two_step"`
+	OwnerTwoStep string `json:"owner_two_step" enum:"optional,required" default:"optional" doc:"Two-step login for workspace owners (D-1682): optional (the default: the console prompts strongly) or required (7-day grace with a banner, then owner sessions without two-step login lose their roles until it is set up; owners cannot switch it off; identity.reset_two_step restarts the grace). A workspace override narrows or widens the global value."`
 }
 
 // Owner two-step policies (Settings.OwnerTwoStep).

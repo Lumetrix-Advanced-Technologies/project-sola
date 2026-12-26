@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // SeedNamespace is the UUIDv5 namespace of the demo ids. Asset id = uuid.NewSHA1(SeedNamespace,
@@ -25,32 +25,20 @@ var SeedNamespace = uuid.MustParse("7a1b9c2e-4d6f-5e08-8b3a-747279736565")
 
 // SeedAssetID is the deterministic id of a demo asset.
 func SeedAssetID(tenantID uuid.UUID, key string) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(tenantID.String()+":try-asset:"+key))
+	return seed.ID(SeedNamespace, tenantID, "try-asset", key)
 }
 
 // SeedLinkID is the deterministic id of a demo share link.
 func SeedLinkID(tenantID uuid.UUID, key string) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(tenantID.String()+":try-link:"+key))
+	return seed.ID(SeedNamespace, tenantID, "try-link", key)
 }
 
 func seedSessionID(tenantID uuid.UUID, linkKey string, n int) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(fmt.Sprintf("%s:try-session:%s:%d", tenantID, linkKey, n)))
-}
-
-// crm's demo phones (kb/architecture/modules/crm.md: SeedPhone): +880 + operator cycling 17,18,19,15,16,13
-// + "115000" + NN. Re-derived here because modules do not import each other.
-var seedOperators = []string{"17", "18", "19", "15", "16", "13"}
-
-func demoPhone(n int) string {
-	return fmt.Sprintf("+880%s115000%02d", seedOperators[(n-1)%len(seedOperators)], n)
+	return seed.ID(SeedNamespace, tenantID, "try-session", linkKey, n)
 }
 
 // seedJitter is a deterministic pseudo-random number in [0, mod) derived from a key.
-func seedJitter(mod int, parts ...any) int {
-	h := fnv.New32a()
-	_, _ = fmt.Fprint(h, parts...)
-	return int(h.Sum32() % uint32(mod))
-}
+func seedJitter(mod int, parts ...any) int { return seed.Jitter(fmt.Sprint(parts...), mod) }
 
 const (
 	sampleModelViewer = "https://modelviewer.dev/shared-assets/models/"
@@ -292,7 +280,7 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 		if contacts == nil || n <= 0 {
 			return nil
 		}
-		c, err := contacts.FindByPhone(ctx, tenantID, demoPhone(n))
+		c, err := contacts.FindByPhone(ctx, tenantID, seed.Phone(n))
 		if err != nil {
 			return nil
 		}
@@ -325,18 +313,10 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 
 // seedSettings gives the demo tenant its brand on the customer page (only when nobody set one).
 func (m *Module) seedSettings(ctx context.Context, d *module.Deps, tenantID uuid.UUID) error {
-	cur, err := d.Settings.Get(ctx, &tenantID, ModuleID)
-	if err != nil {
-		return err
-	}
-	if _, ok := cur["viewer_theme"]; ok {
-		return nil
-	}
 	// the shop's own accent, the one its checkout pages use (checkout's seeded logo_color): one shop, one colour
 	// on every shopper page (BUG-0624)
-	cur["viewer_theme"] = map[string]any{"brand_name": "Dhaka Threads", "primary": "#F26B0F"}
-	_, err = d.Settings.Set(ctx, &tenantID, ModuleID, cur, "seed")
-	return err
+	return seed.FillSettings(ctx, d.Settings, tenantID, ModuleID,
+		map[string]any{"viewer_theme": map[string]any{"brand_name": "Dhaka Threads", "primary": "#F26B0F"}})
 }
 
 // seedLink creates (or renews) one demo link and its visits. It returns the number of visits inserted and the

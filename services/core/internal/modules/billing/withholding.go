@@ -47,35 +47,14 @@ const (
 // WithholdingSettings is billing's settings object "withholding".
 type WithholdingSettings struct {
 	// RequireReview: a declaration takes effect only after an operator approved it (P2-07). Default true.
-	RequireReview bool `json:"require_review"`
+	RequireReview bool `json:"require_review" default:"true" doc:"A withholding declaration takes effect only after an operator approved it (billing.review_withholding). Until then invoices carry the full VAT."`
 	// CertificateDays: the Mushak-6.6 certificate is due this many days after the invoice was paid.
-	CertificateDays int `json:"certificate_days"`
+	CertificateDays int `json:"certificate_days" min:"1" max:"180" default:"30" doc:"The Mushak-6.6 certificate is due this many days after the invoice paid net of VAT (founders: 30)."`
 	// ReminderDaysBefore: owners are reminded this many days before the certificate is due (0 = no reminder).
-	ReminderDaysBefore int `json:"reminder_days_before"`
+	ReminderDaysBefore int `json:"reminder_days_before" min:"0" max:"60" default:"7" doc:"Owners are reminded this many days before the certificate is due (0 = no reminder)."`
 	// ChaserName / ChaserEmail: the named person who chases late certificates (P2-07: "a named person who chases").
-	ChaserName  string `json:"chaser_name"`
-	ChaserEmail string `json:"chaser_email"`
-}
-
-func withholdingSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-		"description": "Customers who withhold VAT at source (Bangladesh VDS, P2-07): BIN plus an operator's review, the Mushak-6.6 certificate deadline and the named person who chases late certificates.",
-		"properties": map[string]any{
-			"require_review": map[string]any{"type": "boolean",
-				"description": "A withholding declaration takes effect only after an operator approved it (billing.review_withholding). Until then invoices carry the full VAT."},
-			"certificate_days": map[string]any{"type": "integer", "minimum": 1, "maximum": 180,
-				"description": "The Mushak-6.6 certificate is due this many days after the invoice paid net of VAT (founders: 30)."},
-			"reminder_days_before": map[string]any{"type": "integer", "minimum": 0, "maximum": 60,
-				"description": "Owners are reminded this many days before the certificate is due (0 = no reminder)."},
-			"chaser_name": map[string]any{"type": "string", "maxLength": 120,
-				"description": "The named person who chases late certificates (P2-07). Empty = nobody named yet: the queue still lists them."},
-			"chaser_email": map[string]any{"type": "string", "maxLength": 254, "pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`,
-				"description": "Where the daily list of late certificates goes."},
-		}}
-}
-
-func withholdingDefaults() map[string]any {
-	return map[string]any{"require_review": true, "certificate_days": 30, "reminder_days_before": 7, "chaser_name": "", "chaser_email": ""}
+	ChaserName  string `json:"chaser_name" max:"120" default:"" doc:"The named person who chases late certificates (P2-07). Empty = nobody named yet: the queue still lists them."`
+	ChaserEmail string `json:"chaser_email" max:"254" pattern:"^([^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+)?$" default:"" doc:"Where the daily list of late certificates goes."`
 }
 
 func (w WithholdingSettings) certificateDays() int {

@@ -51,7 +51,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "View live sessions, comments, claims, stats and the live console stream"},
 			{Key: PermSessionManage, Description: "Create, start and end live sessions, feature products, claim or release stock locks, simulate comments"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagAutoClaim, Description: "Lock stock automatically from claim comments (off: comments are classified and staff claim them by hand)", Default: true},
 			{Key: FlagPublicReplies, Description: "Allow public replies under claim comments (also needs the reply_publicly setting)", Default: false},

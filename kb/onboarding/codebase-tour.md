@@ -110,7 +110,8 @@ webhooks), and other modules use it through a port and through events. Its docum
 
 How a larger module differs, using `sales` (same folder layout, about 13,500 lines):
 
-* `settings.go` holds the `Settings` struct, its JSON Schema and defaults; `jobs.go` holds the stale-order sweep
+* `settings.go` holds the `Settings` struct, whose field tags give its JSON Schema and defaults (§4.5); `jobs.go`
+  holds the stale-order sweep
   (`scheduleSweep`, `runSweepJob`).
 * `transitions.go` is the order state machine ([`modules/sales.md`](../architecture/modules/sales.md) §3.1);
   `pricing.go` is pure and has its own `pricing_test.go`.
@@ -198,9 +199,14 @@ Read: [ADR-0006](../adr/0006-postgres-skip-locked-job-queue.md), [jobs runbook](
 ### 4.5 Settings, flags and audit
 
 `d.Settings.Decode(ctx, tenantID, id, &cfg)` (`platform/settings/settings.go`) gives defaults, then the global value,
-then the tenant's value. `d.Flags.Enabled(ctx, tenantID, key)` (`platform/flags/flags.go`).
-`d.Audit.Record(ctx, tx, entry)` (`platform/audit/audit.go`) writes the audit row in the same transaction. All three
-are declared in the manifest, which is what lets Owletly ops edit them without module-specific code.
+then the tenant's value. A module declares each setting once, as a field of its `Settings` struct: the json tag is the
+key, the Go type the schema type, and the field's other tags its limits, description and default
+(``MaxCartLines int `json:"max_cart_lines" min:"1" max:"100" default:"30" doc:"…"` ``); `module.SettingsOf[Settings]()`
+in the manifest turns them into the JSON Schema and the defaults (`platform/settings/describe.go`, whose comment lists
+the tags; [compaction](../architecture/compaction.md) §8.4).
+`d.Flags.Enabled(ctx, tenantID, key)` (`platform/flags/flags.go`). `d.Audit.Record(ctx, tx, entry)`
+(`platform/audit/audit.go`) writes the audit row in the same transaction. All three are declared in the manifest,
+which is what lets Owletly ops edit them without module-specific code.
 
 ### 4.6 The ops control plane and kill switches
 

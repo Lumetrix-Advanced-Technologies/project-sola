@@ -29,14 +29,14 @@ func TestManifestValidAndDefaultsPassSchema(t *testing.T) {
 		}
 	}
 	// Defaults cover every schema property (no setting silently missing a default).
-	props := settingsSchema["properties"].(map[string]any)
+	props := m.Settings.Schema["properties"].(map[string]any)
 	for k := range props {
-		if _, ok := settingsDefaults[k]; !ok {
+		if _, ok := m.Settings.Defaults[k]; !ok {
 			t.Errorf("setting %q has no default", k)
 		}
 	}
 	// Defaults decode into Settings with the documented values.
-	b, _ := json.Marshal(settingsDefaults)
+	b, _ := json.Marshal(m.Settings.Defaults)
 	var s Settings
 	if err := json.Unmarshal(b, &s); err != nil {
 		t.Fatal(err)

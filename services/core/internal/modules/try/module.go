@@ -80,7 +80,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermAssetManage, Description: "Register, edit, re-check and delete 3D / 360 / AR assets"},
 			{Key: PermLinkManage, Description: "Create and revoke share links (a link is a bearer secret: whoever holds it can open the page)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagViewer3D, Default: true,
 				Description: "Serve glb / usdz / 360 viewers to customers (the spec's try.3d_viewer: platform flag keys cannot start a segment with a digit). Off = pages show the product and the order button only."},

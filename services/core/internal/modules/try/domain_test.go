@@ -714,15 +714,15 @@ func TestViewerFor(t *testing.T) {
 }
 
 func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
-	sch, err := jsonschemax.Compile("try-settings", settingsSchema)
+	sch, err := jsonschemax.Compile("try-settings", New().Manifest().Settings.Schema)
 	if err != nil {
 		t.Fatalf("settings schema does not compile: %v", err)
 	}
-	if err := sch.Validate(settingsDefaults()); err != nil {
+	if err := sch.Validate(New().Manifest().Settings.Defaults); err != nil {
 		t.Fatalf("defaults violate the schema: %v", err)
 	}
 	// and the typed struct decodes every default key (no key is silently dropped by a typo)
-	b, _ := json.Marshal(settingsDefaults())
+	b, _ := json.Marshal(New().Manifest().Settings.Defaults)
 	dec := json.NewDecoder(strings.NewReader(string(b)))
 	dec.DisallowUnknownFields()
 	var cfg Settings
@@ -734,8 +734,8 @@ func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
 		t.Fatalf("spec defaults wrong: %+v", cfg)
 	}
 	// every Settings field has a default and a schema property
-	props := settingsSchema["properties"].(map[string]any)
-	def := settingsDefaults()
+	props := New().Manifest().Settings.Schema["properties"].(map[string]any)
+	def := New().Manifest().Settings.Defaults
 	for k := range props {
 		if _, ok := def[k]; !ok {
 			t.Errorf("schema property %q has no default", k)
@@ -755,7 +755,7 @@ func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
 	}
 	for _, b := range bad {
 		doc := map[string]any{}
-		for k, v := range settingsDefaults() {
+		for k, v := range New().Manifest().Settings.Defaults {
 			doc[k] = v
 		}
 		for k, v := range b {
@@ -768,11 +768,11 @@ func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
 	// a shop's own accent, and none (neutral ink), are both valid
 	for _, primary := range []string{"#F26B0F", ""} {
 		doc := map[string]any{}
-		for k, v := range settingsDefaults() {
+		for k, v := range New().Manifest().Settings.Defaults {
 			doc[k] = v
 		}
 		theme := map[string]any{}
-		for k, v := range settingsDefaults()["viewer_theme"].(map[string]any) {
+		for k, v := range New().Manifest().Settings.Defaults["viewer_theme"].(map[string]any) {
 			theme[k] = v
 		}
 		theme["primary"] = primary

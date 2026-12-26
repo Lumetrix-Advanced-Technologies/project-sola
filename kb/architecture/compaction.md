@@ -248,6 +248,21 @@ Regenerate with `cd services/telephony-gateway && go test ./internal/gateway -ru
 
 ### 3.4 What else proves it
 
+**The demo data** (added at K3, when the seeders moved onto the seed kit of §8.5). `TestSeedData`
+(`internal/modules/all/seeddata_integration_test.go`, with the test database) runs `owletly seed` (`seed.Run`) over a
+migrated database with every module, the demo tenant created first with a fixed id so that the seeders' own ids (UUIDv5
+of the tenant and a key) are the same on every run, and writes `testdata/apishape/seeddata.txt`: every table with its
+row count and a digest of its rows, and the rows themselves for the tables of at most 40 rows. A row is its
+`row_to_json` text with what differs from run to run masked: random ids (a uuid of a version other than 5), timestamps
+of the wall clock (the stores stamp `updated_at` with the real clock; the seeders' data follows the fixed clock),
+password hashes, sealed credentials and their hints, link tokens and token hashes, keyed phone hashes, the clearing
+account code books derives from a connection's random id, and the rows naming the simulated sales channels, whose shop
+ids, buyers and order numbers the commerce simulator draws at random (counted, not compared: 21 of the rows written
+out). The seed then runs a second time and the tables that run changed are pinned after the first run's (at K3:
+`platform.audit_log` +2, `platform.outbox` +5, `stock.low_stock_flags` 1 → 6 and a reorder rule's `triggered`, so
+`owletly seed` is not quite idempotent; reported as a bug, pinned as it is). Regenerate with
+`golock.sh test ./internal/modules/all -run TestSeedData -update` (from `services/core`).
+
 The module test suites (unit and integration, 640 Go test files at K0), the console, ops, checkout, site and demo
 suites, the brain's pytest suite, the KB consistency tests and the deploy tests (`deploy/prod/tests/run.sh`) all stay
 green, with no assertion weakened (§2.3).
@@ -273,6 +288,7 @@ and adds a test where it merges code no test covers.
 | Headers read through `*http.Request`'s accessors (`BasicAuth`, `UserAgent`, `Referer`) | `handlers.txt` (`header Authorization`, `header User-Agent`, `header Referer`, §3.1) | the module suites: what the value is used for (`identity`'s OAuth client authentication, the consent and evidence records of `checkout`, `play` and `try`, `notify`'s feedback) |
 | Cookies (connect's consent cookie: name, `HttpOnly`, `SameSite`, `Path`) | `handlers.txt` (`cookie ?`: that the callback reads one, not its name) | `connect_integration_test.go`, `minors_integration_test.go` |
 | The environment | `config.txt` (`config`, `messaging`) | `cmd/owletly`'s and notify's own tests |
+| The demo data (`owletly seed`) | `seeddata.txt` (§3.4: every table's rows, counted and digested; the second run's changes) | the seeders' own tests (`*/seed*_test.go`): what the demo shows; the simulated channels' rows |
 | The SDK | `api-surface.txt` (types), `api-requests.txt` (requests, query keys) | the SDK's tests (pure helpers, the client itself) |
 | The console and the other apps | §3.5 | their own suites |
 
@@ -450,3 +466,57 @@ domain of its labels and the text of two errors nobody reads (they are compared,
 module's `newSigner` (in its `service.go`) signs in its own domain. `TestTokensAreTheModulesOwn` pins, for each domain,
 the token the module issued before the move, byte for byte, so every link already sent keeps opening; checkout's and
 try's token tests are one file there, with `TestTokenOfAnotherDomain` for the domain separation.
+
+### 8.4 The settings kit (K3)
+
+Every module wrote its settings three times: the `Settings` struct it decodes into, a JSON Schema literal (often with
+a page of small helpers: `intProp`, `strP`, `secret` …) and a defaults map, all keyed by the same names. Since K3 a
+setting is declared once, as a field of the struct: the json tag is its key, the Go type its schema type, and the
+field's other tags its limits, description and default. `settings.Describe[T](options…)`
+(`platform/settings/describe.go`, whose comment lists the tags) reads them into the schema and the defaults, and
+`module.SettingsOf[Settings](options…)` gives the manifest's `SettingsSpec`:
+
+```go
+MaxCartLines int `json:"max_cart_lines" min:"1" max:"100" default:"30" doc:"Most distinct products on one link."`
+```
+
+A struct is an object with `additionalProperties: false`, a slice an array, a map an object of its values
+(`map[string]any` of anything), a pointer its element; `min`/`max` are the bounds of the field's kind (value, length,
+items, properties), `elem.` tags its items or values, `required:"true"` fields make the object's `required` list in
+field order. What tags cannot say is an option, kept next to the manifest in the module's `settingsSpec()`:
+
+| Option | For | Examples |
+|---|---|---|
+| `Merge(path, keywords)` | a keyword whose value the code computes or also uses | the providers a country pack knows (payments, shield's courier lists), the Meta API checks (closer, pulse), a limit the code enforces too (closer's 24-hour window, play's code lengths, ops's audit floor), the sealed length of a secret (payments), a pattern from another package |
+| `Node(path, schema)` | a node tags cannot describe | `taxpack.OverridesSchema()` (books), the reply templates in two languages (live), the feedback teams (notify), the provider credentials map (shield), the tax rule per issuer country (billing) |
+| `Default(path, value)` | a default the code builds or shares | an integration's pin (Graph API versions and bases), a list another file uses (live's keywords, identity's sign-up countries), billing's plan catalogue, module catalogue, pricing v2 and token meter |
+| `Include[X]()` | settings another struct of the module declares | connect's `openSettings`, books' `noticeSettings` |
+
+The rule for a value written as text in a tag: a literal of the module itself (an enum member, a default number) is
+written out, and the API-shape snapshot pins it; a value the code computes, takes from another package or enforces as
+well (a bound, a regular expression it compiles) stays linked through an option, so the two cannot drift. Billing's
+code patterns are text in its tags, so `TestSchemaCodePatternsAreTheValidators` checks them against `planCodeRe` and
+`catalogCodeRe`. `settings.DefaultsOf[T]()` is T with its defaults (crm's and ops's fallbacks when the store cannot be
+read; a fresh value each call, since `json.Unmarshal` reuses a slice's array), `settings.Read[T]` a module's typed read
+where it had no fallbacks of its own. The per-module fallbacks after a read (`if cfg.X <= 0 { cfg.X = 15 }`) stay: they
+also repair stored layers that predate a limit, which a decode over the defaults would not. Tests that compiled the
+schema or mutated the defaults read them from the manifest (`New().Manifest().Settings`, or the module's
+`settingsSpec()`), each call a fresh map.
+
+The settings schemas and defaults of `manifests.json` are byte for byte those of K0 (no snapshot changed). Code lines
+of the modules' `settings.go` (scc): 4,382 → 2,993; with the schema code in other files (billing's ten sub-schemas,
+crm's, stock's and identity's in `module.go`, identity's `oauth.go`, connect's `open_platform.go`) the modules lose
+1,850 lines to the settings kit and 75 to the seed kit (§8.5), and the two kits add 342 (`describe.go`, `demo.go`,
+`module.SettingsOf`): Go core outside the tests 224,720 → 223,137; its tests 140,978 → 141,334 (`TestSeedData`, the
+kits' tests).
+
+### 8.5 The seed kit (K3)
+
+`platform/seed/demo.go` holds what the seeders repeated: `seed.ID(namespace, tenant, parts…)` (the UUIDv5 of
+"<tenant>:<part>:<part>", the shape of every tenant-scoped demo id; shield's ids, which `fmt.Sprint` joins without
+separators, and ops's, which have no tenant, keep their own), `seed.Hash` and `seed.Jitter` (FNV-1a, the demo data's
+"randomness"), crm's demo contacts as the other seeders find them (`seed.Phone`, `seed.PSID`, `seed.IGSID`,
+`seed.ContactID` in `seed.CRMNamespace`: ten modules had copied the phone formula, books and stock crm's namespace) and
+`seed.FillSettings` (the demo shop's settings, only the keys a workspace has not set: checkout, try). `TestDemoKeys`
+pins that each helper gives the value the formula it replaced gave, and `TestSeedData` (§3.4) that the seeded database
+is the same: every table, row for row.

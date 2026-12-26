@@ -162,19 +162,19 @@ const (
 
 // Settings is the decoded effective settings of the module (manifest schema in module.go).
 type Settings struct {
-	DefaultWarehouseCode    string  `json:"default_warehouse_code"`
-	ReservationTTLMinutes   int     `json:"reservation_ttl_minutes"`
-	AllowNegativeStock      bool    `json:"allow_negative_stock"`
-	LowStockThreshold       float64 `json:"low_stock_threshold"`
-	SeasonAlertDaysBefore   int     `json:"season_alert_days_before"`
-	PricingTimezone         string  `json:"pricing_timezone"`
-	SearchVectorWeight      float64 `json:"search_vector_weight"`
-	SearchMinSimilarity     float64 `json:"search_min_similarity"`
-	SearchVectorMinSim      float64 `json:"search_vector_min_similarity"`
-	EventPriceRoundingMinor int64   `json:"event_price_rounding_minor"`
-	TickIntervalMinutes     int     `json:"tick_interval_minutes"`
-	AutoReturnOnRefusal     bool    `json:"auto_return_on_refusal"`
-	RestockCustomerReturns  bool    `json:"restock_customer_returns"`
+	DefaultWarehouseCode    string  `json:"default_warehouse_code" pattern:"^[A-Z0-9][A-Z0-9_-]{0,31}$" default:"MAIN" doc:"Warehouse used when a reservation, PO or reorder rule names none (and created on tenant provisioning)."`
+	ReservationTTLMinutes   int     `json:"reservation_ttl_minutes" min:"0" max:"10080" default:"30" doc:"Hold time for reservations that ask for the default TTL (live-stream locks, carts). 0 = no expiry."`
+	AllowNegativeStock      bool    `json:"allow_negative_stock" default:"false" doc:"Allow moves and reservations beyond on-hand stock (quants may go negative)."`
+	LowStockThreshold       float64 `json:"low_stock_threshold" min:"0" max:"1000000" default:"5" doc:"Available quantity under which products WITHOUT a reorder rule raise stock.reorder.triggered. 0 = off."`
+	SeasonAlertDaysBefore   int     `json:"season_alert_days_before" min:"0" max:"120" default:"14" doc:"Days before a seasonal product's season starts to publish stock.season.starting (re-engagement)."`
+	PricingTimezone         string  `json:"pricing_timezone" min:"1" max:"64" default:"Asia/Dhaka" doc:"IANA time zone for season months and business dates (unknown zones fall back to Asia/Dhaka)."`
+	SearchVectorWeight      float64 `json:"search_vector_weight" min:"0" max:"1" default:"0.5" doc:"Weight of embedding (cosine) similarity in hybrid search; trigram gets 1 − w."`
+	SearchMinSimilarity     float64 `json:"search_min_similarity" min:"0" max:"1" default:"0.15" doc:"Minimum trigram score for a search hit."`
+	SearchVectorMinSim      float64 `json:"search_vector_min_similarity" min:"0" max:"1" default:"0.3" doc:"Minimum cosine similarity for a vector-only search hit."`
+	EventPriceRoundingMinor int64   `json:"event_price_rounding_minor" min:"1" max:"100000" default:"100" doc:"Percent-off event prices are rounded (half away from zero) to this many minor units (100 = ৳1)."`
+	TickIntervalMinutes     int     `json:"tick_interval_minutes" min:"5" max:"1440" default:"60" doc:"How often the per-tenant sweep runs (overdue reservations, reorder rules, season alerts)."`
+	AutoReturnOnRefusal     bool    `json:"auto_return_on_refusal" default:"true" doc:"Book dispatched goods back into stock when an order is refused or returned."`
+	RestockCustomerReturns  bool    `json:"restock_customer_returns" default:"true" doc:"Book customer returns (sales.return.received with restock) back into stock, up to what was shipped."`
 }
 
 // location returns the pricing time zone (Asia/Dhaka when unset or unknown).

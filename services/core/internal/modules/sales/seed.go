@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (`owletly seed`).
@@ -46,7 +47,7 @@ type seedMeta struct {
 var seedNamespace = uuid.MustParse("6f1b3c9e-4d0a-5b7e-9c21-5a1e5d0c7a11")
 
 func seedOrderID(tenantID uuid.UUID, i int) uuid.UUID {
-	return uuid.NewSHA1(seedNamespace, []byte(fmt.Sprintf("%s:sales-order:%d", tenantID, i)))
+	return seed.ID(seedNamespace, tenantID, "sales-order", i)
 }
 
 type seedCustomer struct {
@@ -54,15 +55,6 @@ type seedCustomer struct {
 	Name, Line1, Area, Upazila, District, Division string
 	Risky                                          bool
 	Phone                                          string // derived from CRM (see seedPhone)
-}
-
-// seedPhone is crm's coordination key for demo contact n (crm.md §4.1):
-// "+880" + operator (cycling 17, 18, 19, 15, 16, 13) + "115000" + NN.
-// Using crm's phones makes Contacts.UpsertByPhone return crm's seeded
-// contact (name, history, risk tags) instead of creating a duplicate.
-func seedPhone(n int) string {
-	ops := []string{"17", "18", "19", "15", "16", "13"}
-	return fmt.Sprintf("+880%s115000%02d", ops[(n-1)%len(ops)], n)
 }
 
 // seedCustomers are crm's demo customers that have a phone (documented in
@@ -98,7 +90,7 @@ var seedCustomers = func() []seedCustomer {
 		{CRM: 34, Name: "Saiful Islam", Line1: "Bashail Road 4", Area: "Sadar", Upazila: "Narsingdi Sadar", District: "Narsingdi", Division: "Dhaka", Risky: true},
 	}
 	for i := range cs {
-		cs[i].Phone = seedPhone(cs[i].CRM)
+		cs[i].Phone = seed.Phone(cs[i].CRM)
 	}
 	return cs
 }()

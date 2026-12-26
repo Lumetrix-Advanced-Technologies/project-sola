@@ -263,13 +263,15 @@ Ordering: none assumed (facts are commutative; risk uses `occurred_at`).
 refusers tagged `risk:high` — one of them a blocked prank buyer), 43 channel identities, 82 imported historical orders
 (`order_facts.source = 'import'`), the default pipeline with 12 deals (2 won, 1 lost), 25 activities (overdue,
 today and upcoming tasks, meetings, calls) and 3 segments: **Winter buyers**, **Dhaka VIPs**, **Lapsed 90d**.
-Coordination keys for other seeders (`seed.go`):
+Coordination keys for other seeders (`seed.go`; the other modules derive them with `platform/seed`'s `demo.go`,
+since modules never import each other):
 
-* phone of demo contact `NN` (01–40): `SeedPhone(n)` = `+880` + operator (17, 18, 19, 15, 16, 13 cycling) +
-  `115000` + `NN` — e.g. 01 → `+8801711500001`, 02 → `+8801811500002`. Contacts 22, 25, 30 have no phone.
-* contact id: `uuid.NewSHA1(crm.SeedNamespace, "<tenant_id>:contact:NN")`.
-* Messenger PSID `24` + 14 digits (`7310000000 + NN·7919`), Instagram IGSID `17841` + 11 digits
-  (`40000000000 + NN·104729`), WhatsApp `wa_id` = phone digits without `+`.
+* phone of demo contact `NN` (01–40): `SeedPhone(n)` = `seed.Phone(n)` = `+880` + operator (17, 18, 19, 15, 16, 13
+  cycling) + `115000` + `NN` — e.g. 01 → `+8801711500001`, 02 → `+8801811500002`. Contacts 22, 25, 30 have no phone.
+* contact id: `uuid.NewSHA1(crm.SeedNamespace, "<tenant_id>:contact:NN")` = `seed.ContactID(tenant, n)`
+  (`crm.SeedNamespace` is `seed.CRMNamespace`).
+* Messenger PSID `24` + 14 digits (`7310000000 + NN·7919`, `seed.PSID`), Instagram IGSID `17841` + 11 digits
+  (`40000000000 + NN·104729`, `seed.IGSID`), WhatsApp `wa_id` = phone digits without `+`.
 * Other modules resolve these through `contracts.Contacts.FindByPhone` / `UpsertByPhone` (their seeders run after
   crm in `DependsOn` order).
 

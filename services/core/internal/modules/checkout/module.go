@@ -62,7 +62,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermLinkManage, Description: "Create and revoke checkout links (a link is a bearer secret: whoever holds it can place the order)"},
 			{Key: PermSettings, Description: "Change how your checkout pages present your shop: the small \"Powered by Owletly\" line, your shop's details and its terms, refund, privacy and delivery policies"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagVouchers, Description: "Let customers type an owlKEEPER Play voucher code on the checkout page (needs owlKEEPER Play and sales.vouchers)", Default: true},
 		},

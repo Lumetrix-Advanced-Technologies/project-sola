@@ -43,10 +43,6 @@ const (
 	permOrderManage = "sales.order.manage"
 )
 
-// defaultConfirmAbove are the per-currency amounts (minor units) above which an assistant's order waits for a person:
-// Tk 10,000, US$100, A$150 (founders to confirm; needs_from_founder). A currency not listed always waits.
-var defaultConfirmAbove = map[string]any{"BDT": 1000000, "USD": 10000, "AUD": 15000}
-
 // MCPConfirmation is one assistant order waiting for (or decided by) a person.
 type MCPConfirmation struct {
 	ID             uuid.UUID  `json:"id"`

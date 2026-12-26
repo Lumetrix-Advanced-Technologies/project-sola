@@ -24,6 +24,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // Tiers.
@@ -215,4 +216,10 @@ func (c ActionCall) DecodeInput(dst any) error {
 type Health struct {
 	Status  string         `json:"status"` // ok | degraded | down
 	Details map[string]any `json:"details,omitempty"`
+}
+
+// SettingsOf is the SettingsSpec a module's settings struct T declares in its fields' tags (settings.Describe).
+func SettingsOf[T any](opts ...settings.Option) SettingsSpec {
+	schema, defaults := settings.Describe[T](opts...)
+	return SettingsSpec{Schema: schema, Defaults: defaults}
 }

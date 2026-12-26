@@ -51,23 +51,10 @@ const (
 // UsageSettings is billing's settings object "usage".
 type UsageSettings struct {
 	// WarnPercent: the owner is warned when a limit's use reaches this share of it (default 80).
-	WarnPercent int `json:"warn_percent"`
+	WarnPercent int `json:"warn_percent" min:"1" max:"100" default:"80" doc:"The owner is warned when a limit's use reaches this share of it (percent)."`
 	// Notify: notices to the owner when a limit is near or exceeded (default true). Off: the counts are still shown.
-	Notify bool `json:"notify"`
+	Notify bool `json:"notify" default:"true" doc:"Tell the owner in billing's notices when a limit is near and when it is exceeded (once per limit, level and month)."`
 }
-
-func usageSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-		"description": "Usage of the plan and module limits (seats, orders, AI conversations, shield checks, locations, POS outlets; P2-14): counted by the modules that own the data and WARNED about, never enforced yet.",
-		"properties": map[string]any{
-			"warn_percent": map[string]any{"type": "integer", "minimum": 1, "maximum": 100,
-				"description": "The owner is warned when a limit's use reaches this share of it (percent)."},
-			"notify": map[string]any{"type": "boolean",
-				"description": "Tell the owner in billing's notices when a limit is near and when it is exceeded (once per limit, level and month)."},
-		}}
-}
-
-func usageDefaults() map[string]any { return map[string]any{"warn_percent": 80, "notify": true} }
 
 func (u UsageSettings) warnPercent() int {
 	if u.WarnPercent <= 0 || u.WarnPercent > 100 {

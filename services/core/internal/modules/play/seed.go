@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (`owletly seed`).
@@ -36,13 +37,8 @@ import (
 var seedNamespace = uuid.MustParse("6f3a1d52-0c44-5b2a-8e6d-706c61795345")
 
 func seedID(tenantID uuid.UUID, kind, key string) uuid.UUID {
-	return uuid.NewSHA1(seedNamespace, []byte(fmt.Sprintf("%s:%s:%s", tenantID, kind, key)))
+	return seed.ID(seedNamespace, tenantID, kind, key)
 }
-
-var seedOps = []string{"17", "18", "19", "15", "16", "13"}
-
-// seedPhone is crm's coordination key for demo contact n (1–40).
-func seedPhone(n int) string { return fmt.Sprintf("+880%s115000%02d", seedOps[(n-1)%len(seedOps)], n) }
 
 type seedPrize struct {
 	label, labelBN, typ string
@@ -161,7 +157,7 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 			return p, p.ID != uuid.Nil
 		}
 		p := seedPerson{}
-		if c, err := cp.FindByPhone(ctx, tenantID, seedPhone(n)); err == nil {
+		if c, err := cp.FindByPhone(ctx, tenantID, seed.Phone(n)); err == nil {
 			p.ID = c.ID
 			if orders != nil {
 				if os, err := orders.ListOrdersByContact(ctx, tenantID, c.ID, 5); err == nil && len(os) > 0 {

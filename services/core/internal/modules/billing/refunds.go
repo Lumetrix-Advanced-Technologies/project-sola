@@ -67,21 +67,7 @@ const (
 type RefundSettings struct {
 	// MaxAutoMinor caps an automatic refund per currency (minor units); above it an operator refunds. A currency
 	// without a cap is refunded automatically whatever the amount.
-	MaxAutoMinor map[string]int64 `json:"max_auto_minor"`
-}
-
-func refundsSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Refunds of money paid twice (P2-09: back to the paying wallet or card unless the merchant asks in writing for a credit).",
-		"properties": map[string]any{
-			"max_auto_minor": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
-				"additionalProperties": map[string]any{"type": "integer", "minimum": 0},
-				"description":          "Largest automatic refund per currency (minor units); larger ones wait for an operator."},
-		}}
-}
-
-func refundsDefaults() map[string]any {
-	return map[string]any{"max_auto_minor": map[string]any{"BDT": 5_000_000, "USD": 50_000, "AUD": 75_000}}
+	MaxAutoMinor map[string]int64 `json:"max_auto_minor" keys:"^[A-Z]{3}$" elem.min:"0" default:"AUD=75000,BDT=5000000,USD=50000" doc:"Largest automatic refund per currency (minor units); larger ones wait for an operator."`
 }
 
 // PaymentRefund is one refund Owletly owes.

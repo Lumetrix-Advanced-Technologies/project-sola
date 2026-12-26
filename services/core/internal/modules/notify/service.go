@@ -89,7 +89,7 @@ func newService(d *module.Deps, tr *transports) *service {
 func (s *service) now() time.Time { return s.d.Clock.Now() }
 
 func decodeDefaults(dst *Settings) error {
-	b, _ := json.Marshal(settingsDefaults())
+	b, _ := json.Marshal(settingsSpec().Defaults)
 	return json.Unmarshal(b, dst)
 }
 

@@ -41,58 +41,8 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-func num(min, max float64, desc string) map[string]any {
-	return map[string]any{"type": "number", "minimum": min, "maximum": max, "description": desc}
-}
-
 func integer(min, max int, desc string) map[string]any {
 	return map[string]any{"type": "integer", "minimum": min, "maximum": max, "description": desc}
-}
-
-var settingsSchema = map[string]any{
-	"type":                 "object",
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"default_warehouse_code": map[string]any{"type": "string", "pattern": "^[A-Z0-9][A-Z0-9_-]{0,31}$",
-			"description": "Warehouse used when a reservation, PO or reorder rule names none (and created on tenant provisioning)."},
-		"reservation_ttl_minutes": integer(0, 10080,
-			"Hold time for reservations that ask for the default TTL (live-stream locks, carts). 0 = no expiry."),
-		"allow_negative_stock": map[string]any{"type": "boolean",
-			"description": "Allow moves and reservations beyond on-hand stock (quants may go negative)."},
-		"low_stock_threshold": num(0, 1000000,
-			"Available quantity under which products WITHOUT a reorder rule raise stock.reorder.triggered. 0 = off."),
-		"season_alert_days_before": integer(0, 120,
-			"Days before a seasonal product's season starts to publish stock.season.starting (re-engagement)."),
-		"pricing_timezone": map[string]any{"type": "string", "minLength": 1, "maxLength": 64,
-			"description": "IANA time zone for season months and business dates (unknown zones fall back to Asia/Dhaka)."},
-		"search_vector_weight":         num(0, 1, "Weight of embedding (cosine) similarity in hybrid search; trigram gets 1 − w."),
-		"search_min_similarity":        num(0, 1, "Minimum trigram score for a search hit."),
-		"search_vector_min_similarity": num(0, 1, "Minimum cosine similarity for a vector-only search hit."),
-		"event_price_rounding_minor": integer(1, 100000,
-			"Percent-off event prices are rounded (half away from zero) to this many minor units (100 = ৳1)."),
-		"tick_interval_minutes": integer(5, 1440,
-			"How often the per-tenant sweep runs (overdue reservations, reorder rules, season alerts)."),
-		"auto_return_on_refusal": map[string]any{"type": "boolean",
-			"description": "Book dispatched goods back into stock when an order is refused or returned."},
-		"restock_customer_returns": map[string]any{"type": "boolean",
-			"description": "Book customer returns (sales.return.received with restock) back into stock, up to what was shipped."},
-	},
-}
-
-var settingsDefaults = map[string]any{
-	"default_warehouse_code":       "MAIN",
-	"reservation_ttl_minutes":      30,
-	"allow_negative_stock":         false,
-	"low_stock_threshold":          5,
-	"season_alert_days_before":     14,
-	"pricing_timezone":             "Asia/Dhaka",
-	"search_vector_weight":         0.5,
-	"search_min_similarity":        0.15,
-	"search_vector_min_similarity": 0.3,
-	"event_price_rounding_minor":   100,
-	"tick_interval_minutes":        60,
-	"auto_return_on_refusal":       true,
-	"restock_customer_returns":     true,
 }
 
 func objSchema(props map[string]any) map[string]any {
@@ -118,7 +68,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermPurchase, Description: "Reorder rules and purchase orders (create, send, receive, cancel)"},
 			{Key: PermBranchPrice, Description: "Set and remove a product's price at a branch, and the price events limited to branches (within the caller's branches)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagLotsSerials, Description: "Lot / serial number tracking (lot codes required on incoming stock of tracked products)", Default: false},
 			{Key: FlagPurchaseOrders, Description: "Purchase orders and automatic draft POs from reorder rules", Default: true},

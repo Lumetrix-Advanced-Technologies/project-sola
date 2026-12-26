@@ -77,7 +77,7 @@ func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 
 func TestDefaultTemplatesRender(t *testing.T) {
 	var cfg Settings
-	b, _ := json.Marshal(settingsDefaults)
+	b, _ := json.Marshal(settingsSpec().Defaults)
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestDefaultTemplatesRender(t *testing.T) {
 func testSettings(t *testing.T) Settings {
 	t.Helper()
 	var cfg Settings
-	b, _ := json.Marshal(settingsDefaults)
+	b, _ := json.Marshal(settingsSpec().Defaults)
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		t.Fatal(err)
 	}

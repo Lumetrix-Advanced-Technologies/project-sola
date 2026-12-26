@@ -72,7 +72,7 @@ func (m *Module) Manifest() module.Manifest {
 		Permissions: []module.Permission{
 			{Key: PermMessagesInspect, Description: "See the workspace's delivery log (who was emailed or texted what and when). Owners and admins."},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagEmail, Default: true, Description: "Email sending. Off (globally or for one workspace) holds every queued email until it is back on; invitations then fall back to showing the one-time password."},
 			{Key: FlagSMS, Default: true, Description: "SMS sending. Off holds queued SMS and refuses new phone verifications."},

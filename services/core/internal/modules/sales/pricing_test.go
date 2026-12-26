@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 func ps(inclusive bool) pricingSettings {
@@ -290,8 +291,8 @@ func TestSeedPlan(t *testing.T) {
 	}
 	// crm's coordination key (crm.md §4.1): contact NN → +880 <op> 115000 NN
 	for n, want := range map[int]string{1: "+8801711500001", 2: "+8801811500002", 6: "+8801311500006", 34: "+8801511500034"} {
-		if got := seedPhone(n); got != want {
-			t.Errorf("seedPhone(%d) = %s, want %s", n, got, want)
+		if got := seed.Phone(n); got != want {
+			t.Errorf("seed.Phone(%d) = %s, want %s", n, got, want)
 		}
 	}
 	if risky != 4 {

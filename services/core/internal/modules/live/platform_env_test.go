@@ -31,12 +31,12 @@ func TestApplyPlatformMeta(t *testing.T) {
 	if !v.MetaAppSecretSet || !v.MetaVerifyTokenSet {
 		t.Fatalf("view hides presence: %+v", v)
 	}
-	props := settingsSchema["properties"].(map[string]any)
+	props := settingsSpec().Schema["properties"].(map[string]any)
 	for _, k := range []string{"meta_app_secret", "meta_verify_token"} {
 		if _, ok := props[k]; ok {
 			t.Errorf("%s is still in the schema", k)
 		}
-		if _, ok := settingsDefaults[k]; ok {
+		if _, ok := settingsSpec().Defaults[k]; ok {
 			t.Errorf("%s is still a default", k)
 		}
 	}

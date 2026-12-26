@@ -39,44 +39,6 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-// settingsSchema is the JSON Schema of crm's settings (ops-editable).
-var settingsSchema = map[string]any{
-	"type":                 "object",
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"default_pipeline": map[string]any{"type": "string", "minLength": 1, "maxLength": 100,
-			"description": "Name (case-insensitive) or id of the pipeline new deals go to. Created with the default stages when missing."},
-		"dedupe_by_phone": map[string]any{"type": "boolean",
-			"description": "Link a chat identity to the existing contact with the same phone (and fold a chat-only contact into it) instead of keeping duplicates."},
-		"auto_create_deal_from_conversation": map[string]any{"type": "boolean",
-			"description": "Open a deal in the default pipeline when a new conversation starts (needs flag crm.deal_automation). Idempotent per conversation."},
-		"stale_deal_days": map[string]any{"type": "integer", "minimum": 1, "maximum": 365,
-			"description": "An open deal without a stage move or activity for this many days is stale; with crm.deal_automation a follow-up task is created for its owner."},
-		"risk_tagging": map[string]any{"type": "boolean",
-			"description": "Tag contacts \"risk:high\" from the latest owlERP Shield assessment."},
-		"risk_tag_min_score": map[string]any{"type": "integer", "minimum": 0, "maximum": 100,
-			"description": "Shield score (0–100, higher = riskier) at or above which a contact is tagged risk:high; a later lower score removes the tag."},
-		"require_lost_reason": map[string]any{"type": "boolean",
-			"description": "Moving a deal to a lost stage requires a lost reason."},
-		"default_currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$",
-			"description": "ISO 4217 currency for new deals and lifetime value."},
-		"max_merge_batch": map[string]any{"type": "integer", "minimum": 1, "maximum": 100,
-			"description": "Most duplicates folded into one contact per merge request."},
-	},
-}
-
-var settingsDefaults = map[string]any{
-	"default_pipeline":                   defaultSettings.DefaultPipeline,
-	"dedupe_by_phone":                    defaultSettings.DedupeByPhone,
-	"auto_create_deal_from_conversation": defaultSettings.AutoCreateDealFromConversation,
-	"stale_deal_days":                    defaultSettings.StaleDealDays,
-	"risk_tagging":                       defaultSettings.RiskTagging,
-	"risk_tag_min_score":                 defaultSettings.RiskTagMinScore,
-	"require_lost_reason":                defaultSettings.RequireLostReason,
-	"default_currency":                   defaultSettings.DefaultCurrency,
-	"max_merge_batch":                    defaultSettings.MaxMergeBatch,
-}
-
 var uuidSchema = map[string]any{"type": "string", "format": "uuid",
 	"pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}
 
@@ -98,7 +60,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermActivityManage, Description: "Log calls, notes and messages; create and complete tasks and meetings"},
 			{Key: PermSegmentManage, Description: "Create, edit and delete segments"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagSegments, Description: "Rule-based contact segments (list, preview, members)", Default: true},
 			{Key: FlagDealAutomation, Description: "Automations: stale-deal follow-up tasks, hand-off tasks, deals from conversations (with the setting)", Default: true},

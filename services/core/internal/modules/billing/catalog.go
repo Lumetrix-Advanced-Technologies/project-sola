@@ -68,64 +68,64 @@ const (
 type CatalogSettings struct {
 	// Status: proposal (engineering's v1 prices; the legacy catalogue, superseded by pricing v2.2) | approved (the founders
 	// approved these v1 prices).
-	Status     string `json:"status"`
-	ApprovedBy string `json:"approved_by,omitempty"`
-	ApprovedOn string `json:"approved_on,omitempty"`
-	Note       string `json:"note,omitempty"`
+	Status     string `json:"status" enum:"proposal,approved" doc:"proposal = engineering's v1 prices (kb/product/pricing.md; the legacy catalogue, superseded by pricing v2.2); approved = the founders approved these v1 prices (name and date required)."`
+	ApprovedBy string `json:"approved_by,omitempty" max:"200"`
+	ApprovedOn string `json:"approved_on,omitempty" pattern:"^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"`
+	Note       string `json:"note,omitempty" max:"1000"`
 	// AnnualMonths is what a yearly selection costs in months of its monthly price (10 = two months free).
-	AnnualMonths int `json:"annual_months"`
+	AnnualMonths int `json:"annual_months" min:"1" max:"12" doc:"A yearly selection costs this many months (10 = two months free)."`
 	// OfferLegacyPlans keeps the plan ladder (closer, shield, books_stock, growth, scale) on sale through the old plan
 	// endpoints (GET /plans, POST /subscription/checkout|change-plan). Off: only the modular plan is sold; workspaces
 	// already on a ladder plan keep it (renewals unchanged) until they or an operator move it to modules.
-	OfferLegacyPlans bool            `json:"offer_legacy_plans"`
-	Modules          []CatalogModule `json:"modules"`
-	Bundles          []Bundle        `json:"bundles"`
+	OfferLegacyPlans bool            `json:"offer_legacy_plans" doc:"Keep the plan ladder (closer, shield, books_stock, growth, scale) on sale through the old plan endpoints. Off: only modules are sold; workspaces on a ladder plan keep it until moved."`
+	Modules          []CatalogModule `json:"modules" max:"60"`
+	Bundles          []Bundle        `json:"bundles" max:"20"`
 	Pilot            PilotSettings   `json:"pilot"`
 }
 
 // CatalogModule is one billable (or free) module of the catalogue.
 type CatalogModule struct {
-	Code          string `json:"code"`
-	Name          string `json:"name"`
-	NameBN        string `json:"name_bn,omitempty"`
-	Description   string `json:"description,omitempty"`
-	DescriptionBN string `json:"description_bn,omitempty"`
+	Code          string `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Name          string `json:"name" min:"1" max:"80" required:"true"`
+	NameBN        string `json:"name_bn,omitempty" max:"80"`
+	Description   string `json:"description,omitempty" max:"500"`
+	DescriptionBN string `json:"description_bn,omitempty" max:"500"`
 	// Suite is the product family shown in the configurator (Owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR).
-	Suite string `json:"suite"`
-	Kind  string `json:"kind"` // core | paid | free
+	Suite string `json:"suite" min:"1" max:"40" required:"true"`
+	Kind  string `json:"kind" enum:"core,paid,free" required:"true"` // core | paid | free
 	// Modules are the platform module ids the catalogue module switches on (entitlements).
-	Modules []string `json:"modules"`
+	Modules []string `json:"modules" min:"1" max:"20" unique:"true" required:"true" elem.pattern:"^[a-z][a-z0-9]{1,30}$"`
 	// Requires are catalogue codes added with this one (closer requires checkout).
-	Requires []string `json:"requires,omitempty"`
+	Requires []string `json:"requires,omitempty" max:"40" unique:"true" elem.pattern:"^[a-z][a-z0-9_]{1,30}$"`
 	// Prices: monthly list price per currency in minor units (tax-inclusive per tax.price_basis). Free modules: none.
-	Prices map[string]int64 `json:"prices,omitempty"`
+	Prices map[string]int64 `json:"prices,omitempty" keys:"^[A-Z]{3}$" elem.min:"0" elem.max:"100000000000" doc:"Monthly price per currency in minor units (paisa, cents), tax-inclusive per tax.price_basis."`
 	// Limits this module adds to the workspace's entitlements (seats, ai_conversations, shield_checks, …); summed over
 	// the workspace's modules; a key no module sets is unlimited.
-	Limits map[string]int64 `json:"limits,omitempty"`
+	Limits map[string]int64 `json:"limits,omitempty" keys:"^[a-z][a-z0-9_]{1,40}$" elem.min:"0"`
 	// Availability: available | coming_soon (listed, priced, not sold yet: every future suite is a module, NEW-7).
-	Availability string `json:"availability"`
+	Availability string `json:"availability" enum:"available,coming_soon" required:"true"`
 }
 
 // Bundle is a discounted set of paid modules.
 type Bundle struct {
-	Code        string           `json:"code"`
-	Name        string           `json:"name"`
-	NameBN      string           `json:"name_bn,omitempty"`
-	Description string           `json:"description,omitempty"`
-	Modules     []string         `json:"modules"`
-	Prices      map[string]int64 `json:"prices"` // monthly bundle price per currency (less than the members' sum)
+	Code        string           `json:"code" pattern:"^[a-z][a-z0-9_]{1,30}$" required:"true"`
+	Name        string           `json:"name" min:"1" max:"80" required:"true"`
+	NameBN      string           `json:"name_bn,omitempty" max:"80"`
+	Description string           `json:"description,omitempty" max:"500"`
+	Modules     []string         `json:"modules" max:"40" unique:"true" required:"true" elem.pattern:"^[a-z][a-z0-9_]{1,30}$"`
+	Prices      map[string]int64 `json:"prices" keys:"^[A-Z]{3}$" required:"true" elem.min:"0" elem.max:"100000000000" doc:"Monthly price per currency in minor units (paisa, cents), tax-inclusive per tax.price_basis."` // monthly bundle price per currency (less than the members' sum)
 }
 
 // PilotSettings are the real-merchant pilot's terms (Q-7: a discounted price from day one; CF-24: charging needs a live
 // Bangladeshi billing rail, real tax invoices and the legal pages, so the pilot is free until the founders settle it).
 type PilotSettings struct {
 	// Charging: pilot workspaces are invoiced (at the discount). Off (the interim reading of CF-24): they pay nothing.
-	Charging bool `json:"charging"`
+	Charging bool `json:"charging" doc:"Invoice pilot workspaces at the discount. Off (until the founders settle CF-24): the pilot is free."`
 	// DiscountBps is the pilot discount once charging (5000 = 50 %).
-	DiscountBps int `json:"discount_bps"`
+	DiscountBps int `json:"discount_bps" min:"0" max:"10000" doc:"Pilot discount once charging (5000 = 50 %)."`
 	// Months a workspace keeps the pilot terms from the day an operator enrols it.
-	Months int    `json:"months"`
-	Note   string `json:"note,omitempty"`
+	Months int    `json:"months" min:"0" max:"36" doc:"How long a workspace keeps the pilot terms after enrolment."`
+	Note   string `json:"note,omitempty" max:"500"`
 }
 
 var catalogCodeRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
@@ -754,50 +754,4 @@ func catalogDefaults() map[string]any {
 		"pilot": map[string]any{"charging": false, "discount_bps": 5000, "months": 6,
 			"note": "Q-7: a discounted price from day one. Interim reading of CF-24 (no live Bangladeshi billing rail, tax invoices or legal pages yet): pilot workspaces pay nothing until the founders switch charging on."},
 	}
-}
-
-// catalogSchema is the JSON Schema of setting catalog.
-func catalogSchema() map[string]any {
-	priceMap := map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
-		"additionalProperties": map[string]any{"type": "integer", "minimum": 0, "maximum": 100_000_000_000},
-		"description":          "Monthly price per currency in minor units (paisa, cents), tax-inclusive per tax.price_basis."}
-	code := map[string]any{"type": "string", "pattern": catalogCodeRe.String()}
-	codes := map[string]any{"type": "array", "uniqueItems": true, "maxItems": 40, "items": code}
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Per-module billing (B-10, NEW-7, P2-05): the legacy v1 module catalogue (superseded by the plans and tokens of pricing v2.2), bundles and the pilot terms. Prices are a proposal until status is approved.",
-		"properties": map[string]any{
-			"status":             map[string]any{"type": "string", "enum": []any{CatalogProposal, CatalogApproved}, "description": "proposal = engineering's v1 prices (kb/product/pricing.md; the legacy catalogue, superseded by pricing v2.2); approved = the founders approved these v1 prices (name and date required)."},
-			"approved_by":        map[string]any{"type": "string", "maxLength": 200},
-			"approved_on":        map[string]any{"type": "string", "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
-			"note":               map[string]any{"type": "string", "maxLength": 1000},
-			"annual_months":      intRange(1, 12, "A yearly selection costs this many months (10 = two months free)."),
-			"offer_legacy_plans": map[string]any{"type": "boolean", "description": "Keep the plan ladder (closer, shield, books_stock, growth, scale) on sale through the old plan endpoints. Off: only modules are sold; workspaces on a ladder plan keep it until moved."},
-			"modules": map[string]any{"type": "array", "maxItems": 60, "items": map[string]any{"type": "object", "additionalProperties": false,
-				"required": []any{"code", "name", "suite", "kind", "modules", "availability"},
-				"properties": map[string]any{
-					"code": code, "name": map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
-					"name_bn": map[string]any{"type": "string", "maxLength": 80}, "description": map[string]any{"type": "string", "maxLength": 500},
-					"description_bn": map[string]any{"type": "string", "maxLength": 500}, "suite": map[string]any{"type": "string", "minLength": 1, "maxLength": 40},
-					"kind": map[string]any{"type": "string", "enum": []any{ModuleCore, ModulePaid, ModuleFree}},
-					"modules": map[string]any{"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 20,
-						"items": map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9]{1,30}$"}},
-					"requires": codes, "prices": priceMap,
-					"limits": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[a-z][a-z0-9_]{1,40}$"},
-						"additionalProperties": map[string]any{"type": "integer", "minimum": 0}},
-					"availability": map[string]any{"type": "string", "enum": []any{ModuleAvailable, ModuleComingSoon}},
-				}}},
-			"bundles": map[string]any{"type": "array", "maxItems": 20, "items": map[string]any{"type": "object", "additionalProperties": false,
-				"required": []any{"code", "name", "modules", "prices"},
-				"properties": map[string]any{
-					"code": code, "name": map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
-					"name_bn": map[string]any{"type": "string", "maxLength": 80}, "description": map[string]any{"type": "string", "maxLength": 500},
-					"modules": codes, "prices": priceMap,
-				}}},
-			"pilot": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-				"charging":     map[string]any{"type": "boolean", "description": "Invoice pilot workspaces at the discount. Off (until the founders settle CF-24): the pilot is free."},
-				"discount_bps": intRange(0, 10000, "Pilot discount once charging (5000 = 50 %)."),
-				"months":       intRange(0, 36, "How long a workspace keeps the pilot terms after enrolment."),
-				"note":         map[string]any{"type": "string", "maxLength": 500},
-			}},
-		}}
 }

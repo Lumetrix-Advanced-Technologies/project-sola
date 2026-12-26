@@ -92,7 +92,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermManage, Description: "Enable payment providers, connect accounts, change payment settings, create and cancel payment requests"},
 			{Key: PermRefund, Description: "Refund online payments (money leaves the merchant's account)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema(), Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags:    flags,
 		Actions: append([]module.ActionSpec{
 			{Key: ActionReconcile, Title: "Reconcile a provider", Scope: module.ScopeTenant,

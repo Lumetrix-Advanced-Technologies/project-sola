@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
@@ -37,29 +38,29 @@ const (
 
 // AccountCodes are the accounts automation posts to (settings.accounts).
 type AccountCodes struct {
-	Receivable        string `json:"receivable"`
-	Payable           string `json:"payable"`
-	Revenue           string `json:"revenue"`
-	DeliveryIncome    string `json:"delivery_income"`
-	CustomerAdvances  string `json:"customer_advances"`
-	Inventory         string `json:"inventory"`
-	COGS              string `json:"cogs"`
-	GRNI              string `json:"grni"`
-	RTOLoss           string `json:"rto_loss"`
-	DeliveryExpense   string `json:"delivery_expense"`
-	CODCharge         string `json:"cod_charge"`
-	ForfeitedAdvances string `json:"forfeited_advances"`
-	InventoryWriteoff string `json:"inventory_writeoff"`
-	CourierPayable    string `json:"courier_payable"`
-	VATOutput         string `json:"vat_output"`
-	VATInput          string `json:"vat_input"`
-	RetainedEarnings  string `json:"retained_earnings"`
-	OpeningEquity     string `json:"opening_equity"`
-	Rounding          string `json:"rounding"`
-	FXGain            string `json:"fx_gain"`       // realised exchange gain on foreign-currency settlements
-	FXLoss            string `json:"fx_loss"`       // realised exchange loss
-	GatewayFees       string `json:"gateway_fees"`  // payment processor fees reported by payouts (ADR-0021)
-	DisputesHeld      string `json:"disputes_held"` // money a processor holds while a chargeback is open (ADR-0021)
+	Receivable        string `json:"receivable" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"1120" doc:"account code"`
+	Payable           string `json:"payable" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"2110" doc:"account code"`
+	Revenue           string `json:"revenue" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"4100" doc:"account code"`
+	DeliveryIncome    string `json:"delivery_income" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"4150" doc:"account code"`
+	CustomerAdvances  string `json:"customer_advances" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"2310" doc:"account code"`
+	Inventory         string `json:"inventory" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"1140" doc:"account code"`
+	COGS              string `json:"cogs" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"5100" doc:"account code"`
+	GRNI              string `json:"grni" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"2120" doc:"account code"`
+	RTOLoss           string `json:"rto_loss" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"6120" doc:"account code"`
+	DeliveryExpense   string `json:"delivery_expense" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"6110" doc:"account code"`
+	CODCharge         string `json:"cod_charge" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"6115" doc:"account code"`
+	ForfeitedAdvances string `json:"forfeited_advances" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"4900" doc:"account code"`
+	InventoryWriteoff string `json:"inventory_writeoff" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"6130" doc:"account code"`
+	CourierPayable    string `json:"courier_payable" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"2130" doc:"account code"`
+	VATOutput         string `json:"vat_output" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"2210" doc:"account code"`
+	VATInput          string `json:"vat_input" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"1170" doc:"account code"`
+	RetainedEarnings  string `json:"retained_earnings" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"3300" doc:"account code"`
+	OpeningEquity     string `json:"opening_equity" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"3900" doc:"account code"`
+	Rounding          string `json:"rounding" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"6990" doc:"account code"`
+	FXGain            string `json:"fx_gain" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"4930" doc:"account code"`       // realised exchange gain on foreign-currency settlements
+	FXLoss            string `json:"fx_loss" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"6950" doc:"account code"`       // realised exchange loss
+	GatewayFees       string `json:"gateway_fees" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"6310" doc:"account code"`  // payment processor fees reported by payouts (ADR-0021)
+	DisputesHeld      string `json:"disputes_held" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"1157" doc:"account code"` // money a processor holds while a chargeback is open (ADR-0021)
 }
 
 // gatewayFees / disputesHeld return the payments accounts (BD pack defaults when a stored accounts override predates
@@ -74,49 +75,49 @@ func (a AccountCodes) fxAccounts() (gain, loss string) {
 
 // Settings is the decoded books settings (defaults ⊕ global ⊕ tenant).
 type Settings struct {
-	BaseCurrency              string            `json:"base_currency"`
-	CountryPack               string            `json:"country_pack"`
-	FiscalYearStartMonth      int               `json:"fiscal_year_start_month"`
-	DefaultSalesTaxBps        int               `json:"default_sales_tax_bps"`
-	DefaultPurchaseTaxBps     int               `json:"default_purchase_tax_bps"`
-	DeliveryTaxBps            int               `json:"delivery_tax_bps"`
-	VATInclusivePrices        bool              `json:"vat_inclusive_prices"`
-	TaxRounding               string            `json:"tax_rounding"`
-	RevenueRecognition        string            `json:"revenue_recognition"`
-	AutoInvoiceOnDelivery     bool              `json:"auto_invoice_on_delivery"`
-	LockDate                  string            `json:"lock_date"`
-	LatePostingPolicy         string            `json:"late_posting_policy"`
-	InvoicePrefix             string            `json:"invoice_prefix"`
-	CreditNotePrefix          string            `json:"credit_note_prefix"`
-	BillPrefix                string            `json:"bill_prefix"`
-	BillRefundPrefix          string            `json:"bill_refund_prefix"`
-	SequencePadding           int               `json:"sequence_padding"`
-	InvoiceDueDays            int               `json:"invoice_due_days"`
-	BillDueDays               int               `json:"bill_due_days"`
-	CODReceivableAccountCode  string            `json:"cod_receivable_account_code"`
-	CourierReceivableAccounts map[string]string `json:"courier_receivable_accounts"`
-	PaymentMethodAccounts     map[string]string `json:"payment_method_accounts"`
-	PaymentProviderAccounts   map[string]string `json:"payment_provider_accounts"`
+	BaseCurrency              string            `json:"base_currency" pattern:"^[A-Z]{3}$" default:"BDT" doc:"Base (company) currency used when the books company is provisioned. Fixed once entries exist."`
+	CountryPack               string            `json:"country_pack" enum:"BD" default:"BD" doc:"Chart-of-accounts and tax template (ADR-0019)."`
+	FiscalYearStartMonth      int               `json:"fiscal_year_start_month" min:"1" max:"12" default:"7" doc:"First month of the fiscal year at provisioning (BD: 7 = July)."`
+	DefaultSalesTaxBps        int               `json:"default_sales_tax_bps" min:"0" max:"10000" default:"1500" doc:"Default VAT on sales lines without a tax (basis points; 1500 = 15%)."`
+	DefaultPurchaseTaxBps     int               `json:"default_purchase_tax_bps" min:"0" max:"10000" default:"1500" doc:"Default input VAT on purchase lines without a tax."`
+	DeliveryTaxBps            int               `json:"delivery_tax_bps" min:"0" max:"10000" default:"0" doc:"VAT extracted from delivery charges on order invoices (0 = delivery income without VAT)."`
+	VATInclusivePrices        bool              `json:"vat_inclusive_prices" default:"false" doc:"Manual invoices are priced VAT-inclusive by default; order invoices whose lines carry no tax get VAT extracted at the default rate."`
+	TaxRounding               string            `json:"tax_rounding" enum:"per_line,global" default:"per_line" doc:"per_line: round tax on each line; global: round once per tax on the invoice and spread by largest remainder."`
+	RevenueRecognition        string            `json:"revenue_recognition" enum:"on_dispatch,on_delivery" default:"on_dispatch" doc:"When order invoices are issued (D-050)."`
+	AutoInvoiceOnDelivery     bool              `json:"auto_invoice_on_delivery" default:"true" doc:"If an order is delivered and no invoice exists yet (e.g. books enabled late), issue it at delivery."`
+	LockDate                  string            `json:"lock_date" pattern:"^(\\d{4}-\\d{2}-\\d{2})?$" default:"" doc:"Soft lock: nothing may be posted on or before this date (YYYY-MM-DD, empty = none). The hard lock is books.lock_period."`
+	LatePostingPolicy         string            `json:"late_posting_policy" enum:"next_open_date,reject" default:"next_open_date" doc:"Automated postings dated in a locked period: move to the first open day, or reject."`
+	InvoicePrefix             string            `json:"invoice_prefix" pattern:"^[A-Z][A-Z0-9]{0,9}$" default:"INV" doc:"Customer invoice number series (INV/2026/000045)."`
+	CreditNotePrefix          string            `json:"credit_note_prefix" pattern:"^[A-Z][A-Z0-9]{0,9}$" default:"RINV" doc:"Customer credit note series."`
+	BillPrefix                string            `json:"bill_prefix" pattern:"^[A-Z][A-Z0-9]{0,9}$" default:"BILL" doc:"Vendor bill series."`
+	BillRefundPrefix          string            `json:"bill_refund_prefix" pattern:"^[A-Z][A-Z0-9]{0,9}$" default:"RBILL" doc:"Vendor refund series."`
+	SequencePadding           int               `json:"sequence_padding" min:"4" max:"10" default:"6" doc:"Digits of document numbers."`
+	InvoiceDueDays            int               `json:"invoice_due_days" min:"0" max:"365" default:"7" doc:"Default payment term of customer invoices (days)."`
+	BillDueDays               int               `json:"bill_due_days" min:"0" max:"365" default:"30" doc:"Default payment term of vendor bills (days)."`
+	CODReceivableAccountCode  string            `json:"cod_receivable_account_code" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"1131" doc:"Courier COD receivable used when the courier has no own account."`
+	CourierReceivableAccounts map[string]string `json:"courier_receivable_accounts" keys:"^[a-z][a-z0-9_]{0,30}$" elem.pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"pathao=1132,redx=1133,steadfast=1131" doc:"Courier → COD receivable account (steadfast, pathao, redx …)." elem.doc:"account code"`
+	PaymentMethodAccounts     map[string]string `json:"payment_method_accounts" keys:"^[a-z][a-z0-9_]{0,30}$" elem.pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"bank=1110,bkash=1150,card=1155,cash=1101,cod_courier=1131,nagad=1151" doc:"Payment method → money/clearing account (cash, bank, bkash, nagad, cod_courier, card)." elem.doc:"account code"`
+	PaymentProviderAccounts   map[string]string `json:"payment_provider_accounts" keys:"^[a-z][a-z0-9_]{0,30}$" elem.pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"bkash=1150,sslcommerz=1155,stripe=1156" doc:"Online payment provider → clearing account its captures, refunds and payouts post to (bkash → bKash merchant wallet, stripe → card processor clearing, sslcommerz → card & gateway clearing; ADR-0021)." elem.doc:"account code"`
 	// CaptureFeeProviders are payments providers whose capture reports the provider's own final fee for that payment
 	// and pay out net with no payout report (SSLCommerz: amount − store_amount from its Order Validation API): books
 	// posts the fee at capture (Dr gateway fees / Cr the provider's clearing), so the clearing account holds what the
 	// provider owes the merchant and matches the net bank deposit. Other providers' fees are booked from payouts.
 	// Added 2026-12-03 (Bangladesh card contingency).
-	CaptureFeeProviders          []string     `json:"capture_fee_providers"`
-	CourierSettlementAccountCode string       `json:"courier_settlement_account_code"`
-	Accounts                     AccountCodes `json:"accounts"`
-	COGSSource                   string       `json:"cogs_source"`
-	PurchaseReceiptMode          string       `json:"purchase_receipt_mode"`
-	AdvanceOnRefusal             string       `json:"advance_on_refusal"`
-	AdvanceOnCancel              string       `json:"advance_on_cancel"`
-	ReturnFeeCredit              string       `json:"return_fee_credit"`
-	CODReceivableTiming          string       `json:"cod_receivable_timing"`
-	BankMatchWindowDays          int          `json:"bank_match_window_days"`
-	BankMatchToleranceMinor      int64        `json:"bank_match_tolerance_minor"`
-	BankAutoMatchMinScore        int          `json:"bank_auto_match_min_score"`
-	ReportCacheTTLSeconds        int          `json:"report_cache_ttl_seconds"`
-	AutoProvisionChart           bool         `json:"auto_provision_chart"`
-	IntegrityCheckHour           int          `json:"integrity_check_hour"`
+	CaptureFeeProviders          []string     `json:"capture_fee_providers" max:"10" unique:"true" elem.pattern:"^[a-z][a-z0-9_]{0,30}$" default:"sslcommerz" doc:"Online payment providers whose own per-payment fee is posted at capture (Dr gateway fees / Cr clearing) because they pay out net without a payout report (sslcommerz). Other providers' fees are posted from their payouts or the bank; a provider whose payouts carry their fees (stripe) is refused here, because its fee would be booked twice."`
+	CourierSettlementAccountCode string       `json:"courier_settlement_account_code" pattern:"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$" default:"1135" doc:"Account debited with the net courier payout per parcel (clearing until the bank deposit is reconciled)."`
+	Accounts                     AccountCodes `json:"accounts" doc:"Account codes automation posts to (must exist in the chart of accounts)."`
+	COGSSource                   string       `json:"cogs_source" enum:"auto,stock_move,order" default:"auto" doc:"Where COGS comes from: auto (first of stock move / order line cost), stock_move, order."`
+	PurchaseReceiptMode          string       `json:"purchase_receipt_mode" enum:"grni_draft_bill,post_bill" default:"grni_draft_bill" doc:"Goods receipts: inventory against GRNI plus a draft vendor bill, or post the bill at receipt."`
+	AdvanceOnRefusal             string       `json:"advance_on_refusal" enum:"refund,retain" default:"refund" doc:"Paid advance fee when the customer refuses: keep as liability until refunded, or retain as income (D-051)."`
+	AdvanceOnCancel              string       `json:"advance_on_cancel" enum:"refund,retain" default:"refund" doc:"Paid advance fee when an order is cancelled before dispatch."`
+	ReturnFeeCredit              string       `json:"return_fee_credit" enum:"courier_receivable,courier_payable" default:"courier_receivable" doc:"Courier return fees: net from the courier receivable, or owe as courier payable."`
+	CODReceivableTiming          string       `json:"cod_receivable_timing" enum:"on_delivery,on_invoice" default:"on_delivery" doc:"When the COD amount moves from accounts receivable to the courier COD receivable: on delivery (overview §6.3) or as soon as the invoice is issued."`
+	BankMatchWindowDays          int          `json:"bank_match_window_days" min:"0" max:"90" default:"5" doc:"Bank reconciliation: ± days between statement and ledger dates."`
+	BankMatchToleranceMinor      int64        `json:"bank_match_tolerance_minor" min:"0" max:"100000" default:"0" doc:"Bank reconciliation: accepted amount difference (minor units)."`
+	BankAutoMatchMinScore        int          `json:"bank_auto_match_min_score" min:"50" max:"100" default:"80" doc:"Auto-match reconciles suggestions scoring at least this (0–100)."`
+	ReportCacheTTLSeconds        int          `json:"report_cache_ttl_seconds" min:"0" max:"3600" default:"60" doc:"Report cache lifetime (0 disables caching)."`
+	AutoProvisionChart           bool         `json:"auto_provision_chart" default:"true" doc:"Create the books company, chart of accounts, taxes and journals on first use."`
+	IntegrityCheckHour           int          `json:"integrity_check_hour" min:"0" max:"23" default:"2" doc:"Asia/Dhaka hour of the nightly ledger integrity check."`
 
 	// baseCurrencySet: BaseCurrency comes from the identity company event (provisioning keeps it).
 	baseCurrencySet bool
@@ -166,53 +167,15 @@ func (s Settings) prefix(kind string) string {
 }
 
 func (s *service) settings(ctx context.Context, tid uuid.UUID) (Settings, error) {
-	var st Settings
-	if err := s.d.Settings.Decode(ctx, tid, ModuleID, &st); err != nil {
-		return st, err
-	}
-	return st, nil
+	return settings.Read[Settings](ctx, s.d.Settings, tid, ModuleID)
 }
 
-var (
-	codePattern   = "^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$"
-	prefixPattern = "^[A-Z][A-Z0-9]{0,9}$"
-)
-
-func strProp(desc, pattern string) map[string]any {
-	m := map[string]any{"type": "string", "description": desc}
-	if pattern != "" {
-		m["pattern"] = pattern
-	}
-	return m
-}
-
-func enumProp(desc string, vals ...any) map[string]any {
-	return map[string]any{"type": "string", "enum": vals, "description": desc}
-}
-
-func intProp(desc string, min, max int) map[string]any {
-	return map[string]any{"type": "integer", "minimum": min, "maximum": max, "description": desc}
-}
-
-func boolProp(desc string) map[string]any {
-	return map[string]any{"type": "boolean", "description": desc}
-}
-
-func accountsSchema() map[string]any {
-	props := map[string]any{}
-	for _, k := range []string{"receivable", "payable", "revenue", "delivery_income", "customer_advances", "inventory", "cogs",
-		"grni", "rto_loss", "delivery_expense", "cod_charge", "forfeited_advances", "inventory_writeoff", "courier_payable",
-		"vat_output", "vat_input", "retained_earnings", "opening_equity", "rounding", "fx_gain", "fx_loss", "gateway_fees", "disputes_held"} {
-		props[k] = strProp("account code", codePattern)
-	}
-	return map[string]any{"type": "object", "additionalProperties": false, "properties": props,
-		"description": "Account codes automation posts to (must exist in the chart of accounts)."}
-}
-
-func codeMapSchema(desc string) map[string]any {
-	return map[string]any{"type": "object", "description": desc,
-		"propertyNames":        map[string]any{"pattern": "^[a-z][a-z0-9_]{0,30}$"},
-		"additionalProperties": strProp("account code", codePattern)}
+// settingsSpec is the manifest's settings: Settings, the notice days of taxrate_switch.go and taxpack's overrides; a
+// capture-fee provider cannot be one whose payouts carry its fees.
+func settingsSpec() module.SettingsSpec {
+	return module.SettingsOf[Settings](settings.Include[noticeSettings](),
+		settings.Node(taxpack.SettingKey, taxpack.OverridesSchema()), settings.Default(taxpack.SettingKey, map[string]any{}),
+		settings.Merge("capture_fee_providers[]", map[string]any{"not": map[string]any{"enum": anySlice(payoutFeeProviders)}}))
 }
 
 // The date of a statutory rate change (tax_rate_overrides, BUG-0555) is a settings check on each taxable code, not
@@ -220,88 +183,3 @@ func codeMapSchema(desc string) map[string]any {
 // stored before the rule refuse every books settings write; a check runs only on the codes a write sets or changes
 // (BUG-1022).
 func init() { settings.RegisterCheck(taxpack.CheckRateDated, taxpack.RateDated) }
-
-// settingsSchema is the manifest JSON Schema (draft 2020-12); settingsDefaults must satisfy it.
-var settingsSchema = map[string]any{
-	"type": "object", "additionalProperties": false,
-	"properties": map[string]any{
-		"base_currency":               strProp("Base (company) currency used when the books company is provisioned. Fixed once entries exist.", "^[A-Z]{3}$"),
-		"country_pack":                enumProp("Chart-of-accounts and tax template (ADR-0019).", "BD"),
-		"fiscal_year_start_month":     intProp("First month of the fiscal year at provisioning (BD: 7 = July).", 1, 12),
-		"default_sales_tax_bps":       intProp("Default VAT on sales lines without a tax (basis points; 1500 = 15%).", 0, 10000),
-		"default_purchase_tax_bps":    intProp("Default input VAT on purchase lines without a tax.", 0, 10000),
-		"delivery_tax_bps":            intProp("VAT extracted from delivery charges on order invoices (0 = delivery income without VAT).", 0, 10000),
-		"vat_inclusive_prices":        boolProp("Manual invoices are priced VAT-inclusive by default; order invoices whose lines carry no tax get VAT extracted at the default rate."),
-		"tax_rounding":                enumProp("per_line: round tax on each line; global: round once per tax on the invoice and spread by largest remainder.", RoundPerLine, RoundGlobal),
-		"revenue_recognition":         enumProp("When order invoices are issued (D-050).", RecognizeOnDispatch, RecognizeOnDelivery),
-		"auto_invoice_on_delivery":    boolProp("If an order is delivered and no invoice exists yet (e.g. books enabled late), issue it at delivery."),
-		"lock_date":                   strProp("Soft lock: nothing may be posted on or before this date (YYYY-MM-DD, empty = none). The hard lock is books.lock_period.", "^(\\d{4}-\\d{2}-\\d{2})?$"),
-		"late_posting_policy":         enumProp("Automated postings dated in a locked period: move to the first open day, or reject.", LateNextOpenDate, LateReject),
-		"invoice_prefix":              strProp("Customer invoice number series (INV/2026/000045).", prefixPattern),
-		"credit_note_prefix":          strProp("Customer credit note series.", prefixPattern),
-		"bill_prefix":                 strProp("Vendor bill series.", prefixPattern),
-		"bill_refund_prefix":          strProp("Vendor refund series.", prefixPattern),
-		"sequence_padding":            intProp("Digits of document numbers.", 4, 10),
-		"invoice_due_days":            intProp("Default payment term of customer invoices (days).", 0, 365),
-		"bill_due_days":               intProp("Default payment term of vendor bills (days).", 0, 365),
-		"cod_receivable_account_code": strProp("Courier COD receivable used when the courier has no own account.", codePattern),
-		"courier_receivable_accounts": codeMapSchema("Courier → COD receivable account (steadfast, pathao, redx …)."),
-		"payment_method_accounts":     codeMapSchema("Payment method → money/clearing account (cash, bank, bkash, nagad, cod_courier, card)."),
-		"payment_provider_accounts":   codeMapSchema("Online payment provider → clearing account its captures, refunds and payouts post to (bkash → bKash merchant wallet, stripe → card processor clearing, sslcommerz → card & gateway clearing; ADR-0021)."),
-		"capture_fee_providers": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 10,
-			"items": map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9_]{0,30}$",
-				"not": map[string]any{"enum": anySlice(payoutFeeProviders)}},
-			"description": "Online payment providers whose own per-payment fee is posted at capture (Dr gateway fees / Cr clearing) because they pay out net without a payout report (sslcommerz). Other providers' fees are posted from their payouts or the bank; a provider whose payouts carry their fees (stripe) is refused here, because its fee would be booked twice."},
-		"courier_settlement_account_code": strProp("Account debited with the net courier payout per parcel (clearing until the bank deposit is reconciled).", codePattern),
-		"accounts":                        accountsSchema(),
-		"cogs_source":                     enumProp("Where COGS comes from: auto (first of stock move / order line cost), stock_move, order.", COGSAuto, COGSStockMove, COGSOrder),
-		"purchase_receipt_mode":           enumProp("Goods receipts: inventory against GRNI plus a draft vendor bill, or post the bill at receipt.", ReceiptGRNIDraftBill, ReceiptPostBill),
-		"advance_on_refusal":              enumProp("Paid advance fee when the customer refuses: keep as liability until refunded, or retain as income (D-051).", AdvanceRefund, AdvanceRetain),
-		"advance_on_cancel":               enumProp("Paid advance fee when an order is cancelled before dispatch.", AdvanceRefund, AdvanceRetain),
-		"return_fee_credit":               enumProp("Courier return fees: net from the courier receivable, or owe as courier payable.", ReturnFeeCourierReceivable, ReturnFeeCourierPayable),
-		"cod_receivable_timing":           enumProp("When the COD amount moves from accounts receivable to the courier COD receivable: on delivery (overview §6.3) or as soon as the invoice is issued.", CODOnDelivery, CODOnInvoice),
-		"bank_match_window_days":          intProp("Bank reconciliation: ± days between statement and ledger dates.", 0, 90),
-		"bank_match_tolerance_minor":      map[string]any{"type": "integer", "minimum": 0, "maximum": 100000, "description": "Bank reconciliation: accepted amount difference (minor units)."},
-		"bank_auto_match_min_score":       intProp("Auto-match reconciles suggestions scoring at least this (0–100).", 50, 100),
-		"report_cache_ttl_seconds":        intProp("Report cache lifetime (0 disables caching).", 0, 3600),
-		"auto_provision_chart":            boolProp("Create the books company, chart of accounts, taxes and journals on first use."),
-		"integrity_check_hour":            intProp("Asia/Dhaka hour of the nightly ledger integrity check.", 0, 23),
-		taxpack.SettingKey:                taxpack.OverridesSchema(),
-		// P2-11 (taxrate_switch.go): owners hear of a scheduled statutory rate change this many days before it applies
-		"tax_rate_change_notice_days": map[string]any{"type": "integer", "minimum": 1, "maximum": 180, "x-global-only": true,
-			"description": "Owners are told this many days before a scheduled statutory rate change (tax_rate_overrides with effective_from) moves their tax codes and products (founders: automatic, with advance notice)."},
-	},
-}
-
-func settingsDefaults() map[string]any {
-	return map[string]any{
-		"base_currency": "BDT", "country_pack": "BD", "fiscal_year_start_month": 7,
-		"default_sales_tax_bps": 1500, "default_purchase_tax_bps": 1500, "delivery_tax_bps": 0,
-		"vat_inclusive_prices": false, "tax_rounding": RoundPerLine,
-		"revenue_recognition": RecognizeOnDispatch, "auto_invoice_on_delivery": true,
-		"lock_date": "", "late_posting_policy": LateNextOpenDate,
-		"invoice_prefix": "INV", "credit_note_prefix": "RINV", "bill_prefix": "BILL", "bill_refund_prefix": "RBILL",
-		"sequence_padding": 6, "invoice_due_days": 7, "bill_due_days": 30,
-		"cod_receivable_account_code":     "1131",
-		"courier_receivable_accounts":     map[string]any{"steadfast": "1131", "pathao": "1132", "redx": "1133"},
-		"payment_method_accounts":         map[string]any{"cash": "1101", "bank": "1110", "bkash": "1150", "nagad": "1151", "cod_courier": "1131", "card": "1155"},
-		"payment_provider_accounts":       map[string]any{"bkash": "1150", "stripe": "1156", "sslcommerz": "1155"},
-		"capture_fee_providers":           []any{"sslcommerz"},
-		"courier_settlement_account_code": "1135",
-		"accounts": map[string]any{
-			"receivable": "1120", "payable": "2110", "revenue": "4100", "delivery_income": "4150",
-			"customer_advances": "2310", "inventory": "1140", "cogs": "5100", "grni": "2120", "rto_loss": "6120",
-			"delivery_expense": "6110", "cod_charge": "6115", "forfeited_advances": "4900", "inventory_writeoff": "6130",
-			"courier_payable": "2130", "vat_output": "2210", "vat_input": "1170", "retained_earnings": "3300",
-			"opening_equity": "3900", "rounding": "6990", "fx_gain": "4930", "fx_loss": "6950",
-			"gateway_fees": "6310", "disputes_held": "1157",
-		},
-		"cogs_source": COGSAuto, "purchase_receipt_mode": ReceiptGRNIDraftBill,
-		"advance_on_refusal": AdvanceRefund, "advance_on_cancel": AdvanceRefund,
-		"return_fee_credit": ReturnFeeCourierReceivable, "cod_receivable_timing": CODOnDelivery,
-		"bank_match_window_days": 5, "bank_match_tolerance_minor": 0, "bank_auto_match_min_score": 80,
-		"report_cache_ttl_seconds": 60, "auto_provision_chart": true, "integrity_check_hour": 2,
-		taxpack.SettingKey:            map[string]any{},
-		"tax_rate_change_notice_days": defaultNoticeDays,
-	}
-}

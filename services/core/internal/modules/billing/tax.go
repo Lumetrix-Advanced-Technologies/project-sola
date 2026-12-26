@@ -72,9 +72,9 @@ type TaxSettings struct {
 	// PriceBasis declares, per billing currency, whether catalog prices include VAT / GST ("inclusive": the price
 	// is the total, tax is carved out) or exclude it ("exclusive": tax is added on top). A currency without an entry
 	// is exclusive.
-	PriceBasis map[string]string `json:"price_basis"`
+	PriceBasis map[string]string `json:"price_basis" keys:"^[A-Z]{3}$" elem.enum:"inclusive,exclusive" doc:"Per billing currency: catalog prices include tax (inclusive) or exclude it (exclusive). Missing = exclusive."`
 	// Rules choose the rate codes per ISSUER country (keys BD, AU): only that country's own regime codes.
-	Rules map[string]TaxRule `json:"rules"`
+	Rules map[string]TaxRule `json:"rules" doc:"Which of the issuer country's own codes applies to Owletly's subscription (C-BD-6, C-AU-2/3)."`
 }
 
 // TaxRule is how one issuer country taxes Owletly's subscription (kb/legal platform_billing_rules).
@@ -183,19 +183,13 @@ func ruleSchema(country string, allowed []string, desc string) map[string]any {
 		}}
 }
 
-func taxSchema() map[string]any {
+// taxRulesSchema is the JSON Schema of setting tax.rules: one rule per issuer country, its codes the country's own.
+func taxRulesSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "VAT / GST on Owletly's own subscription invoices, country-locked to the issuing entity's country (kb/legal/tax-per-market.md). Rates themselves are the tax engine's (books global setting tax_rate_overrides). Not tax advice.",
+		"description": "Which of the issuer country's own codes applies to Owletly's subscription (C-BD-6, C-AU-2/3).",
 		"properties": map[string]any{
-			"price_basis": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
-				"additionalProperties": map[string]any{"type": "string", "enum": []any{BasisInclusive, BasisExclusive}},
-				"description":          "Per billing currency: catalog prices include tax (inclusive) or exclude it (exclusive). Missing = exclusive."},
-			"rules": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "Which of the issuer country's own codes applies to Owletly's subscription (C-BD-6, C-AU-2/3).",
-				"properties": map[string]any{
-					"BD": ruleSchema("BD", []string{"VAT15", "VAT5", "VATEX"}, "Lumetrix (Bangladesh rail) → Bangladeshi customers. Default VAT15 (s.15(3)); VAT5 only if an adviser confirms ITES S099.10; VATEX only if an adviser confirms an exemption applies to the seller (SRO 147/2026 named a registered startup)."),
-					"AU": ruleSchema("AU", nil, "Lumetrix (Stripe rail) → Australian customers (GST10) and customers abroad (GST_EXPORT under s.38-190 item 2 when the evidence holds, else the fallback)."),
-				}},
+			"BD": ruleSchema("BD", []string{"VAT15", "VAT5", "VATEX"}, "Lumetrix (Bangladesh rail) → Bangladeshi customers. Default VAT15 (s.15(3)); VAT5 only if an adviser confirms ITES S099.10; VATEX only if an adviser confirms an exemption applies to the seller (SRO 147/2026 named a registered startup)."),
+			"AU": ruleSchema("AU", nil, "Lumetrix (Stripe rail) → Australian customers (GST10) and customers abroad (GST_EXPORT under s.38-190 item 2 when the evidence holds, else the fallback)."),
 		}}
 }
 

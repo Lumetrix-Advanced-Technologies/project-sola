@@ -19,26 +19,23 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
-// Settings are crm's runtime-tunable settings (manifest schema in module.go).
+// Settings are crm's runtime-tunable settings (the schema and defaults in the field tags).
 type Settings struct {
-	DefaultPipeline                string `json:"default_pipeline"`
-	DedupeByPhone                  bool   `json:"dedupe_by_phone"`
-	AutoCreateDealFromConversation bool   `json:"auto_create_deal_from_conversation"`
-	StaleDealDays                  int    `json:"stale_deal_days"`
-	RiskTagging                    bool   `json:"risk_tagging"`
-	RiskTagMinScore                int    `json:"risk_tag_min_score"`
-	RequireLostReason              bool   `json:"require_lost_reason"`
-	DefaultCurrency                string `json:"default_currency"`
-	MaxMergeBatch                  int    `json:"max_merge_batch"`
+	DefaultPipeline                string `json:"default_pipeline" min:"1" max:"100" default:"Sales Pipeline" doc:"Name (case-insensitive) or id of the pipeline new deals go to. Created with the default stages when missing."`
+	DedupeByPhone                  bool   `json:"dedupe_by_phone" default:"true" doc:"Link a chat identity to the existing contact with the same phone (and fold a chat-only contact into it) instead of keeping duplicates."`
+	AutoCreateDealFromConversation bool   `json:"auto_create_deal_from_conversation" default:"false" doc:"Open a deal in the default pipeline when a new conversation starts (needs flag crm.deal_automation). Idempotent per conversation."`
+	StaleDealDays                  int    `json:"stale_deal_days" min:"1" max:"365" default:"14" doc:"An open deal without a stage move or activity for this many days is stale; with crm.deal_automation a follow-up task is created for its owner."`
+	RiskTagging                    bool   `json:"risk_tagging" default:"true" doc:"Tag contacts \"risk:high\" from the latest owlERP Shield assessment."`
+	RiskTagMinScore                int    `json:"risk_tag_min_score" min:"0" max:"100" default:"70" doc:"Shield score (0–100, higher = riskier) at or above which a contact is tagged risk:high; a later lower score removes the tag."`
+	RequireLostReason              bool   `json:"require_lost_reason" default:"false" doc:"Moving a deal to a lost stage requires a lost reason."`
+	DefaultCurrency                string `json:"default_currency" pattern:"^[A-Z]{3}$" default:"BDT" doc:"ISO 4217 currency for new deals and lifetime value."`
+	MaxMergeBatch                  int    `json:"max_merge_batch" min:"1" max:"100" default:"20" doc:"Most duplicates folded into one contact per merge request."`
 }
 
-var defaultSettings = Settings{
-	DefaultPipeline: defaultPipelineNameFallbk, DedupeByPhone: true, AutoCreateDealFromConversation: false,
-	StaleDealDays: 14, RiskTagging: true, RiskTagMinScore: 70, RequireLostReason: false, DefaultCurrency: defaultCurrency,
-	MaxMergeBatch: 20,
-}
+var defaultSettings = settings.DefaultsOf[Settings]()
 
 type service struct {
 	d  *module.Deps

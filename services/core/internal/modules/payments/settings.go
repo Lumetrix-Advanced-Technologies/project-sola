@@ -3,7 +3,6 @@ package payments
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
@@ -27,21 +27,22 @@ import (
 // B): the endpoint override, API version and Connect client id. It is read from the GLOBAL layer only and can never be
 // written by a merchant; the account's keys come from the server environment alone (OWLETLY_STRIPE_*, D-1676).
 type Settings struct {
-	ProvidersEnabled    []string       `json:"providers_enabled"`
-	AttemptTTLMinutes   int            `json:"attempt_ttl_minutes"`
-	PlatformFeeBps      int64          `json:"platform_fee_bps"`
-	StatementDescriptor string         `json:"statement_descriptor"`
-	ReturnBaseURL       string         `json:"return_base_url"`
-	ConnectReturnURL    string         `json:"connect_return_url"`
-	Credentials         Credentials    `json:"credentials"`
-	Stripe              StripePlatform `json:"stripe"`
+	ProvidersEnabled    []string `json:"providers_enabled" max:"8" unique:"true" doc:"Payment providers this workspace takes online payments with. Only providers the workspace's country pack offers can be used (Bangladesh: bkash, plus sslcommerz for cards only while the operator's card contingency switch payments.bd_card_contingency is on; elsewhere: stripe). Unset = the country pack's defaults (Bangladesh: bkash; elsewhere none until Stripe is connected). A provider also needs its credentials (or simulator mode) to be ready. Cash on delivery needs no provider. Nagad is not offered to shoppers: it collects Owletly's own subscriptions only."`
+	AttemptTTLMinutes   int      `json:"attempt_ttl_minutes" min:"5" max:"1440" default:"30" doc:"Minutes a shopper has to finish paying before the attempt expires (the hosted page is closed where the provider allows it)."`
+	PlatformFeeBps      int64    `json:"platform_fee_bps" min:"0" max:"0" default:"0"`
+	StatementDescriptor string   `json:"statement_descriptor" max:"22" default:"" doc:"Short merchant name shown on the hosted payment page (≤ 22 characters, at least one letter; never a card-like number)."`
+	// ReturnBaseURL is empty by default: derived from the deployment (publicURLs, BUG-0464).
+	ReturnBaseURL    string         `json:"return_base_url" max:"300" pattern:"^(|https?://[^\\s]+)$" default:"" doc:"Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page (also the Stripe OAuth redirect and the SSLCommerz IPN). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator-only."`
+	ConnectReturnURL string         `json:"connect_return_url" max:"500" pattern:"^(|https?://[^\\s]+)$" default:"" doc:"Where a merchant lands after Stripe Connect onboarding (the console's payments page). Empty = <console>/payments/providers, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development). Operator-only."`
+	Credentials      Credentials    `json:"credentials" default:"" doc:"The merchant's own provider credentials (write-only; masked in every response)."`
+	Stripe           StripePlatform `json:"stripe" default:"" doc:"The Lumetrix Stripe account's settings that are not credentials (Stripe Connect platform for Flow B). GLOBAL layer only; never per workspace. The keys themselves (secret key, publishable key, Connect webhook secret) live in the server environment as OWLETLY_STRIPE_* (deploy/prod/.env, D-1676) and the mode follows the key; they are never settings."`
 }
 
 // Credentials are the merchant's own provider credentials (Flow B: the merchant is the merchant of record).
 type Credentials struct {
 	Bkash      BkashCredentials      `json:"bkash"`
-	Nagad      NagadCredentials      `json:"nagad"`      // added 2026-12-02 (first-class Bangladesh provider)
-	SSLCommerz SSLCommerzCredentials `json:"sslcommerz"` // added 2026-12-03 (Bangladesh card contingency, dormant)
+	Nagad      NagadCredentials      `json:"nagad" doc:"NOT USED for new payments: Nagad is not offered to shoppers since 2026-12-07 (it collects Owletly's own subscriptions only). Credentials saved before stay stored so Nagad payments and manual refunds started before can finish."`                                                                                                                                                                  // added 2026-12-02 (first-class Bangladesh provider)
+	SSLCommerz SSLCommerzCredentials `json:"sslcommerz" doc:"The merchant's own SSLCommerz store (Visa / Mastercard for Bangladeshi shoppers). Only while the operator has switched the Bangladesh card contingency on (payments.bd_card_contingency). Shoppers pay the merchant on SSLCommerz's hosted page and SSLCommerz settles to the merchant's own bank account under the merchant's own agreement; Owletly never holds the money and takes no cut."` // added 2026-12-03 (Bangladesh card contingency, dormant)
 }
 
 // SSLCommerz channel choices (credentials.sslcommerz.channels): which channels the hosted page shows.
@@ -58,11 +59,11 @@ const (
 // card contingency of D-585 / D-586, offered only while payments.bd_card_contingency is on). The merchant signs its
 // own Merchant Enrollment Form with SSLCommerz; Owletly only operates the integration with these credentials.
 type SSLCommerzCredentials struct {
-	StoreID     string `json:"store_id"`
-	StorePasswd string `json:"store_passwd"` // secret
-	Channels    string `json:"channels"`     // ChannelsAuto (default) | ChannelsCards | ChannelsAll
-	BaseURL     string `json:"base_url"`     // operator-only (SSRF, BUG-0190)
-	Mode        string `json:"mode"`         // test (sandbox, default) | live (gated by payments.live_mode)
+	StoreID     string `json:"store_id" max:"30" pattern:"^[A-Za-z0-9_.\\-]*$" doc:"SSLCommerz store id"`
+	StorePasswd string `json:"store_passwd" max:"1024" secret:"true" doc:"SSLCommerz store password (write-only; masked in every response; stored sealed; at most 30 characters)"`                                                                                                                      // secret
+	Channels    string `json:"channels" enum:"auto,cards,all" doc:"auto (default) = cards only while Owletly's direct bKash can take payments, every channel of the store (cards and wallets) once it is off; cards = Visa / Mastercard / Amex only; all = every channel the store has at SSLCommerz."` // ChannelsAuto (default) | ChannelsCards | ChannelsAll
+	BaseURL     string `json:"base_url" max:"300" pattern:"^https?://[^\\s]+$" doc:"SSLCommerz host override (operator-only; default: sandbox.sslcommerz.com in test mode, securepay.sslcommerz.com in live mode; plain http is refused in live mode)."`                                                // operator-only (SSRF, BUG-0190)
+	Mode        string `json:"mode" enum:"test,live" doc:"test = SSLCommerz sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate; counsel items open)."`                                                                                               // test (sandbox, default) | live (gated by payments.live_mode)
 }
 
 // Complete reports whether the store credentials are present.
@@ -73,12 +74,12 @@ func (c SSLCommerzCredentials) Complete() bool {
 // NagadCredentials are the merchant's Nagad check-out credentials (the payment adapter "nagad": a first-class
 // Bangladesh provider since the founders' decision of 2026-12-02, enabled by default, ready once these are complete).
 type NagadCredentials struct {
-	MerchantID         string `json:"merchant_id"`
-	MerchantNumber     string `json:"merchant_number"`
-	MerchantPrivateKey string `json:"merchant_private_key"` // secret (PKCS#8, PEM or base64)
-	PGPublicKey        string `json:"pg_public_key"`
-	BaseURL            string `json:"base_url"` // operator-only (SSRF, BUG-0190)
-	Mode               string `json:"mode"`     // test (sandbox, default) | live (gated by payments.live_mode)
+	MerchantID         string `json:"merchant_id" max:"40" doc:"Nagad merchant id"`
+	MerchantNumber     string `json:"merchant_number" max:"20" doc:"Nagad merchant wallet number"`
+	MerchantPrivateKey string `json:"merchant_private_key" secret:"true" doc:"Merchant RSA private key (PKCS#8, PEM or base64) (at most 4096 characters; stored sealed)"` // secret (PKCS#8, PEM or base64)
+	PGPublicKey        string `json:"pg_public_key" max:"4096" doc:"Nagad PG public key (X.509, PEM or base64)"`
+	BaseURL            string `json:"base_url" max:"300" pattern:"^https?://[^\\s]+$" doc:"Nagad endpoint override (operator-only; default: sandbox in test mode, production in live mode)."` // operator-only (SSRF, BUG-0190)
+	Mode               string `json:"mode" enum:"test,live" doc:"test = Nagad sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."`       // test (sandbox, default) | live (gated by payments.live_mode)
 }
 
 // Complete reports whether every credential Nagad needs is present.
@@ -89,23 +90,23 @@ func (c NagadCredentials) Complete() bool {
 
 // BkashCredentials are the merchant's bKash tokenized-checkout credentials.
 type BkashCredentials struct {
-	AppKey    string `json:"app_key"`
-	AppSecret string `json:"app_secret"`
-	Username  string `json:"username"`
-	Password  string `json:"password"`
-	BaseURL   string `json:"base_url"` // operator-only (SSRF, BUG-0190)
-	Mode      string `json:"mode"`     // test (sandbox, default) | live (gated by payments.live_mode)
+	AppKey    string `json:"app_key" secret:"true" doc:"bKash tokenized checkout app key (at most 4096 characters; stored sealed)"`
+	AppSecret string `json:"app_secret" secret:"true" doc:"bKash tokenized checkout app secret (at most 4096 characters; stored sealed)"`
+	Username  string `json:"username" max:"200" doc:"bKash merchant API username"`
+	Password  string `json:"password" secret:"true" doc:"bKash merchant API password (at most 4096 characters; stored sealed)"`
+	BaseURL   string `json:"base_url" max:"300" pattern:"^https://[^\\s]+$" doc:"bKash endpoint override (operator-only; default: sandbox in test mode, production in live mode)."` // operator-only (SSRF, BUG-0190)
+	Mode      string `json:"mode" enum:"test,live" doc:"test = bKash sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."`      // test (sandbox, default) | live (gated by payments.live_mode)
 	// APIVersion is the bKash API the adapter speaks (BUG-0501): payment.BkashAPIV1 (v1.2.0-beta, "" = the default) or
 	// payment.BkashAPIV2 (Auth & Capture, Void, Refund Status; written from bKash's public documentation and not yet run
 	// against bKash's v2 sandbox, kb/runbooks/accounts-and-secrets.md). Operator-only: a platform setting (global layer
 	// for every workspace, or a tenant override the operator sets that the merchant cannot drop: operatorPinnedCreds),
 	// never the merchant's choice. It is the API of NEW payments: an attempt is always operated through the API it was
 	// made on (Attempt.providerAPI, clientForAttempt).
-	APIVersion string `json:"api_version"`
+	APIVersion string `json:"api_version" doc:"bKash tokenized checkout API (operator-only platform setting): v1.2.0-beta (default; empty = it) or v2 (Auth & Capture, Void, Refund Status). v2 was written from bKash's public documentation and has NOT been run against bKash's v2 sandbox yet: keep v1.2.0-beta until the run in kb/runbooks/accounts-and-secrets.md has passed. Set it on the global layer for every workspace, or per workspace. It applies to new payments: each payment keeps the API it was made on."`
 	// IPNTopicARN is the AWS SNS topic bKash publishes the merchant wallet's Instant Payment Notification to (bKash
 	// gives it when it sets the IPN up). Only messages signed by SNS for this topic are accepted at the workspace's IPN
 	// listener (hooks.go bkashIPNHook); "" = every IPN is refused. Not a secret.
-	IPNTopicARN string `json:"ipn_topic_arn"`
+	IPNTopicARN string `json:"ipn_topic_arn" max:"400" pattern:"^(|arn:aws(-cn)?:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]{1,256})$" doc:"AWS SNS topic of the bKash Instant Payment Notification (bKash gives it when it sets the IPN up for the merchant wallet, e.g. arn:aws:sns:ap-southeast-1:…:bpt_01…). Only messages SNS signed for this topic are accepted at the workspace's IPN listener; empty = IPN off (payments are still confirmed by the callback and the reconcile pull)."`
 }
 
 // bkashAPIVersion is the effective bKash API (the default when unset).
@@ -130,11 +131,11 @@ type StripePlatform struct {
 	PublishableKey       string `json:"-"`
 	ConnectWebhookSecret string `json:"-"`
 	Mode                 string `json:"-"` // follows the key: live for sk_live_ / rk_live_, else test (live still gated by payments.live_mode)
-	APIVersion           string `json:"api_version"`
-	BaseURL              string `json:"base_url"` // endpoint override (tests, Stripe mock); operator-only
+	APIVersion           string `json:"api_version" pattern:"^(|[0-9]{4}-[0-9]{2}-[0-9]{2}(\\.[a-z]+)?)$" doc:"Stripe-Version override (empty = the adapter's pinned version)"`
+	BaseURL              string `json:"base_url" max:"300" pattern:"^https?://[^\\s]+$" doc:"API endpoint override (Stripe mock servers in tests); empty = api.stripe.com"` // endpoint override (tests, Stripe mock); operator-only
 	// ConnectClientID is the platform's Connect OAuth client id (ca_…): merchants link their existing Stripe account
 	// with it (C-15 option 2, connect_link.go). Not a secret. Added 2026-12-07.
-	ConnectClientID string `json:"connect_client_id"`
+	ConnectClientID string `json:"connect_client_id" max:"100" pattern:"^(|ca_[A-Za-z0-9]+)$" doc:"Connect OAuth client id (ca_…, Stripe Dashboard → Connect → Onboarding options → OAuth): merchants link their EXISTING Stripe account with it (C-15). Register the redirect <return_base_url>/public/v1/payments/stripe/oauth there."`
 }
 
 // Configured reports whether the platform Stripe account has the keys Flow B needs: the secret key (accounts, Checkout
@@ -219,102 +220,24 @@ func anyList(ss []string) []any {
 // value is sealed (sealLayer), so a valid key is never refused because sealing made it longer (2026-12-05 review).
 const maxSecretLen = 4096
 
-func secret(desc string) map[string]any {
-	return map[string]any{"type": "string", "maxLength": vault.SealedLen(maxSecretLen), "writeOnly": true, "format": "password",
-		"description": desc + fmt.Sprintf(" (at most %d characters; stored sealed)", maxSecretLen)}
-}
-
-func str(maxLen int, desc string) map[string]any {
-	return map[string]any{"type": "string", "maxLength": maxLen, "description": desc}
-}
-
 // descriptorPattern allows at most 12 digits, so a card number (13–19 digits) can never be stored as a
 // descriptor (ADR-0021 Confirmation: settings schemas reject card-like values).
 const descriptorPattern = `^[^0-9<>'"*\\]*(?:[0-9][^0-9<>'"*\\]*){0,12}$`
 
-func settingsSchema() map[string]any {
-	return map[string]any{
-		"type": "object", "additionalProperties": false,
-		"properties": map[string]any{
-			"providers_enabled": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 8,
-				"items":       map[string]any{"type": "string", "enum": anyList(knownProviders())},
-				"description": "Payment providers this workspace takes online payments with. Only providers the workspace's country pack offers can be used (Bangladesh: bkash, plus sslcommerz for cards only while the operator's card contingency switch payments.bd_card_contingency is on; elsewhere: stripe). Unset = the country pack's defaults (Bangladesh: bkash; elsewhere none until Stripe is connected). A provider also needs its credentials (or simulator mode) to be ready. Cash on delivery needs no provider. Nagad is not offered to shoppers: it collects Owletly's own subscriptions only."},
-			"attempt_ttl_minutes": map[string]any{"type": "integer", "minimum": 5, "maximum": 1440,
-				"description": "Minutes a shopper has to finish paying before the attempt expires (the hosted page is closed where the provider allows it)."},
-			"platform_fee_bps": map[string]any{"type": "integer", "minimum": 0, "maximum": 0,
-				"description": PlatformFeeRule},
-			"statement_descriptor": map[string]any{"type": "string", "maxLength": 22, "pattern": descriptorPattern,
-				"description": "Short merchant name shown on the hosted payment page (≤ 22 characters, at least one letter; never a card-like number)."},
-			"return_base_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s]+)$", "maxLength": 300,
-				"description": "Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page (also the Stripe OAuth redirect and the SSLCommerz IPN). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator-only."},
-			"connect_return_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s]+)$", "maxLength": 500,
-				"description": "Where a merchant lands after Stripe Connect onboarding (the console's payments page). Empty = <console>/payments/providers, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development). Operator-only."},
-			"credentials": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "The merchant's own provider credentials (write-only; masked in every response).",
-				"properties": map[string]any{
-					"bkash": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-						"app_key":    secret("bKash tokenized checkout app key"),
-						"app_secret": secret("bKash tokenized checkout app secret"),
-						"username":   str(200, "bKash merchant API username"),
-						"password":   secret("bKash merchant API password"),
-						"base_url": map[string]any{"type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 300,
-							"description": "bKash endpoint override (operator-only; default: sandbox in test mode, production in live mode)."},
-						"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
-							"description": "test = bKash sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
-						"api_version": map[string]any{"type": "string", "enum": anyList(append([]string{""}, payment.BkashAPIVersions()...)),
-							"description": "bKash tokenized checkout API (operator-only platform setting): v1.2.0-beta (default; empty = it) or v2 (Auth & Capture, Void, Refund Status). v2 was written from bKash's public documentation and has NOT been run against bKash's v2 sandbox yet: keep v1.2.0-beta until the run in kb/runbooks/accounts-and-secrets.md has passed. Set it on the global layer for every workspace, or per workspace. It applies to new payments: each payment keeps the API it was made on."},
-						"ipn_topic_arn": map[string]any{"type": "string", "pattern": `^(|arn:aws(-cn)?:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]{1,256})$`, "maxLength": 400,
-							"description": "AWS SNS topic of the bKash Instant Payment Notification (bKash gives it when it sets the IPN up for the merchant wallet, e.g. arn:aws:sns:ap-southeast-1:…:bpt_01…). Only messages SNS signed for this topic are accepted at the workspace's IPN listener; empty = IPN off (payments are still confirmed by the callback and the reconcile pull)."},
-					}},
-					"nagad": map[string]any{"type": "object", "additionalProperties": false,
-						"description": "NOT USED for new payments: Nagad is not offered to shoppers since 2026-12-07 (it collects Owletly's own subscriptions only). Credentials saved before stay stored so Nagad payments and manual refunds started before can finish.",
-						"properties": map[string]any{
-							"merchant_id":          str(40, "Nagad merchant id"),
-							"merchant_number":      str(20, "Nagad merchant wallet number"),
-							"merchant_private_key": secret("Merchant RSA private key (PKCS#8, PEM or base64)"),
-							"pg_public_key":        map[string]any{"type": "string", "maxLength": 4096, "description": "Nagad PG public key (X.509, PEM or base64)"},
-							"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
-								"description": "Nagad endpoint override (operator-only; default: sandbox in test mode, production in live mode)."},
-							"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
-								"description": "test = Nagad sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
-						}},
-					"sslcommerz": map[string]any{"type": "object", "additionalProperties": false,
-						"description": "The merchant's own SSLCommerz store (Visa / Mastercard for Bangladeshi shoppers). Only while the operator has switched the Bangladesh card contingency on (payments.bd_card_contingency). Shoppers pay the merchant on SSLCommerz's hosted page and SSLCommerz settles to the merchant's own bank account under the merchant's own agreement; Owletly never holds the money and takes no cut.",
-						"properties": map[string]any{
-							"store_id":     map[string]any{"type": "string", "maxLength": 30, "pattern": "^[A-Za-z0-9_.\\-]*$", "description": "SSLCommerz store id"},
-							"store_passwd": map[string]any{"type": "string", "maxLength": 1024, "writeOnly": true, "format": "password", "description": "SSLCommerz store password (write-only; masked in every response; stored sealed; at most 30 characters)"},
-							"channels": map[string]any{"type": "string", "enum": []any{ChannelsAuto, ChannelsCards, ChannelsAll},
-								"description": "auto (default) = cards only while Owletly's direct bKash can take payments, every channel of the store (cards and wallets) once it is off; cards = Visa / Mastercard / Amex only; all = every channel the store has at SSLCommerz."},
-							"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
-								"description": "SSLCommerz host override (operator-only; default: sandbox.sslcommerz.com in test mode, securepay.sslcommerz.com in live mode; plain http is refused in live mode)."},
-							"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
-								"description": "test = SSLCommerz sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate; counsel items open)."},
-						}},
-				}},
-			"stripe": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "The Lumetrix Stripe account's settings that are not credentials (Stripe Connect platform for Flow B). GLOBAL layer only; never per workspace. The keys themselves (secret key, publishable key, Connect webhook secret) live in the server environment as OWLETLY_STRIPE_* (deploy/prod/.env, D-1676) and the mode follows the key; they are never settings.",
-				"properties": map[string]any{
-					"api_version":       map[string]any{"type": "string", "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2}(\\.[a-z]+)?)$", "description": "Stripe-Version override (empty = the adapter's pinned version)"},
-					"base_url":          map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300, "description": "API endpoint override (Stripe mock servers in tests); empty = api.stripe.com"},
-					"connect_client_id": map[string]any{"type": "string", "pattern": "^(|ca_[A-Za-z0-9]+)$", "maxLength": 100, "description": "Connect OAuth client id (ca_…, Stripe Dashboard → Connect → Onboarding options → OAuth): merchants link their EXISTING Stripe account with it (C-15). Register the redirect <return_base_url>/public/v1/payments/stripe/oauth there."},
-				}},
-		},
-	}
-}
-
-func settingsDefaults() map[string]any {
-	return map[string]any{
-		"attempt_ttl_minutes":  30,
-		"platform_fee_bps":     0,
-		"statement_descriptor": "",
-		"return_base_url":      "", // derived from the deployment (publicURLs, BUG-0464)
-		"connect_return_url":   "",
-		"credentials":          map[string]any{},
-		"stripe":               map[string]any{},
-	}
-}
-
 var hasLetter = regexp.MustCompile(`[A-Za-z]`)
+
+// settingsSpec is the manifest's settings: Settings, with what the code computes: the providers the country packs know,
+// the bKash API versions, the sealed length of a secret, the descriptor pattern and the platform-fee rule.
+func settingsSpec() module.SettingsSpec {
+	sealed := map[string]any{"maxLength": vault.SealedLen(maxSecretLen)}
+	return module.SettingsOf[Settings](
+		settings.Merge("providers_enabled[]", map[string]any{"enum": anyList(knownProviders())}),
+		settings.Merge("platform_fee_bps", map[string]any{"description": PlatformFeeRule}),
+		settings.Merge("statement_descriptor", map[string]any{"pattern": descriptorPattern}),
+		settings.Merge("credentials.bkash.app_key", sealed), settings.Merge("credentials.bkash.app_secret", sealed),
+		settings.Merge("credentials.bkash.password", sealed), settings.Merge("credentials.nagad.merchant_private_key", sealed),
+		settings.Merge("credentials.bkash.api_version", map[string]any{"enum": anyList(append([]string{""}, payment.BkashAPIVersions()...))}))
+}
 
 // PlatformFeeRule is why platform_fee_bps is capped at 0 (founders' rule D-587, 2026-12-03). The ops console shows it
 // as the setting's description; the settings store's JSON Schema (maximum 0) refuses any other value on every write

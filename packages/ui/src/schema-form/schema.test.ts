@@ -17,7 +17,7 @@ import {
 } from './schema'
 import { attachErrors, fieldErrorsToPointers, renderedPointers } from './useSchemaForm'
 
-/** The shape of billing.plans (services/core/internal/modules/billing/settings.go planSchema), trimmed. */
+/** The shape of billing.plans (services/core/internal/modules/billing/settings.go, the Plans field and Plan type), trimmed. */
 const plansSchema: JSONSchema = {
   type: 'object',
   properties: {

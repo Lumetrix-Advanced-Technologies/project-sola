@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 func TestManifestIsValid(t *testing.T) {
@@ -624,16 +625,16 @@ func TestSeedIDsAreDeterministic(t *testing.T) {
 	if SeedLinkID(tn, "a") != SeedLinkID(tn, "a") || SeedLinkID(tn, "a") == SeedLinkID(tn, "b") || SeedLinkID(tn, "a") == SeedLinkID(uuid.New(), "a") {
 		t.Fatal("seed link ids must be a pure function of (tenant, key)")
 	}
-	if got := demoPhone(7); got != "+8801711500007" {
-		t.Errorf("demoPhone(7) = %s", got)
+	if got := seed.Phone(7); got != "+8801711500007" {
+		t.Errorf("seed.Phone(7) = %s", got)
 	}
-	if got := demoPhone(2); got != "+8801811500002" {
-		t.Errorf("demoPhone(2) = %s", got)
+	if got := seed.Phone(2); got != "+8801811500002" {
+		t.Errorf("seed.Phone(2) = %s", got)
 	}
-	if got := demoPhone(13); got != "+8801711500013" {
-		t.Errorf("demoPhone(13) = %s", got)
+	if got := seed.Phone(13); got != "+8801711500013" {
+		t.Errorf("seed.Phone(13) = %s", got)
 	}
-	if _, err := contracts.NormalizePhone(demoPhone(35)); err != nil {
+	if _, err := contracts.NormalizePhone(seed.Phone(35)); err != nil {
 		t.Errorf("demo phone is not a valid BD number: %v", err)
 	}
 }

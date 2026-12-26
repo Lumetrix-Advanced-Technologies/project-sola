@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (`owletly seed`, idempotent).
@@ -41,12 +42,6 @@ var seedNS = uuid.MustParse("5e1d5eed-0000-5000-8000-0000005e1d00")
 
 func seedID(tenantID uuid.UUID, parts ...any) uuid.UUID {
 	return uuid.NewSHA1(seedNS, []byte(fmt.Sprint(append([]any{tenantID.String()}, parts...)...)))
-}
-
-// seedPhone is crm's coordination phone of demo contact n (crm.md §4.1).
-func seedPhone(n int) string {
-	ops := []string{"17", "18", "19", "15", "16", "13"}
-	return fmt.Sprintf("+880%s115000%02d", ops[(n-1)%len(ops)], n)
 }
 
 var (
@@ -85,7 +80,7 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 	}
 	seeded := 0
 	for _, n := range append(append([]int{}, seedRegular...), append(seedRisky, seedPrank)...) {
-		c, err := contacts.FindByPhone(ctx, tenantID, seedPhone(n))
+		c, err := contacts.FindByPhone(ctx, tenantID, seed.Phone(n))
 		if err != nil {
 			continue // crm seed without this contact
 		}
@@ -151,7 +146,7 @@ func (s *service) seedNetwork(ctx context.Context, tenantID uuid.UUID) error {
 	day := 24 * time.Hour
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		rec := func(n, merchant, i int, outcome string, ago time.Duration) error {
-			h := s.phoneKey(seedPhone(n))
+			h := s.phoneKey(seed.Phone(n))
 			key := hmacHex(pepper, fmt.Sprintf("seed-network:%d:%d:%d", n, merchant, i))
 			_, err := s.st.netRecordOutcome(ctx, tx, seedID(uuid.Nil, "net", n, merchant, i), key, h, seedMerchant(pepper, merchant), outcome, now.Add(-ago))
 			return err
@@ -186,7 +181,7 @@ func (s *service) seedNetwork(ctx context.Context, tenantID uuid.UUID) error {
 		// velocity: contact 34 ordered at two other merchants in the last day
 		for j := 0; j < 3; j++ {
 			key := hmacHex(pepper, fmt.Sprintf("seed-network-order:34:%d", j))
-			if _, err := s.st.netRecordOrder(ctx, tx, seedID(uuid.Nil, "netorder", j), key, s.phoneKey(seedPhone(34)),
+			if _, err := s.st.netRecordOrder(ctx, tx, seedID(uuid.Nil, "netorder", j), key, s.phoneKey(seed.Phone(34)),
 				seedMerchant(pepper, 1+j%2), now.Add(-time.Duration(2+5*j)*time.Hour)); err != nil {
 				return err
 			}
@@ -199,7 +194,7 @@ func (s *service) seedNetwork(ctx context.Context, tenantID uuid.UUID) error {
 		tele[seedPrank] = [3][2]int{{0, 4}, {0, 3}, {0, 2}}
 		for n, per := range tele {
 			for i, p := range courierProviders {
-				if err := s.st.putHistory(ctx, tx, tenantID, seedID(tenantID, "courier", n, p), s.phoneKey(seedPhone(n)),
+				if err := s.st.putHistory(ctx, tx, tenantID, seedID(tenantID, "courier", n, p), s.phoneKey(seed.Phone(n)),
 					cachedHistory{Provider: p, Delivered: per[i][0], Returned: per[i][1], FetchedAt: now}); err != nil {
 					return err
 				}
@@ -207,7 +202,7 @@ func (s *service) seedNetwork(ctx context.Context, tenantID uuid.UUID) error {
 		}
 		// contact 40: verified reports from two merchants (evidence: their refusals above)
 		for j := 1; j <= 2; j++ {
-			if _, err := s.st.netBlacklistAdd(ctx, tx, seedID(uuid.Nil, "netreport", j), s.phoneKey(seedPhone(seedPrank)), seedMerchant(pepper, j),
+			if _, err := s.st.netBlacklistAdd(ctx, tx, seedID(uuid.Nil, "netreport", j), s.phoneKey(seed.Phone(seedPrank)), seedMerchant(pepper, j),
 				hmacHex(pepper, fmt.Sprintf("seed-network:%d:%d:%d", seedPrank, j, 30+j-1)), "fake_order", true, "evidence",
 				now.Add(-time.Duration(3+j)*day), now.Add(300*day), true); err != nil {
 				return err
@@ -633,7 +628,7 @@ func (s *service) seedParcel(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 
 // seedOwnReport: Dhaka Threads reported one of its risky customers (verified by the refusal).
 func (s *service) seedOwnReport(ctx context.Context, tenantID uuid.UUID, contacts contracts.Contacts, orders contracts.Orders) error {
-	c, err := contacts.FindByPhone(ctx, tenantID, seedPhone(16))
+	c, err := contacts.FindByPhone(ctx, tenantID, seed.Phone(16))
 	if err != nil {
 		return nil
 	}

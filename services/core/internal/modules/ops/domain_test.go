@@ -66,7 +66,7 @@ func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 }
 
 func TestSettingsSchemaRejects(t *testing.T) {
-	sch := jsonschemax.MustCompile("ops", settingsSchema)
+	sch := jsonschemax.MustCompile("ops", New().Manifest().Settings.Schema)
 	bad := []map[string]any{
 		{"audit_retention_days": 5},
 		{"audit_retention_days": 365}, // BUG-0132: below the 7-year floor
@@ -79,7 +79,7 @@ func TestSettingsSchemaRejects(t *testing.T) {
 		{"secret_mask_visible_chars": 5},
 	}
 	for _, b := range bad {
-		doc := mergeInto(settingsDefaults, b)
+		doc := mergeInto(New().Manifest().Settings.Defaults, b)
 		err := sch.Validate(doc)
 		if err == nil {
 			t.Errorf("accepted %v", b)
@@ -89,7 +89,7 @@ func TestSettingsSchemaRejects(t *testing.T) {
 			t.Errorf("%v: no field errors", b)
 		}
 	}
-	ok := mergeInto(settingsDefaults, map[string]any{"maintenance_until": "2026-11-22T03:00:00+06:00", "maintenance_mode": true})
+	ok := mergeInto(New().Manifest().Settings.Defaults, map[string]any{"maintenance_until": "2026-11-22T03:00:00+06:00", "maintenance_mode": true})
 	if err := sch.Validate(ok); err != nil {
 		t.Fatalf("valid doc rejected: %v", err)
 	}

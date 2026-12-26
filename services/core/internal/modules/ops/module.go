@@ -66,7 +66,7 @@ func (m *Module) Manifest() module.Manifest {
 		Tier:        module.TierPlatform,
 		DependsOn:   []string{"identity"},
 		Permissions: permissions,
-		Settings:    module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
+		Settings:    module.SettingsOf[Settings](settingsOptions...),
 		Flags: []module.FlagSpec{
 			{Key: FlagTenantDataViewEvents, Description: "Publish ops.tenant_data.viewed for audited operator reads of tenant data (the audit row is always written while audit_tenant_data_reads is on)", Default: true},
 			{Key: FlagIncidentTimelineSync, Description: "Append kill-switch engage/release notes to the linked incident's timeline", Default: true},

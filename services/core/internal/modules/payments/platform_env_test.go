@@ -43,7 +43,7 @@ func TestApplyPlatformStripe(t *testing.T) {
 // The keys are no settings: the settings document never carries them (json "-"), so neither a settings read nor the
 // ops settings editor can show or store one; the schema has no such property either.
 func TestStripeKeysAreNotSettings(t *testing.T) {
-	props := settingsSchema()["properties"].(map[string]any)["stripe"].(map[string]any)["properties"].(map[string]any)
+	props := settingsSpec().Schema["properties"].(map[string]any)["stripe"].(map[string]any)["properties"].(map[string]any)
 	for _, k := range []string{"secret_key", "publishable_key", "connect_webhook_secret", "mode"} {
 		if _, ok := props[k]; ok {
 			t.Errorf("stripe.%s is still a setting", k)
@@ -54,7 +54,7 @@ func TestStripeKeysAreNotSettings(t *testing.T) {
 			t.Errorf("stripe.%s went missing", k)
 		}
 	}
-	if d := settingsDefaults()["stripe"].(map[string]any); len(d) != 0 {
+	if d := settingsSpec().Defaults["stripe"].(map[string]any); len(d) != 0 {
 		t.Errorf("stripe defaults carry %v", d)
 	}
 }
