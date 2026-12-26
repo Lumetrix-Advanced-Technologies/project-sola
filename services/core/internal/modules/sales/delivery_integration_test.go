@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestMarkDeliveredRecordsTheCourierCollection (BUG-1010): shield delivers an order through contracts.OrderDelivery
@@ -36,9 +37,7 @@ func TestMarkDeliveredRecordsTheCourierCollection(t *testing.T) {
 	delivered := func(o contracts.OrderSnapshot, collected *int64) (contracts.OrderSnapshot, any) {
 		t.Helper()
 		snap, err := od.MarkDelivered(ctx, h.env.Tenant, o.ID, collected, "shield: delivered by steadfast")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		evs := h.events(t, o.ID.String())
 		last := evs[len(evs)-1]
 		if snap.Status != contracts.StatusDelivered || last.Type != "sales.order.delivered" {
@@ -78,12 +77,9 @@ func TestMarkDeliveredRecordsTheCourierCollection(t *testing.T) {
 	// a platform-collected marketplace order: the channel collects, never the merchant's courier
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, importInput(uuid.New(), "DZ-1010",
 		contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := orders.Transition(ctx, h.env.Tenant, res.Order.ID, contracts.StatusDispatched, "shipped by daraz"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = orders.Transition(ctx, h.env.Tenant, res.Order.ID, contracts.StatusDispatched, "shipped by daraz")
+	must.NoErr(t, err)
 	if _, ev := delivered(res.Order, cod(256000)); ev != float64(0) || h.get(t, res.Order.ID).CODCollectedMinor != 0 {
 		t.Fatalf("platform-collected order: event %v", ev)
 	}

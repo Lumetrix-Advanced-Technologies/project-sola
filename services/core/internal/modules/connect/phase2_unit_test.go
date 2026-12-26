@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The last unit's tie-break (P2g): the earlier channel order time wins; an exact tie goes to the fixed channel order
@@ -53,17 +54,14 @@ func TestLocationConflicts(t *testing.T) {
 	if err := ok(SettingsPatch{LocationMap: m(map[string]uuid.UUID{"L1": w1}), DefaultLocationID: str("L2"), WarehouseID: &w1}); !hasField(err, "default_location_id", "duplicate_warehouse") {
 		t.Fatalf("a default location showing a mapped warehouse: %v", err)
 	}
-	if err := ok(SettingsPatch{LocationMap: m(map[string]uuid.UUID{"L1": w1}), DefaultLocationID: str("L2"), WarehouseID: &w2}); err != nil {
-		t.Fatalf("a valid default location: %v", err)
-	}
+	must.NoErr(t, ok(SettingsPatch{LocationMap: m(map[string]uuid.UUID{"L1": w1}), DefaultLocationID: str("L2"), WarehouseID: &w2}), "a valid default location")
 	if err := ok(SettingsPatch{AutoOrderSuppliers: &[]string{"x"}}); !hasField(err, "auto_order_suppliers", "unsupported") {
 		t.Fatalf("trusted suppliers on a store: %v", err)
 	}
 	// settings untouched by locations do not re-check them (a stored set-up never blocks a name change)
 	bad := ConnSettings{LocationMap: map[string]uuid.UUID{"L1": w1, "L2": w1}}
-	if _, err := (SettingsPatch{DisplayName: str("x")}).apply(bad, prof); err != nil {
-		t.Fatalf("an unrelated patch was refused: %v", err)
-	}
+	_, err := (SettingsPatch{DisplayName: str("x")}).apply(bad, prof)
+	must.NoErr(t, err, "an unrelated patch was refused")
 }
 
 func hasField(err error, field, code string) bool {

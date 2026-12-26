@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // R17 (shield review 2026-11-27): the bKash id_token cache was keyed by base URL + app_key only, so
@@ -43,9 +44,8 @@ func TestBkashTokenCacheRequiresTheFullCredentials(t *testing.T) {
 	req := PaymentRequest{IdempotencyKey: "o:advance:1:bkash", MerchantRef: "DT-1-ADV1", AmountMinor: 12000, Currency: "BDT",
 		CallbackURL: "https://core.example/hooks/shield/bkash/callback"}
 	owner := build(t, "bkash", map[string]string{"app_key": "shared-ak", "app_secret": "as-a", "username": "merchant-a", "password": "pw-a", "base_url": srv.URL})
-	if _, err := owner.CreatePayment(ctx, req); err != nil {
-		t.Fatalf("owner: %v", err)
-	}
+	_, err := owner.CreatePayment(ctx, req)
+	must.NoErr(t, err, "owner")
 	intruder := build(t, "bkash", map[string]string{"app_key": "shared-ak", "app_secret": "guess", "username": "merchant-b", "password": "guess", "base_url": srv.URL})
 	if p, err := intruder.CreatePayment(ctx, req); err == nil {
 		t.Fatalf("wrong credentials reused the cached token: payment %+v (grants %d)", p, grants)

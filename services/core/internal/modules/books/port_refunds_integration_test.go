@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // contracts.PaymentRefunds (connect, 2026-12-04): a channel paid back money it had collected for an order. The refund
@@ -27,18 +28,14 @@ func TestRefundRecordedPayment(t *testing.T) {
 	order := uuid.New()
 	paid, err := p.RecordPayment(e.ctx, e.Tenant, contracts.PaymentInput{OrderID: &order, Amount: money.BDT(256000), Method: contracts.PayPlatform,
 		Reference: "shopify:SH-1", AccountCode: "1158.0009"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if e.balance(t, "1158.0009", Date{}) != 256000 || e.balance(t, "2310", Date{}) != 256000 {
 		t.Fatal("setup: the channel payment is not on the clearing account")
 	}
 	in := contracts.RecordedRefundInput{Method: contracts.PayPlatform, Reference: "shopify:SH-1", RefundReference: "shopify:SH-1:refund",
 		Reason: "paid back to the buyer by shopify"}
 	ref, err := p.RefundRecordedPayment(e.ctx, e.Tenant, in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ref.ID == paid.ID || ref.Amount.Minor != 256000 {
 		t.Fatalf("refund %+v", ref)
 	}
@@ -71,9 +68,7 @@ func TestRefundRecordedPayment(t *testing.T) {
 	// a partial refund in another currency is refused; a partial one in the payment's currency is taken
 	paid2, err := p.RecordPayment(e.ctx, e.Tenant, contracts.PaymentInput{OrderID: &order, Amount: money.BDT(10000), Method: contracts.PayPlatform,
 		Reference: "shopify:SH-2", AccountCode: "1158.0009"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := p.RefundRecordedPayment(e.ctx, e.Tenant, contracts.RecordedRefundInput{Method: contracts.PayPlatform, Reference: "shopify:SH-2",
 		RefundReference: "shopify:SH-2:r", Amount: money.New(100, "USD")}); err == nil {
 		t.Fatal("a refund in another currency")

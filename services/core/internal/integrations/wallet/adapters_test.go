@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func build(t *testing.T, name string, creds map[string]string) Provider {
@@ -156,14 +157,10 @@ func TestNagadAdapter(t *testing.T) {
 	open := func(sens, sig string) map[string]string {
 		enc, _ := base64.StdEncoding.DecodeString(sens)
 		plain, err := rsa.DecryptPKCS1v15(rand.Reader, pgKey, enc)
-		if err != nil {
-			t.Fatalf("nagad cannot decrypt: %v", err)
-		}
+		must.NoErr(t, err, "nagad cannot decrypt")
 		s, _ := base64.StdEncoding.DecodeString(sig)
 		sum := sha256.Sum256(plain)
-		if err := rsa.VerifyPKCS1v15(&merchantKey.PublicKey, crypto.SHA256, sum[:], s); err != nil {
-			t.Fatalf("bad merchant signature: %v", err)
-		}
+		must.NoErr(t, rsa.VerifyPKCS1v15(&merchantKey.PublicKey, crypto.SHA256, sum[:], s), "bad merchant signature")
 		var m map[string]string
 		_ = json.Unmarshal(plain, &m)
 		return m
@@ -258,9 +255,7 @@ func TestWalletSimulatorLosesTheRefundAnswer(t *testing.T) {
 	s := NewSimulator(ikit.Config{Name: "bkash", Clock: clk, WebhookSecret: "sec"})
 	ctx := context.Background()
 	p, err := s.CreatePayment(ctx, PaymentRequest{IdempotencyKey: "k1", AmountMinor: 12000, PayerPhone: "+8801711000003", CallbackURL: "https://x/cb"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := s.ExecutePayment(ctx, p.ID); err != nil {
 		t.Fatal(err)
 	}

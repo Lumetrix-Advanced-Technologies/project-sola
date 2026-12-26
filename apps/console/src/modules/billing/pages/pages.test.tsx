@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Invoice, Plan, Subscription } from '@owletly/sdk/modules/billing'
-import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { BillingBanner } from '../components/BillingBanner'
 import { Component as Billing } from './Billing'
 import { Component as Plans } from './Plans'
@@ -75,7 +75,6 @@ const plans: Plan[] = [
   { code: 'scale', name: 'Owletly suite: Scale', amount: { minor: 1499000, currency: 'BDT' }, interval: 'month', trial_days: 0, placeholder: false, current: false, pending: false, entitlements: { plan: 'scale', status: 'active', modules: ['books', 'shield'], limits: { seats: 20 } } },
 ]
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const ACCOUNTANT = { roles: ['accountant'], permissions: ['*.read', 'books.*'] }
 const AGENT = { roles: ['agent'], permissions: ['*.read'] }
 

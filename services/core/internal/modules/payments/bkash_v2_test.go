@@ -29,6 +29,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0501: bKash's API v2 in the payments module. The API is a platform setting (credentials.bkash.api_version,
@@ -243,9 +244,7 @@ func (f *fakeSNS) sign(t *testing.T, key *rsa.PrivateKey, m map[string]string) [
 	}
 	d := sha1.Sum([]byte(b.String())) //nolint:gosec // SNS SignatureVersion 1
 	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA1, d[:])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m["Signature"] = base64.StdEncoding.EncodeToString(sig)
 	out, _ := json.Marshal(m)
 	return out
@@ -334,9 +333,7 @@ func TestBkashV2LiveCheckoutAndIPN(t *testing.T) {
 	// whether bKash names it paymentID (documented) or paymentId (v2's answers' spelling)
 	for i, param := range []string{"paymentID", "paymentId"} {
 		b, err := h.port.CreatePayment(h.ctx, bd, h.request(int64(10000+i), "BDT", "bkash"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		bref := h.attempt(t, bd, b.ID).ProviderRef
 		fake.mu.Lock()
 		fake.approved[bref] = true

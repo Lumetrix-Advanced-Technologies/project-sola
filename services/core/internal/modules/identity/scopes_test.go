@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestNormalizeScopes(t *testing.T) {
@@ -113,12 +114,10 @@ func TestAPIKeyScopesAreEnforced(t *testing.T) {
 
 	// keys created before scopes existed keep full scope (migration default); simulate one
 	legacy := mk("legacy", []string{"owner"}, []string{"read"})
-	if err := env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
 		_, err := tx.Exec(context.Background(), `UPDATE identity.api_keys SET scopes='{read,write,mcp:read,mcp:write,webhooks:manage}' WHERE id=$1`, legacy.APIKey.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	_ = env.Deps.Cache.Del(context.Background(), "identity:apikey:"+auth.HashAPIKey(legacy.Secret))
 	m = testkit.JSON[me](t, env.Do(t, "GET", "/v1/identity/me", legacy.Secret, nil))
 	if !slices.Equal(m.Permissions, []string{"*"}) {
@@ -127,9 +126,7 @@ func TestAPIKeyScopesAreEnforced(t *testing.T) {
 
 	// the MCP authenticator: scopes + role permissions narrowed to the creator's
 	authn, err := ports.Get[httpx.Authenticator](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sa, ok := authn.(scopedAuthn)
 	if !ok {
 		t.Fatal("identity's authenticator does not offer AuthenticateAPIKeyScopes")
@@ -184,9 +181,7 @@ func TestAPIKeyCreatorRBAC(t *testing.T) {
 func mustScoped(t *testing.T, env *testkit.Env) scopedAuthn {
 	t.Helper()
 	authn, err := ports.Get[httpx.Authenticator](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return authn.(scopedAuthn)
 }
 
@@ -253,13 +248,11 @@ func TestAPIKeySecretIsNotKeptForReplay(t *testing.T) {
 	testkit.Status(t, env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@dhakathreads.test", "password": pw},
 		"Idempotency-Key", "login-once-1"), 200)
 	var leaked int
-	if err := env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.idempotency_keys WHERE response_body IS NOT NULL AND
 			(position(convert_to($1, 'UTF8') IN response_body) > 0 OR position(convert_to('"access_token":"', 'UTF8') IN response_body) > 0)`,
 			key.Secret).Scan(&leaked)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if leaked != 0 {
 		t.Fatalf("%d idempotency rows hold a secret", leaked)
 	}

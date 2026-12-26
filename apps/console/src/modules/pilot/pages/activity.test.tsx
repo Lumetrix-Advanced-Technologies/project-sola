@@ -2,10 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { PilotProposal, PilotProposals, PilotShadow } from '@owletly/sdk/modules/pilot'
-import { fakeApi, me, renderAt } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt } from '../../../test/harness'
 import { Component as Activity } from './Activity'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 const proposal = (over: Partial<PilotProposal> = {}): PilotProposal => ({
   id: 'p1',

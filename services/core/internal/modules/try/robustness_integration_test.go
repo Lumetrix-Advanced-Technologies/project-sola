@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // jobStatuses lists the statuses of the jobs of a kind.
@@ -23,9 +24,7 @@ func (h *harness) jobStatuses(t *testing.T, kind string) []string {
 		out, err = db.All(context.Background(), tx, db.Column[string], `SELECT status FROM platform.jobs WHERE kind = $1 ORDER BY created_at, id`, kind)
 		return err
 	})
-	if err != nil {
-		t.Fatalf("jobs: %v", err)
-	}
+	must.NoErr(t, err, "jobs")
 	return out
 }
 
@@ -34,13 +33,10 @@ func (h *harness) owner(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatalf("owner connection: %v", err)
-	}
+	must.NoErr(t, err, "owner connection")
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, sql, args...); err != nil {
-		t.Fatalf("owner sql: %v", err)
-	}
+	_, err = conn.Exec(ctx, sql, args...)
+	must.NoErr(t, err, "owner sql")
 }
 
 func TestValidateJobSurvivesDeletedAsset(t *testing.T) {
@@ -68,9 +64,8 @@ func TestJobsRejectMalformedPayloads(t *testing.T) {
 		{Kind: try.JobValidateAsset, Payload: []byte(`{"asset_id": "` + uuid.NewString() + `"}`)}, // no tenant
 		{Kind: try.JobMaintenance, Payload: []byte(`{}`)},                                         // no tenant
 	} {
-		if _, err := h.env.Deps.Jobs.Enqueue(ctx, j); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.env.Deps.Jobs.Enqueue(ctx, j)
+		must.NoErr(t, err)
 	}
 	h.env.RunJobs(t, try.JobValidateAsset, try.JobMaintenance)
 	for _, kind := range []string{try.JobValidateAsset, try.JobMaintenance} {

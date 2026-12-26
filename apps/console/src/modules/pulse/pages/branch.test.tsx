@@ -1,12 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, me, renderAt, type Handler } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { CTG, MAIN } from '../../stock/test/branches'
 import { Component as Orders } from './Orders'
 import { Component as Overview } from './Overview'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 const row = (over: Record<string, unknown>) => ({
   order_id: 'o1',

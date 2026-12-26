@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const appSecret = "app-secret-1"
@@ -29,8 +30,7 @@ const appSecret = "app-secret-1"
 func (h *harness) connect(t *testing.T, ch, account string) {
 	t.Helper()
 	h.setMetaApp(t, "1234567890", appSecret, "vt-tenant")
-	rec := h.env.Do(t, "POST", "/v1/closer/channel-accounts", h.env.Token(t, "admin"), map[string]any{"channel": ch, "account_id": account, "name": "Shop " + ch})
-	testkit.Status(t, rec, 201)
+	h.env.Expect(t, "POST", "/v1/closer/channel-accounts", h.env.Token(t, "admin"), map[string]any{"channel": ch, "account_id": account, "name": "Shop " + ch}, 201)
 }
 
 func postHook(t *testing.T, h *harness, path string, body []byte, hdr http.Header) *httptest.ResponseRecorder {
@@ -66,13 +66,9 @@ func (h *harness) inbound(t *testing.T, in channel.Inbound) closer.HookResult {
 func (h *harness) hubSim(t *testing.T, ch string) *channel.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Channel(ch, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sim, err := channel.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return sim
 }
 
@@ -90,8 +86,7 @@ func TestMetaWebhookVerifySignatureDedupeAndAgentJob(t *testing.T) {
 	h := newHarness(t)
 	// subscription handshake: Owletly's token (OWLETLY_META_VERIFY_TOKEN) and the token recorded with a route at connect time
 	h.setMetaApp(t, "1234567890", appSecret, "vt-global")
-	rec := h.env.Do(t, "GET", "/hooks/closer/meta?hub.mode=subscribe&hub.verify_token=vt-global&hub.challenge=8812", "", nil)
-	testkit.Status(t, rec, 200)
+	rec := h.env.Expect(t, "GET", "/hooks/closer/meta?hub.mode=subscribe&hub.verify_token=vt-global&hub.challenge=8812", "", nil, 200)
 	if rec.Body.String() != "8812" {
 		t.Fatalf("challenge echo: %q", rec.Body.String())
 	}
@@ -269,8 +264,7 @@ func TestInboxOperations(t *testing.T) {
 		t.Fatalf("after human reply: unread=%d autopilot=%v", c.UnreadCount, c.Autopilot)
 	}
 	// assignment and filters
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/assign", sales, map[string]any{"me": true})
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/assign", sales, map[string]any{"me": true}, 200)
 	if l, _ := h.list(t, "?assignee=me", sales); len(l) != 1 || l[0].ID != wa.ID {
 		t.Fatalf("assignee=me: %+v", l)
 	}
@@ -312,10 +306,8 @@ func TestInboxOperations(t *testing.T) {
 	if rec := h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/close", sales, map[string]any{"outcome": "won"}); rec.Code != 422 && rec.Code != 400 {
 		t.Fatalf("bad outcome: %d", rec.Code)
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/reopen", sales, nil)
-	testkit.Status(t, rec, 200)
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/status", sales, map[string]any{"status": "pending"})
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/reopen", sales, nil, 200)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/status", sales, map[string]any{"status": "pending"}, 200)
 	if l, _ := h.list(t, "?status=pending", viewer); len(l) != 1 {
 		t.Fatalf("pending filter: %d", len(l))
 	}
@@ -324,8 +316,7 @@ func TestInboxOperations(t *testing.T) {
 	if c := h.conversation(t, ms.ID); c.Status != closer.StatusOpen || c.UnreadCount != 1 {
 		t.Fatalf("reopen by customer: %+v", c)
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/read", sales, nil)
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/read", sales, nil, 200)
 	if l, _ := h.list(t, "?unread=true", viewer); len(l) != 0 {
 		t.Fatalf("unread after read: %d", len(l))
 	}
@@ -392,14 +383,10 @@ func TestMessengerPort(t *testing.T) {
 	convs, _ := h.list(t, "", h.env.Token(t, "viewer"))
 	contactID := *convs[0].ContactID
 	port, err := ports.Get[contracts.Messenger](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	msg := contracts.Message{Text: "Your order SO-2026-000007 is on its way", Link: "https://track.test/x", IdempotencyKey: "shield:notify:1"}
 	a, err := port.SendToContact(h.ctx, h.env.Tenant, contactID, "", msg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, err := port.SendToContact(h.ctx, h.env.Tenant, contactID, "", msg)
 	if err != nil || b.MessageID != a.MessageID || a.ConversationID != convs[0].ID.String() || a.Channel != contracts.ChannelMessenger {
 		t.Fatalf("idempotent send: %+v vs %+v (%v)", a, b, err)
@@ -417,9 +404,7 @@ func TestMessengerPort(t *testing.T) {
 	}
 	// Private Replies to a comment
 	sm, err := port.ReplyToComment(h.ctx, h.env.Tenant, contracts.ChannelMessenger, "c-123", &contactID, contracts.Message{Text: "Inbox e details pathalam!", IdempotencyKey: "live:c-123"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sent := h.hubSim(t, "messenger").Sent()
 	if last := sent[len(sent)-1]; last.CommentID != "c-123" || sm.ConversationID == "" {
 		t.Fatalf("private reply: %+v", last)
@@ -436,9 +421,8 @@ func TestKilledModuleStillPersistsWebhooks(t *testing.T) {
 	h := newHarness(t)
 	h.connect(t, "messenger", "PAGE-1")
 	tid := h.env.Tenant
-	if _, err := h.env.Deps.Platform.Tenancy.Kill(h.ctx, "closer", &tid, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Platform.Tenancy.Kill(h.ctx, "closer", &tid, "incident", "test")
+	must.NoErr(t, err)
 	if res := h.inbound(t, channel.Inbound{Channel: "messenger", AccountID: "PAGE-1", SenderID: "PSID-K", Text: "A2 koto?"}); res.Stored != 1 {
 		t.Fatalf("killed module dropped a webhook: %+v", res)
 	}
@@ -449,9 +433,8 @@ func TestKilledModuleStillPersistsWebhooks(t *testing.T) {
 	if n := len(h.hubSim(t, "messenger").Sent()); n != 0 {
 		t.Fatalf("the agent answered while killed: %d", n)
 	}
-	if _, err := h.env.Deps.Platform.Tenancy.Revive(h.ctx, "closer", &tid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Platform.Tenancy.Revive(h.ctx, "closer", &tid)
+	must.NoErr(t, err)
 	h.env.Clock.Advance(6 * time.Minute)
 	h.env.RunJobs(t)
 	if sent := h.hubSim(t, "messenger").Sent(); len(sent) != 1 || !strings.Contains(sent[0].Text, "৳1,850") {

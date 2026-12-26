@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // crmDemoPhone is crm's coordination key for demo contact n (crm.md §4.1).
@@ -43,9 +44,7 @@ func seedHarness(t *testing.T) (*harness, module.Seeder) {
 func TestSeederMakesTheDemoTenantLookAlive(t *testing.T) {
 	h, seeder := seedHarness(t)
 	ctx := context.Background()
-	if err := seeder.Seed(ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(ctx, h.env.Deps, h.env.Tenant))
 	// seeding is quiet: no event may reach closer (it would message the demo customers)
 	var events int
 	if err := h.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
@@ -126,9 +125,7 @@ func TestSeederMakesTheDemoTenantLookAlive(t *testing.T) {
 	}
 	// a live seeded campaign can be played by a contact who got a link (the demo works end to end)
 	next, err := h.contacts.FindByPhone(ctx, h.env.Tenant, crmDemoPhone(35))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r := h.mustPlay(h.link(scratch.ID, next.ID).Token); r.Prize == nil {
 		t.Fatalf("play on seeded campaign: %+v", r)
 	}
@@ -142,9 +139,7 @@ func TestSeederIsIdempotent(t *testing.T) {
 		pl := api[page[play.Play]](h, "GET", "/plays?limit=200", nil, 200).Data
 		return fmt.Sprintf("%v %+v plays=%d", ov.Campaigns, ov.Vouchers, len(pl))
 	}
-	if err := seeder.Seed(ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(ctx, h.env.Deps, h.env.Tenant))
 	first := snapshot()
 	for i := 0; i < 2; i++ {
 		if err := seeder.Seed(ctx, h.env.Deps, h.env.Tenant); err != nil {
@@ -156,9 +151,7 @@ func TestSeederIsIdempotent(t *testing.T) {
 	}
 	// a second tenant is seeded independently with its own deterministic ids
 	other := testkit.NewTenant(t, h.env.DB)
-	if err := seeder.Seed(ctx, h.env.Deps, other); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(ctx, h.env.Deps, other))
 	if rec := h.do("GET", "/v1/play/campaigns", h.env.TokenFor(t, other, ids.New(), "owner"), nil); rec.Code != 200 {
 		t.Fatal(rec.Body.String())
 	}
@@ -167,9 +160,7 @@ func TestSeederIsIdempotent(t *testing.T) {
 func TestSeederWaitsForCRM(t *testing.T) {
 	env := testkit.New(t, play.New()) // no contacts port: nothing is seeded, nothing fails
 	m, _ := env.Deps.Platform.Registry.Get("play")
-	if err := m.(module.Seeder).Seed(context.Background(), env.Deps, env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.(module.Seeder).Seed(context.Background(), env.Deps, env.Tenant))
 	rec := env.Do(t, "GET", "/v1/play/campaigns", env.Token(t, "owner"), nil)
 	if got := testkit.StatusJSON[page[campaignView]](t, rec, 200); len(got.Data) != 0 {
 		t.Fatalf("seeded without crm: %d campaigns", len(got.Data))

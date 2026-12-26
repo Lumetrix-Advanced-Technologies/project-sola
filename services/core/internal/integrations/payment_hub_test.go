@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // spyBuilds counts constructions of a live payment adapter registered only for these tests: simulator mode must
@@ -43,9 +44,7 @@ var hubTenant = uuid.MustParse("0192f0aa-0000-7000-8000-0000000000aa")
 func hubPayReq(t *testing.T, ref, cur string) payment.PaymentRequest {
 	t.Helper()
 	k, err := payment.IdempotencyKey(hubTenant, payment.PurposeOrderPrepayment, ref, 1, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return payment.PaymentRequest{IdempotencyKey: k, TenantID: hubTenant, Owner: payment.OwnerPayments,
 		Purpose: payment.PurposeOrderPrepayment, Reference: ref, Amount: money.New(150000, cur),
 		ReturnURL: "https://shop.test/return", CancelURL: "https://shop.test/cancel"}
@@ -171,13 +170,10 @@ func TestHubPaymentSimulatorDeliversToSelf(t *testing.T) {
 	p, _ := h.Payment(payment.NameStripe, nil)
 	sim, _ := payment.AsSimulator(p)
 	a, err := p.CreatePayment(ctx, hubPayReq(t, "hub-2", "AUD"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tok := a.NextAction.URL[strings.Index(a.NextAction.URL, payment.SimPagePath)+len(payment.SimPagePath):]
-	if _, err := sim.Complete(ctx, tok, payment.OutcomeApprove); err != nil {
-		t.Fatal(err)
-	}
+	_, err = sim.Complete(ctx, tok, payment.OutcomeApprove)
+	must.NoErr(t, err)
 	sink.mu.Lock()
 	if len(sink.paths) != 1 || sink.paths[0] != "POST /hooks/payments/simulator" || len(sink.events) != 1 ||
 		sink.events[0].Type != payment.EventPaymentSucceeded || sink.events[0].AttemptID != a.ID {
@@ -217,9 +213,7 @@ func TestHubPaymentSimulatorDeliversToSelf(t *testing.T) {
 	sink.status = 0
 	n := len(sink.paths)
 	sink.mu.Unlock()
-	if err := sim.Redeliver(ctx, sim.Deliveries()[1].ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sim.Redeliver(ctx, sim.Deliveries()[1].ID))
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 	if len(sink.paths) != n+1 {
@@ -251,9 +245,7 @@ func TestHubPaymentSimulatorStateAcrossRestarts(t *testing.T) {
 	p1, _ := h1.Payment(payment.NameStripe, nil)
 	sim, _ := payment.AsSimulator(p1)
 	a, err := p1.CreatePayment(ctx, hubPayReq(t, "hub-restart", "USD"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tok := a.NextAction.URL[strings.Index(a.NextAction.URL, payment.SimPagePath)+len(payment.SimPagePath):]
 	if v, err := sim.Complete(ctx, tok, payment.OutcomeApprove); err != nil || v.Status != payment.StatusCaptured {
 		t.Fatalf("approve %+v %v", v, err)
@@ -261,9 +253,7 @@ func TestHubPaymentSimulatorStateAcrossRestarts(t *testing.T) {
 	if sim.StateFile() != filepath.Join(dir, "payment", payment.NameStripe+".json") {
 		t.Fatalf("state file %q", sim.StateFile())
 	}
-	if err := h1.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h1.Close())
 
 	h2 := NewHub(Options{Mode: config.ModeSimulator, WebhookSecret: hubSecret, SimStateDir: dir})
 	t.Cleanup(func() { _ = h2.Close() })
@@ -272,21 +262,16 @@ func TestHubPaymentSimulatorStateAcrossRestarts(t *testing.T) {
 		t.Fatalf("captured attempt after the restart %+v %v", got, err)
 	}
 	rk, err := payment.IdempotencyKey(hubTenant, payment.PurposeOrderPrepayment, "hub-restart", 1, "refund-1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r, err := p2.Refund(ctx, payment.RefundRequest{PaymentID: a.ID, Amount: money.New(50000, "USD"), IdempotencyKey: rk}); err != nil || r.Status != payment.RefundSucceeded {
 		t.Fatalf("refund after the restart %+v %v", r, err)
 	}
 
 	liveDir := t.TempDir()
 	live := NewHub(Options{Mode: config.ModeLive, SimStateDir: liveDir})
-	if _, err := live.Payment(spyName, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := live.Close(); err != nil {
-		t.Fatal(err)
-	}
+	_, err = live.Payment(spyName, nil)
+	must.NoErr(t, err)
+	must.NoErr(t, live.Close())
 	if entries, _ := os.ReadDir(liveDir); len(entries) != 0 {
 		t.Fatalf("live mode wrote simulator state: %v", entries)
 	}

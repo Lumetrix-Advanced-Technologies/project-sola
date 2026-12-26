@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Bangladesh card contingency (D-585 / D-586, founders 2026-12-03): SSLCommerz on the merchant's own store,
@@ -55,9 +56,7 @@ func TestCardContingencyIsDormantByDefault(t *testing.T) {
 
 	// Bangladesh: listed after bKash, unavailable because the contingency is off; nothing else changed
 	ps, err := h.port.ListProviders(h.ctx, bd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sc, ok := contains(ps, "sslcommerz")
 	if !ok || sc.Available || sc.Enabled || sc.Default || sc.Reason != contracts.PaymentReasonContingencyOff || len(sc.Methods) != 1 ||
 		sc.Methods[0] != "card" || sc.RefundMode != contracts.PaymentRefundModeAPI || ps[0].Name != "bkash" || ps[1].Name != "sslcommerz" {
@@ -209,9 +208,8 @@ func TestCardContingencyOnSimulator(t *testing.T) {
 	if sc, _ = contains(ps, "sslcommerz"); sc.Available || sc.Reason != contracts.PaymentReasonContingencyOff {
 		t.Fatalf("dormant again %+v", sc)
 	}
-	if _, err := h.port.Refund(h.ctx, bd, a.ID, money.New(10000, "BDT"), "goodwill"); err != nil {
-		t.Fatalf("a payment taken under the contingency stays refundable: %v", err)
-	}
+	_, err = h.port.Refund(h.ctx, bd, a.ID, money.New(10000, "BDT"), "goodwill")
+	must.NoErr(t, err, "a payment taken under the contingency stays refundable")
 	// a merchant form round trip that still lists sslcommerz is not refused; the wallets keep working
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"providers_enabled": []string{"bkash", "sslcommerz"}}), 200)
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
@@ -220,9 +218,8 @@ func TestCardContingencyOnSimulator(t *testing.T) {
 		"store_id": "shop02"}}}), 422, "provider_unavailable")
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 		"store_id": nil, "store_passwd": nil}}}), 200) // clearing the store is always allowed
-	if _, err := h.port.CreatePayment(h.ctx, bd, h.request(5000, "BDT", "bkash")); err != nil {
-		t.Fatalf("bKash unaffected: %v", err)
-	}
+	_, err = h.port.CreatePayment(h.ctx, bd, h.request(5000, "BDT", "bkash"))
+	must.NoErr(t, err, "bKash unaffected")
 }
 
 // --- live adapter against a fake SSLCommerz -------------------------------------------------------------------------
@@ -360,10 +357,9 @@ func newSSLLiveHarness(t *testing.T) (*harness, *fakeSSLCommerz, uuid.UUID) {
 	bd := h.tenant(t, "BD")
 	h.setFlag(t, nil, flagContingency, true)
 	// the operator sets the endpoint (base_url is operator-only); the merchant its own store
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
-		"store_id": sslStoreID, "store_passwd": sslPasswd, "base_url": srv.URL, "mode": "test"}}}, "ops"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
+		"store_id": sslStoreID, "store_passwd": sslPasswd, "base_url": srv.URL, "mode": "test"}}}, "ops")
+	must.NoErr(t, err)
 	h.enable(t, bd, "sslcommerz")
 	return h, fake, bd
 }
@@ -405,9 +401,7 @@ func TestSSLCommerzAutoChannelsFollowBkashOnly(t *testing.T) {
 	set := func(t *testing.T, creds map[string]any) { // merges into the workspace layer (Set replaces the whole layer)
 		t.Helper()
 		cur, err := h.env.Deps.Settings.Get(h.ctx, &bd, payments.ModuleID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		have, _ := cur["credentials"].(map[string]any)
 		if have == nil {
 			have = map[string]any{}

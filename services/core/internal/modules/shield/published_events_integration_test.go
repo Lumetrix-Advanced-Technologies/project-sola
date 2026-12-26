@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestVoiceCallScheduledIsPublished (BUG-0424, D-054): every voice call shield schedules publishes
@@ -81,17 +82,15 @@ func TestBlacklistModerationEventsArePublished(t *testing.T) {
 	}
 
 	verified := file("+8801711000424")
-	if _, err := mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &A, map[string]any{"report_id": verified.ID})); err != nil {
-		t.Fatal(err)
-	}
+	_, err := mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &A, map[string]any{"report_id": verified.ID}))
+	must.NoErr(t, err)
 	if ev := one(shield.EvBlacklistVerified); ev["report_id"] != verified.ID.String() || ev["status"] != "verified" || ev["by"] != "ops" {
 		t.Fatalf("blacklist.verified: %v", ev)
 	}
 
 	rejected := file("+8801711000425")
-	if _, err := mod.RunAction(h.ctx, actionCall(shield.ActRejectReport, &A, map[string]any{"report_id": rejected.ID})); err != nil {
-		t.Fatal(err)
-	}
+	_, err = mod.RunAction(h.ctx, actionCall(shield.ActRejectReport, &A, map[string]any{"report_id": rejected.ID}))
+	must.NoErr(t, err)
 	if ev := one(shield.EvBlacklistRejected); ev["report_id"] != rejected.ID.String() || ev["status"] != "rejected" || ev["by"] != "ops" {
 		t.Fatalf("blacklist.rejected: %v", ev)
 	}

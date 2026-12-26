@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (h *harness) get(t *testing.T, id uuid.UUID) sales.Order {
@@ -176,9 +177,7 @@ func TestAutoCancelRechecksUnderLock(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{})
 	res, err := h.env.Deps.Platform.Registry.Invoke(context.Background(),
 		module.ActionCall{Key: sales.ActionCancelStale, TenantID: &tid, Input: raw}, h.env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r := res.(sales.SweepResult)
 	if len(r.Cancelled) != 1 || r.Cancelled[0] != stillStale.Number || len(r.Failed) != 0 {
 		t.Fatalf("sweep cancelled %v (failed %v); want only %s", r.Cancelled, r.Failed, stillStale.Number)
@@ -260,10 +259,9 @@ func TestForcedTerminalStatusSettlesReservation(t *testing.T) {
 	}
 	tid := h.env.Tenant
 	raw, _ := json.Marshal(map[string]any{"order_id": o.ID, "to": "delivered", "reason": "courier portal says delivered"})
-	if _, err := h.env.Deps.Platform.Registry.Invoke(context.Background(),
-		module.ActionCall{Key: sales.ActionForceTransition, TenantID: &tid, Input: raw, Confirm: true}, h.env.Deps.Audit); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Platform.Registry.Invoke(context.Background(),
+		module.ActionCall{Key: sales.ActionForceTransition, TenantID: &tid, Input: raw, Confirm: true}, h.env.Deps.Audit)
+	must.NoErr(t, err)
 	got := h.get(t, o.ID)
 	if got.Status != contracts.StatusDelivered || got.ReservationStatus != "committed" || h.inv.status(ref) != contracts.ReservationCommitted {
 		t.Fatalf("forced delivered: status %s reservation %s / stock %s", got.Status, got.ReservationStatus, h.inv.status(ref))
@@ -334,9 +332,7 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 			WHERE n.nspname = 'sales' AND c.relkind IN ('r','p') ORDER BY c.relname`)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(tables) < 8 {
 		t.Fatalf("expected at least 8 sales tables, found %d", len(tables))
 	}
@@ -348,12 +344,8 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 		}
 		var mine, theirs int
 		q := `SELECT count(*) FROM sales.` + pgx.Identifier{x.name}.Sanitize() // name from pg_class, not user input
-		if err := h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&mine) }); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.env.DB.InTenantReadTx(ctx, other, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&theirs) }); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&mine) }))
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, other, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&theirs) }))
 		if mine == 0 {
 			t.Errorf("sales.%s: fixture wrote no rows for the tenant", x.name)
 		}

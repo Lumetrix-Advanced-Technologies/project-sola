@@ -14,6 +14,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // lastPayload returns the data of the newest outbox event of a type.
@@ -26,9 +27,7 @@ func (e *testEnv) lastPayload(t *testing.T, typ string) map[string]any {
 		t.Fatalf("outbox %s: %v", typ, err)
 	}
 	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &m))
 	return m
 }
 
@@ -36,9 +35,7 @@ func (e *testEnv) lastPayload(t *testing.T, typ string) map[string]any {
 // second tenant sees none of a fully seeded tenant's rows.
 func TestReviewEveryBooksTableIsTenantIsolated(t *testing.T) {
 	e := newTestEnv(t)
-	if err := e.s.seed(e.ctx, e.Tenant); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	must.NoErr(t, e.s.seed(e.ctx, e.Tenant), "seed")
 	// a posting rejection and an order mark so those tables have rows too
 	_, _ = e.s.Post(e.ctx, e.Tenant, PostInput{SourceModule: "pulse", SourceRef: "x:1", Automated: true,
 		Lines: []PostLine{{AccountCode: "9999", Debit: 1}, {AccountCode: "1101", Credit: 1}}})
@@ -46,7 +43,7 @@ func TestReviewEveryBooksTableIsTenantIsolated(t *testing.T) {
 	e.drain(t)
 
 	var tables []string
-	if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 		rows, err := tx.Query(e.ctx, `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
 			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 			WHERE n.nspname = 'books' AND c.relkind IN ('r','p') ORDER BY c.relname`)
@@ -66,9 +63,7 @@ func TestReviewEveryBooksTableIsTenantIsolated(t *testing.T) {
 			tables = append(tables, name)
 		}
 		return rows.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if len(tables) < 18 {
 		t.Fatalf("only %d books tables found: %v", len(tables), tables)
 	}
@@ -80,9 +75,7 @@ func TestReviewEveryBooksTableIsTenantIsolated(t *testing.T) {
 			empty++
 		}
 		var n int
-		if err := e.DB.InTenantReadTx(e.ctx, other, func(tx pgx.Tx) error { return tx.QueryRow(e.ctx, q).Scan(&n) }); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, e.DB.InTenantReadTx(e.ctx, other, func(tx pgx.Tx) error { return tx.QueryRow(e.ctx, q).Scan(&n) }))
 		if n != 0 {
 			t.Errorf("tenant leak: another tenant sees %d rows of books.%s", n, tbl)
 		}
@@ -130,9 +123,7 @@ func TestReviewLockPeriodSerialisesWithConcurrentPosting(t *testing.T) {
 	case <-time.After(400 * time.Millisecond):
 	}
 	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-done)
 	err := <-posted
 	if !apperr.HasCode(err, "period_locked") {
 		t.Fatalf("racing posting: want period_locked, got %v", err)
@@ -222,9 +213,7 @@ func TestReviewCustomerReturnRefundIssuesCreditNote(t *testing.T) {
 	e.drain(t)
 
 	cns, err := e.s.ListInvoices(e.ctx, e.Tenant, InvoiceFilter{Kind: KindOutRefund, Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(cns) != 1 {
 		t.Fatalf("want one credit note for the refund, got %d", len(cns))
 	}
@@ -270,13 +259,10 @@ func TestReviewCustomerReturnRefundIssuesCreditNote(t *testing.T) {
 // currency must be the base currency (BUG: it named the transaction currency next to BDT amounts).
 func TestReviewEntryPostedPayloadCurrencyIsBase(t *testing.T) {
 	e := newTestEnv(t)
-	if err := e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.s.PostManual(e.ctx, e.Tenant, ManualEntryInput{JournalCode: "MISC", Date: NewDate(2026, 11, 10), Currency: "USD",
-		FXRate: Rate(120 * RateScale), Lines: []ManualEntryLine{{AccountCode: "6450", DebitMinor: 1000}, {AccountCode: "1110", CreditMinor: 1000}}}, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"))
+	_, err := e.s.PostManual(e.ctx, e.Tenant, ManualEntryInput{JournalCode: "MISC", Date: NewDate(2026, 11, 10), Currency: "USD",
+		FXRate: Rate(120 * RateScale), Lines: []ManualEntryLine{{AccountCode: "6450", DebitMinor: 1000}, {AccountCode: "1110", CreditMinor: 1000}}}, "")
+	must.NoErr(t, err)
 	p := e.lastPayload(t, EventEntryPosted)
 	lines := p["lines"].([]any)
 	if l0 := lines[0].(map[string]any); l0["debit_minor"].(float64) != 120000 {
@@ -308,9 +294,7 @@ func TestReviewAgedReceivablesAsOfPastDate(t *testing.T) {
 		due  int64
 	}{{"2026-09-30", 0}, {"2026-10-15", 1150000}, {"2026-10-25", 750000}, {"2026-11-12", 0}} {
 		rep, err := e.s.Aged(e.ctx, e.Tenant, "receivable", MustDate(c.asOf))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if rep.TotalMinor != c.due {
 			t.Errorf("aged receivables as of %s: %d, want %d (%+v)", c.asOf, rep.TotalMinor, c.due, rep.Items)
 		}
@@ -323,9 +307,7 @@ func TestReviewInvoiceCannotReturnToDraft(t *testing.T) {
 	e := newTestEnv(t)
 	v, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, PartnerName: "X", Post: true,
 		Lines: []InvoiceLineInput{{Description: "x", Qty: 1_0000, UnitPriceMinor: 1000}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = e.DB.InTenantTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(e.ctx, `UPDATE books.invoices SET state = 'draft' WHERE id = $1`, v.ID)
 		return err
@@ -380,9 +362,7 @@ func TestReviewInboundPaymentReferenceReuse(t *testing.T) {
 func TestReviewForeignCurrencySettlementBooksRealisedFX(t *testing.T) {
 	e := newTestEnv(t)
 	tok := e.Token(t, "accountant")
-	if err := e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"))
 	for _, r := range []map[string]any{{"date": "2026-11-01", "rate": "120"}, {"date": "2026-11-15", "rate": "122"}, {"date": "2026-11-16", "rate": "119"}} {
 		r["from_currency"], r["to_currency"] = "USD", "BDT"
 		testkit.Status(t, e.Do(t, "POST", "/v1/books/fx-rates", tok, r), http.StatusCreated)

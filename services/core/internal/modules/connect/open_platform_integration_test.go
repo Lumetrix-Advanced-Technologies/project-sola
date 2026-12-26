@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- helpers ------------------------------------------------------------------------------------------------------------
@@ -32,17 +33,14 @@ func (w *world) apiKey(name string, roles, scopes []string) string {
 func (w *world) openSettings(values map[string]any) {
 	w.t.Helper()
 	tid := w.tid
-	if _, err := w.env.Deps.Settings.Set(w.ctx, &tid, connect.ModuleID, values, "test"); err != nil {
-		w.t.Fatal(err)
-	}
+	_, err := w.env.Deps.Settings.Set(w.ctx, &tid, connect.ModuleID, values, "test")
+	must.NoErr(w.t, err)
 }
 
 func (w *world) flag(key string, on bool) {
 	w.t.Helper()
 	tid := w.tid
-	if err := w.env.Deps.Flags.Set(w.ctx, &tid, key, on, "test"); err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, w.env.Deps.Flags.Set(w.ctx, &tid, key, on, "test"))
 }
 
 type received struct {
@@ -153,9 +151,7 @@ func TestOpenPlatformWebhooks(t *testing.T) {
 		t.Fatalf("signature: %v (%s)", err, r0.header.Get(connect.WebhookSignatureHeader))
 	}
 	var env0 envelope
-	if err := json.Unmarshal(r0.body, &env0); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(r0.body, &env0))
 	if env0.Type != "stock.product.created" || env0.ID.String() != r0.header.Get(connect.WebhookEventIDHeader) || env0.WorkspaceID != w.tid ||
 		env0.APIVersion != connect.WebhookAPIVersion || env0.Data["product_id"] != pid.String() || env0.Data["sku"] != "WH-1" {
 		t.Fatalf("envelope %+v", env0)
@@ -238,9 +234,7 @@ func TestOpenPlatformWebhooks(t *testing.T) {
 		t.Fatalf("rotated signature %q", sig)
 	}
 	for _, s := range []string{rot.Secret, secret} {
-		if err := connect.VerifyWebhookSignature(s, sig, last.body, 5*time.Minute, w.env.Clock.Now()); err != nil {
-			t.Fatalf("verify after rotation: %v", err)
-		}
+		must.NoErr(t, connect.VerifyWebhookSignature(s, sig, last.body, 5*time.Minute, w.env.Clock.Now()), "verify after rotation")
 	}
 
 	// ops actions: disable, replay

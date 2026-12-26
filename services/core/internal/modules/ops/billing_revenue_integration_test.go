@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // revenueBilling answers Revenue and TaxSummary with canned reports and records the queries it got.
@@ -129,9 +130,7 @@ func TestOpsBillingRevenueAndTaxSummary(t *testing.T) {
 		t.Fatalf("headers %v", rec.Header())
 	}
 	rows, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	kinds := []string{}
 	for _, r := range rows {
 		kinds = append(kinds, r[0])

@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Counter payments end to end (public beta B5, D-1679, D-587): the cashier records the method, the amount and the
@@ -309,9 +310,7 @@ func TestNagadCounterRecordingIsBehindItsFlag(t *testing.T) {
 	}
 
 	tid := w.tid
-	if err := w.env.Deps.Flags.Set(w.ctx, &tid, pos.FlagNagadCounter, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.env.Deps.Flags.Set(w.ctx, &tid, pos.FlagNagadCounter, true, "test"))
 	sale := testkit.JSON[pos.Sale](t, w.call("POST", path, w.owner, body, 201))
 	w.settle()
 	if len(sale.Payments) != 1 || sale.Payments[0].BooksMethod != contracts.PayNagad || w.balance("1151") != 30_000 {
@@ -326,9 +325,7 @@ func TestNagadCounterRecordingIsBehindItsFlag(t *testing.T) {
 	}
 
 	// off again: refused again, the recorded sale stays
-	if err := w.env.Deps.Flags.Set(w.ctx, &tid, pos.FlagNagadCounter, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.env.Deps.Flags.Set(w.ctx, &tid, pos.FlagNagadCounter, false, "test"))
 	body["client_id"], body["payments"] = "ng-2", []any{map[string]any{"method": "merchant_nagad", "amount_minor": 30_000, "reference": "NG0Q9W8E7R"}}
 	w.problem("POST", path, w.owner, body, 422, "method_unavailable")
 	if n := w.count(`SELECT count(*) FROM pos.sales`); n != 1 {

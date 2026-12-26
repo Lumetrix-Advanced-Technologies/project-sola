@@ -50,9 +50,7 @@ func TestIdentityEventsArePublished(t *testing.T) {
 		}
 		return evs[0]
 	}
-	members := testkit.JSON[struct {
-		Data []identity.Member `json:"data"`
-	}](t, env.Do(t, "GET", "/v1/identity/users", s.AccessToken, nil)).Data
+	members := testkit.Data[identity.Member](t, env.Do(t, "GET", "/v1/identity/users", s.AccessToken, nil))
 	if len(members) != 1 {
 		t.Fatalf("members %+v", members)
 	}

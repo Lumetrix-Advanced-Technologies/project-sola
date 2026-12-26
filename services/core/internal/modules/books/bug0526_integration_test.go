@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0526 (S1, 2026-12-02), re-checked 2026-12-07: sales prices an order inside its transaction and asks books for
@@ -28,17 +29,13 @@ func TestTaxRegimeInsideTheOrderTransactionNeedsNoSecondConnection(t *testing.T)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	one, err := db.Open(ctx, testkit.URL(base), db.Options{MaxConns: 1, AppName: "bug0526-test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer one.Close()
 	d := testkit.NewDeps(t, one, testkit.WithModules(mods...))
 	testkit.InitModules(t, d)
 	tenant := testkit.NewTenant(t, base)
 	tr, err := ports.Get[contracts.TaxRegimes](d.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// warm nothing: the settings, flags and tenancy caches are cold, as on the first order after a restart
 	tctx, tcancel := context.WithTimeout(ctx, 5*time.Second)
 	defer tcancel()

@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeWorkspace stands in for identity's contracts.Workspace (embedded: a new method panics instead of compiling
@@ -65,9 +66,7 @@ func TestOrdersWithoutACurrencyTakeTheWorkspaceCurrency(t *testing.T) {
 
 	// marketplace orders without a currency: their lines' currency, else the workspace's; mixed lines are refused
 	orders, err := ports.Get[contracts.Orders](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	imp := func(ext string, lines ...contracts.ImportLine) (contracts.ImportOrderResult, error) {
 		in := importInput(uuid.New(), ext, lines...)
 		in.Currency, in.DeliveryFee = "", money.Amount{Minor: 1000}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A stored pricing override cannot sell "act" where the autopilot does not act (D-1681): the public catalogue shows
@@ -53,13 +54,9 @@ func TestAutopilotTermsOverride(t *testing.T) {
 		}
 	}
 	raw, err := json.Marshal(p.Products)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var products []any
-	if err := json.Unmarshal(raw, &products); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &products))
 	h.setSettings(map[string]any{"pricing": map[string]any{"autopilot": nil, "products": products}})
 	if valid() {
 		t.Fatal("autopilot_act on Keeper without the autopilot's terms is valid")

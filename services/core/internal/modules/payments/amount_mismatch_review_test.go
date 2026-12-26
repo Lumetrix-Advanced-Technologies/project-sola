@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeBkashMismatch is a bKash tokenized checkout (v1.2.0-beta shapes, no Void) whose payment query answers a payment
@@ -95,9 +96,7 @@ func newMismatchHarness(t *testing.T) (*harness, *fakeBkashMismatch, uuid.UUID) 
 func (h *harness) mismatches(t *testing.T, provider string) float64 {
 	t.Helper()
 	samples, err := h.env.Deps.Metrics.Summary("payments_amount_mismatch_total")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	n := 0.0
 	for _, s := range samples {
 		if s.Labels["provider"] == provider {
@@ -112,9 +111,7 @@ func (h *harness) healthCounts(t *testing.T) (string, map[string]float64) {
 	t.Helper()
 	hl := h.mod.Health(h.ctx)
 	raw, err := json.Marshal(hl.Details["counts"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var counts map[string]float64
 	if err := json.Unmarshal(raw, &counts); err != nil {
 		t.Fatalf("health counts %s: %v", raw, err)
@@ -426,11 +423,9 @@ func TestMatchingAuthorisationEndsTheReviewHold(t *testing.T) {
 	if g.FailureCode != "amount_mismatch" {
 		t.Fatalf("not held %+v", g.Attempt)
 	}
-	if err := h.mod.ApplyRemoteForTest(h.ctx, bd, a.ID, payment.Attempt{Provider: payment.NameBkash, ID: g.ProviderRef,
+	must.NoErr(t, h.mod.ApplyRemoteForTest(h.ctx, bd, a.ID, payment.Attempt{Provider: payment.NameBkash, ID: g.ProviderRef,
 		PaymentID: g.ProviderRef, Status: payment.StatusAuthorised, Amount: money.New(49900, "BDT"), AmountCaptured: money.Zero("BDT"),
-		AmountRefunded: money.Zero("BDT")}); err != nil {
-		t.Fatal(err)
-	}
+		AmountRefunded: money.Zero("BDT")}))
 	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentAuthorised || g.FailureCode != "" || g.FailureMessage != "" {
 		t.Fatalf("after a matching authorisation %+v", g.Attempt)
 	}
@@ -610,9 +605,7 @@ func TestResolveReviewClosesAHeldAttempt(t *testing.T) {
 		fake.setDown(true)
 		pulls := fake.count()
 		out, err := run(h, bd, map[string]any{"attempt_id": a.ID, "reason": "Merchant kept 450.00 against the order, payer agreed"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if out["closed"] != true || out["resolution"] != "operator" || out["pulled"] != false || out["pull_error"] == nil || out["status"] != contracts.PaymentFailed ||
 			out["failure_code"] != "amount_mismatch" || fake.count() != pulls+1 {
 			t.Fatalf("resolve %+v (pulls %d → %d)", out, pulls, fake.count())
@@ -652,9 +645,7 @@ func TestResolveReviewClosesAHeldAttempt(t *testing.T) {
 		hold(t, h, bd, tok, a)
 		fake.set("499.00")
 		out, err := run(h, bd, map[string]any{"attempt_id": a.ID, "reason": "Settled with the merchant"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if out["closed"] != false || out["resolution"] != "provider_record" || out["pulled"] != true || out["status"] != contracts.PaymentCaptured {
 			t.Fatalf("resolve %+v", out)
 		}

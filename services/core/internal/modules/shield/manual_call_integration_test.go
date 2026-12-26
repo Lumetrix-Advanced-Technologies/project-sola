@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // D-1683 (beta plan D2): automated voice is off by default until a SIP trunk exists, so a voice_confirm order waits in
@@ -76,9 +77,7 @@ func TestManualCallMovesTheVerificationLikeAnAutomatedOne(t *testing.T) {
 	auto := voiceOrder("+8801711000611")
 	v := h.view(t, auto.ID)
 	body, hdr, err := h.phoneSim(t).ResultWebhook(*v.Calls[0].ProviderCallID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	testkit.Status(t, testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/telephony", "", jsonRaw(body), hdrPairs(hdr)...), 200)
 	autoView := h.view(t, auto.ID)
 
@@ -296,12 +295,9 @@ func TestManualQueueKeepsToTheCallersBranches(t *testing.T) {
 
 	// the review rows: the own branch's carries its number, the other branch's none
 	for range 2 { // the console refetches
-		rec := h.env.Do(t, "GET", "/v1/shield/verifications?state=manual_review&include=call", tok, nil)
-		testkit.Status(t, rec, 200)
+		rec := h.env.Expect(t, "GET", "/v1/shield/verifications?state=manual_review&include=call", tok, nil, 200)
 		calls := map[string]*shield.CallNumber{}
-		for _, r := range testkit.JSON[struct {
-			Data []shield.VerificationWithCall `json:"data"`
-		}](t, rec).Data {
+		for _, r := range testkit.Data[shield.VerificationWithCall](t, rec) {
 			calls[r.OrderID.String()] = r.Call
 		}
 		if c := calls[own.ID.String()]; c == nil || c.Phone != "+8801711000651" {
@@ -357,14 +353,11 @@ func TestShieldListsKeepToTheCallersBranches(t *testing.T) {
 	owner := h.env.Token(t, "owner")
 	orderIDs := func(tok, path string) map[string]bool {
 		t.Helper()
-		rec := h.env.Do(t, "GET", path, tok, nil)
-		testkit.Status(t, rec, 200)
+		rec := h.env.Expect(t, "GET", path, tok, nil, 200)
 		out := map[string]bool{}
-		for _, r := range testkit.JSON[struct {
-			Data []struct {
-				OrderID uuid.UUID `json:"order_id"`
-			} `json:"data"`
-		}](t, rec).Data {
+		for _, r := range testkit.Data[struct {
+			OrderID uuid.UUID `json:"order_id"`
+		}](t, rec) {
 			out[r.OrderID.String()] = true
 		}
 		return out
@@ -491,12 +484,9 @@ func TestAdvancePaymentsKeepToTheCallersBranches(t *testing.T) {
 	owner := h.env.Token(t, "owner")
 	listed := func(tok string) map[uuid.UUID]bool {
 		t.Helper()
-		rec := h.env.Do(t, "GET", "/v1/shield/advance-payments", tok, nil)
-		testkit.Status(t, rec, 200)
+		rec := h.env.Expect(t, "GET", "/v1/shield/advance-payments", tok, nil, 200)
 		out := map[uuid.UUID]bool{}
-		for _, p := range testkit.JSON[struct {
-			Data []shield.AdvancePayment `json:"data"`
-		}](t, rec).Data {
+		for _, p := range testkit.Data[shield.AdvancePayment](t, rec) {
 			out[p.ID] = true
 		}
 		return out
@@ -545,13 +535,10 @@ func TestBranchLabellingFinishesABacklog(t *testing.T) {
 	po.BranchID = ctg
 	h.orders.put(po)
 	risk, err := ports.Get[contracts.Risk](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := risk.Assess(h.ctx, h.env.Tenant, contracts.AssessInput{OrderID: po.ID, Phone: "+8801711000790", AmountMinor: 90000,
-		Currency: "BDT", Channel: contracts.ChannelMessenger, Address: po.ShippingAddress}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = risk.Assess(h.ctx, h.env.Tenant, contracts.AssessInput{OrderID: po.ID, Phone: "+8801711000790", AmountMinor: 90000,
+		Currency: "BDT", Channel: contracts.ChannelMessenger, Address: po.ShippingAddress})
+	must.NoErr(t, err)
 	// written with its order's branch at once (portBranch), not only by the next hourly pass
 	if n := h.queryInt(t, h.env.Tenant, `SELECT count(*) FROM shield.assessments WHERE order_id = $1 AND trigger = 'port' AND branch_id = $2`,
 		po.ID, ctg); n != 1 {
@@ -560,10 +547,9 @@ func TestBranchLabellingFinishesABacklog(t *testing.T) {
 	// an order sales does not hand over (not committed yet) is written without one, for the labelling pass
 	unheld := h.newOrder(t, "+8801711000791", 90000, 6000)
 	h.orders.drop(unheld.ID)
-	if _, err := risk.Assess(h.ctx, h.env.Tenant, contracts.AssessInput{OrderID: unheld.ID, Phone: "+8801711000791", AmountMinor: 90000,
-		Currency: "BDT", Channel: contracts.ChannelMessenger, Address: unheld.ShippingAddress}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = risk.Assess(h.ctx, h.env.Tenant, contracts.AssessInput{OrderID: unheld.ID, Phone: "+8801711000791", AmountMinor: 90000,
+		Currency: "BDT", Channel: contracts.ChannelMessenger, Address: unheld.ShippingAddress})
+	must.NoErr(t, err)
 	gone[unheld.ID] = true
 	if n := h.queryInt(t, h.env.Tenant, `SELECT count(*) FROM shield.assessments WHERE order_id = $1 AND branch_id IS NULL`, unheld.ID); n != 1 {
 		t.Fatalf("an order sales does not hold: %d unlabelled port assessments", n)
@@ -573,7 +559,7 @@ func TestBranchLabellingFinishesABacklog(t *testing.T) {
 	unlabelled := func() map[uuid.UUID]bool {
 		t.Helper()
 		out := map[uuid.UUID]bool{}
-		if err := h.env.DB.InTenantReadTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(h.ctx, `SELECT order_id FROM shield.verifications WHERE branch_id IS NULL
 				UNION SELECT order_id FROM shield.assessments WHERE branch_id IS NULL`)
 			if err != nil {
@@ -588,9 +574,7 @@ func TestBranchLabellingFinishesABacklog(t *testing.T) {
 				out[id] = true
 			}
 			return rows.Err()
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return out
 	}
 	if n := len(unlabelled()); n != 8 {
@@ -602,9 +586,8 @@ func TestBranchLabellingFinishesABacklog(t *testing.T) {
 		t.Fatalf("one run: %d labelled, %d workspaces left: %v", n, left, err)
 	}
 	// the hourly pass and its follow-ups finish the sweep; only the orders sales does not hold stay unlabelled
-	if _, err := h.env.Deps.Jobs.Enqueue(h.ctx, jobs.Job{Kind: shield.JobNetworkProvenance}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Jobs.Enqueue(h.ctx, jobs.Job{Kind: shield.JobNetworkProvenance})
+	must.NoErr(t, err)
 	h.settle(t)
 	got := unlabelled()
 	for id := range got {
@@ -616,25 +599,20 @@ func TestBranchLabellingFinishesABacklog(t *testing.T) {
 		t.Fatalf("unlabelled after the sweep: %v, want only the orders sales does not hold", got)
 	}
 	var done, active int
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT count(*) FILTER (WHERE status = 'done'), count(*) FILTER (WHERE status IN ('pending','running','failed'))
 			FROM platform.jobs WHERE kind = $1`, shield.JobLabelBranches).Scan(&done, &active)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if done < 2 || active != 0 {
 		t.Fatalf("shield.label_branches: %d runs done, %d still queued", done, active)
 	}
 
 	// the port assessment is now the Chattogram manager's
-	rec := h.env.Do(t, "GET", "/v1/shield/assessments", h.env.BranchToken(t, []string{"branch_manager"}, ctg), nil)
-	testkit.Status(t, rec, 200)
+	rec := h.env.Expect(t, "GET", "/v1/shield/assessments", h.env.BranchToken(t, []string{"branch_manager"}, ctg), nil, 200)
 	seen := false
-	for _, r := range testkit.JSON[struct {
-		Data []struct {
-			OrderID uuid.UUID `json:"order_id"`
-		} `json:"data"`
-	}](t, rec).Data {
+	for _, r := range testkit.Data[struct {
+		OrderID uuid.UUID `json:"order_id"`
+	}](t, rec) {
 		seen = seen || r.OrderID == po.ID
 	}
 	if !seen {
@@ -652,12 +630,10 @@ func TestBranchLabellingRequestsMerge(t *testing.T) {
 	payloads := func() (map[uuid.UUID]uuid.UUID, map[uuid.UUID]uuid.UUID) {
 		t.Helper()
 		var payload, rerun []byte
-		if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(h.ctx, `SELECT payload, rerun_payload FROM platform.jobs WHERE kind = $1
 				AND status IN ('pending','running','failed')`, shield.JobLabelBranches).Scan(&payload, &rerun)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		decode := func(raw []byte) map[uuid.UUID]uuid.UUID {
 			out := map[uuid.UUID]uuid.UUID{}
 			if raw != nil {
@@ -671,9 +647,7 @@ func TestBranchLabellingRequestsMerge(t *testing.T) {
 	}
 	queue := func(left map[uuid.UUID]uuid.UUID) {
 		t.Helper()
-		if err := shield.ContinueLabellingForTest(m, h.ctx, left); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, shield.ContinueLabellingForTest(m, h.ctx, left))
 	}
 
 	// a queued follow-up takes a later request's workspaces without losing its own
@@ -684,13 +658,11 @@ func TestBranchLabellingRequestsMerge(t *testing.T) {
 	}
 
 	// while it runs: the hourly pass's sweep and the run's own continuation make one rerun holding both
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `UPDATE platform.jobs SET status = 'running', locked_by = 'test', locked_at = now() WHERE kind = $1`,
 			shield.JobLabelBranches)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	queue(map[uuid.UUID]uuid.UUID{c: uuid.Nil}) // the hourly pass
 	queue(map[uuid.UUID]uuid.UUID{a: cursorA2}) // the running follow-up continues
 	if _, r := payloads(); len(r) != 2 || r[c] != uuid.Nil || r[a] != cursorA2 {

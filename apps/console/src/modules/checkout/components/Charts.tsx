@@ -55,9 +55,9 @@ const SERIES = [
  * the baseline). Hover or focus a day for every count; a table view carries the same numbers.
  */
 export function DailyChart({ rows }: { rows: FunnelRow[] }) {
-  const [wrap, width] = useChartWidth(280)
-  const [hover, setHover] = useState<number | null>(null)
   const [table, setTable] = useState(false)
+  const [wrap, width] = useChartWidth(280, { watch: table })
+  const [hover, setHover] = useState<number | null>(null)
 
   const height = 184
   const pad = { l: 28, r: 4, t: 8, b: 22 }

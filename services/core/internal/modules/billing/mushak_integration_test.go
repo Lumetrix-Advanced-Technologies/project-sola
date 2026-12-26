@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/pdf/mushak"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
@@ -38,9 +39,7 @@ func (h *harness) documents(tenantID, invoiceID uuid.UUID) map[string]int {
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return out
 }
 
@@ -59,9 +58,7 @@ func pdfText(t *testing.T, rec interface {
 		t.Fatalf("cache-control %q", cc)
 	}
 	text, err := pdf.ExtractText(body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return text
 }
 
@@ -173,9 +170,8 @@ func TestBangladeshInvoiceGetsItsMushakDocument(t *testing.T) {
 	}
 
 	// the job is idempotent: a second run keeps the stored documents (same bytes, same render time)
-	if _, err := h.s.d.Jobs.Enqueue(h.ctx, jobsJob(JobDocument, tid, inv.ID)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.s.d.Jobs.Enqueue(h.ctx, jobsJob(JobDocument, tid, inv.ID))
+	must.NoErr(t, err)
 	h.env.RunJobs(t, JobDocument)
 	if again := h.documents(tid, inv.ID); again["bn"] != sizes["bn"] || again["en"] != sizes["en"] {
 		t.Fatalf("second run re-rendered %v → %v", sizes, again)
@@ -217,9 +213,7 @@ func TestOnlyBangladeshInvoicesHaveADocument(t *testing.T) {
 	bd := Invoice{ID: uuid.New(), TenantID: h.env.Tenant, Number: "OWL-BD-2026-000001", Kind: KindSubscribe, IssuedAt: h.env.Clock.Now(),
 		Tax: InvoiceTax{Country: "BD"}}
 	cfg, err := h.s.settings(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !hasDocument(bd) || h.s.documentURL(cfg, bd, mushak.LangBengali) == "" {
 		t.Fatal("a Bangladesh invoice has a document")
 	}
@@ -253,16 +247,12 @@ func TestDocumentStorageCap(t *testing.T) {
 	err = h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error {
 		return h.s.st.putDocument(h.ctx, tx, tid, inv.ID, "en", big[:documentMaxBytes], h.env.Clock.Now())
 	})
-	if err != nil {
-		t.Fatalf("a document at the cap: %v", err)
-	}
+	must.NoErr(t, err, "a document at the cap")
 	// a stored document is replaced by a re-render of the same invoice, never duplicated
 	err = h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error {
 		return h.s.st.putDocument(h.ctx, tx, tid, inv.ID, "en", []byte("%PDF-1.4 small"), h.env.Clock.Now())
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if n := h.documents(tid, inv.ID); n["en"] != len("%PDF-1.4 small") {
 		t.Fatalf("stored sizes %v", n)
 	}
@@ -323,9 +313,8 @@ func TestInvoiceDocumentMapsTheTaxSnapshot(t *testing.T) {
 	if l.Title != "Invoice" || l.Form != "" || l.NetMinor != 100_000 || l.Lines[0].ValueMinor != 100_000 || l.Lines[0].TotalMinor != 100_000 || len(l.Notes) != 0 {
 		t.Fatalf("legacy %+v", l)
 	}
-	if _, err := renderDocument(inv, mushak.LangBengali); err != nil {
-		t.Fatal(err)
-	}
+	_, err := renderDocument(inv, mushak.LangBengali)
+	must.NoErr(t, err)
 }
 
 // jobsJob builds a document job for tests.

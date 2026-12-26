@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // deadConsumers lists the consumers that dead-lettered an event of the given type for this tenant.
@@ -28,9 +29,7 @@ func (h *harness) deadConsumers(t *testing.T, eventType string) []string {
 			WHERE status='dead' AND tenant_id=$1 AND event_type=$2 ORDER BY consumer`, h.tenant, eventType)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 
@@ -247,9 +246,7 @@ func TestEventsCarryTheCorrelationContext(t *testing.T) {
 	h.env.Clock.Advance(2 * time.Hour)
 	h.env.RunJobs(t, checkout.JobExpire)
 	_, tok3 := h.issue(t, chat)
-	if err := h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, tok3), "customer changed their mind"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, tok3), "customer changed their mind"))
 	h.env.Drain(t)
 
 	ev := h.events(t, "checkout.")

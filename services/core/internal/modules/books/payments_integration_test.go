@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func capturedEvent(order, attempt uuid.UUID, provider string, amount int64) contracts.PaymentEvent {
@@ -29,13 +30,11 @@ func (e *testEnv) paymentBySource(t *testing.T, ref string) (Payment, bool) {
 	t.Helper()
 	var p Payment
 	var ok bool
-	if err := e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+	must.NoErr(t, e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		p, ok, err = paymentWhere(ctx, tx, false, `p.source_module = 'payments' AND p.source_ref = $1`, ref)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return p, ok
 }
 
@@ -115,15 +114,13 @@ func TestCardClearingSettlementAndDisputes(t *testing.T) {
 		t.Fatal("the refund did not pay the credit note")
 	}
 	var openCN int
-	if err := e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+	must.NoErr(t, e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 		_, ok, err := openOrderCreditNote(ctx, tx, o1, false)
 		if ok {
 			openCN = 1
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if openCN != 0 {
 		t.Fatal("credit note still open after the refund")
 	}
@@ -178,9 +175,8 @@ func TestCardClearingSettlementAndDisputes(t *testing.T) {
 func TestOnlinePrepaymentIsNotForfeited(t *testing.T) {
 	e := newTestEnv(t)
 	tid := e.Tenant
-	if _, err := e.Deps.Settings.Set(e.ctx, &tid, ModuleID, map[string]any{"advance_on_cancel": AdvanceRetain}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.Deps.Settings.Set(e.ctx, &tid, ModuleID, map[string]any{"advance_on_cancel": AdvanceRetain}, "test")
+	must.NoErr(t, err)
 	order, contact := uuid.New(), uuid.New()
 	day := time.Date(2026, 11, 10, 6, 0, 0, 0, time.UTC)
 	cp := capturedEvent(order, uuid.New(), "bkash", 257000)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestShopifyRevokeUninstalls(t *testing.T) {
@@ -49,9 +50,8 @@ func TestShopifyWebhooksSignatureWindowAndTopics(t *testing.T) {
 	// rotation: any of the secrets connect passes may have signed it
 	req := shopifyHookReq(t, body, "orders/create", "shpss_new_secret", epoch)
 	req.Secrets = []string{"shpss_old_secret", "shpss_new_secret"}
-	if _, err := v.VerifyWebhook(req); err != nil {
-		t.Fatalf("rotated secret: %v", err)
-	}
+	_, err = v.VerifyWebhook(req)
+	must.NoErr(t, err, "rotated secret")
 	// wrong secret, tampered body, missing signature
 	req = shopifyHookReq(t, body, "orders/create", "shpss_attacker", epoch)
 	req.Secrets = []string{"shpss_app_secret"}
@@ -70,9 +70,8 @@ func TestShopifyWebhooksSignatureWindowAndTopics(t *testing.T) {
 		t.Fatalf("unsigned: %v", err)
 	}
 	// Shopify retries for 4 hours with the original trigger time: accepted; beyond the horizon: replay
-	if _, err := v.VerifyWebhook(shopifyHookReq(t, body, "orders/create", "s", epoch.Add(-4*time.Hour))); err != nil {
-		t.Fatalf("retry within horizon: %v", err)
-	}
+	_, err = v.VerifyWebhook(shopifyHookReq(t, body, "orders/create", "s", epoch.Add(-4*time.Hour)))
+	must.NoErr(t, err, "retry within horizon")
 	if _, err := v.VerifyWebhook(shopifyHookReq(t, body, "orders/create", "s", epoch.Add(-5*time.Hour))); !errors.Is(err, ErrSignatureExpired) {
 		t.Fatalf("stale: %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The change rule: cash covers what card and wallet payments leave and its surplus is given back, from the last cash
@@ -96,9 +97,7 @@ func TestRefundParts(t *testing.T) {
 		{ID: uuid.New(), Kind: KindRefund, Method: MethodCash, AmountMinor: 15_000, RefundOf: &cashB},
 	}
 	parts, err := refundParts(ps, MethodCash, 25_000)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(parts) != 2 || parts[0].pay.ID != cashB || parts[0].amount != 5_000 || parts[1].pay.ID != cashA || parts[1].amount != 20_000 {
 		t.Fatalf("parts %+v", parts)
 	}
@@ -238,9 +237,7 @@ func TestSaleInputNormalize(t *testing.T) {
 	cfg := Settings{WalkInName: "Walk-in customer", MaxClockSkewMinutes: 10}
 	line := []SaleLineInput{{ProductID: uuid.New(), Qty: qty.Int(1)}}
 	ok := SaleInput{ClientID: " t-1 ", Lines: line, Payments: []TenderInput{{Method: " CASH ", AmountMinor: 1}}}
-	if err := ok.normalize(cfg, now); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ok.normalize(cfg, now))
 	if ok.ClientID != "t-1" || ok.Customer.Name != "Walk-in customer" || ok.Payments[0].Method != MethodCash || !ok.SoldAt.Equal(now) {
 		t.Fatalf("normalized %+v", ok)
 	}
@@ -456,9 +453,7 @@ func TestStatementMatchedInBatches(t *testing.T) {
 		ids[i] = uuid.New()
 	}
 	got, err := statementMatched(context.Background(), ps, uuid.New(), ids)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ps.calls != 3 || len(got) != 5 { // batches of 3, 3 and 1; every other id of each batch confirmed
 		t.Fatalf("%d calls, %d confirmed", ps.calls, len(got))
 	}

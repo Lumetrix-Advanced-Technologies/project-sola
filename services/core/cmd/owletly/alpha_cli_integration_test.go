@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/all"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The alpha's CLI (founders' answers of 2026-12-07): the first operator (A-13), the access list (A-14), a tester
@@ -79,11 +80,9 @@ func TestAlphaCLI(t *testing.T) {
 	ctx := context.Background()
 	conn := testkit.OwnerConn(t, database)
 	var n, leaks int
-	if err := conn.QueryRow(ctx, `SELECT count(*) FILTER (WHERE actor_id = 'owletly-cli'),
+	must.NoErr(t, conn.QueryRow(ctx, `SELECT count(*) FILTER (WHERE actor_id = 'owletly-cli'),
 		count(*) FILTER (WHERE coalesce(after::text, '') LIKE '%' || $1 || '%' OR coalesce(after::text, '') LIKE '%' || $2 || '%')
-		FROM platform.audit_log`, opsPassword, ownerPassword).Scan(&n, &leaks); err != nil {
-		t.Fatal(err)
-	}
+		FROM platform.audit_log`, opsPassword, ownerPassword).Scan(&n, &leaks))
 	if n < 4 || leaks != 0 {
 		t.Fatalf("audit: %d CLI entries, %d with a one-time password", n, leaks)
 	}

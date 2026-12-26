@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const exportPepper = "training-export-pepper-for-tests-0123456789abcdef"
@@ -143,9 +144,7 @@ func TestTrainingExport(t *testing.T) {
 		Kind, Workspace, ID, Group, Day, Provenance, Consent string
 		Fields                                               map[string]any
 	}
-	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(lines[0]), &first))
 	if first.Kind != contracts.TrainingKindMessage || len(first.Workspace) != 32 || len(first.ID) != 32 || len(first.Group) != 32 ||
 		first.Day != day.UTC().Format("2006-01-02") || first.Provenance != "owletly" || first.Consent != "granted" || first.Fields["text"] != "A2 er dam koto?" {
 		t.Fatalf("first line %s", lines[0])
@@ -154,12 +153,10 @@ func TestTrainingExport(t *testing.T) {
 	// the ledger keeps the manifest and the workspaces, never the data; the audit row has the counts
 	var stored, tenants int
 	var hasData bool
-	if err := h.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, h.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT count(*), coalesce(max(cardinality(tenant_ids)), 0), bool_or(manifest::text LIKE '%A2 er dam%')
 			FROM ops.training_exports`).Scan(&stored, &tenants, &hasData)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if stored != 1 || tenants != 1 || hasData {
 		t.Fatalf("ledger rows %d, tenants %d, data kept %v", stored, tenants, hasData)
 	}

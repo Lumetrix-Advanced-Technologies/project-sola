@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const (
@@ -174,9 +175,7 @@ func countJobs(t *testing.T, h *harness, kind string) int {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2 AND status IN ('pending','running','failed')`,
 			kind, h.tenant).Scan(&n)
 	})
-	if err != nil {
-		t.Fatalf("count jobs: %v", err)
-	}
+	must.NoErr(t, err, "count jobs")
 	return n
 }
 
@@ -213,8 +212,6 @@ func (h *harness) auditActions(t *testing.T) []string {
 		out, err = db.All(context.Background(), tx, db.Column[string], `SELECT action FROM platform.audit_log WHERE tenant_id = $1 ORDER BY at, id`, h.tenant)
 		return err
 	})
-	if err != nil {
-		t.Fatalf("audit: %v", err)
-	}
+	must.NoErr(t, err, "audit")
 	return out
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // D-1676 / CRED-2: Owletly's Meta app secret and verify token come from the server environment only. The settings
@@ -25,7 +26,6 @@ func TestPlatformMetaSecretsRefusedBySchema(t *testing.T) {
 			}
 		}
 	}
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, closer.ModuleID, map[string]any{"meta_app_id": "123456789012"}, "test"); err != nil {
-		t.Fatalf("the public meta_app_id is refused too: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, nil, closer.ModuleID, map[string]any{"meta_app_id": "123456789012"}, "test")
+	must.NoErr(t, err, "the public meta_app_id is refused too")
 }

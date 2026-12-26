@@ -15,15 +15,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // entryAmounts sums an entry's lines per account code (debit − credit).
 func (e *testEnv) entryAmounts(t *testing.T, id uuid.UUID) map[string]int64 {
 	t.Helper()
 	ent, err := e.s.GetEntry(e.ctx, e.Tenant, id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out := map[string]int64{}
 	for _, l := range ent.Lines {
 		out[l.AccountCode] += l.DebitMinor - l.CreditMinor
@@ -145,9 +144,7 @@ func TestInvoiceInclusiveVATRounding(t *testing.T) {
 		t.Helper()
 		v, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, PartnerName: "Walk-in", IssueDate: NewDate(2026, 11, 15),
 			TaxInclusive: &incl, Post: true, Lines: lines})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return v
 	}
 	vat15 := "VAT15"
@@ -190,9 +187,7 @@ func TestInvoiceInclusiveVATRounding(t *testing.T) {
 		t.Fatalf("mixed rates: %+v", m)
 	}
 	vat, err := e.s.VAT(e.ctx, e.Tenant, NewDate(2026, 11, 1), NewDate(2026, 11, 30))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if vat.OutputVATMinor != v.TaxMinor+g.TaxMinor+m.TaxMinor || !vat.ReconciledToLedger {
 		t.Fatalf("VAT summary %+v", vat)
 	}
@@ -205,9 +200,7 @@ func TestCancelCreditNoteAndVendorBill(t *testing.T) {
 	vat15, vat15p := "VAT15", "VAT15P"
 	inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, PartnerName: "Nakshi Kantha House", IssueDate: NewDate(2026, 11, 1),
 		Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani", Qty: qty.Int(10), UnitPriceMinor: 180000, TaxCode: &vat15}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// cancel an unpaid posted invoice: its entry is reversed
 	rec := e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/cancel", tok, map[string]any{"reason": "duplicate"})
 	if c := testkit.StatusJSON[Invoice](t, rec, http.StatusOK); c.State != InvCancelled {
@@ -222,9 +215,7 @@ func TestCancelCreditNoteAndVendorBill(t *testing.T) {
 	// the invoice's entry cannot be reversed directly (owned by the document)
 	inv2, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, PartnerName: "Nakshi Kantha House", IssueDate: NewDate(2026, 11, 2),
 		Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani", Qty: qty.Int(4), UnitPriceMinor: 180000, TaxCode: &vat15}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec = e.Do(t, "POST", "/v1/books/entries/"+inv2.EntryID.String()+"/reverse", tok, nil)
 	if rec.Code != http.StatusConflict || testkit.ProblemCode(rec) != "entry_owned_by_document" {
 		t.Fatalf("reverse document entry: %d %s", rec.Code, rec.Body.String())
@@ -270,9 +261,7 @@ func TestCancelCreditNoteAndVendorBill(t *testing.T) {
 	bill, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindInInvoice, SupplierID: &supplier, PartnerName: "Tangail Tant Weavers Co.",
 		IssueDate: NewDate(2026, 10, 1), DueDate: NewDate(2026, 10, 31), Post: true,
 		Lines: []InvoiceLineInput{{Description: "Fabric", Qty: qty.Int(100), UnitPriceMinor: 120000, TaxCode: &vat15p, ProductID: &supplier}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if *bill.Number != "BILL/2026/000001" || bill.TaxMinor != 1800000 {
 		t.Fatalf("bill %+v", bill)
 	}
@@ -316,9 +305,7 @@ func TestCustomerAdvanceThenInvoice(t *testing.T) {
 	vat15 := "VAT15"
 	inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, ContactID: &contact, PartnerName: "Farhana Akter",
 		IssueDate: NewDate(2026, 11, 2), Post: true, Lines: []InvoiceLineInput{{Description: "Saree", Qty: qty.Int(1), UnitPriceMinor: 100000, TaxCode: &vat15}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec = e.Do(t, "POST", "/v1/books/payments/"+adv.ID.String()+"/allocate", tok, map[string]any{"invoice_id": inv.ID, "amount_minor": 30000})
 	testkit.Status(t, rec, http.StatusOK)
 	got, _ := e.s.GetInvoice(e.ctx, e.Tenant, inv.ID)
@@ -366,9 +353,7 @@ func TestPartialManualRefundKeepsTheRestApplied(t *testing.T) {
 	applied := func(t *testing.T, id uuid.UUID) (Payment, map[uuid.UUID]int64) {
 		t.Helper()
 		p, err := e.s.GetPayment(e.ctx, e.Tenant, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		out := map[uuid.UUID]int64{}
 		for _, a := range p.Allocations {
 			if a.ReversedAt == nil {
@@ -451,9 +436,7 @@ func TestRefundsNeverApplyAPaymentTwiceInHistory(t *testing.T) {
 		inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, ContactID: &contact, PartnerName: "Nusrat Jahan",
 			OrderID: order, IssueDate: NewDate(2026, 11, 2), Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani saree",
 				Qty: qty.Int(1), UnitPriceMinor: 100000, TaxCode: &noTax}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		testkit.Status(t, e.Do(t, "POST", "/v1/books/payments/"+adv.ID.String()+"/allocate", tok,
 			map[string]any{"invoice_id": inv.ID, "amount_minor": 100000}), http.StatusOK)
 		return adv, inv
@@ -517,14 +500,12 @@ func TestRefundsNeverApplyAPaymentTwiceInHistory(t *testing.T) {
 		if err != nil || len(p.Allocations) != 1 {
 			t.Fatalf("allocations %+v %v", p.Allocations, err)
 		}
-		if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+		must.NoErr(t, e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 			if err := e.s.unallocateTx(ctx, tx, e.Tenant, p.Allocations[0].ID, "test", NewDate(2026, 11, 12)); err != nil {
 				return err
 			}
 			return e.s.reapply(ctx, tx, e.Tenant, adv.ID)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if got, err := e.s.GetInvoice(e.ctx, e.Tenant, inv.ID); err != nil || got.AmountDueMinor != 0 || got.State != InvPaid {
 			t.Fatalf("the order's invoice is due %d (%s) %v", got.AmountDueMinor, got.State, err)
 		}
@@ -542,9 +523,7 @@ func TestRefundsNeverApplyAPaymentTwiceInHistory(t *testing.T) {
 		inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, PartnerName: "Nusrat Jahan",
 			IssueDate: NewDate(2026, 11, 2), Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani saree", Qty: qty.Int(1),
 				UnitPriceMinor: 100000, TaxCode: &noTax}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rec := e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/payments", tok,
 			map[string]any{"method": "bank", "amount_minor": 100000, "date": "2026-11-03", "ref": "BEFTN-0449-AR"})
 		pay := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
@@ -553,9 +532,7 @@ func TestRefundsNeverApplyAPaymentTwiceInHistory(t *testing.T) {
 		aged := func(d Date) int64 {
 			t.Helper()
 			rep, err := e.s.Aged(e.ctx, e.Tenant, "receivable", d)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			return rep.TotalMinor
 		}
 		if got := aged(NewDate(2026, 11, 5)); got != 0 {
@@ -594,9 +571,7 @@ func TestInvoicingPort(t *testing.T) {
 	}
 	// … and applied when the invoice is created
 	ref, err := inv.InvoiceFromOrder(e.ctx, e.Tenant, order)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ref.Total.Minor != 375000 || ref.AmountDue.Minor != 0 || ref.Status != InvPaid || ref.EntryID == nil {
 		t.Fatalf("invoice ref %+v", ref)
 	}

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The adapter kit (http.go) and the simulator kit (sim.go, statefile.go); every adapter's use of them is pinned by
@@ -23,9 +24,7 @@ func TestNewRequest(t *testing.T) {
 	ctx := context.Background()
 	req, err := NewRequest(ctx, Request{Method: "POST", URL: "https://example.test/x", JSON: map[string]int{"a": 1}, Accept: JSONType,
 		Header: map[string]string{"x-api-key": "k"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, _ := io.ReadAll(req.Body)
 	if string(b) != `{"a":1}` || req.ContentLength != 7 || req.Header.Get("Content-Type") != JSONType || req.Header.Get("Accept") != JSONType ||
 		req.Header["X-Api-Key"][0] != "k" {
@@ -134,9 +133,7 @@ func TestSafeURL(t *testing.T) {
 	// R2's second review: a base URL missing its "//" parses (scheme "owl3tly", opaque "s3cret@h.test/x"), and the
 	// transport error that follows quotes it whole unless the mask starts at the beginning
 	nr, err := NewRequest(context.Background(), Request{Method: "GET", URL: "owl3tly:s3cret@h.test/x?k=v"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, derr := Do(http.DefaultClient, nr, 1<<10); derr == nil || !errors.As(derr, &ue) ||
 		strings.Contains(derr.Error(), "owl3tly") || strings.Contains(derr.Error(), "s3cret") || derr.Error() != `Get "REDACTED@h.test/x?k=REDACTED": `+errNoAuthority.Error() {
 		t.Fatalf("a URL without '//' leaks: %v", derr)
@@ -164,9 +161,7 @@ func TestUnreadable(t *testing.T) {
 	if err := (Response{Status: 200}).Unreadable(); err == nil || err.Error() != "the answer was empty" {
 		t.Fatalf("empty: %v", err)
 	}
-	if err := (Response{Status: 200, Body: []byte(`{}`)}).Unreadable(); err != nil {
-		t.Fatalf("read: %v", err)
-	}
+	must.NoErr(t, (Response{Status: 200, Body: []byte(`{}`)}).Unreadable(), "read")
 }
 
 func TestOutage(t *testing.T) {
@@ -249,14 +244,10 @@ func TestAsSimulatorAndParseSigned(t *testing.T) {
 func TestStateLockFollowsAPurge(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sim", "x.lock")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	var warned []string
 	l, err := OpenStateLock(path, func(what string, err error) { warned = append(warned, what) })
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer l.Close()
 	if l.Acquire() || !l.Is(path) {
 		t.Fatal("first hold: not replaced")
@@ -266,9 +257,7 @@ func TestStateLockFollowsAPurge(t *testing.T) {
 	}
 	l.Release()
 	l.Release() // not held: nothing
-	if err := os.RemoveAll(filepath.Dir(path)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.RemoveAll(filepath.Dir(path)))
 	if !l.Acquire() || !l.Is(path) {
 		t.Fatal("after a purge the lock at the path is held")
 	}

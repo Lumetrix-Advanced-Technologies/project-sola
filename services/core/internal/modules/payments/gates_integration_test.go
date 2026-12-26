@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func gateOf(t *testing.T, gates []module.LiveGate, key string) module.LiveGate {
@@ -97,9 +98,7 @@ func TestLiveRailsAndGates(t *testing.T) {
 	// open bKash with its run: its gate passes, the others still block; the record is audited
 	res, err := railAction(h, payments.ActionOpenLiveRail, map[string]any{"provider": "bkash",
 		"sandbox_run": "## 2026-01-15 bkash — sale, two partial refunds, lost refund answer, IPN held then confirmed", "reason": "first BD rail"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rail := res["rail"].(map[string]any)
 	if rail["provider"] != "bkash" || rail["sandbox_run"] != "2026-01-15 bkash — sale, two partial refunds, lost refund answer, IPN held then confirmed" ||
 		rail["opened_by"] != "platform_admin:ops-1 (Ops lead)" || rail["reason"] != "first BD rail" || res["live_mode_flag"] != true {
@@ -195,10 +194,9 @@ func TestLiveGatesPlatformStripe(t *testing.T) {
 		t.Fatalf("live key, rail closed: %+v", g)
 	}
 	// the rail opened with its run and the flag on: live key with live mode
-	if _, err := railAction(h, payments.ActionOpenLiveRail, map[string]any{"provider": "stripe",
-		"sandbox_run": "2026-01-20 stripe — Connect Standard controller, Billing, 3-DS renewal, disputes, payouts"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := railAction(h, payments.ActionOpenLiveRail, map[string]any{"provider": "stripe",
+		"sandbox_run": "2026-01-20 stripe — Connect Standard controller, Billing, 3-DS renewal, disputes, payouts"})
+	must.NoErr(t, err)
 	if g := gateOf(t, h.mod.LiveGates(h.ctx), "payments.stripe_mode"); g.OK || !strings.Contains(g.Detail, "payments.live_mode is off") {
 		t.Fatalf("live key, rail open, flag off: %+v", g)
 	}

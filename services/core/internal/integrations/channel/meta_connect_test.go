@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Contract tests of the Meta connect onboarding calls. Request / response shapes from Meta's documentation (read
@@ -81,9 +82,7 @@ var metaEpoch = time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC)
 func liveGraph(t *testing.T, f *graphFake) MetaGraph {
 	t.Helper()
 	g, err := NewMetaGraph(MetaApp{AppID: "1234567890", AppSecret: "app-s3cret"}, ikit.Config{BaseURL: f.srv.URL, Clock: clock.NewFixed(metaEpoch)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return g
 }
 
@@ -107,9 +106,7 @@ func TestMetaGraphLoginExchangeAndPages(t *testing.T) {
 	f.on("GET", "/v26.0/oauth/access_token", 200, `{"access_token":"EAAG-short","token_type":"bearer","expires_in":5400}`)
 	g := liveGraph(t, f)
 	tok, err := g.ExchangeCode(context.Background(), "AQD-code", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h := f.last("GET", "/v26.0/oauth/access_token")
 	if !strings.Contains(h.Query, "client_id=1234567890") || !strings.Contains(h.Query, "client_secret=app-s3cret") || !strings.Contains(h.Query, "code=AQD-code") ||
 		strings.Contains(h.Query, "redirect_uri") || h.Auth != "" {
@@ -137,9 +134,7 @@ func TestMetaGraphLoginExchangeAndPages(t *testing.T) {
 		"expires_at":1770000000,"is_valid":true,"issued_at":1764800000,"scopes":["pages_show_list","pages_messaging"],
 		"granular_scopes":[{"scope":"pages_show_list","target_ids":["111","222"]},{"scope":"pages_messaging"}],"user_id":"10220"}}`)
 	info, err := g.DebugToken(context.Background(), "EAAG-long")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if h := f.last("GET", "/v26.0/debug_token"); h.Auth != "Bearer 1234567890|app-s3cret" || !strings.Contains(h.Query, "input_token=EAAG-long") {
 		t.Fatalf("debug_token request %+v", h)
 	}
@@ -159,9 +154,7 @@ func TestMetaGraphLoginExchangeAndPages(t *testing.T) {
 		{"access_token":"EAAG-page-2","category":"Shopping","name":"Outlet","id":"222","tasks":["ANALYZE"]}],
 		"paging":{"cursors":{"before":"QVFI","after":"QVFIa"}}}`)
 	pages, err := g.Pages(context.Background(), "EAAG-long")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h = f.last("GET", "/v26.0/me/accounts")
 	if h.Auth != "Bearer EAAG-long" || !strings.Contains(h.Query, "appsecret_proof=") || strings.Contains(h.Query, "EAAG") ||
 		!strings.Contains(h.Query, "instagram_business_account") {
@@ -182,9 +175,7 @@ func TestMetaGraphPageSubscriptions(t *testing.T) {
 	f := newGraphFake(t)
 	g := liveGraph(t, f)
 	f.on("POST", "/v26.0/111/subscribed_apps", 200, `{"success":true}`)
-	if err := g.SubscribePage(context.Background(), "111", "EAAG-page-1", PageWebhookFields); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, g.SubscribePage(context.Background(), "111", "EAAG-page-1", PageWebhookFields))
 	h := f.last("POST", "/v26.0/111/subscribed_apps")
 	if h.Auth != "Bearer EAAG-page-1" || !strings.Contains(h.Query, "subscribed_fields=messages%2Cmessaging_postbacks%2Cmessaging_referrals%2Cmessage_deliveries%2Cmessage_reads%2Cfeed") {
 		t.Fatalf("subscribe request %+v", h)
@@ -200,9 +191,7 @@ func TestMetaGraphPageSubscriptions(t *testing.T) {
 		t.Fatalf("owletly not subscribed: %v", fields)
 	}
 	f.on("DELETE", "/v26.0/111/subscribed_apps", 200, `{"success":true,"messaging_success":true}`)
-	if err := g.UnsubscribePage(context.Background(), "111", "EAAG-page-1"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, g.UnsubscribePage(context.Background(), "111", "EAAG-page-1"))
 	// "success": false is a refusal; 190 is an auth failure; 5xx is retryable
 	f.on("POST", "/v26.0/111/subscribed_apps", 200, `{"success":false}`)
 	if err := g.SubscribePage(context.Background(), "111", "EAAG-page-1", PageWebhookFields); !apperr.HasCode(err, CodeRejected) {
@@ -232,9 +221,7 @@ func TestMetaGraphWhatsAppOnboarding(t *testing.T) {
 		t.Fatalf("phones %+v %v", phones, err)
 	}
 	f.on("POST", "/v26.0/3000111/subscribed_apps", 200, `{"success":true}`)
-	if err := g.SubscribeWABA(context.Background(), "3000111", "EAAG-biz"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, g.SubscribeWABA(context.Background(), "3000111", "EAAG-biz"))
 	if h := f.last("POST", "/v26.0/3000111/subscribed_apps"); h.Auth != "Bearer EAAG-biz" {
 		t.Fatalf("waba subscribe %+v", h)
 	}
@@ -243,9 +230,7 @@ func TestMetaGraphWhatsAppOnboarding(t *testing.T) {
 		t.Fatalf("waba subscribed %v %v", ok, err)
 	}
 	f.on("POST", "/v26.0/2000111/register", 200, `{"success":true}`)
-	if err := g.RegisterPhone(context.Background(), "2000111", "EAAG-biz", "123456"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, g.RegisterPhone(context.Background(), "2000111", "EAAG-biz", "123456"))
 	if h := f.last("POST", "/v26.0/2000111/register"); h.Body["messaging_product"] != "whatsapp" || h.Body["pin"] != "123456" {
 		t.Fatalf("register body %+v", h.Body)
 	}
@@ -253,9 +238,7 @@ func TestMetaGraphWhatsAppOnboarding(t *testing.T) {
 		t.Fatal("invalid PIN accepted")
 	}
 	f.on("DELETE", "/v26.0/3000111/subscribed_apps", 200, `{"success":true}`)
-	if err := g.UnsubscribeWABA(context.Background(), "3000111", "EAAG-biz"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, g.UnsubscribeWABA(context.Background(), "3000111", "EAAG-biz"))
 }
 
 func TestMetaSimulatorWorldAndGrants(t *testing.T) {
@@ -290,9 +273,7 @@ func TestMetaSimulatorWorldAndGrants(t *testing.T) {
 	if err := sim.SubscribePage(ctx, w.Pages[1].ID, pages[0].AccessToken, PageWebhookFields); !apperr.HasCode(err, CodeAuthFailed) {
 		t.Fatalf("another page's token: %v", err)
 	}
-	if err := sim.SubscribePage(ctx, pages[0].ID, pages[0].AccessToken, PageWebhookFields); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, sim.SubscribePage(ctx, pages[0].ID, pages[0].AccessToken, PageWebhookFields))
 	if f, _ := sim.PageSubscription(ctx, pages[0].ID, pages[0].AccessToken); len(f) != len(PageWebhookFields) {
 		t.Fatalf("fields %v", f)
 	}

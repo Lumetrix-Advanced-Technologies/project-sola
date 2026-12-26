@@ -8,24 +8,19 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
 	sch, err := jsonschemax.Compile("try-settings", New().Manifest().Settings.Schema)
-	if err != nil {
-		t.Fatalf("settings schema does not compile: %v", err)
-	}
-	if err := sch.Validate(New().Manifest().Settings.Defaults); err != nil {
-		t.Fatalf("defaults violate the schema: %v", err)
-	}
+	must.NoErr(t, err, "settings schema does not compile")
+	must.NoErr(t, sch.Validate(New().Manifest().Settings.Defaults), "defaults violate the schema")
 	// and the typed struct decodes every default key (no key is silently dropped by a typo)
 	b, _ := json.Marshal(New().Manifest().Settings.Defaults)
 	dec := json.NewDecoder(strings.NewReader(string(b)))
 	dec.DisallowUnknownFields()
 	var cfg Settings
-	if err := dec.Decode(&cfg); err != nil {
-		t.Fatalf("defaults do not decode into Settings: %v", err)
-	}
+	must.NoErr(t, dec.Decode(&cfg), "defaults do not decode into Settings")
 	// BUG-0624: no accent by default: the shopper page stays neutral ink, never owlXR indigo (D-587)
 	if cfg.MaxAssetMB != 20 || cfg.ShareLinkTTLHours != 168 || len(cfg.EnabledKinds) != 6 || cfg.ViewerTheme.Primary != "" {
 		t.Fatalf("spec defaults wrong: %+v", cfg)
@@ -82,9 +77,7 @@ func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
 
 func TestManifest(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatalf("manifest invalid: %v", err)
-	}
+	must.NoErr(t, module.ValidateManifest(m), "manifest invalid")
 	if m.ID != "try" || m.Product != "xr" || m.Tier != module.TierExtension || m.Color != "#5048E0" {
 		t.Fatalf("identity: %+v", m)
 	}

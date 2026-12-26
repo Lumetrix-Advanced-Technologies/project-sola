@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The courier adapters' wire transcripts (wire_test.go).
@@ -19,9 +20,7 @@ func wireCourier(t *testing.T, w *wire, name string, creds map[string]string) co
 	cfg := w.cfg(name, creds)
 	cfg.BaseURL = "https://" + name + ".wire/" + w.run()
 	p, err := f(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p
 }
 

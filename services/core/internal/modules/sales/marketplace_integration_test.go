@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func importInput(conn uuid.UUID, ext string, lines ...contracts.ImportLine) contracts.ImportOrderInput {
@@ -38,9 +39,7 @@ func TestImportOrderIdempotentAtChannelPrices(t *testing.T) {
 	in.Payment = &contracts.OrderPayment{DedupeKey: "connect:x:paid", Kind: contracts.OrderPaymentPrepaid, Method: "daraz",
 		Amount: money.BDT(2*240000 + 100000 + 6000)}
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	o := res.Order
 	if !res.Created || o.Channel != contracts.ChannelMarketplace || o.Status != contracts.StatusReadyForDispatch {
 		t.Fatalf("imported %+v created=%v", o.Status, res.Created)
@@ -109,9 +108,7 @@ func TestImportOrderOversoldIsRecorded(t *testing.T) {
 	// only 3 sarees in stock; the channel sold 5
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, importInput(uuid.New(), "DZ-OVER",
 		contracts.ImportLine{ProductID: h.saree.ID, Qty: qty.Int(5), UnitPrice: money.BDT(400000)}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !res.Created || len(res.Oversold) != 1 || res.Oversold[0] != h.saree.ID || res.Order.ReservationRef != "" {
 		t.Fatalf("oversold %+v ref=%q", res.Oversold, res.Order.ReservationRef)
 	}
@@ -156,9 +153,7 @@ func TestOversoldImportStaysNotReadyWhenAmended(t *testing.T) {
 	stored := func(id uuid.UUID) contracts.OrderSnapshot {
 		t.Helper()
 		o, err := orders.GetOrder(ctx, h.env.Tenant, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return o
 	}
 	amendedPreOrder := func(id uuid.UUID) any {
@@ -227,20 +222,15 @@ func TestImportOrderStatusFlowAndCOD(t *testing.T) {
 	orders, _ := ports.Get[contracts.Orders](h.env.Deps.Ports)
 	in := importInput(uuid.New(), "DZ-FLOW", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)})
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	id := res.Order.ID
-	if _, err := orders.Transition(ctx, h.env.Tenant, id, contracts.StatusDispatched, "shipped by daraz"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.Transition(ctx, h.env.Tenant, id, contracts.StatusDispatched, "shipped by daraz")
+	must.NoErr(t, err)
 	if h.inv.status(res.Order.ReservationRef) != contracts.ReservationCommitted {
 		t.Fatal("dispatch commits the hold")
 	}
 	o, err := orders.Transition(ctx, h.env.Tenant, id, contracts.StatusDelivered, "delivered by daraz")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// the channel collects: never courier COD, even before its payment is recorded
 	if o.Totals.Due.Minor == 0 && o.Totals.Paid.Minor == 0 {
 		t.Log("due shown as 0")
@@ -251,9 +241,8 @@ func TestImportOrderStatusFlowAndCOD(t *testing.T) {
 	// a cancellation on the channel releases the hold
 	res2, _ := orders.ImportOrder(ctx, h.env.Tenant, importInput(in.Source.ConnectionID, "DZ-CANCEL",
 		contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)}))
-	if _, err := orders.Transition(ctx, h.env.Tenant, res2.Order.ID, contracts.StatusCancelled, "cancelled on daraz"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.Transition(ctx, h.env.Tenant, res2.Order.ID, contracts.StatusCancelled, "cancelled on daraz")
+	must.NoErr(t, err)
 	if h.inv.status(res2.Order.ReservationRef) != contracts.ReservationReleased {
 		t.Fatal("cancel releases the hold")
 	}
@@ -299,9 +288,7 @@ func TestImportOrderCODVerificationAndChannelTax(t *testing.T) {
 	cod := importInput(uuid.New(), "WC-COD", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)})
 	cod.Source.Platform, cod.Source.PlatformCollected, cod.Source.FulfilledByChannel = "woocommerce", false, false
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, cod)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res.Order.Status != contracts.StatusPendingVerification || res.Order.PaymentMethod != "cod" || res.Order.Totals.Due.Minor == 0 {
 		t.Fatalf("merchant-shipped COD %s %s due %d", res.Order.Status, res.Order.PaymentMethod, res.Order.Totals.Due.Minor)
 	}
@@ -325,9 +312,7 @@ func TestImportOrderCODVerificationAndChannelTax(t *testing.T) {
 	taxed.Tax, taxed.TaxInclusive = money.BDT(20000), false
 	taxed.Payment = &contracts.OrderPayment{DedupeKey: "x:tax", Kind: contracts.OrderPaymentPrepaid, Method: "shopify", Amount: money.BDT(276000)}
 	res, err = orders.ImportOrder(ctx, h.env.Tenant, taxed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if o := res.Order; o.Totals.Tax.Minor != 20000 || o.Totals.Total.Minor != 276000 || o.Totals.Paid.Minor != 276000 || len(o.Taxes) != 1 ||
 		o.Taxes[0].Code != "CHANNEL" || o.Taxes[0].RateBP != 800 {
 		t.Fatalf("exclusive channel tax %+v %+v", o.Totals, o.Taxes)
@@ -336,9 +321,7 @@ func TestImportOrderCODVerificationAndChannelTax(t *testing.T) {
 	incl := importInput(uuid.New(), "SH-INCL", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)})
 	incl.Tax, incl.TaxInclusive = money.BDT(32609), true
 	res, err = orders.ImportOrder(ctx, h.env.Tenant, incl)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if o := res.Order; o.Totals.Tax.Minor != 32609 || o.Totals.Total.Minor != 256000 {
 		t.Fatalf("inclusive channel tax %+v", o.Totals)
 	}
@@ -353,9 +336,7 @@ func TestImportOrderCODVerificationAndChannelTax(t *testing.T) {
 	free := importInput(uuid.New(), "SH-FREE-EX", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(0)})
 	free.Tax = money.BDT(500)
 	res, err = orders.ImportOrder(ctx, h.env.Tenant, free)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if o := res.Order; o.Totals.Tax.Minor != 500 || o.Totals.Delivery.Minor != 6000 || o.Totals.Total.Minor != 6500 ||
 		len(o.Taxes) != 1 || o.Taxes[0].Code != "CHANNEL" || o.Taxes[0].RateBP != 0 {
 		t.Fatalf("free item, exclusive tax %+v %+v", o.Totals, o.Taxes)
@@ -364,9 +345,7 @@ func TestImportOrderCODVerificationAndChannelTax(t *testing.T) {
 	freeIncl := importInput(uuid.New(), "SH-FREE-IN", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(0)})
 	freeIncl.Tax, freeIncl.TaxInclusive = money.BDT(500), true
 	res, err = orders.ImportOrder(ctx, h.env.Tenant, freeIncl)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if o := res.Order; o.Totals.Tax.Minor != 500 || o.Totals.Delivery.Minor != 5500 || o.Totals.Total.Minor != 6000 {
 		t.Fatalf("free item, inclusive tax %+v", o.Totals)
 	}
@@ -390,9 +369,7 @@ func TestRedactOrders(t *testing.T) {
 	ctx := context.Background()
 	orders, _ := ports.Get[contracts.Orders](h.env.Deps.Ports)
 	red, err := ports.Get[contracts.OrderRedaction](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a, _ := orders.ImportOrder(ctx, h.env.Tenant, importInput(uuid.New(), "R-1", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)}))
 	b, _ := orders.ImportOrder(ctx, h.env.Tenant, importInput(uuid.New(), "R-2", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)}))
 	if _, err := orders.Transition(ctx, h.env.Tenant, a.Order.ID, contracts.StatusCancelled, "cancelled on the channel"); err != nil {
@@ -408,9 +385,8 @@ func TestRedactOrders(t *testing.T) {
 	if o, _ := orders.GetOrder(ctx, h.env.Tenant, b.Order.ID); o.Customer.Phone == "" {
 		t.Fatal("an in-flight order keeps what the courier needs until it finishes")
 	}
-	if _, err := orders.Transition(ctx, h.env.Tenant, b.Order.ID, contracts.StatusCancelled, "x"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.Transition(ctx, h.env.Tenant, b.Order.ID, contracts.StatusCancelled, "x")
+	must.NoErr(t, err)
 	if o, _ := orders.GetOrder(ctx, h.env.Tenant, b.Order.ID); o.Customer.Phone != "" {
 		t.Fatal("erased when it finished")
 	}
@@ -432,9 +408,7 @@ func TestImportOrderZeroTaxInTaxExclusiveWorkspace(t *testing.T) {
 	in.DeliveryFee = money.BDT(0)
 	in.Payment = &contracts.OrderPayment{DedupeKey: "connect:zt:paid", Kind: contracts.OrderPaymentPrepaid, Method: "daraz", Amount: money.BDT(100000)}
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res.Order.Totals.Total.Minor != 100000 || res.Order.Totals.Paid.Minor != 100000 {
 		t.Fatalf("zero-tax channel order total %d paid %d, want the channel's 100000", res.Order.Totals.Total.Minor, res.Order.Totals.Paid.Minor)
 	}

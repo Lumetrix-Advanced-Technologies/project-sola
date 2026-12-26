@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, renderAt } from '../../payments/test/harness'
+import { fakeApi, renderAt } from '../../../test/harness'
 import { PoweredBySetting, isPaidPlan } from './PoweredBySetting'
 
 // D-587: "Powered by Owletly" is a merchant setting, on by default; B-08 (founders, 2026-12-07): only a paid plan turns it off.

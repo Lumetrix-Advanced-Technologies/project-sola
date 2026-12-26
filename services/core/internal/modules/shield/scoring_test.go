@@ -10,34 +10,25 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // defaultSettings decodes the manifest defaults exactly as Settings.Decode would.
 func defaultSettings(t testing.TB) Settings {
 	t.Helper()
 	b, err := json.Marshal(settingsSpec().Defaults)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var s Settings
-	if err := json.Unmarshal(b, &s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &s))
 	return s
 }
 
 func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 	sch, err := jsonschemax.Compile("shield", settingsSpec().Schema)
-	if err != nil {
-		t.Fatalf("schema does not compile: %v", err)
-	}
-	if err := sch.Validate(settingsSpec().Defaults); err != nil {
-		t.Fatalf("defaults do not validate: %v", err)
-	}
+	must.NoErr(t, err, "schema does not compile")
+	must.NoErr(t, sch.Validate(settingsSpec().Defaults), "defaults do not validate")
 	cfg := defaultSettings(t)
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("defaults fail cross-field validation: %v", err)
-	}
+	must.NoErr(t, cfg.Validate(), "defaults fail cross-field validation")
 	// binding SRS-2 defaults (fraud-scoring §4)
 	want := map[string]float64{"prior_refusal_rate": 0.18, "prior_strength": 6, "local_weight": 1.5, "half_life_days": 180,
 		"network_max_age_days": 730, "min_merchants": 2, "blacklist_points_per_report": 20, "blacklist_points_cap": 40,
@@ -458,15 +449,11 @@ func TestStoredFormulaDetailsAreShownInPlainWords(t *testing.T) {
 			{Code: contracts.ReasonTelemetryDegraded, Points: 0, Detail: "pathao: timeout"},
 		}}
 	b, err := json.Marshal(a)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var out struct {
 		Reasons []contracts.Reason `json:"reasons"`
 	}
-	if err := json.Unmarshal(b, &out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &out))
 	want := []contracts.Reason{
 		{Code: contracts.ReasonPoorAddress, Points: 8, Detail: "address looks incomplete (district, area or road missing)"},
 		{Code: contracts.ReasonNewCustomer, Points: 0, Detail: "little delivery history (about 1 parcel delivered or refused)"},

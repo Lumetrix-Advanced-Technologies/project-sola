@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // propProviders are the payments providers of the property test with their clearing accounts (the defaults of the
@@ -164,9 +165,7 @@ func (p *paymentsProperty) deliver(t *testing.T) {
 	p.e.Clock.Advance(time.Minute)
 	p.e.drain(t)
 	tb, err := p.e.s.TrialBalance(p.e.ctx, p.e.Tenant, uuid.Nil, NewDate(2020, 1, 1), p.e.today(), true)
-	if err != nil {
-		t.Fatalf("trial balance: %v", err)
-	}
+	must.NoErr(t, err, "trial balance")
 	got := map[string]int64{}
 	for _, r := range tb.Rows {
 		got[r.Code] = r.BalanceMinor

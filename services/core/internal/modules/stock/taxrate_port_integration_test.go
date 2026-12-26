@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // P2-11 (books' scheduled tax-rate switch): stock moves the workspace's products from the old rate to the new one,
@@ -19,9 +20,7 @@ func TestReplaceProductTaxRate(t *testing.T) {
 	b := h.product(t, "VAT-B", 200, map[string]any{"tax_rate_bp": 500})
 	other := testkit.NewTenant(t, h.env.DB)
 	p, err := ports.Get[contracts.ProductTaxRates](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if n, err := p.ReplaceTaxRate(ctx, other, 1500, 1000, "test"); err != nil || n != 0 {
 		t.Fatalf("other workspace %d %v", n, err)
 	}

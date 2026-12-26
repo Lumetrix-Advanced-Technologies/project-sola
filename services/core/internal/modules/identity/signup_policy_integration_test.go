@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Public sign-up and the owner two-step policy (beta E3, E4; D-1682, D-1691).
@@ -66,9 +67,7 @@ func seededWith(t *testing.T) (*testkit.Env, module.Module) {
 func waitlistRows(t *testing.T, env *testkit.Env) []identity.WaitlistEntry {
 	t.Helper()
 	out, err := invoke(t, env, identity.ActionWaitlistList, map[string]any{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, _ := json.Marshal(out["entries"])
 	var entries []identity.WaitlistEntry
 	_ = json.Unmarshal(b, &entries)
@@ -241,8 +240,7 @@ func TestSignupCountriesAndWaitlist(t *testing.T) {
 	if len(info.Countries) != 3 || info.Countries[2].Code != "KE" || info.TermsVersion != "" {
 		t.Fatalf("sign-up info %+v", info)
 	}
-	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 201)
+	env.Expect(t, "POST", "/public/v1/identity/auth/signup", "", body, 201)
 	if tn, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, "nairobi-shop"); err != nil || tn.Country != "KE" || tn.Currency != "USD" {
 		t.Fatalf("Kenyan workspace %+v %v", tn, err)
 	}
@@ -389,9 +387,7 @@ func TestOwnerTwoStepPolicy(t *testing.T) {
 	code, _ = auth.TOTPCode(secret, env.Clock.Now())
 	testkit.Status(t, env.Do(t, "POST", "/v1/identity/mfa/totp/disable", mfaTok, map[string]string{"password": pw, "code": code}), 204)
 	// the override gone, the grace already ran out: enforced at once...
-	if err := env.Deps.Settings.Reset(context.Background(), &tid, identity.ModuleID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, env.Deps.Settings.Reset(context.Background(), &tid, identity.ModuleID))
 	env.Clock.Advance(time.Minute)
 	s = login(t, env, owner, pw)
 	if m := meOf(t, env, s.AccessToken); !m.OwnerTwoStep.Enforced || len(m.Roles) != 0 {
@@ -477,11 +473,9 @@ func TestSignupWithExistingAddressLooksLikeANewOne(t *testing.T) {
 	}
 	var audited int
 	var notified bool
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*), bool_and((after->>'notified')::bool) FROM platform.audit_log WHERE action='identity.signup.address_in_use'`).Scan(&audited, &notified)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if audited != 2 || !notified {
 		t.Fatalf("audit rows %d (notified %v), want 2 notified", audited, notified)
 	}
@@ -505,11 +499,9 @@ func TestSignupWithExistingAddressLooksLikeANewOne(t *testing.T) {
 	if n := len(notes.of("signup_existing_account")); n != 4 { // the two above, then two more before the owner's third-in-an-hour
 		t.Fatalf("%d notices after the repeats, want 4 in all", n)
 	}
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action='identity.signup.address_in_use' AND (after->>'notified')::bool = false`).Scan(&audited)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if audited != 1 {
 		t.Fatalf("%d silent (rate-limited) attempts audited, want 1", audited)
 	}

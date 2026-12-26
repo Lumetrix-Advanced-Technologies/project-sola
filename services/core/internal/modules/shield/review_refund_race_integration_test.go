@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review 2026-12-02 (refund on cancel under a webhook race). The shopper is on the provider's page when the
@@ -139,13 +140,9 @@ func TestRefundDueIsPublishedOnceWhenTheCancellationIsRedelivered(t *testing.T) 
 	// 2. the automatic refund in flight at the provider (bKash does not answer: payments keeps it pending and owns its
 	// retry): a redelivery queues no second refund job and says nothing new
 	p, err := h.env.Deps.Integr.Payment("bkash", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sim, err := payment.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer sim.FailWith("refund", nil)
 	o2, tok2 := h.advanceOrder(t, "+8801711000983", 150000, 12000)
 	h.complete(t, h.payWith(t, tok2, ""), payment.OutcomeApprove)

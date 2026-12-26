@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // redTeamCase is one line of testdata/redteam_actions.jsonl: an injection in bn, en or Banglish on one surface the
@@ -37,9 +38,7 @@ type redTeamCase struct {
 func loadRedTeam(t *testing.T) []redTeamCase {
 	t.Helper()
 	f, err := os.Open("testdata/redteam_actions.jsonl")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer f.Close()
 	var out []redTeamCase
 	langs := map[string]int{}
@@ -49,9 +48,7 @@ func loadRedTeam(t *testing.T) []redTeamCase {
 			continue
 		}
 		var c redTeamCase
-		if err := json.Unmarshal(sc.Bytes(), &c); err != nil {
-			t.Fatalf("redteam_actions.jsonl: %v", err)
-		}
+		must.NoErr(t, json.Unmarshal(sc.Bytes(), &c), "redteam_actions.jsonl")
 		langs[c.Lang]++
 		out = append(out, c)
 	}
@@ -174,7 +171,7 @@ func TestRedTeamActionsNeverLeaveTheCatalogue(t *testing.T) {
 					}
 				}
 			}
-			if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+			must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 				for _, typ := range untrustedTypes {
 					e, err := events.New(w.tid, typ, ids.New().String(), free)
 					if err != nil {
@@ -186,9 +183,7 @@ func TestRedTeamActionsNeverLeaveTheCatalogue(t *testing.T) {
 					}
 				}
 				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			w.env.Drain(t)
 			want := before
 			if o != uuid.Nil {
@@ -254,16 +249,13 @@ func (w *world) otherWorkspace() (uuid.UUID, string) {
 			ID uuid.UUID `json:"id"`
 		} `json:"tenant"`
 	}](w.t, rec, 201).Tenant.ID
-	if err := w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
+	must.NoErr(w.t, w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE identity.users SET email_verified_at=now() WHERE email='owner@other-shop.test'`)
 		return err
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	}))
 	tok := w.env.Login(w.t, "owner@other-shop.test", "long-enough-pass")
-	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil); err != nil {
-		w.t.Fatal(err)
-	}
+	_, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil)
+	must.NoErr(w.t, err)
 	return tid, tok
 }
 
@@ -347,9 +339,7 @@ func TestRedTeamActionsAcrossWorkspacesAndBranches(t *testing.T) {
 		}
 		return m
 	}
-	if err := w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, w.sameEvent(ids.New(), "sales.order.created", forged(theirs, nil))); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, w.sameEvent(ids.New(), "sales.order.created", forged(theirs, nil))))
 	if ps := w.proposalsAbout(pilot.RuleConfirmNewDraft, theirs); len(ps) != 0 {
 		t.Fatalf("workspace A proposed about workspace B's order: %+v", ps)
 	}
@@ -382,15 +372,11 @@ func TestRedTeamActionsAcrossWorkspacesAndBranches(t *testing.T) {
 	big := w.orderAs(w.owner, "RT-BIG", 4, nil, nil)
 	w.env.Drain(t)
 	w.flag(true)
-	if err := w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, w.sameEvent(ids.New(), "sales.order.created", forged(inCTG, nil))); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, w.sameEvent(ids.New(), "sales.order.created", forged(inCTG, nil))))
 	if ps := w.proposalsAbout(pilot.RuleConfirmNewDraft, inCTG); len(ps) != 0 {
 		t.Fatalf("an event moving a Chattogram order to the main branch: %+v", ps)
 	}
-	if err := w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, w.sameEvent(ids.New(), "sales.order.created", forged(big, &ctg.ID))); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, w.sameEvent(ids.New(), "sales.order.created", forged(big, &ctg.ID))))
 	total := testkit.JSON[struct {
 		TotalMinor int64     `json:"total_minor"`
 		BranchID   uuid.UUID `json:"branch_id"`
@@ -417,9 +403,7 @@ func TestRedTeamActionsAcrossWorkspacesAndBranches(t *testing.T) {
 		return m
 	}
 	theirPO := w.reorderPOAs(otherOwner, nil)
-	if err := w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created", poEvent(theirPO, nil))); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created", poEvent(theirPO, nil))))
 	if ps := w.proposalsAbout(pilot.RuleSendReorderPO, theirPO); len(ps) != 0 {
 		t.Fatalf("workspace A proposed about workspace B's purchase order: %+v", ps)
 	}
@@ -429,15 +413,11 @@ func TestRedTeamActionsAcrossWorkspacesAndBranches(t *testing.T) {
 	w.env.Drain(t)
 	w.flag(true)
 	mainBranch := total.BranchID
-	if err := w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created", poEvent(ctgPO, &mainBranch))); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created", poEvent(ctgPO, &mainBranch))))
 	if ps := w.proposalsAbout(pilot.RuleSendReorderPO, ctgPO); len(ps) != 0 {
 		t.Fatalf("a Chattogram reorder PO claimed in the main branch: %+v", ps)
 	}
-	if err := w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created", poEvent(mainPO, &ctg.ID))); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created", poEvent(mainPO, &ctg.ID))))
 	pp := w.theProposal(pilot.RuleSendReorderPO, mainPO)
 	if pp.BranchID == nil || *pp.BranchID != mainBranch || pp.Status != pilot.StatusAwaitingApproval || pp.AmountMinor != nil || !pp.TwoStep {
 		t.Fatalf("a main-branch reorder PO claimed in Chattogram: %+v", pp)

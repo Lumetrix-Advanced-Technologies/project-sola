@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review (payments phase). The webhook ingress persists the provider event id BEFORE processing and
@@ -38,7 +39,7 @@ func connectedAU(t *testing.T, h *harness) (uuid.UUID, contracts.PaymentAttempt,
 // recordWebhook stores a webhook row as an earlier delivery left it.
 func recordWebhook(t *testing.T, h *harness, tenant uuid.UUID, eventID, status string, receivedAt time.Time) {
 	t.Helper()
-	if err := h.env.DB.InTenantTx(h.ctx, tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `INSERT INTO payments.webhook_events (id, tenant_id, provider, event_id, type, provider_type, verified,
 			account, payload_digest, status, error, received_at, processed_at, process_count)
 			VALUES ($1, $2, 'stripe', $3, 'checkout.completed', 'checkout.session.completed', true, 'acct_test1', 'x', $4::text,
@@ -46,9 +47,7 @@ func recordWebhook(t *testing.T, h *harness, tenant uuid.UUID, eventID, status s
 			        CASE WHEN $4::text = 'failed' THEN $5::timestamptz END, CASE WHEN $4::text = 'failed' THEN 1 ELSE 0 END)`,
 			uuid.New(), tenant, eventID, status, receivedAt)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 func TestReviewRedeliveryOfAFailedWebhookIsProcessed(t *testing.T) {
@@ -160,9 +159,8 @@ func TestReviewOnlyPaidPayoutsAreSettlements(t *testing.T) {
 	h.setGlobal(t, map[string]any{"stripe": map[string]any{"base_url": srv.URL}})
 	sync := func() {
 		t.Helper()
-		if _, err := h.mod.RunAction(h.ctx, module.ActionCall{Key: payments.ActionSyncSettlements, TenantID: &au, Input: []byte(`{}`), Confirm: true}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.mod.RunAction(h.ctx, module.ActionCall{Key: payments.ActionSyncSettlements, TenantID: &au, Input: []byte(`{}`), Confirm: true})
+		must.NoErr(t, err)
 	}
 	recorded := func() []map[string]any { return h.events(t, au, contracts.EventSettlementRecorded) }
 

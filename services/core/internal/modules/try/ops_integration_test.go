@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestActionValidateAssets(t *testing.T) {
@@ -382,9 +383,7 @@ func seed(t *testing.T, h *harness) {
 	if !ok {
 		t.Fatal("try must implement Seeder")
 	}
-	if err := s.Seed(context.Background(), h.env.Deps.ForModule("try"), h.tenant); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	must.NoErr(t, s.Seed(context.Background(), h.env.Deps.ForModule("try"), h.tenant), "seed")
 }
 
 func TestSeed(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var ctx = context.Background()
@@ -28,8 +29,7 @@ func newEnv(t *testing.T) *testkit.Env {
 // call performs a request, asserts the status and decodes the body into T.
 func call[T any](t *testing.T, env *testkit.Env, method, path, token string, body any, want int) T {
 	t.Helper()
-	rec := env.Do(t, method, path, token, body)
-	testkit.Status(t, rec, want)
+	rec := env.Expect(t, method, path, token, body, want)
 	var zero T
 	if rec.Body.Len() == 0 {
 		return zero
@@ -54,9 +54,7 @@ func publish(t *testing.T, env *testkit.Env, tenant uuid.UUID, typ string, occur
 	t.Helper()
 	evt := events.MustNew(tenant, typ, "", data)
 	evt.OccurredAt = occurredAt
-	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return env.Deps.Bus.PublishTx(ctx, tx, evt) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return env.Deps.Bus.PublishTx(ctx, tx, evt) }))
 	env.Drain(t)
 	return evt
 }
@@ -70,24 +68,19 @@ func outbox(t *testing.T, env *testkit.Env, tenant uuid.UUID, typ string) []map[
 func contactsPort(t *testing.T, env *testkit.Env) contracts.Contacts {
 	t.Helper()
 	p, err := ports.Get[contracts.Contacts](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p
 }
 
 func setSettings(t *testing.T, env *testkit.Env, values map[string]any) {
 	t.Helper()
-	if _, err := env.Deps.Settings.Set(ctx, &env.Tenant, crm.ModuleID, values, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Settings.Set(ctx, &env.Tenant, crm.ModuleID, values, "test")
+	must.NoErr(t, err)
 }
 
 func setFlag(t *testing.T, env *testkit.Env, key string, on bool) {
 	t.Helper()
-	if err := env.Deps.Flags.Set(ctx, &env.Tenant, key, on, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, env.Deps.Flags.Set(ctx, &env.Tenant, key, on, "test"))
 }
 
 func createContact(t *testing.T, env *testkit.Env, token string, body map[string]any) crm.Contact {

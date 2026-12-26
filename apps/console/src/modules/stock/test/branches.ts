@@ -1,8 +1,7 @@
 import type { Branch, Warehouse } from '@owletly/sdk/modules/stock'
-import { fakeApi, me, type Handler } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, type Handler } from '../../../test/harness'
 
 /** Branch fixtures (public beta, track B1) shared by the stock, sales, pulse and books page tests. */
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 export const MAIN: Branch = {
   id: 'b-main',

@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // P2i (NEW-16): a Meta data deletion request disconnects the person's catalog at once, tells the owner (one-click
@@ -67,9 +68,8 @@ func TestMetaDeletionDisconnectsTheCatalog(t *testing.T) {
 		t.Fatalf("revived %+v", got.Status)
 	}
 	// ops closes the review: keep
-	if _, err := w.invoke(connect.ActionResolveReview, true, `{"connection_id":"`+conn.String()+`","decision":"keep","reason":"the shop reconnected with its current admin"}`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = w.invoke(connect.ActionResolveReview, true, `{"connection_id":"`+conn.String()+`","decision":"keep","reason":"the shop reconnected with its current admin"}`)
+	must.NoErr(t, err)
 	if got := w.conn(conn); got.PrivacyReview != nil {
 		t.Fatalf("review not closed %+v", got.PrivacyReview)
 	}
@@ -183,9 +183,8 @@ func TestWooCommerceShopCodeAndAssist(t *testing.T) {
 	if err != nil || len(list.(map[string]any)["data"].([]map[string]any)) != 1 || strings.Contains(string(raw), "never loads") {
 		t.Fatalf("ops list %v %v", list, err)
 	}
-	if _, err := w.invoke(connect.ActionHandleAssist, true, `{"request_id":"`+a.ID.String()+`","status":"in_progress","note":"we will call you at 3 pm"}`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = w.invoke(connect.ActionHandleAssist, true, `{"request_id":"`+a.ID.String()+`","status":"in_progress","note":"we will call you at 3 pm"}`)
+	must.NoErr(t, err)
 	if len(notes.titled("Owletly's team answered your connection request")) != 1 {
 		t.Fatal("the merchant was not told")
 	}
@@ -221,9 +220,7 @@ func TestChannelHeldStock(t *testing.T) {
 	if loc.Name != "Amazon fulfilment (FBA)" || len(loc.Lines) != 1 || loc.Lines[0].Qty == nil || *loc.Lines[0].Qty != qty.Int(8) || loc.Lines[0].Source != "order" {
 		t.Fatalf("channel location %+v", loc)
 	}
-	hist := testkit.JSON[struct {
-		Data []connect.ChannelStockCorrection `json:"data"`
-	}](t, w.call("GET", "/v1/connect/links/"+l.ID.String()+"/channel-stock/history", nil, 200)).Data
+	hist := testkit.Data[connect.ChannelStockCorrection](t, w.call("GET", "/v1/connect/links/"+l.ID.String()+"/channel-stock/history", nil, 200))
 	if len(hist) != 1 || hist[0].AfterQty != qty.Int(10) || hist[0].Reason != "FBA inventory report 7 Dec" || hist[0].Actor == "" {
 		t.Fatalf("history %+v", hist)
 	}
@@ -247,9 +244,7 @@ func TestAutoSupplierOrders(t *testing.T) {
 	w := newWorld(t)
 	ae := w.connectPlatform(commerce.PlatformAliExpress)
 	w.settle()
-	offers := testkit.JSON[struct {
-		Data []commerce.SourcingOffer `json:"data"`
-	}](t, w.call("GET", "/v1/connect/sourcing/offers?connection_id="+ae.String()+"&q=saree", nil, 200)).Data
+	offers := testkit.Data[commerce.SourcingOffer](t, w.call("GET", "/v1/connect/sourcing/offers?connection_id="+ae.String()+"&q=saree", nil, 200))
 	var first, second *commerce.SourcingOffer
 	for i := range offers {
 		switch {
@@ -282,16 +277,12 @@ func TestAutoSupplierOrders(t *testing.T) {
 		Customer: contracts.Customer{Name: "Buyer", Phone: "+8801711000066"}, ShippingAddress: contracts.Address{Line1: "House 1, Road 2", Area: "Dhanmondi",
 			District: "Dhaka", Country: "BD"}, Lines: []contracts.OrderLineInput{{ProductID: trusted, Qty: qty.Int(1)}, {ProductID: other, Qty: qty.Int(1)}},
 		Currency: "BDT", Submit: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w.settle()
 	if st := w.salesOrder(o.ID).Status; st != contracts.StatusReadyForDispatch {
 		t.Skipf("the order is %s, not ready for dispatch, in this module set", st)
 	}
-	list := testkit.JSON[struct {
-		Data []connect.SourcingOrder `json:"data"`
-	}](t, w.call("GET", "/v1/connect/sourcing/orders?order_id="+o.ID.String(), nil, 200)).Data
+	list := testkit.Data[connect.SourcingOrder](t, w.call("GET", "/v1/connect/sourcing/orders?order_id="+o.ID.String(), nil, 200))
 	if len(list) != 1 {
 		t.Fatalf("supplier orders %+v (only the trusted supplier's is automatic)", list)
 	}
@@ -309,9 +300,7 @@ func TestAutoSupplierOrders(t *testing.T) {
 		Customer: contracts.Customer{Name: "Buyer", Phone: "+8801711000067"}, ShippingAddress: contracts.Address{Line1: "House 1, Road 2", Area: "Dhanmondi",
 			District: "Dhaka", Country: "BD"}, Lines: []contracts.OrderLineInput{{ProductID: trusted, Qty: qty.Int(1)}}, Currency: "BDT", Submit: true})
 	w.settle()
-	if l := testkit.JSON[struct {
-		Data []connect.SourcingOrder `json:"data"`
-	}](t, w.call("GET", "/v1/connect/sourcing/orders?order_id="+o2.ID.String(), nil, 200)).Data; len(l) != 0 {
+	if l := testkit.Data[connect.SourcingOrder](t, w.call("GET", "/v1/connect/sourcing/orders?order_id="+o2.ID.String(), nil, 200)); len(l) != 0 {
 		t.Fatalf("flag off still ordered %+v", l)
 	}
 }
@@ -353,9 +342,8 @@ func TestOpsDecisionsAndDefaultLocation(t *testing.T) {
 	if _, err := w.invoke(connect.ActionAllowAccountMove, true, `{"connection_id":"`+c.ID.String()+`","reason":"x"}`); err == nil {
 		t.Fatal("a move without a real reason")
 	}
-	if _, err := w.invoke(connect.ActionAllowAccountMove, true, `{"connection_id":"`+c.ID.String()+`","reason":"the store was sold to New Owner Biz","hours":2}`); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.invoke(connect.ActionAllowAccountMove, true, `{"connection_id":"`+c.ID.String()+`","reason":"the store was sold to New Owner Biz","hours":2}`)
+	must.NoErr(t, err)
 	if got := w.conn(c.ID); got.AccountMoveUntil == nil {
 		t.Fatal("no move window")
 	}
@@ -371,11 +359,9 @@ func TestOpsDecisionsAndDefaultLocation(t *testing.T) {
 	// NEW-37: a second warehouse; one Shopify location mapped to the main warehouse; the other location is the
 	// explicit default and shows only the stock no mapped location shows
 	shop := w.connectPlatform(commerce.PlatformShopify)
-	whs := testkit.JSON[struct {
-		Data []struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"data"`
-	}](t, w.call("GET", "/v1/stock/warehouses", nil, 200)).Data
+	whs := testkit.Data[struct {
+		ID uuid.UUID `json:"id"`
+	}](t, w.call("GET", "/v1/stock/warehouses", nil, 200))
 	main := whs[0].ID
 	wh2 := testkit.JSON[struct {
 		ID uuid.UUID `json:"id"`
@@ -428,11 +414,9 @@ func TestPhase2TablesAreIsolated(t *testing.T) {
 	for _, tbl := range tables {
 		var enabled, forced bool
 		var mine, theirs int
-		if err := w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = ('connect.'||$1)::regclass`, tbl).Scan(&enabled, &forced)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		_ = w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.`+tbl).Scan(&mine)
 		})

@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
@@ -72,9 +73,7 @@ func cl(p contracts.Product, n int64) contracts.CartLine {
 func (h *harness) issue(t *testing.T, in contracts.LinkInput) (url, token string) {
 	t.Helper()
 	url, token, err := h.links.IssueOrderLink(context.Background(), h.tenant, in)
-	if err != nil {
-		t.Fatalf("issue: %v", err)
-	}
+	must.NoErr(t, err, "issue")
 	if !strings.HasSuffix(url, "/"+token) {
 		t.Fatalf("url %q does not end with the token", url)
 	}
@@ -135,9 +134,7 @@ func (h *harness) detail(t *testing.T, id uuid.UUID) checkout.LinkDetail {
 func (h *harness) linkID(t *testing.T, token string) uuid.UUID {
 	t.Helper()
 	info, err := h.links.ResolveLink(context.Background(), token)
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
+	must.NoErr(t, err, "resolve")
 	return info.ID
 }
 
@@ -580,9 +577,7 @@ func TestVouchersAndQuote(t *testing.T) {
 	}
 
 	// the flag switches vouchers off everywhere
-	if err := h.env.Deps.Flags.Set(context.Background(), &h.tenant, checkout.FlagVouchers, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(context.Background(), &h.tenant, checkout.FlagVouchers, false, "test"))
 	_, token2 := h.issue(t, h.cart(cl(h.saree, 1)))
 	if rec := h.pub(t, "POST", "/links/"+token2+"/submit", with(goodSubmit(), map[string]any{"voucher_code": "WELCOME10"})); rec.Code != 422 || code(rec) != "vouchers_disabled" {
 		t.Errorf("flag off: %d %s", rec.Code, rec.Body.String())
@@ -621,9 +616,7 @@ func TestDeadLinks(t *testing.T) {
 	}
 
 	// revoked
-	if err := h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, token), "customer asked"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, token), "customer asked"))
 	for _, c := range []struct{ method, path string }{{"GET", "/links/" + token}, {"POST", "/links/" + token + "/quote"}, {"POST", "/links/" + token + "/submit"}} {
 		rec := h.pub(t, c.method, c.path, map[string]any{})
 		if rec.Code != 404 || code(rec) != "link_revoked" {

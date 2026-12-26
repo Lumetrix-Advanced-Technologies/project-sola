@@ -6,6 +6,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestSeedDemoTenant runs the seeder twice (idempotent) and checks the demo "Dhaka Threads Ltd." looks alive.
@@ -55,9 +56,7 @@ func TestSeedDemoTenant(t *testing.T) {
 	quote := func(sku string) contracts.Quote {
 		t.Helper()
 		q, err := c.QuotePrice(ctx, tid, stock.SeedProductID(tid, sku), h.env.Clock.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return q
 	}
 	if q := quote("DT-WTS-001-M"); q.Rule != contracts.RuleSeason || q.Price.Minor != 145000 || !q.Available {

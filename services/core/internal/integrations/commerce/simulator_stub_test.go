@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0802 (Daraz demo account): a state file written before the `rehydrated` flag existed holds price-0 stubs
@@ -25,19 +26,13 @@ func TestSimulatorRestoresStubsSavedWithoutTheFlag(t *testing.T) {
 	if res, err := p.SetInventory(ctx, []InventoryUpdate{{ExternalVariantID: vid, Available: 11}}); err != nil || res[0].Error != "" {
 		t.Fatalf("stub %+v %v", res, err)
 	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	// the file as an older build wrote it: the stub has no flag
 	path := filepath.Join(dir, PlatformDaraz, g.AccountID+".json")
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var st map[string]any
-	if err := json.Unmarshal(raw, &st); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &st))
 	v := st["variants"].(map[string]any)[vid].(map[string]any)
 	if v["rehydrated"] != true {
 		t.Fatalf("the stub was saved without its flag: %v", v)
@@ -46,16 +41,12 @@ func TestSimulatorRestoresStubsSavedWithoutTheFlag(t *testing.T) {
 	if raw, err = json.Marshal(st); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, raw, 0o600))
 
 	s2 := NewSimulator(cfg, SimOptions{StateDir: dir})
 	defer s2.Close()
 	p2, err := s2.Provider(PlatformDaraz, Config{Grant: g})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctl := AsSimControlMust(t, p2)
 	lid := g.AccountID + "-L-19cc8d5dc9"
 	n, err := ctl.RestoreListings(ctx, []Listing{{ExternalID: lid, Title: "Embroidered Georgette Three-Piece", Variants: []Variant{{ExternalID: vid,
@@ -64,9 +55,7 @@ func TestSimulatorRestoresStubsSavedWithoutTheFlag(t *testing.T) {
 		t.Fatalf("a flagless stub was not restored: %d %v", n, err)
 	}
 	o, err := ctl.SimulateOrder(ctx, SimOrderSpec{Lines: []SimOrderLine{{ExternalVariantID: vid, Quantity: 1}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if l := o.Lines[0]; l.UnitPrice != money.BDT(325000) || l.Title != "Embroidered Georgette Three-Piece" || l.ExternalListingID != lid {
 		t.Fatalf("order line on the restored variant %+v", l)
 	}
@@ -104,9 +93,7 @@ func TestSimulatorRestoreIntoTheStubListing(t *testing.T) {
 		t.Fatalf("restore %d %v", n, err)
 	}
 	o, err := ctl.SimulateOrder(ctx, SimOrderSpec{Lines: []SimOrderLine{{ExternalVariantID: vid, Quantity: 2}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if l := o.Lines[0]; l.UnitPrice != money.BDT(325000) || l.Title != "Embroidered Georgette Three-Piece" {
 		t.Fatalf("order line in the restored stub listing %+v", l)
 	}

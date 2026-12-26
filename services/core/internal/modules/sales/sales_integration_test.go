@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type harness struct {
@@ -56,9 +57,8 @@ func setup(t *testing.T) *harness {
 func (h *harness) setSettings(t *testing.T, values map[string]any) {
 	t.Helper()
 	tid := h.env.Tenant
-	if _, err := h.env.Deps.Settings.Set(context.Background(), &tid, "sales", values, "test"); err != nil {
-		t.Fatalf("settings: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(context.Background(), &tid, "sales", values, "test")
+	must.NoErr(t, err, "settings")
 }
 
 func (h *harness) do(t *testing.T, method, path, role string, body any) *httptest.ResponseRecorder {
@@ -403,9 +403,7 @@ func TestCancelReleasesStockAndVoucher(t *testing.T) {
 	}
 	// flag off → vouchers rejected
 	tid := h.env.Tenant
-	if err := h.env.Deps.Flags.Set(context.Background(), &tid, sales.FlagVouchers, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(context.Background(), &tid, sales.FlagVouchers, false, "test"))
 	if rec := h.do(t, "POST", "/quote", "sales", body); rec.Code != 422 || testkit.ProblemCode(rec) != "vouchers_unavailable" {
 		t.Fatalf("flag off: %d %s", rec.Code, rec.Body)
 	}

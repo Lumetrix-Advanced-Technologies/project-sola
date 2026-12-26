@@ -1,6 +1,8 @@
 # The code budgets (kb/architecture/compaction.md §10, ADR-0033, D-1695), checked by scripts/compaction/budget.sh in CI
-# (ci.yml, job compaction). Set at batch K6 (2026-12-26). Lower a budget when code is deleted; raising one is a
-# reviewed change of this file, with the reason in the commit.
+# (ci.yml, job compaction). Set at batch K6 (2026-12-26), lowered at R4 (2026-12-27, compaction.md §17) to the figures
+# round 2 left; an area that was already above its budget and inside the margin (go telephony-gateway tests, console
+# tests, ops tests, packages/ui and its tests, brain tests) keeps its budget. Lower a budget when code is deleted;
+# raising one is a reviewed change of this file, with the reason in the commit.
 #
 # loc AREA... CODE    scc's Code column of the area as measure.sh prints it; it fails above CODE plus the margin
 # margin PERCENT      the room an area has above its budget before the check fails
@@ -11,13 +13,13 @@
 
 margin 2
 
-loc go core 225862
-loc go core tests 141870
+loc go core 223471
+loc go core tests 137883
 loc go telephony-gateway 2859
 loc go telephony-gateway tests 2108
-loc ts apps/console 83242
+loc ts apps/console 81672
 loc ts apps/console tests 17235
-loc ts apps/ops 27117
+loc ts apps/ops 26690
 loc ts apps/ops tests 6884
 loc ts packages/sdk 4727
 loc ts packages/sdk tests 3230
@@ -48,6 +50,6 @@ knip unlisted 0
 knip dependencies 0
 knip devDependencies 0
 
-jscpd ts 225
-jscpd go 916
+jscpd ts 205
+jscpd go 491
 jscpd py 6

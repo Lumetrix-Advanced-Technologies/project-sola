@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A fake Stripe API (shapes of the real one: form-encoded requests, JSON objects) — no real Stripe is ever
@@ -303,9 +304,7 @@ func stripeEvent(t *testing.T, id, typ, account string, obj any, created time.Ti
 	t.Helper()
 	b, err := json.Marshal(map[string]any{"id": id, "object": "event", "type": typ, "created": created.Unix(), "livemode": false,
 		"account": account, "api_version": payment.StripeAPIVersion, "data": map[string]any{"object": obj}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return b
 }
 
@@ -397,9 +396,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	// card checkout: a Stripe-hosted Checkout Session as a DIRECT charge on the merchant's own account, NO fee (D-587)
 	req := h.request(5000, "AUD", "")
 	a, err := h.port.CreatePayment(h.ctx, au, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.Status != contracts.PaymentRequiresAction || a.Mode != "test" || !strings.HasPrefix(a.NextAction.URL, "https://checkout.stripe.test/") {
 		t.Fatalf("stripe attempt %+v", a)
 	}

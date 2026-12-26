@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The wire golden tests (compaction R2, kb/architecture/compaction.md §14): every live adapter is driven through its
@@ -215,12 +216,8 @@ func (w *wire) golden(name string) {
 		"# go test ./internal/integrations -run TestWire -update-wire)\n" + got
 	path := filepath.Join("testdata", "wire", name+".txt")
 	if *updateWire {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			w.t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-			w.t.Fatal(err)
-		}
+		must.NoErr(w.t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must.NoErr(w.t, os.WriteFile(path, []byte(got), 0o644))
 		return
 	}
 	want, err := os.ReadFile(path)
@@ -277,9 +274,7 @@ func (w *wire) cfg(name string, creds map[string]string) ikit.Config {
 func TestWireOneShotOrder(t *testing.T) {
 	get := func(w *wire) int {
 		resp, err := w.client().Get("https://graph.test/v1/campaigns")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		_ = resp.Body.Close()
 		return resp.StatusCode
 	}

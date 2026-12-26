@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The flows through the real modules (stock, crm, sales, checkout, payments, shield …) share these.
@@ -21,10 +22,9 @@ import (
 // its default warehouse under receipt ref: the product's id.
 func stockedSaree(t *testing.T, env *testkit.Env, tid uuid.UUID, owner, sku, ref string) uuid.UUID {
 	t.Helper()
-	if _, err := env.Deps.Platform.Registry.Invoke(context.Background(), module.ActionCall{Key: stock.ActionProvision, TenantID: &tid,
-		Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Platform.Registry.Invoke(context.Background(), module.ActionCall{Key: stock.ActionProvision, TenantID: &tid,
+		Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	prod := testkit.JSON[struct {
 		ID uuid.UUID `json:"id"`
 	}](t, env.Expect(t, "POST", "/v1/stock/products", owner, map[string]any{"sku": sku, "name": "Jamdani Saree", "list_price_minor": 250000,
@@ -44,8 +44,6 @@ func sareeLink(t *testing.T, env *testkit.Env, tid, product uuid.UUID) string {
 	t.Helper()
 	_, tok, err := ports.MustGet[contracts.Links](env.Deps.Ports).IssueOrderLink(context.Background(), tid, contracts.LinkInput{
 		Purpose: contracts.LinkCheckout, Channel: contracts.ChannelMessenger, Cart: []contracts.CartLine{{ProductID: product, Qty: qty.Int(1)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return tok
 }

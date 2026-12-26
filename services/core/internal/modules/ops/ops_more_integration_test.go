@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestTenantLifecycle(t *testing.T) {
@@ -282,9 +283,8 @@ func TestActions(t *testing.T) {
 	}
 	h.do(t, "POST", "/ops/v1/modules/ops/actions/ops.invalidate_caches", h.admin, map[string]any{}, http.StatusOK)
 	// the daily retention job runs
-	if _, err := h.Deps.Jobs.Enqueue(context.Background(), jobs.Job{Kind: ops.JobAuditRetention}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.Deps.Jobs.Enqueue(context.Background(), jobs.Job{Kind: ops.JobAuditRetention})
+	must.NoErr(t, err)
 	if n := h.RunJobs(t, ops.JobAuditRetention); n != 1 {
 		t.Fatalf("retention job runs = %d", n)
 	}
@@ -351,9 +351,7 @@ func TestJobsOutboxAndEvents(t *testing.T) {
 	tid := h.Tenant
 	// a job that dies, then gets retried
 	jid, err := h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: "probe.work", TenantID: &tid, Payload: jobs.MustJSON(map[string]any{"fail": true})})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.RunJobs(t, "probe.work")
 	dead := decode[httpx.Page[jobs.Job]](t, h.do(t, "GET", "/ops/v1/jobs?status=dead", h.admin, nil, http.StatusOK))
 	if len(dead.Data) != 1 || dead.Data[0].ID != jid {
@@ -387,9 +385,7 @@ func TestJobsOutboxAndEvents(t *testing.T) {
 		evID = e.ID.String()
 		return h.Deps.Bus.PublishTx(ctx, tx, e)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.Drain(t)
 	ob := decode[ops.OutboxView](t, h.do(t, "GET", "/ops/v1/outbox", h.admin, nil, http.StatusOK))
 	if ob.DeadLetters != 1 || len(ob.DeadLetterList) != 1 || ob.DeadLetterList[0].Consumer != "probe__on_thing" {
@@ -440,9 +436,7 @@ func TestOverviewModulesSystemAudit(t *testing.T) {
 		e.Source = "sales"
 		return h.Deps.Bus.PublishTx(ctx, tx, e)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.do(t, "POST", "/ops/v1/modules/probe/kill-switch", h.admin, map[string]any{"reason": "drill for overview"}, http.StatusCreated)
 	ov := decode[ops.Overview](t, h.do(t, "GET", "/ops/v1/overview?fresh=true", h.admin, nil, http.StatusOK))
 	if ov.Tenants["active"] < 1 || ov.Tenants["total"] < 1 || ov.OrdersToday.Count != 1 || ov.OrdersToday.ValueMinor["BDT"] != 125000 ||
@@ -508,9 +502,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	d := h.Deps.ForModule("ops")
 	for i := 0; i < 2; i++ {
-		if err := h.mod.Seed(ctx, d, h.Tenant); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.mod.Seed(ctx, d, h.Tenant))
 	}
 	page := decode[httpx.Page[ops.Incident]](t, h.do(t, "GET", "/ops/v1/incidents", h.admin, nil, http.StatusOK))
 	if len(page.Data) != 3 {

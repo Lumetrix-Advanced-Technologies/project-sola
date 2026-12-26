@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -540,9 +541,7 @@ func (x *connectRun) privacyHook(t *testing.T, conn storeConn, eventID, topic st
 	at := time.Now()
 	raw, err := json.Marshal(map[string]any{"id": eventID, "platform": conn.Platform, "account_id": conn.Account, "topic": topic,
 		"occurred_at": at.UTC().Format(time.RFC3339Nano), "privacy": privacy})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return x.e.Public.Do(t, http.MethodPost, "/hooks/connect/simulator", raw, Header("X-Owletly-Signature", signTimestamped(x.e.commerceHookKey(), at, raw)),
 		Header("X-Owletly-Platform", conn.Platform), Header("X-Owletly-Topic", topic), Header("X-Owletly-Account", conn.Account),
 		Header("X-Owletly-Event-Id", eventID))

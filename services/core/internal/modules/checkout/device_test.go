@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/flags"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Beta D6: the checkout page's random device code is collected only where shield scores it (shield.device_reuse on for
@@ -40,9 +41,7 @@ func TestDeviceKeyOnTheOrdersConsent(t *testing.T) {
 			t.Fatalf("submissions = %+v", d.Submissions)
 		}
 		v, at, err := notices.DeviceKey(ctx, h.tenant, *d.Submissions[0].OrderID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		// the consent's time comes with the pseudonym (shield's copies keep it: the 30 days run from the order)
 		if (v == "") != at.IsZero() || (v != "" && !at.Equal(h.env.Clock.Now())) {
 			t.Fatalf("device key %q recorded at %v, want the submission's time %v", v, at, h.env.Clock.Now())
@@ -68,9 +67,7 @@ func TestDeviceKeyOnTheOrdersConsent(t *testing.T) {
 	if got, _, _ := submit(map[string]any{"network_notice_version": contracts.ShopperNoticeVersion, "device_key": key}); got != "" {
 		t.Fatalf("flag off: device key %q recorded", got)
 	}
-	if err := h.env.Deps.Flags.Set(ctx, &h.tenant, contracts.FlagShieldDeviceReuse, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(ctx, &h.tenant, contracts.FlagShieldDeviceReuse, true, "test"))
 	if !deviceCheck(tok) {
 		t.Fatal("the page is not told to collect the device code while shield.device_reuse is on")
 	}

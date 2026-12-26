@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // ADR-0026 §1: in prod the integrations mode must be the database's epoch; dev and test only record it; no marker
@@ -42,9 +43,7 @@ func TestCheckEpoch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			err := CheckEpoch(tc.cfg, tc.epoch)
 			if tc.want == "" {
-				if err != nil {
-					t.Fatalf("refused: %v", err)
-				}
+				must.NoErr(t, err, "refused")
 				return
 			}
 			if !errors.Is(err, ErrEpochMismatch) {

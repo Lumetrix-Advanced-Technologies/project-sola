@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestDispatchAndTracking: auto-dispatch on ready_for_dispatch, polling to delivered, a courier
@@ -90,9 +91,7 @@ func TestDispatchAndTracking(t *testing.T) {
 	}
 	h.env.Clock.Advance(3 * time.Hour)
 	body, hdr, err := sf.StatusWebhook(*rs.TrackingCode, courier.StatusReturned)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	testkit.Status(t, testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/courier/steadfast", "", body, hdrPairs(hdr)...), 200)
 	if st := h.orders.status(r.ID); st != contracts.StatusRefused {
 		t.Fatalf("returned parcel: order is %s", st)
@@ -198,9 +197,8 @@ func TestCODAfterReinstatingALateAdvanceSalesCounted(t *testing.T) {
 	o, _ := h.advanceOrder(t, "+8801711000923", 250000, 12500) // advance 13000 (bKash payment created)
 	h.advance(t, 25*time.Hour)                                 // expired → manual_review
 	late := *h.view(t, o.ID).Advances[0].ProviderPaymentID
-	if _, err := h.walletSim(t, "bkash").ExecutePayment(h.ctx, late); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.walletSim(t, "bkash").ExecutePayment(h.ctx, late)
+	must.NoErr(t, err)
 	rec := h.env.Do(t, "GET", "/hooks/shield/bkash/callback?paymentID="+late+"&status=success", "", nil, "Accept", "application/json")
 	if got := testkit.StatusJSON[map[string]string](t, rec, 200); got["status"] != "unallocated" {
 		t.Fatalf("late payment: %+v", got)
@@ -357,16 +355,14 @@ func TestNetworkSignalsPrivacyAndBlacklist(t *testing.T) {
 		t.Fatalf("unverified report counted: %d", score(g))
 	}
 	mod := findShield(t, h)
-	if _, err := mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &C, map[string]any{"report_id": rc.ID})); err != nil {
-		t.Fatal(err)
-	}
+	_, err = mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &C, map[string]any{"report_id": rc.ID}))
+	must.NoErr(t, err)
 	g := simulate(A, pb)
 	if a := g["assessment"].(map[string]any); a["decision"] != "advance_fee" || a["decision_basis"] != "blacklist_rule" {
 		t.Fatalf("two merchants → hard rule: %+v", a)
 	}
 	// B withdraws → back to one report
-	rec = h.env.Do(t, "POST", "/v1/shield/blacklist/"+rb.ID.String()+"/withdraw", h.env.TokenFor(t, B, uuid.New(), "admin"), nil)
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/shield/blacklist/"+rb.ID.String()+"/withdraw", h.env.TokenFor(t, B, uuid.New(), "admin"), nil, 200)
 	if g := simulate(A, pb); score(g) != 38 {
 		t.Fatalf("withdrawn report still counted: %d", score(g))
 	}
@@ -377,9 +373,8 @@ func TestNetworkSignalsPrivacyAndBlacklist(t *testing.T) {
 	// D (not sharing) may still report: it counts for D only
 	rec = h.env.Do(t, "POST", "/v1/shield/blacklist", h.env.TokenFor(t, D, uuid.New(), "owner"), map[string]any{"phone": "+8801711000040", "reason_code": "abusive"})
 	rd := testkit.StatusJSON[shield.BlacklistReport](t, rec, 201)
-	if _, err := mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &D, map[string]any{"report_id": rd.ID})); err != nil {
-		t.Fatal(err)
-	}
+	_, err = mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &D, map[string]any{"report_id": rd.ID}))
+	must.NoErr(t, err)
 	if g := simulate(D, "+8801711000040"); !strings.Contains(mustJSON(t, g), `"BLACKLISTED"`) {
 		t.Fatal("own report does not count for the reporter")
 	}
@@ -389,9 +384,7 @@ func TestNetworkSignalsPrivacyAndBlacklist(t *testing.T) {
 
 	// --- backfill: contributes local outcomes once (idempotent)
 	res, err := mod.RunAction(h.ctx, actionCall(shield.ActBackfill, &B, map[string]any{}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := res.(map[string]any); m["contributed"].(int) != 0 {
 		t.Fatalf("backfill re-contributed already shared outcomes: %+v", m)
 	}

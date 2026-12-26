@@ -1,6 +1,7 @@
 package clock
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"testing"
 	"time"
 )
@@ -52,9 +53,7 @@ func TestZoneHelpers(t *testing.T) {
 	}
 	// the first Sunday of April 2026 is 25 hours long in Sydney (AEDT → AEST): AddDate keeps local midnight
 	d, err := ParseDateIn("2026-04-05", syd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if next := d.AddDate(0, 0, 1); next.Sub(d) != 25*time.Hour || DateIn(next, syd) != "2026-04-06" {
 		t.Fatalf("DST day: %v → %v", d, next)
 	}

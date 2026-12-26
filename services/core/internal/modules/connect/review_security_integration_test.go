@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // 2026-12-05 review (run 5) security regressions: outbound-webhook secrets in the idempotency store, and development
@@ -34,12 +35,10 @@ func TestWebhookSecretIsNotKeptForReplay(t *testing.T) {
 			t.Fatalf("secret %q", secret)
 		}
 		var n int
-		if err := w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT count(*) FROM platform.idempotency_keys WHERE response_body IS NOT NULL
 				AND position(convert_to($1, 'UTF8') IN response_body) > 0`, secret).Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if n != 0 {
 			t.Fatalf("a webhook signing secret is stored in platform.idempotency_keys (%d rows)", n)
 		}

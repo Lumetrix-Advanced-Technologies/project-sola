@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // crmDemoPhone re-derives crm's demo phones (kb/architecture/modules/crm.md): +880 + operator cycling
@@ -56,9 +57,7 @@ func (h *harness) seedWorld(t *testing.T) (placed []contracts.OrderSnapshot) {
 
 func (h *harness) seed(t *testing.T) {
 	t.Helper()
-	if err := h.mod.(module.Seeder).Seed(context.Background(), h.env.Deps, h.tenant); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	must.NoErr(t, h.mod.(module.Seeder).Seed(context.Background(), h.env.Deps, h.tenant), "seed")
 }
 
 func (h *harness) allLinks(t *testing.T) []checkout.LinkView {
@@ -200,9 +199,7 @@ func TestSeedRenewsExpiredDemoLinks(t *testing.T) {
 	if got := h.detail(t, id); got.State != "expired" {
 		t.Fatalf("demo link after a month = %s", got.State)
 	}
-	if err := h.links.RevokeLink(context.Background(), h.tenant, checkout.SeedLinkID(h.tenant, "cart-whatsapp-bulk"), "demo cleanup"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.links.RevokeLink(context.Background(), h.tenant, checkout.SeedLinkID(h.tenant, "cart-whatsapp-bulk"), "demo cleanup"))
 	h.seed(t)
 	after := h.detail(t, id)
 	if after.State != "open" || after.URL == "" || after.URL == before.URL || after.ID != before.ID {
@@ -223,9 +220,7 @@ func TestSeedRenewsExpiredDemoLinks(t *testing.T) {
 func TestSeedWithoutACatalogIsAHarmlessNoOp(t *testing.T) {
 	mod := checkout.New()
 	env := testkit.New(t, mod) // no stock/sales/crm providers at all
-	if err := mod.(module.Seeder).Seed(context.Background(), env.Deps, env.Tenant); err != nil {
-		t.Fatalf("seed without ports: %v", err)
-	}
+	must.NoErr(t, mod.(module.Seeder).Seed(context.Background(), env.Deps, env.Tenant), "seed without ports")
 	var n int
 	err := env.DB.InTenantReadTx(context.Background(), env.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM checkout.links`).Scan(&n)

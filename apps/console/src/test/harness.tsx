@@ -11,11 +11,16 @@ interface Call {
   path: string
   body: unknown
   headers: Record<string, string>
+  /** fetch `credentials` (the SDK sends 'include' only on connect's Start and reconnect to a cross-origin API). */
+  credentials?: RequestCredentials
 }
 
 export type Handler = (req: { method: string; path: string; url: URL; body: unknown }) => { status?: number; body: unknown } | undefined
 
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+
+/** An owner of the workspace: every permission. */
+export const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 /** A signed-in session whose token carries `roles` (the shell falls back to them when /me is refused). */
 export function fakeAuth(roles: string[]) {
@@ -25,7 +30,7 @@ export function fakeAuth(roles: string[]) {
 }
 
 /** The /me answer for a workspace on a pack. */
-export function me(opts: { roles: string[]; permissions: string[]; pack: 'BD' | 'INTL'; timezone?: string }) {
+export function me(opts: { roles: string[]; permissions: string[]; pack: 'BD' | 'INTL'; timezone?: string; branch_ids?: string[] | null }) {
   const bd = opts.pack === 'BD'
   return {
     user: { id: 'u1', email: 'owner@test', name: 'Owner', is_platform_admin: false, created_at: '', last_login_at: null },
@@ -57,6 +62,8 @@ export function me(opts: { roles: string[]; permissions: string[]; pack: 'BD' | 
     permissions: opts.permissions,
     platform_admin: false,
     modules: [],
+    // the branches the session is narrowed to (B2); null = every branch
+    branch_ids: opts.branch_ids ?? null,
   }
 }
 
@@ -70,7 +77,7 @@ export function fakeApi(handlers: Handler[]) {
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     const headers = Object.fromEntries(new Headers(init?.headers).entries())
-    calls.push({ method, path: url.pathname + url.search, body, headers })
+    calls.push({ method, path: url.pathname + url.search, body, headers, credentials: init?.credentials })
     for (const h of handlers) {
       const r = h({ method, path: url.pathname, url, body })
       if (r) return json(r.status ?? 200, r.body)

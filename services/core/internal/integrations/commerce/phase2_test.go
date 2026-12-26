@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // P2k / P2g (2026-12-07): WooCommerce places the shop verification code as a DISABLED webhook (it never delivers),
@@ -52,9 +53,7 @@ func TestWooShopCodeAndCancel(t *testing.T) {
 	if s.find(http.MethodDelete, "/wp-json/wc/v3/webhooks/91")[0].Query.Get("force") != "true" {
 		t.Fatal("the verification webhook was trashed, not deleted")
 	}
-	if err := p.CancelOrder(ctx, "727", "lost the last unit"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.CancelOrder(ctx, "727", "lost the last unit"))
 	var put, note map[string]any
 	_ = json.Unmarshal(s.find(http.MethodPut, "/wp-json/wc/v3/orders/727")[0].Body, &put)
 	_ = json.Unmarshal(s.find(http.MethodPost, "/wp-json/wc/v3/orders/727/notes")[0].Body, &note)
@@ -114,9 +113,7 @@ func TestWooCancelRefundsAPaidOrder(t *testing.T) {
 	}
 
 	gatewayRefuses = false
-	if err := p.CancelOrder(ctx, "815", "lost the last unit"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.CancelOrder(ctx, "815", "lost the last unit"))
 	reqs := s.find(http.MethodPost, "/wp-json/wc/v3/orders/815/refunds")
 	var rf map[string]any
 	_ = json.Unmarshal(reqs[len(reqs)-1].Body, &rf)
@@ -130,9 +127,7 @@ func TestWooCancelRefundsAPaidOrder(t *testing.T) {
 	}
 	// a retry (the status call failed after the refund) refunds nothing more
 	before := len(s.find(http.MethodPost, "/wp-json/wc/v3/orders/815/refunds"))
-	if err := p.CancelOrder(ctx, "815", "lost the last unit"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.CancelOrder(ctx, "815", "lost the last unit"))
 	if after := len(s.find(http.MethodPost, "/wp-json/wc/v3/orders/815/refunds")); after != before {
 		t.Fatalf("refunded twice (%d → %d)", before, after)
 	}
@@ -149,9 +144,7 @@ func TestShopifyCancelOrder(t *testing.T) {
 		return `{"data":{"orderCancel":{"orderCancelUserErrors":[]}}}`
 	})
 	p := shopifyTestProvider(t, g, clock.NewFixed(epoch))
-	if err := p.CancelOrder(context.Background(), "gid://shopify/Order/1001", "lost the last unit"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.CancelOrder(context.Background(), "gid://shopify/Order/1001", "lost the last unit"))
 	c := g.last("owletlyOrderCancel")
 	if c.Vars["orderId"] != "gid://shopify/Order/1001" || !strings.Contains(c.Query, "reason: INVENTORY") || !strings.Contains(c.Query, "refund: true") ||
 		!strings.Contains(c.Query, "restock: true") || !strings.Contains(c.Vars["staffNote"].(string), "lost the last unit") {

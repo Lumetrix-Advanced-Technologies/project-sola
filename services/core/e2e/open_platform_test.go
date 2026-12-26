@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -45,9 +46,7 @@ func mcpCall(t *testing.T, e *Env, key, method string, params map[string]any, mo
 	req, _ := http.NewRequest(http.MethodPost, e.Cfg.BaseURL+"/mcp", bytes.NewReader(body))
 	req.Header = hdr
 	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("POST /mcp: %v", err)
-	}
+	must.NoErr(t, err, "POST /mcp")
 	defer resp.Body.Close()
 	rb, _ := io.ReadAll(resp.Body)
 	var v any

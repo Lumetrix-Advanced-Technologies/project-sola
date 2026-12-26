@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/migrate"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -25,9 +26,7 @@ func TestMigrationsIdempotent(t *testing.T) {
 	r := migrate.New(owner.Pool(), testkit.Logger())
 
 	res, err := r.Up(ctx, srcs)
-	if err != nil {
-		t.Fatalf("second Up: %v", err)
-	}
+	must.NoErr(t, err, "second Up")
 	// platform 0001 + 0002 (coalesced job re-runs) + 0003 (idempotency secret purge) + 0004 (audit prune, BUG-0132) + 0005
 	// (the deterministic default-branch id, public beta B1) + 0006 / 0007 (audit actor type agent, its CHECK validated apart;
 	// beta C2), identity 0001 + 0002 (API-key scopes) + 0003 (keys created by keys) + 0004 (two-step login, access list) + 0005
@@ -40,9 +39,7 @@ func TestMigrationsIdempotent(t *testing.T) {
 		t.Fatalf("second Up applied %d skipped %d; want 0 and %d", len(res.Applied), res.Skipped, want)
 	}
 	st, err := r.Status(ctx, srcs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if migrate.Pending(st) != 0 || len(st) != want {
 		t.Fatalf("status = %+v", st)
 	}
@@ -175,9 +172,7 @@ func TestChecksumDriftIsReportedAndFailsInStrictMode(t *testing.T) {
 	srcs = append(srcs, extra)
 
 	st, err = r.Status(ctx, srcs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	drifted := migrate.Drifted(st)
 	if len(drifted) != 1 || drifted[0].Module != "platform" || drifted[0].Version != 1 || drifted[0].State != "modified" {
 		t.Fatalf("drifted = %+v", drifted)
@@ -199,9 +194,7 @@ func TestChecksumDriftIsReportedAndFailsInStrictMode(t *testing.T) {
 	// restored, platform 0001 is fine again; an applied migration whose file is gone (deleted, or an older build) is
 	// drift as well
 	platformFiles, err := migrate.Load(srcs[0])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := owner.Pool().Exec(ctx, `UPDATE platform.schema_migrations SET checksum = $1 WHERE module = 'platform' AND version = 1`,
 		platformFiles[0].Checksum); err != nil {
 		t.Fatal(err)

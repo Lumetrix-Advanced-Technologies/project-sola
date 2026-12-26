@@ -456,13 +456,13 @@ and the payment simulator's TEST page (`/pay/sim/`, simulator mode only). Copy i
 | Layer | Where | Run | Notes |
 |---|---|---|---|
 | Go unit | `*_test.go` beside the code (`crm/domain_test.go`, `sales/pricing_test.go`) | `make test-unit` | No database; integration tests skip themselves |
-| Go integration | `*_integration_test.go`, built on `testkit` (`internal/platform/testkit`) | `make test` (needs `make up`), or one package as in §3 | A throw-away database per test package; ports you do not register are faked with `ports.Replace` |
+| Go integration | `*_integration_test.go`, built on `testkit` (`internal/platform/testkit`) | `make test` (needs `make up`), or one package as in §3 | A throw-away database per test package; ports you do not register are faked with `ports.Replace`; an error a test does not expect ends it in one line, `must.NoErr(t, err)` (`testkit/must`, which any package's tests can import) |
 | Platform reference | `internal/platform/testkit/testmod` and the tests in `internal/platform/db`, `events`, `jobs`, `httpx` | with the Go tests | A complete minimal module to copy from |
 | Repository guards | `internal/modules/all/*_test.go` | with the Go tests | KB tables render on GitHub, module docs quote their manifests, README and overview count the registered modules, brand colours, reserved domains |
 | CLI | `cmd/owletly/*_integration_test.go` | with the Go tests | |
 | End to end | `services/core/e2e/` | `make e2e`, one scenario with `make e2e E2E_RUN=TestQuoteToCash` | Against a **running** stack; creates data; local hosts only ([e2e runbook](../runbooks/e2e.md)) |
 | Brain | `services/brain/tests/` | `make brain-test` | ruff, then pytest |
-| Web | `*.test.ts` and `*.test.tsx` beside the code in `apps/*` and `packages/*`; `deploy/web/*.test.ts` run with the ops workspace | `make web-test`, `make web-typecheck`, `make web-lint` | vitest with Testing Library |
+| Web | `*.test.ts` and `*.test.tsx` beside the code in `apps/*` and `packages/*`; `deploy/web/*.test.ts` run with the ops workspace | `make web-test`, `make web-typecheck`, `make web-lint` | vitest with Testing Library; the console's pages render on a fake core with `apps/console/src/test/harness.tsx` (`fakeApi`, `me`, `renderAt`, `OWNER`) |
 | Zapier, Make, n8n | `integrations/apps/*/test/` | `node --test 'integrations/apps/*/test/*.test.*'` | |
 | Deploy | `deploy/prod/tests/`, `deploy/web/validate.sh` | `make prod-test`, `make prod-validate-web` | Need Docker |
 

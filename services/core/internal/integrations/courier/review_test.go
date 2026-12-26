@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // R17 (shield review 2026-11-27): the Pathao access-token cache was keyed by base URL + client_id +
@@ -43,9 +44,8 @@ func TestPathaoTokenCacheRequiresTheFullCredentials(t *testing.T) {
 		return map[string]string{"client_id": "cid-1", "client_secret": secret, "username": "shop@example.com", "password": pw,
 			"store_id": "77", "base_url": srv.URL}
 	}
-	if _, err := build(t, "pathao", creds("secret-a", "pw-a")).Track(ctx, "DLA1"); err != nil {
-		t.Fatalf("owner: %v", err)
-	}
+	_, err := build(t, "pathao", creds("secret-a", "pw-a")).Track(ctx, "DLA1")
+	must.NoErr(t, err, "owner")
 	if tr, err := build(t, "pathao", creds("guess", "guess")).Track(ctx, "DLA1"); err == nil {
 		t.Fatalf("wrong credentials reused the cached token: %+v (grants %d)", tr, grants)
 	}

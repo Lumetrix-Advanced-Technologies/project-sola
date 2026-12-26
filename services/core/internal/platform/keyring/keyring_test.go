@@ -1,6 +1,7 @@
 package keyring
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"strings"
 	"testing"
 )
@@ -11,9 +12,7 @@ func TestParsePlainAndRing(t *testing.T) {
 		t.Fatalf("plain = %+v, %v", plain, err)
 	}
 	ring, err := Parse("k2:new-secret-value, k1:old-secret-value")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ring.Current().ID != "k2" || ring.Current().Secret != "new-secret-value" {
 		t.Fatalf("current = %+v", ring.Current())
 	}

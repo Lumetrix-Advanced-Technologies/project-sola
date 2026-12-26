@@ -2,10 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { PilotPolicies, PilotPolicyView } from '@owletly/sdk/modules/pilot'
-import { fakeApi, me, renderAt, type Handler } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { Component as Policies } from './Policies'
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const MANAGER = { roles: ['branch_manager'], permissions: ['*.read', 'sales.*', 'pilot.policy.manage'] }
 
 const row = (over: Partial<PilotPolicyView> = {}): PilotPolicyView => ({

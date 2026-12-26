@@ -38,6 +38,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const (
@@ -49,9 +50,7 @@ const (
 func darazFixture(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "daraz", name))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -148,9 +147,7 @@ func darazTestProvider(t *testing.T, d *darazServer) *darazProvider {
 	cfg := darazTestConfig(d)
 	cfg.Grant = Grant{AccessToken: darazTestToken, AccountID: "bd:1001", Extra: map[string]string{"country": "BD", "seller_id": "1001"}}
 	p, err := newDarazProvider(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p.(*darazProvider)
 }
 
@@ -186,14 +183,10 @@ func TestDarazRegisteredAndRefusesWithoutCredentials(t *testing.T) {
 
 func TestDarazAuthorizeTokenAndRefresh(t *testing.T) {
 	au, err := newDarazAuth(Config{App: AppCredentials{ClientID: darazTestKey, ClientSecret: darazTestSecret}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for region, host := range map[string]string{"": "api.daraz.com.bd", "bd": "api.daraz.com.bd", "PK": "api.daraz.pk", "LK": "api.daraz.lk", "NP": "api.daraz.com.np"} {
 		raw, err := au.AuthorizeURL(AuthRequest{State: "st-d", RedirectURI: "https://app.owletly.com/public/v1/connect/oauth/callback", Region: region})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		u, _ := url.Parse(raw)
 		q := u.Query()
 		want := strings.ToLower(cmp.Or(region, "bd"))
@@ -227,9 +220,7 @@ func TestDarazAuthorizeTokenAndRefresh(t *testing.T) {
 	})
 	au, _ = newDarazAuth(darazTestConfig(d))
 	g, err := au.Exchange(context.Background(), Callback{Code: "0_TryzT8Vd9T1pwS7VWZ2qlMOS5", State: "st-d", Query: url.Values{"code": {"0_TryzT8Vd9T1pwS7VWZ2qlMOS5"}, "state": {"st-d"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if g.AccessToken != darazTestToken || g.RefreshToken == "" || g.AccountID != "bd:1001" || g.AccountName != "BD1ABCD" || g.Extra["country"] != "BD" ||
 		g.ExpiresAt == nil || !g.ExpiresAt.Equal(epoch.Add(604800*time.Second)) {
 		t.Fatalf("grant %+v", g)
@@ -291,9 +282,7 @@ func TestDarazOrdersPaginationMappingAndCursor(t *testing.T) {
 		t.Fatalf("account %+v %v", acct, err)
 	}
 	pg, err := p.ListOrders(context.Background(), OrderQuery{Limit: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	q := d.find("/orders/get")[0].Params
 	if q.Get("update_after") != epoch.Add(-30*24*time.Hour).Format("2006-01-02T15:04:05")+"+00:00" || q.Get("sort_by") != "created_at" ||
 		q.Get("sort_direction") != "ASC" || q.Get("offset") != "0" || q.Get("limit") != "2" {
@@ -314,13 +303,9 @@ func TestDarazOrdersPaginationMappingAndCursor(t *testing.T) {
 		o.ShippingAddress.Area != "Banani" || o.ShippingAddress.Country != "BD" || o.Note != "red colour please" {
 		t.Fatalf("order %+v", o)
 	}
-	if err := o.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Validate())
 	pg2, err := p.ListOrders(context.Background(), OrderQuery{Cursor: pg.Next, Limit: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q2 := d.find("/orders/get")[1].Params; q2.Get("offset") != "2" || q2.Get("update_after") != q.Get("update_after") {
 		t.Fatalf("page 2 %v", q2)
 	}
@@ -413,9 +398,7 @@ func TestDarazPayoutsSettledOnly(t *testing.T) {
 		t.Fatalf("request %v", q)
 	}
 	po := pg.Items[0]
-	if err := po.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, po.Validate())
 	if po.ExternalID != "BD1ABCD-2026-48001" || po.Currency != "BDT" || po.Gross.Minor != 1030000 || po.Fees.Minor != 120000 || po.Shipping.Minor != 30000 ||
 		po.Refunds.Minor != 50000 || po.Net.Minor != 830000 || po.Adjustments.Minor != 0 || po.Status != PayoutPaidOut ||
 		po.PeriodEnd == nil || !po.PeriodEnd.Equal(time.Date(2026, 12, 1, 18, 9, 18, 0, time.UTC)) {
@@ -454,9 +437,8 @@ func TestDarazWebhooks(t *testing.T) {
 	// the app key is the request's client id (owletly's app key); rotation: any of the secrets may have signed it
 	req := darazHookReq(body, "445566", darazTestSecret)
 	req.Secrets = []string{"", "older-secret", darazTestSecret}
-	if _, err := v.VerifyWebhook(req); err != nil {
-		t.Fatalf("app key from the client id: %v", err)
-	}
+	_, err = v.VerifyWebhook(req)
+	must.NoErr(t, err, "app key from the client id")
 	for name, r := range map[string]WebhookRequest{
 		"wrong secret": func() WebhookRequest {
 			r := darazHookReq(body, "778899", "other-secret")
@@ -502,9 +484,8 @@ func TestDarazWebhooks(t *testing.T) {
 	at := func(d time.Duration) []byte {
 		return []byte(`{"seller_id":"1001","message_type":0,"data":{"trade_order_id":"1"},"timestamp":` + strconv.FormatInt(epoch.Add(-d).Unix(), 10) + `,"site":"daraz_bd"}`)
 	}
-	if _, err := v.VerifyWebhook(darazHookReq(at(6*time.Hour), "778899", darazTestSecret)); err != nil {
-		t.Fatalf("retry: %v", err)
-	}
+	_, err = v.VerifyWebhook(darazHookReq(at(6*time.Hour), "778899", darazTestSecret))
+	must.NoErr(t, err, "retry")
 	if _, err := v.VerifyWebhook(darazHookReq(at(7*time.Hour), "778899", darazTestSecret)); !errors.Is(err, ErrSignatureExpired) {
 		t.Fatalf("stale: %v", err)
 	}
@@ -523,9 +504,7 @@ func TestDarazCountrySetting(t *testing.T) {
 	app := AppCredentials{ClientID: "778899", ClientSecret: darazTestSecret}
 	p, err := newDarazProvider(Config{App: app, Grant: Grant{AccessToken: "t", AccountID: "bd:1001", Extra: map[string]string{"country": "bd"}},
 		Settings: map[string]string{"country": "PK"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if dp := p.(*darazProvider); !strings.EqualFold(dp.region, "pk") {
 		t.Fatalf("region %s", dp.region)
 	}
@@ -542,13 +521,9 @@ func TestDarazMalformedBaseDoesNotLeakToken(t *testing.T) {
 	cfg := Config{Config: ikit.Config{BaseURL: "http://bad host"},
 		App: AppCredentials{ClientID: darazTestKey, ClientSecret: darazTestSecret}, Grant: Grant{AccessToken: darazTestToken, AccountID: "bd:1001"}}
 	p, err := newDarazProvider(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	au, err := newDarazAuth(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, listErr := p.ListOrders(context.Background(), OrderQuery{Limit: 50})     // GET: the token and the signature in the query
 	_, refreshErr := au.Refresh(context.Background(), Grant{RefreshToken: "r"}) // POST: the signature in the query
 	var log bytes.Buffer
@@ -581,9 +556,7 @@ func TestDarazCancelledCallDoesNotLeakToken(t *testing.T) {
 	defer srv.Close()
 	p, err := newDarazProvider(Config{Config: ikit.Config{BaseURL: srv.URL, HTTP: srv.Client()},
 		App: AppCredentials{ClientID: darazTestKey, ClientSecret: darazTestSecret}, Grant: Grant{AccessToken: darazTestToken, AccountID: "bd:1001"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, mk := range []func() (context.Context, context.CancelFunc){
 		func() (context.Context, context.CancelFunc) {
 			ctx, cancel := context.WithCancel(context.Background())

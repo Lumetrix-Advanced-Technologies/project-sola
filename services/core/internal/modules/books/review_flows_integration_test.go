@@ -23,19 +23,16 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // factsOf decodes an order payload as the consumers do.
 func factsOf(t *testing.T, payload map[string]any, at time.Time) orderFacts {
 	t.Helper()
 	raw, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var p salesOrderPayload
-	if err := json.Unmarshal(raw, &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &p))
 	return p.facts(at)
 }
 
@@ -75,15 +72,11 @@ func TestReviewConcurrentDispatchAndRefusalNeverInvoiceARefusedOrder(t *testing.
 	case <-time.After(400 * time.Millisecond):
 	}
 	close(release)
-	if err := <-closed; err != nil {
-		t.Fatalf("refusal: %v", err)
-	}
+	must.NoErr(t, <-closed, "refusal")
 	if !early {
 		dErr = <-dispatched
 	}
-	if dErr != nil {
-		t.Fatalf("dispatch: %v", dErr)
-	}
+	must.NoErr(t, dErr, "dispatch")
 	if inv, ok := e.orderInvoice(t, order); ok {
 		t.Fatalf("refused order invoiced by the racing dispatch (finished early: %v): %s %s total %d due %d", early, deref(inv.Number),
 			inv.State, inv.TotalMinor, inv.AmountDueMinor)
@@ -223,27 +216,21 @@ func TestReviewBankStatementEntriesBelongToTheStatement(t *testing.T) {
 	e.setSettings(t, map[string]any{"bank_match_tolerance_minor": 500})
 	pay, err := e.s.RecordPayment(e.ctx, e.Tenant, PaymentInput{Method: MethodBank, AmountMinor: 1_000_000, Date: NewDate(2026, 11, 8),
 		PartnerName: "Rangdhonu Boutique", Ref: "BEFTN-RB-1199"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec := e.Do(t, "POST", "/v1/books/bank-statements", tok, map[string]any{"account_code": "1110", "name": "Dhaka Bank wk 46",
 		"lines": []map[string]any{{"date": "2026-11-09", "amount_minor": 999_800, "ref": "BEFTN-RB-1199", "external_id": "dbl-99"}}})
 	line := testkit.StatusJSON[ImportResult](t, rec, http.StatusCreated).Statement.Lines[0]
 	var jl uuid.UUID
-	if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(e.ctx, `SELECT l.id FROM books.journal_lines l JOIN books.accounts a ON a.id = l.account_id
 			WHERE l.entry_id = $1 AND a.code = '1110'`, pay.EntryID).Scan(&jl)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	rec = e.Do(t, "POST", "/v1/books/bank-statement-lines/"+line.ID.String()+"/reconcile", tok, map[string]any{"journal_line_id": jl})
 	testkit.Status(t, rec, http.StatusOK)
 	var diff uuid.UUID
-	if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(e.ctx, `SELECT id FROM books.journal_entries WHERE source_type = 'bank_statement' AND source_id = $1`, line.ID).Scan(&diff)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	rec = e.Do(t, "POST", "/v1/books/entries/"+diff.String()+"/reverse", tok, map[string]any{"reason": "oops"})
 	if rec.Code != http.StatusConflict || testkit.ProblemCode(rec) != "entry_owned_by_document" {
 		t.Fatalf("generic reversal of a statement difference entry: %d %s", rec.Code, rec.Body.String())
@@ -293,17 +280,14 @@ func TestReviewCreditTheRestAfterAPartialReturn(t *testing.T) {
 func TestReviewForeignCurrencyBankStatementReconciles(t *testing.T) {
 	e := newTestEnv(t)
 	tok := e.Token(t, "accountant")
-	if err := e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"))
 	testkit.Status(t, e.Do(t, "POST", "/v1/books/fx-rates", tok, map[string]any{"date": "2026-11-01", "from_currency": "USD",
 		"to_currency": "BDT", "rate": "122"}), http.StatusCreated)
 	testkit.Status(t, e.Do(t, "POST", "/v1/books/accounts", tok, map[string]any{"code": "1116", "name": "City Bank USD (ERQ)", "type": "asset",
 		"subtype": "bank", "reconcilable": true, "currency": "USD"}), http.StatusCreated)
-	if _, err := e.s.RecordPayment(e.ctx, e.Tenant, PaymentInput{Method: MethodBank, AccountCode: "1116", AmountMinor: 50000, Currency: "USD",
-		Date: NewDate(2026, 11, 8), PartnerName: "Bengal Crafts UK", Ref: "SWIFT-BC-1108"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.s.RecordPayment(e.ctx, e.Tenant, PaymentInput{Method: MethodBank, AccountCode: "1116", AmountMinor: 50000, Currency: "USD",
+		Date: NewDate(2026, 11, 8), PartnerName: "Bengal Crafts UK", Ref: "SWIFT-BC-1108"})
+	must.NoErr(t, err)
 	rec := e.Do(t, "POST", "/v1/books/bank-statements", tok, map[string]any{"account_code": "1116", "name": "City Bank USD Nov", "auto_match": true,
 		"lines": []map[string]any{
 			{"date": "2026-11-09", "amount_minor": 50000, "ref": "SWIFT-BC-1108", "external_id": "cb-1"},

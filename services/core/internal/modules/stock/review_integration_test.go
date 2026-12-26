@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // ctgWarehouse creates a second warehouse.
@@ -112,9 +113,7 @@ func TestReviewReserveWithoutWarehouseFallsBackBeyondTheDefault(t *testing.T) {
 	}
 	// only when no single warehouse can serve the line is it split (default first)
 	for _, ref := range []string{"order:a", "order:b"} {
-		if err := inv.Release(ctx, h.env.Tenant, ref); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, inv.Release(ctx, h.env.Tenant, ref))
 	}
 	r, err = reserve("order:c", 5)
 	if err != nil || len(r.Lines) != 2 || r.Lines[0].WarehouseID != h.main.ID || r.Lines[0].Qty != q(2) || r.Lines[1].Qty != q(3) {
@@ -140,13 +139,10 @@ func TestReviewMultiWarehouseCommitPublishesOneValuedMovePerOrder(t *testing.T) 
 	order := uuid.New()
 	ref := "order:" + order.String()
 	inv := h.inventory(t)
-	if _, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: ref, Lines: []contracts.ReserveLine{
-		{ProductID: p.ID, WarehouseID: &h.main.ID, Qty: q(2)}, {ProductID: p.ID, WarehouseID: &ctg.ID, Qty: q(2)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Commit(ctx, h.env.Tenant, ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: ref, Lines: []contracts.ReserveLine{
+		{ProductID: p.ID, WarehouseID: &h.main.ID, Qty: q(2)}, {ProductID: p.ID, WarehouseID: &ctg.ID, Qty: q(2)}}})
+	must.NoErr(t, err)
+	must.NoErr(t, inv.Commit(ctx, h.env.Tenant, ref))
 	out := movesFor(h, t, "outgoing", ref)
 	if len(out) != 1 || out[0]["total_cost_minor"].(float64) != 160000 || len(linesOf(out[0])) != 2 || out[0]["order_id"] != order.String() {
 		t.Fatalf("outgoing events = %v", out)
@@ -209,9 +205,7 @@ func TestReviewLongBanglaReasonsAreCutOnRuneBoundaries(t *testing.T) {
 	h.receive(t, p.ID, 4, 50, nil)
 	inv := h.inventory(t)
 	r, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:bn-1", Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reason := strings.Repeat("ফেরত ", 100) // 1300 bytes, 500 runes
 	out := call[stock.Reservation](t, h, "POST", "/v1/stock/reservations/"+r.ID.String()+"/release", h.owner,
 		map[string]any{"reason": reason}, 200)
@@ -221,12 +215,9 @@ func TestReviewLongBanglaReasonsAreCutOnRuneBoundaries(t *testing.T) {
 	// refusal with a long Bangla reason still books the goods back
 	order := uuid.New()
 	ref := "order:" + order.String()
-	if _, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: ref, Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(2)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Commit(ctx, h.env.Tenant, ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err = inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: ref, Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(2)}}})
+	must.NoErr(t, err)
+	must.NoErr(t, inv.Commit(ctx, h.env.Tenant, ref))
 	h.publish(t, "sales.order.refused", map[string]any{"order_id": order, "reservation_ref": ref,
 		"refusal_reason": strings.Repeat("ফেরত ", 200)})
 	if on, _ := h.quantTotals(t, p.ID); on != q(4) {
@@ -235,12 +226,9 @@ func TestReviewLongBanglaReasonsAreCutOnRuneBoundaries(t *testing.T) {
 	// sales.order.returned carries its reason in "reason" (event catalog §3.5): it reaches the return note
 	order2 := uuid.New()
 	ref2 := "order:" + order2.String()
-	if _, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: ref2, Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Commit(ctx, h.env.Tenant, ref2); err != nil {
-		t.Fatal(err)
-	}
+	_, err = inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: ref2, Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}})
+	must.NoErr(t, err)
+	must.NoErr(t, inv.Commit(ctx, h.env.Tenant, ref2))
 	h.publish(t, "sales.order.returned", map[string]any{"order_id": order2, "reservation_ref": ref2, "reason": "wrong address"})
 	ops := call[pageOf[stock.Operation]](t, h, "GET", "/v1/stock/operations?kind=return", h.owner, nil, 200)
 	found := false
@@ -282,9 +270,7 @@ func TestReviewConcurrentReorderRunsFireOnce(t *testing.T) {
 	close(start)
 	wg.Wait()
 	for _, err := range errs {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	per := map[string]int{}
 	for _, e := range h.outbox(t, stock.EvtReorderTriggered) {
@@ -312,12 +298,9 @@ func TestReviewCustomerReturnIsRestockedOnce(t *testing.T) {
 	inv := h.inventory(t)
 	order := uuid.New()
 	ref := "order:" + order.String()
-	if _, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: ref, Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(3)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := inv.Commit(ctx, h.env.Tenant, ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: ref, Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(3)}}})
+	must.NoErr(t, err)
+	must.NoErr(t, inv.Commit(ctx, h.env.Tenant, ref))
 	ret := func(id uuid.UUID, n int64, restock bool) {
 		h.publish(t, "sales.return.received", map[string]any{"return_id": id, "number": "RET-2026-0001", "order_id": order,
 			"state": "received", "origin": "customer", "reason": "size too small", "restock": restock, "currency": "BDT",
@@ -352,9 +335,7 @@ func TestReviewCustomerReturnIsRestockedOnce(t *testing.T) {
 // none of the demo tenant's rows.
 func TestReviewEveryStockTableIsTenantIsolated(t *testing.T) {
 	h := newHarness(t)
-	if err := h.mod.(module.Seeder).Seed(ctx, h.env.Deps.ForModule(stock.ModuleID), h.env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.mod.(module.Seeder).Seed(ctx, h.env.Deps.ForModule(stock.ModuleID), h.env.Tenant))
 	// rows the seeder does not create: a lot and an active reservation
 	h.setFlag(t, stock.FlagLotsSerials, true)
 	lp := h.product(t, "RLS-LOT", 100, map[string]any{"tracking": "lot"})
@@ -382,7 +363,7 @@ func TestReviewEveryStockTableIsTenantIsolated(t *testing.T) {
 		t.Fatal(err)
 	}
 	var tables []string
-	if err := h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c
 			JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'stock' AND c.relkind = 'r' ORDER BY 1`)
 		if err != nil {
@@ -401,9 +382,7 @@ func TestReviewEveryStockTableIsTenantIsolated(t *testing.T) {
 			tables = append(tables, name)
 		}
 		return rows.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if len(tables) < 20 {
 		t.Fatalf("tables = %v", tables)
 	}
@@ -421,7 +400,7 @@ func TestReviewEveryStockTableIsTenantIsolated(t *testing.T) {
 		}
 	}
 	// writes from the other tenant reach nothing, and cannot plant rows for the demo tenant
-	if err := h.env.DB.InTenantTx(ctx, other, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(ctx, other, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE stock.products SET name = 'pwned'`)
 		if err != nil {
 			return err
@@ -430,9 +409,7 @@ func TestReviewEveryStockTableIsTenantIsolated(t *testing.T) {
 			t.Errorf("cross-tenant update touched %d products", tag.RowsAffected())
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	err := h.env.DB.InTenantTx(ctx, other, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO stock.categories (id, tenant_id, code, name, created_at, updated_at)
 			VALUES ($1, $2, 'planted', 'Planted', now(), now())`, uuid.New(), h.env.Tenant)
@@ -515,9 +492,8 @@ func TestReviewReleaseThenReserveInOneTransactionDoesNotDeadlock(t *testing.T) {
 	h.receive(t, p.ID, 1000, 50, nil)
 	inv := h.inventory(t)
 	line := []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}
-	if _, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:amend:r0", Lines: line}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := inv.Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:amend:r0", Lines: line})
+	must.NoErr(t, err)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var failures []string

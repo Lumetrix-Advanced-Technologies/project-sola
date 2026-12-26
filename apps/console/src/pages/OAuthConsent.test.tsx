@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ConsentRequest } from '@owletly/sdk'
-import { fakeApi, renderAt } from '../modules/payments/test/harness'
+import { fakeApi, renderAt } from '../test/harness'
 import { Component as Consent } from './OAuthConsent'
 
 const request = (over: Partial<ConsentRequest> = {}): ConsentRequest => ({

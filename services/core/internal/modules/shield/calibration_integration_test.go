@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Beta D6 (fraud-scoring §9): the calibration snapshot labels every finished cash-on-delivery order of the window with
@@ -49,11 +50,9 @@ func TestCalibrationSnapshot(t *testing.T) {
 		h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
 		h.settle(t)
 		var p float64
-		if err := h.env.DB.InTenantReadTx(ctx, A, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, A, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT probability FROM shield.assessments WHERE order_id = $1`, o.ID).Scan(&p)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		h.env.Clock.Advance(time.Hour) // the outcome comes after the assessment
 		finish(o, st)
 		labels = append(labels, label{p, st == contracts.StatusRefused})
@@ -63,10 +62,9 @@ func TestCalibrationSnapshot(t *testing.T) {
 		source string
 		age    time.Duration
 	}{{"event", 0}, {"seed", 0}, {"event", 100 * 24 * time.Hour}} {
-		if _, err := owner.Exec(ctx, `INSERT INTO shield.local_outcomes (id, tenant_id, order_id, phone_hmac, outcome, occurred_at, source, created_at)
-			VALUES ($1,$2,$3,'x','refused',$4,$5,$4)`, ids.New(), A, ids.New(), h.env.Clock.Now().Add(-row.age), row.source); err != nil {
-			t.Fatal(err)
-		}
+		_, err := owner.Exec(ctx, `INSERT INTO shield.local_outcomes (id, tenant_id, order_id, phone_hmac, outcome, occurred_at, source, created_at)
+			VALUES ($1,$2,$3,'x','refused',$4,$5,$4)`, ids.New(), A, ids.New(), h.env.Clock.Now().Add(-row.age), row.source)
+		must.NoErr(t, err)
 	}
 	// and a prepaid order
 	pre := h.newOrder(t, "+8801711000591", 150000, 12000)
@@ -86,9 +84,7 @@ func TestCalibrationSnapshot(t *testing.T) {
 	brier /= float64(len(labels))
 
 	res, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActCalibrate, nil, map[string]any{}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r := res.(shield.CalibrationResult); r.Computed < 1 || len(r.Failed) != 0 {
 		t.Fatalf("calibration pass: %+v", r)
 	}
@@ -112,9 +108,8 @@ func TestCalibrationSnapshot(t *testing.T) {
 
 	// the same day computed again replaces its row; ready from calibration_min_labels on
 	h.setSettings(t, A, map[string]any{"calibration_min_labels": 5})
-	if _, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActCalibrate, &A, map[string]any{"tenant_id": A})); err != nil {
-		t.Fatal(err)
-	}
+	_, err = findShield(t, h).RunAction(ctx, actionCall(shield.ActCalibrate, &A, map[string]any{"tenant_id": A}))
+	must.NoErr(t, err)
 	if v := view(A); !v.Latest.Ready || len(v.History) != 1 || len(h.outbox(t, A, shield.EvCalibrationComputed)) != 2 {
 		t.Fatalf("recomputed: %+v %+v", v.Latest, v.History)
 	}
@@ -122,9 +117,7 @@ func TestCalibrationSnapshot(t *testing.T) {
 	network := func() contracts.NetworkCalibration {
 		t.Helper()
 		net, err := ports.MustGet[contracts.RiskCalibration](h.env.Deps.Ports).NetworkCalibration(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return net
 	}
 	// one workspace: the unaudited network view would be A's own figures, so it shows only that a snapshot exists
@@ -140,11 +133,10 @@ func TestCalibrationSnapshot(t *testing.T) {
 		ob := uuid.New()
 		h.publish(t, tenant, "sales.order.refused", ob.String(), map[string]any{"order_id": ob, "status": contracts.StatusRefused,
 			"refused_at": h.env.Clock.Now(), "snapshot": contracts.OrderSnapshot{ID: ob, Customer: contracts.Customer{Phone: phone}}})
-		if _, err := owner.Exec(ctx, `INSERT INTO shield.assessments (id, tenant_id, order_id, phone_hmac, trigger, model_version, score, decision,
+		_, err := owner.Exec(ctx, `INSERT INTO shield.assessments (id, tenant_id, order_id, phone_hmac, trigger, model_version, score, decision,
 			decision_basis, probability, confidence, amount_minor, placed_at, created_at)
-			VALUES ($1,$2,$3,'x','order','srs-2.1',40,'voice_confirm','score',0.4,0.5,1000,$4,$4)`, ids.New(), tenant, ob, h.env.Clock.Now().Add(-time.Hour)); err != nil {
-			t.Fatal(err)
-		}
+			VALUES ($1,$2,$3,'x','order','srs-2.1',40,'voice_confirm','score',0.4,0.5,1000,$4,$4)`, ids.New(), tenant, ob, h.env.Clock.Now().Add(-time.Hour))
+		must.NoErr(t, err)
 		if _, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActCalibrate, nil, map[string]any{})); err != nil {
 			t.Fatal(err)
 		}

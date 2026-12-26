@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/settings"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // process is one owletly-core process's caches (an hour's TTL: only an announcement can refresh them in this test).
@@ -29,26 +30,18 @@ func newProcess(t *testing.T, database *db.DB, url string, wire bool) process {
 	t.Helper()
 	p := process{st: settings.NewStore(database, clock.Real{}, time.Hour), fl: flags.NewStore(database, clock.Real{}, nil, time.Hour),
 		tn: tenancy.NewStore(database, clock.Real{}, []string{"probe"}, time.Hour)}
-	if err := p.st.Register("probe", map[string]any{"type": "object"}, map[string]any{"policy": "auto"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.st.Register("probe", map[string]any{"type": "object"}, map[string]any{"policy": "auto"}))
 	p.fl.Register(flags.Def{Key: "probe.beta", Module: "probe", Default: false})
 	if !wire {
 		return p
 	}
 	nc, err := nats.Connect(url)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(nc.Close)
 	stop, err := cachesync.Wire(nc, cachesync.Stores{Settings: p.st, Flags: p.fl, Tenancy: p.tn}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(stop)
-	if err := nc.Flush(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, nc.Flush())
 	return p
 }
 
@@ -85,19 +78,15 @@ func TestAnotherProcessSeesWritesAtOnce(t *testing.T) {
 		t.Fatal("killed by default")
 	}
 
-	if _, err := api.st.Set(ctx, nil, "probe", map[string]any{"policy": "voice"}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := api.st.Set(ctx, nil, "probe", map[string]any{"policy": "voice"}, "test")
+	must.NoErr(t, err)
 	eventually(t, "settings", func() bool { v, _ := worker.st.Effective(ctx, tenant, "probe"); return v["policy"] == "voice" })
 
-	if err := api.fl.Set(ctx, nil, "probe.beta", true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, api.fl.Set(ctx, nil, "probe.beta", true, "test"))
 	eventually(t, "flag", func() bool { return worker.fl.Enabled(ctx, tenant, "probe.beta") })
 
-	if _, err := api.tn.Kill(ctx, "probe", nil, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = api.tn.Kill(ctx, "probe", nil, "test", "test")
+	must.NoErr(t, err)
 	eventually(t, "kill switch", func() bool { k, _ := worker.tn.IsKilled(ctx, tenant, "probe"); return k })
 
 	// a process that is not wired keeps its cache for the TTL (what every process did before 2026-12-07)
@@ -105,9 +94,8 @@ func TestAnotherProcessSeesWritesAtOnce(t *testing.T) {
 	if v, _ := lone.st.Effective(ctx, tenant, "probe"); v["policy"] != "voice" {
 		t.Fatalf("lone read %v", v)
 	}
-	if _, err := api.st.Set(ctx, nil, "probe", map[string]any{"policy": "advance"}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = api.st.Set(ctx, nil, "probe", map[string]any{"policy": "advance"}, "test")
+	must.NoErr(t, err)
 	eventually(t, "settings (wired worker)", func() bool { v, _ := worker.st.Effective(ctx, tenant, "probe"); return v["policy"] == "advance" })
 	if v, _ := lone.st.Effective(ctx, tenant, "probe"); v["policy"] != "voice" {
 		t.Fatalf("an unwired process refreshed without an announcement: %v", v)

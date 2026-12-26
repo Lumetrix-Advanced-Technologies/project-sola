@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"log/slog"
 	"mime"
@@ -30,9 +31,7 @@ func testEmail() Email {
 
 func TestBuildMIMEIsValidMultipartWithEncodedHeaders(t *testing.T) {
 	raw, id, err := BuildMIME(testEmail())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if id != "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b@owletly.com" {
 		t.Fatalf("message id %q", id)
 	}
@@ -40,9 +39,7 @@ func TestBuildMIMEIsValidMultipartWithEncodedHeaders(t *testing.T) {
 		t.Fatal("bare LF in message")
 	}
 	msg, err := mail.ReadMessage(strings.NewReader(string(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	dec := new(mime.WordDecoder)
 	subj, err := dec.DecodeHeader(msg.Header.Get("Subject"))
 	if err != nil || subj != "আপনার Owletly আমন্ত্রণ" {
@@ -66,9 +63,7 @@ func TestBuildMIMEIsValidMultipartWithEncodedHeaders(t *testing.T) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		b, _ := io.ReadAll(p) // multipart decodes quoted-printable
 		types = append(types, p.Header.Get("Content-Type"))
 		if strings.HasPrefix(p.Header.Get("Content-Type"), "text/plain") && !strings.Contains(string(b), "Line two") {
@@ -100,19 +95,13 @@ func TestSMTPMailerStartTLSAuthAndClassification(t *testing.T) {
 	cert, pool := testCert(t)
 	srv := newFakeSMTP(t, &cert, "no-reply@owletly.com", "s3cret")
 	cfg, err := ParseServerURL("smtp://no-reply%40owletly.com@127.0.0.1:"+strconv.Itoa(srv.port())+"?server_name=mail.test&helo=core.test", "smtp")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cfg.Password = "s3cret"
 	m, err := NewSMTPMailer(cfg, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m.WithRoots(pool)
 	res, err := m.Send(context.Background(), testEmail())
-	if err != nil {
-		t.Fatalf("send: %v", err)
-	}
+	must.NoErr(t, err, "send")
 	got := srv.mails()
 	if len(got) != 1 || got[0].To != "mina@example.com" || got[0].From != "bounces+0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b@owletly.com" {
 		t.Fatalf("server got %+v", got)
@@ -188,9 +177,7 @@ func TestParseServerURLAndValidate(t *testing.T) {
 	}
 	env[EnvAndroidWebhookKey] = "k"
 	c = FromLookup(func(k string) string { return env[k] })
-	if err := c.Validate("dev", "simulator"); err != nil {
-		t.Fatalf("dev config: %v", err)
-	}
+	must.NoErr(t, c.Validate("dev", "simulator"), "dev config")
 	err = c.Validate("prod", "live")
 	if err == nil || !strings.Contains(err.Error(), "tls=none") || !strings.Contains(err.Error(), "alpha only") {
 		t.Fatalf("prod live: %v", err)
@@ -299,9 +286,7 @@ func TestBounceReaderDrainsAndDeletesOnlyHandled(t *testing.T) {
 	cfg, _ := ParseServerURL("pop3://bounces%40owletly.com@127.0.0.1:"+strconv.Itoa(srv.port())+"?server_name=mail.test", "pop3")
 	cfg.Password = "secret"
 	r, err := NewBounceReader(cfg, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r.WithRoots(pool)
 	var seen []string
 	n, err := r.Drain(context.Background(), 10, func(raw []byte) error {

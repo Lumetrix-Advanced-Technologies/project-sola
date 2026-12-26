@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func crmPhone(n int) string {
@@ -81,13 +82,9 @@ func TestSeedIsIdempotentAndCoherent(t *testing.T) {
 			q(`SELECT count(*) FROM shield.voice_calls`), q(`SELECT count(*) FROM shield.advance_payments`), q(`SELECT count(*) FROM shield.shipments`),
 			q(`SELECT count(*) FROM shield.local_outcomes`), q(`SELECT count(*) FROM shield.blacklist_reports`))
 	}
-	if err := mod.Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	must.NoErr(t, mod.Seed(h.ctx, h.env.Deps, h.env.Tenant), "seed")
 	first := count()
-	if err := mod.Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatalf("seed again: %v", err)
-	}
+	must.NoErr(t, mod.Seed(h.ctx, h.env.Deps, h.env.Tenant), "seed again")
 	if again := count(); again != first {
 		t.Fatalf("seed not idempotent: %s → %s", first, again)
 	}
@@ -199,17 +196,11 @@ func TestSeedAdvancesAreNotOnTheLegacyWalletRail(t *testing.T) {
 		t.Fatalf("legacy wallet paid count before migration 0042: %d", n)
 	}
 	sql, err := os.ReadFile("migrations/0042_seeded_advances_off_wallet_rail.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	owner, err := pgx.Connect(h.ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owner.Close(h.ctx)
-	if err := pgx.BeginFunc(h.ctx, owner, func(tx pgx.Tx) error { _, err := tx.Exec(h.ctx, string(sql)); return err }); err != nil {
-		t.Fatalf("migration 0042: %v", err)
-	}
+	must.NoErr(t, pgx.BeginFunc(h.ctx, owner, func(tx pgx.Tx) error { _, err := tx.Exec(h.ctx, string(sql)); return err }), "migration 0042")
 	if n := q(`SELECT count(*) FROM shield.advance_payments WHERE rail = 'wallet' OR provider_payment_id IS NOT NULL`); n != 0 {
 		t.Fatalf("migration 0042 left %d seeded advances on the wallet rail", n)
 	}
@@ -217,10 +208,8 @@ func TestSeedAdvancesAreNotOnTheLegacyWalletRail(t *testing.T) {
 		t.Fatalf("legacy wallet paid count after migration 0042: %d", n)
 	}
 	var fake, kept int
-	if err := owner.QueryRow(h.ctx, `SELECT count(*) FILTER (WHERE ref LIKE 'SEEDPAY-%'), count(*) FILTER (WHERE ref = 'REALPAY-1')
-		FROM shield.hook_routes WHERE kind = 'wallet'`).Scan(&fake, &kept); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.QueryRow(h.ctx, `SELECT count(*) FILTER (WHERE ref LIKE 'SEEDPAY-%'), count(*) FILTER (WHERE ref = 'REALPAY-1')
+		FROM shield.hook_routes WHERE kind = 'wallet'`).Scan(&fake, &kept))
 	if fake != 0 || kept != 1 {
 		t.Fatalf("wallet routes after migration 0042: %d fake, %d real", fake, kept)
 	}

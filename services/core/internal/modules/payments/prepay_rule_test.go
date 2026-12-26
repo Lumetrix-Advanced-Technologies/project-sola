@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // preOrder makes o an order with a pre-order line (sales' OrderSnapshot.HasPreOrder: no stock to ship yet).
@@ -64,15 +65,12 @@ func TestBUG1100OrderPrepaymentRefusedWhileGoodsAreNotReadyToShip(t *testing.T) 
 	bd := h.tenant(t, "BD")
 	h.enable(t, bd, "bkash")
 	sp := shield.New().Manifest().Settings // shield's own key and default (ready); payments only reads it
-	if err := h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults))
 	attest := func(ready bool) {
 		t.Helper()
-		if _, err := h.env.Deps.Settings.Set(context.Background(), &bd, shield.ModuleID,
-			map[string]any{"advance_fee_goods_ready_to_ship": ready}, "test"); err != nil {
-			t.Fatalf("shield settings: %v", err)
-		}
+		_, err := h.env.Deps.Settings.Set(context.Background(), &bd, shield.ModuleID,
+			map[string]any{"advance_fee_goods_ready_to_ship": ready}, "test")
+		must.NoErr(t, err, "shield settings")
 	}
 	o := h.orders.add(80000, "BDT")
 	body := map[string]any{"ref_id": o.ID, "return_url": "https://shop.test/ok"}

@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/incidents"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
@@ -70,9 +71,7 @@ func TestSettingsSchemaRejects(t *testing.T) {
 		}
 	}
 	ok := mergeInto(New().Manifest().Settings.Defaults, map[string]any{"maintenance_until": "2026-11-22T03:00:00+06:00", "maintenance_mode": true})
-	if err := sch.Validate(ok); err != nil {
-		t.Fatalf("valid doc rejected: %v", err)
-	}
+	must.NoErr(t, sch.Validate(ok), "valid doc rejected")
 }
 
 func mergeInto(base, over map[string]any) map[string]any {
@@ -341,9 +340,7 @@ func TestReadOnlyOperator(t *testing.T) {
 func TestCreateTenantInputValidate(t *testing.T) {
 	in := CreateTenantInput{Slug: " Rupkotha-BD ", Name: " Rupkotha ", Country: "bd", Currency: "bdt", Plan: "Growth",
 		Owner: &OwnerInput{Email: " Owner@Rupkotha.EXAMPLE "}}
-	if err := in.validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.validate())
 	if in.Slug != "rupkotha-bd" || in.Country != "BD" || in.Currency != "BDT" || in.Plan != "growth" || in.Owner.Email != "owner@rupkotha.example" {
 		t.Fatalf("normalisation: %+v", in)
 	}

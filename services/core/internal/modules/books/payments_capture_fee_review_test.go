@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review of the capture-fee posting (2026-12-03). capture_fee_providers posts a provider's own fee at
@@ -32,10 +33,8 @@ func TestCaptureFeeNeverDoubleBooksPayoutFees(t *testing.T) {
 			e.balance(t, "6310", Date{}), e.balance(t, "1156", Date{}))
 	}
 	// the default and the providers without payout reports stay accepted
-	if _, err := e.Deps.Settings.Set(e.ctx, &e.Tenant, ModuleID, map[string]any{"capture_fee_providers": []any{"sslcommerz", "bkash", "nagad"}}, "test"); err != nil {
-		t.Fatalf("providers without payout reports: %v", err)
-	}
-	if _, err := e.Deps.Settings.Set(e.ctx, &e.Tenant, ModuleID, map[string]any{"capture_fee_providers": []any{}}, "test"); err != nil {
-		t.Fatalf("an empty list (fees from the bank only): %v", err)
-	}
+	_, err = e.Deps.Settings.Set(e.ctx, &e.Tenant, ModuleID, map[string]any{"capture_fee_providers": []any{"sslcommerz", "bkash", "nagad"}}, "test")
+	must.NoErr(t, err, "providers without payout reports")
+	_, err = e.Deps.Settings.Set(e.ctx, &e.Tenant, ModuleID, map[string]any{"capture_fee_providers": []any{}}, "test")
+	must.NoErr(t, err, "an empty list (fees from the bank only)")
 }

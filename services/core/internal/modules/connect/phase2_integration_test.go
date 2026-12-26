@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Alpha Phase 2 (2026-12-07; alpha-plan §5 P2g-P2n). One test per task; each fails before its change.
@@ -59,15 +60,12 @@ func (w *world) setConnect(values map[string]any) {
 	w.t.Helper()
 	tid := w.tid
 	layer, err := w.env.Deps.Settings.Get(w.ctx, &tid, connect.ModuleID)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	for k, v := range values {
 		layer[k] = v
 	}
-	if _, err := w.env.Deps.Settings.Set(w.ctx, &tid, connect.ModuleID, layer, "test"); err != nil {
-		w.t.Fatal(err)
-	}
+	_, err = w.env.Deps.Settings.Set(w.ctx, &tid, connect.ModuleID, layer, "test")
+	must.NoErr(w.t, err)
 }
 
 func (w *world) invoke(key string, tenant bool, input string) (any, error) {
@@ -80,9 +78,7 @@ func (w *world) invoke(key string, tenant bool, input string) (any, error) {
 
 func (w *world) lastUnit(status string) []connect.LastUnitDecision {
 	w.t.Helper()
-	return testkit.JSON[struct {
-		Data []connect.LastUnitDecision `json:"data"`
-	}](w.t, w.call("GET", "/v1/connect/last-unit?status="+status, nil, 200)).Data
+	return testkit.Data[connect.LastUnitDecision](w.t, w.call("GET", "/v1/connect/last-unit?status="+status, nil, 200))
 }
 
 // P2g (NEW-10): the import that reaches owletly first keeps the last unit; imports within the tie window are told
@@ -317,9 +313,7 @@ func TestGatewaySettlementsAndReconciliation(t *testing.T) {
 		sale("NOT-OURS-9", 5000), // unknown order
 	}})
 	w.sync(shop, "orders") // the adapter's reports are pulled after the orders
-	imps := testkit.JSON[struct {
-		Data []connect.SettlementImport `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections/"+shop.String()+"/settlements", nil, 200)).Data
+	imps := testkit.Data[connect.SettlementImport](t, w.call("GET", "/v1/connect/connections/"+shop.String()+"/settlements", nil, 200))
 	if len(imps) != 1 || imps[0].Source != "api" || imps[0].Matched != 2 || imps[0].Queued != 2 || imps[0].Status != "partial" {
 		t.Fatalf("import %+v", imps)
 	}
@@ -338,9 +332,7 @@ func TestGatewaySettlementsAndReconciliation(t *testing.T) {
 	if len(notes.titled("A settlement needs your review")) != 1 {
 		t.Fatal("the owner was not asked to review")
 	}
-	items := testkit.JSON[struct {
-		Data []connect.ReconciliationItem `json:"data"`
-	}](t, w.call("GET", "/v1/connect/reconciliation?status=open", nil, 200)).Data
+	items := testkit.Data[connect.ReconciliationItem](t, w.call("GET", "/v1/connect/reconciliation?status=open", nil, 200))
 	reasons := map[string]connect.ReconciliationItem{}
 	for _, it := range items {
 		reasons[it.Reason] = it
@@ -371,9 +363,7 @@ func TestGatewaySettlementsAndReconciliation(t *testing.T) {
 		t.Fatalf("accepted order not settled %+v", lc)
 	}
 	w.call("POST", "/v1/connect/reconciliation/"+reasons["amount_mismatch"].ID.String()+"/accept", map[string]any{"note": "again"}, 409)
-	if imps := testkit.JSON[struct {
-		Data []connect.SettlementImport `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections/"+shop.String()+"/settlements", nil, 200)).Data; imps[0].Status != "booked" || imps[0].Queued != 0 {
+	if imps := testkit.Data[connect.SettlementImport](t, w.call("GET", "/v1/connect/connections/"+shop.String()+"/settlements", nil, 200)); imps[0].Status != "booked" || imps[0].Queued != 0 {
 		t.Fatalf("import after the queue emptied %+v", imps[0])
 	}
 
@@ -387,15 +377,11 @@ func TestGatewaySettlementsAndReconciliation(t *testing.T) {
 		"CSV-7,LATE-1,sale," + moneyMajor(total) + ",BDT,2026-12-06,\n" +
 		"CSV-7,LATE-1,fee,-10.00,BDT,2026-12-06,gateway fee\n"
 	w.call("POST", "/v1/connect/connections/"+shop.String()+"/settlements/import", map[string]any{"csv": "settlement_id,type\nX,teleport\n"}, 400)
-	got := testkit.JSON[struct {
-		Data []connect.SettlementImport `json:"data"`
-	}](t, w.call("POST", "/v1/connect/connections/"+shop.String()+"/settlements/import", map[string]any{"csv": csv}, 201)).Data
+	got := testkit.Data[connect.SettlementImport](t, w.call("POST", "/v1/connect/connections/"+shop.String()+"/settlements/import", map[string]any{"csv": csv}, 201))
 	if len(got) != 1 || got[0].Source != "csv" || got[0].Queued != 1 || got[0].Matched != 0 {
 		t.Fatalf("csv import %+v", got)
 	}
-	again := testkit.JSON[struct {
-		Data []connect.SettlementImport `json:"data"`
-	}](t, w.call("POST", "/v1/connect/connections/"+shop.String()+"/settlements/import", map[string]any{"csv": csv}, 201)).Data
+	again := testkit.Data[connect.SettlementImport](t, w.call("POST", "/v1/connect/connections/"+shop.String()+"/settlements/import", map[string]any{"csv": csv}, 201))
 	if again[0].ID != got[0].ID {
 		t.Fatal("the same settlement was imported twice")
 	}
@@ -419,9 +405,7 @@ func TestGatewaySettlementsAndReconciliation(t *testing.T) {
 	w.env.Clock.Advance(7 * time.Hour) // past payouts_poll_interval_minutes
 	w.relogin()
 	w.sync(shop, "orders")
-	if n := len(testkit.JSON[struct {
-		Data []connect.SettlementImport `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections/"+shop.String()+"/settlements", nil, 200)).Data); n != 2 {
+	if n := len(testkit.Data[connect.SettlementImport](t, w.call("GET", "/v1/connect/connections/"+shop.String()+"/settlements", nil, 200))); n != 2 {
 		t.Fatalf("a report was pulled with the flag off (%d imports)", n)
 	}
 }

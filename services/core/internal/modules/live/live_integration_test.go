@@ -26,6 +26,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type harness struct {
@@ -101,9 +102,7 @@ func publish(t *testing.T, env *testkit.Env, typ string, data any) {
 		}
 		return env.Deps.Bus.PublishTx(context.Background(), tx, e)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	env.Drain(t)
 }
 
@@ -252,9 +251,7 @@ func TestClaimFlow(t *testing.T) {
 	})
 
 	t.Run("auto-claim flag off: classified, not locked; staff claims by hand", func(t *testing.T) {
-		if err := env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagAutoClaim, false, "test"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagAutoClaim, false, "test"))
 		defer func() { _ = env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagAutoClaim, true, "test") }()
 		res := h.comment(t, sess.ID, "psid-7", "A2 XL")
 		if res.Comment.Action != live.ActionIgnored || res.Comment.ActionReason != "auto_claim_off" {
@@ -570,9 +567,7 @@ func TestActionsAndHealth(t *testing.T) {
 	tid := env.Tenant
 	out, err := runner.RunAction(context.Background(), module.ActionCall{Key: live.ActionReplayComments, TenantID: &tid,
 		Input: json.RawMessage(fmt.Sprintf(`{"session_id":%q}`, sess.ID)), Actor: audit.System("test")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rr := out.(live.ReplayResult); rr.Claimed != 1 || rr.Processed != 1 {
 		t.Fatalf("replay %+v", rr)
 	}
@@ -588,18 +583,14 @@ func TestActionsAndHealth(t *testing.T) {
 		t.Fatalf("follow-up dm %d %+v", dm, h.msg.replies())
 	}
 	// release_expired_claims after the expiry job was lost
-	if err := env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
 		_, err := tx.Exec(context.Background(), `DELETE FROM platform.jobs WHERE kind = 'live.expire_claim'`)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	env.Clock.Advance(20 * time.Minute)
 	out, err = runner.RunAction(context.Background(), module.ActionCall{Key: live.ActionReleaseExpiredClaim, TenantID: &tid,
 		Input: json.RawMessage(`{}`), Actor: audit.System("test")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sr := out.(live.SweepResult); sr.Expired != 1 {
 		t.Fatalf("sweep %+v", sr)
 	}
@@ -609,9 +600,7 @@ func TestActionsAndHealth(t *testing.T) {
 	}
 	out, err = runner.RunAction(context.Background(), module.ActionCall{Key: live.ActionEndSession, TenantID: &tid,
 		Input: json.RawMessage(fmt.Sprintf(`{"session_id":%q}`, sess.ID)), Actor: audit.System("test"), Confirm: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if er := out.(live.EndResult); er.Session.Status != live.SessionEnded {
 		t.Fatalf("end action %+v", er)
 	}
@@ -641,9 +630,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 		Lines: []contracts.OrderLine{{Line: contracts.Line{ProductID: hood.ID, Qty: mustQty(t, "2"), UnitPrice: money.New(185000, "BDT")}}}})
 	seeder := h.mod.(module.Seeder)
 	for range 2 {
-		if err := seeder.Seed(context.Background(), env.Deps, env.Tenant); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, seeder.Seed(context.Background(), env.Deps, env.Tenant))
 	}
 	page := testkit.JSON[httpx.Page[live.Session]](t, h.do(t, "GET", "/sessions", nil))
 	if len(page.Data) != 2 {

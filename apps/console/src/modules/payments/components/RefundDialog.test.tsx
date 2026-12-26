@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AttemptDetail, PaymentRefund } from '@owletly/sdk/modules/payments'
-import { fakeApi, renderAt } from '../test/harness'
+import { fakeApi, renderAt } from '../../../test/harness'
 import { RefundDialog } from './RefundDialog'
 
 const money = (minor: number) => ({ minor, currency: 'BDT' })

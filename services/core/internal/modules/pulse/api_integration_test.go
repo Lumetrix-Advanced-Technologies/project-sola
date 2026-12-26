@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (h *harness) pulseModule() module.Module {
@@ -37,12 +38,8 @@ func TestManifestIsConsistent(t *testing.T) {
 	h := newHarness(t)
 	mf := h.pulseModule().Manifest()
 	sch, err := jsonschemax.Compile("pulse settings", mf.Settings.Schema)
-	if err != nil {
-		t.Fatalf("settings schema does not compile: %v", err)
-	}
-	if err := sch.Validate(mf.Settings.Defaults); err != nil {
-		t.Fatalf("defaults violate the schema: %v", err)
-	}
+	must.NoErr(t, err, "settings schema does not compile")
+	must.NoErr(t, sch.Validate(mf.Settings.Defaults), "defaults violate the schema")
 	// the spec's defaults
 	d := mf.Settings.Defaults
 	if d["cod_fee_bps"] != 100 || d["packaging_cost_minor"] != 2000 || d["attribution_window_days"] != 7 || d["attribution_model"] != "last_touch" || d["ads_sync_interval_minutes"] != 60 {
@@ -330,9 +327,7 @@ func TestOverviewTilesSeriesAndFlag(t *testing.T) {
 	h.assertProfitInvariant()
 
 	// flag off: marketing numbers stay, every profit field disappears and the profit endpoints refuse
-	if err := h.env.Deps.Flags.Set(context.Background(), &h.tid, "pulse.profit_dashboard", false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(context.Background(), &h.tid, "pulse.profit_dashboard", false, "test"))
 	off := h.overview(h.day(9), h.day(0))
 	if off.Totals.Profit != nil || off.Series[5].Profit != nil || off.Totals.Orders != 5 {
 		t.Fatalf("profit leaked with the flag off: %+v", off.Totals)

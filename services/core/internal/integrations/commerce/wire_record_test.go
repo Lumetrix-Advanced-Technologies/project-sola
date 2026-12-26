@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -108,12 +109,8 @@ func (rec *wireRec) golden(t *testing.T) {
 		"# go test ./internal/integrations/commerce -update-wire)\n" + got
 	path := filepath.Join("testdata", "wire", strings.ReplaceAll(t.Name(), "/", "__")+".txt")
 	if *updateWire {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must.NoErr(t, os.WriteFile(path, []byte(got), 0o644))
 		return
 	}
 	want, err := os.ReadFile(path)

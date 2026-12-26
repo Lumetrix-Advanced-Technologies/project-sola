@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Port methods for owletly connect (connect_ports.go).
@@ -23,9 +24,7 @@ func TestConnectPortsAvailableManyAndCreateProduct(t *testing.T) {
 	}
 	ghost := uuid.New()
 	got, err := inv.AvailableMany(ctx, h.env.Tenant, []uuid.UUID{a.ID, b.ID, ghost, a.ID}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got[a.ID] != q(5) || got[b.ID] != q(3) || len(got) != 2 {
 		t.Fatalf("available many %v", got)
 	}
@@ -40,9 +39,7 @@ func TestConnectPortsAvailableManyAndCreateProduct(t *testing.T) {
 	cat := h.catalog(t)
 	p, err := cat.CreateProduct(ctx, h.env.Tenant, contracts.NewProduct{SKU: "SHOP-TEE-1", Name: "Imported tee", Barcode: "8901234567890",
 		BasePrice: money.BDT(99000), Images: []string{"https://cdn.example.com/tee.jpg"}, Attributes: map[string]string{"source": "shopify"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p.SKU != "SHOP-TEE-1" || !p.Tracked || p.BasePrice.Minor != 99000 || p.Barcode != "8901234567890" || p.Type != contracts.ProductStockable {
 		t.Fatalf("created %+v", p)
 	}

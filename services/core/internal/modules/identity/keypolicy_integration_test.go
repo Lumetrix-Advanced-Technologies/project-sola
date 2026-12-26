@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // NEW-18 (D-1080, alpha-plan P2p): Sales by default, no full-access keys, existing ones listed and re-issued, and a
@@ -47,14 +48,12 @@ func TestAPIKeyPolicyNEW18(t *testing.T) {
 
 	// a dev-era key with every scope (made before scopes existed: migration 0002 gave them the full set)
 	gen, _ := auth.GenerateAPIKey()
-	if err := env.DB.InTenantTx(ctx, owner.Tenant.ID, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InTenantTx(ctx, owner.Tenant.ID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO identity.api_keys (id, tenant_id, name, prefix, key_hash, roles, scopes, created_at)
 			VALUES (gen_random_uuid(), $1, 'dev era', $2, $3, '{admin}', '{read,write,mcp:read,mcp:write,webhooks:manage}', now())`,
 			owner.Tenant.ID, gen.Prefix, gen.Hash)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/me", gen.Secret, nil), 200)
 	list := testkit.JSON[struct {
 		Data []identity.APIKeyView `json:"data"`
@@ -177,8 +176,7 @@ func TestOneTimePasswordMustBeChanged(t *testing.T) {
 	}
 	rec := env.Do(t, "GET", "/v1/identity/me", s.AccessToken, nil)
 	testkit.Status(t, rec, 200)
-	rec = env.Do(t, "POST", "/v1/identity/auth/change-password", s.AccessToken, map[string]any{"current_password": temp, "new_password": "a-brand-new-password"})
-	testkit.Status(t, rec, 204)
+	env.Expect(t, "POST", "/v1/identity/auth/change-password", s.AccessToken, map[string]any{"current_password": temp, "new_password": "a-brand-new-password"}, 204)
 	// the same session works at once (the cached state is dropped)
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", s.AccessToken, nil), 200)
 	testkit.Status(t, env.Do(t, "POST", "/v1/identity/auth/logout", s.AccessToken, nil), 204)

@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Review of BUG-0501 (2026-12-19): the operator's bKash API pin cannot be dropped by the merchant; each payment keeps
@@ -31,9 +32,7 @@ import (
 func setTenantBkash(t *testing.T, h *harness, tenant uuid.UUID, kv map[string]any) {
 	t.Helper()
 	layer, err := h.env.Deps.Settings.Get(h.ctx, &tenant, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	creds, _ := layer["credentials"].(map[string]any)
 	if creds == nil {
 		creds = map[string]any{}
@@ -46,17 +45,14 @@ func setTenantBkash(t *testing.T, h *harness, tenant uuid.UUID, kv map[string]an
 		bk[k] = v
 	}
 	creds["bkash"], layer["credentials"] = bk, creds
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &tenant, payments.ModuleID, layer, "ops"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, &tenant, payments.ModuleID, layer, "ops")
+	must.NoErr(t, err)
 }
 
 func tenantBkashLayer(t *testing.T, h *harness, tenant uuid.UUID) map[string]any {
 	t.Helper()
 	layer, err := h.env.Deps.Settings.Get(h.ctx, &tenant, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	creds, _ := layer["credentials"].(map[string]any)
 	bk, _ := creds["bkash"].(map[string]any)
 	return bk

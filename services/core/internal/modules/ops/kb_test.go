@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // writeKB lays out a knowledge base with traps: a symlink escaping the root,
@@ -17,9 +18,7 @@ func writeKB(t *testing.T) (root, outside string) {
 	root = filepath.Join(base, "kb")
 	outside = filepath.Join(base, "outside")
 	for _, d := range []string{root, outside, filepath.Join(root, "adr"), filepath.Join(root, ".git"), filepath.Join(root, "img")} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(d, 0o755))
 	}
 	files := map[string]string{
 		filepath.Join(root, "README.md"):          "# Owletly knowledge base\nIndex.",
@@ -31,28 +30,18 @@ func writeKB(t *testing.T) (root, outside string) {
 		filepath.Join(root, "adr", "big.md"):      string(make([]byte, 4096)),
 	}
 	for p, c := range files {
-		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.WriteFile(p, []byte(c), 0o644))
 	}
 	if err := os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, "escape.md")); err != nil {
 		t.Skip("symlinks unsupported:", err)
 	}
-	if err := os.Symlink(outside, filepath.Join(root, "escapedir")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(outside, filepath.Join(root, "escapedir")))
 	// relative link inside the root (how git stores them): served
-	if err := os.Symlink("README.md", filepath.Join(root, "inside.md")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink("README.md", filepath.Join(root, "inside.md")))
 	// absolute link, even to a file inside the root: refused by os.Root
-	if err := os.Symlink(filepath.Join(root, "README.md"), filepath.Join(root, "absolute.md")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink(filepath.Join(root, "README.md"), filepath.Join(root, "absolute.md")))
 	// relative link climbing out of the root: refused
-	if err := os.Symlink("../outside/secret.md", filepath.Join(root, "adr", "climb.md")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Symlink("../outside/secret.md", filepath.Join(root, "adr", "climb.md")))
 	return root, outside
 }
 
@@ -60,9 +49,7 @@ func TestKBIndexAndRead(t *testing.T) {
 	root, _ := writeKB(t)
 	k := &kb{dir: func() string { return root }}
 	entries, docs, err := k.index(time.Now(), time.Minute, 100, 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	paths := map[string]KBEntry{}
 	for _, e := range entries {
 		paths[e.Path] = e
@@ -97,9 +84,7 @@ func TestKBIndexAndRead(t *testing.T) {
 		t.Errorf("size cap: %v", err)
 	}
 	// cache: a new file appears only after the TTL or a re-index
-	if err := os.WriteFile(filepath.Join(root, "new.md"), []byte("# New"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(root, "new.md"), []byte("# New"), 0o644))
 	entries, _, _ = k.index(time.Now(), time.Minute, 100, 1<<20)
 	for _, e := range entries {
 		if e.Path == "new.md" {

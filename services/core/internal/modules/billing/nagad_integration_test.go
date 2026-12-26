@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Flow A in Bangladesh (founders, 2026-12-02): a Bangladeshi workspace pays its Owletly invoice by bKash or Nagad, its
@@ -25,15 +26,11 @@ import (
 func (h *harness) revenueNow(q contracts.RevenueQuery) contracts.RevenueReport {
 	h.t.Helper()
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	now := h.env.Clock.Now()
 	q.From, q.To = now.Add(-time.Hour), now.Add(time.Hour)
 	rep, err := b.Revenue(h.ctx, q)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return rep
 }
 
@@ -124,10 +121,9 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 		`{"invoice_id":"`+res.Invoice.ID.String()+`","reference":"NGD-TRX-9","account":"stripe"}`)); apperr.From(err).Kind != apperr.KindInvalid {
 		t.Fatalf("mark paid into Stripe: %v", err)
 	}
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionMarkInvoicePaid, &tidp,
-		`{"invoice_id":"`+res.Invoice.ID.String()+`","reference":"BKS-TRX-9","account":"bkash"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionMarkInvoicePaid, &tidp,
+		`{"invoice_id":"`+res.Invoice.ID.String()+`","reference":"BKS-TRX-9","account":"bkash"}`))
+	must.NoErr(t, err)
 	if inv, _ := h.s.readInvoice(h.ctx, tid, res.Invoice.ID); inv.Status != InvoicePaid || accountOf(inv) != "bkash" {
 		t.Fatalf("manually paid %+v", inv)
 	}
@@ -187,9 +183,7 @@ func TestNagadPaysIntoOwletlyNagadAccount(t *testing.T) {
 	// a refund of a Nagad payment is recorded (made in the Nagad merchant panel): no bKash window, a Nagad warning
 	in, _ := json.Marshal(RefundInput{InvoiceID: inv.ID, AmountMinor: 49_000, Reference: "NGD-RFD-1", Reason: "goodwill credit"})
 	out, err := h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cn := out.(CreditNote)
 	if cn.Account != "nagad" || len(cn.Tax.Warnings) == 0 || !strings.Contains(cn.Tax.Warnings[0], "Nagad merchant panel") {
 		t.Fatalf("Nagad credit note %+v", cn)
@@ -209,9 +203,8 @@ func TestNagadPaysIntoOwletlyNagadAccount(t *testing.T) {
 		t.Fatalf("late Nagad refund: %v", err)
 	}
 	in, _ = json.Marshal(RefundInput{InvoiceID: inv.ID, AmountMinor: 1_000, Reference: "BANK-RFD-2", Reason: "goodwill credit", OffPlatform: true})
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in))); err != nil {
-		t.Fatalf("off-platform refund: %v", err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in)))
+	must.NoErr(t, err, "off-platform refund")
 }
 
 func TestNagadDeclineThenBkashAndALateNagadCapture(t *testing.T) {

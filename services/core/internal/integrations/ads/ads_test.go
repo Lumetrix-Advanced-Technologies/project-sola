@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func buildMeta(t *testing.T, base string, creds map[string]string) Provider {
@@ -28,9 +29,7 @@ func buildMeta(t *testing.T, base string, creds map[string]string) Provider {
 		creds[CredAccessToken] = "EAAB-secret-token-1234"
 	}
 	p, err := f(ikit.Config{Name: MetaName, Credentials: creds, BaseURL: base, Clock: clock.NewFixed(time.Date(2026, 11, 20, 4, 0, 0, 0, time.UTC))})
-	if err != nil {
-		t.Fatalf("build: %v", err)
-	}
+	must.NoErr(t, err, "build")
 	return p
 }
 

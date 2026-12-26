@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Regression (E2E suite 2026-12-02, TestInventoryConcurrency): sales prices an order inside its transaction and,
@@ -24,9 +25,7 @@ func TestGetTenantReadsThroughTheCallersTransaction(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	one, err := db.Open(ctx, testkit.URL(base), db.Options{MaxConns: 1, AppName: "tenancy-ambient-test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer one.Close()
 	st := tenancy.NewStore(one, clock.Real{}, nil, time.Minute)
 

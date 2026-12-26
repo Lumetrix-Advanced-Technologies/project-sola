@@ -256,6 +256,14 @@ func StatusJSON[T any](t testing.TB, rec *httptest.ResponseRecorder, want int) T
 	return JSON[T](t, rec)
 }
 
+// Data is the list of a list answer, {"data": [...]}, decoded as JSON does.
+func Data[T any](t testing.TB, rec *httptest.ResponseRecorder) []T {
+	t.Helper()
+	return JSON[struct {
+		Data []T `json:"data"`
+	}](t, rec).Data
+}
+
 // Problem fails the test unless rec answered status with a problem+json body of code.
 func Problem(t testing.TB, rec *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()

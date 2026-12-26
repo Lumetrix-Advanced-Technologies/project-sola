@@ -5,13 +5,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 	e := newTestEnv(t)
-	if err := e.m.Seed(e.ctx, e.Deps, e.Tenant); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	must.NoErr(t, e.m.Seed(e.ctx, e.Deps, e.Tenant), "seed")
 	counts := func() [6]int {
 		return [6]int{
 			e.count(t, `SELECT count(*) FROM books.accounts`),
@@ -29,9 +28,7 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 	if first[1] < 30 || first[2] < 8 || first[3] < 6 || first[4] < 10 || first[5] < 5 {
 		t.Fatalf("demo data too thin: accounts/entries/invoices/payments/fx/statement lines = %v", first)
 	}
-	if err := e.m.Seed(e.ctx, e.Deps, e.Tenant); err != nil {
-		t.Fatalf("seed (2nd run): %v", err)
-	}
+	must.NoErr(t, e.m.Seed(e.ctx, e.Deps, e.Tenant), "seed (2nd run)")
 	if second := counts(); second != first {
 		t.Fatalf("second seed changed data: %v → %v", first, second)
 	}
@@ -39,12 +36,10 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 	// UI review 2026-12-01: the demo shop is solvent — cash, bank and wallets never go below zero
 	for _, code := range []string{"1101", "1102", "1110", "1150", "1151"} {
 		var bal int64
-		if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 			return tx.QueryRow(e.ctx, `SELECT COALESCE(sum(l.debit_minor - l.credit_minor), 0)::bigint FROM books.journal_lines l
 				JOIN books.accounts a ON a.id = l.account_id WHERE a.code = $1`, code).Scan(&bal)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if bal < 0 {
 			t.Errorf("seeded account %s is overdrawn: %d", code, bal)
 		}
@@ -52,9 +47,7 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 
 	// taxes and journals of the BD pack
 	taxes, err := e.s.ListTaxes(e.ctx, e.Tenant, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rates := map[int]bool{}
 	for _, tx := range taxes {
 		rates[tx.RateBps] = true
@@ -63,9 +56,7 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 		t.Fatalf("missing VAT 15/5/0 %%: %+v", rates)
 	}
 	js, err := e.s.ListJournals(e.ctx, e.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := map[string]bool{"SAL": false, "PUR": false, "BNK": false, "CSH": false, "WAL": false, "COD": false, "MISC": false}
 	for _, j := range js {
 		want[j.Code] = true
@@ -79,16 +70,12 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 	// reports are alive
 	today := e.today()
 	pl, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 7, 1), today, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if pl.IncomeMinor <= 0 || pl.ExpenseMinor <= 0 {
 		t.Fatalf("P&L empty: income %d expense %d", pl.IncomeMinor, pl.ExpenseMinor)
 	}
 	ar, err := e.s.Aged(e.ctx, e.Tenant, "receivable", today)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ar.TotalMinor <= 0 || len(ar.Items) < 3 {
 		t.Fatalf("aged receivables empty: %+v", ar)
 	}
@@ -96,16 +83,12 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 		t.Fatalf("expected overdue receivables: %+v", ar.Totals)
 	}
 	ap, err := e.s.Aged(e.ctx, e.Tenant, "payable", today)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ap.TotalMinor <= 0 {
 		t.Fatalf("aged payables empty")
 	}
 	vat, err := e.s.VAT(e.ctx, e.Tenant, NewDate(2026, 7, 1), today)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if vat.OutputVATMinor <= 0 || vat.InputVATMinor <= 0 || vat.NetPayableMinor != vat.OutputVATMinor-vat.InputVATMinor {
 		t.Fatalf("VAT summary: %+v", vat)
 	}

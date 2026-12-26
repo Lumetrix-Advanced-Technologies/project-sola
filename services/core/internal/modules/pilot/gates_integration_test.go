@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (w *world) gates() map[string]module.LiveGate {
@@ -41,15 +42,13 @@ func (w *world) gate(key string, ok bool, detail string) module.LiveGate {
 // goes to the phone: notify's own test covers that flow).
 func (w *world) setSMS(verified, alerts bool) {
 	w.t.Helper()
-	if err := w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
+	must.NoErr(w.t, w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `INSERT INTO notify.preferences (id, tenant_id, user_id, sms_phone, sms_phone_verified_at, sms_alerts, created_at, updated_at)
 			VALUES ($1, $2, $3, '+8801711000123', CASE WHEN $4 THEN now() END, $5, now(), now())
 			ON CONFLICT (tenant_id, user_id) DO UPDATE SET sms_phone_verified_at = EXCLUDED.sms_phone_verified_at, sms_alerts = EXCLUDED.sms_alerts`,
 			ids.New(), w.tid, w.ownerID, verified, alerts)
 		return err
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	}))
 }
 
 // suppress runs one of notify's suppression actions as an operator would from ops.
@@ -64,7 +63,7 @@ func (w *world) suppress(key string, input map[string]any) {
 // globalRow writes (on) or deletes (off) pilot.enabled's global row straight in platform.feature_flags.
 func (w *world) globalRow(on bool) {
 	w.t.Helper()
-	if err := w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
+	must.NoErr(w.t, w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
 		if !on {
 			_, err := tx.Exec(w.ctx, `DELETE FROM platform.feature_flags WHERE key = $1 AND tenant_id IS NULL`, pilot.FlagEnabled)
 			return err
@@ -72,9 +71,7 @@ func (w *world) globalRow(on bool) {
 		_, err := tx.Exec(w.ctx, `INSERT INTO platform.feature_flags (key, tenant_id, enabled, updated_by) VALUES ($1, NULL, true, 'test')
 			ON CONFLICT (key, tenant_id) DO UPDATE SET enabled = true`, pilot.FlagEnabled)
 		return err
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	}))
 }
 
 // The autopilot's live gates (task C9, `owletly alpha status` and `alpha graduate`):
@@ -123,13 +120,9 @@ func TestLiveGates(t *testing.T) {
 	w.gate(pilot.GateOwnerPhone, true, "no workspace")
 
 	// the flag on for every workspace is not how the beta ships
-	if err := w.env.Deps.Flags.Set(w.ctx, nil, pilot.FlagEnabled, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.env.Deps.Flags.Set(w.ctx, nil, pilot.FlagEnabled, true, "test"))
 	w.gate(pilot.GatePoliciesOff, false, "pilot.enabled is on at the global layer")
-	if err := w.env.Deps.Flags.Clear(w.ctx, nil, pilot.FlagEnabled); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.env.Deps.Flags.Clear(w.ctx, nil, pilot.FlagEnabled))
 	// the gate reads the global row itself, in its own transaction, not the flag store's answer (which falls back to
 	// the default, off, when its read fails): a row written behind the store's back is seen
 	w.globalRow(true)

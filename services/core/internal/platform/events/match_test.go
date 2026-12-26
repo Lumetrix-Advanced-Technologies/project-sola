@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestMatchType(t *testing.T) {
@@ -60,9 +61,7 @@ func (b *recordingBus) PublishTx(_ context.Context, _ pgx.Tx, e Event) error {
 func TestPublishBuildsTheEvent(t *testing.T) {
 	bus := &recordingBus{}
 	tid := uuid.New()
-	if err := Publish(context.Background(), bus, nil, tid, "stock.level.changed", "p-1", map[string]int{"qty": 3}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, Publish(context.Background(), bus, nil, tid, "stock.level.changed", "p-1", map[string]int{"qty": 3}))
 	if len(bus.got) != 1 {
 		t.Fatalf("published %d", len(bus.got))
 	}

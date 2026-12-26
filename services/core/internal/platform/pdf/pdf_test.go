@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-text/typesetting/font"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var at = time.Date(2026, 12, 23, 4, 30, 0, 0, time.UTC)
@@ -23,36 +24,26 @@ func TestTextRoundTripsThroughExtractText(t *testing.T) {
 	if _, err := d.Text(300, 50, Style{Size: 9, Bold: true}, "OWL-BD-2026-000001"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.TextRight(559, 70, st, "4,990.00"); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.TextCenter(297.6, 90, st, "ঢাকা"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, d.TextRight(559, 70, st, "4,990.00"))
+	must.NoErr(t, d.TextCenter(297.6, 90, st, "ঢাকা"))
 	d.AddPage()
 	if _, err := d.Text(36, 50, st, "second page"); err != nil {
 		t.Fatal(err)
 	}
 	b, err := d.Bytes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.HasPrefix(b, []byte("%PDF-1.4\n")) || !bytes.Contains(b, []byte("/Count 2")) {
 		t.Fatalf("not a two-page PDF: %q…", b[:16])
 	}
 	text, err := ExtractText(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := "কর চালানপত্র Tax Invoice  OWL-BD-2026-000001\n4,990.00\nঢাকা\n\f\nsecond page\n"
 	if text != want {
 		t.Fatalf("extracted\n%q\nwant\n%q", text, want)
 	}
 	// the right-aligned item ends at its edge and the centred one straddles its middle
 	w, err := d.Width(st, "4,990.00")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	items := textItems(mustContent(t, b, 0))
 	if x := items[2].x; x < 559-w-0.01 || x > 559-w+0.01 {
 		t.Fatalf("right-aligned item starts at %.2f, want %.2f", x, 559-w)
@@ -71,9 +62,7 @@ func TestTextRoundTripsThroughExtractText(t *testing.T) {
 	again.AddPage()
 	again.Text(36, 50, st, "second page")
 	b2, err := again.Bytes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(b, b2) {
 		t.Fatal("two renders of the same document differ")
 	}
@@ -83,9 +72,7 @@ func TestTextRoundTripsThroughExtractText(t *testing.T) {
 func mustContent(t *testing.T, b []byte, i int) []byte {
 	t.Helper()
 	objs, err := objects(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var kids []int
 	for _, body := range objs {
 		if m := kidsRe.FindSubmatch(body); m != nil {
@@ -104,9 +91,7 @@ func mustContent(t *testing.T, b []byte, i int) []byte {
 		n = n*10 + int(c-'0')
 	}
 	content, err := streamData(objs[n])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return content
 }
 
@@ -117,9 +102,7 @@ func TestBengaliIsShapedNotMappedRuneByRune(t *testing.T) {
 	d := New("shaping", at)
 	d.AddPage()
 	runs, err := d.shape("ক্ষতি Tax", 9) // ক্ষ is a conjunct (ক + ্ + ষ), তি has the post-base vowel sign ি drawn before ত
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(runs) != 2 || runs[0].face != faceBengali || runs[1].face != faceLatin {
 		t.Fatalf("runs %+v", runs)
 	}
@@ -156,19 +139,14 @@ func TestBengaliIsShapedNotMappedRuneByRune(t *testing.T) {
 // of the glyphs it keeps, parses as a TrueType font and is a small fraction of the full family.
 func TestSubsetKeepsIdsAndMetrics(t *testing.T) {
 	fs, err := loadFonts()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	d := New("subset", at)
 	d.AddPage()
-	if _, err := d.Text(36, 50, Style{Size: 9}, "ঢাকা থ্রেডস Dhaka 4,990.00 é"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = d.Text(36, 50, Style{Size: 9}, "ঢাকা থ্রেডস Dhaka 4,990.00 é")
+	must.NoErr(t, err)
 	for _, f := range []Face{faceLatin, faceBengali} {
 		prog, err := subset(fs.raw[f], d.used[f])
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(prog)*5 > len(fs.raw[f]) {
 			t.Fatalf("%s: subset is %d of %d bytes", f.pdfName(), len(prog), len(fs.raw[f]))
 		}
@@ -177,22 +155,14 @@ func TestSubsetKeepsIdsAndMetrics(t *testing.T) {
 			t.Fatalf("%s: the subset does not parse: %v", f.pdfName(), err)
 		}
 		sf, err := parseSFNT(prog)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		offsets, err := sf.loca()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		outline := func(gid font.GID) int { return int(offsets[gid+1] - offsets[gid]) }
 		orig, err := parseSFNT(fs.raw[f])
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		origOffsets, err := orig.loca()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for gid, rs := range d.used[f] {
 			if len(rs) == 1 {
 				if g, ok := face.NominalGlyph(rs[0]); !ok || g != gid {
@@ -217,9 +187,7 @@ func TestSubsetKeepsIdsAndMetrics(t *testing.T) {
 	}
 	// the sfnt header round-trips
 	sf, err := parseSFNT(mustSubset(t, fs.raw[faceLatin], d.used[faceLatin]))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, tag := range []string{"glyf", "head", "hhea", "hmtx", "loca", "maxp"} {
 		if _, ok := sf.tables[tag]; !ok {
 			t.Fatalf("subset lacks %q", tag)
@@ -230,9 +198,7 @@ func TestSubsetKeepsIdsAndMetrics(t *testing.T) {
 func mustSubset(t *testing.T, raw []byte, used map[font.GID][]rune) []byte {
 	t.Helper()
 	b, err := subset(raw, used)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return b
 }
 
@@ -241,9 +207,7 @@ func TestWrapBreaksAtSpacesThenInsideWords(t *testing.T) {
 	d := New("wrap", at)
 	st := Style{Size: 8}
 	lines, err := d.Wrap(st, "Owletly suite: Growth (21 Nov 2026 – 21 Dec 2026)\nsecond paragraph", 90)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(lines) < 3 || lines[len(lines)-1] != "second paragraph" {
 		t.Fatalf("lines %q", lines)
 	}
@@ -258,9 +222,7 @@ func TestWrapBreaksAtSpacesThenInsideWords(t *testing.T) {
 	// a single word wider than the column is cut, never dropped
 	long := strings.Repeat("ঢাকাথ্রেডস", 6)
 	lines, err = d.Wrap(st, long, 60)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(lines) < 2 || strings.Join(lines, "") != long {
 		t.Fatalf("cut word %q", lines)
 	}

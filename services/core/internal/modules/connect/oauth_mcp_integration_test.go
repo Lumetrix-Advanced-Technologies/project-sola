@@ -18,14 +18,14 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // oauthConnect runs register → authorize → consent → token against the live router and answers the access token.
 func oauthConnect(t *testing.T, w *world, base string, decision map[string]any) string {
 	t.Helper()
-	reg := w.env.Do(t, "POST", "/oauth/register", "", map[string]any{"redirect_uris": []string{"https://claude.ai/api/mcp/auth_callback"},
-		"client_name": "Claude", "token_endpoint_auth_method": "none"})
-	testkit.Status(t, reg, 201)
+	reg := w.env.Expect(t, "POST", "/oauth/register", "", map[string]any{"redirect_uris": []string{"https://claude.ai/api/mcp/auth_callback"},
+		"client_name": "Claude", "token_endpoint_auth_method": "none"}, 201)
 	var c struct {
 		ClientID string `json:"client_id"`
 	}
@@ -68,8 +68,7 @@ func TestMCPWithOAuth(t *testing.T) {
 
 	// RFC 9728 metadata, path-inserted and root
 	for _, p := range []string{"/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"} {
-		rec := w.env.Do(t, "GET", p, "", nil)
-		testkit.Status(t, rec, 200)
+		rec := w.env.Expect(t, "GET", p, "", nil, 200)
 		var md map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &md)
 		if md["resource"] != base+"/mcp" || md["authorization_servers"].([]any)[0] != base || rec.Header().Get("Access-Control-Allow-Origin") != "*" {
@@ -180,9 +179,8 @@ func TestMCPConfirmationAboveAmount(t *testing.T) {
 	// unanswered: cancelled by the sweep after mcp_confirm_hours (48)
 	order(4, "cf-big-3")
 	w.env.Clock.Advance(49 * time.Hour)
-	if _, err := w.env.Deps.Jobs.Enqueue(w.ctx, jobs.Job{Kind: connect.JobOpenSweep}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.Deps.Jobs.Enqueue(w.ctx, jobs.Job{Kind: connect.JobOpenSweep})
+	must.NoErr(t, err)
 	w.env.RunJobs(t, connect.JobOpenSweep)
 	login := w.env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@connect.test", "password": "long-enough-pass"})
 	w.owner = testkit.StatusJSON[struct {

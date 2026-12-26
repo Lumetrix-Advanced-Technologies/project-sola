@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestFormatIndianGrouping(t *testing.T) {
@@ -75,9 +76,7 @@ func TestBankersRounding(t *testing.T) {
 
 func TestAllocateSumsExactly(t *testing.T) {
 	parts, err := BDT(1000).Allocate(1, 1, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var sum int64
 	for _, p := range parts {
 		sum += p.Minor

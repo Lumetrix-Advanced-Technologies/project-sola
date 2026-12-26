@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestStripeRailThroughTheSimulator(t *testing.T) {
@@ -61,9 +62,8 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 
 	// the provider renews: invoice.paid is mirrored as a Owletly invoice on the international sequence
 	stripeSim := h.sim(payment.NameStripe)
-	if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if s := h.sub(au); s.Status != StatusActive {
 		t.Fatalf("after renewal %+v", s)
 	}
@@ -71,9 +71,8 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 		t.Fatalf("invoices %+v", invs)
 	}
 	// a failed renewal: past_due now, the same grace / suspension clock as the bKash rail
-	if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewFailed); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewFailed)
+	must.NoErr(t, err)
 	failedAt := h.env.Clock.Now()
 	if s := h.sub(au); s.Status != StatusPastDue || s.PastDueSince == nil || !s.PastDueSince.Equal(failedAt) {
 		t.Fatalf("after failure %+v", s)
@@ -89,9 +88,8 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 		t.Fatalf("provider-managed suspension %+v", s)
 	}
 	// the card is fixed in the portal; the provider's retry succeeds: reactivated
-	if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if s := h.sub(au); s.Status != StatusActive || h.tenantRow(au).Status != tenancy.StatusActive {
 		t.Fatalf("after recovery %+v", s)
 	}
@@ -159,9 +157,8 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 	if !h.sub(au).CancelAtPeriodEnd {
 		t.Fatal("second cancellation not applied")
 	}
-	if _, err := stripeSim.Renew(h.ctx, cur.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripeSim.Renew(h.ctx, cur.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if s := h.sub(au); s.Status != StatusCancelled || s.PlanCode != "free" || h.tenantRow(au).Plan != "free" {
 		t.Fatalf("after cancellation %+v", s)
 	}
@@ -521,9 +518,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	}
 	// the ops sync action pulls the same state again: no change
 	out, err := h.mod.RunAction(h.ctx, actionCall(ActionSyncFromStripe, &au, `{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := out.(map[string]any); m["outcome"] != "unchanged" && m["outcome"] != "mirrored" {
 		t.Fatalf("sync %+v", m)
 	}

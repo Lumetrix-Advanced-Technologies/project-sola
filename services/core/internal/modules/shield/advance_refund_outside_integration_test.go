@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // seededPaidAdvance seeds the demo history for a ready-for-dispatch order whose prank contact paid its ৳60 advance:
@@ -32,9 +33,7 @@ func seededPaidAdvance(t *testing.T, h *harness) (contracts.OrderSnapshot, shiel
 	delete(h.orders.orders, o.ID)
 	h.orders.byContact = map[uuid.UUID][]uuid.UUID{}
 	h.orders.put(o)
-	if err := findShield(t, h).(module.Seeder).Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	must.NoErr(t, findShield(t, h).(module.Seeder).Seed(h.ctx, h.env.Deps, h.env.Tenant), "seed")
 	v := h.view(t, o.ID)
 	if len(v.Advances) != 1 || v.Advances[0].Status != shield.PayPaid || v.Advances[0].PaymentAttemptID != nil || v.Advances[0].Rail != shield.RailPayments {
 		t.Fatalf("setup: seeded advances %+v", v.Advances)

@@ -24,12 +24,9 @@ func TestSignupCountrySelectsTheTaxRegime(t *testing.T) {
 	}
 	codesOf := func(tok string) map[string]books.Tax {
 		t.Helper()
-		rec := env.Do(t, "GET", "/v1/books/taxes?archived=true", tok, nil)
-		testkit.Status(t, rec, 200)
+		rec := env.Expect(t, "GET", "/v1/books/taxes?archived=true", tok, nil, 200)
 		out := map[string]books.Tax{}
-		for _, x := range testkit.JSON[struct {
-			Data []books.Tax `json:"data"`
-		}](t, rec).Data {
+		for _, x := range testkit.Data[books.Tax](t, rec) {
 			out[x.Code] = x
 		}
 		return out
@@ -56,8 +53,7 @@ func TestSignupCountrySelectsTheTaxRegime(t *testing.T) {
 	if rec.Code != 422 || !strings.Contains(rec.Body.String(), "tax_country_locked") {
 		t.Fatalf("AU invoice with VAT15: %d %s", rec.Code, rec.Body)
 	}
-	rec = env.Do(t, "GET", "/v1/books/tax-regime", au, nil)
-	testkit.Status(t, rec, 200)
+	rec = env.Expect(t, "GET", "/v1/books/tax-regime", au, nil, 200)
 	var view struct {
 		Country string `json:"country"`
 		Regime  struct {
@@ -70,8 +66,7 @@ func TestSignupCountrySelectsTheTaxRegime(t *testing.T) {
 		t.Fatalf("AU tax regime: %s", rec.Body)
 	}
 	// declaring the GST registration makes GST10 the default and the document a tax invoice
-	rec = env.Do(t, "PATCH", "/v1/books/company", au, map[string]any{"tax_status": "registered_gst", "tax_id": "51 824 753 556"})
-	testkit.Status(t, rec, 200)
+	env.Expect(t, "PATCH", "/v1/books/company", au, map[string]any{"tax_status": "registered_gst", "tax_id": "51 824 753 556"}, 200)
 	rec = env.Do(t, "POST", "/v1/books/invoices", au, map[string]any{"partner_name": "Buyer",
 		"lines": []map[string]any{{"description": "x", "qty": "1", "unit_price_minor": 1005}}})
 	inv := testkit.StatusJSON[books.Invoice](t, rec, 201)
@@ -79,8 +74,7 @@ func TestSignupCountrySelectsTheTaxRegime(t *testing.T) {
 		t.Fatalf("AU GST invoice: tax %d %+v", inv.TaxMinor, inv.TaxDocument)
 	}
 	// a status of the other country is refused
-	rec = env.Do(t, "PATCH", "/v1/books/company", au, map[string]any{"tax_status": "registered_vat"})
-	testkit.Status(t, rec, 400)
+	env.Expect(t, "PATCH", "/v1/books/company", au, map[string]any{"tax_status": "registered_vat"}, 400)
 
 	bd := signup("bd-tax", "BD")
 	codes = codesOf(bd)

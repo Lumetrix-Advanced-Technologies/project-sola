@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0490 (review): the international checkout through the REAL modules (identity, books, stock, crm, sales,
@@ -39,9 +40,8 @@ func TestInternationalCheckoutThroughTheRealModules(t *testing.T) {
 	}
 
 	// a stocked product (in the workspace's currency: AUD) and the merchant's own shipping
-	if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	prod := testkit.JSON[struct {
 		ID       uuid.UUID `json:"id"`
 		Currency string    `json:"currency"`
@@ -70,9 +70,7 @@ func TestInternationalCheckoutThroughTheRealModules(t *testing.T) {
 		t.Helper()
 		_, tok, err := ports.MustGet[contracts.Links](env.Deps.Ports).IssueOrderLink(ctx, tid, contracts.LinkInput{Purpose: contracts.LinkCheckout,
 			Channel: contracts.ChannelMessenger, Cart: []contracts.CartLine{{ProductID: prod.ID, Qty: qty.Int(n)}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return tok
 	}
 	orders := ports.MustGet[contracts.Orders](env.Deps.Ports)
@@ -85,9 +83,7 @@ func TestInternationalCheckoutThroughTheRealModules(t *testing.T) {
 			t.Fatalf("order %s: %v", res.OrderNumber, err)
 		}
 		o, err := orders.GetOrder(ctx, tid, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return o
 	}
 

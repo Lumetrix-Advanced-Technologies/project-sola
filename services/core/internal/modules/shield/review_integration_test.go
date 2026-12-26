@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // advanceOrder creates a COD order the courier history sends to advance_fee and runs the
@@ -101,9 +102,7 @@ func TestReviewAnswerOfInFlightCallSurvivesRetry(t *testing.T) {
 	}
 	testkit.Status(t, h.do(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/retry-call", nil), 200)
 	body, hdr, err := h.phoneSim(t).ResultWebhook(*v.Calls[0].ProviderCallID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	testkit.Status(t, testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/telephony", "", jsonRaw(body), hdrPairs(hdr)...), 200)
 	if st := h.orders.status(o.ID); st != contracts.StatusReadyForDispatch {
 		t.Fatalf("the customer confirmed but the order is %s", st)
@@ -203,9 +202,8 @@ func TestReviewSwitchingWalletsNeverDropsAPayment(t *testing.T) {
 	rec = h.env.Do(t, "POST", "/public/v1/shield/advance/"+token2+"/pay", "", map[string]any{"provider": "nagad"})
 	n2 := testkit.StatusJSON[shield.PayStart](t, rec, 200).PaymentID
 	testkit.Status(t, h.env.Do(t, "POST", "/public/v1/shield/advance/"+token2+"/pay", "", map[string]any{"provider": "bkash"}), 200)
-	if _, err := h.walletSim(t, "nagad").ExecutePayment(h.ctx, n2); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.walletSim(t, "nagad").ExecutePayment(h.ctx, n2)
+	must.NoErr(t, err)
 	h.advance(t, 25*time.Hour)
 	if st := h.orders.status(o2.ID); st != contracts.StatusReadyForDispatch {
 		t.Fatalf("Nagad payment completed without callback: order is %s (%s)", st, h.view(t, o2.ID).Verification.State)
@@ -223,9 +221,8 @@ func TestReviewReturnURLIsRestrictedToOwletlyOrigins(t *testing.T) {
 			t.Fatalf("return_url %q accepted: %d %s", bad, rec.Code, rec.Body.String())
 		}
 	}
-	rec := h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "bkash",
-		"return_url": "http://localhost:8080/public/v1/shield/advance/" + token})
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "bkash",
+		"return_url": "http://localhost:8080/public/v1/shield/advance/" + token}, 200)
 }
 
 // R6: courier webhooks were routed by any reference in the body, in random (map) order,
@@ -252,9 +249,7 @@ func TestReviewCourierWebhookReachesTheOwningTenant(t *testing.T) {
 			t.Fatalf("tenant B got tenant A's parcel %s", *sa.TrackingCode)
 		}
 		body, hdr, err := sf.StatusWebhook(*sb.TrackingCode, courier.StatusInTransit)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		testkit.Status(t, testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/courier/steadfast", "", jsonRaw(body), hdrPairs(hdr)...), 200)
 		if got := testkit.JSON[shield.Shipment](t, h.do(t, "GET", "/v1/shield/shipments/"+sa.ID.String(), nil)); got.Status != shield.ShipBooked {
 			t.Fatalf("round %d: tenant B's webhook moved tenant A's parcel to %s", i, got.Status)
@@ -295,9 +290,7 @@ func TestReviewNetSignalsEnforcesThePrivacyFloor(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, k := range []int{1, 0, -5} {
 		var dnet float64
 		var kOther int
@@ -306,9 +299,7 @@ func TestReviewNetSignalsEnforcesThePrivacyFloor(t *testing.T) {
 			return tx.QueryRow(h.ctx, `SELECT dnet_w, k_other, suppressed FROM shield.net_signals($1, 1::smallint, $2, $3, 180, 730, $4, 24, '', true, 365)`,
 				phone, me, now, k).Scan(&dnet, &kOther, &suppressed)
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if dnet != 0 || kOther != 0 || !suppressed {
 			t.Fatalf("min_merchants=%d: a single competitor's outcomes leaked (dnet_w=%v k=%d suppressed=%v)", k, dnet, kOther, suppressed)
 		}
@@ -338,9 +329,7 @@ func TestReviewRLSCoverageAndIsolation(t *testing.T) {
 			WHERE n.nspname = 'shield' AND c.relkind IN ('r','p') ORDER BY 1`)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var tenantTables []string
 	for _, x := range tables {
 		switch {

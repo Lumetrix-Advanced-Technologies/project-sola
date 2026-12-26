@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type accountResp struct {
@@ -394,9 +395,7 @@ func TestScheduledSyncChain(t *testing.T) {
 	_ = a
 	h.simulator().FailWith("spend", nil)
 	// flag off: the next run ends the chain without syncing
-	if err := h.env.Deps.Flags.Set(context.Background(), &h.tid, "pulse.ads_sync", false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(context.Background(), &h.tid, "pulse.ads_sync", false, "test"))
 	h.env.Clock.Advance(61 * time.Minute)
 	h.env.RunJobs(t, "pulse.ads_sync")
 	if got := h.sqlInt(`SELECT count(*) FROM platform.jobs WHERE kind = 'pulse.ads_sync' AND status = 'pending'`); got != 0 {

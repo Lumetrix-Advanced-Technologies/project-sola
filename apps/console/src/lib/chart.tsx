@@ -8,7 +8,7 @@ export interface ChartWidthOptions {
   initial?: number
   /** Measure once on mount, before the first resize is observed (pulse's charts). */
   measure?: boolean
-  /** Observe again when this changes: the element is a new one after the table view (billing's token chart). */
+  /** Observe again when this changes: the element is a new one after the table view (every chart passes its table switch). */
   watch?: unknown
 }
 

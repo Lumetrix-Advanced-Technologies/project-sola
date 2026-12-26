@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // advanceCapture is payments.payment.captured of an advance fee shield collected through payments.
@@ -100,9 +101,8 @@ func TestHeldAdvanceNotAppliedToInvoice(t *testing.T) {
 func TestHeldAdvanceIsNotForfeited(t *testing.T) {
 	e := newTestEnv(t)
 	tid := e.Tenant
-	if _, err := e.Deps.Settings.Set(e.ctx, &tid, ModuleID, map[string]any{"advance_on_cancel": AdvanceRetain}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.Deps.Settings.Set(e.ctx, &tid, ModuleID, map[string]any{"advance_on_cancel": AdvanceRetain}, "test")
+	must.NoErr(t, err)
 	order, contact := uuid.New(), uuid.New()
 	day := time.Date(2026, 11, 10, 6, 0, 0, 0, time.UTC)
 	a1, d1 := uuid.New(), uuid.New()

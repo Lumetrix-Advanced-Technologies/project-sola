@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var tenantTables = []string{"connections", "credentials", "oauth_states", "listing_links", "sync_cursors", "order_links", "webhook_inbox",
@@ -39,7 +40,7 @@ func TestConnectRLSIsolation(t *testing.T) {
 	w.settle()
 
 	ctx := context.Background()
-	if err := w.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		for _, tbl := range tenantTables {
 			var forced, enabled bool
 			if err := tx.QueryRow(ctx, `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = ('connect.'||$1)::regclass`, tbl).Scan(&enabled, &forced); err != nil {
@@ -57,11 +58,9 @@ func TestConnectRLSIsolation(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	other := testkit.NewTenant(t, w.env.DB)
-	if err := w.env.DB.InTenantReadTx(ctx, other, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantReadTx(ctx, other, func(tx pgx.Tx) error {
 		for _, tbl := range tenantTables {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM connect.`+tbl).Scan(&n); err != nil {
@@ -72,9 +71,7 @@ func TestConnectRLSIsolation(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	// writing a row for tenant A from tenant B's transaction is refused
 	err := w.env.DB.InTenantTx(ctx, other, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO connect.sync_cursors (id, tenant_id, connection_id, stream, cursor, updated_at) VALUES ($1,$2,$3,'orders','x',now())`,
@@ -183,9 +180,7 @@ func TestConnectWebhookSecurity(t *testing.T) {
 		t.Fatalf("live hook in simulator mode = %d", rec.Code)
 	}
 	w.settle() // the queued hint pulls an order that does not exist: ignored (and says why), nothing imported
-	hooks := testkit.JSON[struct {
-		Data []connect.WebhookRow `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/webhooks", nil, 200)).Data
+	hooks := testkit.Data[connect.WebhookRow](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/webhooks", nil, 200))
 	if len(hooks) != 1 || hooks[0].Status != "ignored" || hooks[0].Error != "the channel no longer has this order" || hooks[0].BodyRetained {
 		t.Fatalf("inbox %+v", hooks)
 	}
@@ -252,9 +247,7 @@ func TestConnectKillSwitchesAndPause(t *testing.T) {
 	ctx := context.Background()
 
 	// platform flag off: no new Daraz connection, and orders wait
-	if err := w.env.Deps.Flags.Set(ctx, nil, "connect.daraz.enabled", false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.env.Deps.Flags.Set(ctx, nil, "connect.daraz.enabled", false, "test"))
 	if rec := w.env.Do(t, "POST", "/v1/connect/connections", w.owner, map[string]any{"platform": "daraz"}); rec.Code != 503 {
 		t.Fatalf("start with the platform off = %d", rec.Code)
 	}
@@ -271,10 +264,9 @@ func TestConnectKillSwitchesAndPause(t *testing.T) {
 	}
 
 	// per-connection kill switch (ops)
-	if _, err := w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionKillConnection, TenantID: &w.tid,
-		Input: []byte(`{"connection_id":"` + conn.String() + `","killed":true,"reason":"investigating"}`), Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionKillConnection, TenantID: &w.tid,
+		Input: []byte(`{"connection_id":"` + conn.String() + `","killed":true,"reason":"investigating"}`), Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	before := ctl.InventoryCalls()
 	w.call("PATCH", "/v1/connect/links/"+l.ID.String(), map[string]any{"buffer_qty": "2"}, 200)
 	w.advance(10 * time.Second)
@@ -328,17 +320,13 @@ func TestConnectRefreshThrottleAndRevocation(t *testing.T) {
 		t.Fatalf("health while throttled %+v", h)
 	}
 	w.advance(time.Minute)
-	runs := testkit.JSON[struct {
-		Data []connect.SyncRun `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/runs?kind=orders_pull&limit=3", nil, 200)).Data
+	runs := testkit.Data[connect.SyncRun](t, w.call("GET", "/v1/connect/connections/"+conn.String()+"/runs?kind=orders_pull&limit=3", nil, 200))
 	if len(runs) < 2 || runs[0].Status != "succeeded" || runs[1].Status != "rate_limited" {
 		t.Fatalf("runs %+v", runs)
 	}
 
 	// the owner removed the app on the platform: webhook + refused token → error, reconnect required
-	if err := ctl.Uninstall(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ctl.Uninstall(context.Background()))
 	w.settle()
 	c2 := testkit.JSON[connect.Connection](t, w.call("GET", "/v1/connect/connections/"+conn.String(), nil, 200))
 	if c2.Status != connect.StatusError || c2.Credentials != nil {
@@ -364,14 +352,12 @@ func TestConnectCatalogMatching(t *testing.T) {
 	// a channel listing with a barcode owletly knows, and one whose title matches an owletly product
 	tok := w.accessToken(conn)
 	p, _ := w.env.Deps.Integr.Commerce("shopify", commerce.Config{Grant: commerce.Grant{AccessToken: tok}})
-	if _, err := p.UpsertListing(w.ctx, commerce.ListingInput{Ref: "ch-1", Title: "Barcode Tee", Variants: []commerce.VariantInput{{Ref: "v1", SKU: "CH-ONLY-1",
-		Barcode: "8901234500017", Price: money.BDT(50000)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.UpsertListing(w.ctx, commerce.ListingInput{Ref: "ch-2", Title: "Product TITLE-MUG", Variants: []commerce.VariantInput{{Ref: "v2", SKU: "CH-ONLY-2",
-		Price: money.BDT(30000)}}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := p.UpsertListing(w.ctx, commerce.ListingInput{Ref: "ch-1", Title: "Barcode Tee", Variants: []commerce.VariantInput{{Ref: "v1", SKU: "CH-ONLY-1",
+		Barcode: "8901234500017", Price: money.BDT(50000)}}})
+	must.NoErr(t, err)
+	_, err = p.UpsertListing(w.ctx, commerce.ListingInput{Ref: "ch-2", Title: "Product TITLE-MUG", Variants: []commerce.VariantInput{{Ref: "v2", SKU: "CH-ONLY-2",
+		Price: money.BDT(30000)}}})
+	must.NoErr(t, err)
 	byBarcode := testkit.JSON[struct {
 		ID uuid.UUID `json:"id"`
 	}](t, w.call("POST", "/v1/stock/products", map[string]any{"sku": "OWL-BC-1", "name": "Owl barcode tee", "list_price_minor": 50000, "barcode": "8901234500017"}, 201)).ID
@@ -414,18 +400,14 @@ func TestConnectCatalogMatching(t *testing.T) {
 	_ = ctl
 	w.simulate(conn, map[string]any{"action": "order", "order": map[string]any{"lines": []map[string]any{{"external_variant_id": still.ExternalVariantID, "quantity": 1}}}})
 	w.settle()
-	failed := testkit.JSON[struct {
-		Data []connect.OrderLink `json:"data"`
-	}](t, w.call("GET", "/v1/connect/orders?state=failed", nil, 200)).Data
+	failed := testkit.Data[connect.OrderLink](t, w.call("GET", "/v1/connect/orders?state=failed", nil, 200))
 	if len(failed) != 1 || !strings.Contains(failed[0].ImportError, "unlinked_listing") {
 		t.Fatalf("failed imports %+v", failed)
 	}
 	target := w.product("LATE-LINK", 40000, 3)
 	w.call("PATCH", "/v1/connect/links/"+still.ID.String(), map[string]any{"product_id": target}, 200)
 	w.advance(10 * time.Second)
-	imported := testkit.JSON[struct {
-		Data []connect.OrderLink `json:"data"`
-	}](t, w.call("GET", "/v1/connect/orders?state=imported", nil, 200)).Data
+	imported := testkit.Data[connect.OrderLink](t, w.call("GET", "/v1/connect/orders?state=imported", nil, 200))
 	if len(imported) != 1 || w.available(target).Whole() != 2 {
 		t.Fatalf("retry after linking: %+v available %s", imported, w.available(target))
 	}
@@ -435,9 +417,7 @@ func (w *world) accessToken(conn uuid.UUID) string {
 	w.t.Helper()
 	sealed := testkit.TenantScalar[string](w.t, w.env.DB, w.tid, `SELECT sealed_access FROM connect.credentials WHERE connection_id=$1`, conn)
 	tok, err := w.env.Deps.Vault.OpenString(w.tid, "connect:"+conn.String()+":access", sealed)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	// the token is sealed for THIS connection and tenant only
 	if _, err := w.env.Deps.Vault.OpenString(uuid.New(), "connect:"+conn.String()+":access", sealed); err == nil {
 		w.t.Fatal("sealed token opened for another tenant")
@@ -454,9 +434,7 @@ func TestConnectAppExtrasAndRewrap(t *testing.T) {
 	ctx := context.Background()
 	res, err := w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
 		Input: []byte(`{"platform":"daraz","api_version":"open-platform-2025","extra":{"pii_role":"false"}}`), Actor: audit.System("test")}, w.env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := res.(map[string]any); m["api_version"] != "open-platform-2025" || m["extra"].(map[string]string)["pii_role"] != "false" {
 		t.Fatalf("result %v", m)
 	}
@@ -476,9 +454,7 @@ func TestConnectAppExtrasAndRewrap(t *testing.T) {
 		}
 	}
 	res, err = w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionRewrapSecrets, Actor: audit.System("test")}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := res.(map[string]any); m["rewrapped"] != 0 { // everything is already on the current key
 		t.Fatalf("rewrap %v", m)
 	}

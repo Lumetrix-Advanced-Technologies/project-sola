@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The warn-first limits (P2-14; billing usage.go) are counted by the modules that own the data, through
@@ -33,12 +34,9 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 	// locations: stock provisions the default branch and its warehouse (MAIN); a second warehouse counts, an
 	// archived one does not (public beta, track B1)
 	branches, err := ports.Get[contracts.Branches](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := branches.DefaultBranch(ctx, tid); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = branches.DefaultBranch(ctx, tid)
+	must.NoErr(t, err)
 
 	// never t.Fatal inside the transaction: the pool would wait for the held connection forever (BUG-0871)
 	var failed error
@@ -113,9 +111,7 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 		}
 		return failed
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 
 	want := map[string]int64{contracts.LimitSeats: 1, contracts.LimitOrdersPerMonth: 2, contracts.LimitShieldChecks: 2, contracts.LimitAIConversations: 2,
 		contracts.LimitLocations: 2, contracts.LimitPOSOutlets: 1}
@@ -129,9 +125,7 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 		contracts.LimitPOSOutlets:      func() (any, error) { return ports.Get[contracts.POSDays](env.Deps.Ports) },
 	} {
 		impl, err := get()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		counters[key] = impl
 	}
 	for key, impl := range counters {
@@ -151,9 +145,7 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 	}
 
 	b, err := ports.Get[contracts.Billing](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	u, ok := b.(interface {
 		Usage(context.Context, uuid.UUID) (billing.UsageView, error)
 	})
@@ -161,9 +153,7 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 		t.Fatal("billing's port must offer Usage")
 	}
 	v, err := u.Usage(ctx, tid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(v.Items) < 6 || v.Enforced {
 		t.Fatalf("usage %+v", v)
 	}

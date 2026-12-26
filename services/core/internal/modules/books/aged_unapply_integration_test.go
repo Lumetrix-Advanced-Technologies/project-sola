@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestAgedUsesTheRefundBusinessDate (BUG-1017): a payment recorded on the invoice itself settles it on the invoice's
@@ -25,9 +26,7 @@ func TestAgedUsesTheRefundBusinessDate(t *testing.T) {
 		inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, PartnerName: "Nusrat Jahan",
 			IssueDate: NewDate(2026, 11, 2), Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani saree", Qty: qty.Int(1),
 				UnitPriceMinor: 100000, TaxCode: &noTax}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rec := e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/payments", tok,
 			map[string]any{"method": "bank", "amount_minor": 100000, "date": "2026-11-03", "ref": ref})
 		pay := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
@@ -39,15 +38,13 @@ func TestAgedUsesTheRefundBusinessDate(t *testing.T) {
 	aged := func(t *testing.T, e *testEnv, d Date) int64 {
 		t.Helper()
 		rep, err := e.s.Aged(e.ctx, e.Tenant, "receivable", d)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return rep.TotalMinor
 	}
 	reversedOn := func(t *testing.T, e *testEnv, paymentID uuid.UUID) []Date {
 		t.Helper()
 		var out []Date
-		if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+		must.NoErr(t, e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT reversed_on FROM books.payment_allocations WHERE payment_id = $1 AND reversed_at IS NOT NULL
 				ORDER BY allocated_at`, paymentID)
 			if err != nil {
@@ -58,9 +55,7 @@ func TestAgedUsesTheRefundBusinessDate(t *testing.T) {
 				return d, r.Scan(&d)
 			})
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return out
 	}
 
@@ -124,17 +119,13 @@ func TestAgedUsesTheRefundBusinessDate(t *testing.T) {
 		tok := e.Token(t, "accountant")
 		_, pay := paidInvoice(t, e, tok, "BEFTN-1017-B")
 		p, err := e.s.GetPayment(e.ctx, e.Tenant, pay.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+		must.NoErr(t, err)
+		must.NoErr(t, e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 			if err := e.s.unallocateTx(ctx, tx, e.Tenant, p.Allocations[0].ID, "order refused", NewDate(2026, 11, 8)); err != nil {
 				return err
 			}
 			return e.s.cancelPaymentTx(ctx, tx, e.Tenant, pay.ID, "bounced", NewDate(2026, 11, 15))
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if got := aged(t, e, NewDate(2026, 11, 7)); got != 0 {
 			t.Fatalf("aged receivables as of 2026-11-07: %d, want 0", got)
 		}
@@ -150,11 +141,9 @@ func TestAgedUsesTheRefundBusinessDate(t *testing.T) {
 		e := newTestEnv(t)
 		tok := e.Token(t, "accountant")
 		_, pay := paidInvoice(t, e, tok, "BEFTN-1017-C")
-		if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+		must.NoErr(t, e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 			return e.s.cancelPaymentTx(ctx, tx, e.Tenant, pay.ID, "entered twice", Date{})
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if got := reversedOn(t, e, pay.ID); len(got) != 1 || !got[0].Equal(NewDate(2026, 11, 3)) {
 			t.Fatalf("reversed_on %v, want [2026-11-03]", got)
 		}

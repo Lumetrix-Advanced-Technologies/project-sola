@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Whop contract tests. Shapes come from Whop's OpenAPI document (https://api.whop.com/api/v1/openapi.json,
@@ -281,9 +282,7 @@ func TestWhopPaymentsAsOrders(t *testing.T) {
 	if pg3.HasMore || len(pg3.Items) != 1 || pg3.Items[0].Status != OrderRefunded || pg3.Items[0].PaymentStatus != PaymentRefunded {
 		t.Fatalf("refund pass %+v", pg3)
 	}
-	if err := pg3.Items[0].Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, pg3.Items[0].Validate())
 	lvMustNoErr(t, lvDecodeCursor(pg3.Next, &c))
 	if c.Phase != "c" || c.Refunded != "2026-12-03T12:00:00Z" {
 		t.Fatalf("after refund pass %+v", c)
@@ -356,9 +355,7 @@ func TestWhopPayouts(t *testing.T) {
 		t.Fatalf("completed and failed withdrawals: %+v", pg.Items)
 	}
 	po := pg.Items[0]
-	if err := po.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, po.Validate())
 	if po.ExternalID != "wdrl_Done02" || po.Gross.Minor != 10000 || po.Fees.Minor != 150 || po.Net.Minor != 9850 || po.Adjustments.Minor != 0 ||
 		po.Status != PayoutPaidOut || po.Currency != "USD" {
 		t.Fatalf("payout %+v", po)

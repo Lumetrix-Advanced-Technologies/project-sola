@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // ADR-0028 (D-1675): Lumetrix is the one holder. A report over every settlement account (bKash, Nagad, Stripe) keeps one
@@ -42,9 +43,7 @@ func TestRevenueHasOneHolder(t *testing.T) {
 		{FromCurrency: "AUD", ToCurrency: "USD", Rate: "0.65", AsOf: "2026-11-30", Source: "RBA", rate: audUSD, asOf: at(29)},
 	}
 	q, err := normaliseRevenueQuery(contracts.RevenueQuery{From: from, To: to}, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rep := buildRevenue(q, cfg, f, to)
 
 	// by_account: one row per settlement account × currency, every one Lumetrix's

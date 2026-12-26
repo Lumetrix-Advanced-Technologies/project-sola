@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The links of email verification and password reset open the merchant console: its origin follows notify's rule
@@ -32,9 +33,7 @@ func TestConsoleOrigin(t *testing.T) {
 // is refused before the database is asked.
 func TestLinkTokens(t *testing.T) {
 	tok, digest, err := newLinkToken()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(tok) != 43 || len(digest) != 64 || digest != hashLinkToken(tok) || strings.ContainsAny(tok, "+/=") {
 		t.Fatalf("token %q digest %q", tok, digest)
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // R17. shield.advance_fee.paid carries `unallocated: true` when shield keeps the money without applying it to the
@@ -91,9 +92,7 @@ func (h *harness) pubFrom(t *testing.T, ip, method, path string, body any) *http
 	var rd *bytes.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rd = bytes.NewReader(b)
 	} else {
 		rd = bytes.NewReader(nil)
@@ -194,13 +193,10 @@ func TestReview3SweepNeverPurgesAnUnannouncedExpiry(t *testing.T) {
 			FROM generate_series(1, $4) g`, h.tenant, `[{"product_id":"`+h.hoodie.ID.String()+`","qty":"1"}]`, old, n)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sweep := func() {
-		if _, err := h.env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: checkout.JobExpire, TenantID: &h.tenant}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: checkout.JobExpire, TenantID: &h.tenant})
+		must.NoErr(t, err)
 		h.env.RunJobs(t, checkout.JobExpire)
 		h.env.Drain(t)
 	}

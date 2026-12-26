@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // qtyAt is on hand of a product at a location (by code: a warehouse's primary location or VIRTUAL/TRANSIT), straight
@@ -18,13 +19,11 @@ import (
 func (h *harness) qtyAt(t *testing.T, productID uuid.UUID, locationCode string) qty.Qty {
 	t.Helper()
 	var n qty.Qty
-	if err := h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT coalesce(sum(q.qty), 0) FROM stock.quants q
 			JOIN stock.locations l ON l.tenant_id = q.tenant_id AND l.id = q.location_id
 			WHERE q.product_id = $1 AND l.code = $2`, productID, locationCode).Scan(&n)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return n
 }
 
@@ -46,7 +45,7 @@ func (h *harness) primaryCode(t *testing.T, warehouseID uuid.UUID) string {
 func (h *harness) ledgerNet(t *testing.T, productID uuid.UUID) map[string]qty.Qty {
 	t.Helper()
 	out := map[string]qty.Qty{}
-	if err := h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT l.code, sum(x.q) FROM (
 				SELECT to_location_id AS loc, qty AS q FROM stock.moves WHERE product_id = $1 AND state = 'done'
 				UNION ALL SELECT from_location_id, -qty FROM stock.moves WHERE product_id = $1 AND state = 'done') x
@@ -64,9 +63,7 @@ func (h *harness) ledgerNet(t *testing.T, productID uuid.UUID) map[string]qty.Qt
 			out[code] = n
 		}
 		return rows.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return out
 }
 

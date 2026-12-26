@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // D-1676 / CRED-2: the Lumetrix Stripe keys are no settings any more. The schema refuses stripe.secret_key,
@@ -33,8 +34,7 @@ func TestPlatformStripeKeysRefusedBySchema(t *testing.T) {
 			}
 		}
 	}
-	if _, err := h.env.Deps.Settings.Set(context.Background(), nil, payments.ModuleID,
-		map[string]any{"stripe": map[string]any{"api_version": "2026-10-29.clover", "connect_client_id": "ca_Qm9ndXNDbGllbnQ"}}, "test"); err != nil {
-		t.Fatalf("the non-credential stripe settings are refused too: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(context.Background(), nil, payments.ModuleID,
+		map[string]any{"stripe": map[string]any{"api_version": "2026-10-29.clover", "connect_client_id": "ca_Qm9ndXNDbGllbnQ"}}, "test")
+	must.NoErr(t, err, "the non-credential stripe settings are refused too")
 }

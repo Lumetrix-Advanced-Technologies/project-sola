@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/notify"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestAdvanceRefundsOnCancellation: a paid advance of a cancelled order goes back to the shopper — automatically,
@@ -93,7 +94,7 @@ func TestAdvanceRefundsOnCancellation(t *testing.T) {
 func (h *payHarness) notices(t *testing.T, template string) []notify.Message {
 	t.Helper()
 	var out []notify.Message
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(h.ctx, `SELECT channel, recipient, subject, body_text, coalesce(dedupe_key,'') FROM notify.messages
 			WHERE tenant_id=$1 AND template=$2 ORDER BY created_at, id`, h.env.Tenant, template)
 		if err != nil {
@@ -108,9 +109,7 @@ func (h *payHarness) notices(t *testing.T, template string) []notify.Message {
 			out = append(out, m)
 		}
 		return rows.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return out
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- fakes -----------------------------------------------------------------------------------------------------
@@ -129,25 +130,20 @@ func (h *harness) messages() []Message {
 		out, err = db.All(h.ctx, tx, scanMessage, `SELECT `+msgCols+` FROM notify.messages ORDER BY created_at, id`)
 		return err
 	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return out
 }
 
 func (h *harness) setSettings(mut func(map[string]any)) {
 	h.t.Helper()
 	cur, err := h.env.Deps.Settings.Get(h.ctx, nil, ModuleID)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	if cur == nil {
 		cur = map[string]any{}
 	}
 	mut(cur)
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, cur, "test"); err != nil {
-		h.t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, cur, "test")
+	must.NoErr(h.t, err)
 }
 
 func byStatus(ms []Message, channel, status string) int {
@@ -172,9 +168,7 @@ func TestInvitationEmailedThroughIdentity(t *testing.T) {
 	invoke := func(email string) map[string]any {
 		res, err := h.env.Deps.Platform.Registry.Invoke(h.ctx, module.ActionCall{Key: identity.ActionCreatePlatformAdmin,
 			Input: json.RawMessage(`{"email":"` + email + `","name":"Rafi"}`), Confirm: true, Actor: audit.System("test")}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		b, _ := json.Marshal(res)
 		var out map[string]any
 		_ = json.Unmarshal(b, &out)
@@ -255,9 +249,7 @@ func TestConnectAlertsReachOwnersOnceWithPreferences(t *testing.T) {
 		t.Fatalf("content %q / %q", ms[0].Subject, ms[0].BodyText)
 	}
 	// a redelivered event sends nothing new
-	if err := h.m.svc.onConnectAlert(h.ctx, ev); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.m.svc.onConnectAlert(h.ctx, ev))
 	if len(h.messages()) != 2 {
 		t.Fatal("duplicate alert")
 	}
@@ -569,10 +561,9 @@ func TestRateLimitAndChannelPauseDoNotBurnAttempts(t *testing.T) {
 	})
 	n := notifier{h.m.svc}
 	for i := 0; i < 2; i++ {
-		if _, err := n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "same@example.com",
-			Data: map[string]string{"title": "T", "body": "B"}, DedupeKey: "k" + string(rune('0'+i))}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "same@example.com",
+			Data: map[string]string{"title": "T", "body": "B"}, DedupeKey: "k" + string(rune('0'+i))})
+		must.NoErr(t, err)
 	}
 	h.env.RunJobs(t, JobDeliver)
 	ms := h.messages()
@@ -585,25 +576,19 @@ func TestRateLimitAndChannelPauseDoNotBurnAttempts(t *testing.T) {
 		t.Fatal("deferred message not sent after the window")
 	}
 	// the email kill switch holds new messages without spending attempts, and releases them
-	if err := h.env.Deps.Flags.Set(h.ctx, nil, FlagEmail, false, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "other@example.com",
-		Data: map[string]string{"title": "T", "body": "B"}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, nil, FlagEmail, false, "test"))
+	_, err := n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "other@example.com",
+		Data: map[string]string{"title": "T", "body": "B"}})
+	must.NoErr(t, err)
 	ms = h.messages()
 	if last := ms[len(ms)-1]; last.Status != StatusSkipped || last.StatusReason != "channel_off" {
 		t.Fatalf("created while off: %+v", last)
 	}
-	if err := h.env.Deps.Flags.Set(h.ctx, nil, FlagEmail, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, nil, FlagEmail, true, "test"))
 	// a message queued before the switch went off waits for it
-	if _, err := n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "third@example.com",
-		Data: map[string]string{"title": "T", "body": "B"}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "third@example.com",
+		Data: map[string]string{"title": "T", "body": "B"}})
+	must.NoErr(t, err)
 	_ = h.env.Deps.Flags.Set(h.ctx, nil, FlagEmail, false, "test")
 	h.env.RunJobs(t, JobDeliver)
 	ms = h.messages()
@@ -618,9 +603,8 @@ func TestRateLimitAndChannelPauseDoNotBurnAttempts(t *testing.T) {
 		t.Fatalf("released %+v", last)
 	}
 	// the module kill switch refuses new work
-	if _, err := h.env.Deps.Platform.Tenancy.Kill(h.ctx, ModuleID, nil, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Platform.Tenancy.Kill(h.ctx, ModuleID, nil, "test", "test")
+	must.NoErr(t, err)
 	if _, err := n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "k@example.com",
 		Data: map[string]string{"title": "T", "body": "B"}}); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Fatalf("killed module accepted work: %v", err)

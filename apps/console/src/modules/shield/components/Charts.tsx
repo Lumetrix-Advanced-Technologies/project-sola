@@ -28,9 +28,9 @@ function niceTop(v: number): number {
  * view carries the same numbers.
  */
 export function RefusalTrend({ points, prior }: { points: TrendPoint[]; prior?: number }) {
-  const [wrap, width] = useChartWidth(280)
-  const [hover, setHover] = useState<number | null>(null)
   const [table, setTable] = useState(false)
+  const [wrap, width] = useChartWidth(280, { watch: table })
+  const [hover, setHover] = useState<number | null>(null)
   const height = 200
   const pad = { l: 40, r: 12, t: 14, b: 24 }
   const innerW = width - pad.l - pad.r

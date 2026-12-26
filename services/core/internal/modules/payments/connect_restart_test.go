@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0493: simulated connected accounts live in the simulator, so an owletly-core restarted without a simulator state
@@ -29,14 +30,12 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 	// lose sets the workspace's row to an account the simulator never saw (what a restart leaves behind)
 	lose := func(ext, status string, charges bool, lastError string) {
 		t.Helper()
-		if err := h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
 			_, err := tx.Exec(h.ctx, `UPDATE payments.provider_accounts SET external_account_id = $1, status = $2, charges_enabled = $3,
 				payouts_enabled = $3, details_submitted = $3, requirements = CASE WHEN $3 THEN '[]'::jsonb ELSE '["external_account"]'::jsonb END,
 				last_error = NULLIF($4, '') WHERE provider = 'stripe'`, ext, status, charges, lastError)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if _, err := sim.RetrieveAccount(h.ctx, ext); !apperr.IsNotFound(err) {
 			t.Fatalf("the simulator knows %s: %v", ext, err)
 		}
@@ -95,20 +94,16 @@ func TestSimConnectAccountLostAtRestart(t *testing.T) {
 	// page or by Connect Stripe (which relabelled the row simulator and copied the account into the simulator)
 	setMode := func(mode string) {
 		t.Helper()
-		if err := h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
 			_, err := tx.Exec(h.ctx, `UPDATE payments.provider_accounts SET mode = $1 WHERE provider = 'stripe'`, mode)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 	row := func() (lastError string, updated time.Time) {
 		t.Helper()
-		if err := h.env.DB.InTenantReadTx(h.ctx, au, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, au, func(tx pgx.Tx) error {
 			return tx.QueryRow(h.ctx, `SELECT coalesce(last_error, ''), updated_at FROM payments.provider_accounts WHERE provider = 'stripe'`).Scan(&lastError, &updated)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return lastError, updated
 	}
 	rail := func() payments.ProviderView {
@@ -177,14 +172,12 @@ func TestStripeConnectReplacesASimulatedAccount(t *testing.T) {
 	h, fake := newLiveHarness(t)
 	au, tok := h.stripeTenant(t)
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
-	if err := h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `UPDATE payments.provider_accounts SET external_account_id = 'simacct_from_the_simulator', mode = 'simulator',
 			status = 'active', charges_enabled = true, payouts_enabled = true, details_submitted = true, requirements = '[]'::jsonb
 			WHERE provider = 'stripe'`)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	disconnected := len(h.events(t, au, contracts.EventProviderDisconnect))
 	// it cannot take a charge here (its row says active) and its status pull asks Stripe nothing
 	if st := providerOf(t, testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", tok, nil)).Data, "stripe"); st.Ready || st.Reason != "reconnect_required" {

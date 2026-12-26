@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // oauthEnv is a seeded identity environment that keeps the module (for the metadata-document test hook).
@@ -33,9 +34,8 @@ func newOAuthEnv(t *testing.T) *oauthEnv {
 	t.Helper()
 	m := identity.New()
 	env := testkit.New(t, m)
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatal(err)
-	}
+	_, err := seed.Run(context.Background(), env.Deps)
+	must.NoErr(t, err)
 	return &oauthEnv{Env: env, t: t, mod: m.(*identity.Module), sa: mustScoped(t, env)}
 }
 
@@ -390,26 +390,20 @@ func TestOAuthFollowsTheApproverAndTheSwitches(t *testing.T) {
 	owner := login(t, e.Env, "owner@dhakathreads.test", pw)
 	client := e.register(map[string]any{"redirect_uris": []string{claudeCallback}, "token_endpoint_auth_method": "none"})["client_id"].(string)
 	access := e.connect(owner.AccessToken, client, map[string]any{"approve": true})["access_token"].(string)
-	if _, _, _, err := e.sa.AuthenticateAPIKeyScopes(ctx, access); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Deps.Settings.Set(ctx, nil, identity.ModuleID, map[string]any{"access_allowlist": true}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, _, err := e.sa.AuthenticateAPIKeyScopes(ctx, access)
+	must.NoErr(t, err)
+	_, err = e.Deps.Settings.Set(ctx, nil, identity.ModuleID, map[string]any{"access_allowlist": true}, "test")
+	must.NoErr(t, err)
 	e.Clock.Advance(time.Minute)
 	if _, _, _, err := e.sa.AuthenticateAPIKeyScopes(ctx, access); err == nil {
 		t.Fatal("an unlisted approver's assistant kept working")
 	}
-	if _, err := invoke(t, e.Env, identity.ActionAllowlistAdd, map[string]any{"emails": []string{"owner@dhakathreads.test"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := e.sa.AuthenticateAPIKeyScopes(ctx, access); err != nil {
-		t.Fatalf("listed again: %v", err)
-	}
+	_, err = invoke(t, e.Env, identity.ActionAllowlistAdd, map[string]any{"emails": []string{"owner@dhakathreads.test"}})
+	must.NoErr(t, err)
+	_, _, _, err = e.sa.AuthenticateAPIKeyScopes(ctx, access)
+	must.NoErr(t, err, "listed again")
 	// the workspace switch
-	if err := e.Deps.Flags.Set(ctx, &owner.Tenant.ID, identity.FlagOAuth, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.Deps.Flags.Set(ctx, &owner.Tenant.ID, identity.FlagOAuth, false, "test"))
 	if _, _, _, err := e.sa.AuthenticateAPIKeyScopes(ctx, access); err == nil {
 		t.Fatal("the workspace's oauth switch did not close the assistant")
 	}
@@ -456,13 +450,11 @@ func TestOAuthTablesAreIsolated(t *testing.T) {
 	client := e.register(map[string]any{"redirect_uris": []string{claudeCallback}, "token_endpoint_auth_method": "none"})["client_id"].(string)
 	e.connect(owner.AccessToken, client, map[string]any{"approve": true})
 	other := uuid.New()
-	if err := e.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO platform.tenants (id, slug, name, status, country, currency, timezone, created_at, updated_at)
 			VALUES ($1, 'other-oauth', 'Other', 'active', 'BD', 'BDT', 'Asia/Dhaka', now(), now())`, other)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	for _, tbl := range []string{"identity.oauth_tokens", "identity.oauth_codes"} {
 		var forced bool
 		var mine, theirs int

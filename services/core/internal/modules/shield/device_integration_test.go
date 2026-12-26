@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Beta D6 (ADR-0031, fraud-scoring §3.8): DEVICE_REUSE through the real SQL across workspaces. With shield.device_reuse
@@ -68,9 +69,7 @@ func TestDeviceReuseSignal(t *testing.T) {
 		var in struct {
 			Device map[string]any `json:"device"`
 		}
-		if err := json.Unmarshal([]byte(a.inputs), &in); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal([]byte(a.inputs), &in))
 		return in.Device
 	}
 	reuse := func(a assessed) (int, string) {
@@ -90,9 +89,7 @@ func TestDeviceReuseSignal(t *testing.T) {
 			q += ` AND phone_hmac = $2`
 			args = append(args, contracts.PhoneHMAC(pepper, phone))
 		}
-		if err := owner.QueryRow(ctx, q, args...).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.QueryRow(ctx, q, args...).Scan(&n))
 		return n
 	}
 
@@ -173,8 +170,7 @@ func TestDeviceReuseSignal(t *testing.T) {
 	h.notices.setDevice(o.ID, device)
 	h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
 	h.settle(t)
-	rec := h.env.Do(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/reassess", h.env.Token(t), nil)
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/reassess", h.env.Token(t), nil, 200)
 	if n := h.queryInt(t, A, `SELECT count(*) FROM shield.assessments WHERE order_id = $1 AND device_hmac = $2 AND model_version = 'srs-2.1'`,
 		o.ID, device); n != 2 {
 		t.Fatalf("re-assessment: %d assessments with the device", n)
@@ -189,9 +185,7 @@ func TestDeviceReuseSignal(t *testing.T) {
 
 	// a phone's erasure takes its sightings
 	var erased int64
-	if err := owner.QueryRow(ctx, `SELECT shield.net_erase_phone($1)`, contracts.PhoneHMAC(pepper, "+8801711000413")).Scan(&erased); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.QueryRow(ctx, `SELECT shield.net_erase_phone($1)`, contracts.PhoneHMAC(pepper, "+8801711000413")).Scan(&erased))
 	if sightings("+8801711000413") != 0 {
 		t.Fatal("the erased phone's device sightings are still there")
 	}
@@ -199,9 +193,7 @@ func TestDeviceReuseSignal(t *testing.T) {
 	// 30 days later the daily retention deletes the sightings and forgets the assessments' pseudonyms
 	h.env.Clock.Advance(contracts.DeviceKeyRetention + time.Hour)
 	res, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActPurgeNetwork, nil, map[string]any{}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if out := mustJSON(t, res); !strings.Contains(out, `"device_keys":`) || sightings("") != 0 {
 		t.Fatalf("retention: %s, %d sightings left", out, sightings(""))
 	}
@@ -242,23 +234,15 @@ func TestDeviceKeyRetentionRunsFromTheOrder(t *testing.T) {
 
 	copies := func() (assessments, sightings int, recorded []time.Time) {
 		t.Helper()
-		if err := owner.QueryRow(ctx, `SELECT count(*) FROM shield.assessments WHERE device_hmac = $1`, device).Scan(&assessments); err != nil {
-			t.Fatal(err)
-		}
-		if err := owner.QueryRow(ctx, `SELECT count(*) FROM shield.network_devices WHERE device_hmac = $1`, device).Scan(&sightings); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.QueryRow(ctx, `SELECT count(*) FROM shield.assessments WHERE device_hmac = $1`, device).Scan(&assessments))
+		must.NoErr(t, owner.QueryRow(ctx, `SELECT count(*) FROM shield.network_devices WHERE device_hmac = $1`, device).Scan(&sightings))
 		rows, err := owner.Query(ctx, `SELECT device_recorded_at FROM shield.assessments WHERE device_hmac = $1
 			UNION ALL SELECT recorded_at FROM shield.network_devices WHERE device_hmac = $1`, device)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		defer rows.Close()
 		for rows.Next() {
 			var at time.Time
-			if err := rows.Scan(&at); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, rows.Scan(&at))
 			recorded = append(recorded, at)
 		}
 		return assessments, sightings, recorded
@@ -273,18 +257,16 @@ func TestDeviceKeyRetentionRunsFromTheOrder(t *testing.T) {
 		}
 	}
 	// a purge before day 30 keeps them
-	if _, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActPurgeNetwork, nil, map[string]any{})); err != nil {
-		t.Fatal(err)
-	}
+	_, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActPurgeNetwork, nil, map[string]any{}))
+	must.NoErr(t, err)
 	if na, ns, _ := copies(); na != 3 || ns != 2 {
 		t.Fatalf("a purge on day 29 forgot the device early: %d assessments, %d sightings", na, ns)
 	}
 
 	// day 30 and an hour: the purge forgets every copy, also the day-29 ones
 	h.env.Clock.Advance(24*time.Hour + time.Hour)
-	if _, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActPurgeNetwork, nil, map[string]any{})); err != nil {
-		t.Fatal(err)
-	}
+	_, err = findShield(t, h).RunAction(ctx, actionCall(shield.ActPurgeNetwork, nil, map[string]any{}))
+	must.NoErr(t, err)
 	if na, ns, _ := copies(); na != 0 || ns != 0 {
 		t.Fatalf("after 30 days from the order %d assessments and %d sightings keep the device", na, ns)
 	}
@@ -304,6 +286,5 @@ func TestDeviceReuseWhatIf(t *testing.T) {
 	if out["model_version"] != "srs-2.1" || out["score"].(float64) != 33 || !strings.Contains(mustJSON(t, out["reasons"]), `"DEVICE_REUSE"`) {
 		t.Fatalf("what-if: %v", out)
 	}
-	rec = h.env.Do(t, "POST", "/v1/shield/simulate", h.env.Token(t), map[string]any{"phone": "+8801711000471", "evidence": map[string]any{"device_phones": -1}})
-	testkit.Status(t, rec, 400)
+	h.env.Expect(t, "POST", "/v1/shield/simulate", h.env.Token(t), map[string]any{"phone": "+8801711000471", "evidence": map[string]any{"device_phones": -1}}, 400)
 }

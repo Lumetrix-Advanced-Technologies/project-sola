@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Migration 0076 (ADR-0028, D-1675): Lumetrix is the sole holder. Built on a database migrated to 0075 and seeded with the
@@ -69,9 +70,7 @@ func TestLumetrixSoleHolderMigration(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("dual-holder data: %v", err)
-	}
+	must.NoErr(t, err, "dual-holder data")
 
 	run(full) // applies 0076
 
@@ -137,14 +136,10 @@ func TestLumetrixSoleHolderMigration(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// re-running the file moves nothing and writes no second audit row (idempotent, forward-only)
 	sql, err := fs.ReadFile(full, "migrations/0076_lumetrix_sole_holder.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, string(sql)); err != nil {
 			return err
@@ -162,9 +157,7 @@ func TestLumetrixSoleHolderMigration(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("second run of 0076: %v", err)
-	}
+	must.NoErr(t, err, "second run of 0076")
 	// the CHECK: patihash is no holder
 	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO billing.token_buckets (id, tenant_id, source, pack, tokens_granted, tokens_left, value_minor, value_left_minor,

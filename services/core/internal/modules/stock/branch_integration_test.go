@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/migrations"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Branches (public beta, track B1): the default branch every workspace has, its link to the default warehouse, the
@@ -29,11 +30,9 @@ func TestDefaultBranchIDMatchesTheDatabase(t *testing.T) {
 	h := newHarness(t)
 	for _, tid := range []uuid.UUID{h.env.Tenant, uuid.New(), uuid.Nil, uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")} {
 		var got uuid.UUID
-		if err := h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT platform.default_branch_id($1)`, tid).Scan(&got)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if want := contracts.DefaultBranchID(tid); got != want {
 			t.Errorf("default_branch_id(%s) = %s in SQL, %s in Go", tid, got, want)
 		}
@@ -70,9 +69,7 @@ func TestProvisioningCreatesTheDefaultBranch(t *testing.T) {
 		t.Fatalf("a second provisioning changed the branches: %+v", again.Data)
 	}
 	port, err := ports.Get[contracts.Branches](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	def, err := port.DefaultBranch(ctx, h.env.Tenant)
 	if err != nil || def.ID != b.ID || def.DefaultWarehouseID == nil || *def.DefaultWarehouseID != h.main.ID {
 		t.Fatalf("port DefaultBranch = %+v, %v", def, err)
@@ -302,32 +299,25 @@ func TestBranchMigrationBackfillsASeededDatabase(t *testing.T) {
 	// an owner pool on a throw-away database with the platform and stock migrations BEFORE 0003
 	database := testkit.NewDB(t) // platform only: no module registered
 	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 2, AppName: "branch-backfill"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owner.Close()
 	full, err := fs.Sub(stock.New().Migrations(), "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before := fstest.MapFS{}
 	for _, name := range []string{"0001_schema.sql", "0002_init.sql"} {
 		b, err := fs.ReadFile(full, name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		before[name] = &fstest.MapFile{Data: b}
 	}
 	runner := migrate.New(owner.Pool(), testkit.Logger())
 	platformSrc := migrate.Source{Module: migrate.PlatformModule, FS: migrations.FS}
-	if _, err := runner.Up(ctx, []migrate.Source{platformSrc, {Module: stock.ModuleID, FS: before}}); err != nil {
-		t.Fatalf("migrate to 0002: %v", err)
-	}
+	_, err = runner.Up(ctx, []migrate.Source{platformSrc, {Module: stock.ModuleID, FS: before}})
+	must.NoErr(t, err, "migrate to 0002")
 
 	// two tenants: one with MAIN (default) + CTG and three operations, one with no warehouse at all
 	t1, t2 := testkit.NewTenant(t, database), testkit.NewTenant(t, database)
 	main, ctg, opMain, opCtg, opNone := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	if err := owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		for _, q := range []struct {
 			sql  string
 			args []any
@@ -348,13 +338,10 @@ func TestBranchMigrationBackfillsASeededDatabase(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
-	if _, err := runner.Up(ctx, []migrate.Source{platformSrc, {Module: stock.ModuleID, FS: full}}); err != nil {
-		t.Fatalf("migrate 0003: %v", err)
-	}
+	_, err = runner.Up(ctx, []migrate.Source{platformSrc, {Module: stock.ModuleID, FS: full}})
+	must.NoErr(t, err, "migrate 0003")
 	type row struct {
 		id, dw   uuid.UUID
 		name     string
@@ -366,7 +353,7 @@ func TestBranchMigrationBackfillsASeededDatabase(t *testing.T) {
 		var r row
 		var dw *uuid.UUID
 		// read through the runtime (app) pool: the owner is a superuser in dev and would bypass RLS
-		if err := database.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+		must.NoErr(t, database.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 			if err := tx.QueryRow(ctx, `SELECT id, name, is_default, default_warehouse_id FROM stock.branches`).Scan(&r.id, &r.name, &r.isDef, &dw); err != nil {
 				return err
 			}
@@ -396,9 +383,7 @@ func TestBranchMigrationBackfillsASeededDatabase(t *testing.T) {
 				r.opBranch[o] = b
 			}
 			return rows.Err()
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if dw != nil {
 			r.dw = *dw
 		}
@@ -431,9 +416,7 @@ func TestBranchMigrationBackfillsASeededDatabase(t *testing.T) {
 func TestBranchesCountLocations(t *testing.T) {
 	h := newHarness(t)
 	impl, err := ports.Get[contracts.Branches](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	counter, ok := impl.(contracts.UsageCounter)
 	if !ok {
 		t.Fatalf("%T does not count usage", impl)

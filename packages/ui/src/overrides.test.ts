@@ -20,7 +20,6 @@ const DISPLAY_OWNERS: Record<string, string> = {
   Avatar: 'inline-flex',
   Kbd: 'inline-flex',
   CardHeader: 'flex',
-  CardFooter: 'flex',
   TabList: 'flex',
   EmptyState: 'flex',
 }

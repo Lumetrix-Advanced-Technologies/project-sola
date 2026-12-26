@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // checkout buys plan and returns the purchase invoice (bKash rail).
@@ -50,9 +51,7 @@ func TestBDInvoicesCarryVAT(t *testing.T) {
 	tid := h.env.Tenant
 	h.setSettings(map[string]any{"issuer_bd": map[string]any{"name": "Lumetrix · Owletly team", "country": "BD", "registration_id": "000999888-0101",
 		"tax_registered": true, "timezone": "Asia/Dhaka", "fiscal_year_start_month": 7}})
-	plans := testkit.JSON[struct {
-		Data []PlanView `json:"data"`
-	}](t, h.do("GET", "/v1/billing/plans", h.token(tid), nil)).Data
+	plans := testkit.Data[PlanView](t, h.do("GET", "/v1/billing/plans", h.token(tid), nil))
 	if plans[4].Code != "growth" || plans[4].Amount.Minor != 499_000 || !plans[4].TaxInclusive || plans[4].TaxLabel != "includes VAT 15%" ||
 		plans[0].Code != "free" || plans[0].TaxLabel != "" {
 		t.Fatalf("plan tax labels %+v / %+v", plans[4], plans[0])
@@ -175,9 +174,7 @@ func TestVATWithheldAtSource(t *testing.T) {
 	b, _ := ports.Get[contracts.Billing](h.env.Deps.Ports)
 	from := h.env.Clock.Now().AddDate(0, -2, 0)
 	rep, err := b.Revenue(h.ctx, contracts.RevenueQuery{From: from, To: h.env.Clock.Now().Add(time.Hour), ReportingCurrency: "BDT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(rep.ByHolder) != 1 || rep.ByHolder[0].CollectedMinor != 433_913 || rep.ByHolder[0].VATWithheldMinor != 65_087 ||
 		rep.ByHolder[0].OutstandingMinor != 0 || rep.ByHolder[0].TaxCollectedMinor != 65_087 || rep.ByHolder[0].NetRevenueMinor != 433_913 ||
 		!rep.Total.Complete || rep.Total.CollectedMinor != 433_913 {
@@ -243,9 +240,8 @@ func TestInternationalCustomersTax(t *testing.T) {
 		t.Fatalf("consumer abroad: %d %s", rec.Code, rec.Body)
 	}
 	// an operator reviews (audited); the consumer may now subscribe; without an AU establishment it is an export
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionReviewTaxProf, &us, `{"note":"individual developer in the US; adviser OK"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionReviewTaxProf, &us, `{"note":"individual developer in the US; adviser OK"}`))
+	must.NoErr(t, err)
 	rec = h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "growth"})
 	res := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	ss := h.complete(payment.NameStripe, res.NextAction.URL, payment.OutcomeApprove)
@@ -256,9 +252,8 @@ func TestInternationalCustomersTax(t *testing.T) {
 		t.Fatalf("export tax rate %+v", rates)
 	}
 	sub := h.sub(us)
-	if _, err := stripe.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripe.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	invs := h.invoices(us)
 	if len(invs) != 1 || invs[0].TaxStatus != TaxProvider || invs[0].Tax.Code != "GST_EXPORT" || invs[0].TaxMinor != 0 ||
 		invs[0].AmountMinor != 3900 || len(invs[0].Tax.Warnings) == 0 || invs[0].Tax.Buyer.Country != "US" {
@@ -275,9 +270,8 @@ func TestInternationalCustomersTax(t *testing.T) {
 	h.view(au)
 	rec = h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"})
 	h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove)
-	if _, err := stripe.Renew(h.ctx, h.sub(au).ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripe.Renew(h.ctx, h.sub(au).ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	ai := h.invoices(au)
 	if len(ai) != 1 || ai[0].AmountMinor != 5900 || ai[0].TaxMinor != 536 || ai[0].NetMinor != 5364 || ai[0].Tax.Code != "GST10" ||
 		ai[0].Tax.Title != "Tax invoice" || ai[0].Status != InvoicePaid {
@@ -306,9 +300,7 @@ func TestLegacyInvoicesUntouched(t *testing.T) {
 			499000,'BDT','paid',$4,$4,$4,'{"name":"Lumetrix · Owletly team"}','bkash',$4,$4)`, id, tid, sub.ID, now, now.AddDate(0, 1, 0))
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	inv, err := h.s.readInvoice(h.ctx, tid, id)
 	if err != nil || inv.TaxStatus != TaxLegacy || inv.NetMinor != 499_000 || inv.TaxMinor != 0 || inv.AmountMinor != 499_000 ||
 		inv.Tax.Status != TaxLegacy || inv.VDSStatus != VDSNone || inv.AmountDueMinor != 499_000 {
@@ -408,9 +400,7 @@ func TestFXRateActions(t *testing.T) {
 	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	set := func(in string) (any, error) { return h.mod.RunAction(h.ctx, actionCall(ActionSetFXRate, nil, in)) }
 	out, err := set(`{"from_currency":"bdt","to_currency":"USD","rate":"0.00817","as_of":"2026-12-01","source":"Bangladesh Bank reference rate"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r := out.(FXRate); r.FromCurrency != "BDT" || r.Rate != "0.00817" || r.AsOf != "2026-12-01" {
 		t.Fatalf("rate %+v", r)
 	}
@@ -428,9 +418,7 @@ func TestFXRateActions(t *testing.T) {
 		}
 	}
 	list, err := h.mod.RunAction(h.ctx, actionCall(ActionListFXRates, nil, `{"currency":"USD"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rates := list.(map[string]any)["data"].([]FXRate)
 	if len(rates) != 1 || rates[0].Rate != "0.0082" || rates[0].Source != "correction: BB 1 Dec" {
 		t.Fatalf("list %+v", rates)
@@ -464,17 +452,14 @@ func TestFXRateActions(t *testing.T) {
 func TestSettingsRefuseForeignTaxCodes(t *testing.T) {
 	h := newHarness(t)
 	cur, err := h.env.Deps.Settings.Get(h.ctx, nil, ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cur["tax"] = map[string]any{"rules": map[string]any{"BD": map[string]any{"domestic_code": "GST10"}}}
 	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, cur, "test"); err == nil {
 		t.Fatal("GST10 accepted for the BD issuer")
 	}
 	cur["tax"] = map[string]any{"rules": map[string]any{"BD": map[string]any{"domestic_code": "VAT5"}}}
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, cur, "test"); err != nil {
-		t.Fatalf("VAT5 is a BD code: %v", err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, cur, "test")
+	must.NoErr(t, err, "VAT5 is a BD code")
 	if c := h.cfg(); c.Tax.Rules["BD"].DomesticCode != "VAT5" || c.Tax.Rules["AU"].DomesticCode != "GST10" {
 		t.Fatalf("rules %+v", c.Tax.Rules)
 	}

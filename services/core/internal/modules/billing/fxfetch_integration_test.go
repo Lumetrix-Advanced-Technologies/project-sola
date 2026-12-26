@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // stubFX is a published source with fixed month-end figures.
@@ -31,9 +32,7 @@ func TestMonthEndRatesNeedApprovalBeforeTheMonthCloses(t *testing.T) {
 	h.s.fxSrc = stubFX{aud: publishedRate{Rate: aud, AsOf: monthEnd, Source: srcRBA}, bdt: publishedRate{Rate: bdt, AsOf: monthEnd, Source: srcBB}}
 
 	out, err := h.mod.RunAction(h.ctx, actionCall(ActionFetchFXRates, nil, `{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	fr := out.(FetchResult)
 	if fr.Month != month || len(fr.Proposals) != 3 || len(fr.Errors) != 0 {
 		t.Fatalf("fetch %+v", fr)
@@ -77,9 +76,7 @@ func TestMonthEndRatesNeedApprovalBeforeTheMonthCloses(t *testing.T) {
 		t.Fatal("approval not audited")
 	}
 	closed, err := h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"`+month+`","note":"November close"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rm := closed.(RevenueMonth)
 	// Tk 1,490 at 79.625 BDT per AUD = A$18.71, all under Lumetrix
 	if rm.ReportingCurrency != "AUD" || !rm.Totals.Complete || rm.Totals.CollectedMinor != 1_871 || len(rm.Totals.ByHolder) != 1 ||
@@ -120,13 +117,9 @@ func TestClosedMonthIsEachHoldersOwnMonth(t *testing.T) {
 	byDates := func(from, to string) contracts.RevenueReport {
 		t.Helper()
 		b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rep, err := b.Revenue(h.ctx, contracts.RevenueQuery{FromDate: from, ToDate: to})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return rep
 	}
 	nov, dec := byDates("2026-11-01", "2026-12-01"), byDates("2026-12-01", "2027-01-01")
@@ -163,9 +156,7 @@ func TestClosedMonthIsEachHoldersOwnMonth(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed, err := h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"2026-11"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// Tk 1,490 at 79.625 BDT per AUD = A$18.71, in the Bangladesh rail's November
 	if rm := closed.(RevenueMonth); !rm.Totals.Complete || rm.Totals.CollectedMinor != 1_871 || len(rm.Totals.ByHolder) != 1 ||
 		rm.Totals.ByHolder[0].Holder != contracts.HolderLumetrix || rm.Totals.ByHolder[0].CollectedMinor != 1_871 {

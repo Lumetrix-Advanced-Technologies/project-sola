@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/checkout"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip (BUG-1012): goods are not ready to ship when a line is a pre-order
@@ -20,15 +21,12 @@ import (
 func TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip(t *testing.T) {
 	h := setupOnline(t)
 	sp := shield.New().Manifest().Settings // shield's own key and default (ready); checkout only reads it
-	if err := h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults))
 	attest := func(ready bool) {
 		t.Helper()
-		if _, err := h.env.Deps.Settings.Set(context.Background(), &h.tenant, shield.ModuleID,
-			map[string]any{"advance_fee_goods_ready_to_ship": ready}, "test"); err != nil {
-			t.Fatalf("shield settings: %v", err)
-		}
+		_, err := h.env.Deps.Settings.Set(context.Background(), &h.tenant, shield.ModuleID,
+			map[string]any{"advance_fee_goods_ready_to_ship": ready}, "test")
+		must.NoErr(t, err, "shield settings")
 	}
 	if got := strings.Join(methods(h.page(t)), ","); got != "cod,online:bkash" {
 		t.Fatalf("shield's default (ready) = %s", got)

@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Review 2026-12-08 (D-746; privacy policy §5.4 "orders from marketplaces and other platforms are not shared"): a
@@ -22,10 +23,8 @@ func TestBlacklistReportOnAPlatformOrderStaysLocal(t *testing.T) {
 	shared := func(phone string) (rows int, sharedRows int) {
 		t.Helper()
 		ph := contracts.PhoneHMAC(h.env.Deps.Config.PIIPepper, phone)
-		if err := owner.QueryRow(ctx, `SELECT count(*)::int, count(*) FILTER (WHERE shared)::int FROM shield.network_blacklist
-			WHERE phone_hmac = $1 AND contributor_hmac = $2`, ph, contributor).Scan(&rows, &sharedRows); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.QueryRow(ctx, `SELECT count(*)::int, count(*) FILTER (WHERE shared)::int FROM shield.network_blacklist
+			WHERE phone_hmac = $1 AND contributor_hmac = $2`, ph, contributor).Scan(&rows, &sharedRows))
 		return rows, sharedRows
 	}
 	refuse := func(o contracts.OrderSnapshot) {

@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/seed"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func ps(inclusive bool) pricingSettings {
@@ -132,9 +133,7 @@ func TestComputePricing(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := computePricing(tc.in)
-			if err != nil {
-				t.Fatalf("computePricing: %v", err)
-			}
+			must.NoErr(t, err, "computePricing")
 			got := []int64{p.ItemsTotal, p.Subtotal, p.Discount, p.Tax, p.Delivery, p.Total}
 			want := []int64{tc.items, tc.subtotal, tc.discount, tc.tax, tc.delivery, tc.total}
 			names := []string{"items", "subtotal", "discount", "tax", "delivery", "total"}
@@ -203,9 +202,7 @@ func TestComputePricingRejects(t *testing.T) {
 
 func TestVoucherDiscountIsCappedAtItems(t *testing.T) {
 	p, err := computePricing(pricingInput{Lines: []priceLineInput{line(1000, 1, 0, 0)}, VoucherDiscount: 5000, Settings: ps(true), District: "Dhaka"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p.Discount != 1000 || p.Total != 7000 {
 		t.Fatalf("voucher not capped: %+v", p)
 	}
@@ -213,9 +210,7 @@ func TestVoucherDiscountIsCappedAtItems(t *testing.T) {
 
 func TestPaidAndDue(t *testing.T) {
 	p, err := computePricing(pricingInput{Lines: []priceLineInput{line(100000, 1, 0, 0)}, Paid: 7000, Settings: ps(true), District: "Dhaka"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p.Paid != 7000 || p.Due != 100000 {
 		t.Fatalf("paid/due = %d/%d", p.Paid, p.Due)
 	}

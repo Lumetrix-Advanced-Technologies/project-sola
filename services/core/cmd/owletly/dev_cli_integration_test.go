@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0995: `owletly dev prune-e2e` also drops the E2E workspaces it deleted from the payment simulators' state files
@@ -31,29 +32,23 @@ func TestDevPruneE2EForgetsSimulatorTenants(t *testing.T) {
 	workspace := func(slug, name string, created time.Time) uuid.UUID {
 		t.Helper()
 		id := uuid.New()
-		if err := database.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, database.InPlatformTx(ctx, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `INSERT INTO platform.tenants (id, slug, name, created_at) VALUES ($1,$2,$3,$4)`, id, slug, name, created)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return id
 	}
 	// a TEST payment of the workspace in the bKash simulator's file, as a running owletly-core would have left it
 	pay := func(tenant uuid.UUID) string {
 		t.Helper()
 		k, err := payment.IdempotencyKey(tenant, payment.PurposeOrderPrepayment, "order-1", 1, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		s := payment.NewSimulator(ikit.Config{Name: payment.NameBkash}, payment.SimOptions{StateDir: dir})
 		defer func() { _ = s.Close() }()
 		a, err := s.CreatePayment(ctx, payment.PaymentRequest{IdempotencyKey: k, TenantID: tenant, Owner: payment.OwnerPayments,
 			Purpose: payment.PurposeOrderPrepayment, Reference: "order-1", Amount: money.New(1000, "BDT"), Description: "Order 1",
 			ReturnURL: "https://shop.test/return", CancelURL: "https://shop.test/cancel"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return a.ID
 	}
 	retrieve := func(id string) error {
@@ -66,9 +61,7 @@ func TestDevPruneE2EForgetsSimulatorTenants(t *testing.T) {
 	read := func() string {
 		t.Helper()
 		b, err := os.ReadFile(stateFile)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return string(b)
 	}
 
@@ -96,9 +89,7 @@ func TestDevPruneE2EForgetsSimulatorTenants(t *testing.T) {
 	if err := retrieve(gonePay); !apperr.IsNotFound(err) {
 		t.Fatalf("the deleted workspace's payment: %v", err)
 	}
-	if err := retrieve(recentPay); err != nil {
-		t.Fatalf("the kept workspace's payment: %v", err)
-	}
+	must.NoErr(t, retrieve(recentPay), "the kept workspace's payment")
 
 	// --json carries the count next to devprune's result
 	again := workspace("e2e-bd-sim0995c-abc", "E2E Pay sim0995c", old)
@@ -121,7 +112,5 @@ func TestDevPruneE2EForgetsSimulatorTenants(t *testing.T) {
 	if err := retrieve(againPay); !apperr.IsNotFound(err) {
 		t.Fatalf("the deleted workspace's payment (--json): %v", err)
 	}
-	if err := retrieve(recentPay); err != nil {
-		t.Fatalf("the kept workspace's payment (--json): %v", err)
-	}
+	must.NoErr(t, retrieve(recentPay), "the kept workspace's payment (--json)")
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestSimulatorSubscriptions(t *testing.T) {
@@ -82,9 +83,7 @@ func TestSimulatorSubscriptions(t *testing.T) {
 	// portal (BUG-0492): a single-segment TEST page token the checkout app routes (/pay/sim/<token>, the character set
 	// of apps/checkout/src/lib/route.ts), carrying the signed return URL; nothing to finish on it
 	p, err := s.CustomerPortal(ctx, PortalRequest{CustomerID: cust.ID, ReturnURL: "https://console.test/billing?tab=plan"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pu, err := url.Parse(p.URL)
 	ptok, ok := strings.CutPrefix(pu.Path, SimPagePath)
 	if err != nil || !ok || pu.Host != "pay.owletly.test" || pu.RawQuery != "" || !checkoutSimRoute.MatchString(ptok) || len(ptok) > 2048 {
@@ -185,18 +184,14 @@ func TestSimulatorResumeSubscription(t *testing.T) {
 		TenantID: tenantA, Owner: OwnerBilling, Reference: "sub-1", CustomerID: cust.ID,
 		Price:      Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(4900, "AUD"), Interval: IntervalMonth},
 		SuccessURL: "https://console.test/billing?ok=1", CancelURL: "https://console.test/billing"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, _ = s.Complete(ctx, tokenOf(t, a), OutcomeApprove)
 	got, _ := s.Retrieve(ctx, a.ID)
 	id := got.SubscriptionID
 	cancel := func(n int) Subscription {
 		t.Helper()
 		c, err := s.CancelSubscription(ctx, CancelSubscriptionRequest{ID: id, AtPeriodEnd: true, IdempotencyKey: key(t, PurposeSubscription, id, n, "cancel")})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return c
 	}
 	resume := func(n int) (Subscription, error) {
@@ -242,9 +237,8 @@ func TestSimulatorResumeSubscription(t *testing.T) {
 	if sub, _ := s.RetrieveSubscription(ctx, id); !sub.CancelAtPeriodEnd {
 		t.Fatal("a refused resume changed the subscription")
 	}
-	if _, err := s.CancelSubscription(ctx, CancelSubscriptionRequest{ID: id, IdempotencyKey: key(t, PurposeSubscription, id, 8, "cancel")}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = s.CancelSubscription(ctx, CancelSubscriptionRequest{ID: id, IdempotencyKey: key(t, PurposeSubscription, id, 8, "cancel")})
+	must.NoErr(t, err)
 	if _, err := resume(9); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("resume of a canceled subscription: %v", err)
 	}
@@ -270,9 +264,7 @@ func TestSimulatorConnectedAccounts(t *testing.T) {
 	// BUG-0999: a link past its expiry (it worked forever) finishes nothing: its page says expired and leads to the
 	// refresh URL for a new link, like Stripe's
 	old, err := acc.AccountLink(ctx, AccountLinkRequest{AccountID: a.ID, RefreshURL: "https://console.test/refresh", ReturnURL: "https://console.test/done"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	oldTok := old.URL[strings.Index(old.URL, SimPagePath)+len(SimPagePath):]
 	clk.Advance(old.ExpiresAt.Sub(clk.Now()))
 	for _, view := range []func() (SimSession, error){
@@ -369,9 +361,8 @@ func TestSimulatorRestoreAccount(t *testing.T) {
 	p1 := NewSimulator(ikit.Config{Name: NameStripe, Clock: clk, WebhookSecret: testSecret}, SimOptions{StateDir: dir})
 	defer p1.Close()
 	for range 2 {
-		if _, err := p1.RestoreAccount(tenantA, tenantA.String(), Account{ID: "simacct_kept", Country: "AU", ChargesEnabled: true}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := p1.RestoreAccount(tenantA, tenantA.String(), Account{ID: "simacct_kept", Country: "AU", ChargesEnabled: true})
+		must.NoErr(t, err)
 	}
 	p2 := NewSimulator(ikit.Config{Name: NameStripe, Clock: clk, WebhookSecret: testSecret}, SimOptions{StateDir: dir})
 	defer p2.Close()

@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import type { SalesStats, StatsWindow } from '@owletly/sdk/modules/sales'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { OWNER, fakeApi, me, renderAt } from '../../../test/harness'
 import { Component as Dashboard } from './Dashboard'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 function win(over: Partial<StatsWindow> = {}): StatsWindow {
   return {

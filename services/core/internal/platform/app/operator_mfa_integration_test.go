@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A-13 (founders, 2026-12-07): the ops console needs a named operator whose session passed two-step login
@@ -23,9 +24,8 @@ func TestOpsConsoleNeedsOperatorTwoStepLogin(t *testing.T) {
 	env := testkit.NewWith(t, []module.Module{identity.New(), ops.New()}, []testkit.Option{testkit.WithConfig(func(c *config.Config) {
 		c.OperatorMFA = config.OperatorMFARequired
 	})})
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatal(err)
-	}
+	_, err := seed.Run(context.Background(), env.Deps)
+	must.NoErr(t, err)
 	const pw = "owletly-dev-password"
 	code := func(body []byte) string {
 		var p struct {

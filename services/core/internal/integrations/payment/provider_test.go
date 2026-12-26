@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var tenantA = uuid.MustParse("0192f0aa-0000-7000-8000-00000000000a")
@@ -21,9 +22,7 @@ var tenantA = uuid.MustParse("0192f0aa-0000-7000-8000-00000000000a")
 func key(t testing.TB, purpose, ref string, attempt int, op string) string {
 	t.Helper()
 	k, err := IdempotencyKey(tenantA, purpose, ref, attempt, op)
-	if err != nil {
-		t.Fatalf("IdempotencyKey: %v", err)
-	}
+	must.NoErr(t, err, "IdempotencyKey")
 	return k
 }
 
@@ -122,9 +121,7 @@ func TestCapabilities(t *testing.T) {
 func TestValidatePayment(t *testing.T) {
 	ok := PaymentRequest{IdempotencyKey: key(t, PurposeOrderPrepayment, "r1", 1, ""), Reference: "r1", Amount: money.New(1000, "USD"),
 		ReturnURL: "https://shop.test/return"}
-	if err := validatePayment(ok, stripeCapabilities()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, validatePayment(ok, stripeCapabilities()))
 	cases := map[string]func(r *PaymentRequest){
 		"no key":         func(r *PaymentRequest) { r.IdempotencyKey = "" },
 		"zero amount":    func(r *PaymentRequest) { r.Amount = money.New(0, "USD") },

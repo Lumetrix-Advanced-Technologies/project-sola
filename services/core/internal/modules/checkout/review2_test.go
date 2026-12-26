@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func tokenOf(url string) string { return url[strings.LastIndex(url, "/")+1:] }
@@ -267,16 +268,12 @@ func TestReview2SweepComesBackForALinkItHadToSkip(t *testing.T) {
 
 	ctx := context.Background()
 	tx, err := h.env.DB.Pool().Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, h.tenant.String()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(ctx, `SELECT id FROM checkout.links WHERE id=$1 FOR UPDATE`, id); err != nil {
-		t.Fatal(err)
-	}
+	_, err = tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, h.tenant.String())
+	must.NoErr(t, err)
+	_, err = tx.Exec(ctx, `SELECT id FROM checkout.links WHERE id=$1 FOR UPDATE`, id)
+	must.NoErr(t, err)
 	if n := h.env.RunJobs(t, checkout.JobExpire); n == 0 {
 		t.Fatal("the sweep did not run")
 	}

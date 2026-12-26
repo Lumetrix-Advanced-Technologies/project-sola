@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -90,9 +91,7 @@ type SimEvent struct {
 func (e *Env) SimHook(t *testing.T, owner, key string, ev SimEvent) *Res {
 	t.Helper()
 	raw, err := json.Marshal(ev)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return e.Public.Do(t, http.MethodPost, "/hooks/"+owner+"/simulator", raw,
 		Header("X-Owletly-Signature", signTimestamped(key, time.Now(), raw)), Header("X-Owletly-Simulator", ev.Provider),
 		Header("X-Owletly-Event-Id", ev.ID))

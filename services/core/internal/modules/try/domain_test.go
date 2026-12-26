@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func fieldCodes(fes []apperr.FieldError) map[string]string {
@@ -226,9 +227,7 @@ func TestAssetMetadataRejectsUnknownKeys(t *testing.T) {
 	// the metadata document is a closed contract with the viewer: the HTTP layer decodes with unknown fields
 	// rejected, so the struct must round-trip exactly the documented keys
 	b, err := json.Marshal(AssetMetadata{Anchor: "floor", Scale: fptrT(2), Offset: &Vec3{1, 2, 3}, Rotation: &Vec3{}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
 	for _, k := range []string{"anchor", "scale", "offset", "rotation"} {
@@ -303,9 +302,7 @@ func TestEventInputValidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.in.Validate()
 			if len(tc.bad) == 0 {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
-				}
+				must.NoErr(t, err, "unexpected error")
 				return
 			}
 			ae := apperr.From(err)

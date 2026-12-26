@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Catalogue } from '@owletly/sdk/modules/pos'
-import { fakeApi } from '../../modules/connect/test/harness'
+import { fakeApi } from '../../test/harness'
 import { catalogueMeta, findByCode, fullSyncDue, loadCatalogue, searchCatalogue, syncCatalogue, takeStock } from './catalogue'
 import { memoryStore } from './db'
 import { shortfalls } from './oversell'

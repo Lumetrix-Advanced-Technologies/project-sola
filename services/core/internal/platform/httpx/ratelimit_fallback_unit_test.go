@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/telemetry"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // deadCache is a Cache whose every call fails: Redis is down.
@@ -76,9 +77,7 @@ func TestRateLimitByIPFallsBackToMemoryWhenTheCacheIsDown(t *testing.T) {
 func sample(t *testing.T, m *telemetry.Metrics, name, scope string) float64 {
 	t.Helper()
 	samples, err := m.Summary(name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, s := range samples {
 		if s.Name == name && s.Labels["scope"] == scope {
 			return s.Value

@@ -15,20 +15,17 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/edu"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // lessonBySlug finds an installed lesson through the authoring port.
 func (h *harness) lessonBySlug(t *testing.T, slug string) contracts.AcademyLesson {
 	t.Helper()
 	cs, err := h.academy.ListCourses(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, c := range cs {
 		_, ls, err := h.academy.GetCourse(h.ctx, c.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, l := range ls {
 			if l.Slug == slug {
 				return l
@@ -50,15 +47,13 @@ func (h *harness) asVersion1(t *testing.T, tour contracts.AcademyLesson) {
 	if old == tour.BodyBN {
 		t.Fatal("the tour has no numbered list to turn back")
 	}
-	if err := h.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(h.ctx, `UPDATE edu.lessons SET body_bn = $2 WHERE id = $1`, tour.ID, old); err != nil {
 			return err
 		}
 		_, err := tx.Exec(h.ctx, `UPDATE edu.content_state SET starter_version = 1 WHERE id = 1`)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 // BUG-0626: the Bangla numbered lists were fixed in starter_content.go, but StarterVersion stayed 1 and the installer
@@ -80,12 +75,10 @@ func TestStarterUpgradeRefreshesUntouchedLessons(t *testing.T) {
 	op := audit.WithActor(h.ctx, audit.Actor{Type: audit.ActorPlatformAdmin, ID: ids.New().String(), Name: "Ops"})
 	profile, hidden := h.lessonBySlug(t, "shop-profile"), h.lessonBySlug(t, "first-order")
 	mine, draft := "## My own words\n\nOperator text.", contracts.AcademyDraft
-	if _, err := h.academy.UpdateLesson(op, profile.ID, contracts.AcademyLessonInput{BodyEN: &mine}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.academy.UpdateLesson(op, hidden.ID, contracts.AcademyLessonInput{Status: &draft}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.academy.UpdateLesson(op, profile.ID, contracts.AcademyLessonInput{BodyEN: &mine})
+	must.NoErr(t, err)
+	_, err = h.academy.UpdateLesson(op, hidden.ID, contracts.AcademyLessonInput{Status: &draft})
+	must.NoErr(t, err)
 
 	// the next install (the seed, the reseed action without overwrite, a worker start) upgrades
 	up := h.install(t)
@@ -110,9 +103,8 @@ func TestStarterUpgradeRefreshesUntouchedLessons(t *testing.T) {
 	}
 
 	// an operator's reseed with overwrite writes the starter's text as the starter's: a later upgrade may refresh it
-	if _, err := h.academy.InstallStarter(op, true); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.academy.InstallStarter(op, true)
+	must.NoErr(t, err)
 	if got := h.lessonBySlug(t, "shop-profile"); got.BodyEN == mine || got.UpdatedBy != "system:edu" {
 		t.Fatalf("after overwrite: %q by %s", got.BodyEN, got.UpdatedBy)
 	}
@@ -129,9 +121,7 @@ func TestStarterUpgradeRefreshesUntouchedLessons(t *testing.T) {
 func (h *harness) courseOrder(t *testing.T, want []uuid.UUID) {
 	t.Helper()
 	cs, err := h.academy.ListCourses(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := make([]uuid.UUID, len(cs))
 	for i, c := range cs {
 		got[i] = c.ID
@@ -152,20 +142,14 @@ func TestStarterUpgradeRefreshesReorderedStarterRows(t *testing.T) {
 	// an operator reverses every course and the lessons of the tour's course
 	op := audit.WithActor(h.ctx, audit.Actor{Type: audit.ActorPlatformAdmin, ID: ids.New().String(), Name: "Ops"})
 	cs, err := h.academy.ListCourses(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	courseIDs := make([]uuid.UUID, len(cs))
 	for i, c := range cs {
 		courseIDs[len(cs)-1-i] = c.ID
 	}
-	if err := h.academy.ReorderCourses(op, courseIDs); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.academy.ReorderCourses(op, courseIDs))
 	_, ls, err := h.academy.GetCourse(h.ctx, tour.CourseID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(ls) < 2 {
 		t.Fatalf("the tour's course has %d lessons, want several to reorder", len(ls))
 	}
@@ -173,14 +157,10 @@ func TestStarterUpgradeRefreshesReorderedStarterRows(t *testing.T) {
 	for i, l := range ls {
 		lessonIDs[len(ls)-1-i] = l.ID
 	}
-	if err := h.academy.ReorderLessons(op, tour.CourseID, lessonIDs); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.academy.ReorderLessons(op, tour.CourseID, lessonIDs))
 	reordered := h.lessonBySlug(t, "owletly-tour")
 	course, _, err := h.academy.GetCourse(h.ctx, tour.CourseID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if reordered.UpdatedBy != "system:edu" || course.UpdatedBy != "system:edu" {
 		t.Fatalf("a reorder stamped updated_by: lesson %q, course %q", reordered.UpdatedBy, course.UpdatedBy)
 	}

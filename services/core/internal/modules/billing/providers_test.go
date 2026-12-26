@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Flow A providers (founders, 2026-12-02; one holder since D-1675, ADR-0028): the Bangladesh rail is collected by bKash or
@@ -104,9 +105,7 @@ func TestPayProvidersJSONNeverNamesTheInternalHolder(t *testing.T) {
 			t.Fatalf("%s: the internal holder is still known in Go", rail)
 		}
 		raw, err := json.Marshal(ps)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if strings.Contains(strings.ToLower(string(raw)), "patihash") || strings.Contains(string(raw), `"holder"`) {
 			t.Fatalf("%s: merchant-facing pay providers carry the holder: %s", rail, raw)
 		}
@@ -139,17 +138,13 @@ func TestPaymentLimitPerProvider(t *testing.T) {
 	cfg := decodeDefaults(t)
 	inv := Invoice{Number: "OWL-BD-2026-000001", AmountMinor: 499_000, Currency: "BDT"}
 	cfg.Bkash.MaxPaymentMinor, cfg.Nagad.MaxPaymentMinor = 0, 100_000
-	if err := checkPaymentLimit(cfg, inv, payment.NameBkash); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, checkPaymentLimit(cfg, inv, payment.NameBkash))
 	err := checkPaymentLimit(cfg, inv, payment.NameNagad)
 	if e := apperr.From(err); e.Code != "payment_amount_over_limit" || !strings.Contains(e.Message, "Nagad payment limit") {
 		t.Fatalf("Nagad cap %+v", e)
 	}
 	inv.VDSWithheldMinor = 400_000 // the amount due is what counts
-	if err := checkPaymentLimit(cfg, inv, payment.NameNagad); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, checkPaymentLimit(cfg, inv, payment.NameNagad))
 	// Nagad's rules default to unknown (no refund window enforced) and unverified
 	if cfg.Nagad.RefundWindowDays != 0 || cfg.Nagad.VerifiedByAdviser || !strings.Contains(cfg.Nagad.SourceNote, "not researched") {
 		t.Fatalf("Nagad rules %+v", cfg.Nagad)

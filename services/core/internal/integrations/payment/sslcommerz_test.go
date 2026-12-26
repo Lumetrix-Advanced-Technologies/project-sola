@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The SSLCommerz adapter (Bangladesh card contingency, D-585 / D-586) against a fake SSLCommerz server: request
@@ -119,9 +120,7 @@ func newFakeSSL(t *testing.T) (*fakeSSL, Provider) {
 	p, err := newSSLCommerz(ikit.Config{Name: NameSSLCommerz, Clock: clock.NewFixed(time.Date(2026, 12, 3, 6, 0, 0, 0, time.UTC)),
 		Credentials: map[string]string{CredStoreID: sslStore, CredStorePasswd: sslPasswd, CredBaseURL: srv.URL,
 			CredIPNURL: "https://core.test/hooks/payments/sslcommerz", CredMultiCardName: SSLCommerzCardsOnly}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return f, p
 }
 
@@ -237,9 +236,7 @@ func TestSSLCommerzCreatePaymentRequestShape(t *testing.T) {
 	f, p := newFakeSSL(t)
 	att := uuid.New()
 	a, err := p.CreatePayment(ctx, sslPayReq(t, att, 125000))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tr := SSLCommerzTranID(att)
 	if a.ID != tr || a.PaymentID != tr || a.Status != StatusRequiresAction || a.NextAction.Type != NextActionRedirect ||
 		!strings.Contains(a.NextAction.URL, "SESSIONKEY=") || a.Amount.Minor != 125000 || a.Metadata["sslcommerz_sessionkey"] == "" ||
@@ -347,9 +344,7 @@ func TestSSLCommerzRetrieveVerifiesBeforeTrusting(t *testing.T) {
 	f.elements = nil
 	f.paid(tr, "V2", 125000, 3125)
 	a, err = p.Retrieve(ctx, tr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.Status != StatusCaptured || a.AmountCaptured.Minor != 125000 || a.Fee == nil || a.Fee.Minor != 3125 || a.ChargeID != "BTXV2" ||
 		a.PaymentMethod == nil || a.PaymentMethod.Brand != "visa" || a.PaymentMethod.Last4 != "3456" || a.CapturedAt == nil ||
 		!a.CapturedAt.Equal(time.Date(2026, 12, 3, 6, 1, 2, 0, time.UTC)) || a.Settlement != nil {
@@ -481,9 +476,7 @@ func TestSSLCommerzIPNIsAFilteredHint(t *testing.T) {
 		"value_a": "x", "card_no": "425272XXXXXX3456"}
 	ok := signedIPN(fields, sslPasswd)
 	ev, err := p.ParseWebhook(WebhookInput{Body: []byte(ok.Encode())})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ev.Verified || ev.NextStep != NextStepRetrieve || ev.ID != "" || ev.AttemptID != tr || ev.PaymentID != tr || ev.Type != EventPaymentSucceeded ||
 		ev.Provider != NameSSLCommerz {
 		t.Fatalf("a signed IPN is still only a hint: %+v", ev)
@@ -529,9 +522,7 @@ func TestSSLCommerzNeverLeaksCredentials(t *testing.T) {
 	srv.Close() // connection refused: the transport error names the URL, which carries store_passwd
 	p, err := newSSLCommerz(ikit.Config{Name: NameSSLCommerz, Credentials: map[string]string{CredStoreID: sslStore,
 		CredStorePasswd: sslPasswd, CredBaseURL: srv.URL}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	_, err = p.Retrieve(context.Background(), SSLCommerzTranID(uuid.New()))
 	if err == nil || !IsRetryable(err) || strings.Contains(err.Error(), sslPasswd) || strings.Contains(err.Error(), "store_passwd") {
 		t.Fatalf("transport error must be retryable and redacted: %v", err)
@@ -551,9 +542,7 @@ func TestSimulatorSSLCommerzMimicsSSLCommerz(t *testing.T) {
 		t.Fatalf("sslcommerz sim caps %+v", caps)
 	}
 	a, err := s.CreatePayment(ctx, payReq(t, "c1", 125000, "BDT"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	v, _ := s.Complete(ctx, tokenOf(t, a), OutcomeApprove)
 	if v.Status != StatusCaptured {
 		t.Fatalf("approve: %s", v.Status)

@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Stripe adapter is exercised only against this fake (test mode keys; nothing reaches api.stripe.com). The
@@ -130,9 +131,7 @@ func (e *stripeEnv) provider(t *testing.T, extra map[string]string) *stripeProvi
 		t.Fatal("stripe adapter not registered")
 	}
 	p, err := f(ikit.Config{Name: NameStripe, Credentials: creds, Clock: e.clk, HTTP: e.srv.Client()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p.(*stripeProvider)
 }
 
@@ -265,9 +264,7 @@ func TestStripeCreatePaymentCheckoutSession(t *testing.T) {
 	req := stripePayReq(t, "order-1")
 	req.ExpiresAt = e.clk.Now().Add(2 * time.Hour)
 	a, err := p.CreatePayment(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.ID != "cs_test_a1" || a.Status != StatusRequiresAction || a.NextAction != (NextAction{Type: NextActionRedirect, URL: checkoutPayURL}) ||
 		a.Mode != ModeTest || a.Amount != money.New(125000, "USD") || a.Reference != "order-1" || a.ExpiresAt == nil || a.PaymentID != "" {
 		t.Fatalf("attempt %+v", a)
@@ -306,9 +303,8 @@ func TestStripeCreatePaymentConnectAndLines(t *testing.T) {
 	req.LineItems = []LineItem{{Name: "Tee", Quantity: 2, UnitAmount: money.New(1000, "AUD")}, {Name: "Cap", Quantity: 1, UnitAmount: money.New(1500, "AUD")}}
 	req.CaptureMethod = CaptureManual
 	req.CustomerID = "cus_123"
-	if _, err := p.CreatePayment(ctx, req); err != nil {
-		t.Fatal(err)
-	}
+	_, err := p.CreatePayment(ctx, req)
+	must.NoErr(t, err)
 	c := e.fake.last()
 	assertHeaders(t, c, req.IdempotencyKey, testConnectAcct) // direct charge on the merchant's connected account
 	assertForm(t, c, map[string]string{
@@ -348,9 +344,7 @@ func TestStripeRetrieve(t *testing.T) {
 	paid["payment_intent"] = paymentIntent("pi_1", "succeeded", charge("ch_1", "pi_1", 125000, 0, nil))
 	e.fake.reply(http.MethodGet, "/v1/checkout/sessions/cs_test_paid", 200, paid)
 	a, err := p.Retrieve(ctx, "cs_test_paid")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c := e.fake.last()
 	assertHeaders(t, c, "", "")
 	assertForm(t, c, map[string]string{"expand[]": "payment_intent.latest_charge.balance_transaction"})
@@ -467,9 +461,7 @@ func TestStripeCaptureAndVoid(t *testing.T) {
 	k := key(t, PurposeOrderPrepayment, "order-1", 1, "capture")
 	part := money.New(80000, "USD")
 	a, err := p.Capture(ctx, CaptureRequest{ID: "cs_auth", Amount: &part, IdempotencyKey: k})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.ID != "cs_auth" || a.PaymentID != "pi_a" || a.Status != StatusCaptured || a.AmountCaptured.Minor != 80000 {
 		t.Fatalf("captured %+v", a)
 	}

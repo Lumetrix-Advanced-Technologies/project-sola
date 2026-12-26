@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestTokensAPIRolesPackPurchaseAndRefund(t *testing.T) {
@@ -79,9 +80,8 @@ func TestTokensAPIRolesPackPurchaseAndRefund(t *testing.T) {
 	// a refund (credit note) of the pack removes its remaining tokens and reverses their deferred revenue
 	in, _ := json.Marshal(map[string]any{"invoice_id": inv.ID, "amount_minor": inv.AmountMinor, "reference": "NG-REFUND-1", "reason": "unused pack, 7-day cooling off",
 		"off_platform": true})
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in))); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in)))
+	must.NoErr(t, err)
 	for _, b := range h.bucketsOf(tid) {
 		if b.Source == SourcePack && (b.State != BucketRefunded || b.TokensLeft != 0) {
 			t.Fatalf("refunded pack %+v", b)
@@ -128,9 +128,7 @@ func TestTokensPackRefundsFollowTheAmountRefunded(t *testing.T) {
 		t.Helper()
 		in, _ := json.Marshal(map[string]any{"invoice_id": inv.ID, "amount_minor": amount, "reference": ref, "reason": "goodwill", "off_platform": true})
 		out, err := h.mod.RunAction(h.ctx, actionCall(ActionRecordRefund, &tid, string(in)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return out.(CreditNote)
 	}
 	// (a) Tk 100 back: only the tokens it paid for go, with that much deferred revenue
@@ -213,9 +211,7 @@ func TestTokenViewsHideOperatorsFromTheWorkspace(t *testing.T) {
 		t.Helper()
 		b, _ := json.Marshal(input)
 		out, err := h.mod.RunAction(audit.WithActor(h.ctx, opx), actionCall(key, &tid, string(b)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return out
 	}
 	g := run(ActionGrantTokens, map[string]any{"tokens": 1_000, "kind": "compensation", "reason": "INC-42 outage, internal ticket OPS-7"}).(GrantResult)
@@ -248,9 +244,7 @@ func TestTokensOpsGrantsNeedASecondApproverAboveTheThreshold(t *testing.T) {
 	h.tokenMode(nil, contracts.TokenModeShadow)
 	h.emptyFreeStart(tid)
 	out, err := h.runAs("op-ana", ActionGrantTokens, &tid, map[string]any{"tokens": 60_000, "kind": "compensation", "reason": "INC-0042 outage"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	g := out.(GrantResult)
 	if g.Status != "pending_approval" || g.Request == nil || h.bal(tid).Available != 0 {
 		t.Fatalf("above 50,000 the grant waits %+v", g)
@@ -282,9 +276,8 @@ func TestTokensOpsGrantsNeedASecondApproverAboveTheThreshold(t *testing.T) {
 	if _, err := h.runAs("op-ana", ActionAdjustTokens, &tid, map[string]any{"bucket_id": grant.ID, "tokens": -60_001, "reason": "typo"}); apperr.From(err).Code != "below_zero" {
 		t.Fatalf("below zero: %v", err)
 	}
-	if _, err := h.runAs("op-ana", ActionAdjustTokens, &tid, map[string]any{"bucket_id": grant.ID, "tokens": -10_000, "reason": "granted too many"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.runAs("op-ana", ActionAdjustTokens, &tid, map[string]any{"bucket_id": grant.ID, "tokens": -10_000, "reason": "granted too many"})
+	must.NoErr(t, err)
 	if b := h.bal(tid); b.Available != 50_000 {
 		t.Fatalf("after the correction %+v", b)
 	}

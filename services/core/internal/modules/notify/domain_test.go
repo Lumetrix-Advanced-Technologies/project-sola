@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/telemetry"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
@@ -123,14 +124,10 @@ func TestPilotDigestAndAnomalyTemplates(t *testing.T) {
 		in := renderInput{Locale: loc, Workspace: "Dhaka Threads"}
 		d := sampleData()
 		plain, err := dg.render(d, in, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		d["paused"], d["paused_bn"], d["lines"] = "Confirm an order", "অর্ডার নিশ্চিত করা", "- Confirm an order, BDT 1,200.00: done"
 		full, err := dg.render(d, in, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !strings.Contains(plain.Text, d["stop_url"]) || !strings.Contains(plain.SMS, d["stop_url"]) || strings.Contains(plain.Text, "Confirm an order") ||
 			!strings.Contains(full.Text, map[string]string{"en": "Confirm an order", "bn": "অর্ডার নিশ্চিত করা"}[loc]) {
 			t.Errorf("%s digest:\n%s\n---\n%s", loc, plain.Text, full.Text)
@@ -184,9 +181,7 @@ func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {
 			// an owner reads that they own the workspace; a member reached by id (an admin) that they are a member
 			if tp.Category == CatAlerts || tp.Category == CatBilling || tp.Category == CatPrivacy {
 				mem, err := tp.render(sampleData(), renderInput{Locale: loc, Workspace: "Dhaka Threads", Member: true}, false)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				own := map[string]string{"en": "because you own Dhaka Threads", "bn": "Dhaka Threads-এর মালিক"}[loc]
 				member := map[string]string{"en": "because you are a member of Dhaka Threads", "bn": "Dhaka Threads-এর একজন সদস্য"}[loc]
 				if contains(tp.Channels, ChannelEmail) && (!strings.Contains(full.Text, own) || strings.Contains(mem.Text, own) || !strings.Contains(mem.Text, member)) {
@@ -306,9 +301,7 @@ func TestTemplateEscapesDataAndRejectsUnsafeLinks(t *testing.T) {
 	d := sampleData()
 	d["title"], d["body"], d["action_url"] = `<script>alert(1)</script>`, "a\n\nb <img src=x onerror=1>", "javascript:alert(1)"
 	r, err := templates[TplGeneric].render(d, renderInput{Locale: "en"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(r.HTML, "<script>") || strings.Contains(r.HTML, "<img") || strings.Contains(r.HTML, "javascript:") {
 		t.Fatalf("unescaped HTML: %s", r.HTML)
 	}
@@ -323,12 +316,8 @@ func TestTemplateEscapesDataAndRejectsUnsafeLinks(t *testing.T) {
 
 func TestSettingsDefaultsMatchSchema(t *testing.T) {
 	sch, err := jsonschemax.Compile("notify-settings", settingsSpec().Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(settingsSpec().Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, sch.Validate(settingsSpec().Defaults), "defaults do not satisfy the schema")
 	var s Settings
 	if err := decodeDefaults(&s); err != nil || s.Email.FromAddress != "no-reply@owletly.com" || s.MaxAttempts != 8 || len(s.SMSRoutes["BD"]) != 3 {
 		t.Fatalf("%+v %v", s, err)
@@ -415,9 +404,8 @@ func TestUnsubscribeLinkSurvivesRotation(t *testing.T) {
 		t.Fatalf("an old link after the rotation: %+v %v", u, err)
 	}
 	cur := tokenOf(rotated)
-	if _, err := withSecrets(b).parseUnsubscribe(cur); err != nil {
-		t.Fatalf("new links must be signed with the new secret: %v", err)
-	}
+	_, err := withSecrets(b).parseUnsubscribe(cur)
+	must.NoErr(t, err, "new links must be signed with the new secret")
 	if _, err := withSecrets(a).parseUnsubscribe(cur); err == nil {
 		t.Fatal("a new link verified with the old secret alone")
 	}

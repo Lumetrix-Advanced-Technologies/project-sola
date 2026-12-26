@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // publishAt writes an event to the outbox (tenant tx) with an explicit occurred_at.
@@ -28,9 +29,7 @@ func (h *harness) publishAt(t *testing.T, typ string, at time.Time, data any) {
 		evt.OccurredAt = at
 		return h.env.Deps.Bus.PublishTx(ctx, tx, evt)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // Shield registered but disabled for the tenant: sales learns it from

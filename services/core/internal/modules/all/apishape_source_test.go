@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"go/ast"
 	"go/constant"
 	"go/importer"
@@ -44,9 +45,7 @@ var (
 func loadSource(t *testing.T) []*sourcePkg {
 	t.Helper()
 	loadOnce.Do(func() { loadedPkgs, loadErr = typeCheckModule() })
-	if loadErr != nil {
-		t.Fatalf("snapshot tool: %v", loadErr)
-	}
+	must.NoErr(t, loadErr, "snapshot tool")
 	return loadedPkgs
 }
 

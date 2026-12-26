@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Order } from '@owletly/sdk/modules/sales'
 import type { CallScript, VerificationWithCall } from '@owletly/sdk/modules/shield'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { fakeApi, me, renderAt } from '../../../test/harness'
 import { Component as VerificationPage } from '../pages/Verification'
 import { awaitsCall } from './ManualCall'
 

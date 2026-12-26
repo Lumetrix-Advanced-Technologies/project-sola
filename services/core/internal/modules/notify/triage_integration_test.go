@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Automatic feedback triage (D-1127): end to end against the database.
@@ -35,13 +36,11 @@ func (h *harness) report(tok string, body map[string]any) (uuid.UUID, map[string
 func (h *harness) item(id uuid.UUID) contracts.FeedbackItem {
 	h.t.Helper()
 	var f contracts.FeedbackItem
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 		var err error
 		f, err = h.m.svc.st.feedback(h.ctx, tx, id, false)
 		return err
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return f
 }
 
@@ -52,24 +51,20 @@ func (h *harness) clusterOf(id uuid.UUID) FeedbackCluster {
 		h.t.Fatalf("report %s has no cluster", id)
 	}
 	var c FeedbackCluster
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 		var err error
 		c, err = h.m.svc.st.cluster(h.ctx, tx, *f.ClusterID, false)
 		return err
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return c
 }
 
 func (h *harness) setEmail(id uuid.UUID, email string) {
 	h.t.Helper()
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `UPDATE notify.feedback SET user_email=$2, user_name='Tester' WHERE id=$1`, id, email)
 		return err
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 }
 
 func (h *harness) invoke(key string, input any) (any, error) {
@@ -198,9 +193,8 @@ func TestFeedbackAutoTriageEndToEnd(t *testing.T) {
 		m["feedback"] = map[string]any{"teams": map[string]any{"keeper": map[string]any{"oncall_to": "keeper-oncall@owletly.com"}},
 			"oncall_phones": []any{"+8801711000111"}}
 	})
-	if _, err := h.invoke(ActionFeedbackClusterUpdate, map[string]any{"cluster_id": c.ID, "severity": "blocker"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.invoke(ActionFeedbackClusterUpdate, map[string]any{"cluster_id": c.ID, "severity": "blocker"})
+	must.NoErr(t, err)
 	h.env.RunJobs(t, JobEscalateFeedback)
 	if len(h.sent(TplFeedbackEscalation, "keeper-oncall@owletly.com")) != 1 {
 		t.Fatalf("team on-call %+v", h.sent(TplFeedbackEscalation, ""))
@@ -230,9 +224,7 @@ func TestFeedbackAutoTriageEndToEnd(t *testing.T) {
 
 	// 7. the daily digest lists the new clusters, once
 	for i := 0; i < 2; i++ {
-		if err := h.m.svc.runDigest(h.ctx, jobs.Job{}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.m.svc.runDigest(h.ctx, jobs.Job{}))
 	}
 	digests := h.sent(TplFeedbackDigest, "support@owletly.com")
 	if len(digests) != 1 || !strings.Contains(digests[0].BodyText, "owlKEEPER") || !strings.Contains(digests[0].BodyText, "Owletly platform") {
@@ -269,9 +261,7 @@ func TestFeedbackClusterOverrideAndStatusFlow(t *testing.T) {
 	// a person overrides the classification (pinned) and starts work
 	res, err := h.invoke(ActionFeedbackClusterUpdate, map[string]any{"cluster_id": c.ID, "area": "stock", "severity": "normal",
 		"status": "in_progress", "assignee": "Nusrat", "bug_ref": "BUG-0700", "title": "Saving an order freezes the page"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c = res.(FeedbackCluster)
 	if c.Area != "stock" || c.Team != TeamERP || c.OverriddenAt == nil || c.Status != "in_progress" || c.Title != "Saving an order freezes the page" {
 		t.Fatalf("override %+v", c)
@@ -293,9 +283,8 @@ func TestFeedbackClusterOverrideAndStatusFlow(t *testing.T) {
 	}
 
 	// fixed: every tester is told in the app, by email unless they turned it off
-	if _, err := h.invoke(ActionFeedbackClusterUpdate, map[string]any{"cluster_id": c.ID, "status": "fixed"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.invoke(ActionFeedbackClusterUpdate, map[string]any{"cluster_id": c.ID, "status": "fixed"})
+	must.NoErr(t, err)
 	if f := h.item(id1); f.FixedAt == nil || f.Update.Code != "fixed" || !f.Update.Unread {
 		t.Fatalf("fixed %+v", f)
 	}
@@ -306,9 +295,8 @@ func TestFeedbackClusterOverrideAndStatusFlow(t *testing.T) {
 		t.Fatalf("fixed emails %+v", h.sent(TplFeedbackResolved, ""))
 	}
 	// released with the version
-	if _, err := h.invoke(ActionFeedbackClusterUpdate, map[string]any{"cluster_id": c.ID, "status": "released", "released_in": "v0.7.2"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.invoke(ActionFeedbackClusterUpdate, map[string]any{"cluster_id": c.ID, "status": "released", "released_in": "v0.7.2"})
+	must.NoErr(t, err)
 	f1 := h.item(id1)
 	if f1.ReleasedAt == nil || f1.ReleasedIn != "v0.7.2" || !strings.Contains(f1.Update.Message, "v0.7.2") {
 		t.Fatalf("released %+v", f1)
@@ -343,9 +331,8 @@ func TestFeedbackClusterOverrideAndStatusFlow(t *testing.T) {
 	if c4.ID == c5.ID {
 		t.Fatal("unrelated reports clustered")
 	}
-	if _, err := h.invoke(ActionFeedbackClusterMerge, map[string]any{"into_cluster_id": c4.ID, "from_cluster_id": c5.ID}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.invoke(ActionFeedbackClusterMerge, map[string]any{"into_cluster_id": c4.ID, "from_cluster_id": c5.ID})
+	must.NoErr(t, err)
 	if got := h.clusterOf(id5); got.ID != c4.ID || got.Reports != 2 {
 		t.Fatalf("merged %+v", got)
 	}
@@ -353,17 +340,13 @@ func TestFeedbackClusterOverrideAndStatusFlow(t *testing.T) {
 		t.Fatalf("merged-away cluster still there: %v", err)
 	}
 	moved, err := h.invoke(ActionFeedbackMove, map[string]any{"feedback_id": id5})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if mc := moved.(FeedbackCluster); mc.ID == c4.ID || mc.Reports != 1 || h.clusterOf(id4).Reports != 1 || h.item(id5).TriageSource != "human" {
 		t.Fatalf("moved %+v", mc)
 	}
 	// the board: open clusters, most severe first, with counts per team; one cluster's reports are excerpts
 	board, err := h.invoke(ActionFeedbackClusters, map[string]any{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bm := board.(map[string]any)
 	if rows := bm["data"].([]FeedbackCluster); len(rows) != 2 {
 		t.Fatalf("board %+v", rows)
@@ -373,9 +356,7 @@ func TestFeedbackClusterOverrideAndStatusFlow(t *testing.T) {
 		t.Fatalf("released clusters %+v", rows)
 	}
 	detail, err := h.invoke(ActionFeedbackCluster, map[string]any{"cluster_id": c.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if b, _ := json.Marshal(detail); strings.Contains(string(b), "user_agent") || strings.Contains(string(b), "tester@example.com") ||
 		!strings.Contains(string(b), `"similarity"`) {
 		t.Fatalf("detail %s", b)
@@ -440,9 +421,7 @@ func TestFeedbackPerReportTriageAndSwitch(t *testing.T) {
 	h.setEmail(id, "s.tester@example.com")
 	st, sev := "fixed", "normal"
 	got, err := desk{h.m.svc}.TriageFeedback(h.ctx, id, contracts.FeedbackTriage{Status: &st, Severity: &sev})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.Severity != "normal" || got.TriageSource != "human" || got.FixedAt == nil || got.Update == nil || got.Update.Code != "fixed" {
 		t.Fatalf("per-report triage %+v", got)
 	}
@@ -481,15 +460,13 @@ func TestFeedbackClustersArePlatformOnly(t *testing.T) {
 	}); err == nil {
 		t.Fatal("a workspace wrote a cluster")
 	}
-	if err := h.env.DB.InTenantTx(h.ctx, a, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, a, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(h.ctx, `UPDATE notify.feedback_clusters SET title='hijacked'`)
 		if err == nil && tag.RowsAffected() != 0 {
 			t.Fatal("a workspace changed a cluster")
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if rec := h.env.Do(t, "GET", "/v1/notify/feedback", tokB, nil); strings.Contains(rec.Body.String(), "Secret plans") {
 		t.Fatal("another workspace's report in a tester's list")
 	}
@@ -509,9 +486,8 @@ func TestFeedbackBackfillDoesNotPageOnCall(t *testing.T) {
 	old, _ := h.report(tok, map[string]any{"text": "bKash charged the shopper twice on the order page", "app": "console", "page_url": "/sales/orders/1", "kind": "bug"})
 	_ = h.env.Deps.Flags.Set(h.ctx, nil, FlagFeedbackAutoTriage, true, "test")
 	h.env.Clock.Advance(25 * time.Hour)
-	if _, err := h.invoke(ActionFeedbackRetriage, map[string]any{}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.invoke(ActionFeedbackRetriage, map[string]any{})
+	must.NoErr(t, err)
 	h.env.RunJobs(t, JobTriageFeedback)
 	h.env.RunJobs(t, JobEscalateFeedback)
 	if c := h.clusterOf(old); c.Severity != "high" || c.EscalatedAt != nil || len(h.sent(TplFeedbackEscalation, "")) != 0 {

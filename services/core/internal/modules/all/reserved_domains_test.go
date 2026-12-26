@@ -3,6 +3,7 @@ package all
 import (
 	"bytes"
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"io/fs"
 	"os"
@@ -186,9 +187,7 @@ func TestTestEmailsUseReservedDomains(t *testing.T) {
 	if os.IsNotExist(err) {
 		t.Skip("services/core not in this checkout")
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if goFiles < 500 || otherFiles < 100 {
 		t.Fatalf("walked %d Go and %d other text files under services/core; the walk is broken", goFiles, otherFiles)
 	}

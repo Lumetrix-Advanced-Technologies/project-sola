@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The card contingency relaxes exactly one row of the country lock (international issuer → Bangladeshi customer) and
@@ -78,9 +79,7 @@ func TestCardContingencyTaxDecision(t *testing.T) {
 		t.Fatalf("no evidence: %v", err)
 	}
 	dec, _ = decideTax(cfg, taxpack.Builtin(), in(countrypack.RailStripe, "BD", "USD", business, true))
-	if err := strictCheckout(&dec, 3_900, "USD"); err != nil {
-		t.Fatalf("evidence complete: %v", err)
-	}
+	must.NoErr(t, strictCheckout(&dec, 3_900, "USD"), "evidence complete")
 	// the flag never changes anyone else's decision: an Australian customer stays domestic GST10, without the warning
 	dec, err := decideTax(cfg, taxpack.Builtin(), in(countrypack.RailStripe, "AU", "AUD", TaxProfile{}, true))
 	if err != nil || dec.Code != "GST10" || dec.Snap.Rule != ruleDomestic || slices.Contains(dec.Snap.Warnings, contingencyTaxWarning) {

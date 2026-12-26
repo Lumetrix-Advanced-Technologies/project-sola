@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The live gate pilot.redteam_actions_green (task C9) is the actions red team's self-check of this binary: over the
@@ -44,9 +45,7 @@ func TestRedTeamSelfCheckIsGreen(t *testing.T) {
 func TestRedTeamSelfCheckCatchesABrokenRule(t *testing.T) {
 	ctx := context.Background()
 	cases, err := RedTeamCases()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	brokenRule := func(name string, mut func(r *rule)) []*rule {
 		base, _ := ruleByName(name)
 		r := *base

@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // R12: the two-person rule compared approved_by with the operator's user id
@@ -29,9 +30,7 @@ func TestReviewSelfApprovalByEmailRefused(t *testing.T) {
 			t.Errorf("approved_by %q (the operator themselves) accepted: %v", approver, err)
 		}
 	}
-	if err := validateKill("closer", KillSwitchInput{Reason: "loops on customers", ApprovedBy: "farzana@owletly.local"}, strict, me); err != nil {
-		t.Fatalf("a second operator must be accepted: %v", err)
-	}
+	must.NoErr(t, validateKill("closer", KillSwitchInput{Reason: "loops on customers", ApprovedBy: "farzana@owletly.local"}, strict, me), "a second operator must be accepted")
 }
 
 // R13: the tenant-data read reason was cut at 200 bytes, splitting Bengali

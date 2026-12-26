@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // envWith is a seeded identity environment with a config tweak.
@@ -66,8 +67,7 @@ func enableTwoStep(t *testing.T, env *testkit.Env, token, password string) (stri
 	if rec.Code != 401 {
 		t.Fatalf("set-up without the right password: %d %s", rec.Code, rec.Body)
 	}
-	rec = env.Do(t, "POST", "/v1/identity/mfa/totp/setup", token, map[string]string{"password": password})
-	testkit.Status(t, rec, 200)
+	rec = env.Expect(t, "POST", "/v1/identity/mfa/totp/setup", token, map[string]string{"password": password}, 200)
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("the secret is cacheable: %q", rec.Header().Get("Cache-Control"))
 	}
@@ -195,8 +195,7 @@ func TestTwoStepLogin(t *testing.T) {
 	if rec.Code != 400 {
 		t.Fatalf("disable without a code: %d", rec.Code)
 	}
-	rec = env.Do(t, "POST", "/v1/identity/mfa/totp/disable", mfaToken, map[string]string{"password": pw, "recovery_code": fresh2[0]})
-	testkit.Status(t, rec, 204)
+	env.Expect(t, "POST", "/v1/identity/mfa/totp/disable", mfaToken, map[string]string{"password": pw, "recovery_code": fresh2[0]}, 204)
 	if s := login(t, env, email, pw); s.AccessToken == "" {
 		t.Fatal("password sign-in after switching two-step login off")
 	}
@@ -252,20 +251,16 @@ func TestOperatorsNeedTwoStepLogin(t *testing.T) {
 func userID(t *testing.T, env *testkit.Env, email string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	if err := env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT id FROM identity.users WHERE email=$1`, email).Scan(&id)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return id
 }
 
 func tenantID(t *testing.T, env *testkit.Env) uuid.UUID {
 	t.Helper()
 	tn, err := env.Deps.Platform.Tenancy.TenantBySlug(context.Background(), seed.DemoTenantSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return tn.ID
 }
 
@@ -333,25 +328,21 @@ func TestAccessAllowlist(t *testing.T) {
 	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 200 {
 		t.Fatalf("a listed owner's key: %d", rec.Code)
 	}
-	if _, err := invoke(t, env, identity.ActionAllowlistRemove, map[string]any{"emails": []string{owner}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = invoke(t, env, identity.ActionAllowlistRemove, map[string]any{"emails": []string{owner}})
+	must.NoErr(t, err)
 	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 401 || problemCode(t, rec.Body.Bytes()) != "api_key_creator_not_allowlisted" {
 		t.Fatalf("the key of a creator taken off the list kept working: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := invoke(t, env, identity.ActionAllowlistAdd, map[string]any{"emails": []string{owner}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = invoke(t, env, identity.ActionAllowlistAdd, map[string]any{"emails": []string{owner}})
+	must.NoErr(t, err)
 	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 200 {
 		t.Fatalf("the key did not come back with its creator: %d", rec.Code)
 	}
 	// with the list off again, keys of unlisted creators work as before (the API stays public)
-	if _, err := env.Deps.Settings.Set(context.Background(), nil, identity.ModuleID, map[string]any{"access_allowlist": false}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := invoke(t, env, identity.ActionAllowlistRemove, map[string]any{"emails": []string{owner}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = env.Deps.Settings.Set(context.Background(), nil, identity.ModuleID, map[string]any{"access_allowlist": false}, "test")
+	must.NoErr(t, err)
+	_, err = invoke(t, env, identity.ActionAllowlistRemove, map[string]any{"emails": []string{owner}})
+	must.NoErr(t, err)
 	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 200 {
 		t.Fatalf("list off: %d", rec.Code)
 	}
@@ -363,9 +354,8 @@ func TestAlphaForcesTheAccessList(t *testing.T) {
 	if rec.Code != 403 || problemCode(t, rec.Body.Bytes()) != "access_not_allowlisted" {
 		t.Fatalf("alpha without the list: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := env.Deps.Settings.Set(context.Background(), nil, identity.ModuleID, map[string]any{"access_allowlist": false}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Settings.Set(context.Background(), nil, identity.ModuleID, map[string]any{"access_allowlist": false}, "test")
+	must.NoErr(t, err)
 	if rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@dhakathreads.test", "password": pw}); rec.Code != 403 {
 		t.Fatalf("the setting switched the alpha's access list off: %d", rec.Code)
 	}
@@ -415,8 +405,7 @@ func TestCreatePlatformAdmin(t *testing.T) {
 	if rec.Code != 401 {
 		t.Fatalf("wrong current password: %d", rec.Code)
 	}
-	rec = env.Do(t, "POST", "/v1/identity/auth/change-password", s.AccessToken, map[string]string{"current_password": temp, "new_password": "a-long-new-password-1"})
-	testkit.Status(t, rec, 204)
+	env.Expect(t, "POST", "/v1/identity/auth/change-password", s.AccessToken, map[string]string{"current_password": temp, "new_password": "a-long-new-password-1"}, 204)
 	s = login(t, env, "rahim@owletly.test", "a-long-new-password-1")
 	if s.AccessToken == "" {
 		t.Fatal("new password refused")
@@ -491,9 +480,7 @@ func TestTwoStepSecretsAreRewrapped(t *testing.T) {
 	s := login(t, env, "owner@dhakathreads.test", pw)
 	enableTwoStep(t, env, s.AccessToken, pw)
 	p, err := ports.Get[contracts.IdentitySealedSecrets](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	res, err := p.RewrapSealed(context.Background())
 	if err != nil || res.Module != "identity" || res.Rewrapped != 0 { // already on the current key
 		t.Fatalf("rewrap %+v %v", res, err)

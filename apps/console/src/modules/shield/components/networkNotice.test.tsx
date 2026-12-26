@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { NetworkNotice } from '@owletly/sdk/modules/shield'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { fakeApi, me, renderAt } from '../../../test/harness'
 import { NetworkNoticeCard } from './NetworkNoticeCard'
 
 // D-1686 (beta plan D1): what shoppers are told, whether their orders are shared, and the WooCommerce snippet.

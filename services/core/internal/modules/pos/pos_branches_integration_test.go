@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pos"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Branch scope (B2): a cashier of CTG works CTG's registers only — lists narrow to CTG, MAIN's register, sessions,
@@ -170,9 +171,8 @@ func TestTillAccountIsBooksCashAccount(t *testing.T) {
 	ss := w.open(w.owner, reg, 50_000)
 	late := map[string]any{"client_id": "mir-late", "session_id": first.ID, "sold_at": t0.Add(30 * time.Minute), "lines": []any{line(a, 1)},
 		"payments": []any{cash(1_000)}}
-	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, "books", map[string]any{"payment_method_accounts": map[string]any{"cash": "1102"}}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, "books", map[string]any{"payment_method_accounts": map[string]any{"cash": "1102"}}, "test")
+	must.NoErr(t, err)
 	mv := "/v1/pos/sessions/" + ss.ID.String() + "/cash-movements"
 	rec := w.call("POST", mv, w.owner, map[string]any{"kind": "out", "amount_minor": 1_000, "reason": "tea", "account_code": "6900"}, 409)
 	if p := testkit.JSON[map[string]any](t, rec); p["code"] != "till_account_mismatch" || p["till_account_code"] != "1101" || p["cash_account_code"] != "1102" {
@@ -201,10 +201,9 @@ func TestTillAccountIsBooksCashAccount(t *testing.T) {
 		t.Fatalf("pos.session.restated %v", ev)
 	}
 
-	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, pos.ModuleID, map[string]any{"till_account_code": "1102",
-		"cash_transfer_account_codes": []any{"1101", "1110", "1111"}}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = w.env.Deps.Settings.Set(w.ctx, &w.tid, pos.ModuleID, map[string]any{"till_account_code": "1102",
+		"cash_transfer_account_codes": []any{"1101", "1110", "1111"}}, "test")
+	must.NoErr(t, err)
 	w.settle()
 	petty := w.balance("1102")
 	w.call("POST", mv, w.owner, map[string]any{"kind": "out", "amount_minor": 1_000, "reason": "tea", "account_code": "6900"}, 201)

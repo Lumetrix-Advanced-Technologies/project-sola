@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"math/big"
 	"net/http"
@@ -85,9 +86,7 @@ func signSNS(t *testing.T, m map[string]any) []byte {
 	}
 	var msg snsMessage
 	raw, _ := json.Marshal(m)
-	if err := json.Unmarshal(raw, &msg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &msg))
 	_ = json.Unmarshal(msg.RawMessage, &msg.message)
 	var sig []byte
 	var err error
@@ -98,9 +97,7 @@ func signSNS(t *testing.T, m map[string]any) []byte {
 		d := sha1.Sum([]byte(msg.canonical())) //nolint:gosec // SNS SignatureVersion 1
 		sig, err = rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA1, d[:])
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m["Signature"] = base64.StdEncoding.EncodeToString(sig)
 	out, _ := json.Marshal(m)
 	return out
@@ -184,9 +181,8 @@ func TestVerifySNS(t *testing.T) {
 
 func TestSNSSubscriptionURL(t *testing.T) {
 	ok := "https://sns.ap-southeast-1.amazonaws.com/?Action=ConfirmSubscription&TopicArn=" + url.QueryEscape(snsTestTopic) + "&Token=2336412f"
-	if _, err := subscribeURL(ok, snsTestTopic); err != nil {
-		t.Fatalf("a confirmation for the topic: %v", err)
-	}
+	_, err := subscribeURL(ok, snsTestTopic)
+	must.NoErr(t, err, "a confirmation for the topic")
 	for _, bad := range []string{
 		"https://sns.ap-southeast-1.amazonaws.com/?Action=ConfirmSubscription&TopicArn=arn:aws:sns:ap-southeast-1:111111111111:x&Token=t",
 		"https://sns.ap-southeast-1.amazonaws.com/?Action=Unsubscribe&TopicArn=" + url.QueryEscape(snsTestTopic) + "&Token=t",

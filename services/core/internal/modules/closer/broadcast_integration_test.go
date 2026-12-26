@@ -13,12 +13,12 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (h *harness) recipients(t *testing.T, id uuid.UUID) map[uuid.UUID]closer.Recipient {
 	t.Helper()
-	rec := h.env.Do(t, "GET", "/v1/closer/broadcasts/"+id.String()+"/recipients?limit=200", h.env.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, 200)
+	rec := h.env.Expect(t, "GET", "/v1/closer/broadcasts/"+id.String()+"/recipients?limit=200", h.env.Token(t, "viewer"), nil, 200)
 	out := map[uuid.UUID]closer.Recipient{}
 	for _, r := range testkit.JSON[struct{ Data []closer.Recipient }](t, rec).Data {
 		out[r.ContactID] = r
@@ -71,8 +71,7 @@ func TestBroadcastRespectsConsentAndWindowRules(t *testing.T) {
 	if rec := h.env.Do(t, "POST", "/v1/closer/broadcasts/"+b.ID.String()+"/send", h.env.Token(t, "viewer"), nil); rec.Code != 403 {
 		t.Fatalf("viewer sent a broadcast: %d", rec.Code)
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/broadcasts/"+b.ID.String()+"/send", mk, nil)
-	testkit.Status(t, rec, 202)
+	h.env.Expect(t, "POST", "/v1/closer/broadcasts/"+b.ID.String()+"/send", mk, nil, 202)
 	if rec := h.env.Do(t, "POST", "/v1/closer/broadcasts/"+b.ID.String()+"/send", mk, nil); rec.Code != 409 {
 		t.Fatalf("second send: %d", rec.Code)
 	}
@@ -96,9 +95,8 @@ func TestBroadcastRespectsConsentAndWindowRules(t *testing.T) {
 		"audience": map[string]any{"kind": "contacts", "contact_ids": []uuid.UUID{c1, c3}}, "channel": "any",
 		"template_name": "winter_promo", "template_params": []string{"Fleece Hoodie"}, "body": "Winter promo"})
 	b2 := testkit.StatusJSON[closer.Broadcast](t, rec, 201)
-	if _, err := h.action(t, closer.ActionBroadcast, map[string]any{"broadcast_id": b2.ID}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.action(t, closer.ActionBroadcast, map[string]any{"broadcast_id": b2.ID})
+	must.NoErr(t, err)
 	h.env.RunJobs(t)
 	rs = h.recipients(t, b2.ID)
 	if reason(rs[c3]) != "sent" || reason(rs[c1]) != "skipped:outside_window" {
@@ -110,17 +108,14 @@ func TestBroadcastRespectsConsentAndWindowRules(t *testing.T) {
 	}
 	// flag off: no sending
 	tid := h.env.Tenant
-	if err := h.env.Deps.Flags.Set(h.ctx, &tid, closer.FlagBroadcasts, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &tid, closer.FlagBroadcasts, false, "test"))
 	rec = h.env.Do(t, "POST", "/v1/closer/broadcasts", mk, map[string]any{"name": "Off", "audience": map[string]any{"kind": "contacts",
 		"contact_ids": []uuid.UUID{c1}}, "body": "x"})
 	b3 := testkit.StatusJSON[closer.Broadcast](t, rec, 201)
 	if rec := h.env.Do(t, "POST", "/v1/closer/broadcasts/"+b3.ID.String()+"/send", mk, nil); rec.Code != 403 {
 		t.Fatalf("send with flag off: %d", rec.Code)
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/broadcasts/"+b3.ID.String()+"/cancel", mk, nil)
-	testkit.Status(t, rec, 200)
+	h.env.Expect(t, "POST", "/v1/closer/broadcasts/"+b3.ID.String()+"/cancel", mk, nil, 200)
 	rec = h.env.Do(t, "GET", "/v1/closer/broadcasts?limit=10", h.env.Token(t, "viewer"), nil)
 	if l := testkit.JSON[struct{ Data []closer.Broadcast }](t, rec).Data; len(l) != 3 {
 		t.Fatalf("broadcast list: %d", len(l))
@@ -222,21 +217,15 @@ func TestSeedIsIdempotent(t *testing.T) {
 				(SELECT count(*) FROM closer.quick_replies), (SELECT count(*) FROM closer.broadcasts), (SELECT count(*) FROM closer.channel_accounts)`).
 				Scan(&convs, &msgs, &qrs, &bcs, &accts)
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return
 	}
-	if err := seeder.Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(h.ctx, h.env.Deps, h.env.Tenant))
 	c1, m1, q1, b1, a1 := count()
 	if c1 < 12 || m1 < 40 || q1 < 8 || b1 != 1 || a1 != 3 {
 		t.Fatalf("seed: conversations=%d messages=%d quick_replies=%d broadcasts=%d accounts=%d", c1, m1, q1, b1, a1)
 	}
-	if err := seeder.Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(h.ctx, h.env.Deps, h.env.Tenant))
 	if c2, m2, q2, b2, a2 := count(); c2 != c1 || m2 != m1 || q2 != q1 || b2 != b1 || a2 != a1 {
 		t.Fatalf("second seed changed counts: %d/%d/%d/%d/%d", c2, m2, q2, b2, a2)
 	}

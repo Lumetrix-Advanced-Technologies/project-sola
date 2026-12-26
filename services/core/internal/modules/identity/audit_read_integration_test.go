@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type auditPage struct {
@@ -34,11 +35,9 @@ func TestWorkspaceActivityLog(t *testing.T) {
 	key := testkit.JSON[identity.CreatedKey](t, env.Do(t, "POST", "/v1/identity/api-keys", owner.AccessToken, map[string]any{"name": "reporting", "roles": []string{"admin"}}))
 	testkit.Status(t, env.Do(t, "DELETE", "/v1/identity/api-keys/"+key.APIKey.ID.String(), owner.AccessToken, nil), 204)
 	// a support read by an operator, as ops records it: a platform_admin actor with a name, a client address and a payload
-	if err := env.Deps.Audit.RecordStandalone(ctx, audit.Entry{TenantID: &dhaka, Actor: audit.Actor{Type: audit.ActorPlatformAdmin, ID: uuid.New().String(), Name: "Ops Lead"},
+	must.NoErr(t, env.Deps.Audit.RecordStandalone(ctx, audit.Entry{TenantID: &dhaka, Actor: audit.Actor{Type: audit.ActorPlatformAdmin, ID: uuid.New().String(), Name: "Ops Lead"},
 		Action: "ops.tenant.data_viewed", Resource: "platform.audit_log", IP: "203.0.113.9", RequestID: "req-support-1",
-		After: map[string]any{"reason": "ticket 42", "email": "secret-payload@dhakathreads.test"}}); err != nil {
-		t.Fatal(err)
-	}
+		After: map[string]any{"reason": "ticket 42", "email": "secret-payload@dhakathreads.test"}}))
 	// another workspace with rows of its own
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Chittagong Crafts", "slug": "ctg-crafts",
 		"email": "founder@ctg.test", "password": "long-enough-pass", "name": "Founder"})

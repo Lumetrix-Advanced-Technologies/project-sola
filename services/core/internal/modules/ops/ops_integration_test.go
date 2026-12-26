@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestAuthzNonAdminForbidden(t *testing.T) {
@@ -168,9 +169,7 @@ func TestSecretMaskingRoundTrip(t *testing.T) {
 	gv.Tenant["greeting"] = "assalamu alaikum"
 	h.do(t, "PUT", path, h.admin, map[string]any{"values": gv.Tenant}, http.StatusOK)
 	layer, err := h.Deps.Settings.Get(context.Background(), &h.Tenant, "probe")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if layer["api_key"] != probeSecret || layer["greeting"] != "assalamu alaikum" {
 		t.Fatalf("stored layer = %v", layer)
 	}
@@ -484,31 +483,24 @@ func TestAuditRetentionPrunes(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	owner, err := db.Open(ctx, testkit.URL(h.DB), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owner.Close()
 	// The database applies its 7-year floor with its own now(), ops its cutoff with the service clock: run the clock at
 	// the database's time, or the fixed test epoch drifts from it and the "inside the floor" row below ages out of it.
 	var now time.Time
-	if err := owner.Pool().QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.Pool().QueryRow(ctx, `SELECT now()`).Scan(&now))
 	h.Clock.Set(now)
 	h.admin = h.adminToken(t, h.adminID, "ops@owletly.local") // issued at the new time
 	insert := func(action string, at time.Time) {
 		t.Helper()
-		if _, err := owner.Pool().Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES ($1, 'system', $2, $3)`,
-			ids.New(), action, at); err != nil {
-			t.Fatal(err)
-		}
+		_, err := owner.Pool().Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES ($1, 'system', $2, $3)`,
+			ids.New(), action, at)
+		must.NoErr(t, err)
 	}
 	countTest := func() (old, recent int) {
 		t.Helper()
-		if err := owner.Pool().QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'test.old'), count(*) FILTER (WHERE action = 'test.recent')
-			FROM platform.audit_log`).Scan(&old, &recent); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.Pool().QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'test.old'), count(*) FILTER (WHERE action = 'test.recent')
+			FROM platform.audit_log`).Scan(&old, &recent))
 		return old, recent
 	}
 	insert("test.old", now.AddDate(-8, 0, 0))
@@ -531,9 +523,8 @@ func TestAuditRetentionPrunes(t *testing.T) {
 	}
 	// the daily job prunes too
 	insert("test.old", now.AddDate(-9, 0, 0))
-	if _, err := h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: ops.JobAuditRetention}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: ops.JobAuditRetention})
+	must.NoErr(t, err)
 	if n := h.RunJobs(t, ops.JobAuditRetention); n != 1 {
 		t.Fatalf("retention job runs = %d", n)
 	}
@@ -567,15 +558,12 @@ func TestAuditRetentionGaugeFollowsCommit(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	owner, err := db.Open(ctx, testkit.URL(h.DB), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owner.Close()
 	exec := func(sql string, args ...any) {
 		t.Helper()
-		if _, err := owner.Pool().Exec(ctx, sql, args...); err != nil {
-			t.Fatal(err)
-		}
+		_, err := owner.Pool().Exec(ctx, sql, args...)
+		must.NoErr(t, err)
 	}
 	gauge := func() float64 {
 		t.Helper()
@@ -590,9 +578,7 @@ func TestAuditRetentionGaugeFollowsCommit(t *testing.T) {
 	old := func() int {
 		t.Helper()
 		var n int
-		if err := owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action = 'test.old'`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action = 'test.old'`).Scan(&n))
 		return n
 	}
 	const path = "/ops/v1/modules/ops/actions/ops.enforce_audit_retention"
@@ -632,14 +618,12 @@ func TestAuditRetentionGaugeFollowsCommit(t *testing.T) {
 func TestStoredShortAuditRetentionIsRaised(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	if err := h.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data, updated_by, updated_at)
 			VALUES ('ops', NULL, '{"audit_retention_days": 730, "maintenance_retry_after_seconds": 120}'::jsonb, 'older build', now())
 			ON CONFLICT ON CONSTRAINT module_settings_scope_uq DO UPDATE SET data = EXCLUDED.data`)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	h.Deps.Settings.Invalidate(ops.ModuleID)
 	// the stored layer the migration repairs: no write of the ops layer passes while it holds 730
 	if p := asProblem(t, h.do(t, "PUT", "/ops/v1/maintenance", h.admin, map[string]any{"enabled": true}, http.StatusUnprocessableEntity)); p.Code != "settings_invalid" {
@@ -647,11 +631,9 @@ func TestStoredShortAuditRetentionIsRaised(t *testing.T) {
 	}
 	raise := func() (n int) {
 		t.Helper()
-		if err := h.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, h.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT ops.raise_audit_retention_floor()`).Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		h.Deps.Settings.Invalidate(ops.ModuleID)
 		return n
 	}
@@ -674,13 +656,11 @@ func TestStoredShortAuditRetentionIsRaised(t *testing.T) {
 		t.Fatalf("settings after the migration: global %v, effective %v", sv.Global, sv.Effective["audit_retention_days"])
 	}
 	var audits int
-	if err := h.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action = 'ops.settings.audit_retention_raised'
 			AND resource_id = 'ops:global' AND (before ->> 'audit_retention_days')::int = 730
 			AND (after ->> 'audit_retention_days')::int = $1`, ops.AuditRetentionFloorDays).Scan(&audits)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if audits != 1 {
 		t.Fatalf("the old value is in the audit log %d times, want 1", audits)
 	}

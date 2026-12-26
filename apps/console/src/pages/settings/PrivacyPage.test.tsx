@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, me, renderAt } from '../../modules/payments/test/harness'
+import { fakeApi, me, renderAt } from '../../test/harness'
 import { Component as PrivacyPage } from './PrivacyPage'
 
 beforeEach(() => {

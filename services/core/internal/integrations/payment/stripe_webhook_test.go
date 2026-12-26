@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- webhooks ---------------------------------------------------------------------------------------------------
@@ -22,9 +23,7 @@ func stripeEvent(t *testing.T, id, typ, account string, obj any) []byte {
 		ev["account"] = account
 	}
 	b, err := json.Marshal(ev)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return b
 }
 

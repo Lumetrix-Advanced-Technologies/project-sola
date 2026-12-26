@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Event payloads must use the purpose enum of kb/architecture/event-catalog.md §3.7 ("order" | "advance_fee" |
@@ -320,38 +321,30 @@ func TestReviewRLSOnEveryCheckoutTable(t *testing.T) {
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(tables) < 2 {
 		t.Fatalf("tables = %v", tables)
 	}
 	other := testkit.NewTenant(t, h.env.DB)
 	for _, tbl := range tables {
 		var mine, theirs int
-		if err := h.env.DB.InTenantReadTx(ctx, h.tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, h.tenant, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT count(*) FROM checkout.`+pgx.Identifier{tbl}.Sanitize()).Scan(&mine)
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.env.DB.InTenantReadTx(ctx, other, func(tx pgx.Tx) error {
+		}))
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, other, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT count(*) FROM checkout.`+pgx.Identifier{tbl}.Sanitize()).Scan(&theirs)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if mine == 0 || theirs != 0 {
 			t.Errorf("checkout.%s: owner sees %d rows, another tenant sees %d", tbl, mine, theirs)
 		}
 		// and cannot write into the owner's rows either
-		if err := h.env.DB.InTenantTx(ctx, other, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantTx(ctx, other, func(tx pgx.Tx) error {
 			ct, err := tx.Exec(ctx, `UPDATE checkout.`+pgx.Identifier{tbl}.Sanitize()+` SET tenant_id = tenant_id`)
 			if err == nil && ct.RowsAffected() != 0 {
 				t.Errorf("checkout.%s: another tenant updated %d rows", tbl, ct.RowsAffected())
 			}
 			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 }
 

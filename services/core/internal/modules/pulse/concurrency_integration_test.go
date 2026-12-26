@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // handlers returns the subscription handlers by type so tests can deliver events concurrently, the way a JetStream
@@ -34,9 +35,7 @@ func (h *harness) handlers() map[string]func(context.Context, events.Event) erro
 func (h *harness) event(typ, subject string, data any, at time.Time) events.Event {
 	h.t.Helper()
 	e, err := events.New(h.tid, typ, subject, data)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	e.OccurredAt = at.UTC()
 	return e
 }
@@ -290,9 +289,8 @@ func TestLateTouchAndRebuildLockOneOrderPerTransaction(t *testing.T) {
 			t.Fatalf("order %d after the late touch: %+v / %+v", i, e.Attribution, e)
 		}
 	}
-	if _, err := h.runAction("pulse.rebuild_economics", map[string]any{"from": h.day(5), "to": h.day(0)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAction("pulse.rebuild_economics", map[string]any{"from": h.day(5), "to": h.day(0)})
+	must.NoErr(t, err)
 	locks.assertGlobalOrder(t, 4)
 	var alloc int64
 	for _, o := range append(os, other) {

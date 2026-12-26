@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // apiKeyAuthn answers an API-key principal for the test key and defers everything else to the JWT fallback.
@@ -111,9 +112,7 @@ func TestMessagingPolicyOutsideTheWindow(t *testing.T) {
 	}
 	// another module's notice through the Messenger port: automated, refused
 	port, err := ports.Get[contracts.Messenger](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := port.SendToContact(h.ctx, tid, *ms.ContactID, "", contracts.Message{Text: "Your parcel is near", IdempotencyKey: "shield:x"}); !apperr.HasCode(err, "outside_messaging_window") {
 		t.Fatalf("automated port notice outside 24 h: %v", err)
 	}
@@ -130,9 +129,7 @@ func TestMessagingPolicyOutsideTheWindow(t *testing.T) {
 	if rec.Code != 422 || !strings.Contains(rec.Body.String(), "template") {
 		t.Fatalf("whatsapp free text outside 24 h: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/messages", sales,
-		map[string]any{"template_name": "order_followup", "template_params": []string{"Karim"}})
-	testkit.Status(t, rec, 201)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/messages", sales, map[string]any{"template_name": "order_followup", "template_params": []string{"Karim"}}, 201)
 	if got := len(h.hubSim(t, "messenger").Sent()) - sentBefore; got != 2 { // the API key's in-window reply + HUMAN_AGENT
 		t.Fatalf("messenger sends: %d", got)
 	}

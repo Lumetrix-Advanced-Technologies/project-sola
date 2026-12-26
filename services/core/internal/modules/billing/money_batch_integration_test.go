@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Money review of the alpha's phases 1-2 (2026-12-08). Each test fails before its fix.
@@ -68,9 +69,7 @@ func TestUpgradeUnpaidAtRenewalNeverAddsToTheNewPeriod(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.s.applyInvoicePaid(h.ctx, h.mustSettings(), other, up.Invoice.ID, "TRX-LATE-1", "PAY-LATE-1", "payment", payment.NameBkash); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.applyInvoicePaid(h.ctx, h.mustSettings(), other, up.Invoice.ID, "TRX-LATE-1", "PAY-LATE-1", "payment", payment.NameBkash))
 	if _, ok := h.items(other)["pulse"]; ok {
 		t.Fatal("a late upgrade payment added pulse to the renewed period")
 	}
@@ -83,9 +82,7 @@ func TestUpgradeUnpaidAtRenewalNeverAddsToTheNewPeriod(t *testing.T) {
 func (h *harness) mustSettings() Settings {
 	h.t.Helper()
 	cfg, err := h.s.settings(h.ctx)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return cfg
 }
 
@@ -150,9 +147,7 @@ func TestDeclinedCardRailChangeCanBeRetried(t *testing.T) {
 func (h *harness) catalogWith(edit func(modules []any, bundles []any) ([]any, []any)) {
 	h.t.Helper()
 	cur, err := h.env.Deps.Settings.Get(h.ctx, nil, ModuleID)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	cat, ok := cur["catalog"].(map[string]any)
 	if !ok {
 		cat = catalogDefaults()
@@ -287,13 +282,11 @@ func TestMonthCloseRefusesLastMonthsRates(t *testing.T) {
 	}
 	// an operator enters the month's rate by hand: it closes
 	for _, in := range []string{`{"from_currency":"AUD","to_currency":"BDT","rate":"80.1","as_of":"` + time.Date(now.Year(), now.Month()+1, 20, 0, 0, 0, 0, time.UTC).Format(time.DateOnly) + `","source":"manual","note":"RBA and BB sites, by hand"}`} {
-		if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetFXRate, nil, in)); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.mod.RunAction(h.ctx, actionCall(ActionSetFXRate, nil, in))
+		must.NoErr(t, err)
 	}
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"`+nextMonth+`"}`)); err != nil {
-		t.Fatalf("close with the month's own rate: %v", err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"`+nextMonth+`"}`))
+	must.NoErr(t, err, "close with the month's own rate")
 	// a rate a person approved FOR the month, published a few days before it (fetchFX's grace), is the month's own
 	third := time.Date(now.Year(), now.Month()+2, 10, 0, 0, 0, 0, syd)
 	h.env.Clock.Set(third)
@@ -302,15 +295,12 @@ func TestMonthCloseRefusesLastMonthsRates(t *testing.T) {
 	early := time.Date(now.Year(), now.Month()+2, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -3)
 	h.s.fxSrc = stubFX{aud: publishedRate{Rate: aud, AsOf: early, Source: srcRBA}, bdt: publishedRate{Rate: bdt, AsOf: early, Source: srcBB}}
 	h.env.Clock.Set(time.Date(now.Year(), now.Month()+3, 2, 0, 0, 0, 0, syd))
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionFetchFXRates, nil, `{"month":"`+thirdMonth+`"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionReviewFXRates, nil, `{"month":"`+thirdMonth+`","decision":"approve"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"`+thirdMonth+`"}`)); err != nil {
-		t.Fatalf("close with the rate approved for the month: %v", err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionFetchFXRates, nil, `{"month":"`+thirdMonth+`"}`))
+	must.NoErr(t, err)
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionReviewFXRates, nil, `{"month":"`+thirdMonth+`","decision":"approve"}`))
+	must.NoErr(t, err)
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"`+thirdMonth+`"}`))
+	must.NoErr(t, err, "close with the rate approved for the month")
 	_ = uuid.Nil
 }
 
@@ -329,14 +319,10 @@ func TestVoidsReverseInTheMonthVoided(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	report := func(from, to time.Time) contracts.RevenueFigures {
 		rep, err := b.Revenue(h.ctx, contracts.RevenueQuery{From: from, To: to})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !rep.Reconciliation.Balanced {
 			t.Fatalf("unbalanced %v", rep.Reconciliation.Mismatches)
 		}
@@ -354,9 +340,8 @@ func TestVoidsReverseInTheMonthVoided(t *testing.T) {
 	other := h.tenant("BD", "BDT")
 	co2 := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(other), map[string]any{"plan_code": "closer"}))
 	h.env.Clock.Set(time.Date(2026, 12, 4, 12, 0, 0, 0, dhaka))
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionVoidInvoice, &other, `{"invoice_id":"`+co2.Invoice.ID.String()+`","reason":"mistake"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionVoidInvoice, &other, `{"invoice_id":"`+co2.Invoice.ID.String()+`","reason":"mistake"}`))
+	must.NoErr(t, err)
 	dec = report(time.Date(2026, 12, 1, 0, 0, 0, 0, dhaka), time.Date(2027, 1, 1, 0, 0, 0, 0, dhaka))
 	if dec.InvoicedMinor != 0 || dec.VoidedMinor != amount || dec.Voids != 1 {
 		t.Fatalf("a same-month void counted: %+v", dec)

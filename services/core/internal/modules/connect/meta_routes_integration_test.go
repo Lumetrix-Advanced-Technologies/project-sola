@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Meta connect through owletly connect → Apps & channels (/v1/connect/meta, ADR-0025 §4): authorization of every
@@ -23,9 +24,7 @@ import (
 func metaConsent(t *testing.T, env *testkit.Env, consentURL string, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	u, err := url.Parse(consentURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	method, path := "GET", u.Path+"?"+u.RawQuery
 	var req *http.Request
 	if form == nil {
@@ -72,9 +71,7 @@ func TestConnectMetaRoutes(t *testing.T) {
 	}
 	testkit.Status(t, metaConsent(t, env, st.ConsentURL, nil), 200)
 	ten, err := env.Deps.Platform.Tenancy.GetTenant(t.Context(), env.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w := channel.SimulatedMetaWorld(env.Tenant.String(), ten.Name)
 	rec := metaConsent(t, env, st.ConsentURL, url.Values{"state": {st.State}, "decision": {"allow"}, "page_ids": {w.Pages[0].ID}, "ig_ids": {w.Pages[0].Instagram.ID}})
 	testkit.Status(t, rec, 303)
@@ -93,8 +90,7 @@ func TestConnectMetaRoutes(t *testing.T) {
 			page = a
 		}
 	}
-	status := env.Do(t, "GET", "/v1/connect/meta", viewer, nil)
-	testkit.Status(t, status, 200)
+	status := env.Expect(t, "GET", "/v1/connect/meta", viewer, nil, 200)
 	if strings.Contains(status.Body.String(), "SIMPAGE") || strings.Contains(status.Body.String(), "SIMLONG") || !strings.Contains(status.Body.String(), page.ID.String()) {
 		t.Fatalf("status %s", status.Body.String())
 	}

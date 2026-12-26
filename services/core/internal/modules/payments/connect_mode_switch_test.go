@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-1005: a merchant onboarded while the platform Stripe keys were in test mode keeps a connected account that
@@ -50,12 +51,10 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 	}
 	row := func(t *testing.T, h *harness, au uuid.UUID) (mode, lastError string, updated time.Time) {
 		t.Helper()
-		if err := h.env.DB.InTenantReadTx(h.ctx, au, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, au, func(tx pgx.Tx) error {
 			return tx.QueryRow(h.ctx, `SELECT mode, coalesce(last_error, ''), updated_at FROM payments.provider_accounts WHERE provider = 'stripe'`).
 				Scan(&mode, &lastError, &updated)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return mode, lastError, updated
 	}
 	rail := func(t *testing.T, h *harness, tok string) payments.ProviderView {

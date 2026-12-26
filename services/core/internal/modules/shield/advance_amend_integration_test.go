@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // latestAdvances returns the order's advances by attempt: the first and the latest, and how many there are.
@@ -57,9 +58,7 @@ func (h *payHarness) amend(t *testing.T, o contracts.OrderSnapshot, change func(
 func (h *payHarness) amendAs(t *testing.T, o contracts.OrderSnapshot, changed []string, withTotals bool, change func(*contracts.OrderSnapshot)) {
 	t.Helper()
 	cur, err := h.orders.GetOrder(h.ctx, h.env.Tenant, o.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before := cur.Totals.Total.Minor
 	change(&cur)
 	cur.Version++

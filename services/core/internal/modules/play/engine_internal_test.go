@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // anyContact answers GetContact for any id (the internal tests do not care who the customer is).
@@ -45,17 +46,13 @@ func (e internalEnv) liveWheel(t *testing.T, plays int) (Campaign, Link, string)
 		{Label: "Free delivery", Type: PrizeFreeDelivery, Weight: 20},
 		{Label: "Try again", Type: PrizeNothing, Weight: 25},
 	}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if c, err = e.svc.Transition(ctx, tid, c.ID, ActionActivate); err != nil {
 		t.Fatal(err)
 	}
 	contact := ids.New()
 	issued, err := e.svc.IssueLink(ctx, tid, c.ID, IssueLinkInput{ContactID: &contact}, ViaAPI, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return c, Link{ID: issued.ID}, issued.Token
 }
 
@@ -114,9 +111,7 @@ func TestFailedPlayLeavesNoTrace(t *testing.T) {
 			}
 			return tx.QueryRow(ctx, `SELECT COALESCE(sum(awarded_count),0) FROM play.prizes WHERE campaign_id=$1`, c.ID).Scan(&awarded)
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return
 	}
 	if p, v, l, s, a := counts(); p+v+l+a != 0 || s != 0 {
@@ -147,9 +142,7 @@ func TestSimulationAndPlayShareTheSelectionCode(t *testing.T) {
 	i := 0
 	next := func(n int64) (int64, error) { r := rolls[i%len(rolls)]; i++; return r, nil }
 	res, err := e.svc.simulate(ctx, e.env.Tenant, c.ID, len(rolls), false, next)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wins := map[string]int{}
 	for _, r := range res.Rows {
 		wins[r.Label] = r.Wins

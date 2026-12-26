@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // pastedGraph is a Graph fake for the Send API alone: it records the bearer token of every send.
@@ -93,17 +94,14 @@ func TestMetaPastedTokenFallbackRefusedInLive(t *testing.T) {
 	if r := testkit.StatusJSON[closer.HookResult](t, rec, 200); r.Stored != 1 {
 		t.Fatalf("hook %+v", r)
 	}
-	convs := testkit.JSON[struct {
-		Data []closer.Conversation `json:"data"`
-	}](t, h.env.Do(t, "GET", "/v1/closer/conversations", h.env.Token(t, "viewer"), nil)).Data
+	convs := testkit.Data[closer.Conversation](t, h.env.Do(t, "GET", "/v1/closer/conversations", h.env.Token(t, "viewer"), nil))
 	if len(convs) != 1 {
 		t.Fatalf("conversations %+v", convs)
 	}
 	msgs := "/v1/closer/conversations/" + convs[0].ID.String() + "/messages"
 
 	// the flag is off (default): the reply is refused, stored as failed, and the pasted token never reaches Graph
-	rec = h.env.Do(t, "POST", msgs, h.env.Token(t, "sales"), map[string]any{"text": "Ji, ache!"})
-	testkit.Status(t, rec, http.StatusBadGateway)
+	rec = h.env.Expect(t, "POST", msgs, h.env.Token(t, "sales"), map[string]any{"text": "Ji, ache!"}, http.StatusBadGateway)
 	var refused struct {
 		Code    string         `json:"code"`
 		Message closer.Message `json:"message"`
@@ -136,11 +134,8 @@ func TestMetaPastedTokenFallbackRefusedInLive(t *testing.T) {
 	}
 
 	// the operator allows the developer fallback for this workspace: the send goes out with the pasted token
-	if err := h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagPastedTokenFallback, true, "test"); err != nil {
-		t.Fatal(err)
-	}
-	rec = h.env.Do(t, "POST", msgs, h.env.Token(t, "sales"), map[string]any{"text": "Ji, ache!", "idempotency_key": "second"})
-	testkit.Status(t, rec, 201)
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagPastedTokenFallback, true, "test"))
+	h.env.Expect(t, "POST", msgs, h.env.Token(t, "sales"), map[string]any{"text": "Ji, ache!", "idempotency_key": "second"}, 201)
 	if got := f.sends(); len(got) != 1 || got[0] != pasted {
 		t.Fatalf("Graph sends %v", got)
 	}
@@ -151,9 +146,8 @@ func TestMetaPastedTokenFallbackRefusedInLive(t *testing.T) {
 
 	// another workspace without any pasted token is not listed; the global layer is reported when it holds one
 	other := testkit.NewTenant(t, h.env.DB)
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &other, "closer", map[string]any{"autopilot_default": false}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, &other, "closer", map[string]any{"autopilot_default": false}, "test")
+	must.NoErr(t, err)
 	_, pt = pastedTokenHealth(t, h)
 	if len(pt["workspaces"].([]any)) != 1 {
 		t.Fatalf("workspaces %+v", pt["workspaces"])
@@ -165,8 +159,7 @@ func TestMetaPastedTokenFallbackRefusedInLive(t *testing.T) {
 
 	// no pasted token and no asset, fallback allowed or not: the account is not connected
 	h.setSettings(t, map[string]any{"meta_page_access_token": ""})
-	rec = h.env.Do(t, "POST", msgs, h.env.Token(t, "sales"), map[string]any{"text": "Ji!", "idempotency_key": "third"})
-	testkit.Status(t, rec, http.StatusBadGateway)
+	rec = h.env.Expect(t, "POST", msgs, h.env.Token(t, "sales"), map[string]any{"text": "Ji!", "idempotency_key": "third"}, http.StatusBadGateway)
 	if err := json.Unmarshal(rec.Body.Bytes(), &refused); err != nil || refused.Code != closer.CodeChannelNotConnected {
 		t.Fatalf("not connected %s %v", rec.Body.String(), err)
 	}
@@ -207,8 +200,6 @@ func TestMetaPastedTokenFlagDefaultsOff(t *testing.T) {
 func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return b
 }

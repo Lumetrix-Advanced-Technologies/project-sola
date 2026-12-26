@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // D-1676 / CRED-2: Owletly's Meta app secret comes from the server environment only. The settings schema refuses the
@@ -26,7 +27,6 @@ func TestPlatformMetaSecretRefusedBySchema(t *testing.T) {
 			t.Fatalf("layer %v accepted %v: %v", layer, values, err)
 		}
 	}
-	if _, err := h.env.Deps.Settings.Set(ctx, &tid, pulse.ModuleID, map[string]any{"meta_ads_access_token": "EAAB-workspace-token-fixture"}, "test"); err != nil {
-		t.Fatalf("the workspace ads token is refused too: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(ctx, &tid, pulse.ModuleID, map[string]any{"meta_ads_access_token": "EAAB-workspace-token-fixture"}, "test")
+	must.NoErr(t, err, "the workspace ads token is refused too")
 }

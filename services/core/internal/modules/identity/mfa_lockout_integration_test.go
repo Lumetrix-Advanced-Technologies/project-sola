@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type fakeNotifier struct{ sent []contracts.Notice }
@@ -62,12 +63,10 @@ func TestTwoStepLoginLocksAfterRepeatedWrongCodes(t *testing.T) {
 	}
 	failures := func() (n int, locked bool) {
 		t.Helper()
-		if err := env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 			return tx.QueryRow(context.Background(), `SELECT mfa_failures, mfa_locked_until IS NOT NULL AND mfa_locked_until > $2
 				FROM identity.users WHERE id=$1`, uid, env.Clock.Now()).Scan(&n, &locked)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return n, locked
 	}
 
@@ -128,9 +127,8 @@ func TestTwoStepLoginLocksAfterRepeatedWrongCodes(t *testing.T) {
 	if _, locked := failures(); !locked {
 		t.Fatal("not locked again")
 	}
-	if _, err := invoke(t, env, identity.ActionResetTwoStep, map[string]string{"email": email}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := invoke(t, env, identity.ActionResetTwoStep, map[string]string{"email": email})
+	must.NoErr(t, err)
 	if n, locked := failures(); n != 0 || locked {
 		t.Fatalf("after the reset: %d failures, locked %v", n, locked)
 	}
@@ -144,9 +142,7 @@ func tokenBeforeLock(t *testing.T, env *testkit.Env, email string) string {
 	t.Helper()
 	tok := "owletly_mfa_" + strings.Repeat("A", 43)
 	st, _ := json.Marshal(map[string]any{"u": userID(t, env, email), "e": env.Clock.Now().Add(5 * time.Minute)})
-	if err := env.Deps.Cache.Set(context.Background(), identity.ChallengeKey(tok), st, 5*time.Minute); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, env.Deps.Cache.Set(context.Background(), identity.ChallengeKey(tok), st, 5*time.Minute))
 	return tok
 }
 

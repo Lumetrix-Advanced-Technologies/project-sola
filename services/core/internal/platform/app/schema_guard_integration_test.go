@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/sysinfo"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -25,13 +26,9 @@ func TestOldProcessStepsAsideWhenTheSchemaIsNewer(t *testing.T) {
 	cfg := config.Default()
 	cfg.Env, cfg.DatabaseURL, cfg.KBDir = config.EnvTest, testkit.URL(database), ""
 	a, err := app.New(ctx, cfg, app.Options{Modules: mods, Role: app.RoleWorker, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer a.Close()
-	if err := a.Init(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, a.Init(ctx))
 	if rep := a.System.Check(ctx); rep.Components["schema"].Status != "ok" || rep.Status == sysinfo.StatusDown {
 		t.Fatalf("readiness of a current binary %+v", rep)
 	}
@@ -44,10 +41,9 @@ func TestOldProcessStepsAsideWhenTheSchemaIsNewer(t *testing.T) {
 
 	// the next release migrates the database while this (old) worker runs
 	owner := testkit.OwnerDB(t, database)
-	if _, err := owner.Pool().Exec(ctx, `INSERT INTO platform.schema_migrations (module, version, name, checksum, applied_at, duration_ms)
-		VALUES ('identity', 99, 'next_release', '', now(), 1)`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = owner.Pool().Exec(ctx, `INSERT INTO platform.schema_migrations (module, version, name, checksum, applied_at, duration_ms)
+		VALUES ('identity', 99, 'next_release', '', now(), 1)`)
+	must.NoErr(t, err)
 	select {
 	case err := <-done:
 		if err == nil || !strings.Contains(err.Error(), "newer than this binary") || !strings.Contains(err.Error(), "identity 0099_next_release") {

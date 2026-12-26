@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +13,7 @@ func lookup(m map[string]string) func(string) (string, bool) {
 
 func TestDefaultsAreValidDev(t *testing.T) {
 	c, err := FromLookup(lookup(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !c.IsDev() || !c.Simulated() || c.HTTPAddr != ":8080" || c.NATSURL != "" {
 		t.Fatalf("defaults %+v", c)
 	}
@@ -25,9 +24,7 @@ func TestParsing(t *testing.T) {
 		"OWLETLY_ENV": "TEST", "OWLETLY_CORS_ORIGINS": " http://a.test , http://b.test ,", "OWLETLY_WORKER_CONCURRENCY": "3",
 		"OWLETLY_SHUTDOWN_TIMEOUT": "5s", "OWLETLY_PUBLIC_BASE_URL": "https://pay.owletly.test/", "OWLETLY_INTEGRATIONS_MODE": "LIVE",
 	}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if c.Env != EnvTest || len(c.CORSOrigins) != 2 || c.CORSOrigins[1] != "http://b.test" || c.WorkerConcurrency != 3 ||
 		c.ShutdownTimeout != 5*time.Second || c.PublicBaseURL != "https://pay.owletly.test" || c.Simulated() {
 		t.Fatalf("%+v", c)
@@ -165,9 +162,7 @@ func TestCORSCredentialOriginsProdDefault(t *testing.T) {
 	m := prodEnv()
 	m["OWLETLY_ENV"] = "PROD"
 	c, err := FromLookup(lookup(m))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(c.CORSCredentialOrigins) != 0 {
 		t.Fatalf("prod default credential origins %v", c.CORSCredentialOrigins)
 	}
@@ -239,9 +234,8 @@ func TestProdSimulatorNeedsTheAlphaAcknowledgement(t *testing.T) {
 // The alpha acknowledgement never relaxes the secrets: every dev default is refused on prod + simulator too.
 func TestAlphaRefusesEveryDevDefault(t *testing.T) {
 	alpha := with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")
-	if _, err := FromLookup(lookup(alpha)); err != nil {
-		t.Fatalf("valid alpha configuration refused: %v", err)
-	}
+	_, err := FromLookup(lookup(alpha))
+	must.NoErr(t, err, "valid alpha configuration refused")
 	cases := map[string]map[string]string{
 		"OWLETLY_JWT_SECRET":        with(alpha, "OWLETLY_JWT_SECRET", DevJWTSecret),
 		"OWLETLY_PII_PEPPER":        with(alpha, "OWLETLY_PII_PEPPER", DevPIIPepper),
@@ -437,9 +431,7 @@ func TestConsoleBaseURL(t *testing.T) {
 // tests and a disposable rehearsal are exempt.
 func TestUnreachableURL(t *testing.T) {
 	alpha, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rehearsal := alpha
 	rehearsal.PublicBaseURL, rehearsal.PublicAPIURL = "https://pay.owletly.test:18443", "https://api.owletly.test:18443"
 	for _, tc := range []struct {
@@ -467,9 +459,7 @@ func TestUnreachableURL(t *testing.T) {
 func TestJWTSecretRing(t *testing.T) {
 	env := with(prodEnv(), "OWLETLY_JWT_SECRET", "k2:"+strings.Repeat("n", 40)+",k1:"+strings.Repeat("o", 40))
 	c, err := FromLookup(lookup(env))
-	if err != nil {
-		t.Fatalf("ring refused: %v", err)
-	}
+	must.NoErr(t, err, "ring refused")
 	if got := strings.Join(c.JWTKeyIDs(), ","); got != "k2,k1" {
 		t.Fatalf("key ids = %s", got)
 	}
@@ -542,9 +532,7 @@ func TestPIIPepperRing(t *testing.T) {
 func FromLookupMust(t *testing.T, env map[string]string) Config {
 	t.Helper()
 	c, err := FromLookup(lookup(env))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return c
 }
 

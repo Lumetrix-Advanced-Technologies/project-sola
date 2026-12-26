@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeInvoicing answers InvoiceForOrder from a map (what books would say about each order's invoice).
@@ -60,8 +61,7 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 	testkit.Status(t, rec, 404)
 
 	// blocked, with both reasons named
-	rec = env.Do(t, "POST", "/v1/crm/contacts/"+c.ID.String()+"/erase", owner, map[string]any{"reason": "called the shop"})
-	testkit.Status(t, rec, 409)
+	rec = env.Expect(t, "POST", "/v1/crm/contacts/"+c.ID.String()+"/erase", owner, map[string]any{"reason": "called the shop"}, 409)
 	if testkit.ProblemCode(rec) != "contact_in_use" {
 		t.Fatalf("code %s: %s", testkit.ProblemCode(rec), rec.Body)
 	}
@@ -73,9 +73,7 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 			Kind, Number, Status string
 		} `json:"blockers"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &prob))
 	if prob.OpenOrders != 1 || prob.UnpaidInvoice != 1 || len(prob.Blockers) != 2 || !strings.Contains(prob.Detail, "not finished") || !strings.Contains(prob.Detail, "not settled") {
 		t.Fatalf("blockers %+v", prob)
 	}
@@ -126,8 +124,6 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 	}
 	// a contact with no orders at all: the reason is bounded, then it goes at once
 	third := createContact(t, env, owner, map[string]any{"name": "No Books", "phone": "01711500079"})
-	rec = env.Do(t, "POST", "/v1/crm/contacts/"+third.ID.String()+"/erase", owner, map[string]any{"reason": strings.Repeat("x", 501)})
-	testkit.Status(t, rec, 400)
-	rec = env.Do(t, "POST", "/v1/crm/contacts/"+third.ID.String()+"/erase", owner, nil)
-	testkit.Status(t, rec, 200)
+	env.Expect(t, "POST", "/v1/crm/contacts/"+third.ID.String()+"/erase", owner, map[string]any{"reason": strings.Repeat("x", 501)}, 400)
+	env.Expect(t, "POST", "/v1/crm/contacts/"+third.ID.String()+"/erase", owner, nil, 200)
 }

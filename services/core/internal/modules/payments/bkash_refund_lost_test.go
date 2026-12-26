@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeBkashAPI is a bKash tokenized checkout (v1.2.0-beta shapes) that executes refunds and can lose their answers.
@@ -143,11 +144,10 @@ func newBkashTestHarness(t *testing.T, fake http.Handler, appKey string) (*harne
 	t.Cleanup(srv.Close)
 	h := liveWith(t, srv.Client())
 	bd := h.tenant(t, "BD")
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
+	_, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
 		"app_key": appKey, "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL,
-		"mode": "test"}}}, "ops"); err != nil {
-		t.Fatal(err)
-	}
+		"mode": "test"}}}, "ops")
+	must.NoErr(t, err)
 	h.enable(t, bd, "bkash")
 	return h, bd
 }
@@ -321,12 +321,10 @@ type refundRow struct {
 func onlyRefund(t *testing.T, h *harness, tenant, attemptID uuid.UUID) refundRow {
 	t.Helper()
 	var r refundRow
-	if err := h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT id, status, origin, coalesce(provider_refund_id, ''), sending_since FROM payments.refunds
 			WHERE attempt_id = $1`, attemptID).Scan(&r.id, &r.status, &r.origin, &r.ref, &r.sendingSince)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return r
 }
 
@@ -455,12 +453,10 @@ func TestStaleRefundClaimIsSentAgainToAnIdempotentProvider(t *testing.T) {
 	}
 	// a call that ended without its answer recorded (the process killed while Stripe answered) leaves its claim
 	claimed := h.env.Clock.Now().Add(-time.Minute)
-	if err := h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, au, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `UPDATE payments.refunds SET sending_since = $2 WHERE id = $1`, r.ID, claimed)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	stripeRefunds := func() (n int) {
 		for _, sr := range sim.Refunds() {
 			if sr.Amount.Minor == 2500 && sr.Amount.Currency == "AUD" {

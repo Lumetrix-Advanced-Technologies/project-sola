@@ -2,7 +2,8 @@
 
 > Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline); K6 (the splits, the
 > guards and the result, §10 and §11) 2026-12-26; F4 (the round-1 follow-ups, §12) 2026-12-26; F5 (the integration
-> defects R2's review found, §15) 2026-12-27; R3 (the console's pages, §16) 2026-12-27 · Decision: D-1695 (the
+> defects R2's review found, §15) 2026-12-27; R3 (the console's pages, §16) 2026-12-27; R4 (the test harnesses, the
+> new budgets and round 2's result, §17) 2026-12-27 · Decision: D-1695 (the
 > founder, 2026-12-22), [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on
 > `feat/beta-ai` (every beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`,
 > `apishape_source_test.go` (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6),
@@ -737,11 +738,11 @@ demo runbook and README (`capture.ts`, `records.ts`), connect's test list, the A
 
 | Guard | Where | Set at K6 |
 |---|---|---|
-| Code budget per area | `scripts/compaction/budget.sh loc` against `budget.txt`: scc's code lines of every area `measure.sh` prints (§4), each with and without its tests | the figures of §11; an area fails above its budget plus 2 %, and an area without a budget fails |
+| Code budget per area | `scripts/compaction/budget.sh loc` against `budget.txt`: scc's code lines of every area `measure.sh` prints (§4), each with and without its tests | the figures of §11; an area fails above its budget plus 2 %, and an area without a budget fails; lowered at R4 to round 2's figures (§17.4) |
 | File length | `budget.sh files`: every Go, TypeScript, JavaScript and Python file git tracks or would track, generated files, `testdata` and `tests/data` aside | 800 lines |
 | Line width | `budget.sh width`: the hand-written TypeScript and TSX lines of `apps` and `packages` wider than 240 columns (characters), generated files aside | added in R3 (§16.3): 318, the count at R3 (319 before it); it may only go down |
 | knip | `budget.sh knip` (`knip.json`) | exports 0, types 0, files 12, unlisted 23, dependencies 0, devDependencies 0 (the files and unlisted imports are entry points and imports knip does not see; `budget.txt` lists them); since F4 files 0 and unlisted 0 (§12) |
-| jscpd | `budget.sh jscpd` (`.jscpd.json`, per language as `finders.sh` counts) | TypeScript and TSX 225 clones, Go 916, Python 6 |
+| jscpd | `budget.sh jscpd` (`.jscpd.json`, per language as `finders.sh` counts) | TypeScript and TSX 225 clones, Go 916, Python 6; at R4 205, 491 and 6 (§17.4) |
 | golangci-lint | `/.golangci.yml`, the Go and voice jobs | `dupl` 150 tokens (its default); `gocyclo` over 128 outside the tests (the most complex function, billing's `PricingSettings.validate`, is 128; 154 functions outside the tests are over the default of 30) |
 | unused | `staticcheck -checks U1000` in the Go and voice jobs | 0 in both Go modules |
 | The generated SDK | `go run ./cmd/gen-sdk -check` and `TestGeneratedSDKIsCurrent` (K4, §9) | current |
@@ -1172,3 +1173,146 @@ The second review found no change in behaviour and no defect; it left three thin
    had and no longer follows the window until the page remounts. It did so before R3 too (only billing's copy observed
    again), so R3 kept it: the fix is `watch: table` at the three call sites of `useChartWidth`, a change in behaviour for
    a bug batch, reported for the logbook.
+
+## 17. Round 2: the test harnesses, the new budgets and the result (R4)
+
+R4 took the tests: the Go integration tests (327 `*_integration_test.go` files, 67,827 code lines before R4) and the
+console's test fixtures, then measured round 2 as a whole and lowered the budgets of §10.5 to what it left. No route,
+code, JSON key, setting, event, migration, permission or SDK type changed: `TestAPIShape` (the nine files),
+`TestAPIShapeAnswers`, `TestSeedData`, the SDK's `api-surface.txt` and `api-requests.txt`, the brain's `api_shape.json`
+and the gateway's `apishape.txt` are as they were. The UI kit's `api-surface.txt` lost the nine lines of five exports
+nothing used (§17.3), and one console behaviour changed on purpose, the bug of §16.4 point 3 (§17.3). No test was
+deleted or skipped and no assertion weakened: 2,441 test functions before, 2,442 after (the kit's own), every `t.Run`
+and every `Skip` as it was.
+
+### 17.1 The Go tests
+
+The module harnesses (`newHarness`, `setup`, `newWorld`, `newTestEnv` …) already held each module's database, tenant,
+tokens, fakes and wiring since round 1 and R1 (§13): what the tests still repeated was the lines around every call.
+
+| Kit | Where | What it replaces | Sites |
+|---|---|---|---|
+| `must.NoErr(t, err)`, `must.NoErr(t, err, "step")` | `platform/testkit/must` (imports only `testing`, so the platform's and the integrations' tests can use it too, like `tamper`) | `if err != nil { t.Fatal(err) }` and `if err != nil { t.Fatalf("step: %v", err) }`, in all their forms: `if err := f(); err != nil { … }` becomes `must.NoErr(t, f())`, and `if _, err := f(); err != nil { … }` becomes `_, err := f()` and `must.NoErr(t, err)` | 2,187 calls in 463 files |
+| `Env.Expect` (R1) | `platform/testkit/env.go` | `rec := env.Do(t, …)` followed by `testkit.Status(t, rec, want)` | 79 |
+| `testkit.Data[T](t, rec)` | `platform/testkit/env.go` | ``testkit.JSON[struct { Data []T `json:"data"` }](t, rec).Data``, the list of a list answer | 77 |
+| `Env.MergeSettings` (R1) | `platform/testkit/env.go` | closer's, shield's and pulse's own get, merge and set of their settings layer | 3 |
+
+The call sites moved by a codemod over the type-checked syntax tree (`golang.org/x/tools/go/packages`), not by hand,
+and only where the new line does exactly what the old ones did: the error is of the interface type `error` (a nil
+pointer of a concrete error type would be a non-nil `error` in `NoErr`), the test value is a `testing.TB` (or a field
+holding one, `h.t`), the message is `t.Fatal(err)` itself or a literal `"<step>: %v"` with no other verb (`NoErr`
+writes `t.Fatalf("%s: %v", step, err)`, the same text), no comment sits inside the replaced lines, and `NoErr` marks
+itself a helper, so the failure is reported at the same line. Where an `if _, err := …` became two statements, the `err`
+it declares must not change what a later line of the block reads: a later `err` that meant a variable of an outer
+scope keeps the site as it was, and an `err` already declared in the block is assigned only when every later read of
+it is a `must.NoErr` right after an assignment of it. `Expect` moved a pair only when its `Status` checked the same
+recorder with the same test value; where the recorder was read again it is still assigned, and where it was assigned
+again before any read, the assignment went (staticcheck's count is 20 before and after, none of them in a changed
+line). `go vet`, `gofmt` and the whole suite (`golock.sh test -p 2 -count=1 ./...`, with the test database) pass.
+
+Kept as they were: every check that says more than "no error" (`t.Fatalf("pay url %q: %v", payURL, err)`, a check of
+`rec.Code` with its own message: 284 of them, whose text names the scenario), and the scenario preludes. A survey of
+the first lines of every test found no prelude that a helper would make clearer: the most repeated are two lines
+(`h := newHarness(t)` and `tid := h.tenant("BD", "BDT")`, 32 tests), and jscpd at 40 tokens and 5 lines finds 2,177
+duplicated lines in all the Go tests, mostly such two- to four-line openings of scenarios that then differ. The
+modules' fakes of `contracts.Workspace` (twelve) and `contracts.Orders` (nine) were measured too: each answers what its
+own tests need (one country, a map of countries, a time zone, an error; values or pointers, sorted or not), so a shared
+fake would take about as many lines at the call sites as it saves in the fakes.
+
+### 17.2 The console's test fixtures
+
+* `src/test/harness.tsx`: the one harness of the console's page tests (`fakeAuth`, `me`, `fakeApi`, `renderAt`), which
+  `modules/connect/test/harness.tsx` and `modules/payments/test/harness.tsx` were two copies of (69 test and fixture
+  files import it now). It is connect's copy, whose `me` also answers `branch_ids` (null unless a test narrows the
+  session) and whose `fakeApi` also records the `credentials` of a call; the console reads the session's branches with
+  `branchScopeOf`, which treats an absent and a null `branch_ids` alike, so no page the payments copy served sees a
+  difference.
+* `OWNER` (every permission) lives in the harness; 28 test files and connect's page fixtures had their own copy.
+* `modules/sales/test/fixtures.ts`: `salesMeta(settings)`, the sales meta three tests wrote out in full (the order
+  branch, currency and international order tests).
+* The point-of-sale till's offline-queue test renders through the file's own `renderTill`, which it had copied inline.
+
+The rest of what jscpd finds in the console's tests (954 duplicated lines at 35 tokens) is pairs of record fixtures
+whose fields differ (a subscription with or without its next invoice, an advance paid by bKash or by Nagad): sharing
+them means a base fixture and a list of overrides per test, about as long as the copy.
+
+### 17.3 The two changes the batch was allowed
+
+* **The UI kit's unused exports.** `Divider`, `VisuallyHidden`, `CardFooter`, `OWL_STATES` and `resolveProduct` were
+  exported by `@owletly/ui` and imported by no workspace (a repository-wide search over `apps`, `packages`,
+  `integrations`, `deploy` and `kb`). They are deleted, a removal of unused surface: `api-surface.txt` lost their nine
+  lines (regenerated with `npm run api-surface -w @owletly/ui`, nothing else in it changed). The two tests that read
+  them keep their assertions: `brand.test.tsx` lists the owl's states itself and checks `PRODUCTS.play.id`, which is
+  what `resolveProduct('play')` returned; the override scan (`overrides.test.ts`) no longer lists `CardFooter` among the
+  components that own their display.
+* **The charts' width after the table view (the one change in behaviour, §16.4 point 3).** Checkout's and pulse's daily
+  charts and shield's refusal trend pass their table switch to `useChartWidth` (`watch: table`), as billing's token
+  chart did: after "Show as table" and back, the chart is a new element, and it is observed again, so it follows the
+  window instead of keeping the width it had until the page remounted. Regression test:
+  `apps/console/src/lib/chartWidth.test.tsx` (each of the three charts follows a resize after the table view; it fails
+  on the code before R4).
+
+### 17.4 The numbers
+
+R4 itself (`measure.sh`, before and after the batch):
+
+| Area | Before R4 | After R4 |
+|---|---|---|
+| Go `services/core` | 223,453 | 223,471 (+18: `testkit/must` and `testkit.Data`) |
+| Go `services/core` tests | 141,589 | 137,883 (−3,706, −2.6 %); the 327 integration test files 67,827 → 65,559 (−2,268, −3.3 %) |
+| TS `apps/console` tests | 17,463 | 17,353 (−110, with the chart test's 45 lines added) |
+| TS `packages/ui` | 6,315 | 6,289 (−26) |
+
+Round 2 (F4, R1, R2, F5, R3, R4) per area, from the tree round 1 left (§11, the merge `800a1c4`) to the tree after R4,
+with the K0 baseline of §5:
+
+| Area | K0 | After round 1 | After round 2 | Round 2 | Tests after round 1 | Tests after round 2 |
+|---|---|---|---|---|---|---|
+| Go `services/core` | 230,643 | 225,862 | 223,471 | −2,391 (−1.1 %) | 141,874 | 137,883 (−3,991) |
+| Go `services/telephony-gateway` | 2,861 | 2,859 | 2,859 | 0 | 2,116 | 2,116 |
+| TS `apps/console` | 85,231 | 83,242 | 81,672 | −1,570 (−1.9 %) | 17,235 | 17,353 (+118) |
+| TS `apps/ops` | 27,035 | 27,117 | 26,690 | −427 (−1.6 %) | 6,884 | 6,914 (+30) |
+| TS `packages/sdk` | 12,966 | 4,727 | 4,727 | 0 | 3,230 | 3,230 |
+| TS `apps/checkout` | 6,293 | 6,302 | 6,302 | 0 | 2,155 | 2,155 |
+| TS `packages/ui` | 6,088 | 6,255 | 6,289 | +34 (+0.5 %) | 2,846 | 2,899 (+53) |
+| TS `apps/demo` | 4,466 | 4,502 | 4,502 | 0 | 1,925 | 1,925 |
+| TS `apps/site` | 1,569 | 1,568 | 1,568 | 0 | 827 | 827 |
+| Python `services/brain` | 12,894 | 12,873 | 12,873 | 0 | 6,258 | 6,258 |
+
+By language, outside the tests: Go 233,504 (K0) → 228,721 (round 1) → 226,330; TypeScript 143,648 → 133,713 →
+131,750; Python 12,894 → 12,873 → 12,873. **In total 390,046 code lines outside the tests at K0, 375,307 after round 1
+and 370,953 after round 2: −4,354 in round 2 (−1.2 %), −19,093 against K0 (−4.9 %).** The tests: 179,230 at K0,
+185,350 after round 1, 181,560 after round 2 (−3,790 in round 2); with them 569,276 → 560,657 → 552,513 (−16,763
+against K0, −2.9 %).
+
+What the finders report after round 2, against §11's after K6:
+
+| Finder | After K6 | After round 2 |
+|---|---|---|
+| `deadcode ./...` (core) | 75 | 122: 94 in `platform/testkit` and its packages (`testmod`, `tamper`, `must`), reached by tests only (R1 moved the shared test helpers there, §13), and the 28 small platform helpers as before |
+| `deadcode -test ./...` (core) | 0 | 0 |
+| `staticcheck ./...` | 20 (core), 0 (gateway) | 20, 0; U1000 0 |
+| knip | 0 exports, 0 types, 12 files, 23 unlisted, 0 dependencies | 0 in every count (files and unlisted since F4, §12) |
+| jscpd, TypeScript + TSX | 225 clones, 1,952 lines | 205 clones, 1,711 lines (92 outside the tests) |
+| jscpd, Go | 916 clones, 7,824 lines | 491 clones, 3,541 lines (274 outside the tests) |
+| jscpd, Python | 6, 65 | 6, 65 |
+| ruff, vulture (60 %) | 0, 45 | 0, 45 |
+| golangci-lint `dupl`, `gocyclo` | 0 | 0 |
+
+**The budgets** (`scripts/compaction/budget.txt`) are lowered to these figures: `go core` 225,862 → 223,471, `go core
+tests` 141,870 → 137,883, `ts apps/console` 83,242 → 81,672, `ts apps/ops` 27,117 → 26,690, `jscpd ts` 225 → 205,
+`jscpd go` 916 → 491; the areas that did not move keep theirs (equal to their figures). Six areas are above their
+budgets and inside the 2 % margin, and keep their budgets, which only go down: the gateway's tests (2,116 of 2,108), the
+console's tests (17,353 of 17,235), ops' tests (6,914 of 6,884), the UI kit (6,289 of 6,255, the shared kits of R3,
+§16.3) and its tests (2,899 of 2,846, 1.9 % over: the next test the kit gains has to come with as many lines taken out),
+and the brain's tests (6,258 of 6,218).
+
+### 17.5 Against the target
+
+Round 2 took 4,354 code lines out of the code outside the tests and 3,790 out of the tests; with round 1 the code
+outside the tests is 4.9 % below K0, against the 25-35 % of §1. Every batch of round 2 reported the same finding from
+its side (§14.4, §16.2 to §16.4, §17.1, §17.2): the repetition the finders and the surveys see is shared, and what is
+left is each module's, each provider's and each screen's own behaviour, pinned by the snapshots and the suites. A
+reduction of the target's size needs a decision that changes what the founder's rule protects (the screens rewritten as
+data, a formatter's layout, modules or features removed), or a restated target, which is the founder's and the
+orchestrator's to make.

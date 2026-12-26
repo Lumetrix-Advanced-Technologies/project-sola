@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/modules/closer"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // variantBrain is the configured brain that records the variant and mode of every reply request.
@@ -65,17 +66,13 @@ func TestReplyRequestsAskForTheOwnModelOnlyUnderTheFlag(t *testing.T) {
 	}
 	check("psid-v1", "", "template") // the defaults: no model, no variant
 
-	if err := h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagLLMVariant, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagLLMVariant, true, "test"))
 	check("psid-v2", "", "template") // the flag alone: still templates (llm_enabled is off), so no model is asked
 
 	h.setSettings(t, map[string]any{"llm_enabled": true})
 	check("psid-v3", closer.VariantOwn, "auto")
 
-	if err := h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagLLMVariant, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagLLMVariant, false, "test"))
 	check("psid-v4", "", "auto")
 }
 
@@ -98,9 +95,7 @@ func TestRepliesRecordWhichVariantPhrasedThem(t *testing.T) {
 	if has(m, closer.FlagVariantOwn) || has(m, closer.FlagVariantFallback) {
 		t.Fatalf("a workspace without closer.llm_variant has variant flags %v", m.Flags)
 	}
-	if err := h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagLLMVariant, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagLLMVariant, true, "test"))
 
 	// the own model phrased it
 	rec.answer = func(r brain.Reply) brain.Reply {
@@ -154,15 +149,11 @@ func TestTheVariantMetricCountsOnlyRepliesAModelWasAskedFor(t *testing.T) {
 	rec := &variantBrain{Client: h.env.Deps.Integr.Brain()}
 	h.env.Deps.Integr.SetBrain(rec)
 	h.setSettings(t, map[string]any{"llm_enabled": true})
-	if err := h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagLLMVariant, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagLLMVariant, true, "test"))
 	counts := func() map[string]float64 {
 		t.Helper()
 		samples, err := h.env.Deps.Metrics.Summary("closer_llm_variant_replies_total")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		out := map[string]float64{}
 		for _, s := range samples {
 			out[s.Labels["variant"]+"/"+s.Labels["reason"]] += s.Value

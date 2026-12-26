@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func hasField(err error, field string) bool {
@@ -23,9 +24,7 @@ func hasField(err error, field string) bool {
 // or none) still needs its district, and reads exactly as before.
 func TestAddressValidateAndStringByCountry(t *testing.T) {
 	bd := Address{Line1: "House 12, Road 5", Area: "Dhanmondi", District: "Dhaka", PostCode: "1205"}
-	if err := bd.Validate("shipping_address"); err != nil {
-		t.Fatalf("BD: %v", err)
-	}
+	must.NoErr(t, bd.Validate("shipping_address"), "BD")
 	if got := bd.String(); got != "House 12, Road 5, Dhanmondi, Dhaka, 1205" {
 		t.Fatalf("BD string = %q", got)
 	}
@@ -33,9 +32,7 @@ func TestAddressValidateAndStringByCountry(t *testing.T) {
 		t.Fatalf("BD without a district: %v", err)
 	}
 	au := Address{Line1: "1 George Street", Line2: "Level 3", City: "Sydney", Region: "NSW", PostCode: "2000", Country: "AU"}
-	if err := au.Validate("shipping_address"); err != nil {
-		t.Fatalf("AU: %v", err)
-	}
+	must.NoErr(t, au.Validate("shipping_address"), "AU")
 	if au.IsBangladeshi() || !bd.IsBangladeshi() {
 		t.Fatal("IsBangladeshi")
 	}
@@ -47,7 +44,5 @@ func TestAddressValidateAndStringByCountry(t *testing.T) {
 		t.Fatalf("AU without a city: %v", err)
 	}
 	// an address typed before the international form (a district instead of a city) is still accepted
-	if err := (Address{Line1: "1 George Street", District: "Sydney", Country: "AU"}).Validate("a"); err != nil {
-		t.Fatalf("AU with a district: %v", err)
-	}
+	must.NoErr(t, (Address{Line1: "1 George Street", District: "Sydney", Country: "AU"}).Validate("a"), "AU with a district")
 }

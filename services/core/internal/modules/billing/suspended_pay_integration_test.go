@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // signInProblem is a refused sign-in as identity answers it (problem members included).
@@ -37,7 +38,7 @@ type signInProblem struct {
 func (h *harness) storedNotices(tid uuid.UUID, kind string) []Notification {
 	h.t.Helper()
 	var out []Notification
-	if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
 		ns, err := h.s.st.notifications(h.ctx, tx, tid, true, 100)
 		for _, n := range ns {
 			if n.Kind == kind {
@@ -45,9 +46,7 @@ func (h *harness) storedNotices(tid uuid.UUID, kind string) []Notification {
 			}
 		}
 		return err
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return out
 }
 
@@ -63,9 +62,7 @@ func TestSuspendedOwnerSignInGetsThePayLink(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(h.ctx, seed.DemoTenantSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pw := env.Deps.Config.SeedPassword
 	login := func(email, slug string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -144,12 +141,10 @@ func TestSuspendedOwnerSignInGetsThePayLink(t *testing.T) {
 	// and switching to it (how the console reaches it) answers with the same link
 	membership := func(sql string) {
 		t.Helper()
-		if err := env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 			_, err := tx.Exec(h.ctx, sql, env.Tenant, owner)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 	membership(`INSERT INTO identity.memberships (id, tenant_id, user_id, roles, created_at, updated_at)
 		SELECT gen_random_uuid(), $1, id, ARRAY['owner'], now(), now() FROM identity.users WHERE email = $2`)
@@ -182,9 +177,8 @@ func TestSuspendedOwnerSignInGetsThePayLink(t *testing.T) {
 
 	// an operator suspension is not billing's: paying would not lift it, so no link
 	st := tenancy.StatusSuspended
-	if _, _, err := env.Deps.Platform.Tenancy.UpdateTenant(h.ctx, demo.ID, tenancy.TenantPatch{Status: &st}); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err = env.Deps.Platform.Tenancy.UpdateTenant(h.ctx, demo.ID, tenancy.TenantPatch{Status: &st})
+	must.NoErr(t, err)
 	if p := refused(login(owner, ""), "tenant_suspended"); p.PayURL != "" || p.PayVia != "" || p.Workspace != seed.DemoTenantSlug ||
 		!strings.Contains(p.Detail, "contact Owletly support") {
 		t.Fatalf("operator suspension %+v", p)
@@ -302,9 +296,7 @@ func TestRecentInvoicesForTheControlPlane(t *testing.T) {
 	}
 	// the wire names the ops app's invoice table reads
 	raw, err := json.Marshal(renewal)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, k := range []string{`"id"`, `"number"`, `"kind"`, `"plan"`, `"rail"`, `"status"`, `"currency"`, `"amount_minor"`, `"period_start"`,
 		`"period_end"`, `"due_at"`, `"issued_at"`, `"updated_at"`} {
 		if !strings.Contains(string(raw), k+":") {

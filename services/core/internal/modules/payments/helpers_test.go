@@ -23,6 +23,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Fakes embed the port interface and override only what payments calls.
@@ -143,9 +144,7 @@ func wire(t *testing.T, env *testkit.Env, mod *payments.Module) *harness {
 	ports.Replace[contracts.Workspace](env.Deps.Ports, h.ws)
 	ports.Replace[contracts.Orders](env.Deps.Ports, h.orders)
 	p, err := ports.Get[contracts.Payments](env.Deps.Ports)
-	if err != nil {
-		t.Fatalf("payments must provide contracts.Payments: %v", err)
-	}
+	must.NoErr(t, err, "payments must provide contracts.Payments")
 	h.port = p
 	if err := env.Deps.Jobs.EnsureSchedules(h.ctx); err != nil { // periodic jobs (the worker does this at start)
 		t.Fatal(err)
@@ -160,9 +159,7 @@ func (h *harness) tenant(t *testing.T, cc string) uuid.UUID {
 	t.Helper()
 	tn, err := h.env.Deps.Platform.Tenancy.CreateTenant(h.ctx, tenancy.NewTenant{Slug: "t-" + strings.ToLower(cc) + "-" + uuid.NewString()[:8],
 		Name: "Shop " + cc, Country: cc, Currency: countrypack.For(cc).Currency})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.ws.set(tn.ID, cc)
 	return tn.ID
 }
@@ -185,23 +182,18 @@ func (h *harness) enable(t *testing.T, tenant uuid.UUID, provider string) {
 
 func (h *harness) setFlag(t *testing.T, tenant *uuid.UUID, key string, on bool) {
 	t.Helper()
-	if err := h.env.Deps.Flags.Set(h.ctx, tenant, key, on, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, tenant, key, on, "test"))
 }
 
 func (h *harness) setGlobal(t *testing.T, values map[string]any) {
 	t.Helper()
 	cur, err := h.env.Deps.Settings.Get(h.ctx, nil, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for k, v := range values {
 		cur[k] = v
 	}
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, payments.ModuleID, cur, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, nil, payments.ModuleID, cur, "test")
+	must.NoErr(t, err)
 }
 
 // setPlatformStripe puts the Lumetrix Stripe account's keys in the integrations hub, as the server environment does
@@ -228,9 +220,7 @@ func (h *harness) stripeTenant(t *testing.T) (uuid.UUID, string) {
 func (h *harness) pay(t *testing.T, tenant uuid.UUID, amountMinor int64, cur, provider string) contracts.PaymentAttempt {
 	t.Helper()
 	a, err := h.port.CreatePayment(h.ctx, tenant, h.request(amountMinor, cur, provider))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return a
 }
 
@@ -283,9 +273,7 @@ func redirectQuery(t *testing.T, rec *httptest.ResponseRecorder) (string, url.Va
 		t.Fatalf("want 303, got %d: %s", rec.Code, rec.Body.String())
 	}
 	u, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return u.Scheme + "://" + u.Host + u.Path, u.Query()
 }
 
@@ -293,9 +281,7 @@ func redirectQuery(t *testing.T, rec *httptest.ResponseRecorder) (string, url.Va
 func returnPath(t *testing.T, raw string) string {
 	t.Helper()
 	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.HasPrefix(u.Path, "/public/v1/payments/return/") {
 		t.Fatalf("not a payments return URL: %s", raw)
 	}

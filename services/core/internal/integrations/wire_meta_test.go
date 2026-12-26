@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Meta adapters' wire transcripts (wire_test.go): ads (Marketing API insights, Conversions API), the channel
@@ -43,9 +44,7 @@ func TestWireAds(t *testing.T) {
 	w := newWire(t)
 	f, _ := ads.Adapters.Lookup(ads.MetaName)
 	p, err := f(w.cfg(ads.MetaName, map[string]string{ads.CredAccessToken: "EAAB-ads-token", ads.CredAppSecret: "app-secret"}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w.on("GET", "/campaigns", 200, `{"data":[{"id":"120201","name":"Eid","status":"ACTIVE","objective":"OUTCOME_SALES"}],"paging":{"cursors":{"after":"QVFJ"}}}`)
 	w.once("GET", "/campaigns", 200, `{"data":[{"id":"120200","name":"Winter","status":"ACTIVE","effective_status":"CAMPAIGN_PAUSED","objective":"OUTCOME_ENGAGEMENT"}],"paging":{"cursors":{"after":"QVFI"},"next":"https://graph.facebook.com/v24.0/act_1/campaigns?after=QVFI&access_token=EAAB"}}`)
 	w.do("Campaigns (two pages)", func() (any, error) { return p.Campaigns(ctx, "123456789") })
@@ -81,9 +80,7 @@ func TestWireChannel(t *testing.T) {
 			f, _ := channel.Adapters.Lookup(name)
 			p, err := f(w.cfg(name, map[string]string{channel.CredAccessToken: "EAAB-page-token", channel.CredAppSecret: "app-secret",
 				channel.CredPhoneNumberID: "106540352242922"}))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			w.on("POST", "/messages", 200, `{"recipient_id":"24680","message_id":"m_1","messaging_product":"whatsapp","messages":[{"id":"wamid.HBgM"}]}`)
 			w.do("Send text with quick replies", func() (any, error) { return p.Send(ctx, msg) })
 			w.do("Send template", func() (any, error) {
@@ -150,9 +147,7 @@ func TestWireMetaConnect(t *testing.T) {
 	ctx := context.Background()
 	w := newWire(t)
 	g, err := channel.NewMetaGraph(channel.MetaApp{AppID: "1234567890", AppSecret: "meta-app-secret"}, w.cfg("meta", nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w.on("GET", "/oauth/access_token", 200, `{"access_token":"EAAB-user","token_type":"bearer","expires_in":5183944}`)
 	w.do("ExchangeCode", func() (any, error) { return g.ExchangeCode(ctx, "AQD-code", "https://app.owletly.test/cb") })
 	w.once("GET", "/oauth/access_token", 400, `{"error":{"message":"This authorization code has been used.","type":"OAuthException","code":100}}`)

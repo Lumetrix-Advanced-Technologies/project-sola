@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Founders' rule D-587 (2026-12-03) and BUG-0565: Owletly never carries a buyer-payment risk, so it never charges on a
@@ -101,9 +102,7 @@ func TestStripeConnectRefusesPlatformLiableAccounts(t *testing.T) {
 func auditCount(t *testing.T, h *harness, q string, args ...any) int {
 	t.Helper()
 	var n int
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error { return tx.QueryRow(h.ctx, q, args...).Scan(&n) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error { return tx.QueryRow(h.ctx, q, args...).Scan(&n) }))
 	return n
 }
 
@@ -128,9 +127,7 @@ func TestStripeConnectNeverOnboardsAPlatformLiableAccount(t *testing.T) {
 func TestPlatformFeeIsCappedAtZero(t *testing.T) {
 	h, _ := newLiveHarness(t)
 	g, err := h.env.Deps.Settings.Get(h.ctx, nil, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	g["platform_fee_bps"] = 150
 	_, err = h.env.Deps.Settings.Set(h.ctx, nil, payments.ModuleID, g, "ops")
 	if fe := apperr.From(err).Fields; err == nil || len(fe) == 0 || fe[0].Field != "platform_fee_bps" {

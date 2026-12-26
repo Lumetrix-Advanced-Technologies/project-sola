@@ -23,19 +23,16 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // paySim is the simulator the real payments module calls for provider.
 func (h *payHarness) paySim(t *testing.T, provider string) *payment.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Payment(provider, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sim, err := payment.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return sim
 }
 

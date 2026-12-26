@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Run 5 (2026-12-05 review) regression tests.
@@ -74,9 +75,7 @@ func TestRun5RefundAfterPayoutOffsetsClearing(t *testing.T) {
 	}
 	// the next payout carries the refund line: clearing back to 0, 2320 untouched
 	po, err := ctl.SimulatePayout(w.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if po.Refunds.Minor != 106000 || po.Net.Minor != -106000 {
 		t.Fatalf("refund payout %+v", po)
 	}
@@ -126,9 +125,7 @@ func TestRun5DarazPrepaidReturned(t *testing.T) {
 	if ol.Settlement != "refunded" || ol.SettledAt == nil {
 		t.Fatalf("order link %+v", ol)
 	}
-	views := testkit.JSON[struct {
-		Data []connect.ClearingView `json:"data"`
-	}](t, w.call("GET", "/v1/connect/clearing?connection_id="+dz.String(), nil, 200)).Data
+	views := testkit.Data[connect.ClearingView](t, w.call("GET", "/v1/connect/clearing?connection_id="+dz.String(), nil, 200))
 	if len(views) != 1 || views[0].OutstandingMinor != 0 || len(views[0].Orders) != 0 {
 		t.Fatalf("clearing view %+v", views)
 	}
@@ -179,15 +176,13 @@ func TestRun5TwoWooStoresSameOrderID(t *testing.T) {
 		t.Fatalf("store B's order paid %+v", m)
 	}
 	var salesPays, booksPays int
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(w.ctx, `SELECT count(*) FROM sales.order_payments WHERE order_id = ANY($1)`,
 			[]uuid.UUID{*oa.OrderID, *ob.OrderID}).Scan(&salesPays); err != nil {
 			return err
 		}
 		return tx.QueryRow(w.ctx, `SELECT count(*) FROM books.payments WHERE method='platform' AND direction='inbound' AND ref LIKE 'woocommerce:%1500'`).Scan(&booksPays)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if salesPays != 2 || booksPays != 2 {
 		t.Fatalf("payments: sales %d books %d, want 2 / 2", salesPays, booksPays)
 	}

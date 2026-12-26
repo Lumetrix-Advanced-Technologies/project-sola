@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestAdvanceFeeIsPostedExactlyOnce runs the advance fee through the REAL modules (identity, books, stock, crm,
@@ -86,7 +87,7 @@ func TestAdvanceFeeIsPostedExactlyOnce(t *testing.T) {
 	read := func() ledger {
 		t.Helper()
 		var l ledger
-		if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 			if err := tx.QueryRow(ctx, `SELECT coalesce(sum(l.debit_minor - l.credit_minor) FILTER (WHERE a.code = '1150'), 0),
 				coalesce(sum(l.credit_minor - l.debit_minor) FILTER (WHERE a.code = '2310'), 0), coalesce(sum(l.debit_minor), 0), coalesce(sum(l.credit_minor), 0)
 				FROM books.journal_lines l JOIN books.accounts a ON a.id = l.account_id`).Scan(&l.wallet, &l.advances, &l.dr, &l.cr); err != nil {
@@ -96,9 +97,7 @@ func TestAdvanceFeeIsPostedExactlyOnce(t *testing.T) {
 				return err
 			}
 			return tx.QueryRow(ctx, `SELECT count(*) FROM sales.order_payments WHERE order_id = $1`, orderID).Scan(&l.salesRows)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return l
 	}
 	before := read()

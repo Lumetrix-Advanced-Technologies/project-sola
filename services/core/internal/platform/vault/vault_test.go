@@ -8,14 +8,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func newKey(t *testing.T) string {
 	t.Helper()
 	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		t.Fatal(err)
-	}
+	_, err := rand.Read(b)
+	must.NoErr(t, err)
 	return base64.StdEncoding.EncodeToString(b)
 }
 
@@ -23,9 +23,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 	v := MustNew(newKey(t))
 	tid := uuid.New()
 	s, err := v.SealString(tid, "connect:token:abc", "shpat_secret_value_1234")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.HasPrefix(s, Prefix+"."+v.KeyID()+".") || strings.Contains(s, "shpat") {
 		t.Fatalf("sealed %q", s)
 	}
@@ -142,9 +140,7 @@ func TestJSONAndHint(t *testing.T) {
 	v := MustNew(newKey(t))
 	tid := uuid.New()
 	s, err := v.SealJSON(tid, "p", map[string]string{"a": "b"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var m map[string]string
 	if err := v.OpenJSON(tid, "p", s, &m); err != nil || m["a"] != "b" {
 		t.Fatalf("%v %v", m, err)
@@ -168,9 +164,7 @@ func TestSealedLen(t *testing.T) {
 	v := MustNew(long + ":" + newKey(t))
 	for _, n := range []int{0, 1, 30, 3272, 4096} {
 		s, err := v.SealString(uuid.New(), "payments:credentials.nagad.merchant_private_key", strings.Repeat("k", n))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if len(s) > SealedLen(n) {
 			t.Fatalf("n=%d: sealed %d > SealedLen %d", n, len(s), SealedLen(n))
 		}

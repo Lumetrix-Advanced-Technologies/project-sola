@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- suppressions, bounces, receipts, unsubscribe ------------------------------------------------------------------
@@ -29,10 +30,8 @@ func TestBouncesComplaintsAndStopReplies(t *testing.T) {
 		Data: map[string]string{"title": "T", "body": "B"}})
 	h.env.RunJobs(t, JobDeliver)
 	first := h.messages()[0]
-	if err := s.applyBounce(h.ctx, messaging.BounceReport{Kind: messaging.BounceHard, Recipient: "ghost@example.com", Status: "5.1.1",
-		Diagnostic: "user unknown", MessageRef: first.ID.String()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.applyBounce(h.ctx, messaging.BounceReport{Kind: messaging.BounceHard, Recipient: "ghost@example.com", Status: "5.1.1",
+		Diagnostic: "user unknown", MessageRef: first.ID.String()}))
 	_, _ = n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "ghost@example.com",
 		Data: map[string]string{"title": "T2", "body": "B"}, DedupeKey: "second"})
 	ms := h.messages()
@@ -257,9 +256,7 @@ func TestFeedbackSubmitScreenshotForwardTriage(t *testing.T) {
 	// the daily digest goes out once, at the configured hour (10:00 Dhaka = the test epoch)
 	h.env.Do(t, "POST", "/v1/notify/feedback", tok, map[string]any{"text": "second", "app": "console"})
 	for i := 0; i < 2; i++ {
-		if err := h.m.svc.runDigest(h.ctx, jobs.Job{}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.m.svc.runDigest(h.ctx, jobs.Job{}))
 	}
 	digests := 0
 	for _, m := range h.messages() {

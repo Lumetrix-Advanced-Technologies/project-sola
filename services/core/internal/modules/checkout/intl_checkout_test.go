@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func fieldCodes(rec *httptest.ResponseRecorder) map[string]string {
@@ -37,9 +38,7 @@ func (h *harness) lastPayload(t *testing.T) string {
 		return tx.QueryRow(context.Background(), `SELECT payload::text, coalesce(phone_hmac, '') FROM checkout.submissions
 			ORDER BY submitted_at DESC, id DESC LIMIT 1`).Scan(&payload, &hmac)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return payload + " phone_hmac=" + hmac
 }
 

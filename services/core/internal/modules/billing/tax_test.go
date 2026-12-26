@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var taxDay = time.Date(2026, 12, 2, 6, 0, 0, 0, time.UTC)
@@ -128,9 +129,7 @@ func TestTaxDecisionUnregisteredAndUnconfiguredIssuers(t *testing.T) {
 // read-time rules refuse another regime's code, and the decision refuses it again against the effective registry.
 func TestTaxCountryLock(t *testing.T) {
 	sch, err := jsonschemax.Compile("billing", settingsSpec().Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	bad := settingsSpec().Defaults
 	bad["tax"].(map[string]any)["rules"].(map[string]any)["BD"].(map[string]any)["domestic_code"] = "GST10"
 	if err := sch.Validate(bad); err == nil {
@@ -648,9 +647,7 @@ func TestBDInvoiceIssuerIsLumetrix(t *testing.T) {
 	cfg.Issuer.ABN = "12 345 678 901" // a test value, not a real registration
 	cfg.Issuer.AddressLines = []string{"1 Test Street", " ", "Testville NSW 2000"}
 	cfg.Issuer.Email = "billing@example.test"
-	if err := cfg.validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.validate())
 	bd, err = decide(t, cfg, countrypack.RailBkash, "BD", "BDT", TaxProfile{})
 	wantBD := TaxParty{Name: "Lumetrix · Owletly team", LegalName: "Lumetrix", Address: "1 Test Street, Testville NSW 2000", Country: "BD",
 		IDLabel: "BIN", ID: "000000000", ABN: "12345678901", Email: "billing@example.test"}
@@ -711,13 +708,9 @@ func TestAgentLineOnlyWhenSet(t *testing.T) {
 	snaps := func() (InvoiceTax, InvoiceTax) {
 		t.Helper()
 		bd, err := decide(t, cfg, countrypack.RailBkash, "BD", "BDT", TaxProfile{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		au, err := decide(t, cfg, countrypack.RailStripe, "AU", "AUD", TaxProfile{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return bd.Snap, au.Snap
 	}
 	// unset: no agent line anywhere, and none serialised
@@ -741,9 +734,7 @@ func TestAgentLineOnlyWhenSet(t *testing.T) {
 	}
 	// set: the line on Bangladesh invoices and credit notes only
 	cfg.BDCollectionAgent = CollectionAgent{LegalName: "Test Collections Ltd", BIN: "123456789", Address: "Dhaka"}
-	if err := cfg.validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, cfg.validate())
 	bd, au = snaps()
 	want := &TaxParty{Name: "Test Collections Ltd", Address: "Dhaka", Country: "BD", IDLabel: "BIN", ID: "123456789"}
 	if bd.CollectionAgent == nil || *bd.CollectionAgent != *want || au.CollectionAgent != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // shield.network_erase_phone (E7): every network row of one phone goes, by number or by pseudonym, with the request
@@ -31,7 +32,7 @@ func TestNetworkErasePhone(t *testing.T) {
 	now := time.Now()
 	write := func(phone, contributor string, orders int, outcome bool) {
 		t.Helper()
-		if err := h.env.DB.InTenantTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
 			for i := 0; i < orders; i++ {
 				var ok bool
 				if err := tx.QueryRow(h.ctx, `SELECT shield.net_record_order($1, $2, $3, 1::smallint, $4, $5)`,
@@ -45,9 +46,7 @@ func TestNetworkErasePhone(t *testing.T) {
 					uuid.New(), "order:"+uuid.NewString(), phone, contributor, now).Scan(&ok)
 			}
 			return nil
-		}); err != nil {
-			t.Fatalf("network fixture: %v", err)
-		}
+		}), "network fixture")
 	}
 	write(erased, "contrib-a", 2, true)
 	write(erased, "contrib-b", 1, false)

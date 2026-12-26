@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestRailSelectionFollowsTheCountryPack(t *testing.T) {
@@ -326,9 +327,8 @@ func TestLinkTokensSurviveRotation(t *testing.T) {
 	if _, err := parseLink([]string{newSecret}, tok, tokenPay, t0); err == nil {
 		t.Fatal("an old link still works after the previous secret was dropped")
 	}
-	if _, err := parseLink(rotated, signLink(newSecret, c), tokenPay, t0); err != nil {
-		t.Fatalf("a new link: %v", err)
-	}
+	_, err := parseLink(rotated, signLink(newSecret, c), tokenPay, t0)
+	must.NoErr(t, err, "a new link")
 }
 
 // BUG-0989: which transitions make the trial's "choose a plan" reminder outdated (txn.save dismisses it).

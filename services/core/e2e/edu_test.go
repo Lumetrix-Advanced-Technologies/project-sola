@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"net/http"
 	"net/url"
 	"strings"
@@ -183,9 +184,7 @@ func TestOwlEDU(t *testing.T) {
 	t.Run("progress_per_user", func(t *testing.T) {
 		// a new sign-in (a new token) finds the same progress: it is stored, not session state
 		again, j, err := e.login("academy-owner", w.Email, pw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		Eq(t, nil, "re-login workspace", j.Get("tenant.id").Str(), w.ID)
 		sum := again.Get(t, "/v1/edu/progress").Expect(t, 200)
 		Eq(t, sum, "lessons completed", sum.J.Get("lessons_completed").Int(), 1)
@@ -203,9 +202,7 @@ func TestOwlEDU(t *testing.T) {
 			"password": pw}).Expect(t, 201)
 		Eq(t, inv, "a new user", inv.J.Get("created").Bool(), true)
 		vc, _, err := e.login("academy-viewer", vEmail, pw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		viewer = vc
 		vl := vc.Get(t, "/v1/edu/lessons/"+lid).Expect(t, 200)
 		Eq(t, vl, "the viewer's lesson status", vl.J.Get("status").Str(), "not_started")
@@ -231,9 +228,7 @@ func TestOwlEDU(t *testing.T) {
 		inv := other.Owner.Post(t, "/v1/identity/users", map[string]any{"email": w.Email, "roles": []string{"viewer"}}).Expect(t, 201)
 		Eq(t, inv, "the person already exists", inv.J.Get("created").Bool(), false)
 		mo, j, err := e.loginTo("academy-owner@other", w.Email, pw, other.Slug)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		Eq(t, nil, "signed in to the other workspace", j.Get("tenant.id").Str(), other.ID)
 		mOther = mo
 
@@ -291,9 +286,7 @@ func TestOwlEDU(t *testing.T) {
 		course := map[string]any{"slug": "e2e-hijack-" + e.RunID, "product": "edu", "title_en": "Hijack", "title_bn": "Hijack", "status": "published"}
 		vEmail := "viewer-" + w.Slug + "@e2e.owletly.test"
 		vc, _, err := e.login("academy-viewer", vEmail, pw)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, c := range []*Client{m, vc, e.Accountant, e.Owner} {
 			c.Post(t, "/ops/v1/edu/courses", course).Problem(t, 403, "platform_admin_required")
 			c.Get(t, "/ops/v1/edu/courses").Problem(t, 403, "platform_admin_required")

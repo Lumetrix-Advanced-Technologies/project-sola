@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
@@ -83,14 +84,10 @@ func (h *harness) connectFacebook(t *testing.T) contracts.MetaConnectStatus {
 	t.Helper()
 	w := h.world()
 	st, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: contracts.MetaKindFacebook, ReturnURL: consoleReturn})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	q := h.consentRedirect(t, st, url.Values{"decision": {"allow"}, "page_ids": {w.Pages[0].ID, w.Pages[1].ID}, "ig_ids": {w.Pages[0].Instagram.ID}})
 	out, err := h.meta().CompleteFacebook(h.ctx, h.env.Tenant, contracts.MetaFacebookComplete{State: q.Get("state"), Code: q.Get("code")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 
@@ -111,9 +108,7 @@ func TestMetaConnectFacebookSimulator(t *testing.T) {
 	p1, p2, ig := w.Pages[0], w.Pages[1], w.Pages[0].Instagram
 
 	st, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: contracts.MetaKindFacebook, ReturnURL: consoleReturn})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if st.Mode != "simulator" || st.AppID != channel.SimulatorAppID || !strings.HasPrefix(st.ConsentURL, closer.MetaConsentPath+"?state=") ||
 		st.GraphVersion != channel.MetaGraphVersion || !st.ExpiresAt.After(h.env.Clock.Now()) {
 		t.Fatalf("start %+v", st)
@@ -135,9 +130,7 @@ func TestMetaConnectFacebookSimulator(t *testing.T) {
 		t.Fatalf("callback query %v", q)
 	}
 	res, err := h.meta().CompleteFacebook(h.ctx, h.env.Tenant, contracts.MetaFacebookComplete{State: q.Get("state"), Code: q.Get("code")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(res.Logins) != 1 || len(res.Assets) != 2 || len(res.Warnings) != 0 {
 		t.Fatalf("status %+v", res)
 	}
@@ -185,13 +178,9 @@ func TestMetaConnectFacebookSimulator(t *testing.T) {
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// closer's channel accounts exist (no pasted token), webhook routes claimed
-	accts := testkit.JSON[struct {
-		Data []closer.ChannelAccount `json:"data"`
-	}](t, h.env.Do(t, "GET", "/v1/closer/channel-accounts", h.env.Token(t, "viewer"), nil)).Data
+	accts := testkit.Data[closer.ChannelAccount](t, h.env.Do(t, "GET", "/v1/closer/channel-accounts", h.env.Token(t, "viewer"), nil))
 	if len(accts) != 2 || accts[0].Status != "connected" || accts[1].Status != "connected" {
 		t.Fatalf("channel accounts %+v", accts)
 	}
@@ -201,9 +190,7 @@ func TestMetaConnectFacebookSimulator(t *testing.T) {
 	}
 	// a simulated Messenger message for the new page reaches the inbox through the real webhook path
 	sim, err := h.meta().SimulateMetaInbound(h.ctx, h.env.Tenant, contracts.MetaSimulatedInbound{AssetID: pa.ID, Text: "A2 er dam koto?", Name: "Nadia"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sim.Status != "ok" || sim.Stored != 1 || sim.ConversationID == nil {
 		t.Fatalf("simulated inbound %+v", sim)
 	}
@@ -223,9 +210,7 @@ func TestMetaConnectFacebookSimulator(t *testing.T) {
 	st2, _ := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: contracts.MetaKindFacebook, ReturnURL: consoleReturn})
 	q2 := h.consentRedirect(t, st2, url.Values{"decision": {"allow"}, "page_ids": {p1.ID, p2.ID}})
 	res2, err := h.meta().CompleteFacebook(h.ctx, h.env.Tenant, contracts.MetaFacebookComplete{State: q2.Get("state"), Code: q2.Get("code")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(res2.Logins) != 1 || res2.Logins[0].ID != l.ID || len(res2.Assets) != 3 || assetOf(t, res2, "messenger", p1.ID).ID != pa.ID {
 		t.Fatalf("reconnect %+v", res2)
 	}
@@ -259,18 +244,14 @@ func (h *harness) assertAuditClean(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 func TestMetaConnectWhatsAppSimulator(t *testing.T) {
 	h := newHarness(t)
 	n1, n2 := h.world().Numbers[0], h.world().Numbers[1]
 	st, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: contracts.MetaKindWhatsApp, ReturnURL: consoleReturn})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	page := h.consentGET(t, st.ConsentURL)
 	testkit.Status(t, page, 200)
 	if !strings.Contains(page.Body.String(), n1.PhoneNumberID) || !strings.Contains(page.Body.String(), "TEST") {
@@ -291,9 +272,7 @@ func TestMetaConnectWhatsAppSimulator(t *testing.T) {
 	}
 	in.PIN = "246810"
 	res, err := h.meta().CompleteWhatsApp(h.ctx, h.env.Tenant, in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a := assetOf(t, res, "whatsapp", n2.PhoneNumberID)
 	if a.ParentID != n2.WABAID || a.RegistrationState != "registered" || a.SubscriptionState != "subscribed" || a.RegisterBy != nil ||
 		a.Info["display_phone_number"] != n2.Display || a.ChannelAccountID == nil {
@@ -319,18 +298,14 @@ func TestMetaConnectWhatsAppSimulator(t *testing.T) {
 	h.metaSim().FailWith("register", apperr.Unprocessable("channel_rejected", "meta (simulated): two-step verification required"))
 	res2, err := h.meta().CompleteWhatsApp(h.ctx, h.env.Tenant, contracts.MetaWhatsAppComplete{State: q2.Get("state"), Code: q2.Get("code"),
 		WABAID: q2.Get("waba_id"), PhoneNumberID: q2.Get("phone_number_id")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b := assetOf(t, res2, "whatsapp", n1.PhoneNumberID)
 	if b.RegistrationState != "failed" || b.RegisterBy == nil || b.RegisterBy.Sub(h.env.Clock.Now()) != 14*24*time.Hour || len(res2.Warnings) == 0 {
 		t.Fatalf("failed registration %+v / %v", b, res2.Warnings)
 	}
 	h.metaSim().FailWith("register", nil)
 	chk, err := h.meta().CheckMetaTokens(h.ctx, h.env.Tenant, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if b = assetOf(t, chk, "whatsapp", n1.PhoneNumberID); b.RegistrationState != "registered" || len(h.metaSim().Registered(n1.PhoneNumberID)) != 6 {
 		t.Fatalf("registration retry %+v", b)
 	}
@@ -350,9 +325,7 @@ func TestMetaConnectSessionSafety(t *testing.T) {
 	w := h.world()
 	start := func(kind string) contracts.MetaStart {
 		st, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: kind, ReturnURL: consoleReturn})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return st
 	}
 	// denied consent: no code, the completion is refused
@@ -434,9 +407,7 @@ func TestMetaConnectSessionSafety(t *testing.T) {
 		t.Fatalf("cross-tenant completion: %v", err)
 	}
 	// operations switch the flag off: new connects are refused
-	if err := h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagMetaConnect, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &h.env.Tenant, closer.FlagMetaConnect, false, "test"))
 	if _, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: "facebook"}); !apperr.HasCode(err, "meta_connect_disabled") {
 		t.Fatalf("flag off: %v", err)
 	}
@@ -458,18 +429,14 @@ func TestMetaTokenHealthResubscribeAndDisconnect(t *testing.T) {
 	// Meta lost the subscriptions: the check repairs them
 	h.metaSim().DropSubscriptions()
 	chk, err := h.meta().CheckMetaTokens(h.ctx, h.env.Tenant, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if assetOf(t, chk, "messenger", p1.ID).SubscriptionState != "subscribed" || len(h.metaSim().Subscribed(p1.ID)) == 0 {
 		t.Fatalf("subscription not repaired %+v", chk.Assets)
 	}
 	// a failing subscription is reported and the ops health degrades; re-subscribe fixes it
 	h.metaSim().FailWith("subscribe_page", apperr.Unprocessable(channel.CodeRejected, "meta (simulated): temporarily refused"))
 	rs, err := h.meta().ResubscribeMeta(h.ctx, h.env.Tenant, &pa.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a := assetOf(t, rs, "messenger", p1.ID); a.SubscriptionState != "failed" || len(rs.Warnings) == 0 {
 		t.Fatalf("failed subscription %+v", a)
 	}
@@ -489,9 +456,7 @@ func TestMetaTokenHealthResubscribeAndDisconnect(t *testing.T) {
 	// the seller removed owletly in Meta: the check flags the login, the assets and the channel accounts
 	h.metaSim().RevokeEverything()
 	out, err := h.action(t, closer.ActionMetaRefresh, map[string]any{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	chk = out.(contracts.MetaConnectStatus)
 	if chk.Logins[0].Status != "reauth_required" || !assetOf(t, chk, "messenger", p1.ID).ReauthRequired || len(chk.Warnings) == 0 {
 		t.Fatalf("revoked %+v", chk)
@@ -517,9 +482,7 @@ func TestMetaTokenHealthResubscribeAndDisconnect(t *testing.T) {
 
 	// disconnecting the page takes its Instagram account along: webhooks off at Meta, tokens deleted, routes released
 	dis, err := h.meta().DisconnectMeta(h.ctx, h.env.Tenant, contracts.MetaDisconnectInput{AssetID: &pa.ID, Reason: "closing the page"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, a := range dis.Assets {
 		if a.ID == pa.ID || a.ID == ia.ID {
 			t.Fatalf("still listed after disconnect: %+v", a)
@@ -539,9 +502,7 @@ func TestMetaTokenHealthResubscribeAndDisconnect(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res := h.inbound(t, channel.Inbound{Channel: "messenger", AccountID: p1.ID, SenderID: "PSID-1", Text: "hello"}); res.Status != "ignored" {
 		t.Fatalf("webhook for a disconnected page: %+v", res)
 	}
@@ -560,9 +521,7 @@ func TestMetaTokenHealthResubscribeAndDisconnect(t *testing.T) {
 
 func (h *harness) accounts(t *testing.T) []closer.ChannelAccount {
 	t.Helper()
-	return testkit.JSON[struct {
-		Data []closer.ChannelAccount `json:"data"`
-	}](t, h.env.Do(t, "GET", "/v1/closer/channel-accounts", h.env.Token(t, "viewer"), nil)).Data
+	return testkit.Data[closer.ChannelAccount](t, h.env.Do(t, "GET", "/v1/closer/channel-accounts", h.env.Token(t, "viewer"), nil))
 }
 
 func TestMetaConnectRLSIsolation(t *testing.T) {
@@ -582,9 +541,7 @@ func TestMetaConnectRLSIsolation(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// the owner's tenant sees its rows, another tenant sees none and cannot write into the owner's
 	err = h.env.DB.InTenantReadTx(h.ctx, other, func(tx pgx.Tx) error {
 		for _, tb := range tables[:3] {
@@ -598,9 +555,7 @@ func TestMetaConnectRLSIsolation(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = h.env.DB.InTenantTx(h.ctx, other, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `INSERT INTO closer.meta_logins (id, tenant_id, kind, external_id, mode) VALUES ($1, $2, 'facebook', '1', 'simulator')`,
 			ids.New(), h.env.Tenant)
@@ -619,9 +574,7 @@ func TestMetaConnectRLSIsolation(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // Meta's Private Replies policy: one private reply per comment, within 7 days of the comment.
@@ -634,15 +587,13 @@ func TestPrivateReplyPolicyEnforced(t *testing.T) {
 	if res := h.inbound(t, in); res.Stored != 1 {
 		t.Fatalf("comment %+v", res)
 	}
-	if _, err := msgr.ReplyToComment(h.ctx, h.env.Tenant, contracts.ChannelMessenger, in.CommentID, nil, contracts.Message{Text: "Inbox e janalam!",
-		IdempotencyKey: "live:c1"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := msgr.ReplyToComment(h.ctx, h.env.Tenant, contracts.ChannelMessenger, in.CommentID, nil, contracts.Message{Text: "Inbox e janalam!",
+		IdempotencyKey: "live:c1"})
+	must.NoErr(t, err)
 	// the same key is idempotent; another reply to the same comment is refused
-	if _, err := msgr.ReplyToComment(h.ctx, h.env.Tenant, contracts.ChannelMessenger, in.CommentID, nil, contracts.Message{Text: "Inbox e janalam!",
-		IdempotencyKey: "live:c1"}); err != nil {
-		t.Fatalf("idempotent retry: %v", err)
-	}
+	_, err = msgr.ReplyToComment(h.ctx, h.env.Tenant, contracts.ChannelMessenger, in.CommentID, nil, contracts.Message{Text: "Inbox e janalam!",
+		IdempotencyKey: "live:c1"})
+	must.NoErr(t, err, "idempotent retry")
 	if _, err := msgr.ReplyToComment(h.ctx, h.env.Tenant, contracts.ChannelMessenger, in.CommentID, nil, contracts.Message{Text: "Again"}); !apperr.HasCode(err, closer.CodePrivateReplyUsed) {
 		t.Fatalf("second private reply: %v", err)
 	}

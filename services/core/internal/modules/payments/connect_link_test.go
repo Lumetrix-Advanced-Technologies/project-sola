@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
@@ -16,17 +17,13 @@ import (
 func (h *harness) linkReturn(t *testing.T, authorizeURL, code string) *url.URL {
 	t.Helper()
 	u, err := url.Parse(authorizeURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec := h.do(t, "GET", "/public/v1/payments/stripe/oauth?code="+url.QueryEscape(code)+"&state="+url.QueryEscape(u.Query().Get("state")), "", nil)
 	if rec.Code != 303 {
 		t.Fatalf("oauth return %d %s", rec.Code, rec.Body.String())
 	}
 	loc, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return loc
 }
 
@@ -35,9 +32,7 @@ func (h *harness) linkReturn(t *testing.T, authorizeURL, code string) *url.URL {
 func TestLinkExistingStripeAccount(t *testing.T) {
 	h, _ := newLiveHarness(t)
 	cur, err := h.env.Deps.Settings.Get(h.ctx, nil, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	st := cur["stripe"].(map[string]any)
 	st["connect_client_id"] = "ca_test123"
 	h.setGlobal(t, map[string]any{"stripe": st})

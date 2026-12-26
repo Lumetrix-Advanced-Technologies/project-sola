@@ -3,7 +3,7 @@ import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AdvancePayment } from '@owletly/sdk/modules/shield'
 import type { AttemptDetail } from '@owletly/sdk/modules/payments'
-import { fakeApi, renderAt } from '../../payments/test/harness'
+import { fakeApi, renderAt } from '../../../test/harness'
 import { AdvanceCard, advanceHeld, advanceRefundsManually, advanceWallet, humanizeCode, refundDueText, refundOverdue, refundOwed, refundedNow } from './Panels'
 
 const adv = (over: Partial<AdvancePayment> = {}): AdvancePayment =>

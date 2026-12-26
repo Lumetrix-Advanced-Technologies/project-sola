@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func assetKinds(e try.Experience) []string {
@@ -300,26 +301,20 @@ func TestExperienceModuleGuards(t *testing.T) {
 	ctx := context.Background()
 	tn := h.env.Deps.Platform.Tenancy
 
-	if err := tn.SetModuleEnabled(ctx, h.tenant, "try", false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tn.SetModuleEnabled(ctx, h.tenant, "try", false, "test"))
 	tn.Invalidate()
 	testkit.Problem(t, h.experience(t, l.Token), 403, "module_disabled")
 	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}), 403, "module_disabled")
-	if err := tn.SetModuleEnabled(ctx, h.tenant, "try", true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tn.SetModuleEnabled(ctx, h.tenant, "try", true, "test"))
 	tn.Invalidate()
 	testkit.Status(t, h.experience(t, l.Token), 200)
 
-	if _, err := tn.Kill(ctx, "try", &h.tenant, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := tn.Kill(ctx, "try", &h.tenant, "incident", "test")
+	must.NoErr(t, err)
 	tn.Invalidate()
 	testkit.Problem(t, h.experience(t, l.Token), 503, "module_killed")
-	if _, err := tn.Revive(ctx, "try", &h.tenant); err != nil {
-		t.Fatal(err)
-	}
+	_, err = tn.Revive(ctx, "try", &h.tenant)
+	must.NoErr(t, err)
 	tn.Invalidate()
 	testkit.Status(t, h.experience(t, l.Token), 200)
 }

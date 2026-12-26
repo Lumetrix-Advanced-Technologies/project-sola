@@ -24,6 +24,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The pay-first checkout through the REAL modules (identity, books, stock, crm, sales, checkout, payments with the
@@ -75,11 +76,9 @@ func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 	}
 	settle()
 	var orderID uuid.UUID
-	if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT order_id FROM checkout.online_payments`).Scan(&orderID)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if o, _ := orders.GetOrder(ctx, tid, orderID); o.Status != contracts.StatusDraft || o.Totals.Paid.Minor != 0 {
 		t.Fatalf("before paying: %s paid %d", o.Status, o.Totals.Paid.Minor)
 	}
@@ -88,9 +87,7 @@ func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 	call("POST", "/public/v1/payments/sim/"+res.NextAction.PaymentURL[i+len(payment.SimPagePath):]+"/complete", "", map[string]string{"outcome": "approve"}, 200)
 	settle()
 	o, err := orders.GetOrder(ctx, tid, orderID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if o.Status == contracts.StatusDraft || o.Status == contracts.StatusAdvanceRequired || o.Status == contracts.StatusVoiceConfirming ||
 		o.Status == contracts.StatusCancelled || o.Totals.Paid.Minor != o.Totals.Total.Minor || o.Totals.Due.Minor != 0 || o.PaymentMethod != "prepaid" {
 		t.Fatalf("after paying: %s paid %d/%d due %d method %s", o.Status, o.Totals.Paid.Minor, o.Totals.Total.Minor, o.Totals.Due.Minor, o.PaymentMethod)
@@ -116,16 +113,14 @@ func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 	}
 	// books: bKash wallet against customer advances, trial balance balanced
 	var wallet, advances, dr, cr int64
-	if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(l.debit_minor - l.credit_minor) FILTER (WHERE a.code = '1150'), 0),
 			coalesce(sum(l.credit_minor - l.debit_minor) FILTER (WHERE a.code = '2310'), 0), coalesce(sum(l.debit_minor), 0), coalesce(sum(l.credit_minor), 0)
 			FROM books.journal_lines l JOIN books.accounts a ON a.id = l.account_id`).Scan(&wallet, &advances, &dr, &cr); err != nil {
 			return err
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if wallet != o.Totals.Total.Minor || advances != o.Totals.Total.Minor || dr != cr {
 		t.Fatalf("books: wallet %d advances %d (total %d), debits %d credits %d", wallet, advances, o.Totals.Total.Minor, dr, cr)
 	}
@@ -182,12 +177,10 @@ func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 	if !tb.Balanced {
 		t.Fatal("trial balance not balanced after the refund")
 	}
-	if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT coalesce(sum(l.debit_minor - l.credit_minor) FILTER (WHERE a.code = '1150'), 0)
 			FROM books.journal_lines l JOIN books.accounts a ON a.id = l.account_id`).Scan(&wallet)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if wallet != o.Totals.Total.Minor-100000 {
 		t.Fatalf("bKash wallet after the refund = %d", wallet)
 	}

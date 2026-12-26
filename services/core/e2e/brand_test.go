@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"regexp"
 	"strings"
 	"testing"
@@ -88,9 +89,7 @@ func TestOwletlyBrand(t *testing.T) {
 			"password": "e2e-only-" + w.Slug}).Expect(t, 201)
 		Check(t, inv, inv.J.Get("created").Bool(), "the viewer was not created")
 		vc, _, err := e.loginTo("brand-viewer", "viewer-"+w.Slug+"@e2e.owletly.test", "e2e-only-"+w.Slug, w.Slug)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		vc.Put(t, "/v1/checkout/settings", map[string]any{"show_powered_by": false}).Expect(t, 403)
 		w.Owner.Put(t, "/v1/checkout/settings", map[string]any{"merchant_name": "Someone Else"}).Problem(t, 403, "setting_operator_only")
 		// B-08 (founders, 2026-12-07): only a paid plan may hide it — the trial cannot; on a paid plan the owner can

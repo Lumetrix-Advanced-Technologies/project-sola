@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var ctx = context.Background()
@@ -51,8 +52,7 @@ type pageOf[T any] struct {
 // call performs a request, asserts the status and decodes the body into T.
 func call[T any](t *testing.T, h *harness, method, path, token string, body any, want int) T {
 	t.Helper()
-	rec := h.env.Do(t, method, path, token, body)
-	testkit.Status(t, rec, want)
+	rec := h.env.Expect(t, method, path, token, body, want)
 	var zero T
 	if rec.Body.Len() == 0 {
 		return zero
@@ -72,9 +72,7 @@ func (h *harness) action(t *testing.T, tenant uuid.UUID, key string, input any, 
 	var raw json.RawMessage
 	if input != nil {
 		b, err := json.Marshal(input)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		raw = b
 	}
 	res, err := h.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: key, TenantID: &tenant, Input: raw,
@@ -88,33 +86,26 @@ func (h *harness) action(t *testing.T, tenant uuid.UUID, key string, input any, 
 
 func (h *harness) setSettings(t *testing.T, values map[string]any) {
 	t.Helper()
-	if _, err := h.env.Deps.Settings.Set(ctx, &h.env.Tenant, stock.ModuleID, values, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(ctx, &h.env.Tenant, stock.ModuleID, values, "test")
+	must.NoErr(t, err)
 }
 
 func (h *harness) setFlag(t *testing.T, key string, on bool) {
 	t.Helper()
-	if err := h.env.Deps.Flags.Set(ctx, &h.env.Tenant, key, on, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(ctx, &h.env.Tenant, key, on, "test"))
 }
 
 func (h *harness) inventory(t *testing.T) contracts.Inventory {
 	t.Helper()
 	inv, err := ports.Get[contracts.Inventory](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return inv
 }
 
 func (h *harness) catalog(t *testing.T) contracts.Catalog {
 	t.Helper()
 	c, err := ports.Get[contracts.Catalog](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return c
 }
 
@@ -143,9 +134,7 @@ func (h *harness) receive(t *testing.T, productID uuid.UUID, n int64, unitCost i
 func (h *harness) available(t *testing.T, productID uuid.UUID, warehouse *uuid.UUID) qty.Qty {
 	t.Helper()
 	q, err := h.inventory(t).Available(ctx, h.env.Tenant, productID, warehouse)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return q
 }
 
@@ -159,9 +148,7 @@ func (h *harness) outbox(t *testing.T, typ string) []map[string]any {
 func (h *harness) publish(t *testing.T, typ string, data any) {
 	t.Helper()
 	evt := events.MustNew(h.env.Tenant, typ, "", data)
-	if err := h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return h.env.Deps.Bus.PublishTx(ctx, tx, evt) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return h.env.Deps.Bus.PublishTx(ctx, tx, evt) }))
 	h.env.Drain(t)
 }
 
@@ -174,9 +161,7 @@ func (h *harness) quantTotals(t *testing.T, productID uuid.UUID) (qty.Qty, qty.Q
 			JOIN stock.locations l ON l.tenant_id = q.tenant_id AND l.id = q.location_id
 			WHERE q.product_id = $1 AND l.kind = 'internal'`, productID).Scan(&on, &res)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return on, res
 }
 
@@ -202,17 +187,13 @@ func newTenant(t *testing.T, h *harness) uuid.UUID {
 // exec runs SQL in the harness tenant's transaction (to corrupt or inspect state behind the module's back).
 func (h *harness) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
-	if err := h.env.DB.InTenantTx(ctx, h.env.Tenant, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.DB.InTenantTx(ctx, h.env.Tenant, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }))
 }
 
 // publishFor publishes an event for another tenant and delivers it.
 func (h *harness) publishFor(t *testing.T, tenant uuid.UUID, typ string, data any) {
 	t.Helper()
 	evt := events.MustNew(tenant, typ, "", data)
-	if err := h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return h.env.Deps.Bus.PublishTx(ctx, tx, evt) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return h.env.Deps.Bus.PublishTx(ctx, tx, evt) }))
 	h.env.Drain(t)
 }

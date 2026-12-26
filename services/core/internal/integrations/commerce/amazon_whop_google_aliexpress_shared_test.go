@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Test kit shared by the Amazon, Whop, Google and AliExpress contract tests: an httptest server that replays
@@ -129,9 +130,7 @@ func lvFixture(t *testing.T, platform, name string) []byte {
 
 func lvMustNoErr(t *testing.T, err error) {
 	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // --- shared helper tests -------------------------------------------------------------------------------------------
@@ -232,9 +231,7 @@ func TestLVStatusErrors(t *testing.T) {
 		}
 		return liveResponse{Status: code, Header: h}
 	}
-	if err := lvStatusError("x", r(200), now, 0, ""); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, lvStatusError("x", r(200), now, 0, ""))
 	if d, ok := RetryAfterOf(lvStatusError("x", r(429, "Retry-After", "7"), now, 0, "")); !ok || d != 7*time.Second {
 		t.Fatalf("429: %v %v", d, ok)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeContacts embeds the port so crm adding methods never breaks this build.
@@ -259,17 +260,14 @@ func (h *harness) vouchers() contracts.Vouchers {
 func (h *harness) setSettings(values map[string]any) {
 	h.t.Helper()
 	tid := h.env.Tenant
-	if _, err := h.env.Deps.Settings.Set(context.Background(), &tid, play.ModuleID, values, "test"); err != nil {
-		h.t.Fatalf("settings: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(context.Background(), &tid, play.ModuleID, values, "test")
+	must.NoErr(h.t, err, "settings")
 }
 
 func (h *harness) setFlag(key string, on bool) {
 	h.t.Helper()
 	tid := h.env.Tenant
-	if err := h.env.Deps.Flags.Set(context.Background(), &tid, key, on, "test"); err != nil {
-		h.t.Fatalf("flag: %v", err)
-	}
+	must.NoErr(h.t, h.env.Deps.Flags.Set(context.Background(), &tid, key, on, "test"), "flag")
 }
 
 func str(p *string) string {

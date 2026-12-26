@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestPortCreateIdempotentAndAmend(t *testing.T) {
@@ -36,9 +37,7 @@ func TestPortCreateIdempotentAndAmend(t *testing.T) {
 		Lines:           []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: &shown}},
 		Source:          contracts.OrderSource{ConversationID: "conv-1"}, Submit: true}
 	a, err := orders.CreateOrderWith(ctx, h.env.Tenant, in, contracts.CreateOrderOptions{CampaignID: "winter"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, err := orders.CreateOrder(ctx, h.env.Tenant, in)
 	if err != nil || b.ID != a.ID {
 		t.Fatalf("idempotency: %v %s vs %s", err, b.ID, a.ID)
@@ -76,9 +75,7 @@ func TestPortCreateIdempotentAndAmend(t *testing.T) {
 	if _, err := orders.Transition(ctx, h.env.Tenant, a.ID, contracts.StatusReadyForDispatch, "approved"); err != nil {
 		t.Fatal(err)
 	}
-	if err := orders.AttachTracking(ctx, h.env.Tenant, a.ID, "pathao", "PT-9"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, orders.AttachTracking(ctx, h.env.Tenant, a.ID, "pathao", "PT-9"))
 	if _, err := orders.Transition(ctx, h.env.Tenant, a.ID, contracts.StatusDelivered, ""); !errors.Is(err, contracts.ErrInvalidTransition) {
 		t.Fatalf("port allowed ready → delivered: %v", err)
 	}
@@ -111,9 +108,7 @@ func TestStaleSweepAndActions(t *testing.T) {
 	}
 	h.env.Clock.Advance(73 * time.Hour)
 	res, err := invoke(sales.ActionCancelStale, map[string]any{"dry_run": true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r := res.(sales.SweepResult); r.Candidates != 1 || len(r.Cancelled) != 0 {
 		t.Fatalf("dry run: %+v", r)
 	}
@@ -132,9 +127,8 @@ func TestStaleSweepAndActions(t *testing.T) {
 	if _, err := invoke(sales.ActionForceTransition, map[string]any{"order_id": paid.ID, "to": "delivered", "reason": "courier portal says delivered"}, false); err == nil {
 		t.Fatal("dangerous action ran without confirm")
 	}
-	if _, err := invoke(sales.ActionForceTransition, map[string]any{"order_id": paid.ID, "to": "delivered", "reason": "courier portal says delivered"}, true); err != nil {
-		t.Fatal(err)
-	}
+	_, err = invoke(sales.ActionForceTransition, map[string]any{"order_id": paid.ID, "to": "delivered", "reason": "courier portal says delivered"}, true)
+	must.NoErr(t, err)
 	forced := testkit.JSON[sales.Order](t, h.do(t, "GET", "/orders/"+paid.ID.String(), "viewer", nil))
 	last := forced.History[len(forced.History)-1]
 	if forced.Status != contracts.StatusDelivered || !last.Forced {
@@ -149,9 +143,7 @@ func TestStaleSweepAndActions(t *testing.T) {
 	o := h.create(t, b)
 	h.setSettings(t, map[string]any{"delivery_charge_inside_dhaka_minor": 6000})
 	res, err = invoke(sales.ActionRecalculate, map[string]any{"order_id": o.ID}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r := res.(sales.RecalcResult); !r.Changed || r.TotalBeforeMinor != 257000 || r.TotalAfterMinor != 256000 {
 		t.Fatalf("recalculate: %+v", r)
 	}
@@ -177,9 +169,7 @@ func TestConsumersAndStats(t *testing.T) {
 			}
 			return h.env.Deps.Bus.PublishTx(ctx, tx, evt)
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	h.env.Drain(t)
 	inv := uuid.New()
@@ -267,14 +257,11 @@ func TestSeedDemoData(t *testing.T) {
 			continue
 		}
 		phone := fmt.Sprintf("+880%s115000%02d", ops[(n-1)%len(ops)], n)
-		if _, err := h.crm.UpsertByPhone(ctx, h.env.Tenant, contracts.UpsertContactInput{Phone: phone, Name: fmt.Sprintf("crm contact %d", n)}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.crm.UpsertByPhone(ctx, h.env.Tenant, contracts.UpsertContactInput{Phone: phone, Name: fmt.Sprintf("crm contact %d", n)})
+		must.NoErr(t, err)
 	}
 	crmContacts := h.crm.count()
-	if err := seeder.Seed(ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(ctx, h.env.Deps, h.env.Tenant))
 	all := h.allOrders(t)
 	if len(all) < 55 {
 		t.Fatalf("seeded %d orders", len(all))
@@ -307,9 +294,7 @@ func TestSeedDemoData(t *testing.T) {
 		t.Fatalf("seeded returns: %v", rs)
 	}
 	// idempotent
-	if err := seeder.Seed(ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(ctx, h.env.Deps, h.env.Tenant))
 	if again := h.allOrders(t); len(again) != len(all) {
 		t.Fatalf("second seed run: %d → %d orders", len(all), len(again))
 	}
@@ -376,9 +361,7 @@ func (h *harness) allOrders(t *testing.T) []sales.Order {
 			Data       []sales.Order `json:"data"`
 			NextCursor *string       `json:"next_cursor"`
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &page))
 		out = append(out, page.Data...)
 		if page.NextCursor == nil {
 			return out

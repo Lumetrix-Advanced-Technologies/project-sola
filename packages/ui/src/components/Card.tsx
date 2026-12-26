@@ -46,10 +46,6 @@ export function CardBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>)
   return <div className={cn('px-5 pb-5', className)} {...rest} />
 }
 
-export function CardFooter({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex items-center justify-end gap-2 border-t border-line px-5 py-3', className)} {...rest} />
-}
-
 export interface SectionCardProps extends Omit<CardProps, 'title'> {
   title?: ReactNode
   description?: ReactNode

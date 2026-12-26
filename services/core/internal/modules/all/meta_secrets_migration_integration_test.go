@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The migrations of D-1676 (CRED-2) clear Owletly's Meta app secret and verify token from every settings layer of
@@ -46,30 +47,24 @@ func TestMetaSecretsClearedByMigration(t *testing.T) {
 			env := testkit.New(t, tc.mod)
 			ctx := context.Background()
 			tid := env.Tenant
-			if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+			must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 				_, err := tx.Exec(ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data, updated_by) VALUES
 				  ($2, NULL, $3::jsonb, 'test'), ($2, $1, $4::jsonb, 'test'),
 				  ('notify', NULL, '{"meta_app_secret": "another-module-is-not-touched"}'::jsonb, 'test')
 				  ON CONFLICT (module_id, tenant_id) DO UPDATE SET data = EXCLUDED.data`, tid, id, tc.global, tc.tenant)
 				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			sql, err := fs.ReadFile(tc.mod.Migrations(), "migrations/"+tc.file)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			run := func() {
 				t.Helper()
-				if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, string(sql)); return err }); err != nil {
-					t.Fatalf("migration: %v", err)
-				}
+				must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, string(sql)); return err }), "migration")
 			}
 			check := func(pass string) {
 				t.Helper()
 				var global, tenant, other string
 				var version int
-				if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+				must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 					if err := tx.QueryRow(ctx, `SELECT data::text, version FROM platform.module_settings WHERE module_id = $1 AND tenant_id IS NULL`, id).
 						Scan(&global, &version); err != nil {
 						return err
@@ -79,9 +74,7 @@ func TestMetaSecretsClearedByMigration(t *testing.T) {
 						return err
 					}
 					return tx.QueryRow(ctx, `SELECT data::text FROM platform.module_settings WHERE module_id = 'notify'`).Scan(&other)
-				}); err != nil {
-					t.Fatal(err)
-				}
+				}))
 				for _, leaked := range tc.leaked {
 					if strings.Contains(global, leaked) || strings.Contains(tenant, leaked) {
 						t.Errorf("%s: %q still in a %s layer: global %s tenant %s", pass, leaked, id, global, tenant)
@@ -101,9 +94,7 @@ func TestMetaSecretsClearedByMigration(t *testing.T) {
 			// the store reads a clean document
 			env.Deps.Settings.Invalidate(id)
 			eff, err := env.Deps.Settings.Effective(ctx, tid, id)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			for _, k := range []string{"meta_app_secret", "meta_verify_token"} {
 				if _, ok := eff[k]; ok {
 					t.Errorf("%s still in the effective settings", k)

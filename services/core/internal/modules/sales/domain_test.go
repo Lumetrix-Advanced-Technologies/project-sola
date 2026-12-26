@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValid(t *testing.T) {
@@ -210,9 +211,7 @@ func TestEventPayloadHasNoPII(t *testing.T) {
 	from := contracts.StatusDraft
 	ev := s.buildOrderEvent(o, &from, "confirmed", audit.System("sales"), nil)
 	b, err := json.Marshal(ev)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, leak := range []string{"Nusrat", "1711000101", "n@example.com", "House 12", "Dhanmondi", "SECRET-CODE", "call me"} {
 		if strings.Contains(string(b), leak) {
 			t.Errorf("event payload leaks %q: %s", leak, b)
@@ -247,9 +246,7 @@ func TestDecodeOptional(t *testing.T) {
 	}
 	var in ReasonInput
 	for _, r := range []*http.Request{mk("", 0), mk("", -1), mk("  \n", -1)} {
-		if err := decodeOptional(r, &in); err != nil {
-			t.Fatalf("empty body: %v", err)
-		}
+		must.NoErr(t, decodeOptional(r, &in), "empty body")
 	}
 	if err := decodeOptional(mk(`{"reason":"late"}`, -1), &in); err != nil || in.Reason != "late" {
 		t.Fatalf("chunked body: %v %q", err, in.Reason)

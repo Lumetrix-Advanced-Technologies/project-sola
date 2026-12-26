@@ -3,6 +3,7 @@ package brain
 import (
 	"context"
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -69,9 +70,7 @@ func TestWriteListingsCallsBrainAndSanitises(t *testing.T) {
 	defer srv.Close()
 	c := New(srv.URL, 0, nil)
 	res, err := c.WriteListings(context.Background(), ListingRequest{Product: panjabi, Channels: []string{"google_merchant"}, Languages: []string{"en"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.Product.SKU != "PJ-12" || res.Provider != "anthropic" || len(res.Drafts) != 1 {
 		t.Fatalf("request %+v result %+v", got, res)
 	}

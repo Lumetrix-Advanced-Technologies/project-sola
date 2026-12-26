@@ -7,6 +7,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0548: month rows are counted in each rail's filing time zone (Bangladesh rail: Asia/Dhaka, UTC+6; international rail: Australia/Sydney,
@@ -45,9 +46,7 @@ func TestRevenuePeriodFollowsEachHoldersDays(t *testing.T) {
 	report := func(q contracts.RevenueQuery) contracts.RevenueReport {
 		t.Helper()
 		q, err := normaliseRevenueQuery(q, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return buildRevenue(q, cfg, f, q.To)
 	}
 	plans := func(rep contracts.RevenueReport) map[string]string {
@@ -147,9 +146,7 @@ func TestRevenuePeriodVoidAfterThePeriodEnd(t *testing.T) {
 	report := func(from, to string, inv revInvoice) contracts.RevenueFigures {
 		t.Helper()
 		q, err := normaliseRevenueQuery(contracts.RevenueQuery{FromDate: from, ToDate: to}, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		rep := buildRevenue(q, cfg, revFacts{Invoices: []revInvoice{inv}}, q.To)
 		if !rep.Reconciliation.Balanced {
 			t.Fatalf("%s..%s unbalanced %v", from, to, rep.Reconciliation.Mismatches)
@@ -187,9 +184,7 @@ func TestRevenuePeriodVoidAfterThePeriodEnd(t *testing.T) {
 func mustTaxQuery(t *testing.T, q contracts.TaxSummaryQuery) contracts.TaxSummaryQuery {
 	t.Helper()
 	q, err := normaliseTaxQuery(q)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return q
 }
 
@@ -274,9 +269,7 @@ func TestTaxSummaryVoidsReverseInTheMonthVoided(t *testing.T) {
 	// the revenue report agrees month by month
 	for _, m := range [][2]string{{"2026-11-01", "2026-12-01"}, {"2026-12-01", "2027-01-01"}} {
 		q, err := normaliseRevenueQuery(contracts.RevenueQuery{FromDate: m[0], ToDate: m[1]}, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		fig := holderRow(buildRevenue(q, cfg, f, q.To), contracts.HolderLumetrix, "BDT").RevenueFigures
 		sum := summary(m[0], m[1]).Rows[0]
 		if fig.InvoicedTaxMinor != sum.TaxMinor || fig.VoidedTaxMinor != sum.VoidedTaxMinor || fig.Voids != sum.Voids {

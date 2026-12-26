@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // flakyBrain is a configured owletly-brain that can be taken down: down, Understand fails and the agent falls back to
@@ -134,9 +135,8 @@ func TestChannelAccountEventsArePublished(t *testing.T) {
 	// the seller removed owletly in Meta: every account is flagged once, however often the check runs
 	h.metaSim().RevokeEverything()
 	for i := 0; i < 2; i++ {
-		if _, err := h.meta().CheckMetaTokens(h.ctx, h.env.Tenant, nil); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.meta().CheckMetaTokens(h.ctx, h.env.Tenant, nil)
+		must.NoErr(t, err)
 	}
 	for _, a := range accts {
 		evs := of(closer.EvAccountNeedsAttention, a.ID)
@@ -147,9 +147,8 @@ func TestChannelAccountEventsArePublished(t *testing.T) {
 	}
 	// the seller allows owletly again: each account is announced connected again
 	h.metaSim().Restore()
-	if _, err := h.meta().CheckMetaTokens(h.ctx, h.env.Tenant, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.meta().CheckMetaTokens(h.ctx, h.env.Tenant, nil)
+	must.NoErr(t, err)
 	for _, a := range accts {
 		if evs := of(closer.EvAccountConnected, a.ID); len(evs) != 2 || !is(evs[1], a, "connected", "recovered") {
 			t.Fatalf("channel_account.connected after recovery of %s: %v", a.AccountID, evs)
@@ -157,9 +156,8 @@ func TestChannelAccountEventsArePublished(t *testing.T) {
 	}
 	// disconnecting the page takes its Instagram account along
 	pa := assetOf(t, res, "messenger", p1.ID)
-	if _, err := h.meta().DisconnectMeta(h.ctx, h.env.Tenant, contracts.MetaDisconnectInput{AssetID: &pa.ID, Reason: "closing the page"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.meta().DisconnectMeta(h.ctx, h.env.Tenant, contracts.MetaDisconnectInput{AssetID: &pa.ID, Reason: "closing the page"})
+	must.NoErr(t, err)
 	for _, key := range []string{"messenger:" + p1.ID, "instagram:" + p1.Instagram.ID} {
 		a := accts[key]
 		if evs := of(closer.EvAccountDisconnected, a.ID); len(evs) != 1 || !is(evs[0], a, "disconnected", "meta_connect") {

@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (h *harness) sqlIntPlatform(q string, args ...any) int64 {
@@ -37,9 +38,7 @@ func TestRebuildEconomicsAppliesNewSettings(t *testing.T) {
 		t.Fatalf("settings must not rewrite history by themselves: %+v", e)
 	}
 	out, err := h.runAction("pulse.rebuild_economics", map[string]any{"from": h.day(10), "to": h.day(0)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res := out.(pulse.RebuildResult); res.Orders != 1 {
 		t.Fatalf("rebuild result: %+v", res)
 	}
@@ -53,9 +52,8 @@ func TestRebuildEconomicsAppliesNewSettings(t *testing.T) {
 	h.assertProfitInvariant()
 	// a range excluding the order leaves it alone
 	h.setSettings(map[string]any{"packaging_cost_minor": 9000})
-	if _, err := h.runAction("pulse.rebuild_economics", map[string]any{"from": h.day(40), "to": h.day(30)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.runAction("pulse.rebuild_economics", map[string]any{"from": h.day(40), "to": h.day(30)})
+	must.NoErr(t, err)
 	if e := h.econ(o); e.PackagingMinor != 3500 {
 		t.Fatalf("rebuild outside the range changed the order: %+v", e)
 	}
@@ -70,17 +68,13 @@ func TestRecomputeKPIsAndUnknownAction(t *testing.T) {
 	h.place(o)
 	h.deliver(o, 6000)
 	// corrupt a KPI row, then recompute from the order facts
-	if err := h.env.Deps.DB.InTenantTx(context.Background(), h.tid, func(tx pgxTx) error {
+	must.NoErr(t, h.env.Deps.DB.InTenantTx(context.Background(), h.tid, func(tx pgxTx) error {
 		_, err := tx.Exec(context.Background(), `UPDATE pulse.daily_kpis SET net_profit_minor = 1, gmv_minor = 1`)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	h.overview(h.day(9), h.day(0))
 	out, err := h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(9), "to": h.day(0)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res := out.(pulse.RecomputeResult); res.Days != 10 {
 		t.Fatalf("recompute: %+v", res)
 	}
@@ -101,9 +95,7 @@ func TestSyncAdsAction(t *testing.T) {
 	h.simulator().SetSpend("act_a", []ads.SpendRow{row(h.day(1), "ca", "aa", 1000)})
 	h.simulator().SetSpend("act_b", []ads.SpendRow{row(h.day(1), "cb", "ab", 2000)})
 	out, err := h.runAction("pulse.sync_ads_now", map[string]any{"days": 5})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := out.(map[string]any)
 	if m["accounts"] != 2 || m["ok"] != 2 || m["failed"] != 0 {
 		t.Fatalf("result: %+v", m)
@@ -115,9 +107,7 @@ func TestSyncAdsAction(t *testing.T) {
 	if len(q) == 0 || !strings.Contains(q[len(q)-1], ":"+h.day(4)+":") {
 		t.Fatalf("days override ignored: %v", q)
 	}
-	if err := h.env.Deps.Flags.Set(context.Background(), &h.tid, "pulse.ads_sync", false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(context.Background(), &h.tid, "pulse.ads_sync", false, "test"))
 	if _, err := h.runAction("pulse.sync_ads_now", nil); err == nil {
 		t.Fatal("sync allowed with the flag off")
 	}
@@ -138,9 +128,8 @@ func TestAlerts(t *testing.T) {
 	h.place(o)
 	h.syncNow(acct)
 	h.setSettings(map[string]any{"alert_min_spend_minor": 10000})
-	if _, err := h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(10), "to": h.day(0)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(10), "to": h.day(0)})
+	must.NoErr(t, err)
 	al := testkit.StatusJSON[struct {
 		Data []struct {
 			Kind       string         `json:"kind"`
@@ -167,18 +156,16 @@ func TestAlerts(t *testing.T) {
 	}
 	// a second evaluation raises nothing new and publishes nothing new
 	before := h.sqlInt(`SELECT count(*) FROM platform.outbox WHERE type = 'pulse.alert.raised'`)
-	if _, err := h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(10), "to": h.day(0)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(10), "to": h.day(0)})
+	must.NoErr(t, err)
 	if after := h.sqlInt(`SELECT count(*) FROM platform.outbox WHERE type = 'pulse.alert.raised'`); after != before || before != 3 {
 		t.Fatalf("alert events: %d then %d", before, after)
 	}
 	// thresholds are settings: switched off, nothing is raised on a fresh day
 	h.setSettings(map[string]any{"alert_min_roas": 0, "alert_spend_spike_ratio": 0, "alert_negative_profit": false})
 	h.env.Clock.Advance(24 * time.Hour)
-	if _, err := h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(10), "to": h.day(0)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(10), "to": h.day(0)})
+	must.NoErr(t, err)
 	if n := h.sqlInt(`SELECT count(*) FROM pulse.alerts`); n != 3 {
 		t.Fatalf("alerts raised with every threshold off: %d", n)
 	}
@@ -222,9 +209,8 @@ func TestPublishedEventPayloads(t *testing.T) {
 	}
 	// a re-flush with nothing changed publishes nothing
 	n := h.sqlInt(`SELECT count(*) FROM platform.outbox WHERE type = 'pulse.profit.recomputed'`)
-	if _, err := h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(5), "to": h.day(0)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(5), "to": h.day(0)})
+	must.NoErr(t, err)
 	if m := h.sqlInt(`SELECT count(*) FROM platform.outbox WHERE type = 'pulse.profit.recomputed'`); m != n {
 		t.Fatalf("unchanged KPI days were republished: %d → %d", n, m)
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- fakes (embed the port interfaces so providers adding methods never break this build) -------
@@ -255,13 +256,10 @@ func (f *fakeNotices) set(orderID uuid.UUID, v string) {
 func recordNotice(t *testing.T, env *testkit.Env, v string) {
 	t.Helper()
 	layer, err := env.Deps.Settings.Get(context.Background(), nil, "shield")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	layer["network_notice_version"] = v
-	if _, err := env.Deps.Settings.Set(context.Background(), nil, "shield", layer, "test"); err != nil {
-		t.Fatalf("record the notice version: %v", err)
-	}
+	_, err = env.Deps.Settings.Set(context.Background(), nil, "shield", layer, "test")
+	must.NoErr(t, err, "record the notice version")
 }
 
 // harnessDefaults are what every harness starts from: automated voice on (a SIP trunk; the shipped default is off,
@@ -298,61 +296,38 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) setSettings(t *testing.T, tenant uuid.UUID, values map[string]any) {
 	t.Helper()
-	layer, err := h.env.Deps.Settings.Get(h.ctx, &tenant, "shield")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for k, v := range values {
-		layer[k] = v
-	}
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &tenant, "shield", layer, "test"); err != nil {
-		t.Fatalf("set settings: %v", err)
-	}
+	h.env.MergeSettings(t, tenant, "shield", values)
 }
 
 func (h *harness) setFlag(t *testing.T, tenant uuid.UUID, key string, on bool) {
 	t.Helper()
-	if err := h.env.Deps.Flags.Set(h.ctx, &tenant, key, on, "test"); err != nil {
-		t.Fatalf("set flag: %v", err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &tenant, key, on, "test"), "set flag")
 }
 
 func (h *harness) courierSim(t *testing.T, name string) *courier.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Courier(name, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := courier.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s
 }
 
 func (h *harness) phoneSim(t *testing.T) *telephony.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Telephony("gateway", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := telephony.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s
 }
 
 func (h *harness) walletSim(t *testing.T, name string) *wallet.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Wallet(name, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := wallet.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s
 }
 
@@ -377,7 +352,7 @@ func (h *harness) voiceOrder(t *testing.T, phone string, branch uuid.UUID) contr
 // branch labelling (BUG-1460) are.
 func (h *harness) unlabelBranches(t *testing.T) {
 	t.Helper()
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 		for _, q := range []string{`UPDATE shield.verifications SET branch_id = NULL WHERE tenant_id = $1`,
 			`UPDATE shield.assessments SET branch_id = NULL WHERE tenant_id = $1`} {
 			if _, err := tx.Exec(h.ctx, q, h.env.Tenant); err != nil {
@@ -385,9 +360,7 @@ func (h *harness) unlabelBranches(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 }
 
 // newOrder registers a COD order (status pending_verification) with the fake sales.
@@ -522,8 +495,6 @@ func actionCall(key string, tenant *uuid.UUID, input map[string]any) module.Acti
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }

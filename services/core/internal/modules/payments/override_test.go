@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0481: ADR-0021 §3 "ops can override per tenant", built as the founders' default of 2026-12-18. An operator may
@@ -54,9 +55,7 @@ func (h *harness) overrideOf(t *testing.T, tenant uuid.UUID) contracts.PaymentPr
 		t.Fatal("payments must offer contracts.PaymentProviderOverrides")
 	}
 	st, err := ext.ProviderOverride(h.ctx, tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return st
 }
 
@@ -199,16 +198,14 @@ func TestOperatorProviderOverrideBangladesh(t *testing.T) {
 	if bk, _ := contains(ps, "bkash"); !bk.Available || !bk.Enabled || !bk.Ready || !bk.Default || bk.Reason != "" {
 		t.Fatalf("bkash after clearing: %+v", bk)
 	}
-	if _, err := h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", "")); err != nil {
-		t.Fatalf("payments after clearing: %v", err)
-	}
+	_, err = h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", ""))
+	must.NoErr(t, err, "payments after clearing")
 	if n := auditCount(t, h, `SELECT count(*) FROM platform.audit_log WHERE tenant_id = $1 AND action = 'payments.provider_override.cleared'
 		AND after->>'reason' = 'bKash review closed' AND before->'providers' = '["sslcommerz"]'::jsonb`, bd); n != 1 {
 		t.Fatalf("clear audit rows: %d", n)
 	}
-	if _, err := h.overrideAction(bd, payments.ActionClearProviderOverride, map[string]any{"reason": "Again"}); err != nil {
-		t.Fatalf("clearing without an override changes nothing: %v", err)
-	}
+	_, err = h.overrideAction(bd, payments.ActionClearProviderOverride, map[string]any{"reason": "Again"})
+	must.NoErr(t, err, "clearing without an override changes nothing")
 	if n := auditCount(t, h, `SELECT count(*) FROM platform.audit_log WHERE tenant_id = $1 AND action = 'payments.provider_override.cleared'`, bd); n != 1 {
 		t.Fatalf("a no-op clear must not audit: %d", n)
 	}
@@ -242,12 +239,10 @@ func TestOperatorProviderOverrideInternational(t *testing.T) {
 	if ps, err := h.port.ListProviders(h.ctx, bd); err != nil || !ps[0].Available {
 		t.Fatalf("BD providers: %+v %v", ps, err)
 	}
-	if _, err := h.overrideAction(au, payments.ActionClearProviderOverride, map[string]any{"reason": "Review done"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", "")); err != nil {
-		t.Fatalf("stripe after clearing: %v", err)
-	}
+	_, err = h.overrideAction(au, payments.ActionClearProviderOverride, map[string]any{"reason": "Review done"})
+	must.NoErr(t, err)
+	_, err = h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
+	must.NoErr(t, err, "stripe after clearing")
 }
 
 // The ops actions are declared in the manifest (the ops console runs them) and need a reason; the read is an optional
@@ -269,9 +264,7 @@ func TestProviderOverrideActionsAreDeclared(t *testing.T) {
 		}
 	}
 	p, err := ports.Get[contracts.Payments](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := p.(contracts.PaymentProviderOverrides); !ok {
 		t.Fatal("the payments port must offer contracts.PaymentProviderOverrides")
 	}
@@ -311,18 +304,15 @@ func TestClearingAnOverrideRestoresTheMerchantsDefaultEnablement(t *testing.T) {
 		t.Fatal(err)
 	}
 	ps, err := h.port.ListProviders(h.ctx, bd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bk, _ := contains(ps, "bkash"); !bk.Available || !bk.Enabled || !bk.Default || bk.Reason != "" {
 		t.Fatalf("bkash after clearing: %+v", bk)
 	}
 	if sc, _ := contains(ps, "sslcommerz"); !sc.Available || !sc.Enabled {
 		t.Fatalf("sslcommerz after clearing: %+v", sc)
 	}
-	if _, err := h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", "")); err != nil {
-		t.Fatalf("bKash payments after clearing: %v", err)
-	}
+	_, err = h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", ""))
+	must.NoErr(t, err, "bKash payments after clearing")
 
 	// bKash withheld: the settings form sends the merchant's own list back unchanged, and clearing gives bKash back
 	bd2 := h.tenant(t, "BD")
@@ -330,9 +320,8 @@ func TestClearingAnOverrideRestoresTheMerchantsDefaultEnablement(t *testing.T) {
 	h.setOverride(t, bd2, []string{}, "Merchant's bKash account is under review")
 	sv = testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", tok2, nil))
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", tok2, map[string]any{"providers_enabled": sv.ProvidersEnabled, "attempt_ttl_minutes": 45}), 200)
-	if _, err := h.overrideAction(bd2, payments.ActionClearProviderOverride, map[string]any{"reason": "Review closed"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.overrideAction(bd2, payments.ActionClearProviderOverride, map[string]any{"reason": "Review closed"})
+	must.NoErr(t, err)
 	if ps, err := h.port.ListProviders(h.ctx, bd2); err != nil || !ps[0].Available || !ps[0].Enabled || !ps[0].Default {
 		t.Fatalf("bkash after a form round trip under the override: %+v %v", ps, err)
 	}
@@ -341,9 +330,8 @@ func TestClearingAnOverrideRestoresTheMerchantsDefaultEnablement(t *testing.T) {
 	bd3 := h.tenant(t, "BD")
 	h.setOverride(t, bd3, []string{}, "Merchant's bKash account is under review")
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/bkash/disable", h.owner(t, bd3), nil), 200)
-	if _, err := h.overrideAction(bd3, payments.ActionClearProviderOverride, map[string]any{"reason": "Review closed"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.overrideAction(bd3, payments.ActionClearProviderOverride, map[string]any{"reason": "Review closed"})
+	must.NoErr(t, err)
 	if ps, err := h.port.ListProviders(h.ctx, bd3); err != nil || !ps[0].Available || ps[0].Enabled || ps[0].Reason != contracts.PaymentReasonDisabled {
 		t.Fatalf("bkash the merchant switched off: %+v %v", ps, err)
 	}
@@ -370,9 +358,8 @@ func TestStripeOnboardingFollowsTheOverride(t *testing.T) {
 	}
 
 	// a link started before the override is refused on its return, without using the code
-	if _, err := h.overrideAction(au, payments.ActionClearProviderOverride, map[string]any{"reason": "Review paused"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.overrideAction(au, payments.ActionClearProviderOverride, map[string]any{"reason": "Review paused"})
+	must.NoErr(t, err)
 	res := testkit.JSON[payments.LinkResult](t, h.do(t, "POST", "/v1/payments/providers/stripe/link", tok, nil))
 	h.setOverride(t, au, []string{}, "Chargeback review reopened")
 	if loc := h.linkReturn(t, res.AuthorizeURL, simCode(t, res.AuthorizeURL)); loc.Query().Get("result") != "unavailable" {
@@ -387,9 +374,8 @@ func TestStripeOnboardingFollowsTheOverride(t *testing.T) {
 	}
 
 	// cleared: the same return now links (the code was never used), and connecting works again
-	if _, err := h.overrideAction(au, payments.ActionClearProviderOverride, map[string]any{"reason": "Review done"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.overrideAction(au, payments.ActionClearProviderOverride, map[string]any{"reason": "Review done"})
+	must.NoErr(t, err)
 	if loc := h.linkReturn(t, res.AuthorizeURL, simCode(t, res.AuthorizeURL)); loc.Query().Get("result") != "linked" {
 		t.Fatalf("link return after clearing: %s", loc)
 	}
@@ -424,12 +410,8 @@ func TestProviderOverrideWritesAreOptimisticallyLocked(t *testing.T) {
 	if st := h.overrideOf(t, bd); !st.Active || st.Reason != "Second look, keep bKash" || !slices.Equal(st.Providers, []string{"bkash"}) {
 		t.Fatalf("a refused stale write changed the override: %+v", st)
 	}
-	if err := stale(true, 2, false); err != nil {
-		t.Fatalf("a write at the version read: %v", err)
-	}
-	if err := stale(true, 3, true); err != nil {
-		t.Fatalf("a clear at the version read: %v", err)
-	}
+	must.NoErr(t, stale(true, 2, false), "a write at the version read")
+	must.NoErr(t, stale(true, 3, true), "a clear at the version read")
 	if st := h.overrideOf(t, bd); st.Active {
 		t.Fatalf("cleared: %+v", st)
 	}

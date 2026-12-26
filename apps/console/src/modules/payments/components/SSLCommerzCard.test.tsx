@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import type { ShopView } from '@owletly/sdk/modules/checkout'
 import type { PaymentProvider, PaymentSettings } from '@owletly/sdk/modules/payments'
-import { fakeApi, renderAt } from '../test/harness'
+import { fakeApi, renderAt } from '../../../test/harness'
 import { SSLCommerzCard } from './SSLCommerzCard'
 
 // BUG-0600: SSLCommerz's website review binds the page its card is offered on, so checkout offers the card only once the

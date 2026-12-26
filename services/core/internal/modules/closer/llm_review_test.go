@@ -1,6 +1,7 @@
 package closer
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -28,16 +29,12 @@ var llmOnPreset = regexp.MustCompile(`(?i)\bllm_?enabled\b["']?\s*(?::=|=>|[:=])
 func acceptedReviews(t *testing.T) []string {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(repoRoot, "services", "brain", "scorecards", "*", "REVIEW.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var out []string
 	status := regexp.MustCompile(`(?im)^- Status:\s*accepted\s*$`)
 	for _, f := range files {
 		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if status.Match(b) {
 			out = append(out, filepath.Base(filepath.Dir(f)))
 		}
@@ -64,9 +61,8 @@ func TestLLMEnabledStaysOffUntilACommittedModelReview(t *testing.T) {
 	if (Settings{}).ReplyMode() != "template" {
 		t.Fatal("a workspace without llm_enabled must get templates only")
 	}
-	if _, err := os.Stat(filepath.Join(repoRoot, "services", "brain", "scorecards", "README.md")); err != nil {
-		t.Fatalf("the tracked scorecards folder is missing: %v", err)
-	}
+	_, err := os.Stat(filepath.Join(repoRoot, "services", "brain", "scorecards", "README.md"))
+	must.NoErr(t, err, "the tracked scorecards folder is missing")
 	var presets []string
 	scan := func(root string, skip func(rel string) bool) {
 		err := filepath.WalkDir(filepath.Join(repoRoot, root), func(path string, d fs.DirEntry, err error) error {
@@ -104,9 +100,7 @@ func TestLLMEnabledStaysOffUntilACommittedModelReview(t *testing.T) {
 			}
 			return nil
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	// core: production code, migrations and seeds (tests switch it on for their own throw-away tenants)
 	scan(filepath.Join("services", "core"), func(rel string) bool { return strings.HasSuffix(rel, "_test.go") })

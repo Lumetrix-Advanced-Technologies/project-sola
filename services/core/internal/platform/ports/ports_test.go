@@ -5,6 +5,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type greeter interface{ Greet() string }
@@ -25,9 +26,7 @@ func TestDecorateKeepsProviderAndRecordsDecorator(t *testing.T) {
 		t.Fatalf("decorate before provide: %v", err)
 	}
 	ports.ProvideAs[greeter](r, "identity", plain{})
-	if err := ports.Decorate(r, "ops", func(g greeter) greeter { return loud{g} }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ports.Decorate(r, "ops", func(g greeter) greeter { return loud{g} }))
 	g, err := ports.Get[greeter](r)
 	if err != nil || g.Greet() != "hi!" {
 		t.Fatalf("decorated impl: %v %v", g, err)

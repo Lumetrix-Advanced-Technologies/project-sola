@@ -2,6 +2,7 @@ package connect
 
 import (
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"net/http"
 	"testing"
 )
@@ -24,9 +25,7 @@ func TestInitializeServerInfoCasing(t *testing.T) {
 	}
 	// The wire form, as a client sees it.
 	raw, err := json.Marshal(resp)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var wire struct {
 		Result struct {
 			ServerInfo struct {
@@ -35,9 +34,7 @@ func TestInitializeServerInfoCasing(t *testing.T) {
 			} `json:"serverInfo"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &wire))
 	if wire.Result.ServerInfo.Title != "Owletly" || wire.Result.ServerInfo.Name != "owletly" {
 		t.Errorf("wire serverInfo %+v", wire.Result.ServerInfo)
 	}

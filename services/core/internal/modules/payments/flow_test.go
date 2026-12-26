@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type providersResp struct {
@@ -139,9 +140,7 @@ func TestBkashCheckoutThroughTheSimulator(t *testing.T) {
 
 	req := h.request(125000, "BDT", "")
 	a, err := h.port.CreatePayment(h.ctx, bd, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.Status != contracts.PaymentRequiresAction || a.Provider != "bkash" || a.Mode != "simulator" || a.Number != 1 ||
 		a.Amount != money.BDT(125000) || a.ExpiresAt == nil || a.ExpiresAt.Sub(h.env.Clock.Now()) != 30*time.Minute {
 		t.Fatalf("created %+v", a)
@@ -438,9 +437,8 @@ func TestTenantIsolation(t *testing.T) {
 	}
 	// tenant A lists with filters and pagination
 	for i := 0; i < 3; i++ {
-		if _, err := h.port.CreatePayment(h.ctx, a, h.request(1000, "BDT", "")); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.port.CreatePayment(h.ctx, a, h.request(1000, "BDT", ""))
+		must.NoErr(t, err)
 	}
 	p1 := testkit.JSON[httpx.Page[payments.Attempt]](t, h.do(t, "GET", "/v1/payments/attempts?limit=2&status=requires_action", h.owner(t, a), nil))
 	if len(p1.Data) != 2 || p1.NextCursor == "" {

@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestContactsCRUDSearchAndIsolation(t *testing.T) {
@@ -148,9 +149,7 @@ func TestContactsPortUpsertsIdentitiesAndDedupe(t *testing.T) {
 	addr := &contracts.Address{Line1: "Road 5, House 9", District: "Sylhet"}
 	c1, err := port.UpsertByPhone(ctx, tid, contracts.UpsertContactInput{Phone: "01911500003", Name: "Sharmin", Address: addr,
 		Source: contracts.ChannelWhatsApp, Tags: []string{"Winter"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if c1.Phone != "+8801911500003" || c1.Name != "Sharmin" || c1.DefaultAddress == nil || c1.DefaultAddress.District != "Sylhet" ||
 		string(c1.Source) != "whatsapp" || c1.Lifecycle != "lead" || c1.District != "Sylhet" {
 		t.Fatalf("upsert %+v", c1)
@@ -305,9 +304,7 @@ func TestMergeAndErasure(t *testing.T) {
 	}
 	out, err := reg.Invoke(ctx, module.ActionCall{Key: crm.ActionAnonymizeContact, TenantID: &env.Tenant, Confirm: true,
 		Input: json.RawMessage(fmt.Sprintf(`{"contact_id":%q}`, a.ID))}, env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if fmt.Sprint(out.(map[string]any)["phone_hmac_kept"]) != "true" {
 		t.Fatalf("erase result %+v", out)
 	}
@@ -345,17 +342,15 @@ func TestMergeAndErasure(t *testing.T) {
 			t.Fatalf("returning customer %+v %v", nc, err)
 		}
 	}
-	if _, err := reg.Invoke(ctx, module.ActionCall{Key: crm.ActionAnonymizeContact, TenantID: &env.Tenant, Confirm: true,
-		Input: json.RawMessage(fmt.Sprintf(`{"contact_id":%q}`, a.ID))}, nil); err != nil {
-		t.Fatalf("erasure must be idempotent: %v", err)
-	}
+	_, err = reg.Invoke(ctx, module.ActionCall{Key: crm.ActionAnonymizeContact, TenantID: &env.Tenant, Confirm: true,
+		Input: json.RawMessage(fmt.Sprintf(`{"contact_id":%q}`, a.ID))}, nil)
+	must.NoErr(t, err, "erasure must be idempotent")
 	// merge action via registry
 	x := createContact(t, env, owner, map[string]any{"name": "X"})
 	y := createContact(t, env, owner, map[string]any{"name": "Y"})
-	if _, err := reg.Invoke(ctx, module.ActionCall{Key: crm.ActionMergeContacts, TenantID: &env.Tenant, Confirm: true,
-		Input: json.RawMessage(fmt.Sprintf(`{"primary_id":%q,"duplicate_ids":[%q]}`, x.ID, y.ID))}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err = reg.Invoke(ctx, module.ActionCall{Key: crm.ActionMergeContacts, TenantID: &env.Tenant, Confirm: true,
+		Input: json.RawMessage(fmt.Sprintf(`{"primary_id":%q,"duplicate_ids":[%q]}`, x.ID, y.ID))}, nil)
+	must.NoErr(t, err)
 	h := env.Deps.Platform.Registry
 	mod, _ := h.Get(crm.ModuleID)
 	if hc := mod.(module.HealthChecker).Health(ctx); hc.Status != module.HealthOK {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/play"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type gameState struct {
@@ -413,27 +414,21 @@ func TestKillSwitchAndModuleDisableStopPublicPlay(t *testing.T) {
 	c := h.liveCampaign(nil, amountOff("৳50 off", 5000, 1))
 	l := h.link(c.ID, h.person("Rina").ID)
 	tenancy := h.env.Deps.Platform.Tenancy
-	if err := tenancy.SetModuleEnabled(t.Context(), h.env.Tenant, "play", false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tenancy.SetModuleEnabled(t.Context(), h.env.Tenant, "play", false, "test"))
 	for _, rec := range []*httptest.ResponseRecorder{h.publicGame(l.Token), h.publicPlay(l.Token)} {
 		if rec.Code != 403 || testkit.ProblemCode(rec) != "module_disabled" {
 			t.Errorf("disabled: %d %s", rec.Code, rec.Body)
 		}
 	}
-	if err := tenancy.SetModuleEnabled(t.Context(), h.env.Tenant, "play", true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tenancy.SetModuleEnabled(t.Context(), h.env.Tenant, "play", true, "test"))
 	tid := h.env.Tenant
-	if _, err := tenancy.Kill(t.Context(), "play", &tid, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := tenancy.Kill(t.Context(), "play", &tid, "incident", "test")
+	must.NoErr(t, err)
 	if rec := h.publicPlay(l.Token); rec.Code != 503 || testkit.ProblemCode(rec) != "module_killed" {
 		t.Errorf("killed: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := tenancy.Revive(t.Context(), "play", &tid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = tenancy.Revive(t.Context(), "play", &tid)
+	must.NoErr(t, err)
 	h.mustPlay(l.Token)
 }
 

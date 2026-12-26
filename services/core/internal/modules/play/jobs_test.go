@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // action runs a manifest action the way the ops console does (validation, confirmation, audit).
@@ -26,13 +27,9 @@ func (h *harness) action(key string, input any, confirm bool) (any, error) {
 func asMap(t *testing.T, v any) map[string]any {
 	t.Helper()
 	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &m))
 	return m
 }
 
@@ -111,9 +108,7 @@ func TestTickAnnouncesExpiredVouchersOnceAndKeepsTheChainAlive(t *testing.T) {
 		codes = append(codes, *r.VoucherCode)
 	}
 	// one is redeemed, one voided: neither expires
-	if err := h.vouchers().Redeem(context.Background(), h.env.Tenant, codes[0], ids.New()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.vouchers().Redeem(context.Background(), h.env.Tenant, codes[0], ids.New()))
 	vs := api[page[play.Voucher]](h, "GET", "/vouchers?code="+codes[1], nil, 200).Data
 	api[play.Voucher](h, "POST", "/vouchers/"+vs[0].ID.String()+"/void", nil, 200)
 
@@ -150,9 +145,7 @@ func TestExpireVouchersAction(t *testing.T) {
 	h.advance(15 * 24 * time.Hour)
 
 	res, err := h.action(play.ActionExpire, map[string]any{"dry_run": true}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := asMap(t, res); m["expired"] != float64(3) || m["dry_run"] != true {
 		t.Fatalf("dry run: %v", m)
 	}
@@ -160,9 +153,7 @@ func TestExpireVouchersAction(t *testing.T) {
 		t.Fatalf("dry run announced %d", n)
 	}
 	res, err = h.action(play.ActionExpire, map[string]any{"campaign_id": a.ID}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := asMap(t, res); m["expired"] != float64(2) || len(m["voucher_ids"].([]any)) != 2 {
 		t.Fatalf("campaign A: %v", m)
 	}
@@ -198,9 +189,7 @@ func TestPauseAllCampaignsAction(t *testing.T) {
 		t.Fatalf("dangerous action without confirm: %v", err)
 	}
 	res, err := h.action(play.ActionPauseAll, nil, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := asMap(t, res); m["paused"] != float64(3) { // A, B and the winner's campaign
 		t.Fatalf("paused: %v", m)
 	}
@@ -216,9 +205,8 @@ func TestPauseAllCampaignsAction(t *testing.T) {
 		t.Fatalf("ended touched: %s", got.Status)
 	}
 	// customers see "inactive", but the vouchers they already hold keep working
-	if _, err := check(h, w.Code, &w.Contact.ID, 100000); err != nil {
-		t.Fatalf("voucher after pause-all: %v", err)
-	}
+	_, err = check(h, w.Code, &w.Contact.ID, 100000)
+	must.NoErr(t, err, "voucher after pause-all")
 	// and the action is audited by the platform
 	if res, _ := h.action(play.ActionPauseAll, nil, true); asMap(t, res)["paused"] != float64(0) {
 		t.Fatal("second run paused something")
@@ -229,14 +217,10 @@ func TestSimulateDistributionAction(t *testing.T) {
 	h := setup(t)
 	c := h.campaign(nil)
 	res, err := h.action(play.ActionSimulation, map[string]any{"campaign_id": c.ID, "n": 40000}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var sim play.SimResult
 	b, _ := json.Marshal(res)
-	if err := json.Unmarshal(b, &sim); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &sim))
 	if sim.N != 40000 || !sim.Fair || len(sim.Rows) != 4 || sim.RespectLimits || sim.NoPrize != 0 {
 		t.Fatalf("simulation: %+v", sim)
 	}
@@ -257,9 +241,7 @@ func TestSimulateDistributionAction(t *testing.T) {
 	// default n, limits mode: a small budget shifts the mix toward free prizes and a stocked prize runs out
 	c2 := h.campaign(map[string]any{"budget_minor": 100000}, prizeSpec{"label": "Rare", "type": "amount_off", "value": 10000, "weight": 50, "max_awards": 4}, nothing(50))
 	res, err = h.action(play.ActionSimulation, map[string]any{"campaign_id": c2.ID, "respect_limits": true, "n": 2000}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, _ = json.Marshal(res)
 	sim = play.SimResult{}
 	_ = json.Unmarshal(b, &sim)

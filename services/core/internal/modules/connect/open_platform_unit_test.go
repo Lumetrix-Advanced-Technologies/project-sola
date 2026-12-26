@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestWebhookSignatureRoundTrip(t *testing.T) {
@@ -175,9 +176,7 @@ func TestListingDraftLimitsAndRendering(t *testing.T) {
 	}
 	d.Bullets = []string{"Material: Cotton"}
 	d.Description = "Soft & breathable"
-	if err := validateDraft(d); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, validateDraft(d))
 	if got := renderDescription(commerce.PlatformGoogleMerchant, d.Description, d.Bullets); got != "Soft & breathable\n\n• Material: Cotton" {
 		t.Fatalf("plain render %q", got)
 	}

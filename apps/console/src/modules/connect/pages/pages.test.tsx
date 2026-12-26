@@ -3,13 +3,13 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Link } from '@owletly/sdk/modules/connect'
 import type { MetaConnectStatus } from '@owletly/sdk/modules/connectMeta'
-import { renderAt } from '../test/harness'
+import { OWNER, renderAt } from '../../../test/harness'
 import { conn } from '../test/fixtures'
 import { browser } from '../lib/returns'
 import { resetRtsQueueForTests } from '../lib/rtsQueue'
 import { Component as Home } from './Home'
 import { Component as Detail } from './ConnectionDetail'
-import { META, OWNER, VIEWER, api } from './../test/pagesFixtures'
+import { META, VIEWER, api } from './../test/pagesFixtures'
 
 afterEach(() => vi.restoreAllMocks())
 beforeEach(() => resetRtsQueueForTests())

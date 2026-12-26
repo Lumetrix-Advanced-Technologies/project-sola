@@ -16,15 +16,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func reviewService(t *testing.T) (*Module, *testkit.Env) {
 	t.Helper()
 	m := New().(*Module)
 	env := testkit.New(t, m)
-	if err := m.svc.provisionTenant(context.Background(), env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, m.svc.provisionTenant(context.Background(), env.Tenant))
 	return m, env
 }
 
@@ -36,25 +35,20 @@ func TestReviewProductCostLockDoesNotBlockReservations(t *testing.T) {
 	m, env := reviewService(t)
 	s, tid, ctx := m.svc, env.Tenant, context.Background()
 	p, err := s.CreateProduct(ctx, tid, ProductInput{SKU: "LOCK-1", Name: "Lock test", ListPriceMinor: ptr(int64(1000))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ten := qty.Int(10)
 	var wh Warehouse
-	if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 		cfg, err := s.settings(ctx, tid)
 		if err != nil {
 			return err
 		}
 		wh, err = s.defaultWarehouse(ctx, tx, cfg)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CreateOperation(ctx, tid, OperationInput{Kind: OpReceipt, Lines: []OperationLineInput{{ProductID: p.ID,
-		Qty: &ten, WarehouseID: &wh.ID, UnitCostMinor: ptr(int64(500))}}}); err != nil {
-		t.Fatal(err)
-	}
+	}))
+	_, err = s.CreateOperation(ctx, tid, OperationInput{Kind: OpReceipt, Lines: []OperationLineInput{{ProductID: p.ID,
+		Qty: &ten, WarehouseID: &wh.ID, UnitCostMinor: ptr(int64(500))}}})
+	must.NoErr(t, err)
 
 	locked, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() { // the first half of a receipt: product row locked for the cost update, quants not yet touched
@@ -80,9 +74,7 @@ func TestReviewProductCostLockDoesNotBlockReservations(t *testing.T) {
 		_, cerr = s.Commit(rctx, tid, "order:lock-1")
 	}
 	close(release)
-	if err := <-done; err != nil {
-		t.Fatalf("receipt transaction: %v", err)
-	}
+	must.NoErr(t, <-done, "receipt transaction")
 	if rerr != nil || cerr != nil {
 		t.Fatalf("reservation blocked behind the product cost lock: reserve=%v commit=%v", rerr, cerr)
 	}
@@ -91,15 +83,13 @@ func TestReviewProductCostLockDoesNotBlockReservations(t *testing.T) {
 func (s *service) allLocationIDs(t *testing.T, ctx context.Context, tid uuid.UUID) []uuid.UUID {
 	t.Helper()
 	var out []uuid.UUID
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 		ls, err := s.st.listLocations(ctx, tx, nil, "")
 		for _, l := range ls {
 			out = append(out, l.ID)
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return out
 }
 
@@ -133,26 +123,20 @@ func TestReviewTickRetriesDoNotForkTheChain(t *testing.T) {
 	s, tid, ctx := m.svc, env.Tenant, context.Background()
 	pending := func() int {
 		var n int
-		if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2 AND status = 'pending'`,
 				JobTenantTick, tid).Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return n
 	}
 	before := pending() // provisioning started the chain
 	j := jobsJob(tid)
-	if err := s.jobTenantTick(ctx, j); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.jobTenantTick(ctx, j))
 	afterFirst := pending()
 	// the same job again three minutes later, as a retry after a failed sweep would run it
 	env.Clock.Advance(3 * time.Minute)
 	j.Attempts = 2
-	if err := s.jobTenantTick(ctx, j); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.jobTenantTick(ctx, j))
 	if got := pending(); got != afterFirst {
 		t.Fatalf("pending tick jobs: before=%d after first run=%d after retry=%d (the retry forked the chain)", before, afterFirst, got)
 	}
@@ -169,28 +153,18 @@ func TestReviewSeedResumesOpeningStockPerWarehouse(t *testing.T) {
 	m, env := reviewService(t)
 	s, tid, ctx := m.svc, env.Tenant, context.Background()
 	whs, err := s.seedWarehouses(ctx, tid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cats, err := s.seedCategories(ctx, tid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.seedCatalog(ctx, tid, cats); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = s.seedCatalog(ctx, tid, cats)
+	must.NoErr(t, err)
 	// the interrupted run: only MAIN's opening receipt was recorded
-	if _, err := s.seedOpeningStock(ctx, tid, whs, "MAIN"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.seed(ctx, tid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = s.seedOpeningStock(ctx, tid, whs, "MAIN")
+	must.NoErr(t, err)
+	must.NoErr(t, s.seed(ctx, tid))
 	ctg := whs["CTG"]
 	got, err := s.Available(ctx, tid, SeedProductID(tid, "DT-UMB-001"), &ctg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got != qty.Int(15) {
 		t.Fatalf("Chattogram umbrellas after the resumed seed = %s, want 15 (opening stock skipped)", got)
 	}

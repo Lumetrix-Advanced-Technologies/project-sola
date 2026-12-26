@@ -7,6 +7,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Merchant credentials stored in plaintext before 2026-12-04 (or written by the ops settings editor) are sealed by the
@@ -28,9 +29,7 @@ func TestStoredCredentialsAreSealedBySweep(t *testing.T) {
 		t.Fatalf("before the sweep %+v %+v", v.Credentials["bkash"], v.Platform)
 	}
 	r, err := h.mod.SealStoredCredentialsForTest(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.Layers != 1 || r.Values != 4 {
 		t.Fatalf("sweep %+v", r)
 	}
@@ -57,9 +56,8 @@ func TestStoredCredentialsAreSealedBySweep(t *testing.T) {
 	}
 	// a ciphertext moved to another workspace does not open there (bound to the workspace)
 	other := h.tenant(t, "BD")
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &other, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": bk}}, "attacker"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, &other, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": bk}}, "attacker")
+	must.NoErr(t, err)
 	v = testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", h.owner(t, other), nil))
 	if v.Credentials["bkash"].(map[string]any)["complete"] == true {
 		t.Fatal("a sealed credential copied to another workspace must not open")
@@ -101,15 +99,13 @@ func TestLongSecretsAndSweepPastFailures(t *testing.T) {
 	// the sweep: a good workspace written first, a bad one (over the plaintext limit, written by the ops editor) last,
 	// so the bad one comes first (layers are swept newest first)
 	good, bad := h.tenant(t, "BD"), h.tenant(t, "BD")
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &good, payments.ModuleID, map[string]any{"credentials": map[string]any{
-		"bkash": map[string]any{"app_secret": "legacy-bkash-secret-0123456789"}}}, "legacy"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, &good, payments.ModuleID, map[string]any{"credentials": map[string]any{
+		"bkash": map[string]any{"app_secret": "legacy-bkash-secret-0123456789"}}}, "legacy")
+	must.NoErr(t, err)
 	h.env.Clock.Advance(time.Second)
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &bad, payments.ModuleID, map[string]any{"credentials": map[string]any{
-		"nagad": map[string]any{"merchant_private_key": strings.Repeat("k", 5000)}}}, "ops editor"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, &bad, payments.ModuleID, map[string]any{"credentials": map[string]any{
+		"nagad": map[string]any{"merchant_private_key": strings.Repeat("k", 5000)}}}, "ops editor")
+	must.NoErr(t, err)
 	if _, err := h.mod.SealStoredCredentialsForTest(h.ctx); err == nil || !strings.Contains(err.Error(), bad.String()) {
 		t.Fatalf("the failing workspace is not reported: %v", err)
 	}

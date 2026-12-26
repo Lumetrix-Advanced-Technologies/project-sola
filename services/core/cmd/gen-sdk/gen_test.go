@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -16,9 +17,7 @@ func TestGeneratedSDKIsCurrent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("type-checks the whole module")
 	}
-	if err := run("../..", true); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, run("../..", true))
 }
 
 // fixture type-checks one source file as package "fixture" (standard library imports only) and renders the spec
@@ -27,20 +26,14 @@ func fixture(t *testing.T, code, lines string, hand ...string) (string, []string
 	t.Helper()
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "fixture.go", "package fixture\n"+code, parser.ParseComments)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	info := &types.Info{Defs: map[*ast.Ident]types.Object{}}
 	pkg, err := (&types.Config{Importer: importer.Default()}).Check("fixture", fset, []*ast.File{f}, info)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	src := &source{pkgs: map[string]*types.Package{"fixture": pkg}, docs: map[types.Object]string{}, consts: map[*types.Package][]*types.Const{}}
 	src.collect(f, info, pkg)
 	g, err := newGen(src, []module{{"m", lines}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	g.hand = map[string][]string{}
 	for _, h := range hand {
 		g.hand[h] = []string{"m"}

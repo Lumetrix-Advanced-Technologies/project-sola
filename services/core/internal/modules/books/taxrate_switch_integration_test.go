@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type rateNotes struct {
@@ -48,9 +49,7 @@ func TestScheduledTaxRateChange(t *testing.T) {
 	ports.ProvideAs[contracts.ProductTaxRates](e.Deps.Ports, "test", contracts.ProductTaxRates(products))
 	run := func() {
 		t.Helper()
-		if err := e.s.runTaxRateSwitch(e.ctx, jobs.Job{}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, e.s.runTaxRateSwitch(e.ctx, jobs.Job{}))
 	}
 	if _, err := e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
 		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1000, "effective_from": "2027-07-01", "source_ref": "Finance Act 2027 (example)"}}}}, "test"); err != nil {
@@ -59,9 +58,7 @@ func TestScheduledTaxRateChange(t *testing.T) {
 	e.Clock.Set(time.Date(2027, 5, 1, 6, 0, 0, 0, time.UTC))
 	run()
 	out, err := e.s.taxRateChangesAction(e.ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ch := out["changes"].([]TaxRateChange)
 	if len(ch) != 1 || ch[0].FromBps != 1500 || ch[0].ToBps != 1000 || ch[0].NoticeSentAt != nil || ch[0].AppliedAt != nil {
 		t.Fatalf("scheduled %+v", ch)
@@ -102,16 +99,14 @@ func TestScheduledTaxRateChange(t *testing.T) {
 		t.Fatalf("recorded %+v", ch)
 	}
 	// a change withdrawn before its date is cancelled, never applied
-	if _, err := e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
+	_, err = e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
 		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1000, "effective_from": "2027-07-01", "source_ref": "Finance Act 2027 (example)"},
-			"VAT5": map[string]any{"rate_bps": 400, "effective_from": "2027-09-01", "source_ref": "draft"}}}}, "test"); err != nil {
-		t.Fatal(err)
-	}
+			"VAT5": map[string]any{"rate_bps": 400, "effective_from": "2027-09-01", "source_ref": "draft"}}}}, "test")
+	must.NoErr(t, err)
 	run()
-	if _, err := e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
-		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1000, "effective_from": "2027-07-01", "source_ref": "Finance Act 2027 (example)"}}}}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
+		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1000, "effective_from": "2027-07-01", "source_ref": "Finance Act 2027 (example)"}}}}, "test")
+	must.NoErr(t, err)
 	e.Clock.Set(time.Date(2027, 9, 2, 6, 0, 0, 0, time.UTC))
 	run()
 	out, _ = e.s.taxRateChangesAction(e.ctx, false)
@@ -156,9 +151,7 @@ func TestRateChangeWithoutADateIsRefused(t *testing.T) {
 
 	// dated today: in force at once for billing and sales; the merchant sees the drift until the switch moves the code
 	dated := map[string]any{"VAT15": map[string]any{"rate_bps": 1000, "effective_from": e.today().String(), "source_ref": "Finance Act (example)"}}
-	if err := set(dated); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, set(dated))
 	view, err := e.s.TaxRegime(e.ctx, e.Tenant)
 	if err != nil || vat15() != 1000 || len(view.Drift) != 1 || view.Drift[0].Code != "VAT15" {
 		t.Fatalf("before the switch: VAT15 %d, drift %+v, %v", vat15(), view.Drift, err)
@@ -174,9 +167,7 @@ func TestRateChangeWithoutADateIsRefused(t *testing.T) {
 		t.Errorf("no drift warning: %v", view.Warnings)
 	}
 	out, err := e.s.taxRateChangesAction(e.ctx, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ch := out["changes"].([]TaxRateChange)
 	if len(ch) != 1 || ch[0].AppliedAt == nil || ch[0].CodesUpdated != 1 || ch[0].ProductsUpdated != 3 || len(out["undated"].([]string)) != 0 {
 		t.Fatalf("switch of a change dated today %+v (undated %v)", ch, out["undated"])
@@ -193,13 +184,11 @@ func TestRateChangeWithoutADateIsRefused(t *testing.T) {
 	legacy := map[string]any{taxpack.SettingKey: map[string]any{"BD": map[string]any{"VAT15": dated["VAT15"],
 		"VAT5": map[string]any{"rate_bps": 400, "source_ref": "stored before BUG-0555"}}}}
 	b, _ := json.Marshal(legacy)
-	if err := e.DB.InPlatformTx(e.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InPlatformTx(e.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(e.ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data, updated_by, updated_at) VALUES ($1, NULL, $2, 'test', $3)
 			ON CONFLICT ON CONSTRAINT module_settings_scope_uq DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`, ModuleID, b, e.Clock.Now())
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	e.Deps.Settings.Invalidate(ModuleID)
 	if r, _ := e.s.taxRegistry(e.ctx).For("BD").Rate("VAT5"); r.RateBps != 400 || vat15() != 1000 {
 		t.Fatalf("a stored undated override no longer reads: VAT5 %d, VAT15 %d", r.RateBps, vat15())
@@ -220,13 +209,11 @@ func TestLegacyUndatedOverrideDoesNotBlockOtherBooksSettings(t *testing.T) {
 	e.company(t)
 	legacy := map[string]any{"BD": map[string]any{"VAT5": map[string]any{"rate_bps": 400, "source_ref": "stored before BUG-0555"}}}
 	b, _ := json.Marshal(map[string]any{taxpack.SettingKey: legacy})
-	if err := e.DB.InPlatformTx(e.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InPlatformTx(e.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(e.ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data, updated_by, updated_at) VALUES ($1, NULL, $2, 'test', $3)
 			ON CONFLICT ON CONSTRAINT module_settings_scope_uq DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`, ModuleID, b, e.Clock.Now())
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	e.Deps.Settings.Invalidate(ModuleID)
 
 	// a global write of another key, with the stored layer merged in as the ops PATCH does
@@ -296,9 +283,7 @@ func TestNoDriftBeforeAScheduledRateChange(t *testing.T) {
 	}
 
 	view, err := e.s.TaxRegime(e.ctx, e.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c := state(view, "VAT15")
 	if len(view.Drift) != 0 || support(view) || c.RegimeRateBps == nil || *c.RegimeRateBps != 1500 ||
 		c.ScheduledRateBps == nil || *c.ScheduledRateBps != 1000 || c.ScheduledFrom == nil || c.ScheduledFrom.String() != from.String() {
@@ -317,16 +302,13 @@ func TestNoDriftBeforeAScheduledRateChange(t *testing.T) {
 
 	// past the date and the switch: the stored code moved, no drift, nothing scheduled
 	e.Clock.Set(e.Clock.Now().AddDate(0, 0, 31))
-	if _, err := e.s.taxRateChangesAction(e.ctx, true); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.s.taxRateChangesAction(e.ctx, true)
+	must.NoErr(t, err)
 	if got := e.taxCodes(t, false)["VAT15"]; got.RateBps != 1000 {
 		t.Fatalf("stored VAT15 not moved: %+v", got)
 	}
 	view, err = e.s.TaxRegime(e.ctx, e.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c = state(view, "VAT15")
 	if len(view.Drift) != 0 || support(view) || *c.RegimeRateBps != 1000 || c.ScheduledRateBps != nil || c.ScheduledFrom != nil {
 		t.Fatalf("after the switch: drift %+v, VAT15 %+v, warnings %v", view.Drift, c, view.Warnings)

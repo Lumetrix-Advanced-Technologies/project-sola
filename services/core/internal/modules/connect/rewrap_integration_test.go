@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
@@ -25,9 +26,7 @@ import (
 func connectMetaSim(t *testing.T, env *testkit.Env, owner string) contracts.MetaConnectStatus {
 	t.Helper()
 	ten, err := env.Deps.Platform.Tenancy.GetTenant(t.Context(), env.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w := channel.SimulatedMetaWorld(env.Tenant.String(), ten.Name)
 	st := testkit.JSON[contracts.MetaStart](t, env.Do(t, "POST", "/v1/connect/meta/facebook/start", owner, map[string]any{"return_path": "/apps"}))
 	rec := metaConsent(t, env, st.ConsentURL, url.Values{"state": {st.State}, "decision": {"allow"}, "page_ids": {w.Pages[0].ID}, "ig_ids": {w.Pages[0].Instagram.ID}})
@@ -74,14 +73,10 @@ func sealedKeyIDs(t *testing.T, env *testkit.Env) map[string][]string {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tid := env.Tenant
 	layer, err := env.Deps.Settings.Get(ctx, &tid, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if creds, ok := layer["credentials"].(map[string]any); ok {
 		if bk, ok := creds["bkash"].(map[string]any); ok {
 			for _, k := range []string{"app_secret", "password"} {
@@ -125,9 +120,7 @@ func TestRewrapSecretsCoversEveryModule(t *testing.T) {
 	const newKey = "k2026:" + "bmV3LXJvdGF0aW9uLWtleS1mb3ItdGVzdHMtMDAwMDE="
 	*env.Deps.Vault = *vault.MustNew(newKey, vault.DevKey)
 	res, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionRewrapSecrets, Actor: audit.System("test")}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out := res.(map[string]any)
 	mods := map[string]map[string]any{}
 	for _, m := range out["modules"].([]map[string]any) {
@@ -154,9 +147,7 @@ func TestRewrapSecretsCoversEveryModule(t *testing.T) {
 	}
 	// idempotent
 	res, err = env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionRewrapSecrets, Actor: audit.System("test")}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, m := range res.(map[string]any)["modules"].([]map[string]any) {
 		if m["installed"] == false { // identity (two-step secrets, 2026-12-07) is not in this environment
 			continue

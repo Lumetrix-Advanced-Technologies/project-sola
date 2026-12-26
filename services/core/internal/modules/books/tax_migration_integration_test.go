@@ -14,6 +14,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Migration 0005 backfills tax countries from the workspace country, aligns the company country, archives the BD VAT
@@ -74,18 +75,14 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("pre-lock data: %v", err)
-	}
+	must.NoErr(t, err, "pre-lock data")
 
 	run(full) // applies 0005
 
 	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		companyCC := func(id uuid.UUID) string {
 			var cc string
-			if err := tx.QueryRow(ctx, `SELECT country FROM books.companies WHERE id = $1`, id).Scan(&cc); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tx.QueryRow(ctx, `SELECT country FROM books.companies WHERE id = $1`, id).Scan(&cc))
 			return cc
 		}
 		if companyCC(cAU1) != "AU" || companyCC(cBD) != "BD" || companyCC(cAU2) != "AU" {
@@ -94,10 +91,8 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 		check := func(tid uuid.UUID, code, wantCC string, wantArchived bool) {
 			var cc string
 			var archived bool
-			if err := tx.QueryRow(ctx, `SELECT country, archived_at IS NOT NULL FROM books.taxes WHERE id = $1`,
-				taxIDs[tid.String()+code]).Scan(&cc, &archived); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tx.QueryRow(ctx, `SELECT country, archived_at IS NOT NULL FROM books.taxes WHERE id = $1`,
+				taxIDs[tid.String()+code]).Scan(&cc, &archived))
 			if cc != wantCC || archived != wantArchived {
 				t.Errorf("%s %s: country %s archived %v; want %s %v", tid, code, cc, archived, wantCC, wantArchived)
 			}
@@ -111,18 +106,14 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 		// invoices keep the regime they were issued under (the AU1 company was still BD when it issued its invoice)
 		for tid, want := range map[uuid.UUID]string{tBD: "BD_VAT", tAU1: "BD_VAT", tAU2: "AU_GST"} {
 			var regime string
-			if err := tx.QueryRow(ctx, `SELECT tax_regime FROM books.invoices WHERE tenant_id = $1`, tid).Scan(&regime); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tx.QueryRow(ctx, `SELECT tax_regime FROM books.invoices WHERE tenant_id = $1`, tid).Scan(&regime))
 			if regime != want {
 				t.Errorf("invoice snapshot of %s: %s, want %s", tid, regime, want)
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// the database lock: a line of the AU workspace cannot reference its archived BD code (BK006)
 	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		var inv, acc uuid.UUID
@@ -147,9 +138,7 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 // The regime code lists the migration hard-codes (backfill + CHECK taxes_regime_code_country) must be taxpack's.
 func TestMigrationCodeListsMatchTaxpack(t *testing.T) {
 	b, err := fs.ReadFile(New().Migrations(), "migrations/0005_tax_country_lock.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sql := string(b)
 	for _, cc := range taxpack.Builtin().Countries() {
 		codes := taxpack.For(cc).Codes()

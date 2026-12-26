@@ -10,19 +10,16 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // requireFileIDs skips a test of the inode-number stamp on a platform without them (the 2-second window stays there).
 func requireFileIDs(t *testing.T) {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "probe")
-	if err := os.WriteFile(p, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(p, nil, 0o600))
 	fi, err := os.Stat(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, _, ok := fileID(fi); !ok {
 		t.Skip("no inode numbers on this platform")
 	}
@@ -54,9 +51,7 @@ func TestSimulatorStateOwnWriteIsNotReread(t *testing.T) {
 	cli, _ := stateSim(t, ikit.SimulatorName, dir, clk)
 	reads := countStateReads(t)
 	a, err := api.CreatePayment(ctx, payReq(t, "own-1", 1000, "BDT"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if n := reads.Load(); n != 0 {
 		t.Fatalf("the writing section read the file %d times", n)
 	}
@@ -99,9 +94,7 @@ func TestStateFileStampsTellSameSizeWritesApart(t *testing.T) {
 	}()
 	for i := range 200 {
 		v := []byte{'{', byte('a' + i%26), '}'}
-		if err := ikit.WriteAtomic(p, v); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, ikit.WriteAtomic(p, v))
 		if i > 0 && stampOf(p) == s.store.stamp {
 			t.Fatalf("write %d has the stamp of the pinned version before it (%+v)", i, s.store.stamp)
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestCardDetection(t *testing.T) {
@@ -196,9 +197,7 @@ func TestPublicURLsFromTheDeployment(t *testing.T) {
 	}
 	// the defaults leave both unset (an empty value is valid; a host must still be http(s))
 	sch, err := jsonschemax.Compile("payments.settings", settingsSpec().Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if d := settingsSpec().Defaults; d["return_base_url"] != "" || d["connect_return_url"] != "" {
 		t.Errorf("defaults %v", d)
 	}
@@ -217,12 +216,8 @@ func TestPublicURLsFromTheDeployment(t *testing.T) {
 
 func TestSettingsSchemaAndDefaults(t *testing.T) {
 	sch, err := jsonschemax.Compile("payments.settings", settingsSpec().Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(settingsSpec().Defaults); err != nil {
-		t.Fatalf("defaults: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, sch.Validate(settingsSpec().Defaults), "defaults")
 	for _, bad := range []map[string]any{
 		{"providers_enabled": []any{"paypal"}},
 		{"attempt_ttl_minutes": 1},

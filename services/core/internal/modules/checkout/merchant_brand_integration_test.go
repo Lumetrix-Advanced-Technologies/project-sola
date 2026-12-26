@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0625: try-on and game pages take their seller header from checkout's Links port (contracts.MerchantBrand), and
@@ -28,9 +29,7 @@ func TestLinksPortGivesTheShopperPageMerchant(t *testing.T) {
 	brand := func() contracts.PublicMerchant {
 		t.Helper()
 		m, err := mb.PublicMerchant(context.Background(), h.tenant)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return m
 	}
 

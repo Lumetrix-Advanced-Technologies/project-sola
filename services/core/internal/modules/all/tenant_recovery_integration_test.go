@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0133: ops.finish_tenant_creation decides between finishing and rolling back an interrupted tenant creation by
@@ -25,30 +26,26 @@ func TestTenantRecoveryAsksTheRealIdentity(t *testing.T) {
 	env := testkit.NewWith(t, []module.Module{identity.New(), ops.New()}, nil)
 	withOwner, ownerless := testkit.NewTenant(t, env.DB), testkit.NewTenant(t, env.DB) // created, never announced
 	raw, _ := json.Marshal(map[string]any{"email": "owner@recovered.test", "name": "Owner", "role": "owner"})
-	if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: ops.ActionAddWorkspaceMember, TenantID: &withOwner, Input: raw,
-		Confirm: true, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: ops.ActionAddWorkspaceMember, TenantID: &withOwner, Input: raw,
+		Confirm: true, Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	for _, id := range []uuid.UUID{withOwner, ownerless} {
 		payload, _ := json.Marshal(map[string]any{"tenant_id": id, "actor": "platform_admin:test", "owner_requested": true})
-		if _, err := env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: ops.JobFinishTenantCreation, Payload: payload}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: ops.JobFinishTenantCreation, Payload: payload})
+		must.NoErr(t, err)
 	}
 	if n := env.RunJobs(t, ops.JobFinishTenantCreation); n != 2 {
 		t.Fatalf("recovery job runs = %d", n)
 	}
 	var announced, ownerlessLeft int
 	var after []byte
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT count(*), max(after::text) FROM platform.audit_log WHERE action = 'ops.tenant.created' AND resource_id = $1`,
 			withOwner.String()).Scan(&announced, &after); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT count(*) FROM platform.tenants WHERE id = $1`, ownerless).Scan(&ownerlessLeft)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	var rec struct {
 		Recovered bool `json:"recovered"`
 		Owner     struct {

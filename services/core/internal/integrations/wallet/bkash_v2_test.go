@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0501: contract tests of the bKash tokenized checkout v2 client (bkash_v2.go). fakeBkashV2 answers what bKash's
@@ -250,9 +251,7 @@ func newV2(t *testing.T, srv *httptest.Server, clk clock.Clock) Provider {
 		creds[k] = v
 	}
 	p, err := f(ikit.Config{Name: "bkash", Credentials: creds, HTTP: srv.Client(), Clock: clk})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, ok := p.(*bkashV2); !ok {
 		t.Fatalf("api_version v2 built %T", p)
 	}
@@ -479,9 +478,7 @@ func TestBkashV2TokenLifecycle(t *testing.T) {
 	p := newV2(t, srv, clk)
 	ctx := context.Background()
 	pay, err := p.CreatePayment(ctx, PaymentRequest{MerchantRef: "attempt-t", AmountMinor: 100, CallbackURL: "https://cb.example.test/r"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for range 3 {
 		_, _ = p.Verify(ctx, pay.ID)
 	}

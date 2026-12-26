@@ -1,9 +1,8 @@
 import type { PlatformView } from '@owletly/sdk/modules/connect'
 import type { MetaConnectStatus } from '@owletly/sdk/modules/connectMeta'
-import { fakeApi, me, type Handler } from './harness'
+import { fakeApi, me, type Handler } from '../../../test/harness'
 import { conn } from './fixtures'
 
-export const OWNER = { roles: ['owner'], permissions: ['*'] }
 export const VIEWER = { roles: ['sales'], permissions: ['connect.read', 'connect.webhook.read', 'sales.read'] }
 
 const pv = (over: Partial<PlatformView>): PlatformView => ({

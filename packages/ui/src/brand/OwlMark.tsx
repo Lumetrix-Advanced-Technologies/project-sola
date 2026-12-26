@@ -28,18 +28,6 @@ export type OwlState =
   | 'shy'
   | 'static'
 
-export const OWL_STATES: readonly OwlState[] = [
-  'idle-blink',
-  'look-around',
-  'follow-pointer',
-  'thinking',
-  'happy-hop',
-  'sleepy-awake',
-  'wink',
-  'shy',
-  'static',
-]
-
 const SIZES = { xs: 16, sm: 24, md: 32, lg: 48, xl: 72, '2xl': 112, '3xl': 160 } as const
 export type OwlSize = keyof typeof SIZES
 

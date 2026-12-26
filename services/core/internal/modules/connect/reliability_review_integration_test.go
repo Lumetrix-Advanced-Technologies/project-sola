@@ -19,15 +19,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // 2026-12-05 review (reliability and platform policies) regression tests.
 
 func (w *world) privacyRequests(conn string) []connect.PrivacyRequest {
 	w.t.Helper()
-	return testkit.JSON[struct {
-		Data []connect.PrivacyRequest `json:"data"`
-	}](w.t, w.call("GET", "/v1/connect/privacy?connection_id="+conn, nil, 200)).Data
+	return testkit.Data[connect.PrivacyRequest](w.t, w.call("GET", "/v1/connect/privacy?connection_id="+conn, nil, 200))
 }
 
 // Shopify sends shop/redact 48 hours after an uninstall, and owletly's own disconnect uninstalls the app: the
@@ -54,9 +53,7 @@ func TestComplianceWebhooksReachDisconnectedConnections(t *testing.T) {
 		t.Fatal("setup: the disconnect erasure was expected to keep the order of a buyer with another source")
 	}
 	// 48 hours later: shop/redact for the uninstalled shop
-	if err := ctl.SimulatePrivacy(w.ctx, commerce.TopicShopRedact, nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ctl.SimulatePrivacy(w.ctx, commerce.TopicShopRedact, nil))
 	w.settle()
 	var shopRedact *connect.PrivacyRequest
 	for _, r := range w.privacyRequests(shop.String()) {
@@ -72,13 +69,10 @@ func TestComplianceWebhooksReachDisconnectedConnections(t *testing.T) {
 		t.Fatalf("the order snapshot kept the buyer's data: %+v", so.Customer)
 	}
 	// the merchant's own contact stays (it is theirs, not the channel's)
-	if _, err := ports.MustGet[contracts.Contacts](w.env.Deps.Ports).FindByPhone(w.ctx, w.tid, "+8801711000091"); err != nil {
-		t.Fatalf("the merchant's own contact was erased: %v", err)
-	}
+	_, err := ports.MustGet[contracts.Contacts](w.env.Deps.Ports).FindByPhone(w.ctx, w.tid, "+8801711000091")
+	must.NoErr(t, err, "the merchant's own contact was erased")
 	// a delayed customers/redact is recorded too (never "ignored")
-	if err := ctl.SimulatePrivacy(w.ctx, commerce.TopicCustomerRedact, []string{ext}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ctl.SimulatePrivacy(w.ctx, commerce.TopicCustomerRedact, []string{ext}))
 	w.settle()
 	var n int
 	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
@@ -127,9 +121,7 @@ func TestConcurrentTokenRefreshKeepsConnectionHealthy(t *testing.T) {
 	}
 	// the stored grant still works: a stale refresh token is refused by the channel (rotation is real) ...
 	w.env.Clock.Advance(55 * time.Minute)
-	if err := connect.ProviderFor(w.ctx, mod, w.tid, conn); err != nil {
-		t.Fatalf("the next refresh: %v", err)
-	}
+	must.NoErr(t, connect.ProviderFor(w.ctx, mod, w.tid, conn), "the next refresh")
 	if c := w.conn(conn); c.Status != connect.StatusActive {
 		t.Fatalf("after the next refresh %s", c.Status)
 	}
@@ -144,9 +136,8 @@ func (w *world) relogin() {
 // tick runs connect's periodic sweep once (the worker schedules it every 30 seconds) and settles.
 func (w *world) tick() {
 	w.t.Helper()
-	if _, err := w.env.Deps.Jobs.Enqueue(w.ctx, jobs.Job{Kind: connect.JobTick}); err != nil {
-		w.t.Fatal(err)
-	}
+	_, err := w.env.Deps.Jobs.Enqueue(w.ctx, jobs.Job{Kind: connect.JobTick})
+	must.NoErr(w.t, err)
 	w.settle()
 }
 
@@ -173,9 +164,7 @@ func TestFulfillmentPushIsCaughtUp(t *testing.T) {
 	}
 	shipped := func(ext, tracking string) bool {
 		o, err := w.simCtlProvider(shop).GetOrder(w.ctx, ext)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, f := range o.Fulfillments {
 			if f.TrackingNumber == tracking {
 				return true
@@ -241,9 +230,7 @@ func TestSourcingPlacementIsCaughtUp(t *testing.T) {
 	w := newWorld(t)
 	ae := w.connectPlatform(commerce.PlatformAliExpress)
 	w.settle()
-	offers := testkit.JSON[struct {
-		Data []commerce.SourcingOffer `json:"data"`
-	}](t, w.call("GET", "/v1/connect/sourcing/offers?connection_id="+ae.String()+"&q=saree", nil, 200)).Data
+	offers := testkit.Data[commerce.SourcingOffer](t, w.call("GET", "/v1/connect/sourcing/offers?connection_id="+ae.String()+"&q=saree", nil, 200))
 	imp := testkit.JSON[struct {
 		Product struct {
 			ID uuid.UUID `json:"id"`
@@ -254,20 +241,14 @@ func TestSourcingPlacementIsCaughtUp(t *testing.T) {
 	o, err := ports.MustGet[contracts.Orders](w.env.Deps.Ports).CreateOrder(w.ctx, w.tid, contracts.CreateOrderInput{Channel: contracts.ChannelManual,
 		Customer: contracts.Customer{Name: "Buyer", Phone: "+8801711000066"}, ShippingAddress: contracts.Address{Line1: "House 1, Road 2", Area: "Dhanmondi",
 			District: "Dhaka", Country: "BD"}, Lines: []contracts.OrderLineInput{{ProductID: imp.Product.ID, Qty: qty.Int(1)}}, Currency: "BDT", Submit: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w.settle()
-	drafts := testkit.JSON[struct {
-		Data []connect.SourcingOrder `json:"data"`
-	}](t, w.call("POST", "/v1/connect/sourcing/orders", map[string]any{"connection_id": ae, "order_id": o.ID}, 201)).Data
+	drafts := testkit.Data[connect.SourcingOrder](t, w.call("POST", "/v1/connect/sourcing/orders", map[string]any{"connection_id": ae, "order_id": o.ID}, 201))
 	w.call("POST", "/v1/connect/connections/"+ae.String()+"/pause", nil, 200)
 	w.call("POST", "/v1/connect/sourcing/orders/"+drafts[0].ID.String()+"/confirm", nil, 200)
 	w.settle()
 	get := func() connect.SourcingOrder {
-		return testkit.JSON[struct {
-			Data []connect.SourcingOrder `json:"data"`
-		}](t, w.call("GET", "/v1/connect/sourcing/orders?order_id="+o.ID.String(), nil, 200)).Data[0]
+		return testkit.Data[connect.SourcingOrder](t, w.call("GET", "/v1/connect/sourcing/orders?order_id="+o.ID.String(), nil, 200))[0]
 	}
 	if p := get(); p.Status != "confirmed" || !strings.Contains(p.Error, "paused") {
 		t.Fatalf("paused: %+v", p)
@@ -373,9 +354,7 @@ func TestRunsFilterCountsAndWebhookRefs(t *testing.T) {
 	if h.FailedImports != 3 {
 		t.Fatalf("failed imports %d, want 3", h.FailedImports)
 	}
-	runs := testkit.JSON[struct {
-		Data []connect.SyncRun `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections/"+shop.String()+"/runs?status=failed", nil, 200)).Data
+	runs := testkit.Data[connect.SyncRun](t, w.call("GET", "/v1/connect/connections/"+shop.String()+"/runs?status=failed", nil, 200))
 	if len(runs) == 0 {
 		t.Fatal("no failed runs")
 	}
@@ -425,9 +404,7 @@ func TestOpsOrderLinksAndAllConnections(t *testing.T) {
 	w.settle()
 	ops := ports.MustGet[contracts.ConnectOps](w.env.Deps.Ports)
 	raw, err := ops.OpsOrderLinks(w.ctx, w.tid, shop, contracts.ConnectOpsQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var page struct {
 		Data []connect.OrderLink `json:"data"`
 	}
@@ -438,9 +415,7 @@ func TestOpsOrderLinksAndAllConnections(t *testing.T) {
 		t.Fatal("invalid state accepted")
 	}
 	raw, err = ops.OpsAllConnections(w.ctx, contracts.ConnectOpsQuery{Status: connect.StatusDisconnected})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(raw), gone.String()) || strings.Contains(string(raw), shop.String()) || strings.Contains(string(raw), "Dhaka Threads") {
 		t.Fatalf("all connections (disconnected) %s", raw)
 	}
@@ -455,18 +430,16 @@ func TestOpsOrderLinksAndAllConnections(t *testing.T) {
 // layer pass.
 func TestStaleGlobalOnlySettingClearedWithNull(t *testing.T) {
 	w := newWorld(t)
-	if _, err := w.env.DB.Pool().Exec(w.ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data)
-		VALUES ('connect', $1, '{"open_platform":{"mcp_ip_rate_per_minute":5,"mcp_rate_per_minute":20}}')`, w.tid); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.DB.Pool().Exec(w.ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data)
+		VALUES ('connect', $1, '{"open_platform":{"mcp_ip_rate_per_minute":5,"mcp_rate_per_minute":20}}')`, w.tid)
+	must.NoErr(t, err)
 	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, connect.ModuleID, map[string]any{"open_platform": map[string]any{
 		"mcp_ip_rate_per_minute": 5, "mcp_rate_per_minute": 25}}, "test"); err == nil {
 		t.Fatal("a write keeping the stale workspace value was accepted")
 	}
-	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, connect.ModuleID, map[string]any{"open_platform": map[string]any{
-		"mcp_ip_rate_per_minute": nil, "mcp_rate_per_minute": 25}}, "test"); err != nil {
-		t.Fatalf("null did not clear the stale value: %v", err)
-	}
+	_, err = w.env.Deps.Settings.Set(w.ctx, &w.tid, connect.ModuleID, map[string]any{"open_platform": map[string]any{
+		"mcp_ip_rate_per_minute": nil, "mcp_rate_per_minute": 25}}, "test")
+	must.NoErr(t, err, "null did not clear the stale value")
 	layer, _ := w.env.Deps.Settings.Get(w.ctx, &w.tid, connect.ModuleID)
 	if _, kept := layer["open_platform"].(map[string]any)["mcp_ip_rate_per_minute"]; kept {
 		t.Fatalf("the null was stored: %v", layer)

@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeCatalogReview records what closer asked connect to flag.
@@ -118,9 +119,7 @@ func TestMetaUserHashSurvivesAppSecretRotation(t *testing.T) {
 	mp := ports.MustGet[contracts.MetaPrivacy](h.env.Deps.Ports)
 	userID := "10229876543219999"
 	stored, err := mp.MetaUserHash(ctx, userID) // what connect stored when the catalog was connected
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stored != pepperHash(h.env.Deps.Config.PIIPepper, userID) {
 		t.Fatalf("the user hash is not keyed with OWLETLY_PII_PEPPER: %s", stored)
 	}

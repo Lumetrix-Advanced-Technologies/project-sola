@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AssistRequest, LastUnitDecision, ReconciliationItem, SourcingOrder } from '@owletly/sdk/modules/connect'
-import { fakeApi, me, renderAt, type Handler } from '../test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { conn } from '../test/fixtures'
 import { lastUnitOrders, lastUnitOutcome, reconActions, reconDetail, settlementCsvProblem } from '../lib/decisions'
 import { normalizeShopCode } from '../components/ConsentConfirmDialog'
@@ -18,7 +18,6 @@ import { Component as LastUnit } from './LastUnit'
 import { Component as Reconciliation } from './Reconciliation'
 import { Component as Detail } from './ConnectionDetail'
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const VIEWER = { roles: ['sales'], permissions: ['connect.read', 'sales.read'] }
 
 const PRODUCTS = {

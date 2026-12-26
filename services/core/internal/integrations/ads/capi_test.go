@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Conversions API tests. Normalisation and hashing follow "Customer information parameters"; the request shape
@@ -66,9 +67,7 @@ func purchase() ServerEvent {
 }
 
 func TestCAPIValidateEvent(t *testing.T) {
-	if err := ValidateEvent(purchase(), capiNow); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ValidateEvent(purchase(), capiNow))
 	bad := map[string]func(*ServerEvent){
 		"raw phone":       func(e *ServerEvent) { e.UserData.Ph = []string{"8801711000001"} },
 		"raw email":       func(e *ServerEvent) { e.UserData.Em = []string{"a@b.example"} },
@@ -94,9 +93,7 @@ func TestCAPIValidateEvent(t *testing.T) {
 	}
 	ig := ServerEvent{EventName: EventLeadSubmitted, EventTime: capiNow.Unix(), EventID: "l1", ActionSource: SourceBusinessMessaging,
 		MessagingChannel: ChannelInstagram, UserData: UserData{InstagramBusinessAccountID: "1784", IGSID: "IGSID1"}}
-	if err := ValidateEvent(ig, capiNow); err != nil {
-		t.Fatalf("instagram lead: %v", err)
-	}
+	must.NoErr(t, ValidateEvent(ig, capiNow), "instagram lead")
 }
 
 func TestCAPISendEventsLive(t *testing.T) {
@@ -116,17 +113,13 @@ func TestCAPISendEventsLive(t *testing.T) {
 	f, _ := Adapters.Lookup(MetaName)
 	p, err := f(ikit.Config{Name: MetaName, BaseURL: srv.URL, Clock: clock.NewFixed(capiNow),
 		Credentials: map[string]string{CredAccessToken: "EAAG-page-token", CredAppSecret: "app-s3cret"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	es, ok := p.(EventSender)
 	if !ok {
 		t.Fatal("the live Meta adapter must send Conversions API events")
 	}
 	res, err := es.SendEvents(context.Background(), "1460000000000001", []ServerEvent{purchase()}, "TEST12345")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res.EventsReceived != 1 || res.FBTraceID != "ABCDEF" {
 		t.Fatalf("result %+v", res)
 	}

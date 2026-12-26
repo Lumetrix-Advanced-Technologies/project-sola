@@ -2,6 +2,7 @@ package rbac
 
 import (
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"os"
 	"testing"
 )
@@ -182,15 +183,11 @@ func TestBranchRoles(t *testing.T) {
 // src/lib/me.test.ts), so the two cannot drift apart (BUG-1545).
 func TestMatchCases(t *testing.T) {
 	raw, err := os.ReadFile("testdata/match.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var file struct {
 		Cases [][3]any `json:"cases"`
 	}
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &file))
 	if len(file.Cases) == 0 {
 		t.Fatal("no cases")
 	}

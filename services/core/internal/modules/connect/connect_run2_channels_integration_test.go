@@ -23,6 +23,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
@@ -31,9 +32,7 @@ func TestConnectAPIKeyPaste(t *testing.T) {
 	w := newWorld(t)
 	sim := w.env.Deps.Integr.CommerceSimulator()
 	key, acct, err := sim.APIKey("whop", "Key Biz", "BDT")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec := w.call("POST", "/v1/connect/connections/api-key", map[string]any{"platform": "whop", "api_key": key, "account_id": acct, "display_name": "Whop (key)"}, 201)
 	if strings.Contains(rec.Body.String(), key) {
 		t.Fatal("the API key was returned")
@@ -149,9 +148,7 @@ func TestConnectSourcingOrders(t *testing.T) {
 	w := newWorld(t)
 	ae := w.connectPlatform(commerce.PlatformAliExpress)
 	w.settle()
-	offers := testkit.JSON[struct {
-		Data []commerce.SourcingOffer `json:"data"`
-	}](t, w.call("GET", "/v1/connect/sourcing/offers?connection_id="+ae.String()+"&q=saree", nil, 200)).Data
+	offers := testkit.Data[commerce.SourcingOffer](t, w.call("GET", "/v1/connect/sourcing/offers?connection_id="+ae.String()+"&q=saree", nil, 200))
 	imp := testkit.JSON[struct {
 		Product struct {
 			ID uuid.UUID `json:"id"`
@@ -163,20 +160,14 @@ func TestConnectSourcingOrders(t *testing.T) {
 	o, err := ports.MustGet[contracts.Orders](w.env.Deps.Ports).CreateOrder(w.ctx, w.tid, contracts.CreateOrderInput{Channel: contracts.ChannelManual,
 		Customer: contracts.Customer{Name: "Buyer", Phone: "+8801711000055"}, ShippingAddress: contracts.Address{Line1: "House 1, Road 2", Area: "Dhanmondi",
 			District: "Dhaka", Country: "BD"}, Lines: []contracts.OrderLineInput{{ProductID: pid, Qty: qty.Int(1)}}, Currency: "BDT", Submit: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w.settle()
-	drafts := testkit.JSON[struct {
-		Data []connect.SourcingOrder `json:"data"`
-	}](t, w.call("POST", "/v1/connect/sourcing/orders", map[string]any{"connection_id": ae, "order_id": o.ID}, 201)).Data
+	drafts := testkit.Data[connect.SourcingOrder](t, w.call("POST", "/v1/connect/sourcing/orders", map[string]any{"connection_id": ae, "order_id": o.ID}, 201))
 	if len(drafts) != 1 || drafts[0].Status != "draft" || drafts[0].OfferID != offers[0].ExternalID || drafts[0].Quantity != 1 {
 		t.Fatalf("drafts %+v", drafts)
 	}
 	w.settle()
-	if again := testkit.JSON[struct {
-		Data []connect.SourcingOrder `json:"data"`
-	}](t, w.call("POST", "/v1/connect/sourcing/orders", map[string]any{"connection_id": ae, "order_id": o.ID}, 201)).Data; len(again) != 1 {
+	if again := testkit.Data[connect.SourcingOrder](t, w.call("POST", "/v1/connect/sourcing/orders", map[string]any{"connection_id": ae, "order_id": o.ID}, 201)); len(again) != 1 {
 		t.Fatalf("a second draft for the same offer %+v", again)
 	}
 	if got := drafts[0]; got.ExternalOrderID != "" {
@@ -188,9 +179,7 @@ func TestConnectSourcingOrders(t *testing.T) {
 	}
 	w.settle()
 	list := func() connect.SourcingOrder {
-		return testkit.JSON[struct {
-			Data []connect.SourcingOrder `json:"data"`
-		}](t, w.call("GET", "/v1/connect/sourcing/orders?order_id="+o.ID.String(), nil, 200)).Data[0]
+		return testkit.Data[connect.SourcingOrder](t, w.call("GET", "/v1/connect/sourcing/orders?order_id="+o.ID.String(), nil, 200))[0]
 	}
 	if p := list(); p.Status != "placed" || p.ExternalOrderID == "" || p.SupplierTotalMinor == nil {
 		t.Fatalf("placed %+v", p)
@@ -225,14 +214,10 @@ func TestConnectPrivacyRequests(t *testing.T) {
 		"phone": "+8801711000078", "name": "Data Request"}}))
 	w.settle()
 	ctl := w.simCtl(shop)
-	if err := ctl.SimulatePrivacy(w.ctx, commerce.TopicCustomerRedact, []string{redact}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ctl.SimulatePrivacy(w.ctx, commerce.TopicCustomerRedact, []string{redact}))
 	w.settle()
 	reqs := func() []connect.PrivacyRequest {
-		return testkit.JSON[struct {
-			Data []connect.PrivacyRequest `json:"data"`
-		}](t, w.call("GET", "/v1/connect/privacy?connection_id="+shop.String(), nil, 200)).Data
+		return testkit.Data[connect.PrivacyRequest](t, w.call("GET", "/v1/connect/privacy?connection_id="+shop.String(), nil, 200))
 	}
 	rs := reqs()
 	if len(rs) != 1 || rs[0].Kind != "customer_redact" || rs[0].Status != "completed" || rs[0].OrdersRedacted != 1 || rs[0].ContactsErased != 1 ||
@@ -254,9 +239,7 @@ func TestConnectPrivacyRequests(t *testing.T) {
 		t.Fatalf("%d privacy bodies kept", bodies)
 	}
 
-	if err := ctl.SimulatePrivacy(w.ctx, commerce.TopicCustomerDataRequest, []string{export}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ctl.SimulatePrivacy(w.ctx, commerce.TopicCustomerDataRequest, []string{export}))
 	w.settle()
 	var dr connect.PrivacyRequest
 	for _, r := range reqs() {
@@ -283,9 +266,7 @@ func TestConnectPrivacyRequests(t *testing.T) {
 	w.call("DELETE", "/v1/connect/connections/"+woo.String(), nil, 200)
 	w.settle()
 	var dis connect.PrivacyRequest
-	for _, r := range testkit.JSON[struct {
-		Data []connect.PrivacyRequest `json:"data"`
-	}](t, w.call("GET", "/v1/connect/privacy?connection_id="+woo.String(), nil, 200)).Data {
+	for _, r := range testkit.Data[connect.PrivacyRequest](t, w.call("GET", "/v1/connect/privacy?connection_id="+woo.String(), nil, 200)) {
 		dis = r
 	}
 	if dis.Kind != "disconnect_erasure" || dis.Status != "completed" || dis.ContactsErased != 1 {
@@ -314,9 +295,7 @@ func TestConnectClearingView(t *testing.T) {
 	_ = extID(t, w.simulate(shop, map[string]any{"action": "order", "order": map[string]any{"lines": orderLine(l.ExternalVariantID, 1), "payment_method": "bkash"}}))
 	w.settle()
 	view := func() connect.ClearingView {
-		vs := testkit.JSON[struct {
-			Data []connect.ClearingView `json:"data"`
-		}](t, w.call("GET", "/v1/connect/clearing?connection_id="+shop.String(), nil, 200)).Data
+		vs := testkit.Data[connect.ClearingView](t, w.call("GET", "/v1/connect/clearing?connection_id="+shop.String(), nil, 200))
 		if len(vs) != 1 {
 			t.Fatalf("views %+v", vs)
 		}
@@ -327,12 +306,10 @@ func TestConnectClearingView(t *testing.T) {
 		t.Fatalf("clearing %+v", v)
 	}
 	// ten days later (the session token would expire on a moved clock: age the orders instead)
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.order_links SET collected_at = collected_at - interval '10 days' WHERE connection_id=$1`, shop)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if v = view(); v.Buckets["8_14"] != 112000 || v.OldestDays < 10 {
 		t.Fatalf("aged %+v", v.Buckets)
 	}
@@ -348,9 +325,7 @@ func TestConnectClearingView(t *testing.T) {
 		map[string]any{"external_order_ids": []string{o1}, "reference": "SSL-123"}); testkit.ProblemCode(rec) != "nothing_to_settle" {
 		t.Fatalf("settling twice = %d", rec.Code)
 	}
-	if all := testkit.JSON[struct {
-		Data []connect.ClearingView `json:"data"`
-	}](t, w.call("GET", "/v1/connect/clearing", nil, 200)).Data; len(all) != 1 {
+	if all := testkit.Data[connect.ClearingView](t, w.call("GET", "/v1/connect/clearing", nil, 200)); len(all) != 1 {
 		t.Fatalf("all connections %+v", all)
 	}
 	_ = money.Zero
@@ -398,9 +373,7 @@ func TestConnectAppExtras(t *testing.T) {
 	w := newWorld(t)
 	res, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
 		Input: []byte(`{"platform":"amazon","extra":{"version":"beta","pii_role":"false"}}`), Actor: audit.System("test")}, w.env.Deps.Audit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := res.(map[string]any)
 	if b, _ := json.Marshal(m["extra"]); !strings.Contains(string(b), `"version":"beta"`) || !strings.Contains(string(b), `"pii_role":"false"`) {
 		t.Fatalf("result %v", m)
@@ -413,10 +386,9 @@ func TestConnectAppExtras(t *testing.T) {
 		t.Fatalf("stored %s", extra)
 	}
 	// a later call without extras keeps them; "" removes one
-	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
-		Input: []byte(`{"platform":"amazon","extra":{"pii_role":""}}`), Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err = w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
+		Input: []byte(`{"platform":"amazon","extra":{"pii_role":""}}`), Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	_ = w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(w.ctx, `SELECT extra::text FROM connect.app_credentials WHERE platform='amazon'`).Scan(&extra)
 	})
@@ -437,7 +409,7 @@ func TestConnectRun2RLSIsolation(t *testing.T) {
 	conn := w.connectPlatform(commerce.PlatformShopify)
 	w.settle()
 	now := w.env.Clock.Now()
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		pid, oid := uuid.New(), uuid.New()
 		if _, err := tx.Exec(w.ctx, `INSERT INTO connect.payouts (id, tenant_id, connection_id, external_payout_id, status, currency, gross_minor,
 			fees_minor, shipping_minor, refunds_minor, net_minor, posting_status, created_at, updated_at) VALUES ($1,$2,$3,'p','paid','BDT',1,0,0,0,1,'pending',$4,$4)`,
@@ -459,11 +431,9 @@ func TestConnectRun2RLSIsolation(t *testing.T) {
 		_, err := tx.Exec(w.ctx, `INSERT INTO connect.sourcing_orders (id, tenant_id, connection_id, order_id, offer_id, quantity, status, created_at, updated_at)
 			VALUES ($1,$2,$3,$4,'ae1',1,'draft',$5,$5)`, uuid.New(), w.tid, conn, oid, now)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	tables := []string{"payout_lines", "channel_listings", "privacy_requests", "sourcing_orders"}
-	if err := w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
 		for _, tbl := range tables {
 			var forced, enabled bool
 			if err := tx.QueryRow(w.ctx, `SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = ('connect.'||$1)::regclass`, tbl).Scan(&enabled, &forced); err != nil {
@@ -474,16 +444,12 @@ func TestConnectRun2RLSIsolation(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	other := testkit.NewTenant(t, w.env.DB)
 	_ = w.env.DB.InTenantReadTx(w.ctx, other, func(tx pgx.Tx) error {
 		for _, tbl := range tables {
 			var n int
-			if err := tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.`+tbl).Scan(&n); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.`+tbl).Scan(&n))
 			if n != 0 {
 				t.Errorf("tenant B sees %d rows of connect.%s", n, tbl)
 			}

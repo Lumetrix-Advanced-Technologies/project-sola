@@ -37,6 +37,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const shopifyTestShop = "dhaka-threads.myshopify.com"
@@ -44,9 +45,7 @@ const shopifyTestShop = "dhaka-threads.myshopify.com"
 func shopifyFixture(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "shopify", name))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return b
 }
 
@@ -131,9 +130,7 @@ func shopifyTestProvider(t *testing.T, g *shopifyGQL, clk *clock.Fixed) *shopify
 	t.Helper()
 	p, err := newShopifyProvider(Config{Config: ikit.Config{BaseURL: g.srv.URL, Clock: clk, HTTP: g.srv.Client()},
 		Grant: Grant{AccessToken: "shpat_test_token", AccountID: shopifyTestShop, ShopDomain: shopifyTestShop}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p.(*shopifyProvider)
 }
 
@@ -219,15 +216,11 @@ func TestShopifyAuthorizeCallbackHMACAndTokens(t *testing.T) {
 	cfg := Config{Config: ikit.Config{BaseURL: srv.URL, Clock: clk, HTTP: srv.Client()}, ShopDomain: shopifyTestShop,
 		App: AppCredentials{ClientID: "owletly-client-id", ClientSecret: "shpss_test_secret"}}
 	au, err := newShopifyAuth(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	prof, _ := ProfileOf(PlatformShopify)
 	raw, err := au.AuthorizeURL(AuthRequest{State: "st-123", RedirectURI: "https://app.owletly.com/public/v1/connect/oauth/callback",
 		Scopes: prof.Scopes, ShopDomain: "dhaka-threads"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	u, _ := url.Parse(raw)
 	q := u.Query()
 	if u.Path != "/admin/oauth/authorize" || q.Get("client_id") != "owletly-client-id" || q.Get("state") != "st-123" ||
@@ -246,9 +239,7 @@ func TestShopifyAuthorizeCallbackHMACAndTokens(t *testing.T) {
 		"shop": {shopifyTestShop}, "state": {"st-123"}, "timestamp": {strconv.FormatInt(epoch.Unix()-30, 10)}}
 	cb.Set("hmac", shopifySignQuery(cb, "shpss_test_secret"))
 	g, err := au.Exchange(context.Background(), Callback{Query: cb, State: "st-123", ShopDomain: shopifyTestShop})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if g.AccessToken != "shpat_first" || g.RefreshToken != "shprt_first" || g.AccountID != shopifyTestShop || g.ShopDomain != shopifyTestShop ||
 		g.ExpiresAt == nil || !g.ExpiresAt.Equal(epoch.Add(time.Hour)) || len(g.Scopes) != 3 {
 		t.Fatalf("grant %+v", g)
@@ -394,9 +385,7 @@ func TestShopifyListOrdersPaginationMappingAndCursor(t *testing.T) {
 	p := shopifyTestProvider(t, g, clk)
 
 	pg, err := p.ListOrders(context.Background(), OrderQuery{Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c := g.last("owletlyOrders")
 	if !strings.Contains(c.Query, "sortKey: ID") || c.Vars["first"] != float64(50) || c.Vars["after"] != nil ||
 		c.Vars["query"] != "updated_at:>='"+epoch.Add(-30*24*time.Hour).Format(time.RFC3339)+"'" {
@@ -424,9 +413,7 @@ func TestShopifyListOrdersPaginationMappingAndCursor(t *testing.T) {
 		}
 	}
 	pg2, err := p.ListOrders(context.Background(), OrderQuery{Cursor: pg.Next, Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if c := g.last("owletlyOrders"); c.Vars["after"] != "eyJsYXN0X2lkIjoxMDAyfQ" || c.Vars["query"] != "updated_at:>='"+epoch.Add(-30*24*time.Hour).Format(time.RFC3339)+"'" {
 		t.Fatalf("page 2 request %v", c.Vars)
 	}
@@ -501,16 +488,12 @@ func TestShopifyPayoutsSettledOnly(t *testing.T) {
 	p := shopifyTestProvider(t, g, clk)
 	cur := scanCursor{V: scanCursorVersion, Since: time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), ScanStart: epoch}.encode()
 	pg, err := p.ListPayouts(context.Background(), PayoutQuery{Cursor: cur})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if g.last("owletlyPayouts").Vars["query"] != "issued_at:>='2026-11-30'" || len(pg.Items) != 1 {
 		t.Fatalf("payouts %+v vars %v", pg, g.last("owletlyPayouts").Vars)
 	}
 	po := pg.Items[0]
-	if err := po.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, po.Validate())
 	if po.Gross.Minor != 10000 || po.Fees.Minor != 330 || po.Refunds.Minor != 1000 || po.Adjustments.Minor != -150 || po.Net.Minor != 8520 ||
 		po.Currency != "USD" || po.Status != PayoutPaidOut {
 		t.Fatalf("payout %+v", po)

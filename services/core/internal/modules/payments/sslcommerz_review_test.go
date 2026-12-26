@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review of the SSLCommerz card contingency (2026-12-03).
@@ -29,12 +30,10 @@ func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
 	}
 	refundRow := func() (origin, status, provRef string) {
 		t.Helper()
-		if err := h.env.DB.InTenantReadTx(h.ctx, bd, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, bd, func(tx pgx.Tx) error {
 			return tx.QueryRow(h.ctx, `SELECT origin, status, coalesce(provider_refund_id,'') FROM payments.refunds WHERE attempt_id = $1`, a.ID).
 				Scan(&origin, &status, &provRef)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return
 	}
 

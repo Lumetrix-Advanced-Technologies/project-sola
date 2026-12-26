@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Dhaka Threads gets a register per branch (MAIN-1, CTG-1) and, at the main branch, a closed session with three
@@ -38,9 +39,8 @@ func TestPosSeedDemoIsIdempotent(t *testing.T) {
 	if count(`SELECT count(DISTINCT branch_id) FROM pos.registers`) != 2 {
 		t.Fatal("the registers are not one per branch")
 	}
-	if _, err := seed.Run(ctx, env.Deps); err != nil {
-		t.Fatalf("seed (2nd run): %v", err)
-	}
+	_, err := seed.Run(ctx, env.Deps)
+	must.NoErr(t, err, "seed (2nd run)")
 	if second := snapshot(); second != first {
 		t.Fatalf("second seed changed data: %v → %v", first, second)
 	}

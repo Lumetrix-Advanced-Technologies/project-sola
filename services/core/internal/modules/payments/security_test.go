@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
@@ -51,9 +52,7 @@ func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
 		"app_secret": bk["app_secret"], "password": bk["password"], "username": "merchant02"}}}), 200)
 	layer, err := h.env.Deps.Settings.Get(h.ctx, &bd, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	stored := layer["credentials"].(map[string]any)["bkash"].(map[string]any)
 	if stored["username"] != "merchant02" {
 		t.Fatalf("round trip %+v", stored)
@@ -152,9 +151,7 @@ func TestCardNumbersAreNeverLogged(t *testing.T) {
 	req.Description = "order paid with 4111 1111 1111 1111"
 	req.Customer.Name = "Rahim 5555555555554444"
 	a, err := h.port.CreatePayment(h.ctx, bd, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 	rec := h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/refund", tok, map[string]any{"amount": money.BDT(500), "reason": "customer sent card 4111-1111-1111-1111 by chat"})
 	if r := testkit.StatusJSON[payments.Refund](t, rec, 201); strings.Contains(r.Reason, "4111") || !strings.Contains(r.Reason, "[card redacted]") {
@@ -191,17 +188,14 @@ func TestSimulatorWebhookSecurity(t *testing.T) {
 	au := h.tenant(t, "AU")
 	h.enable(t, au, "stripe")
 	p, err := h.env.Deps.Integr.Payment("stripe", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sim, _ := payment.AsSimulator(p)
 	h.env.Deps.Integr.SetPaymentDeliverer(nil) // record only: the test posts deliveries itself
 	t.Cleanup(func() {})
 	a := h.pay(t, au, 7000, "AUD", "")
 	tok := simToken(t, a.NextAction)
-	if _, err := sim.Complete(h.ctx, tok, payment.OutcomeApprove); err != nil {
-		t.Fatal(err)
-	}
+	_, err = sim.Complete(h.ctx, tok, payment.OutcomeApprove)
+	must.NoErr(t, err)
 	dels := sim.Deliveries()
 	del := dels[len(dels)-1]
 	post := func(body []byte, hdr http.Header) int {
@@ -275,17 +269,13 @@ func TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces(t *testing.T) {
 			payment.SimProviderHeader, del.Header.Get(payment.SimProviderHeader))
 	}
 	a := h.pay(t, au, 7000, "AUD", "")
-	if _, err := sim.Complete(h.ctx, simToken(t, a.NextAction), payment.OutcomeApprove); err != nil {
-		t.Fatal(err)
-	}
+	_, err := sim.Complete(h.ctx, simToken(t, a.NextAction), payment.OutcomeApprove)
+	must.NoErr(t, err)
 	ref := h.attempt(t, au, a.ID).ProviderRef
 	st := tenancy.StatusSuspended
-	if _, _, err := h.env.Deps.Platform.Tenancy.UpdateTenant(h.ctx, au, tenancy.TenantPatch{Status: &st}); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.env.Deps.Platform.Tenancy.SetModuleEnabled(h.ctx, au, payments.ModuleID, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err = h.env.Deps.Platform.Tenancy.UpdateTenant(h.ctx, au, tenancy.TenantPatch{Status: &st})
+	must.NoErr(t, err)
+	must.NoErr(t, h.env.Deps.Platform.Tenancy.SetModuleEnabled(h.ctx, au, payments.ModuleID, false, "test"))
 	testkit.Problem(t, h.do(t, "GET", "/v1/payments/attempts", tok, nil), 403, "tenant_suspended") // the workspace's own API stays refused
 
 	// the capture's webhook: 200, recorded and processed
@@ -299,9 +289,8 @@ func TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces(t *testing.T) {
 		t.Fatalf("captured events %d", n)
 	}
 	// a chargeback opened at the provider: recorded too
-	if _, err := sim.Dispute(h.ctx, ref); err != nil {
-		t.Fatal(err)
-	}
+	_, err = sim.Dispute(h.ctx, ref)
+	must.NoErr(t, err)
 	if rec := post(); rec.Code != 200 {
 		t.Fatalf("dispute webhook of a suspended workspace: %d %s", rec.Code, rec.Body.String())
 	}
@@ -310,19 +299,16 @@ func TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces(t *testing.T) {
 	}
 
 	// the kill switch still pauses them: 503 module_killed, nothing recorded, and the retry after the release lands
-	if _, err := h.env.Deps.Platform.Tenancy.Kill(h.ctx, payments.ModuleID, &au, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sim.ResolveDispute(h.ctx, ref, true); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Platform.Tenancy.Kill(h.ctx, payments.ModuleID, &au, "incident", "test")
+	must.NoErr(t, err)
+	_, err = sim.ResolveDispute(h.ctx, ref, true)
+	must.NoErr(t, err)
 	testkit.Problem(t, post(), 503, "module_killed")
 	if got, _ := h.port.GetAttempt(h.ctx, au, a.ID); got.Status != contracts.PaymentDisputed {
 		t.Fatalf("a killed module changed the attempt %+v", got)
 	}
-	if _, err := h.env.Deps.Platform.Tenancy.Revive(h.ctx, payments.ModuleID, &au); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Platform.Tenancy.Revive(h.ctx, payments.ModuleID, &au)
+	must.NoErr(t, err)
 	if rec := post(); rec.Code != 200 {
 		t.Fatalf("retry after the release: %d %s", rec.Code, rec.Body.String())
 	}

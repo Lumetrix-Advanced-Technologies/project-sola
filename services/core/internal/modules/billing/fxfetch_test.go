@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 const rbaSample = "\ufeffF11.1  EXCHANGE RATES\n" +
@@ -18,9 +19,7 @@ const rbaSample = "\ufeffF11.1  EXCHANGE RATES\n" +
 
 func TestParseRBAMonthEnd(t *testing.T) {
 	r, err := parseRBA([]byte(rbaSample), time.Date(2026, 11, 30, 23, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.Rate.String() != "0.6534" || r.AsOf.Format(time.DateOnly) != "2026-11-30" || r.Source != srcRBA {
 		t.Fatalf("month-end AUD/USD %+v", r)
 	}
@@ -44,9 +43,7 @@ const bbSample = `<html><body><h3>FX Rate Sheet effective for 30/11/2026</h3>
 
 func TestParseBangladeshBank(t *testing.T) {
 	r, err := parseBangladeshBank([]byte(bbSample), time.Date(2026, 11, 30, 18, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r.Rate.String() != "122.5" || r.AsOf.Format(time.DateOnly) != "2026-11-30" || r.Detail["war"] != "122.5000" {
 		t.Fatalf("USD/BDT WAR %+v", r)
 	}

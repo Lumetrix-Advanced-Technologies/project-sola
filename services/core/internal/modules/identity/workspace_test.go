@@ -14,14 +14,13 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func workspacePort(t *testing.T, env *testkit.Env) contracts.Workspace {
 	t.Helper()
 	ws, err := ports.Get[contracts.Workspace](env.Deps.Ports)
-	if err != nil {
-		t.Fatalf("identity must provide contracts.Workspace: %v", err)
-	}
+	must.NoErr(t, err, "identity must provide contracts.Workspace")
 	return ws
 }
 
@@ -30,13 +29,9 @@ func TestWorkspaceProfileAndOwners(t *testing.T) {
 	env := seeded(t)
 	ws := workspacePort(t, env)
 	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, seed.DemoTenantSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p, err := ws.Profile(ctx, demo.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p.TenantID != demo.ID || p.Slug != seed.DemoTenantSlug || p.Name != seed.DemoTenantName || p.Country != "BD" ||
 		p.Currency != "BDT" || p.Timezone != "Asia/Dhaka" || p.Status != contracts.WorkspaceActive || p.Plan == "" {
 		t.Fatalf("profile %+v", p)
@@ -50,9 +45,7 @@ func TestWorkspaceProfileAndOwners(t *testing.T) {
 	}
 
 	owners, err := ws.Owners(ctx, demo.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(owners) != 1 || owners[0].Email != identity.SeedEmail("owner", seed.DemoTenantSlug) || owners[0].Name == "" || owners[0].ID == [16]byte{} {
 		t.Fatalf("owners %+v", owners)
 	}
@@ -61,9 +54,7 @@ func TestWorkspaceProfileAndOwners(t *testing.T) {
 	owner := login(t, env, owners[0].Email, pw)
 	admin := identity.SeedEmail("accounts", seed.DemoTenantSlug)
 	var adminID string
-	for _, m := range testkit.JSON[struct {
-		Data []identity.Member `json:"data"`
-	}](t, env.Do(t, "GET", "/v1/identity/users", owner.AccessToken, nil)).Data {
+	for _, m := range testkit.Data[identity.Member](t, env.Do(t, "GET", "/v1/identity/users", owner.AccessToken, nil)) {
 		if m.Email == admin {
 			adminID = m.UserID.String()
 		}
@@ -97,13 +88,9 @@ func TestSignupCountry(t *testing.T) {
 	profileOf := func(slug string) contracts.WorkspaceProfile {
 		t.Helper()
 		tn, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, slug)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		p, err := ws.Profile(ctx, tn.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return p
 	}
 
@@ -116,8 +103,7 @@ func TestSignupCountry(t *testing.T) {
 	// an Australian shop gets the INTL pack with AUD, Sydney time and AUD billing (lower-case input accepted)
 	body := base("au-shop", "a@au.test")
 	body["country"] = "au"
-	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 201)
+	rec := env.Expect(t, "POST", "/public/v1/identity/auth/signup", "", body, 201)
 	p := profileOf("au-shop")
 	if p.Country != "AU" || p.Currency != "AUD" || p.Timezone != "Australia/Sydney" || p.Locale != "en-AU" ||
 		p.Pack.Code != countrypack.CodeINTL || p.Pack.BillingCurrency != "AUD" || p.Pack.DefaultCheckoutProvider() != countrypack.ProviderStripe {
@@ -137,9 +123,8 @@ func TestSignupCountry(t *testing.T) {
 	if rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body); rec.Code != 403 || testkit.ProblemCode(rec) != "signup_country_closed" {
 		t.Fatalf("KE sign-up while closed: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := env.Deps.Settings.Set(ctx, nil, identity.ModuleID, map[string]any{"signup_countries": []string{"BD", "AU", "KE"}}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Settings.Set(ctx, nil, identity.ModuleID, map[string]any{"signup_countries": []string{"BD", "AU", "KE"}}, "test")
+	must.NoErr(t, err)
 	testkit.Status(t, env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body), 201)
 	if p := profileOf("ke-shop"); p.Currency != "USD" || p.Timezone != "UTC" || p.Pack.Code != countrypack.CodeINTL {
 		t.Fatalf("KE signup: %+v", p)
@@ -171,13 +156,9 @@ func TestWorkspaceMembersByIDAndRole(t *testing.T) {
 	ctx := context.Background()
 	env := seeded(t)
 	wm, err := ports.Get[contracts.WorkspaceMembers](env.Deps.Ports)
-	if err != nil {
-		t.Fatalf("identity must provide contracts.WorkspaceMembers: %v", err)
-	}
+	must.NoErr(t, err, "identity must provide contracts.WorkspaceMembers")
 	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, seed.DemoTenantSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	owners, err := wm.MembersWithRole(ctx, demo.ID, rbac.Owner)
 	if err != nil || len(owners) != 1 || owners[0].Email != identity.SeedEmail("owner", seed.DemoTenantSlug) ||
 		!slices.Contains(owners[0].Roles, rbac.Owner) || owners[0].BranchIDs != nil {

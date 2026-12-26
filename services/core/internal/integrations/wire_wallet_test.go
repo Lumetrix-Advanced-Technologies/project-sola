@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/telephony"
 	"github.com/patihash/owletly/core/internal/integrations/wallet"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The wallet and telephony adapters' wire transcripts (wire_test.go).
@@ -27,9 +28,7 @@ func wireWallet(t *testing.T, w *wire, name string, creds map[string]string, bas
 	cfg := w.cfg(name, creds)
 	cfg.BaseURL = base
 	p, err := f(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p
 }
 
@@ -222,9 +221,7 @@ func TestWireTelephony(t *testing.T) {
 	f, _ := telephony.Adapters.Lookup(telephony.NameGateway)
 	p, err := f(w.cfg(telephony.NameGateway, map[string]string{telephony.CredBaseURL: "https://voice.wire/v1/", telephony.CredAPIKey: "gw-key",
 		telephony.CredWebhookSecret: "gw-secret", telephony.CredCallerID: "+8809600000000"}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	call := telephony.CallRequest{Ref: "conf:SO-42:1", To: "+8801712345678", Language: "bn", Turns: []string{"আসসালামু আলাইকুম", "1 চাপুন"},
 		CallbackURL: "https://core.owletly.test/hooks/shield/telephony", MaxDurationSec: 90}
 	w.on("POST", "/calls", 200, `{"id":"call_123","status":"queued","queued_at":"2026-12-20T09:30:00Z"}`)

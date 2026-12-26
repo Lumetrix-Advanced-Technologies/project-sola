@@ -2,6 +2,7 @@ package all
 
 import (
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -85,9 +86,7 @@ func scanPortUses(t *testing.T) portUses {
 		})
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return u
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Migration 0053 (D-1676, CRED-2): Owletly's app ids and sealed app secrets leave connect.app_credentials. Built on a
@@ -33,9 +34,7 @@ func TestAppCredentialsMigrationDropsSecrets(t *testing.T) {
 		   '{"version": "beta", "pii_role": "false"}'::jsonb, '', '{}'::jsonb)`)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	run(full)
 
 	err = owner.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
@@ -83,7 +82,5 @@ func TestAppCredentialsMigrationDropsSecrets(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }

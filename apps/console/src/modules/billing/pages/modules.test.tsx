@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { BillingRefund, Catalog, CatalogModule, ModuleChange, Quote, Subscription } from '@owletly/sdk/modules/billing'
-import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { Component as Modules } from './Modules'
 import { Component as Billing } from './Billing'
 import { goTo } from '../lib/queries'
@@ -126,7 +126,6 @@ function quoteFor(modules: string[], switchOff: string[]): { quote: Quote; previ
   }
 }
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const ACCOUNTANT = { roles: ['accountant'], permissions: ['*.read', 'books.*'] }
 
 function api(who: { roles: string[]; permissions: string[] }, s: Subscription, extra: Handler[] = []) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestReportsIdentityAndContent(t *testing.T) {
@@ -24,9 +25,7 @@ func TestReportsIdentityAndContent(t *testing.T) {
 		t.Helper()
 		v, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, ContactID: &contact, PartnerName: "Rangdhonu Boutique",
 			IssueDate: issue, DueDate: due, Post: true, Lines: []InvoiceLineInput{{Description: "goods", Qty: qty.Int(1), UnitPriceMinor: unit, TaxCode: &vat15}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return v
 	}
 	asOf := NewDate(2026, 11, 18)
@@ -115,18 +114,15 @@ func TestReportCacheInvalidatedByPostings(t *testing.T) {
 	e := newTestEnv(t)
 	e.post(t, NewDate(2026, 11, 1), "1101", "4100", 1000)
 	p1, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	e.post(t, NewDate(2026, 11, 2), "1101", "4100", 500)
 	p2, _ := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
 	if p1.IncomeMinor != 1000 || p2.IncomeMinor != 1500 {
 		t.Fatalf("stale report: %d then %d", p1.IncomeMinor, p2.IncomeMinor)
 	}
 	// the cache table can be rebuilt from the journal lines without changing any figure
-	if _, err := e.s.RebuildReportCache(e.ctx, e.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	_, err = e.s.RebuildReportCache(e.ctx, e.Tenant)
+	must.NoErr(t, err)
 	p3, _ := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
 	if p3.IncomeMinor != 1500 {
 		t.Fatalf("after rebuild %d", p3.IncomeMinor)
@@ -139,13 +135,10 @@ func TestBankStatementImportMatchAndReconcile(t *testing.T) {
 	tok := e.Token(t, "accountant")
 	rent, err := e.s.PostManual(e.ctx, e.Tenant, ManualEntryInput{JournalCode: "BNK", Date: NewDate(2026, 11, 5), Ref: "RENT-2026-11",
 		Memo: "November rent", Lines: []ManualEntryLine{{AccountCode: "6420", DebitMinor: 6_500_000}, {AccountCode: "1110", CreditMinor: 6_500_000}}}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.s.RecordPayment(e.ctx, e.Tenant, PaymentInput{Method: MethodBank, AmountMinor: 9_660_000, Date: NewDate(2026, 11, 8),
-		PartnerName: "Rangdhonu Boutique", Ref: "BEFTN-RB-1108"}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = e.s.RecordPayment(e.ctx, e.Tenant, PaymentInput{Method: MethodBank, AmountMinor: 9_660_000, Date: NewDate(2026, 11, 8),
+		PartnerName: "Rangdhonu Boutique", Ref: "BEFTN-RB-1108"})
+	must.NoErr(t, err)
 	jsonl := strings.Join([]string{
 		`{"date":"2026-11-05","amount_minor":-6500000,"ref":"RENT-2026-11","description":"Transfer to landlord","external_id":"dbl-1"}`,
 		`{"date":"2026-11-09","amount_minor":9660000,"ref":"BEFTN-RB-1108","description":"BEFTN credit Rangdhonu","external_id":"dbl-2"}`,
@@ -179,9 +172,7 @@ func TestBankStatementImportMatchAndReconcile(t *testing.T) {
 	testkit.Status(t, rec, http.StatusBadRequest)
 
 	stmt, err := e.s.GetStatement(e.ctx, e.Tenant, res.Statement.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var chg, interest StatementLine
 	for _, l := range stmt.Lines {
 		switch l.ExternalID {
@@ -224,9 +215,7 @@ func TestBankStatementImportMatchAndReconcile(t *testing.T) {
 	testkit.Status(t, rec, http.StatusBadRequest)
 
 	// flag off → 403 bank_reconciliation_disabled
-	if err := e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagBankReconcilation, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagBankReconcilation, false, "test"))
 	rec = e.Do(t, "GET", "/v1/books/bank-statements", tok, nil)
 	if rec.Code != http.StatusForbidden && rec.Code != http.StatusOK {
 		t.Fatalf("list with flag off: %d", rec.Code)
@@ -248,9 +237,7 @@ func TestMultiCurrency(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity || testkit.ProblemCode(rec) != "multi_currency_disabled" {
 		t.Fatalf("flag off: %d %s", rec.Code, rec.Body.String())
 	}
-	if err := e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"))
 	rec = e.Do(t, "POST", "/v1/books/invoices", tok, body)
 	if rec.Code != http.StatusUnprocessableEntity || testkit.ProblemCode(rec) != "fx_rate_missing" {
 		t.Fatalf("no rate: %d %s", rec.Code, rec.Body.String())

@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"reflect"
 	"strings"
 	"sync"
@@ -61,9 +62,7 @@ func fullCredentials() map[string]string {
 
 func TestCredentialsZeroValueConfiguresNothing(t *testing.T) {
 	c, err := FromLookup(lookup(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := c.Credentials.ConfiguredProviders(); len(got) != 0 {
 		t.Fatalf("configured without env: %v", got)
 	}
@@ -81,9 +80,7 @@ func TestCredentialsParsing(t *testing.T) {
 	env := fullCredentials()
 	env["OWLETLY_META_APP_SECRET"] = "  " + env["OWLETLY_META_APP_SECRET"] + " \n" // trimmed
 	c, err := FromLookup(lookup(env))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pc := c.Credentials
 	if pc.Meta != (MetaApp{AppID: "123456789012", AppSecret: "a1b2c3d4e5f60718293a4b5c6d7e8f90", VerifyToken: "owl-verify-7f3a9c"}) {
 		t.Fatalf("meta %+v", pc.Meta)
@@ -131,9 +128,7 @@ func TestCredentialsParsing(t *testing.T) {
 	// the verify token is optional (the handshake alone needs it); the app id is not: the environment holds the whole app
 	delete(env, "OWLETLY_META_VERIFY_TOKEN")
 	c, err = FromLookup(lookup(env))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := c.Credentials.Map(ProviderMeta); !c.Credentials.Configured(ProviderMeta) || len(m) != 2 || m[FieldAppID] == "" || m[FieldAppSecret] == "" {
 		t.Fatalf("meta without a verify token must be configured: %v", m)
 	}
@@ -214,17 +209,15 @@ func TestCredentialsCompletenessAndFormats(t *testing.T) {
 	// a sandbox set is fine in dev, test and the alpha (prod + simulator)
 	sandbox := map[string]string{"OWLETLY_STRIPE_SECRET_KEY": "sk_test_Qm9ndXNLZXlGb3JUZXN0cw", "OWLETLY_STRIPE_PUBLISHABLE_KEY": "pk_test_Qm9ndXNLZXlGb3JUZXN0cw",
 		"OWLETLY_META_APP_ID": "123456789012", "OWLETLY_META_APP_SECRET": "test-app-secret", "OWLETLY_SSLCOMMERZ_STORE_ID": "testbox", "OWLETLY_SSLCOMMERZ_STORE_PASSWD": "testbox@ssl"}
-	if _, err := FromLookup(lookup(sandbox)); err != nil {
-		t.Fatalf("dev with sandbox values: %v", err)
-	}
+	_, err := FromLookup(lookup(sandbox))
+	must.NoErr(t, err, "dev with sandbox values")
 	alpha := prodEnv()
 	alpha["OWLETLY_INTEGRATIONS_MODE"], alpha["OWLETLY_ALPHA"] = ModeSimulator, "1"
 	for k, v := range sandbox {
 		alpha[k] = v
 	}
-	if _, err := FromLookup(lookup(alpha)); err != nil {
-		t.Fatalf("alpha (prod + simulator) with sandbox values: %v", err)
-	}
+	_, err = FromLookup(lookup(alpha))
+	must.NoErr(t, err, "alpha (prod + simulator) with sandbox values")
 }
 
 func TestCredentialsLiveRefusesTestValues(t *testing.T) {
@@ -233,9 +226,7 @@ func TestCredentialsLiveRefusesTestValues(t *testing.T) {
 		live[k] = v
 	}
 	c, err := FromLookup(lookup(live))
-	if err != nil {
-		t.Fatalf("live with live-looking values: %v", err)
-	}
+	must.NoErr(t, err, "live with live-looking values")
 	if got := c.Credentials.ConfiguredProviders(); len(got) != len(CredentialProviders()) {
 		t.Fatalf("configured %v", got)
 	}
@@ -277,9 +268,8 @@ func TestCredentialsLiveRefusesTestValues(t *testing.T) {
 	}
 	env["OWLETLY_SMS_TWILIO_FROM"], env["OWLETLY_NAGAD_MERCHANT_ID"] = "TESTSENDER", "test-merchant"
 	env["OWLETLY_SSLCOMMERZ_STORE_ID"], env["OWLETLY_SMS_TWILIO_ACCOUNT_SID"] = "testbox", "test-sid"
-	if _, err := FromLookup(lookup(env)); err != nil {
-		t.Fatalf("public identifiers refused: %v", err)
-	}
+	_, err = FromLookup(lookup(env))
+	must.NoErr(t, err, "public identifiers refused")
 }
 
 func TestStripeMode(t *testing.T) {
@@ -295,9 +285,7 @@ func TestRetiredConnectVariablesAreReportedNotRead(t *testing.T) {
 	c, err := FromLookup(lookup(map[string]string{
 		"OWLETLY_CONNECT_META_APP_SECRET": "sealed-flow-leftover", "OWLETLY_CONNECT_AMZ_EXTRA": "  ", "OWLETLY_CONNECT_SHOPIFY_SECRET": "shpss-old",
 	}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []string{"OWLETLY_CONNECT_META_APP_SECRET (use OWLETLY_META_APP_SECRET)", "OWLETLY_CONNECT_SHOPIFY_SECRET (use OWLETLY_SHOPIFY_CLIENT_SECRET)"}
 	if !reflect.DeepEqual(c.DeprecatedVariables, want) {
 		t.Fatalf("deprecated = %v, want %v", c.DeprecatedVariables, want)

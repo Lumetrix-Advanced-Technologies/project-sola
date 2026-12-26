@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestTenantAPI(t *testing.T) {
@@ -216,9 +217,7 @@ func TestExpirySweep(t *testing.T) {
 	_, tOpened := h.issue(t, short)
 	h.pub(t, "GET", "/links/"+tOpened, nil)
 	_, tRevoked := h.issue(t, short)
-	if err := h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, tRevoked), "x"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, tRevoked), "x"))
 
 	if n := h.env.RunJobs(t, checkout.JobExpire); n != 0 {
 		t.Fatalf("sweep ran before anything expired: %d", n)
@@ -371,9 +370,7 @@ func TestModuleGuardsApplyToPublicLinks(t *testing.T) {
 	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
 	tn := h.env.Deps.Platform.Tenancy
 
-	if err := tn.SetModuleEnabled(context.Background(), h.tenant, checkout.ModuleID, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tn.SetModuleEnabled(context.Background(), h.tenant, checkout.ModuleID, false, "test"))
 	rec := h.pub(t, "GET", "/links/"+token, nil)
 	if rec.Code != 403 || code(rec) != "module_disabled" {
 		t.Errorf("disabled module: %d %s", rec.Code, rec.Body.String())
@@ -381,18 +378,14 @@ func TestModuleGuardsApplyToPublicLinks(t *testing.T) {
 	if rec := h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit()); rec.Code != 403 {
 		t.Errorf("submit while disabled: %d", rec.Code)
 	}
-	if err := tn.SetModuleEnabled(context.Background(), h.tenant, checkout.ModuleID, true, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tn.Kill(context.Background(), checkout.ModuleID, &h.tenant, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tn.SetModuleEnabled(context.Background(), h.tenant, checkout.ModuleID, true, "test"))
+	_, err := tn.Kill(context.Background(), checkout.ModuleID, &h.tenant, "incident", "test")
+	must.NoErr(t, err)
 	if rec := h.pub(t, "GET", "/links/"+token, nil); rec.Code != 503 || code(rec) != "module_killed" {
 		t.Errorf("killed module: %d %s", rec.Code, rec.Body.String())
 	}
-	if _, err := tn.Revive(context.Background(), checkout.ModuleID, &h.tenant); err != nil {
-		t.Fatal(err)
-	}
+	_, err = tn.Revive(context.Background(), checkout.ModuleID, &h.tenant)
+	must.NoErr(t, err)
 	testkit.Status(t, h.pub(t, "GET", "/links/"+token, nil), 200)
 }
 
@@ -403,9 +396,7 @@ func TestPortResolveAndRevoke(t *testing.T) {
 	fee := money.BDT(9000)
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkAdvanceFee, OrderID: &oid, ContactID: &contact, Amount: &fee, Channel: contracts.ChannelWhatsApp, ConversationID: "c-7"})
 	info, err := h.links.ResolveLink(context.Background(), tok)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.TenantID != h.tenant || info.Purpose != contracts.LinkAdvanceFee || info.OrderID == nil || *info.OrderID != oid || info.ContactID == nil || *info.ContactID != contact ||
 		info.Amount == nil || info.Amount.Minor != 9000 || info.Amount.Currency != "BDT" || info.Channel != contracts.ChannelWhatsApp || info.ConversationID != "c-7" || info.SubmittedAt != nil {
 		t.Errorf("info = %+v", info)
@@ -490,9 +481,7 @@ func TestStats(t *testing.T) {
 	}
 	testkit.Status(t, h.pub(t, "POST", "/links/"+toks[0]+"/submit", goodSubmit()), 201)
 	testkit.Status(t, h.pub(t, "POST", "/links/"+toks[1]+"/submit", with(goodSubmit(), map[string]any{"phone": "01811111111"})), 201)
-	if err := h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, toks[3]), "x"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, toks[3]), "x"))
 	h.env.Clock.Advance(10 * time.Minute)
 
 	st := testkit.StatusJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7", nil), 200)
@@ -572,18 +561,13 @@ func TestWithoutContacts(t *testing.T) {
 	p := cat.add("X-1", "Thing", 10000)
 	links := ports.MustGet[contracts.Links](env.Deps.Ports)
 	_, tok, err := links.IssueOrderLink(context.Background(), env.Tenant, contracts.LinkInput{Cart: []contracts.CartLine{cl(p, 1)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := env.Do(t, "POST", pubBase+"/links/"+tok+"/submit", "", goodSubmit())
-	testkit.Status(t, rec, 201) // crm is optional: the order keeps the customer snapshot
+	must.NoErr(t, err)
+	env.Expect(t, "POST", pubBase+"/links/"+tok+"/submit", "", goodSubmit(), 201) // crm is optional: the order keeps the customer snapshot
 	if ord.created[0].In.ContactID != nil || ord.created[0].In.Customer.Phone != "+8801712345678" {
 		t.Errorf("order without crm = %+v", ord.created[0].In)
 	}
 	_, tok2, err := links.IssueOrderLink(context.Background(), env.Tenant, contracts.LinkInput{Cart: []contracts.CartLine{cl(p, 1)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	view := testkit.StatusJSON[checkout.PublicLink](t, env.Do(t, "GET", pubBase+"/links/"+tok2, "", nil), 200)
 	if view.Prefill == nil || view.Prefill.HasPhone || view.Prefill.HasAddress {
 		t.Errorf("prefill without crm = %+v", view.Prefill)

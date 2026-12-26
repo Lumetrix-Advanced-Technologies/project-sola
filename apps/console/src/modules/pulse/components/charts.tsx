@@ -55,9 +55,9 @@ interface DailyChartProps {
  * table view carries the same numbers.
  */
 export function DailyChart({ days, series, format, formatAxis, summary, height = 220, dim, tableExtra, caption, className }: DailyChartProps) {
-  const [wrap, width] = useChartWidth(240, { measure: true })
-  const [active, setActive] = useState<number | null>(null)
   const [table, setTable] = useState(false)
+  const [wrap, width] = useChartWidth(240, { measure: true, watch: table })
+  const [active, setActive] = useState<number | null>(null)
   const liveId = useId()
   const columns = series.filter((s) => s.kind === 'column')
   const lines = series.filter((s) => s.kind === 'line')

@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A counter sale of owlERP POS (channel pos with source.pos_sale_id, public beta track B3) is handed over at the
@@ -47,9 +48,7 @@ func TestCounterSalesThroughThePort(t *testing.T) {
 	}
 	h.setSettings(t, map[string]any{"verification_mode": "shield"})
 	o, err := orders.CreateOrder(ctx, h.env.Tenant, in)
-	if err != nil {
-		t.Fatalf("a counter sale past the stock: %v", err)
-	}
+	must.NoErr(t, err, "a counter sale past the stock")
 	if o.Status != contracts.StatusReadyForDispatch || o.Totals.Delivery.Minor != 0 || o.Source.POSSaleID == nil || *o.Source.POSSaleID != sale ||
 		o.Totals.Total.Minor != 12*250000 {
 		t.Fatalf("counter order %+v", o)
@@ -96,14 +95,10 @@ func TestCounterPricingTermsAndPricedAt(t *testing.T) {
 	h := setup(t)
 	ctx := context.Background()
 	terms, err := ports.MustGet[contracts.CounterPricing](h.env.Deps.Ports).PricingTerms(ctx, h.env.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.setSettings(t, map[string]any{"vat_inclusive": !terms.VATInclusive, "default_tax_bps": 750})
 	flipped, err := ports.MustGet[contracts.CounterPricing](h.env.Deps.Ports).PricingTerms(ctx, h.env.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if flipped.VATInclusive == terms.VATInclusive || flipped.DefaultTaxBPS != 750 || flipped.EffectiveRateBP(0) != 750 || flipped.EffectiveRateBP(1500) != 1500 {
 		t.Fatalf("terms %+v after the settings changed, were %+v", flipped, terms)
 	}
@@ -120,26 +115,22 @@ func TestCounterPricingTermsAndPricedAt(t *testing.T) {
 	in := contracts.CreateOrderInput{Channel: contracts.ChannelPOS, Customer: contracts.Customer{Name: "Walk-in customer"}, Currency: "BDT",
 		Lines: []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1), Discount: money.BDT(0)}}, Submit: true,
 		Source: contracts.OrderSource{POSSaleID: &sale}, PricedAt: &sold}
-	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.CreateOrder(ctx, h.env.Tenant, in)
+	must.NoErr(t, err)
 	future := now.Add(time.Hour)
 	other := uuid.New()
 	in.Source.POSSaleID, in.PricedAt = &other, &future
-	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.CreateOrder(ctx, h.env.Tenant, in)
+	must.NoErr(t, err)
 	ancient := now.Add(-31 * 24 * time.Hour) // further back than any till keeps a sale: priced now
 	third := uuid.New()
 	in.Source.POSSaleID, in.PricedAt = &third, &ancient
-	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.CreateOrder(ctx, h.env.Tenant, in)
+	must.NoErr(t, err)
 	in.Source.POSSaleID, in.PricedAt, in.Channel = nil, &sold, contracts.ChannelManual
 	in.Customer.Phone, in.ShippingAddress = "01711000101", contracts.Address{Line1: "House 12, Road 7", Area: "Dhanmondi", District: "Dhaka"}
-	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.CreateOrder(ctx, h.env.Tenant, in)
+	must.NoErr(t, err)
 	if len(cat.ats) != 4 || !cat.ats[0].Equal(sold) || !cat.ats[1].Equal(now) || !cat.ats[2].Equal(now) || !cat.ats[3].Equal(now) {
 		t.Fatalf("priced at %v, want the sale's instant, then now (a future instant, an instant 31 days back), then now (not a counter sale)", cat.ats)
 	}
@@ -149,13 +140,11 @@ func TestCounterPricingTermsAndPricedAt(t *testing.T) {
 	cat.ats = nil
 	fourth := uuid.New()
 	in.Source.POSSaleID, in.PricedAt, in.Channel = &fourth, &sold, contracts.ChannelPOS
-	if _, err := orders.QuoteOrder(ctx, h.env.Tenant, in, contracts.CreateOrderOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.QuoteOrder(ctx, h.env.Tenant, in, contracts.CreateOrderOptions{})
+	must.NoErr(t, err)
 	in.PricedAt = nil
-	if _, err := orders.QuoteOrder(ctx, h.env.Tenant, in, contracts.CreateOrderOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.QuoteOrder(ctx, h.env.Tenant, in, contracts.CreateOrderOptions{})
+	must.NoErr(t, err)
 	if len(cat.ats) != 2 || !cat.ats[0].Equal(sold) || !cat.ats[1].Equal(now) {
 		t.Fatalf("quoted at %v, want the sale's instant, then now", cat.ats)
 	}

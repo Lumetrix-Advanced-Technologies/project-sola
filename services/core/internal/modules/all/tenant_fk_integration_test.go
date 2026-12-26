@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0475: every billing and payments table with a tenant_id references platform.tenants (convention C3; billing's
@@ -53,9 +54,7 @@ func TestTenantTablesReferenceTenants(t *testing.T) {
 				}
 				return rows.Err()
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if tables < tc.minTables || len(missing) != 0 {
 				t.Fatalf("%s tenant tables: %d, without a validated foreign key to platform.tenants: %v", schema, tables, missing)
 			}

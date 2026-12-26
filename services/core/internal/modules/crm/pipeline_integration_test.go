@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type pipelines struct {
@@ -343,9 +344,7 @@ func TestSegmentsCompileAgainstPostgres(t *testing.T) {
 	// the Contacts port's optional segment capabilities (closer: segment broadcast audiences; play: campaign
 	// eligibility) answer like the API (UI review 2026-12-01: closer returned segment_unavailable)
 	cp, err := ports.Get[contracts.Contacts](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sm, ok := cp.(interface {
 		SegmentMembers(context.Context, uuid.UUID, uuid.UUID, int) ([]uuid.UUID, error)
 		InSegment(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
@@ -395,16 +394,12 @@ func TestSeedIsRichAndIdempotent(t *testing.T) {
 		})
 		return c
 	}
-	if err := seeder.Seed(ctx, env.Deps, env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(ctx, env.Deps, env.Tenant))
 	first := counts()
 	if first[0] != 40 || first[1] != 12 || first[2] != 25 || first[3] != 3 || first[4] < 40 {
 		t.Fatalf("seed counts %v", first)
 	}
-	if err := seeder.Seed(ctx, env.Deps, env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, seeder.Seed(ctx, env.Deps, env.Tenant))
 	if again := counts(); again != first {
 		t.Fatalf("second seed changed data: %v → %v", first, again)
 	}
@@ -447,7 +442,5 @@ func TestSeedIsRichAndIdempotent(t *testing.T) {
 		t.Fatalf("seeded open tasks %d", len(tasks.Data))
 	}
 	other := testkit.NewTenant(t, env.DB)
-	if err := seeder.Seed(ctx, env.Deps, other); err != nil {
-		t.Fatalf("seed a second tenant: %v", err)
-	}
+	must.NoErr(t, seeder.Seed(ctx, env.Deps, other), "seed a second tenant")
 }

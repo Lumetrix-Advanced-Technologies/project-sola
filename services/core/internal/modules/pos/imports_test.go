@@ -1,6 +1,7 @@
 package pos
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -32,9 +33,7 @@ func TestPosCallsNoPaymentAPI(t *testing.T) {
 	fset := token.NewFileSet()
 	for _, name := range files {
 		src, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		f, err := parser.ParseFile(fset, name, src, 0)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

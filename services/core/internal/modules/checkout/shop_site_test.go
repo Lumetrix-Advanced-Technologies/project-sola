@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0600 (founders' default of 2026-12-18 for Q73): the shopper pages show the content SSLCommerz's website review
@@ -37,13 +38,10 @@ func (h *harness) publishPolicy(t *testing.T, kind, body string) checkout.ShopVi
 func (h *harness) shieldIdentity(t *testing.T, typ, number string) {
 	t.Helper()
 	sp := shield.New().Manifest().Settings
-	if err := h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.env.Deps.Settings.Set(context.Background(), &h.tenant, shield.ModuleID,
-		map[string]any{"merchant_identity_type": typ, "merchant_identity_number": number}, "test"); err != nil {
-		t.Fatalf("shield settings: %v", err)
-	}
+	must.NoErr(t, h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults))
+	_, err := h.env.Deps.Settings.Set(context.Background(), &h.tenant, shield.ModuleID,
+		map[string]any{"merchant_identity_type": typ, "merchant_identity_number": number}, "test")
+	must.NoErr(t, err, "shield settings")
 }
 
 // completeShopSite gives the shop every item of the setup checklist.
@@ -485,9 +483,8 @@ func TestConsentOnTheAdvancePage(t *testing.T) {
 	h.env.Clock.Advance(48 * time.Hour)
 	runner := h.mod.(module.ActionRunner)
 	raw, _ := json.Marshal(map[string]any{"older_than_days": 0})
-	if _, err := runner.RunAction(context.Background(), module.ActionCall{Key: checkout.ActionPurge, TenantID: &h.tenant, Input: raw}); err != nil {
-		t.Fatalf("purge: %v", err)
-	}
+	_, err := runner.RunAction(context.Background(), module.ActionCall{Key: checkout.ActionPurge, TenantID: &h.tenant, Input: raw})
+	must.NoErr(t, err, "purge")
 	if d := h.detail(t, id); d.State != "expired" || len(d.Consents) != 2 {
 		t.Fatalf("after the purge = %s %+v", d.State, d.Consents)
 	}

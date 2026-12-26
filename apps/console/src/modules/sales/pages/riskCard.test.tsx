@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import type { Order } from '@owletly/sdk/modules/sales'
 import type { Assessment } from '@owletly/sdk/modules/shield'
-import { fakeApi, me, renderAt } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt } from '../../../test/harness'
 import { Component as OrderDetail } from './OrderDetail'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 const order = {
   id: 'o1',

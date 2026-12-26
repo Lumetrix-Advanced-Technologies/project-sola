@@ -189,11 +189,6 @@ export function isProductId(v: string): v is ProductId {
   return Object.prototype.hasOwnProperty.call(PRODUCTS, v)
 }
 
-/** Resolve any accepted id (family or legacy) to its family id. */
-export function resolveProduct(id: ProductId): BrandProductId {
-  return PRODUCTS[id].id
-}
-
 export function isFamilyProduct(id: string): id is FamilyProductId {
   return id === 'erp' || id === 'keeper' || id === 'live' || id === 'edu' || id === 'xr'
 }

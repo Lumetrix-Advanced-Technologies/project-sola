@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // repoRoot is the repository root from this package (services/core/internal/modules/shield).
@@ -19,9 +20,7 @@ func readRepo(t *testing.T, rel string) string {
 	if os.IsNotExist(err) {
 		t.Skipf("%s not in this checkout", rel)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 

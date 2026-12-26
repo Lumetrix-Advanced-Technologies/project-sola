@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A SECURITY DEFINER helper that reads a table with FORCED row-level security sees nothing in production unless it
@@ -23,18 +24,12 @@ func TestDefinerFunctionsOnForcedTablesBypassRLS(t *testing.T) {
 		    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.prosecdef)
 		SELECT f.fn, string_agg(DISTINCT forced.t, ' ') FROM f JOIN forced ON f.prosrc ILIKE '%' || forced.t || '%'
 		 WHERE f.cfg NOT LIKE '%app.bypass_rls=on%' GROUP BY f.fn ORDER BY 1`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rows.Close()
 	for rows.Next() {
 		var fn, tables string
-		if err := rows.Scan(&fn, &tables); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&fn, &tables))
 		t.Errorf("%s reads forced-RLS %s without SET app.bypass_rls = 'on': it returns nothing in production", fn, tables)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rows.Err())
 }

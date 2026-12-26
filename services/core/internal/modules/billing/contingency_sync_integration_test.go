@@ -14,15 +14,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // syncFromStripe runs the ops action billing.sync_from_stripe for a workspace: its outcome and the subscription after it.
 func (h *harness) syncFromStripe(tid uuid.UUID) (string, Subscription) {
 	h.t.Helper()
 	out, err := h.mod.RunAction(h.ctx, actionCall(ActionSyncFromStripe, &tid, `{}`))
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	m := out.(map[string]any)
 	return m["outcome"].(string), m["subscription"].(Subscription)
 }
@@ -149,13 +148,9 @@ func TestSyncFromStripeAdoptsAnUnadoptedContingencyCheckout(t *testing.T) {
 func (h *harness) summary(tid uuid.UUID) contracts.SubscriptionSummary {
 	h.t.Helper()
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	sum, err := b.Subscription(h.ctx, tid)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return sum
 }
 
@@ -201,9 +196,8 @@ func TestSyncFromStripeAdoptsTheLatestCheckoutOverAStoredSubscription(t *testing
 
 	// cancelled at the period end: the remembered checkout's subscription is the stored, cancelled one
 	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", h.token(au), nil), 200)
-	if _, err := stripeSim.Renew(h.ctx, changed.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err := stripeSim.Renew(h.ctx, changed.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	ended := h.sub(au)
 	if ended.Status != StatusCancelled || ended.ProviderSubscriptionID != changed.ProviderSubscriptionID || ended.CheckoutSessionID == "" {
 		t.Fatalf("after the cancellation %+v", ended)

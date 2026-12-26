@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
-import { fakeApi, me, renderAt } from '../modules/connect/test/harness'
+import { fakeApi, me, renderAt } from '../test/harness'
 import { Component as Settings } from './SettingsPage'
 
 describe('Workspace settings', () => {

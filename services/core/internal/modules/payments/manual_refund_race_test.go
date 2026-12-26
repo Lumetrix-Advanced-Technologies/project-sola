@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0547: a confirm and a cancel of the same pending manual refund race. Both read it pending; the one that loses
@@ -57,12 +58,10 @@ func manualAudits(t *testing.T, h *harness, tenant uuid.UUID, action string) int
 
 func refundState(t *testing.T, h *harness, tenant, refundID uuid.UUID) (status, failure, provRef string) {
 	t.Helper()
-	if err := h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT status, coalesce(failure_code,''), coalesce(provider_refund_id,'') FROM payments.refunds WHERE id = $1`,
 			refundID).Scan(&status, &failure, &provRef)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return
 }
 
@@ -137,10 +136,8 @@ func TestManualRefundConfirmThatLostToAConfirm(t *testing.T) {
 func pullSettlesRefund(t *testing.T, h *harness, tenant, attemptID uuid.UUID) func() {
 	return func() {
 		bdt := money.New(125000, "BDT")
-		if err := h.mod.ApplyRemoteForTest(h.ctx, tenant, attemptID, payment.Attempt{Provider: payment.NameSSLCommerz,
-			Status: payment.StatusRefunded, Amount: bdt, AmountCaptured: bdt, AmountRefunded: bdt}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.mod.ApplyRemoteForTest(h.ctx, tenant, attemptID, payment.Attempt{Provider: payment.NameSSLCommerz,
+			Status: payment.StatusRefunded, Amount: bdt, AmountCaptured: bdt, AmountRefunded: bdt}))
 	}
 }
 

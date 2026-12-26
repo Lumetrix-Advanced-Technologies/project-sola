@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // harness wraps a testkit environment with event publishing helpers: tests speak the language of the other
@@ -250,29 +251,16 @@ func (h *harness) overview(from, to string) overview {
 func (h *harness) simulator() *ads.Simulator {
 	h.t.Helper()
 	p, err := h.env.Deps.Integr.Ads(ads.MetaName, nil)
-	if err != nil {
-		h.t.Fatalf("ads provider: %v", err)
-	}
+	must.NoErr(h.t, err, "ads provider")
 	s, err := ads.AsSimulator(p)
-	if err != nil {
-		h.t.Fatalf("ads simulator: %v", err)
-	}
+	must.NoErr(h.t, err, "ads simulator")
 	return s
 }
 
 // setSettings merges settings into the tenant layer.
 func (h *harness) setSettings(vals map[string]any) {
 	h.t.Helper()
-	layer, err := h.env.Deps.Settings.Get(context.Background(), &h.tid, "pulse")
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	for k, v := range vals {
-		layer[k] = v
-	}
-	if _, err := h.env.Deps.Settings.Set(context.Background(), &h.tid, "pulse", layer, "test"); err != nil {
-		h.t.Fatalf("settings: %v", err)
-	}
+	h.env.MergeSettings(h.t, h.tid, "pulse", vals)
 }
 
 // sqlInt runs a count/sum query inside the tenant's transaction.

@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeBilling answers contracts.Billing.Subscription with one summary (B-08 tests).
@@ -96,12 +97,10 @@ func TestMerchantTurnsPoweredByOff(t *testing.T) {
 		t.Fatal("footer not back on")
 	}
 	var n int
-	if err := h.env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.audit_log
 			WHERE tenant_id = $1 AND action = 'checkout.settings.updated'`, h.tenant).Scan(&n)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if n != 2 {
 		t.Fatalf("audit entries %d, want 2", n)
 	}

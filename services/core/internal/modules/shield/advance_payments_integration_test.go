@@ -28,6 +28,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeWorkspace is identity's contracts.Workspace (payments' rails and shield's country-locked rules).
@@ -110,9 +111,7 @@ func (h *payHarness) complete(t *testing.T, start shield.PayStart, outcome strin
 	if i < 0 {
 		t.Fatalf("not a simulator page: %s", start.NextAction.URL)
 	}
-	rec := h.env.Do(t, "POST", "/public/v1/payments/sim/"+start.NextAction.URL[i+len(payment.SimPagePath):]+"/complete", "",
-		map[string]string{"outcome": outcome})
-	testkit.Status(t, rec, 200)
+	rec := h.env.Expect(t, "POST", "/public/v1/payments/sim/"+start.NextAction.URL[i+len(payment.SimPagePath):]+"/complete", "", map[string]string{"outcome": outcome}, 200)
 	h.settle(t)
 	return testkit.JSON[payments.SimPage](t, rec)
 }
@@ -121,9 +120,7 @@ func (h *payHarness) complete(t *testing.T, start shield.PayStart, outcome strin
 func pathOf(t *testing.T, raw string) string {
 	t.Helper()
 	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if u.RawQuery != "" {
 		return u.Path + "?" + u.RawQuery
 	}
@@ -133,9 +130,7 @@ func pathOf(t *testing.T, raw string) string {
 func (h *payHarness) attemptsOf(t *testing.T, orderID uuid.UUID) []contracts.PaymentAttempt {
 	t.Helper()
 	as, err := h.pay.AttemptsFor(h.ctx, h.env.Tenant, "sales.order", orderID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return as
 }
 
@@ -149,7 +144,7 @@ func republish(t *testing.T, env *testkit.Env, tenant uuid.UUID, typ string, mat
 		data    []byte
 	}
 	var rows []row
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		rs, err := tx.Query(ctx, `SELECT subject, data FROM platform.outbox WHERE tenant_id=$1 AND type=$2 ORDER BY created_at, id`, tenant, typ)
 		if err != nil {
 			return err
@@ -163,25 +158,21 @@ func republish(t *testing.T, env *testkit.Env, tenant uuid.UUID, typ string, mat
 			rows = append(rows, r)
 		}
 		return rs.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	n := 0
 	for _, r := range rows {
 		var m map[string]any
 		if err := json.Unmarshal(r.data, &m); err != nil || (match != nil && !match(m)) {
 			continue
 		}
-		if err := env.DB.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
 			ev, err := events.New(tenant, typ, r.subject, m)
 			if err != nil {
 				return err
 			}
 			ev.OccurredAt = env.Clock.Now()
 			return env.Deps.Bus.PublishTx(ctx, tx, ev)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		n++
 	}
 	env.Drain(t)
@@ -416,9 +407,7 @@ func TestAdvanceFeeThroughPaymentsIsolationAndMigration(t *testing.T) {
 	run := func(dry bool) shield.MigrationReport {
 		t.Helper()
 		out, err := findShield(t, h.harness).RunAction(h.ctx, actionCall(shield.ActMigrateAdvances, nil, map[string]any{"dry_run": dry}))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return out.(shield.MigrationReport)
 	}
 	dry := run(true)

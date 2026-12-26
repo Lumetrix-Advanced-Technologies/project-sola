@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/migrate"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // prodRolesScript is deploy/prod/postgres/init/10-roles.sh, seen from this package (services/core/internal/modules/all).
@@ -43,9 +44,7 @@ func TestMigrationsApplyAsNonSuperuserOwner(t *testing.T) {
 	if os.IsNotExist(err) {
 		t.Skip("deploy/prod/postgres/init/10-roles.sh not in this checkout")
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var params, extensions []string
 	for _, m := range paramGrantRe.FindAllStringSubmatch(string(script), -1) {
 		params = append(params, m[1])
@@ -60,9 +59,8 @@ func TestMigrationsApplyAsNonSuperuserOwner(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	b := make([]byte, 12)
-	if _, err := rand.Read(b); err != nil {
-		t.Fatal(err)
-	}
+	_, err = rand.Read(b)
+	must.NoErr(t, err)
 	suffix, password := hex.EncodeToString(b[:6]), hex.EncodeToString(b) // a throw-away role's password, not a secret
 	owner, name := "owletly_t_owner_"+suffix, "owletly_t_"+suffix
 	ownerID, nameID := pgx.Identifier{owner}.Sanitize(), pgx.Identifier{name}.Sanitize()
@@ -120,9 +118,7 @@ func TestMigrationsApplyAsNonSuperuserOwner(t *testing.T) {
 		time.Sleep(time.Duration(200*(attempt+1)) * time.Millisecond)
 	}
 	u, err := url.Parse(admin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	u.Path = "/" + name
 	superURL := u.String()
 	for _, ext := range extensions {
@@ -136,9 +132,7 @@ func TestMigrationsApplyAsNonSuperuserOwner(t *testing.T) {
 	// every migration, as that owner
 	log := testkit.Logger()
 	adm, err := db.Open(ctx, ownerURL, db.Options{Admin: true, MaxConns: 2, AppName: "prod-owner-migrate-test", Log: log})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer adm.Close()
 	var super bool
 	if err := adm.Pool().QueryRow(ctx, `SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&super); err != nil || super {
@@ -152,15 +146,12 @@ func TestMigrationsApplyAsNonSuperuserOwner(t *testing.T) {
 
 	// the audit prune works in that layout: the SECURITY DEFINER function runs as the non-superuser owner, which the
 	// audit_log trigger requires, and the runtime role still cannot delete by itself
-	if _, err := adm.Pool().Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES
+	_, err = adm.Pool().Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES
 		(gen_random_uuid(), 'system', 'test.old', now() - interval '8 years'),
-		(gen_random_uuid(), 'system', 'test.recent', now() - interval '1 year')`); err != nil {
-		t.Fatal(err)
-	}
+		(gen_random_uuid(), 'system', 'test.recent', now() - interval '1 year')`)
+	must.NoErr(t, err)
 	rt, err := db.Open(ctx, ownerURL, db.Options{MaxConns: 1, AppName: "prod-owner-runtime-test", Log: log}) // SET ROLE owletly_app
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer rt.Close()
 	if err := rt.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `DELETE FROM platform.audit_log WHERE action = 'test.old'`)
@@ -176,20 +167,14 @@ func TestMigrationsApplyAsNonSuperuserOwner(t *testing.T) {
 	}
 	var left []string
 	rows, err := adm.Pool().Query(ctx, `SELECT action FROM platform.audit_log WHERE action LIKE 'test.%'`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for rows.Next() {
 		var a string
-		if err := rows.Scan(&a); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&a))
 		left = append(left, a)
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rows.Err())
 	if strings.Join(left, ",") != "test.recent" {
 		t.Fatalf("audit rows left after the prune: %v, want test.recent", left)
 	}

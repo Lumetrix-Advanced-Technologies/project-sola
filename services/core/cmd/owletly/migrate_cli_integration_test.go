@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0094: checksum drift (an applied migration edited afterwards) was only a WARN line in `migrate up`, so a dev
@@ -43,9 +44,7 @@ func TestMigrateVerifyAndStrict(t *testing.T) {
 
 	applied := func() int {
 		var n int
-		if err := owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.schema_migrations WHERE module <> 'platform'`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.schema_migrations WHERE module <> 'platform'`).Scan(&n))
 		return n
 	}
 	if _, err := cli("migrate", "up", "--strict"); err == nil || !strings.Contains(err.Error(), "platform/0001_platform.sql") {

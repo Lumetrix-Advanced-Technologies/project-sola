@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // D-1686 through the REAL modules (stock, crm, sales, checkout, shield): a cash-on-delivery order submitted on a
@@ -51,15 +52,11 @@ func TestNoticeFromTheCheckoutPageReachesShield(t *testing.T) {
 	owned := testkit.OwnerConn(t, env.DB)
 	placements := func(orderID uuid.UUID) (assessed, network int) {
 		t.Helper()
-		if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT count(*) FROM shield.assessments WHERE order_id = $1`, orderID).Scan(&assessed)
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := owned.QueryRow(ctx, `SELECT count(*) FROM shield.network_orders WHERE order_key = $1`,
-			shield.OrderKey(env.Deps.Config.PIIPepper, orderID)).Scan(&network); err != nil {
-			t.Fatal(err)
-		}
+		}))
+		must.NoErr(t, owned.QueryRow(ctx, `SELECT count(*) FROM shield.network_orders WHERE order_key = $1`,
+			shield.OrderKey(env.Deps.Config.PIIPepper, orderID)).Scan(&network))
 		return assessed, network
 	}
 

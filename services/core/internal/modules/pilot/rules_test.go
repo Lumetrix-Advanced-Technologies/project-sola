@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type fakeOrders struct {
@@ -112,9 +113,7 @@ func TestEveryActionHasOneRuleButThree(t *testing.T) {
 func event(t *testing.T, typ string, data any) events.Event {
 	t.Helper()
 	e, err := events.New(ids.New(), typ, "subject", data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return e
 }
 

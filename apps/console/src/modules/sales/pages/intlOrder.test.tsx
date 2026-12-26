@@ -1,56 +1,38 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { Order, SalesMeta } from '@owletly/sdk/modules/sales'
-import { fakeApi, me, renderAt } from '../../connect/test/harness'
+import type { Order } from '@owletly/sdk/modules/sales'
+import { OWNER, fakeApi, me, renderAt } from '../../../test/harness'
 import { addressLine, cleanAddress } from '../../crm/shared/AddressFields'
 import { ShippingSetting, shippingUpdate } from '../../checkout/components/ShippingSetting'
 import { looksLikeIntlPhone } from '../components/IntlAddressFields'
 import { EditDeliveryDialog } from '../components/OrderDialogs'
 import { zoneLabel } from '../lib/labels'
+import { salesMeta } from '../test/fixtures'
 import { DeliveryNote } from './Dashboard'
 import { Component as NewOrder } from './NewOrder'
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
-
 /** An Australian workspace's sales meta (BUG-0490): the international address and the shop's own shipping. */
-const auMeta = {
-  statuses: [],
-  transitions: {},
-  channels: ['manual'],
-  payment_methods: [],
-  return_states: {},
-  settings: {
-    order_prefix: 'SO',
-    delivery_charge_inside_dhaka_minor: 7_000,
-    delivery_charge_outside_dhaka_minor: 13_000,
-    inside_dhaka_districts: ['Dhaka'],
-    free_delivery_over_minor: 20_000,
-    vat_inclusive: true,
-    default_tax_bps: 0,
-    verification_mode: 'auto_approve',
-    allow_manual_discounts: true,
-    max_lines_per_order: 50,
-    tax_regime: 'AU_GST',
-    tax_name: 'GST',
-    tax_computed: true,
-    tax_warnings: [],
-    address_model: 'international',
-    delivery_model: 'merchant_shipping',
-    shipping_flat_rate_minor: 995,
-    pickup_enabled: true,
-    ship_to_countries: ['AU', 'NZ'],
-    address_countries: [
-      {
-        country: 'AU', known: true, city_label: 'Suburb / town', region_label: 'State / territory', region_required: true,
-        regions: [{ code: 'NSW', name: 'New South Wales' }, { code: 'VIC', name: 'Victoria' }],
-        postcode_label: 'Postcode', postcode_pattern: '^[0-9]{4}$', postcode_required: true, postcode_example: '2000',
-      },
-      { country: 'NZ', known: false, city_label: 'City', region_label: 'State / province / region', region_required: false, postcode_label: 'Postcode / ZIP', postcode_required: false },
-    ],
-  },
-  features: { returns: true, vouchers: false },
-} as unknown as SalesMeta
+const auMeta = salesMeta({
+  delivery_charge_inside_dhaka_minor: 7_000,
+  delivery_charge_outside_dhaka_minor: 13_000,
+  free_delivery_over_minor: 20_000,
+  tax_regime: 'AU_GST',
+  tax_name: 'GST',
+  address_model: 'international',
+  delivery_model: 'merchant_shipping',
+  shipping_flat_rate_minor: 995,
+  pickup_enabled: true,
+  ship_to_countries: ['AU', 'NZ'],
+  address_countries: [
+    {
+      country: 'AU', known: true, city_label: 'Suburb / town', region_label: 'State / territory', region_required: true,
+      regions: [{ code: 'NSW', name: 'New South Wales' }, { code: 'VIC', name: 'Victoria' }],
+      postcode_label: 'Postcode', postcode_pattern: '^[0-9]{4}$', postcode_required: true, postcode_example: '2000',
+    },
+    { country: 'NZ', known: false, city_label: 'City', region_label: 'State / province / region', region_required: false, postcode_label: 'Postcode / ZIP', postcode_required: false },
+  ],
+})
 
 function api(extra: Parameters<typeof fakeApi>[0] = []) {
   return fakeApi([

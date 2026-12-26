@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Incidents port (public beta C7): a module's incident is opened with source "module" and the module as its author;
@@ -18,9 +19,7 @@ func TestIncidentsPortOpensOncePerKey(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	inc, err := ports.Get[contracts.Incidents](h.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	report := contracts.IncidentReport{TenantID: &h.Tenant, ModuleID: "probe", Title: "Probe paused an action", Severity: "sev3",
 		Summary: "the probe's numbers", Key: "anomaly:policy-1:1766600000"}
 	first, err := inc.OpenIncident(ctx, report)
@@ -58,9 +57,7 @@ func TestIncidentsPortOpensOncePerKey(t *testing.T) {
 	unkeyed := report
 	unkeyed.Key = ""
 	a, err := inc.OpenIncident(ctx, unkeyed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if b, err := inc.OpenIncident(ctx, unkeyed); err != nil || a.ID == b.ID {
 		t.Fatalf("without a key every report opens one: %+v %+v %v", a, b, err)
 	}

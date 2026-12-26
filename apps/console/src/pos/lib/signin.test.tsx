@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { createAuthStore } from '@owletly/sdk'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
 import { takeSignOutReason } from '../../app/signout'
-import { fakeApi } from '../../modules/connect/test/harness'
+import { fakeApi } from '../../test/harness'
 import { RequireTillAuth } from '../RequireTillAuth'
 import { LAPSED_GRACE_MS, lapsedGraceMs, markTillSession, noteMaxOfflineHours, renewDue, renewTillSignIn, tillSignInLapsed, watchTillSession } from './signin'
 

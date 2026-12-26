@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakePayments embeds the port and implements what sales calls (AttemptsFor, GetAttempt, Refund).
@@ -115,9 +116,7 @@ func TestOnlinePaymentsAreRecordedOnTheOrder(t *testing.T) {
 	h := setup(t)
 	ctx := context.Background()
 	orders, err := ports.Get[contracts.Orders](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b := orderBody(ln(h.panjabi.ID, "1")) // draft, ৳2,500 + ৳70 delivery
 	b["payment_method"] = "bkash"
 	o := h.create(t, b)
@@ -272,9 +271,7 @@ func TestDueAndRefundDueFollowTheOutcome(t *testing.T) {
 	full := walk(0)
 	_, err := orders.RecordPayment(ctx, h.env.Tenant, full.ID, contracts.OrderPayment{DedupeKey: "payments:" + uuid.NewString(),
 		Kind: contracts.OrderPaymentPrepaid, Method: "bkash", Amount: money.BDT(full.TotalMinor + 5000)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := h.get(t, full.ID); got.DueMinor != 0 || got.RefundDueMinor != 5000 {
 		t.Fatalf("overpaid: due %d refund %d", got.DueMinor, got.RefundDueMinor)
 	}
@@ -296,10 +293,9 @@ func TestReturnRefundGoesBackThroughPayments(t *testing.T) {
 	a1 := pay.add(o.ID, 300000, now.Add(-time.Hour))
 	a2 := pay.add(o.ID, o.TotalMinor-300000, now)
 	for _, a := range []contracts.PaymentAttempt{a1, a2} {
-		if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "payments:" + a.ID.String(),
-			Kind: contracts.OrderPaymentPrepaid, Method: "bkash", Amount: a.AmountCaptured}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "payments:" + a.ID.String(),
+			Kind: contracts.OrderPaymentPrepaid, Method: "bkash", Amount: a.AmountCaptured})
+		must.NoErr(t, err)
 	}
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDispatched, nil), 200)
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDelivered, nil), 200)

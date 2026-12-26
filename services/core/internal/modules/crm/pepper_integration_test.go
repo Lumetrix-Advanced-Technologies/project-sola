@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A pepper rotation (ADR-0010 §4, beta E10): contacts carry the version of the pepper their pseudonym was derived
@@ -102,17 +103,14 @@ func TestPepperRotationRewrapsContacts(t *testing.T) {
 
 	// the action: idempotent (nothing left to rewrap), and it names what cannot be rewrapped
 	res, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: crm.ActionRewrapPepper, Input: json.RawMessage(`{}`), Confirm: true}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out, ok := res.(crm.PepperRewrapResult)
 	if !ok || out != (crm.PepperRewrapResult{CurrentVersion: 2, Rewrapped: 0, Remaining: 0, KeptOldVersion: 1}) {
 		t.Fatalf("action result = %#v", res)
 	}
 	// and the job, run again, changes nothing and schedules no follow-up
-	if _, err := env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: "crm.pepper_rewrap", RunAt: env.Clock.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: "crm.pepper_rewrap", RunAt: env.Clock.Now()})
+	must.NoErr(t, err)
 	if n := env.RunJobs(t, "crm.pepper_rewrap"); n != 1 {
 		t.Fatalf("second job runs = %d", n)
 	}
@@ -144,8 +142,6 @@ func pseudonym(t *testing.T, env *testkit.Env, id uuid.UUID) (string, int, int) 
 		return tx.QueryRow(ctx, `SELECT coalesce(phone_hmac, ''), coalesce(pepper_version, 0), version FROM crm.contacts WHERE id=$1`, id).
 			Scan(&hmac, &pepperVersion, &version)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return hmac, pepperVersion, version
 }

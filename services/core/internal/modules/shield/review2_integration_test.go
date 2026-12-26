@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // publishOutcome publishes sales.order.<delivered|refused> for a fresh order of tenant.
@@ -101,10 +102,9 @@ func TestReview2ProviderURLsAreOperatorOnly(t *testing.T) {
 		"credentials": map[string]any{"gateway": map[string]any{"api_key": "gw-key-0123456789", "webhook_secret": "whsec-0123456789"}}})
 	testkit.Status(t, rec, 200)
 	// the operator (global layer, ops console) still configures provider endpoints
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, "shield", map[string]any{
-		"credentials": map[string]any{"gateway": map[string]any{"base_url": "https://voice.owletly.example"}}}, "ops"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, nil, "shield", map[string]any{
+		"credentials": map[string]any{"gateway": map[string]any{"base_url": "https://voice.owletly.example"}}}, "ops")
+	must.NoErr(t, err)
 	v := testkit.JSON[map[string]any](t, h.do(t, "GET", "/v1/shield/settings", nil))
 	gw := v["credentials"].(map[string]any)["gateway"].(map[string]any)
 	if gw["base_url"] != "https://voice.owletly.example" || gw["api_key"] == "gw-key-0123456789" {
@@ -125,9 +125,8 @@ func TestReview2ExpiredReportCanBeFiledAgain(t *testing.T) {
 	file := func() shield.BlacklistReport {
 		rec := h.do(t, "POST", "/v1/shield/blacklist", map[string]any{"phone": phone, "reason_code": "fake_order"})
 		r := testkit.StatusJSON[shield.BlacklistReport](t, rec, 201)
-		if _, err := mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &A, map[string]any{"report_id": r.ID})); err != nil {
-			t.Fatal(err)
-		}
+		_, err := mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &A, map[string]any{"report_id": r.ID}))
+		must.NoErr(t, err)
 		return r
 	}
 	r1 := file()
@@ -200,9 +199,8 @@ func TestReview2ReinstatingALatePaymentAppliesIt(t *testing.T) {
 		t.Fatalf("setup: %s %s", v.Verification.State, v.Advances[0].Status)
 	}
 	late := *v.Advances[0].ProviderPaymentID
-	if _, err := h.walletSim(t, "bkash").ExecutePayment(h.ctx, late); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.walletSim(t, "bkash").ExecutePayment(h.ctx, late)
+	must.NoErr(t, err)
 	rec := h.env.Do(t, "GET", "/hooks/shield/bkash/callback?paymentID="+late+"&status=success", "", nil, "Accept", "application/json")
 	if got := testkit.StatusJSON[map[string]string](t, rec, 200); got["status"] != "unallocated" {
 		t.Fatalf("late payment: %+v", got)

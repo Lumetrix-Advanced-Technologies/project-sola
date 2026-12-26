@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestNagadIsNotAShopperRail: founders, 2026-12-07 — "Nagad only for our subscriptions". Nagad collects Owletly's own
@@ -45,16 +46,14 @@ func TestNagadIsNotAShopperRail(t *testing.T) {
 	}
 
 	// the migration's clean-up: a layer stored before 2026-12-07 loses "nagad", keeps the rest; idempotent
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data) VALUES ('payments', $1, '{"providers_enabled": ["bkash", "nagad"]}')
 			ON CONFLICT (module_id, tenant_id) DO UPDATE SET data = EXCLUDED.data`, bd)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	var changed, again int
 	var left string
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(h.ctx, `SELECT payments.remove_nagad_from_checkout()`).Scan(&changed); err != nil {
 			return err
 		}
@@ -62,9 +61,7 @@ func TestNagadIsNotAShopperRail(t *testing.T) {
 			return err
 		}
 		return tx.QueryRow(h.ctx, `SELECT (data -> 'providers_enabled')::text FROM platform.module_settings WHERE module_id = 'payments' AND tenant_id = $1`, bd).Scan(&left)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if changed != 1 || again != 0 || left != `["bkash"]` {
 		t.Fatalf("clean-up changed %d then %d, left %s", changed, again, left)
 	}

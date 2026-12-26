@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The demo workspace gets simulated Shopify and Daraz channels with linked listings and imported orders; a second
@@ -31,9 +32,8 @@ func TestConnectSeedDemoIsIdempotent(t *testing.T) {
 	if first[0] != 2 || first[1] < 4 || first[2] != 3 || first[3] != 3 {
 		t.Fatalf("demo connect data: connections/links/imported/orders = %v", first)
 	}
-	if _, err := seed.Run(ctx, env.Deps); err != nil {
-		t.Fatalf("seed (2nd run): %v", err)
-	}
+	_, err := seed.Run(ctx, env.Deps)
+	must.NoErr(t, err, "seed (2nd run)")
 	if second := snapshot(); second != first {
 		t.Fatalf("second seed changed data: %v → %v", first, second)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // runRefunds executes the queued refund jobs (billing.refund) like the worker.
@@ -27,9 +28,7 @@ func (h *harness) refunds(tid uuid.UUID) []PaymentRefund {
 		out, err = h.s.st.tenantRefunds(h.ctx, tx, tid)
 		return err
 	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return out
 }
 
@@ -94,9 +93,7 @@ func TestDuplicateSubscriptionIsCancelledAndRefunded(t *testing.T) {
 	}
 	// the refunded duplicate invoice carries a credit note; the owner was told
 	inv, err := h.s.readInvoice(h.ctx, au, *refs[0].InvoiceID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var cnTotal int64
 	_ = h.env.DB.InTenantReadTx(h.ctx, au, func(tx pgx.Tx) error {
 		cns, err := h.s.st.creditNotes(h.ctx, tx, au, inv.ID)
@@ -163,9 +160,8 @@ func TestModulesOnTheCardRail(t *testing.T) {
 		t.Fatalf("removing %+v amount %d", it, h.sub(au).AmountMinor)
 	}
 	// the renewal ends the removed module
-	if _, err := stripe.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err := stripe.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if _, ok := h.items(au)["shield"]; ok {
 		t.Fatal("shield kept after the period")
 	}

@@ -19,20 +19,15 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(m))
 	sch, err := jsonschemax.Compile("settings/crm", m.Settings.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, sch.Validate(m.Settings.Defaults), "defaults do not satisfy the schema")
 	// every Settings field has a default and a schema property
 	var cfg map[string]any
 	b, _ := json.Marshal(defaultSettings)
@@ -280,9 +275,7 @@ func TestSegmentRulesNormalize(t *testing.T) {
 	good := SegmentRules{TagsAny: []string{" Winter ", "winter"}, Districts: []string{"Dhaka", "dhaka"}, Lifecycle: []Lifecycle{"customer", "customer"},
 		SourceChannels: []string{"Messenger"}, LastOrderBeforeDays: &ninety}
 	n, err := good.Normalize()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !slices.Equal(n.TagsAny, []string{"winter"}) || !slices.Equal(n.Districts, []string{"dhaka"}) || len(n.Lifecycle) != 1 ||
 		!slices.Equal(n.SourceChannels, []string{"messenger"}) {
 		t.Fatalf("normalised %+v", n)
@@ -322,9 +315,7 @@ func TestCompileRulesIsParameterised(t *testing.T) {
 		Districts: []string{evil}, Lifecycle: []Lifecycle{LifecycleCustomer}, Kinds: []Kind{KindPerson},
 		SourceChannels: []string{"messenger"}, LastOrderBefore: "2026-11-01", LastOrderAfter: "2025-01-01",
 		LastOrderBeforeDays: &ninety, LastOrderAfterDays: &after, MinLTVMinor: &ltv, MinOrders: &one, OptInOnly: true}.Normalize()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a := &sqlArgs{args: []any{"prefix"}}
 	sql := compileRules(r, ts(0), clock.Dhaka, a)
 	if strings.Contains(sql, "DROP") || strings.Contains(sql, "winter") || strings.Contains(sql, "vip") || strings.Contains(sql, "messenger") {
@@ -465,9 +456,7 @@ func TestDiffContactAndOptional(t *testing.T) {
 		t.Fatalf("diff %v", got)
 	}
 	var p ContactPatch
-	if err := json.Unmarshal([]byte(`{"email": null, "phone": "01711000000"}`), &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(`{"email": null, "phone": "01711000000"}`), &p))
 	if !p.Email.Set || p.Email.Value != nil || !p.Phone.Set || *p.Phone.Value != "01711000000" || p.Locale.Set {
 		t.Fatalf("optional %+v", p)
 	}

@@ -49,8 +49,6 @@
     (CardProps) => Element
   function CardBody
     (HTMLAttributes<HTMLDivElement>) => Element
-  function CardFooter
-    (HTMLAttributes<HTMLDivElement>) => Element
   function CardHeader
     (CardHeaderProps) => Element
   type CardHeaderProps
@@ -175,8 +173,6 @@
     className?: string | undefined
     emptyText?: string | undefined
     schema: JSONSchema
-  function Divider
-    (HTMLAttributes<HTMLHRElement>) => Element
   function Drawer
     (DrawerProps) => Element | null
   type DrawerProps
@@ -461,7 +457,6 @@
   type Numerals
     = 'beng' | 'latn'
   const ORDER_STATUS: { advance_required: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; cancelled: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; delivered: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; dispatched: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; draft: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; pending_verification: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; ready_for_dispatch: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; refused: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; returned: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; voice_confirming: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone } }
-  const OWL_STATES: readonly OwlState[]
   type OrderStatus
     = 'advance_required' | 'cancelled' | 'delivered' | 'dispatched' | 'draft' | 'pending_verification' | 'ready_for_dispatch' | 'refused' | 'returned' | 'voice_confirming'
   function OrderStatusPill
@@ -848,8 +843,6 @@
     initialValue?: unknown
     schema: JSONSchema
     serverErrors?: Errors | readonly FieldErrorLike[] | undefined
-  function VisuallyHidden
-    ({ children: ReactNode }) => Element
   function Wordmark
     (WordmarkProps) => Element
   type WordmarkProduct
@@ -971,8 +964,6 @@
     (FeedbackReport, string) => string
   function reportText
     (FeedbackReport) => string
-  function resolveProduct
-    (ProductId) => BrandProductId
   function resolveType
     (JSONSchema) => ResolvedType
   const safeStorage: {

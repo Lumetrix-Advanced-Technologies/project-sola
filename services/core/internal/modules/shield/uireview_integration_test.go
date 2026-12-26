@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/courier"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Regressions from the UI review (2026-12-01).
@@ -66,9 +67,7 @@ func TestAssessmentSummaryAndReasonWording(t *testing.T) {
 			Score   int    `json:"score"`
 		} `json:"assessment"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	if !strings.Contains(body.Assessment.Summary, "24 refused or returned out of 30") || !strings.Contains(body.Assessment.Summary, "refusal risk") {
 		t.Fatalf("summary %q (score %d)", body.Assessment.Summary, body.Assessment.Score)
 	}
@@ -81,9 +80,7 @@ func TestAssessmentSummaryAndReasonWording(t *testing.T) {
 	}
 	rec = h.do(t, "GET", "/v1/shield/verifications?limit=1", nil)
 	testkit.Status(t, rec, 200)
-	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &page))
 	if n := h.queryInt(t, h.env.Tenant, `SELECT count(*) FROM shield.verifications`); len(page.Data) != 1 || page.Total != int64(n) || n < 2 {
 		t.Fatalf("verifications page: %d rows, total %d, want %d", len(page.Data), page.Total, n)
 	}

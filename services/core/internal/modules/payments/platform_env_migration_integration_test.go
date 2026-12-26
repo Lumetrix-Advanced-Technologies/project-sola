@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Migration 0012 (D-1676, CRED-2): the platform Stripe keys leave the settings. Built on a database migrated to 0011 and
@@ -39,9 +40,7 @@ func TestPlatformStripeKeysClearedByMigration(t *testing.T) {
 		  ('billing', NULL, '{"stripe": {"secret_key": "another-module-is-not-touched"}}'::jsonb, 'test')`, tid)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	run(full)
 
 	check := func(pass string) {
@@ -76,20 +75,14 @@ func TestPlatformStripeKeysClearedByMigration(t *testing.T) {
 			}
 			return nil
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	check("after 0012")
 	sql, err := fs.ReadFile(full, "migrations/0012_platform_stripe_env_only.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, err)
+	must.NoErr(t, owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, string(sql))
 		return err
-	}); err != nil {
-		t.Fatalf("second run of 0012: %v", err)
-	}
+	}), "second run of 0012")
 	check("second run")
 }

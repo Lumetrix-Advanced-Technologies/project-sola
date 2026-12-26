@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The payment adapters' wire transcripts (wire_test.go): Stripe (with Connect OAuth) and SSLCommerz. bKash and Nagad
@@ -23,17 +24,13 @@ func wirePayment(t *testing.T, w *wire, name string, creds map[string]string) pa
 		t.Fatalf("no payment adapter %s", name)
 	}
 	p, err := f(w.cfg(name, creds))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return p
 }
 
 func wireKey(t *testing.T, purpose, ref, op string) string {
 	k, err := payment.IdempotencyKey(wireTenant, purpose, ref, 1, op)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return k
 }
 

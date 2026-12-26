@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- fakes (embed the port interfaces so providers adding methods never break this build) -------
@@ -444,21 +445,7 @@ func newHarness(t *testing.T, opts ...testkit.Option) *harness {
 
 func (h *harness) setSettings(t *testing.T, values map[string]any) {
 	t.Helper()
-	tid := h.env.Tenant
-	cur, err := h.env.Deps.Settings.Get(h.ctx, &tid, "closer")
-	if err != nil {
-		t.Fatalf("get settings: %v", err)
-	}
-	merged := map[string]any{}
-	for k, v := range cur {
-		merged[k] = v
-	}
-	for k, v := range values {
-		merged[k] = v
-	}
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &tid, "closer", merged, "test"); err != nil {
-		t.Fatalf("set settings: %v", err)
-	}
+	h.env.MergeSettings(t, h.env.Tenant, "closer", values)
 }
 
 // setMetaApp puts Owletly's Meta app in the integrations hub, as the server environment does (OWLETLY_META_APP_ID,
@@ -470,9 +457,8 @@ func (h *harness) setMetaApp(t *testing.T, appID, appSecret, verifyToken string)
 
 func (h *harness) setGlobalSettings(t *testing.T, values map[string]any) {
 	t.Helper()
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, "closer", values, "test"); err != nil {
-		t.Fatalf("set global settings: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, nil, "closer", values, "test")
+	must.NoErr(t, err, "set global settings")
 }
 
 func (h *harness) sandbox(t *testing.T, ch, user, text string, extra ...map[string]any) closer.TurnResult {
