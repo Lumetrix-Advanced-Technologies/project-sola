@@ -48,6 +48,30 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.6 Compaction, round 1 — 2026-12-26
+
+The first round of the code reduction the founders asked for (D-1695, [ADR-0033](adr/0033-compaction-and-code-budgets.md),
+[compaction.md](architecture/compaction.md)), eight batches one at a time, each checked by an independent reviewer
+and committed only with the full Go suite and every web suite green. No behaviour changed: an API-shape snapshot of
+every route, handler input, answer shape, error, event, setting, permission, migration, seeded row and SDK call was
+recorded first and held through every batch. Decisions D-2136 to D-2171; bugs BUG-1524 to BUG-1551.
+
+**Result:** 390,046 → 375,307 hand-written code lines outside the tests (−3.8 %), far from the 25-35 % target;
+compaction.md §11 names where the rest has to come from.
+
+### Changed
+* (platform) A typed handler kit in `httpx` that every module's `http.go` now uses (the handler files −24 to −32 %),
+  shared row-scan and transaction helpers, settings declared once in struct tags (settings files −32 %), a demo-seed
+  kit.
+* (sdk) Request and response types generated from Go by `cmd/gen-sdk` (−8,239 hand-written lines), with a CI check that
+  they are current.
+* (console, ops) Problem, query, current-user and page-frame kits replacing every copy.
+* (all) Dead code deleted; every hand-written file over 800 lines split along its seams.
+
+### Added
+* (ci) The compaction's guards: a code budget per area, no hand-written file over 800 lines, knip and jscpd at their
+  budgets, golangci-lint's `dupl` and `gocyclo`.
+
 ## v0.8.0-beta.5 Beta phase 5: AI, voice and fraud — 2026-12-26
 
 The beta's AI, voice and fraud work ([beta plan](product/beta-plan.md) Track D and A13), seven batches one at a time,
