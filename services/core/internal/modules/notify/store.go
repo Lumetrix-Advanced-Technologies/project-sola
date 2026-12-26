@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds the SQL. Every statement runs inside the caller's transaction (tenant or platform), so RLS applies.
@@ -116,23 +117,10 @@ func (store) listMessages(ctx context.Context, tx pgx.Tx, f MessageFilter) ([]Me
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
-	rows, err := tx.Query(ctx, `SELECT `+msgCols+` FROM notify.messages
+	return db.AllOrEmpty(ctx, tx, scanMessage, `SELECT `+msgCols+` FROM notify.messages
 		WHERE ($1 = '' OR channel = $1) AND ($2 = '' OR status = $2) AND ($3 = '' OR template = $3)
 		AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5))
 		ORDER BY created_at DESC, id DESC LIMIT $6`, f.Channel, f.Status, f.Template, f.Before, f.BeforeID, f.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Message{}
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
 }
 
 // --- suppressions --------------------------------------------------------------------------------------------
@@ -181,21 +169,11 @@ func (store) listSuppressions(ctx context.Context, tx pgx.Tx, channel string, li
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := tx.Query(ctx, `SELECT id, channel, address_hint, reason, detail, created_by, created_at, expires_at
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (s Suppression, err error) {
+		err = row.Scan(&s.ID, &s.Channel, &s.Hint, &s.Reason, &s.Detail, &s.CreatedBy, &s.CreatedAt, &s.ExpiresAt)
+		return s, err
+	}, `SELECT id, channel, address_hint, reason, detail, created_by, created_at, expires_at
 		FROM notify.suppressions WHERE ($1 = '' OR channel = $1) ORDER BY created_at DESC, id DESC LIMIT $2`, channel, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Suppression{}
-	for rows.Next() {
-		var s Suppression
-		if err := rows.Scan(&s.ID, &s.Channel, &s.Hint, &s.Reason, &s.Detail, &s.CreatedBy, &s.CreatedAt, &s.ExpiresAt); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }
 
 // --- preferences ---------------------------------------------------------------------------------------------
@@ -305,24 +283,11 @@ func (store) listFeedback(ctx context.Context, tx pgx.Tx, q contracts.FeedbackQu
 	if status == nil {
 		status = []string{}
 	}
-	rows, err := tx.Query(ctx, `SELECT `+fbCols+` FROM notify.feedback f
+	return db.AllOrEmpty(ctx, tx, scanFeedback, `SELECT `+fbCols+` FROM notify.feedback f
 		WHERE (cardinality($1::text[]) = 0 OR f.status = ANY($1)) AND ($2 = '' OR f.severity = $2)
 		AND ($3::uuid IS NULL OR f.tenant_id = $3) AND ($4::uuid IS NULL OR f.user_id = $4)
 		AND ($5::timestamptz IS NULL OR (f.created_at, f.id) < ($5, $6))
 		ORDER BY f.created_at DESC, f.id DESC LIMIT $7`, status, q.Severity, q.TenantID, userID, before, beforeID, q.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []contracts.FeedbackItem{}
-	for rows.Next() {
-		f, err := scanFeedback(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
 }
 
 // triageFeedback saves a person's triage (and its automatic consequences: fixed_at, released_at, the tester's update;

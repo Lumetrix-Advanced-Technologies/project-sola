@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -406,13 +407,9 @@ type LotInput struct {
 }
 
 func (s *service) ListLots(ctx context.Context, tenantID uuid.UUID, productID *uuid.UUID) ([]Lot, error) {
-	var out []Lot
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listLots(ctx, tx, productID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Lot, error) {
+		return s.st.listLots(ctx, tx, productID)
 	})
-	return out, err
 }
 
 func (s *service) CreateLot(ctx context.Context, tenantID uuid.UUID, in LotInput) (Lot, error) {
@@ -463,24 +460,16 @@ func (s *service) ensureLot(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 // ---------------------------------------------------------------------------
 
 func (s *service) ListQuants(ctx context.Context, tenantID uuid.UUID, f QuantFilter, limit int) ([]Quant, error) {
-	var out []Quant
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listQuants(ctx, tx, f, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Quant, error) {
+		return s.st.listQuants(ctx, tx, f, limit)
 	})
-	return out, err
 }
 
 // StockLevels returns on-hand / reserved / available / incoming per warehouse for products.
 func (s *service) StockLevels(ctx context.Context, tenantID uuid.UUID, productIDs []uuid.UUID) (map[uuid.UUID][]StockLevel, error) {
-	var out map[uuid.UUID][]StockLevel
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.stockLevels(ctx, tx, productIDs)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (map[uuid.UUID][]StockLevel, error) {
+		return s.st.stockLevels(ctx, tx, productIDs)
 	})
-	return out, err
 }
 
 // Available is on-hand minus reserved over internal locations; templates sum their variants.
@@ -2114,13 +2103,9 @@ func (s *service) GetReservationByRef(ctx context.Context, tenantID uuid.UUID, r
 }
 
 func (s *service) GetReservation(ctx context.Context, tenantID, id uuid.UUID) (Reservation, error) {
-	var out Reservation
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.reservationByID(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Reservation, error) {
+		return s.st.reservationByID(ctx, tx, id, false)
 	})
-	return out, err
 }
 
 func (s *service) ListReservations(ctx context.Context, tenantID uuid.UUID, f ReservationFilter, after *opCursor, limit int) ([]Reservation, error) {

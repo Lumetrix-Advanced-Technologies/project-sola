@@ -531,8 +531,5 @@ func (m *Module) getCalibration(w http.ResponseWriter, r *http.Request) error {
 		history = n
 	}
 	v, err := m.svc.Calibration(r.Context(), tid, history)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

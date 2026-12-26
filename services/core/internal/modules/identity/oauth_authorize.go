@@ -433,10 +433,7 @@ func (s *service) DecideConsent(ctx context.Context, id string, in ConsentDecisi
 func (m *Module) consentRoutes(r chi.Router) {
 	r.With(httpx.Require(PermAPIKeyManage)).Get("/oauth/requests/{id}", httpx.H(func(w http.ResponseWriter, r *http.Request) error {
 		out, err := m.svc.ConsentRequestOf(r.Context(), chi.URLParam(r, "id"))
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, out)
+		return httpx.Reply(w, out, err)
 	}))
 	r.With(httpx.Require(PermAPIKeyManage)).Post("/oauth/requests/{id}", httpx.H(func(w http.ResponseWriter, r *http.Request) error {
 		var in ConsentDecision

@@ -429,8 +429,5 @@ func (m *Module) listTrainingExports(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	out, err := m.svc.trainingExports(r.Context(), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }

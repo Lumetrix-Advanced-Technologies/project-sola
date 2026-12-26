@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -29,12 +30,10 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	var existing []Register
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		existing, err = s.st.listRegisters(ctx, tx, nil, true)
-		return err
-	}); err != nil {
+	existing, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Register, error) {
+		return s.st.listRegisters(ctx, tx, nil, true)
+	})
+	if err != nil {
 		return err
 	}
 	byCode := map[string]Register{}

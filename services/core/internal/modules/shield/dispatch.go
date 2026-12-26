@@ -347,12 +347,10 @@ func (s *service) runTrackParcel(ctx context.Context, j jobs.Job) error {
 	if err != nil {
 		return err
 	}
-	var sh Shipment
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		sh, err = s.st.shipment(ctx, tx, p.ShipmentID, false)
-		return err
-	}); err != nil {
+	sh, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Shipment, error) {
+		return s.st.shipment(ctx, tx, p.ShipmentID, false)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -416,13 +414,9 @@ func (s *service) refreshShipment(ctx context.Context, tenantID, shipmentID uuid
 }
 
 func (s *service) getShipment(ctx context.Context, tenantID, id uuid.UUID) (Shipment, error) {
-	var sh Shipment
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		sh, err = s.st.shipment(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Shipment, error) {
+		return s.st.shipment(ctx, tx, id, false)
 	})
-	return sh, err
 }
 
 // applyTracking records a courier status (poll, webhook or manual refresh) and moves the order.

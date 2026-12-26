@@ -712,12 +712,10 @@ func (s *service) EndSession(ctx context.Context, tenantID, id uuid.UUID, releas
 	}
 	res := EndResult{Released: []uuid.UUID{}}
 	if ended && release {
-		var locked []uuid.UUID
-		if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-			var err error
-			locked, err = s.st.lockedClaimIDs(ctx, tx, id)
-			return err
-		}); err != nil {
+		locked, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]uuid.UUID, error) {
+			return s.st.lockedClaimIDs(ctx, tx, id)
+		})
+		if err != nil {
 			return res, err
 		}
 		for _, cid := range locked {
@@ -801,11 +799,7 @@ func (s *service) ListClaims(ctx context.Context, tenantID uuid.UUID, f claimFil
 
 // GetClaim returns one claim.
 func (s *service) GetClaim(ctx context.Context, tenantID, id uuid.UUID) (Claim, error) {
-	var c Claim
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		c, err = s.st.getClaim(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Claim, error) {
+		return s.st.getClaim(ctx, tx, id, false)
 	})
-	return c, err
 }

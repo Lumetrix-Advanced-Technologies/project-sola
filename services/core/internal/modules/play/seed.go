@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
@@ -267,7 +268,7 @@ func (s *service) seedCampaign(ctx context.Context, tenantID uuid.UUID, cfg Sett
 		}
 		link := Link{ID: lid, CampaignID: cid, ContactID: &cid2, ExpiresAt: exp, IssuedVia: ViaSeed, CreatedAt: at.Add(-time.Hour),
 			OpenedAt: ptr(at.Add(-2 * time.Minute)), LastPlayedAt: &at, PlaysCount: 1}
-		link.TokenHash = hashToken(s.sign.Token(lid, tenantID, link.ExpiresAt))
+		link.TokenHash = linktoken.Hash(s.sign.Token(lid, tenantID, link.ExpiresAt))
 		sr := seededPlay{link: link, play: play}
 		if pz.GivesVoucher() {
 			c.AwardsCount++
@@ -297,7 +298,7 @@ func (s *service) seedCampaign(ctx context.Context, tenantID uuid.UUID, cfg Sett
 			lid := seedID(cid, "link-unused", fmt.Sprint(n))
 			at := now.Add(-5 * time.Hour)
 			link := Link{ID: lid, CampaignID: cid, ContactID: &cid2, ExpiresAt: now.Add(67 * time.Hour).Truncate(time.Second), IssuedVia: ViaSeed, CreatedAt: at}
-			link.TokenHash = hashToken(s.sign.Token(lid, tenantID, link.ExpiresAt))
+			link.TokenHash = linktoken.Hash(s.sign.Token(lid, tenantID, link.ExpiresAt))
 			rows = append(rows, seededPlay{link: link})
 		}
 	}

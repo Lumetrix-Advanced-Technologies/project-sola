@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // SQL of the action tokens (ADR-0027; tables of migration 0072). Every statement filters on tenant_id (tenant
@@ -503,21 +504,8 @@ func (store) updateReservation(ctx context.Context, tx pgx.Tx, r Reservation, no
 
 // expiredHolds lists held reservations past their expiry (FOR UPDATE).
 func (store) expiredHolds(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, now time.Time) ([]Reservation, error) {
-	rows, err := tx.Query(ctx, `SELECT `+resCols+` FROM billing.token_reservations WHERE tenant_id=$1 AND state='held' AND expires_at <= $2
+	return db.All(ctx, tx, scanReservation, `SELECT `+resCols+` FROM billing.token_reservations WHERE tenant_id=$1 AND state='held' AND expires_at <= $2
 		ORDER BY expires_at FOR UPDATE`, tenantID, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Reservation
-	for rows.Next() {
-		r, err := scanReservation(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 // --- workspace tiers ----------------------------------------------------------------------------------------------------

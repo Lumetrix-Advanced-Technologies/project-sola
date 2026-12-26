@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -207,13 +208,9 @@ func (s *service) ListTransfers(ctx context.Context, tenantID uuid.UUID, f Trans
 	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(f.BranchID); err != nil {
 		return nil, err
 	}
-	var out []Transfer
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listTransfers(ctx, tx, f, after, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Transfer, error) {
+		return s.st.listTransfers(ctx, tx, f, after, limit)
 	})
-	return out, err
 }
 
 func (s *service) GetTransfer(ctx context.Context, tenantID, id uuid.UUID) (Transfer, error) {

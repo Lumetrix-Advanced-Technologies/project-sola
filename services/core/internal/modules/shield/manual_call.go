@@ -282,10 +282,7 @@ func (m *Module) markCalled(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.markCalled(r.Context(), tid, oid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) getCallScript(w http.ResponseWriter, r *http.Request) error {
@@ -298,8 +295,5 @@ func (m *Module) getCallScript(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	cs, err := m.svc.callScript(r.Context(), tid, oid, r.URL.Query().Get("language"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, cs)
+	return httpx.Reply(w, cs, err)
 }

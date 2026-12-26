@@ -410,3 +410,43 @@ At K2 the first half of the modules (billing to notify, alphabetically) use the 
 769 → 585, crm 976 → 485, edu 145 → 111, identity 366 → 290, live 600 → 355, notify 333 → 309), with every snapshot of
 §3 unchanged.
 
+
+K2b moved the other half (ops to try) onto it, with three more pieces for the shapes those handlers repeat: `After[C]`
+(a `?cursor=` decoded into a `C`, nil on the first page, for the lists that read their filter between the page
+parameters and the cursor, the order they had), `ReplyPage(w, rows, limit, err, cursorOf)` (one keyset page of rows
+fetched as `limit+1`, or the error) and `CreatedUnless(replayed)` (201, or 200 for a create an idempotency key
+replayed: pos sales and returns, play and try links, ops kill switches). The code lines of their `http.go` went from
+6,393 to 4,846 (ops 969 → 831, payments 597 → 463, pilot 292 → 268, play 425 → 307, pos 392 → 248, pulse 429 → 358,
+sales 646 → 470, shield 944 → 753, stock 1,360 → 895, try 339 → 253). The same tails in the modules' other handler files
+(`return httpx.Reply(w, v, err)` for `if err != nil { return err }; return httpx.OK(w, v)`, `Done`, `ListOf`,
+`ReplyPage`) were folded too, only where the answered value is a plain variable (an expression of it could do work, or
+panic, on the error path). Kept as they were, because the snapshot reads them: ops's `optionalBody` (it reads
+`Content-Type`, though both of its branches answer the same), pilot's `{id}` that is not a uuid (404, not 400) and its
+optional bodies read only with a known `Content-Length`.
+
+### 8.2 The database kit (K2b)
+
+`platform/db` has three shapes the stores and services repeat:
+
+| Helper | In place of |
+|---|---|
+| `db.All(ctx, tx, scan, sql, args…)` | `rows, err := tx.Query(…)`, `defer rows.Close()`, `var out []T`, a loop scanning each row and `return out, rows.Err()`: nil when there is no row, as `var out []T` was |
+| `db.AllOrEmpty(…)` | the same loop over `out := []T{}`: an empty list, not nil (a JSON list of none stays `[]` where it was `[]`) |
+| `db.Column[T]` | the scan of a one-column row (`var id uuid.UUID; rows.Scan(&id)`) |
+| `db.TenantRead(ctx, d, tid, fn)`, `db.TenantWrite(…)` | `var x T` set inside an `InTenantReadTx` / `InTenantTx` closure: fn returns the value |
+
+A loop that scans fields in place becomes a scan literal with named results, `func(row pgx.Row) (p T, err error) {
+err = row.Scan(&p.A, &p.B); return p, err }` (not `return p, row.Scan(…)`: Go does not order the read of `p` before the
+call). Only the exact shapes were moved (119 loops, 116 transactions); a loop that does more per row (a map, a
+callback, a computed field) stays a loop. The helpers take a `pgx.Tx`, not an interface of the core: the snapshot's
+error analysis resolves a call of a core interface's method to every core method of that name (class hierarchy by
+name, §3.1), and a `Querier` interface with a `Query` method gave every route reaching it audit's `400 invalid_cursor`.
+
+### 8.3 The link token (K2b)
+
+checkout, play and try carried the same 166-line `token.go` (D-056, the public link token), differing only in the key
+domain of its labels and the text of two errors nobody reads (they are compared, then mapped to a problem). It is
+`platform/linktoken` now: `NewSigner(domain, secret, previous…)`, `Token`, `Derives`, `Verify`, `Hash`, `Matches`; each
+module's `newSigner` (in its `service.go`) signs in its own domain. `TestTokensAreTheModulesOwn` pins, for each domain,
+the token the module issued before the move, byte for byte, so every link already sent keeps opening; checkout's and
+try's token tests are one file there, with `TestTokenOfAnotherDomain` for the domain separation.

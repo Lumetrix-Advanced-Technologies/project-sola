@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -125,13 +126,9 @@ type PoliciesView struct {
 // --- reads -----------------------------------------------------------------------------------------------------
 
 func (s *service) policyRows(ctx context.Context, tenantID uuid.UUID) ([]Policy, error) {
-	var out []Policy
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.policies(ctx, tx, tenantID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Policy, error) {
+		return s.st.policies(ctx, tx, tenantID)
 	})
-	return out, err
 }
 
 // policyActions is the executor's gate (enabledActions): the catalogue codes with an executing policy anywhere.

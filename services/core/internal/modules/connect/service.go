@@ -294,12 +294,10 @@ func (s *service) commerceConfig(ctx context.Context, c Connection, g commerce.G
 
 // provider resolves a connection's provider, refreshing an expiring token first.
 func (s *service) provider(ctx context.Context, tid uuid.UUID, c Connection) (commerce.Provider, error) {
-	var cr credRow
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		cr, err = getCred(ctx, tx, c.ID)
-		return err
-	}); err != nil {
+	cr, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (credRow, error) {
+		return getCred(ctx, tx, c.ID)
+	})
+	if err != nil {
 		return nil, err
 	}
 	g, err := s.openGrant(tid, c, cr)
@@ -533,13 +531,9 @@ func (s *service) markError(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Con
 // --- reads ----------------------------------------------------------------------------------------------------------
 
 func (s *service) getConnection(ctx context.Context, tid, id uuid.UUID) (Connection, error) {
-	var c Connection
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		c, err = getConn(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (Connection, error) {
+		return getConn(ctx, tx, id, false)
 	})
-	return c, err
 }
 
 func decorate(c *Connection) {

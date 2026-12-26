@@ -17,8 +17,10 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -48,7 +50,7 @@ const (
 type service struct {
 	d    *module.Deps
 	st   store
-	sign *signer
+	sign *linktoken.Signer
 
 	issued  *prometheus.CounterVec
 	opens   *prometheus.CounterVec
@@ -306,7 +308,7 @@ func (s *service) issueTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cf
 	if actor == "" {
 		actor = audit.ActorFrom(ctx).String()
 	}
-	l := Link{ID: id, TenantID: tenantID, TokenHash: hashToken(token), Kind: plan.Kind, Purpose: plan.Purpose, OrderID: plan.OrderID,
+	l := Link{ID: id, TenantID: tenantID, TokenHash: linktoken.Hash(token), Kind: plan.Kind, Purpose: plan.Purpose, OrderID: plan.OrderID,
 		ParentLinkID: o.ParentID, Cart: plan.Cart, ContactID: in.ContactID, Channel: plan.Channel,
 		Source:         LinkSource{ConversationID: plan.ConversationID, LiveSessionID: in.LiveSessionID, Sandbox: in.Sandbox},
 		ReservationRef: plan.ReservationRef, AmountMinor: plan.Amount, Currency: plan.Cur, ExpiresAt: expires,
@@ -666,13 +668,9 @@ func (s *service) List(ctx context.Context, tenantID uuid.UUID, f linkFilter, af
 	if limit <= 0 || limit > maxListLimit {
 		limit = 50
 	}
-	var out []Link
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listLinks(ctx, tx, f, after, s.now(), limit+1)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Link, error) {
+		return s.st.listLinks(ctx, tx, f, after, s.now(), limit+1)
 	})
-	return out, err
 }
 
 // LinkDetail is one link with its submissions.
@@ -860,4 +858,9 @@ func fillDays(rows []funnelRow, from time.Time, days int) []funnelRow {
 		out = append(out, r)
 	}
 	return out
+}
+
+// newSigner is the link signer of checkout's key domain (platform/linktoken, D-056): a play or try token never opens a checkout link.
+func newSigner(secret string, previous ...string) *linktoken.Signer {
+	return linktoken.NewSigner("checkout", secret, previous...)
 }

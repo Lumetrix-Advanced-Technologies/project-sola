@@ -382,10 +382,7 @@ func (m *Module) consentPending(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.Pending(r.Context(), tid, in.Confirm)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) consentConfirm(w http.ResponseWriter, r *http.Request) error {
@@ -398,10 +395,7 @@ func (m *Module) consentConfirm(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.Confirm(r.Context(), tid, in.Confirm, in.Code)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) consentDecline(w http.ResponseWriter, r *http.Request) error {

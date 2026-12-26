@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Quotes and the catalogue view (P2b backend): the configurator in the console and the public pricing page price a
@@ -454,12 +455,10 @@ func (s *service) tenantCatalog(ctx context.Context, tenantID uuid.UUID) (Catalo
 	v.Issuer = cfg.issuer(sub.Rail).Name
 	v.SwitchedOff = append([]string{}, sub.optedOut()...)
 	v.Pilot = sub.pilotAt(s.now())
-	var items []Item
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		items, err = s.st.items(ctx, tx, tenantID)
-		return err
-	}); err != nil {
+	items, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Item, error) {
+		return s.st.items(ctx, tx, tenantID)
+	})
+	if err != nil {
 		return CatalogView{}, err
 	}
 	status := map[string]string{}

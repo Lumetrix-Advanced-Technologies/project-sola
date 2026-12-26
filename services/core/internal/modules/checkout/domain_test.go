@@ -120,7 +120,7 @@ func TestManifestIsValid(t *testing.T) {
 }
 
 func TestLinkState(t *testing.T) {
-	now := t0
+	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	past, future := now.Add(-time.Hour), now.Add(time.Hour)
 	rev := past
 	sub := past

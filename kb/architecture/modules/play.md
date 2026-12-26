@@ -144,7 +144,7 @@ order commits.
 
 ### 3.5 Links and tokens
 
-A link is a row in `play_links`; its token follows the checkout scheme (D-056): 71 base64url characters,
+A link is a row in `play_links`; its token is checkout's scheme (D-056, `platform/linktoken`): 71 base64url characters,
 `HMAC-SHA256(OWLETLY_LINK_SECRET)` with its own key domain (`owletly/play/link/…`, so a checkout token never opens a
 game), tenant id masked by a per-link keystream, expiry inside the MAC. The token is a pure function of
 (link id, tenant, expiry): never stored (only its sha256), re-derivable, no PII. It is verified with

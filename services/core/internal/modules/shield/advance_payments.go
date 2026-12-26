@@ -346,12 +346,10 @@ func (s *service) startViaPayments(ctx context.Context, tenantID uuid.UUID, cfg 
 	if o.Status != contracts.StatusAdvanceRequired {
 		return PayStart{}, apperr.Conflict("payment_closed", "this order no longer needs an advance")
 	}
-	var seq int
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		seq, err = s.st.nextAdvanceAttemptSeq(ctx, tx, adv.ID)
-		return err
-	}); err != nil {
+	seq, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (int, error) {
+		return s.st.nextAdvanceAttemptSeq(ctx, tx, adv.ID)
+	})
+	if err != nil {
 		return PayStart{}, err
 	}
 	ref := o.Number
@@ -725,12 +723,10 @@ func (s *service) expirePaymentsAttempts(ctx context.Context, tenantID uuid.UUID
 	if !ok {
 		return false, nil
 	}
-	var atts []advanceAttempt
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		atts, err = s.st.advanceAttemptsOf(ctx, tx, adv.ID)
-		return err
-	}); err != nil {
+	atts, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]advanceAttempt, error) {
+		return s.st.advanceAttemptsOf(ctx, tx, adv.ID)
+	})
+	if err != nil {
 		return false, err
 	}
 	for _, at := range atts {
@@ -782,12 +778,10 @@ func (s *service) runCloseAttempts(ctx context.Context, j jobs.Job) error {
 	if !ok {
 		return nil
 	}
-	var atts []advanceAttempt
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		atts, err = s.st.advanceAttemptsOf(ctx, tx, p.AdvanceID)
-		return err
-	}); err != nil {
+	atts, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]advanceAttempt, error) {
+		return s.st.advanceAttemptsOf(ctx, tx, p.AdvanceID)
+	})
+	if err != nil {
 		return err
 	}
 	for _, at := range atts {
@@ -1095,12 +1089,10 @@ func (s *service) runAdvanceRefund(ctx context.Context, j jobs.Job) error {
 	}
 	tenantID := *j.TenantID
 	ctx = sysCtx(ctx)
-	var adv AdvancePayment
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		adv, err = s.st.advance(ctx, tx, p.AdvanceID, false)
-		return err
-	}); err != nil {
+	adv, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (AdvancePayment, error) {
+		return s.st.advance(ctx, tx, p.AdvanceID, false)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -1109,7 +1101,7 @@ func (s *service) runAdvanceRefund(ctx context.Context, j jobs.Job) error {
 	if adv.NetPaid() <= 0 {
 		return nil
 	}
-	_, err := s.refundAdvance(ctx, tenantID, adv.ID, RefundInput{Reason: orDefault(deref(adv.RefundDueReason), "order cancelled") + " (automatic refund)"})
+	_, err = s.refundAdvance(ctx, tenantID, adv.ID, RefundInput{Reason: orDefault(deref(adv.RefundDueReason), "order cancelled") + " (automatic refund)"})
 	switch {
 	case err == nil, apperr.HasCode(err, "refund_in_progress"), apperr.HasCode(err, "not_refundable"):
 		return nil

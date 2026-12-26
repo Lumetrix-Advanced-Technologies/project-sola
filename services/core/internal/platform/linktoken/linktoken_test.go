@@ -1,4 +1,4 @@
-package checkout
+package linktoken
 
 import (
 	"bytes"
@@ -11,11 +11,48 @@ import (
 	"github.com/google/uuid"
 )
 
+// The tests of checkout's and try's token.go (and play's link token tests) before the scheme moved here (compaction
+// K2b): one scheme, so they run here once, in checkout's key domain, and the domains are told apart below.
+
 var (
 	t0      = time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	secretA = "dev-only-insecure-link-secret-change-me-000"
 	secretB = "another-secret-another-secret-0000000000"
 )
+
+func newSigner(secret string, previous ...string) *Signer {
+	return NewSigner("checkout", secret, previous...)
+}
+
+// The tokens the three modules issued before the move, byte for byte: the links in the shoppers' hands keep opening.
+func TestTokensAreTheModulesOwn(t *testing.T) {
+	link := uuid.MustParse("01938f2a-7c00-7000-8000-000000000001")
+	tenant := uuid.MustParse("01938f2a-7c00-7000-8000-0000000000aa")
+	for domain, want := range map[string]string{
+		"checkout": "AQGTjyp8AHAAgAAAAAAAAAFKilyLSwSGUkiiLMrJLZRwav7IoPNWV4ynxLBc5vzCmIxbFWY",
+		"play":     "AQGTjyp8AHAAgAAAAAAAAAEcPC6IiFavvxt4vFA---9Lav7IoJzpwlm2CfrQ9djFzJ1pTzw",
+		"try":      "AQGTjyp8AHAAgAAAAAAAAAE-B8N16m6p8ZNUYbjASlS6av7IoPuGp46A83P2r8dnEtVxcAk",
+	} {
+		if got := NewSigner(domain, "golden-link-secret-0123456789abcdef").Token(link, tenant, t0); got != want {
+			t.Errorf("%s: token %s, want %s", domain, got, want)
+		}
+	}
+}
+
+// A token minted under another module's key domain over the same secret opens nothing: the derivation labels differ.
+func TestTokenOfAnotherDomain(t *testing.T) {
+	domains := []string{"checkout", "play", "try"}
+	link, tenant := uuid.New(), uuid.New()
+	exp := t0.Add(time.Hour)
+	for _, a := range domains {
+		for _, b := range domains {
+			_, err := NewSigner(b, secretA).Verify(NewSigner(a, secretA).Token(link, tenant, exp), t0)
+			if a == b && err != nil || a != b && !errors.Is(err, ErrBad) {
+				t.Errorf("a %s token verified by %s: %v", a, b, err)
+			}
+		}
+	}
+}
 
 func TestTokenRoundTrip(t *testing.T) {
 	s := newSigner(secretA)
@@ -23,8 +60,8 @@ func TestTokenRoundTrip(t *testing.T) {
 	exp := t0.Add(72 * time.Hour)
 	tok := s.Token(link, tenant, exp)
 
-	if len(tok) != tokenEncedLen {
-		t.Fatalf("token length = %d, want %d", len(tok), tokenEncedLen)
+	if len(tok) != EncodedLen {
+		t.Fatalf("token length = %d, want %d", len(tok), EncodedLen)
 	}
 	if strings.ContainsAny(tok, "+/=.") {
 		t.Fatalf("token is not URL-safe: %q", tok)
@@ -75,8 +112,8 @@ func TestTokenRejectsTampering(t *testing.T) {
 		mut := bytes.Clone(raw)
 		mut[i/8] ^= 1 << (i % 8)
 		enc := base64.RawURLEncoding.EncodeToString(mut)
-		if _, err := s.Verify(enc, t0); !errors.Is(err, errBadToken) {
-			t.Fatalf("bit %d flipped: err = %v, want errBadToken", i, err)
+		if _, err := s.Verify(enc, t0); !errors.Is(err, ErrBad) {
+			t.Fatalf("bit %d flipped: err = %v, want ErrBad", i, err)
 		}
 	}
 	for name, bad := range map[string]string{
@@ -84,21 +121,21 @@ func TestTokenRejectsTampering(t *testing.T) {
 		"short":      tok[:len(tok)-1],
 		"long":       tok + "A",
 		"padding":    tok[:len(tok)-1] + "=",
-		"not base64": strings.Repeat("!", tokenEncedLen),
+		"not base64": strings.Repeat("!", EncodedLen),
 		"dotted":     tok[:30] + "." + tok[31:],
 	} {
-		if _, err := s.Verify(bad, t0); !errors.Is(err, errBadToken) {
-			t.Errorf("%s: err = %v, want errBadToken", name, err)
+		if _, err := s.Verify(bad, t0); !errors.Is(err, ErrBad) {
+			t.Errorf("%s: err = %v, want ErrBad", name, err)
 		}
 	}
 	// a token signed with another secret
-	if _, err := newSigner(secretB).Verify(tok, t0); !errors.Is(err, errBadToken) {
+	if _, err := newSigner(secretB).Verify(tok, t0); !errors.Is(err, ErrBad) {
 		t.Errorf("foreign secret accepted: %v", err)
 	}
 	// an unsupported version
 	v := bytes.Clone(raw)
 	v[0] = 2
-	if _, err := s.Verify(base64.RawURLEncoding.EncodeToString(v), t0); !errors.Is(err, errBadToken) {
+	if _, err := s.Verify(base64.RawURLEncoding.EncodeToString(v), t0); !errors.Is(err, ErrBad) {
 		t.Errorf("unknown version accepted: %v", err)
 	}
 }
@@ -115,8 +152,8 @@ func TestTokenExpiryBoundary(t *testing.T) {
 		{"well before", t0, nil},
 		{"one second before", exp.Add(-time.Second), nil},
 		{"exactly at expiry", exp, nil}, // the DB row (expires_at <= now) is the authority at the boundary
-		{"one second after", exp.Add(time.Second), errTokenExpired},
-		{"long after", exp.Add(24 * time.Hour), errTokenExpired},
+		{"one second after", exp.Add(time.Second), ErrExpired},
+		{"long after", exp.Add(24 * time.Hour), ErrExpired},
 	}
 	for _, c := range cases {
 		_, err := s.Verify(tok, c.now)
@@ -126,7 +163,7 @@ func TestTokenExpiryBoundary(t *testing.T) {
 	}
 	// an expired token is still authentic: the tenant and link are returned so the page can say "expired"
 	p, err := s.Verify(tok, exp.Add(time.Hour))
-	if !errors.Is(err, errTokenExpired) || p.LinkID == uuid.Nil || p.TenantID == uuid.Nil {
+	if !errors.Is(err, ErrExpired) || p.LinkID == uuid.Nil || p.TenantID == uuid.Nil {
 		t.Fatalf("expired token = %+v, %v", p, err)
 	}
 }
@@ -145,7 +182,7 @@ func TestTokenExpiryIsSignedAndTruncatedToSeconds(t *testing.T) {
 	// moving the expiry inside an existing token (extending a link) must break the MAC
 	raw, _ := base64.RawURLEncoding.DecodeString(a)
 	raw[36]++
-	if _, err := s.Verify(base64.RawURLEncoding.EncodeToString(raw), t0); !errors.Is(err, errBadToken) {
+	if _, err := s.Verify(base64.RawURLEncoding.EncodeToString(raw), t0); !errors.Is(err, ErrBad) {
 		t.Fatalf("extended expiry accepted: %v", err)
 	}
 }
@@ -154,12 +191,12 @@ func TestTokenMatchesFingerprint(t *testing.T) {
 	s := newSigner(secretA)
 	tok := s.Token(uuid.New(), uuid.New(), t0.Add(time.Hour))
 	other := s.Token(uuid.New(), uuid.New(), t0.Add(time.Hour))
-	h := hashToken(tok)
+	h := Hash(tok)
 	if len(h) != 64 {
 		t.Fatalf("hash length %d", len(h))
 	}
-	if !tokenMatches(tok, h) || tokenMatches(other, h) || tokenMatches(tok, "") {
-		t.Fatal("tokenMatches must accept only the issued token")
+	if !Matches(tok, h) || Matches(other, h) || Matches(tok, "") {
+		t.Fatal("Matches must accept only the issued token")
 	}
 }
 
@@ -180,17 +217,17 @@ func TestTokenVerifiesWithPreviousSecret(t *testing.T) {
 	if err != nil || p.LinkID != link || p.TenantID != tenant || !p.ExpiresAt.Equal(exp) {
 		t.Fatalf("old token after the rotation: %+v %v", p, err)
 	}
-	if _, err := rotated.Verify(old, exp.Add(time.Second)); !errors.Is(err, errTokenExpired) {
+	if _, err := rotated.Verify(old, exp.Add(time.Second)); !errors.Is(err, ErrExpired) {
 		t.Fatalf("expired old token: %v", err)
 	}
 	cur := rotated.Token(link, tenant, exp)
 	if cur == old || cur != newSigner(secretB).Token(link, tenant, exp) {
 		t.Fatal("new tokens must be signed with the current secret")
 	}
-	if _, err := newSigner(secretA).Verify(cur, t0); !errors.Is(err, errBadToken) {
+	if _, err := newSigner(secretA).Verify(cur, t0); !errors.Is(err, ErrBad) {
 		t.Fatalf("a new token verified with the old secret alone: %v", err)
 	}
-	if _, err := newSigner(secretB).Verify(old, t0); !errors.Is(err, errBadToken) {
+	if _, err := newSigner(secretB).Verify(old, t0); !errors.Is(err, ErrBad) {
 		t.Fatalf("the old secret dropped: %v", err)
 	}
 	if !rotated.Derives(old, link, tenant, exp) || !rotated.Derives(cur, link, tenant, exp) {
@@ -206,11 +243,44 @@ func FuzzTokenVerify(f *testing.F) {
 	s := newSigner(secretA)
 	f.Add(s.Token(uuid.New(), uuid.New(), t0.Add(time.Hour)))
 	f.Add("")
-	f.Add(strings.Repeat("A", tokenEncedLen))
+	f.Add(strings.Repeat("A", EncodedLen))
 	f.Fuzz(func(t *testing.T, tok string) {
 		p, err := s.Verify(tok, t0)
 		if err == nil && (p.LinkID == uuid.Nil || p.TenantID == uuid.Nil) {
 			t.Fatalf("accepted %q with empty ids", tok)
 		}
 	})
+}
+
+func TestTokenRejectsMalformed(t *testing.T) {
+	s := newSigner(secretA)
+	tok := s.Token(uuid.New(), uuid.New(), t0.Add(time.Hour))
+	for name, c := range map[string]string{
+		"standard b64": tok[:5] + "+" + tok[6:], // '+' belongs to the standard alphabet, not the URL-safe one
+		"spaces":       strings.Repeat(" ", EncodedLen),
+		"uuid":         uuid.NewString(),
+	} {
+		if _, err := s.Verify(c, t0); err != ErrBad {
+			t.Errorf("%s: err = %v, want ErrBad", name, err)
+		}
+	}
+	// non-canonical base64 (the two padding bits of the last character set) decodes to the same bytes and must
+	// not be accepted as an alias of a valid token
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	idx := strings.IndexByte(alphabet, tok[len(tok)-1])
+	alias := tok[:len(tok)-1] + string(alphabet[idx^1])
+	if _, err := s.Verify(alias, t0); err != ErrBad {
+		t.Errorf("a non-canonical alias of the token verified: %v", err)
+	}
+}
+
+func TestTokenNilIDs(t *testing.T) {
+	s := newSigner(secretA)
+	exp := t0.Add(time.Hour)
+	if _, err := s.Verify(s.Token(uuid.Nil, uuid.New(), exp), t0); err != ErrBad {
+		t.Errorf("nil link id accepted: %v", err)
+	}
+	if _, err := s.Verify(s.Token(uuid.New(), uuid.Nil, exp), t0); err != ErrBad {
+		t.Errorf("nil tenant id accepted: %v", err)
+	}
 }

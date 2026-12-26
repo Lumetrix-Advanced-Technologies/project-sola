@@ -52,10 +52,6 @@ func (m *Module) routes(r chi.Router) {
 	r.With(sell).Post("/customers/lookup", httpx.H(m.findCustomer))
 }
 
-type page[T any] struct {
-	Data []T `json:"data"`
-}
-
 func limitOf(r *http.Request) (int, error) {
 	n, err := httpx.QueryInt(r, "limit", 50)
 	if err != nil {
@@ -81,75 +77,28 @@ func (m *Module) listRegisters(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.listRegisters(r.Context(), tid, branch, archived)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, page[Register]{Data: out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) createRegister(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in RegisterInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.createRegister(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, out)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.createRegister)
 }
 
 func (m *Module) getRegister(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.getRegister(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.CallID(w, r, m.svc.getRegister)
 }
 
 func (m *Module) updateRegister(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in RegisterPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.updateRegister(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.updateRegister)
 }
 
 func (m *Module) openSession(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in OpenInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.openSession(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, out)
+	return httpx.ApplyID(w, r, http.StatusCreated, m.svc.openSession)
 }
 
 // sell answers 201 with a new sale, 200 with the sale already recorded under the client_id (replayed: true).
 func (m *Module) sell(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -158,18 +107,12 @@ func (m *Module) sell(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.sell(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	if out.Replayed {
-		return httpx.OK(w, out)
-	}
-	return httpx.Created(w, out)
+	return httpx.ReplyStatus(w, httpx.CreatedUnless(out.Replayed), out, err)
 }
 
 // catalogue is GET /v1/pos/registers/{id}/catalogue (?updated_since, ?cursor, ?limit): the register's offline catalogue.
 func (m *Module) catalogue(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -189,10 +132,7 @@ func (m *Module) catalogue(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid limit", apperr.Field("limit", "out_of_range", "1 to 500"))
 	}
 	out, err := m.svc.catalogue(r.Context(), tid, id, since, r.URL.Query().Get("cursor"), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) listSessions(w http.ResponseWriter, r *http.Request) error {
@@ -213,78 +153,32 @@ func (m *Module) listSessions(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.listSessions(r.Context(), tid, branch, register, strings.TrimSpace(r.URL.Query().Get("status")), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, page[Session]{Data: out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) getSession(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.getSession(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.CallID(w, r, m.svc.getSession)
 }
 
 func (m *Module) closeSession(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in CloseInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.closeSession(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.closeSession)
 }
 
 func (m *Module) report(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.report(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.CallID(w, r, m.svc.report)
 }
 
 func (m *Module) listMovements(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	out, err := m.svc.listMovements(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, page[CashMovement]{Data: out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) addMovement(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in MovementInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.addMovement(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, out)
+	return httpx.ApplyID(w, r, http.StatusCreated, m.svc.addMovement)
 }
 
 func (m *Module) listSales(w http.ResponseWriter, r *http.Request) error {
@@ -321,51 +215,29 @@ func (m *Module) listSales(w http.ResponseWriter, r *http.Request) error {
 	}
 	out, err := m.svc.listSales(r.Context(), tid, f[0], f[1], f[2], saleFilter{Oversold: flags[0], Late: flags[1], SellerDiffers: flags[2],
 		Number: number, Limit: limit})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, page[Sale]{Data: out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) getSale(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.getSale(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.CallID(w, r, m.svc.getSale)
 }
 
 func (m *Module) receipt(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.receipt(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.CallID(w, r, m.svc.receipt)
 }
 
 func (m *Module) listReturns(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	out, err := m.svc.returnsOf(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, page[Return]{Data: out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 // takeBack answers 201 with a new return, 200 with the return already recorded under the client_id (replayed: true).
 func (m *Module) takeBack(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -374,13 +246,7 @@ func (m *Module) takeBack(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.takeBack(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	if out.Replayed {
-		return httpx.OK(w, out)
-	}
-	return httpx.Created(w, out)
+	return httpx.ReplyStatus(w, httpx.CreatedUnless(out.Replayed), out, err)
 }
 
 // findCustomer is POST /v1/pos/customers/lookup {"phone"}: the crm contact of a phone number (404 when none), for the
@@ -422,17 +288,5 @@ func (m *Module) day(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.day(r.Context(), tid, r.URL.Query().Get("date"), branch)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
-}
-
-func tenantAndID(r *http.Request) (uuid.UUID, uuid.UUID, error) {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return uuid.Nil, uuid.Nil, err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	return tid, id, err
+	return httpx.Reply(w, out, err)
 }

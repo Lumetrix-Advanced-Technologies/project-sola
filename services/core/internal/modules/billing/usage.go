@@ -232,15 +232,7 @@ func (s *service) usage(ctx context.Context, tenantID uuid.UUID) (UsageView, err
 
 // getUsage is GET /v1/billing/usage (read: owner, admin, accountant).
 func (m *Module) getUsage(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.usage(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.usage)
 }
 
 // Usage is a port extension (asserted by callers: ops, the modules that will enforce): a workspace's usage view.

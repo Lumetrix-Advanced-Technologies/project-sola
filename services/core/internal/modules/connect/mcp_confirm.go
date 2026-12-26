@@ -194,10 +194,7 @@ func (m *Module) decideMCPConfirmation(approve bool) func(http.ResponseWriter, *
 			}
 		}
 		c, err := m.op.decideConfirmation(ctx, p, id, approve, strings.TrimSpace(in.Reason))
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, c)
+		return httpx.Reply(w, c, err)
 	}
 }
 

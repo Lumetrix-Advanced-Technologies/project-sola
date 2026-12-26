@@ -71,7 +71,8 @@ with the owl-face `o` filled in the product colour. App icon: rounded square in 
 │  ├─ cmd/owletly-core/      HTTP API + workers (single binary, role via flags)
 │  ├─ cmd/owletly/           CLI: migrate | seed | modules | outbox | jobs
 │  ├─ internal/platform/  config, db, httpx, auth, tenancy, events, outbox, jobs, settings, flags,
-│  │                      audit, money, ids, clock, telemetry, module (registry), countrypack, taxpack, addressform, testkit
+│  │                      audit, money, ids, clock, telemetry, module (registry), countrypack, taxpack, addressform,
+│  │                      linktoken (public link tokens), testkit
 │  ├─ internal/contracts/ cross-module port interfaces + shared DTOs (§7)
 │  ├─ internal/integrations/<kind>/  provider interfaces + adapters + simulators (§8)
 │  └─ internal/modules/<id>/          one directory per module (§4)

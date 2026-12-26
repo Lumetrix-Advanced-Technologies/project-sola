@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds crm's SQL. Every method takes the caller's transaction, which
@@ -373,21 +374,11 @@ type TagCount struct {
 }
 
 func (store) tagCounts(ctx context.Context, tx pgx.Tx, limit int) ([]TagCount, error) {
-	rows, err := tx.Query(ctx, `SELECT t, count(*) FROM crm.contacts c, unnest(c.tags) AS t
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (tc TagCount, err error) {
+		err = row.Scan(&tc.Tag, &tc.Count)
+		return tc, err
+	}, `SELECT t, count(*) FROM crm.contacts c, unnest(c.tags) AS t
 		WHERE c.merged_into_id IS NULL AND c.archived_at IS NULL GROUP BY t ORDER BY count(*) DESC, t LIMIT $1`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []TagCount{}
-	for rows.Next() {
-		var tc TagCount
-		if err := rows.Scan(&tc.Tag, &tc.Count); err != nil {
-			return nil, err
-		}
-		out = append(out, tc)
-	}
-	return out, rows.Err()
 }
 
 // ---------------------------------------------------------------------------
@@ -407,20 +398,7 @@ func scanIdentity(row pgx.Row) (Identity, error) {
 }
 
 func (store) identitiesOf(ctx context.Context, tx pgx.Tx, contactIDs ...uuid.UUID) ([]Identity, error) {
-	rows, err := tx.Query(ctx, `SELECT `+identityCols+` FROM crm.channel_identities WHERE contact_id = ANY($1) ORDER BY created_at, id`, contactIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Identity{}
-	for rows.Next() {
-		x, err := scanIdentity(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanIdentity, `SELECT `+identityCols+` FROM crm.channel_identities WHERE contact_id = ANY($1) ORDER BY created_at, id`, contactIDs)
 }
 
 func (store) identityByExternal(ctx context.Context, tx pgx.Tx, ch contracts.Channel, ext string, forUpdate bool) (Identity, error) {

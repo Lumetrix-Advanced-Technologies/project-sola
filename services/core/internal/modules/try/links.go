@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
@@ -118,7 +119,7 @@ func (s *service) CreateShareLink(ctx context.Context, tenantID uuid.UUID, in Sh
 		id := ids.New()
 		expires := now.Add(ttl).Truncate(time.Second)
 		token := s.sign.Token(id, tenantID, expires)
-		l := ShareLink{ID: id, ProductID: in.ProductID, ContactID: contactID, TokenHash: hashToken(token), Label: label, Channel: channel,
+		l := ShareLink{ID: id, ProductID: in.ProductID, ContactID: contactID, TokenHash: linktoken.Hash(token), Label: label, Channel: channel,
 			ExpiresAt: expires, CreatedBy: by, CreatedAt: now, UpdatedAt: now}
 		if err := s.st.insertLink(ctx, tx, tenantID, l); err != nil {
 			return err

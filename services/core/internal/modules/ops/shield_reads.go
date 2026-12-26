@@ -43,10 +43,7 @@ func (m *Module) networkCalibration(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	out, err := p.NetworkCalibration(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) tenantCalibration(w http.ResponseWriter, r *http.Request) error {

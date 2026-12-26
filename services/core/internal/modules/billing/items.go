@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
@@ -66,21 +67,11 @@ type Item struct {
 // --- store ---------------------------------------------------------------------------------------------------------------
 
 func (store) items(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]Item, error) {
-	rows, err := tx.Query(ctx, `SELECT id, code, status, unit_amount_minor, currency, source, added_at, remove_at, quantity
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (it Item, err error) {
+		err = row.Scan(&it.ID, &it.Code, &it.Status, &it.UnitAmountMinor, &it.Currency, &it.Source, &it.AddedAt, &it.RemoveAt, &it.Quantity)
+		return it, err
+	}, `SELECT id, code, status, unit_amount_minor, currency, source, added_at, remove_at, quantity
 		FROM billing.subscription_items WHERE tenant_id = $1 ORDER BY added_at, code`, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Item{}
-	for rows.Next() {
-		var it Item
-		if err := rows.Scan(&it.ID, &it.Code, &it.Status, &it.UnitAmountMinor, &it.Currency, &it.Source, &it.AddedAt, &it.RemoveAt, &it.Quantity); err != nil {
-			return nil, err
-		}
-		out = append(out, it)
-	}
-	return out, rows.Err()
 }
 
 // putItem inserts or updates the tenant's item for it.Code.
@@ -767,12 +758,10 @@ func (t *txn) scheduleItems(prev Subscription, q Quote, optedOut, source string)
 // at once, additions at once with a prorated charge (an upgrade invoice; at once when nothing is due).
 func (s *service) changeModules(ctx context.Context, cfg Settings, sub Subscription, q Quote, optedOut string, chg ModuleChange,
 	provider string) (ModulesResult, error) {
-	var items []Item
-	if err := s.d.DB.InTenantReadTx(ctx, sub.TenantID, func(tx pgx.Tx) error {
-		var err error
-		items, err = s.st.items(ctx, tx, sub.TenantID)
-		return err
-	}); err != nil {
+	items, err := db.TenantRead(ctx, s.d.DB, sub.TenantID, func(tx pgx.Tx) ([]Item, error) {
+		return s.st.items(ctx, tx, sub.TenantID)
+	})
+	if err != nil {
 		return ModulesResult{}, err
 	}
 	now := s.now()

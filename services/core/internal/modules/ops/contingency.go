@@ -360,8 +360,5 @@ func (m *Module) paymentsContingency(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	out, err := m.svc.contingencyPanel(r.Context(), tid, readReason(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }

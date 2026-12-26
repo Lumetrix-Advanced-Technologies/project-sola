@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
@@ -32,20 +33,7 @@ func (store) listWarehouses(ctx context.Context, tx pgx.Tx, includeArchived bool
 	if !includeArchived {
 		q += ` WHERE archived_at IS NULL`
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY is_default DESC, code, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Warehouse{}
-	for rows.Next() {
-		w, err := scanWarehouse(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanWarehouse, q+` ORDER BY is_default DESC, code, id`)
 }
 
 func (store) getWarehouse(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Warehouse, error) {
@@ -200,20 +188,7 @@ func (store) listLots(ctx context.Context, tx pgx.Tx, productID *uuid.UUID) ([]L
 		q += ` WHERE product_id = $1`
 		args = append(args, *productID)
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY product_id, created_at, code LIMIT 1000`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Lot{}
-	for rows.Next() {
-		l, err := scanLot(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanLot, q+` ORDER BY product_id, created_at, code LIMIT 1000`, args...)
 }
 
 func (store) getLot(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Lot, error) {
@@ -752,21 +727,11 @@ func (st store) reservationByID(ctx context.Context, tx pgx.Tx, id uuid.UUID, fo
 }
 
 func (store) reservationLines(ctx context.Context, tx pgx.Tx, reservationID uuid.UUID) ([]ReservationLine, error) {
-	rows, err := tx.Query(ctx, `SELECT product_id, warehouse_id, location_id, lot_id, quant_id, qty, line_no
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (l ReservationLine, err error) {
+		err = row.Scan(&l.ProductID, &l.WarehouseID, &l.LocationID, &l.LotID, &l.QuantID, &l.Qty, &l.LineNo)
+		return l, err
+	}, `SELECT product_id, warehouse_id, location_id, lot_id, quant_id, qty, line_no
 		FROM stock.reservation_lines WHERE reservation_id = $1 ORDER BY line_no, id`, reservationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ReservationLine{}
-	for rows.Next() {
-		var l ReservationLine
-		if err := rows.Scan(&l.ProductID, &l.WarehouseID, &l.LocationID, &l.LotID, &l.QuantID, &l.Qty, &l.LineNo); err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }
 
 // insertReservation inserts the header; inserted=false when the ref already exists (concurrent reserve).
@@ -887,19 +852,6 @@ func (store) linesFor(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid
 
 // dueReservationRefs lists active reservations whose TTL elapsed (oldest first).
 func (store) dueReservationRefs(ctx context.Context, tx pgx.Tx, now time.Time, limit int) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT ref FROM stock.reservations WHERE state = 'active' AND expires_at <= $1
+	return db.All(ctx, tx, db.Column[string], `SELECT ref FROM stock.reservations WHERE state = 'active' AND expires_at <= $1
 		ORDER BY expires_at, id LIMIT $2`, now, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var ref string
-		if err := rows.Scan(&ref); err != nil {
-			return nil, err
-		}
-		out = append(out, ref)
-	}
-	return out, rows.Err()
 }

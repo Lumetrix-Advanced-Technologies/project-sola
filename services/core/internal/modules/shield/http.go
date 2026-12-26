@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 )
@@ -71,20 +72,14 @@ type pageCursor struct {
 }
 
 func pageArgs(r *http.Request) (int, *time.Time, uuid.UUID, error) {
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return 0, nil, uuid.Nil, err
-	}
-	var c pageCursor
-	has, err := httpx.DecodeCursor(cursor, &c)
-	if err != nil {
-		return 0, nil, uuid.Nil, err
-	}
-	if !has {
-		return limit, nil, uuid.Nil, nil
+	limit, c, err := httpx.PageAfter[pageCursor](r)
+	if err != nil || c == nil {
+		return limit, nil, uuid.Nil, err
 	}
 	return limit, &c.At, c.ID, nil
 }
+
+func cursorOf(at time.Time, id uuid.UUID) pageCursor { return pageCursor{At: at, ID: id} }
 
 // queryTime parses a window bound: an RFC 3339 instant as given, or a calendar day (YYYY-MM-DD) in
 // the tenant's time zone (merchants think in Dhaka days, not UTC ones). A day is inclusive: as a
@@ -148,12 +143,10 @@ func (m *Module) checkOrderBranch(r *http.Request, orderID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	var b *uuid.UUID
-	if err := m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		b, err = m.svc.st.orderBranch(ctx, tx, orderID)
-		return err
-	}); err != nil {
+	b, err := db.TenantRead(ctx, m.svc.d.DB, tid, func(tx pgx.Tx) (*uuid.UUID, error) {
+		return m.svc.st.orderBranch(ctx, tx, orderID)
+	})
+	if err != nil {
 		return err
 	}
 	if b != nil {
@@ -172,31 +165,22 @@ func (m *Module) checkOrderBranch(r *http.Request, orderID uuid.UUID) error {
 	return scope.Check(*rowBranch(tid, &o.BranchID))
 }
 
-func (m *Module) read(r *http.Request, fn func(ctx context.Context, tx pgx.Tx) error) error {
+// readAs runs fn in a read transaction of the caller's tenant, which it reads first (after whatever the handler read
+// before it).
+func readAs[T any](m *Module, r *http.Request, fn func(ctx context.Context, tx pgx.Tx) (T, error)) (T, error) {
 	tid, err := tenantOf(r)
 	if err != nil {
-		return err
+		var zero T
+		return zero, err
 	}
 	ctx := r.Context()
-	return m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error { return fn(ctx, tx) })
+	return db.TenantRead(ctx, m.svc.d.DB, tid, func(tx pgx.Tx) (T, error) { return fn(ctx, tx) })
 }
 
 // --- assessments -----------------------------------------------------------------------------
 
 func (m *Module) simulate(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	var in simulateRequest
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.simulate(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Apply(w, r, http.StatusOK, m.svc.simulate)
 }
 
 func (m *Module) listAssessments(w http.ResponseWriter, r *http.Request) error {
@@ -230,15 +214,10 @@ func (m *Module) listAssessments(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	f.Branches = branches(r)
-	var rows []Assessment
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		rows, err = m.svc.st.listAssessments(ctx, tx, f)
-		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(a Assessment) any { return pageCursor{At: a.CreatedAt, ID: a.ID} }))
+	rows, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) ([]Assessment, error) {
+		return m.svc.st.listAssessments(ctx, tx, f)
+	})
+	return httpx.ReplyPage(w, rows, limit, err, func(a Assessment) pageCursor { return cursorOf(a.CreatedAt, a.ID) })
 }
 
 func (m *Module) getAssessment(w http.ResponseWriter, r *http.Request) error {
@@ -246,18 +225,11 @@ func (m *Module) getAssessment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var a Assessment
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		a, err = m.svc.st.assessment(ctx, tx, id)
-		return err
-	}); err != nil {
+	a, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) (Assessment, error) { return m.svc.st.assessment(ctx, tx, id) })
+	if err != nil {
 		return err
 	}
-	if err := m.checkOrderBranch(r, a.OrderID); err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.Reply(w, a, m.checkOrderBranch(r, a.OrderID))
 }
 
 // OrderView is everything shield knows about one order (console order panel).
@@ -279,11 +251,11 @@ func (m *Module) getOrderView(w http.ResponseWriter, r *http.Request) error {
 	if err := m.checkOrderBranch(r, oid); err != nil {
 		return err
 	}
-	out := OrderView{OrderID: oid}
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
+	out, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) (OrderView, error) {
+		out := OrderView{OrderID: oid}
 		var err error
 		if out.History, err = m.svc.st.listAssessments(ctx, tx, assessmentFilter{OrderID: &oid, Limit: 20}); err != nil {
-			return err
+			return out, err
 		}
 		if len(out.History) > 0 {
 			out.Assessment = &out.History[0]
@@ -291,17 +263,18 @@ func (m *Module) getOrderView(w http.ResponseWriter, r *http.Request) error {
 		if v, err := m.svc.st.verification(ctx, tx, oid, false); err == nil {
 			out.Verification = &v
 		} else if !apperr.IsNotFound(err) {
-			return err
+			return out, err
 		}
 		if out.Calls, err = m.svc.st.listCalls(ctx, tx, &oid, "", nil, nil, uuid.Nil, 50); err != nil {
-			return err
+			return out, err
 		}
 		if out.Advances, err = m.svc.st.listAdvances(ctx, tx, &oid, "", nil, nil, uuid.Nil, 50); err != nil {
-			return err
+			return out, err
 		}
 		out.Shipments, err = m.svc.st.listShipments(ctx, tx, shipmentFilter{OrderID: &oid, Limit: 20})
-		return err
-	}); err != nil {
+		return out, err
+	})
+	if err != nil {
 		return err
 	}
 	if out.Assessment == nil && out.Verification == nil && len(out.Shipments) == 0 {
@@ -327,10 +300,7 @@ func (m *Module) overrideOrder(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.override(r.Context(), tid, oid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) reassessOrder(w http.ResponseWriter, r *http.Request) error {
@@ -343,10 +313,7 @@ func (m *Module) reassessOrder(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a, err := m.svc.reassess(r.Context(), tid, oid, "reassess")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.Reply(w, a, err)
 }
 
 // --- verifications & calls -------------------------------------------------------------------
@@ -360,24 +327,24 @@ func (m *Module) listVerifications(w http.ResponseWriter, r *http.Request) error
 	if s := strings.TrimSpace(r.URL.Query().Get("state")); s != "" {
 		states = strings.Split(s, ",")
 	}
-	var rows []Verification
 	var total int64
 	scope := branches(r) // BUG-1460: a branch-scoped caller's rows only, and their count
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		if rows, err = m.svc.st.listVerifications(ctx, tx, states, scope, at, id, limit+1); err != nil {
-			return err
+	rows, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) ([]Verification, error) {
+		rows, err := m.svc.st.listVerifications(ctx, tx, states, scope, at, id, limit+1)
+		if err != nil {
+			return nil, err
 		}
 		// the exact count of the filter (e.g. ?state=manual_review for the review queue badge), whatever the page
 		if states == nil {
 			states = []string{}
 		}
-		return tx.QueryRow(ctx, `SELECT count(*) FROM shield.verifications WHERE (cardinality($1::text[]) = 0 OR state = ANY($1))
+		return rows, tx.QueryRow(ctx, `SELECT count(*) FROM shield.verifications WHERE (cardinality($1::text[]) = 0 OR state = ANY($1))
 			AND ($2::uuid[] IS NULL OR branch_id = ANY($2))`, states, scope).Scan(&total)
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
-	pg := httpx.NewPage(rows, limit, func(v Verification) any { return pageCursor{At: v.UpdatedAt, ID: v.ID} })
+	pg := httpx.NewPage(rows, limit, func(v Verification) any { return cursorOf(v.UpdatedAt, v.ID) })
 	data := pg.Data
 	if data == nil {
 		data = []Verification{}
@@ -405,15 +372,10 @@ func (m *Module) listCalls(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var rows []VoiceCall
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		rows, err = m.svc.st.listCalls(ctx, tx, oid, r.URL.Query().Get("status"), branches(r), at, id, limit+1)
-		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(c VoiceCall) any { return pageCursor{At: c.CreatedAt, ID: c.ID} }))
+	rows, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) ([]VoiceCall, error) {
+		return m.svc.st.listCalls(ctx, tx, oid, r.URL.Query().Get("status"), branches(r), at, id, limit+1)
+	})
+	return httpx.ReplyPage(w, rows, limit, err, func(c VoiceCall) pageCursor { return cursorOf(c.CreatedAt, c.ID) })
 }
 
 func (m *Module) getCall(w http.ResponseWriter, r *http.Request) error {
@@ -421,42 +383,24 @@ func (m *Module) getCall(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var c VoiceCall
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		c, err = m.svc.st.call(ctx, tx, id, false)
-		return err
-	}); err != nil {
+	c, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) (VoiceCall, error) { return m.svc.st.call(ctx, tx, id, false) })
+	if err != nil {
 		return err
 	}
-	if err := m.checkOrderBranch(r, c.OrderID); err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, m.checkOrderBranch(r, c.OrderID))
 }
 
 func (m *Module) retryCall(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
-	id, err := httpx.URLParamUUID(r, "id")
+	c, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) (VoiceCall, error) { return m.svc.st.call(ctx, tx, id, false) })
 	if err != nil {
-		return err
-	}
-	var c VoiceCall
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		c, err = m.svc.st.call(ctx, tx, id, false)
-		return err
-	}); err != nil {
 		return err
 	}
 	v, err := m.svc.retryCall(r.Context(), tid, c.OrderID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) retryOrderCall(w http.ResponseWriter, r *http.Request) error {
@@ -469,10 +413,7 @@ func (m *Module) retryOrderCall(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.retryCall(r.Context(), tid, oid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 // --- advance payments ------------------------------------------------------------------------
@@ -486,18 +427,16 @@ func (m *Module) listAdvances(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var rows []AdvancePayment
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		rows, err = m.svc.st.listAdvances(ctx, tx, oid, r.URL.Query().Get("status"), branches(r), at, id, limit+1)
-		return err
-	}); err != nil {
+	rows, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) ([]AdvancePayment, error) {
+		return m.svc.st.listAdvances(ctx, tx, oid, r.URL.Query().Get("status"), branches(r), at, id, limit+1)
+	})
+	if err != nil {
 		return err
 	}
 	if tid, err := tenantOf(r); err == nil {
 		m.svc.decorateAdvances(r.Context(), tid, rows)
 	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(p AdvancePayment) any { return pageCursor{At: p.CreatedAt, ID: p.ID} }))
+	return httpx.ReplyPage(w, rows, limit, nil, func(p AdvancePayment) pageCursor { return cursorOf(p.CreatedAt, p.ID) })
 }
 
 func (m *Module) getAdvance(w http.ResponseWriter, r *http.Request) error {
@@ -505,31 +444,31 @@ func (m *Module) getAdvance(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var p AdvancePayment
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		p, err = m.svc.st.advance(ctx, tx, id, false)
-		return err
-	}); err != nil {
+	p, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) (AdvancePayment, error) {
+		return m.svc.st.advance(ctx, tx, id, false)
+	})
+	if err != nil {
 		return err
 	}
 	if err := m.checkOrderBranch(r, p.OrderID); err != nil {
 		return err
 	}
 	if tid, err := tenantOf(r); err == nil {
-		one := []AdvancePayment{p}
-		m.svc.decorateAdvances(r.Context(), tid, one)
-		p = one[0]
+		p = m.decorated(r.Context(), tid, p)
 	}
 	return httpx.OK(w, p)
 }
 
+// decorated is one advance as every advance read answers it: refund_mode, and refund_outside for what a partial
+// refund left or while money is still held (BUG-1021).
+func (m *Module) decorated(ctx context.Context, tid uuid.UUID, p AdvancePayment) AdvancePayment {
+	one := []AdvancePayment{p}
+	m.svc.decorateAdvances(ctx, tid, one)
+	return one[0]
+}
+
 func (m *Module) refund(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -541,19 +480,12 @@ func (m *Module) refund(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// like every advance read: refund_mode, and refund_outside for what a partial refund left (BUG-1021)
-	one := []AdvancePayment{p}
-	m.svc.decorateAdvances(r.Context(), tid, one)
-	return httpx.OK(w, one[0])
+	return httpx.OK(w, m.decorated(r.Context(), tid, p))
 }
 
 // recordRefund records a refund the merchant made outside Owletly of an advance Owletly cannot refund (BUG-1021).
 func (m *Module) recordRefund(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -565,9 +497,7 @@ func (m *Module) recordRefund(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	one := []AdvancePayment{p} // refund_outside while money is still held
-	m.svc.decorateAdvances(r.Context(), tid, one)
-	return httpx.OK(w, one[0])
+	return httpx.OK(w, m.decorated(r.Context(), tid, p))
 }
 
 // --- shipments -------------------------------------------------------------------------------
@@ -588,106 +518,44 @@ func (m *Module) listShipments(w http.ResponseWriter, r *http.Request) error {
 		}
 		f.NeedsAttention = &b
 	}
-	var rows []Shipment
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		rows, err = m.svc.st.listShipments(ctx, tx, f)
-		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(s Shipment) any { return pageCursor{At: s.CreatedAt, ID: s.ID} }))
+	rows, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) ([]Shipment, error) { return m.svc.st.listShipments(ctx, tx, f) })
+	return httpx.ReplyPage(w, rows, limit, err, func(s Shipment) pageCursor { return cursorOf(s.CreatedAt, s.ID) })
 }
 
 func (m *Module) getShipment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	s, err := m.svc.getShipment(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.CallID(w, r, m.svc.getShipment)
 }
 
 func (m *Module) bookShipment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	var in BookInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	if in.OrderID == uuid.Nil {
-		return apperr.Invalid("invalid booking", apperr.Field("order_id", "required", "order_id is required"))
-	}
-	s, err := m.svc.bookParcel(r.Context(), tid, in, "manual")
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, s)
+	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in BookInput) (Shipment, error) {
+		if in.OrderID == uuid.Nil {
+			return Shipment{}, apperr.Invalid("invalid booking", apperr.Field("order_id", "required", "order_id is required"))
+		}
+		return m.svc.bookParcel(ctx, tid, in, "manual")
+	})
 }
 
 func (m *Module) cancelShipment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	s, err := m.svc.cancelShipment(r.Context(), tid, id, orDefault(strings.TrimSpace(in.Reason), "cancelled by merchant"))
-	if err != nil {
+	if err := httpx.DecodeOptional(r, &in); err != nil {
 		return err
 	}
-	return httpx.OK(w, s)
+	s, err := m.svc.cancelShipment(r.Context(), tid, id, orDefault(strings.TrimSpace(in.Reason), "cancelled by merchant"))
+	return httpx.Reply(w, s, err)
 }
 
 func (m *Module) refreshShipment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	s, err := m.svc.refreshShipment(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.CallID(w, r, m.svc.refreshShipment)
 }
 
 func (m *Module) recordSettlement(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	var in SettlementInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	res, err := m.svc.recordSettlement(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Apply(w, r, http.StatusOK, m.svc.recordSettlement)
 }
 
 // --- blacklist -------------------------------------------------------------------------------
@@ -697,47 +565,20 @@ func (m *Module) listReports(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var rows []BlacklistReport
-	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		rows, err = m.svc.st.listReports(ctx, tx, r.URL.Query().Get("status"), m.svc.now(), at, id, limit+1)
-		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(b BlacklistReport) any { return pageCursor{At: b.CreatedAt, ID: b.ID} }))
+	rows, err := readAs(m, r, func(ctx context.Context, tx pgx.Tx) ([]BlacklistReport, error) {
+		return m.svc.st.listReports(ctx, tx, r.URL.Query().Get("status"), m.svc.now(), at, id, limit+1)
+	})
+	return httpx.ReplyPage(w, rows, limit, err, func(b BlacklistReport) pageCursor { return cursorOf(b.CreatedAt, b.ID) })
 }
 
 func (m *Module) reportCustomer(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	var in ReportInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	rep, err := m.svc.report(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, rep)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.report)
 }
 
 func (m *Module) withdrawReport(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	rep, err := m.svc.setReportStatus(r.Context(), tid, id, "withdraw")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, rep)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (BlacklistReport, error) {
+		return m.svc.setReportStatus(ctx, tid, id, "withdraw")
+	})
 }
 
 // --- stats & settings ------------------------------------------------------------------------
@@ -769,10 +610,7 @@ func (m *Module) getStats(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid window", apperr.Field("from", "invalid", "from must be before to"))
 	}
 	st, err := m.svc.stats(r.Context(), tid, from, to)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 // settingsView is the tenant's effective shield settings with secrets masked.
@@ -803,15 +641,7 @@ func (m *Module) settingsView(ctx context.Context, tid uuid.UUID) (settingsView,
 }
 
 func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.settingsView(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.settingsView)
 }
 
 // putSettings merges a partial update into the tenant's settings layer. Masked secrets ("••••…")
@@ -898,10 +728,7 @@ func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.settingsView(ctx, tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 // checkOperatorOnly rejects merchant writes of the URLs owletly-core calls or hands to providers:
@@ -989,15 +816,7 @@ func (m *Module) publicReturn(w http.ResponseWriter, r *http.Request) error {
 // getCompliance answers GET /v1/shield/compliance: the advance-fee rules of the workspace's country with their
 // sources, the settings that may conflict with them (warnings) and the counsel status (never legal advice).
 func (m *Module) getCompliance(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.compliance(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.compliance)
 }
 
 // publicAdvance is the advance's view: JSON for API clients and the checkout page, the shopper page for a browser
@@ -1037,19 +856,14 @@ func (m *Module) publicPay(w http.ResponseWriter, r *http.Request) error {
 		Provider  string `json:"provider"`
 		ReturnURL string `json:"return_url"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
+	if err := httpx.DecodeOptional(r, &in); err != nil {
+		return err
 	}
 	if len(in.ReturnURL) > 1000 {
 		return apperr.Invalid("invalid return_url", apperr.Field("return_url", "too_long", "at most 1000 characters"))
 	}
 	out, err := m.svc.startPayment(r.Context(), tid, adv, strings.ToLower(strings.TrimSpace(in.Provider)), in.ReturnURL)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 var _ = contracts.LinkAdvanceFee

@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -324,12 +325,10 @@ func (s *service) runCancelLosing(ctx context.Context, j jobs.Job) error {
 	}
 	tid := *j.TenantID
 	ctx = audit.WithActor(ctx, audit.System("connect:last_unit"))
-	var d LastUnitDecision
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		d, err = scanLU(tx.QueryRow(ctx, `SELECT `+luCols+luFrom+` WHERE d.id=$1`, in.DecisionID))
-		return err
-	}); err != nil {
+	d, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (LastUnitDecision, error) {
+		return scanLU(tx.QueryRow(ctx, `SELECT `+luCols+luFrom+` WHERE d.id=$1`, in.DecisionID))
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -634,12 +633,10 @@ func (s *service) lastUnitsReached(ctx context.Context, tid uuid.UUID, pids []uu
 	if err != nil {
 		return false
 	}
-	var safety map[uuid.UUID]int64
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		safety, err = safetyBuffers(ctx, tx, pids)
-		return err
-	}); err != nil {
+	safety, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (map[uuid.UUID]int64, error) {
+		return safetyBuffers(ctx, tx, pids)
+	})
+	if err != nil {
 		return false
 	}
 	for _, p := range pids {
@@ -664,10 +661,7 @@ func (m *Module) listLastUnit(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid status", apperr.Field("status", "invalid", "pending_approval, cancelling, cancelled, kept or failed"))
 	}
 	v, err := m.svc.ListLastUnit(r.Context(), tid, st)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }
 
 func (m *Module) decideLastUnit(approve bool) func(w http.ResponseWriter, r *http.Request) error {
@@ -689,10 +683,7 @@ func (m *Module) decideLastUnit(approve bool) func(w http.ResponseWriter, r *htt
 			}
 		}
 		v, err := m.svc.DecideLastUnit(r.Context(), tid, id, approve, in.Note)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, v)
+		return httpx.Reply(w, v, err)
 	}
 }
 
@@ -706,10 +697,7 @@ func (m *Module) getSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.GetSafetyBuffer(r.Context(), tid, pid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) putSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
@@ -728,8 +716,5 @@ func (m *Module) putSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.SetSafetyBuffer(r.Context(), tid, pid, in.SafetyQty)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

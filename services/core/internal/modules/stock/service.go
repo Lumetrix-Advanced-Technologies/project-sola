@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -136,13 +137,9 @@ type CategoryInput struct {
 }
 
 func (s *service) ListCategories(ctx context.Context, tenantID uuid.UUID, includeArchived bool) ([]Category, error) {
-	var out []Category
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listCategories(ctx, tx, includeArchived)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Category, error) {
+		return s.st.listCategories(ctx, tx, includeArchived)
 	})
-	return out, err
 }
 
 func validateCategory(c Category) error {
@@ -260,13 +257,9 @@ type ProductDetail struct {
 }
 
 func (s *service) GetProduct(ctx context.Context, tenantID, id uuid.UUID) (Product, error) {
-	var p Product
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		p, err = s.st.getProduct(ctx, tx, id)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Product, error) {
+		return s.st.getProduct(ctx, tx, id)
 	})
-	return p, err
 }
 
 func (s *service) ProductDetail(ctx context.Context, tenantID, id uuid.UUID) (ProductDetail, error) {
@@ -330,13 +323,9 @@ func nonNil[T any](xs []T) []T {
 }
 
 func (s *service) ListProducts(ctx context.Context, tenantID uuid.UUID, f ProductFilter, after *productCursor, limit int) ([]Product, error) {
-	var out []Product
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listProducts(ctx, tx, f, after, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Product, error) {
+		return s.st.listProducts(ctx, tx, f, after, limit)
 	})
-	return out, err
 }
 
 // resolveCategory resolves CategoryID / CategoryCode of an input (nil when neither is set).
@@ -1237,24 +1226,16 @@ func (s *service) Lookup(ctx context.Context, tenantID uuid.UUID, code string) (
 	if strings.TrimSpace(code) == "" {
 		return Product{}, apperr.Invalid("invalid lookup", apperr.Field("code", "required", "code is required"))
 	}
-	var p Product
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		p, err = s.st.productByCode(ctx, tx, code)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Product, error) {
+		return s.st.productByCode(ctx, tx, code)
 	})
-	return p, err
 }
 
 // ByBarcode resolves a barcode exactly.
 func (s *service) ByBarcode(ctx context.Context, tenantID uuid.UUID, barcode string) (Product, error) {
-	var p Product
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		p, err = s.st.productByBarcode(ctx, tx, barcode)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Product, error) {
+		return s.st.productByBarcode(ctx, tx, barcode)
 	})
-	return p, err
 }
 
 // ---------------------------------------------------------------------------

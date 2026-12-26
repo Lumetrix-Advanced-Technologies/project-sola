@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
@@ -107,21 +108,8 @@ func scanCreditNote(row pgx.Row) (CreditNote, error) {
 
 // creditNotes lists an invoice's credit notes (oldest first).
 func (store) creditNotes(ctx context.Context, tx pgx.Tx, tenantID, invoiceID uuid.UUID) ([]CreditNote, error) {
-	rows, err := tx.Query(ctx, `SELECT `+cnCols+` FROM billing.credit_notes WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY refunded_at, id`,
+	return db.AllOrEmpty(ctx, tx, scanCreditNote, `SELECT `+cnCols+` FROM billing.credit_notes WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY refunded_at, id`,
 		tenantID, invoiceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []CreditNote{}
-	for rows.Next() {
-		c, err := scanCreditNote(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }
 
 func (store) insertCreditNote(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c CreditNote) error {

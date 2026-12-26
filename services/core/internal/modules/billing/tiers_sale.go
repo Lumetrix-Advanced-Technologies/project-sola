@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Product tiers on sale (founders' D-1130 of 2026-12-11: the v2 prices are approved, ADR-0027 §3). A workspace buys the
@@ -345,12 +346,10 @@ func (s *service) configureTiers(ctx context.Context, cfg Settings, tenantID uui
 	if sub.providerManaged() || sub.Contingency != "" || !isWalletRail(sub.Rail) {
 		return withDetail(s.stripeSelection(ctx, cfg, sub, in, &q))
 	}
-	var items []Item
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		items, err = s.st.items(ctx, tx, tenantID)
-		return err
-	}); err != nil {
+	items, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Item, error) {
+		return s.st.items(ctx, tx, tenantID)
+	})
+	if err != nil {
 		return ModulesResult{}, err
 	}
 	chg := ModuleChange{Kind: ChangeNone, Added: []string{}, Removed: []string{}, Restored: []string{}, SwitchedOff: []string{}, SwitchedOn: []string{}}

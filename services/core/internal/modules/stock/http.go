@@ -110,15 +110,6 @@ func (m *Module) routes(r chi.Router) {
 
 // --- helpers ------------------------------------------------------------------------
 
-func tenantAndID(r *http.Request) (uuid.UUID, uuid.UUID, error) {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return uuid.Nil, uuid.Nil, err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	return tid, id, err
-}
-
 func queryTime(r *http.Request, name string, loc *time.Location) (*time.Time, error) {
 	v := strings.TrimSpace(r.URL.Query().Get(name))
 	if v == "" {
@@ -158,15 +149,6 @@ func queryBoolPtr(r *http.Request, name string) (*bool, error) {
 	return &b, err
 }
 
-func opCursorOf(cursor string) (*opCursor, error) {
-	var c opCursor
-	ok, err := httpx.DecodeCursor(cursor, &c)
-	if err != nil || !ok {
-		return nil, err
-	}
-	return &c, nil
-}
-
 // --- catalog ------------------------------------------------------------------------
 
 func (m *Module) listCategories(w http.ResponseWriter, r *http.Request) error {
@@ -179,42 +161,15 @@ func (m *Module) listCategories(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	cs, err := m.svc.ListCategories(r.Context(), tid, arch)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Category]{Data: cs})
+	return httpx.Reply(w, httpx.Page[Category]{Data: cs}, err)
 }
 
 func (m *Module) createCategory(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in CategoryInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	c, err := m.svc.CreateCategory(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, c)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateCategory)
 }
 
 func (m *Module) updateCategory(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in CategoryPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	c, err := m.svc.UpdateCategory(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateCategory)
 }
 
 func (m *Module) listProducts(w http.ResponseWriter, r *http.Request) error {
@@ -244,108 +199,50 @@ func (m *Module) listProducts(w http.ResponseWriter, r *http.Request) error {
 	if f.Seasonal, err = queryBoolPtr(r, "seasonal"); err != nil {
 		return err
 	}
-	var after productCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
+	after, err := httpx.After[productCursor](cursor)
 	if err != nil {
 		return err
 	}
-	var ap *productCursor
-	if has {
-		ap = &after
-	}
-	ps, err := m.svc.ListProducts(r.Context(), tid, f, ap, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(ps, limit, func(p Product) any { return productCursor{Name: p.Name, ID: p.ID} }))
+	ps, err := m.svc.ListProducts(r.Context(), tid, f, after, limit+1)
+	return httpx.ReplyPage(w, ps, limit, err, func(p Product) any { return productCursor{Name: p.Name, ID: p.ID} })
 }
 
 func (m *Module) createProduct(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ProductInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	p, err := m.svc.CreateProduct(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, p)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateProduct)
 }
 
 func (m *Module) importProducts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ImportInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	res, err := m.svc.ImportProducts(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Apply(w, r, http.StatusOK, m.svc.ImportProducts)
 }
 
 func (m *Module) getProduct(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	p, err := m.svc.ProductDetail(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.CallID(w, r, m.svc.ProductDetail)
 }
 
 func (m *Module) updateProduct(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in ProductPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	p, err := m.svc.UpdateProduct(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateProduct)
 }
 
 func (m *Module) archiveProduct(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	p, err := m.svc.ArchiveProduct(r.Context(), tid, id, true)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Reply(w, p, err)
 }
 
 func (m *Module) restoreProduct(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	p, err := m.svc.ArchiveProduct(r.Context(), tid, id, false)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Reply(w, p, err)
 }
 
 func (m *Module) listVariants(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -354,30 +251,15 @@ func (m *Module) listVariants(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	vs, err := m.svc.ListVariants(r.Context(), tid, id, arch)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Product]{Data: vs})
+	return httpx.Reply(w, httpx.Page[Product]{Data: vs}, err)
 }
 
 func (m *Module) addVariant(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in ProductInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.AddVariant(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, v)
+	return httpx.ApplyID(w, r, http.StatusCreated, m.svc.AddVariant)
 }
 
 func (m *Module) setCodes(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -388,10 +270,7 @@ func (m *Module) setCodes(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	p, err := m.svc.SetCodes(r.Context(), tid, id, in.Codes)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Reply(w, p, err)
 }
 
 func (m *Module) quoteAt(r *http.Request, tid uuid.UUID) (time.Time, error) {
@@ -420,7 +299,7 @@ func (m *Module) quoteBranch(r *http.Request, tid uuid.UUID) (*uuid.UUID, error)
 }
 
 func (m *Module) productQuote(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -433,10 +312,7 @@ func (m *Module) productQuote(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	q, err := m.svc.QuotePrice(r.Context(), tid, id, branch, at)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, q)
+	return httpx.Reply(w, q, err)
 }
 
 func (m *Module) quote(w http.ResponseWriter, r *http.Request) error {
@@ -460,14 +336,11 @@ func (m *Module) quote(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	q, err := m.svc.QuotePrice(r.Context(), tid, *pid, branch, at)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, q)
+	return httpx.Reply(w, q, err)
 }
 
 func (m *Module) productStock(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -484,10 +357,7 @@ func (m *Module) lookup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	p, err := m.svc.Lookup(r.Context(), tid, r.URL.Query().Get("code"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Reply(w, p, err)
 }
 
 func (m *Module) byBarcode(w http.ResponseWriter, r *http.Request) error {
@@ -496,10 +366,7 @@ func (m *Module) byBarcode(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	p, err := m.svc.ByBarcode(r.Context(), tid, chi.URLParam(r, "barcode"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Reply(w, p, err)
 }
 
 func (m *Module) search(w http.ResponseWriter, r *http.Request) error {
@@ -515,10 +382,7 @@ func (m *Module) search(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid limit", apperr.Field("limit", "out_of_range", "limit must be between 1 and 100"))
 	}
 	res, err := m.svc.Search(r.Context(), tid, r.URL.Query().Get("q"), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 // --- pricing ------------------------------------------------------------------------
@@ -557,65 +421,23 @@ func (m *Module) listPriceEvents(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	es, err := m.svc.ListPriceEvents(r.Context(), tid, f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[PriceEvent]{Data: es})
+	return httpx.Reply(w, httpx.Page[PriceEvent]{Data: es}, err)
 }
 
 func (m *Module) createPriceEvent(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in PriceEventInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	e, err := m.svc.CreatePriceEvent(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, e)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreatePriceEvent)
 }
 
 func (m *Module) getPriceEvent(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	e, err := m.svc.GetPriceEvent(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, e)
+	return httpx.CallID(w, r, m.svc.GetPriceEvent)
 }
 
 func (m *Module) updatePriceEvent(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in PriceEventPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	e, err := m.svc.UpdatePriceEvent(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, e)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdatePriceEvent)
 }
 
 func (m *Module) deletePriceEvent(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeletePriceEvent(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeletePriceEvent)
 }
 
 // --- inventory ----------------------------------------------------------------------
@@ -630,54 +452,19 @@ func (m *Module) listBranches(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	bs, err := m.svc.ListBranches(r.Context(), tid, arch)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Branch]{Data: bs})
+	return httpx.Reply(w, httpx.Page[Branch]{Data: bs}, err)
 }
 
 func (m *Module) createBranch(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in BranchInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	b, err := m.svc.CreateBranch(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, b)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateBranch)
 }
 
 func (m *Module) getBranch(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	b, err := m.svc.GetBranch(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, b)
+	return httpx.CallID(w, r, m.svc.GetBranch)
 }
 
 func (m *Module) updateBranch(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in BranchPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	b, err := m.svc.UpdateBranch(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, b)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateBranch)
 }
 
 func (m *Module) listWarehouses(w http.ResponseWriter, r *http.Request) error {
@@ -690,54 +477,19 @@ func (m *Module) listWarehouses(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ws, err := m.svc.ListWarehouses(r.Context(), tid, arch)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Warehouse]{Data: ws})
+	return httpx.Reply(w, httpx.Page[Warehouse]{Data: ws}, err)
 }
 
 func (m *Module) createWarehouse(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in WarehouseInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	wh, err := m.svc.CreateWarehouse(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, wh)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateWarehouse)
 }
 
 func (m *Module) getWarehouse(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	wh, err := m.svc.GetWarehouse(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, wh)
+	return httpx.CallID(w, r, m.svc.GetWarehouse)
 }
 
 func (m *Module) updateWarehouse(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in WarehousePatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	wh, err := m.svc.UpdateWarehouse(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, wh)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateWarehouse)
 }
 
 func (m *Module) listLocations(w http.ResponseWriter, r *http.Request) error {
@@ -750,26 +502,11 @@ func (m *Module) listLocations(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ls, err := m.svc.ListLocations(r.Context(), tid, wid, strings.TrimSpace(r.URL.Query().Get("kind")))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Location]{Data: ls})
+	return httpx.Reply(w, httpx.Page[Location]{Data: ls}, err)
 }
 
 func (m *Module) createLocation(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in LocationInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	l, err := m.svc.CreateLocation(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, l)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateLocation)
 }
 
 func (m *Module) listQuants(w http.ResponseWriter, r *http.Request) error {
@@ -798,10 +535,7 @@ func (m *Module) listQuants(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	qs, err := m.svc.ListQuants(r.Context(), tid, f, limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Quant]{Data: qs})
+	return httpx.Reply(w, httpx.Page[Quant]{Data: qs}, err)
 }
 
 func (m *Module) stockLevels(w http.ResponseWriter, r *http.Request) error {
@@ -880,31 +614,16 @@ func (m *Module) listMoves(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := r.URL.Query()
 	f.Kind, f.State, f.Ref = strings.TrimSpace(q.Get("kind")), strings.TrimSpace(q.Get("state")), strings.TrimSpace(q.Get("ref"))
-	after, err := opCursorOf(cursor)
+	after, err := httpx.After[opCursor](cursor)
 	if err != nil {
 		return err
 	}
 	ms, err := m.svc.ListMoves(r.Context(), tid, f, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(ms, limit, func(x Move) any { return opCursor{At: x.CreatedAt, ID: x.ID} }))
+	return httpx.ReplyPage(w, ms, limit, err, func(x Move) any { return opCursor{At: x.CreatedAt, ID: x.ID} })
 }
 
 func (m *Module) createOperation(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in OperationInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	op, err := m.svc.CreateOperation(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, op)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateOperation)
 }
 
 func (m *Module) listOperations(w http.ResponseWriter, r *http.Request) error {
@@ -925,27 +644,16 @@ func (m *Module) listOperations(w http.ResponseWriter, r *http.Request) error {
 	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
 		return err
 	}
-	after, err := opCursorOf(cursor)
+	after, err := httpx.After[opCursor](cursor)
 	if err != nil {
 		return err
 	}
 	ops, err := m.svc.ListOperations(r.Context(), tid, f, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(ops, limit, func(o Operation) any { return opCursor{At: o.CreatedAt, ID: o.ID} }))
+	return httpx.ReplyPage(w, ops, limit, err, func(o Operation) any { return opCursor{At: o.CreatedAt, ID: o.ID} })
 }
 
 func (m *Module) getOperation(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	op, err := m.svc.GetOperation(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, op)
+	return httpx.CallID(w, r, m.svc.GetOperation)
 }
 
 func (m *Module) listReservations(w http.ResponseWriter, r *http.Request) error {
@@ -958,15 +666,12 @@ func (m *Module) listReservations(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	f := ReservationFilter{State: strings.TrimSpace(r.URL.Query().Get("state")), Ref: strings.TrimSpace(r.URL.Query().Get("ref"))}
-	after, err := opCursorOf(cursor)
+	after, err := httpx.After[opCursor](cursor)
 	if err != nil {
 		return err
 	}
 	rs, err := m.svc.ListReservations(r.Context(), tid, f, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rs, limit, func(x Reservation) any { return opCursor{At: x.CreatedAt, ID: x.ID} }))
+	return httpx.ReplyPage(w, rs, limit, err, func(x Reservation) any { return opCursor{At: x.CreatedAt, ID: x.ID} })
 }
 
 // reservationInput is POST /reservations (a manual hold, e.g. for a phone order).
@@ -999,26 +704,15 @@ func (m *Module) createReservation(w http.ResponseWriter, r *http.Request) error
 		ttl = time.Duration(*in.TTLMinutes) * time.Minute
 	}
 	res, err := m.svc.Reserve(r.Context(), tid, contracts.ReserveRequest{Ref: in.Ref, Lines: in.Lines, TTL: ttl})
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, res)
+	return httpx.ReplyStatus(w, http.StatusCreated, res, err)
 }
 
 func (m *Module) getReservation(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.GetReservation(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.CallID(w, r, m.svc.GetReservation)
 }
 
 func (m *Module) releaseReservation(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -1038,14 +732,11 @@ func (m *Module) releaseReservation(w http.ResponseWriter, r *http.Request) erro
 	}
 	reason = truncateRunes(reason, 200)
 	out, err := m.svc.Release(r.Context(), tid, res.Ref, reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) commitReservation(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -1057,10 +748,7 @@ func (m *Module) commitReservation(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	out, err := m.svc.GetReservation(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) listLots(w http.ResponseWriter, r *http.Request) error {
@@ -1073,26 +761,11 @@ func (m *Module) listLots(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ls, err := m.svc.ListLots(r.Context(), tid, pid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Lot]{Data: ls})
+	return httpx.Reply(w, httpx.Page[Lot]{Data: ls}, err)
 }
 
 func (m *Module) createLot(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in LotInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	l, err := m.svc.CreateLot(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, l)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateLot)
 }
 
 // --- purchasing ---------------------------------------------------------------------
@@ -1111,53 +784,19 @@ func (m *Module) listReorderRules(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	rs, err := m.svc.ListReorderRules(r.Context(), tid, pid, wid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[ReorderRule]{Data: rs})
+	return httpx.Reply(w, httpx.Page[ReorderRule]{Data: rs}, err)
 }
 
 func (m *Module) createReorderRule(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ReorderRuleInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	rule, err := m.svc.CreateReorderRule(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, rule)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateReorderRule)
 }
 
 func (m *Module) updateReorderRule(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in ReorderRulePatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	rule, err := m.svc.UpdateReorderRule(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, rule)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateReorderRule)
 }
 
 func (m *Module) deleteReorderRule(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteReorderRule(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeleteReorderRule)
 }
 
 // lowStock is GET /low-stock[?warehouse_id=]: products below their reorder point plus the tenant's
@@ -1172,22 +811,11 @@ func (m *Module) lowStock(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := m.svc.LowStock(r.Context(), tid, wid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 func (m *Module) runReorder(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.RunReorder(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Call(w, r, m.svc.RunReorder)
 }
 
 func (m *Module) listPOs(w http.ResponseWriter, r *http.Request) error {
@@ -1206,75 +834,32 @@ func (m *Module) listPOs(w http.ResponseWriter, r *http.Request) error {
 	if f.VendorID, err = httpx.QueryUUID(r, "vendor_contact_id"); err != nil {
 		return err
 	}
-	after, err := opCursorOf(cursor)
+	after, err := httpx.After[opCursor](cursor)
 	if err != nil {
 		return err
 	}
 	pos, err := m.svc.ListPOs(r.Context(), tid, f, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(pos, limit, func(p PurchaseOrder) any { return opCursor{At: p.CreatedAt, ID: p.ID} }))
+	return httpx.ReplyPage(w, pos, limit, err, func(p PurchaseOrder) any { return opCursor{At: p.CreatedAt, ID: p.ID} })
 }
 
 func (m *Module) createPO(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in POInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	po, err := m.svc.CreatePO(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, po)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreatePO)
 }
 
 func (m *Module) getPO(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	po, err := m.svc.GetPO(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, po)
+	return httpx.CallID(w, r, m.svc.GetPO)
 }
 
 func (m *Module) updatePO(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in POPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	po, err := m.svc.UpdatePO(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, po)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdatePO)
 }
 
 func (m *Module) sendPO(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	po, err := m.svc.SendPO(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, po)
+	return httpx.CallID(w, r, m.svc.SendPO)
 }
 
 func (m *Module) receivePO(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -1283,28 +868,17 @@ func (m *Module) receivePO(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	po, err := m.svc.ReceivePO(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, po)
+	return httpx.Reply(w, po, err)
 }
 
 func (m *Module) cancelPO(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	po, err := m.svc.CancelPO(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, po)
+	return httpx.CallID(w, r, m.svc.CancelPO)
 }
 
 // --- branch prices (B7) -------------------------------------------------------------------------------------------------
 
 func branchAndProduct(r *http.Request) (uuid.UUID, uuid.UUID, uuid.UUID, error) {
-	tid, bid, err := tenantAndID(r)
+	tid, bid, err := httpx.TenantAndID(r)
 	if err != nil {
 		return uuid.Nil, uuid.Nil, uuid.Nil, err
 	}
@@ -1325,10 +899,7 @@ func (m *Module) listBranchPrices(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	ps, err := m.svc.ListBranchPrices(r.Context(), tid, f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[BranchPrice]{Data: ps})
+	return httpx.Reply(w, httpx.Page[BranchPrice]{Data: ps}, err)
 }
 
 func (m *Module) setBranchPrice(w http.ResponseWriter, r *http.Request) error {
@@ -1341,10 +912,7 @@ func (m *Module) setBranchPrice(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	bp, err := m.svc.SetBranchPrice(r.Context(), tid, bid, pid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, bp)
+	return httpx.Reply(w, bp, err)
 }
 
 func (m *Module) deleteBranchPrice(w http.ResponseWriter, r *http.Request) error {
@@ -1352,10 +920,7 @@ func (m *Module) deleteBranchPrice(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	if err := m.svc.DeleteBranchPrice(r.Context(), tid, bid, pid); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.DeleteBranchPrice(r.Context(), tid, bid, pid))
 }
 
 // --- transfers (B6) ---------------------------------------------------------------------------------------------------
@@ -1378,47 +943,24 @@ func (m *Module) listTransfers(w http.ResponseWriter, r *http.Request) error {
 	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
 		return err
 	}
-	after, err := opCursorOf(cursor)
+	after, err := httpx.After[opCursor](cursor)
 	if err != nil {
 		return err
 	}
 	ts, err := m.svc.ListTransfers(r.Context(), tid, f, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(ts, limit, func(t Transfer) any { return opCursor{At: t.CreatedAt, ID: t.ID} }))
+	return httpx.ReplyPage(w, ts, limit, err, func(t Transfer) any { return opCursor{At: t.CreatedAt, ID: t.ID} })
 }
 
 func (m *Module) createTransfer(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in TransferInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	t, err := m.svc.CreateTransfer(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, t)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateTransfer)
 }
 
 func (m *Module) getTransfer(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	t, err := m.svc.GetTransfer(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, t)
+	return httpx.CallID(w, r, m.svc.GetTransfer)
 }
 
 func (m *Module) dispatchTransfer(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -1427,14 +969,11 @@ func (m *Module) dispatchTransfer(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	t, err := m.svc.DispatchTransfer(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, t)
+	return httpx.Reply(w, t, err)
 }
 
 func (m *Module) receiveTransfer(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -1443,14 +982,11 @@ func (m *Module) receiveTransfer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	t, err := m.svc.ReceiveTransfer(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, t)
+	return httpx.Reply(w, t, err)
 }
 
 func (m *Module) cancelTransfer(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -1459,10 +995,7 @@ func (m *Module) cancelTransfer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	t, err := m.svc.CancelTransfer(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, t)
+	return httpx.Reply(w, t, err)
 }
 
 var _ = qty.Int // qty is part of request types (OperationLineInput etc.)

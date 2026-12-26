@@ -26,6 +26,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -391,13 +392,9 @@ func (op *openPlatform) ListEndpoints(ctx context.Context, tid uuid.UUID) ([]Web
 }
 
 func (op *openPlatform) GetEndpoint(ctx context.Context, tid, id uuid.UUID) (WebhookEndpoint, error) {
-	var e WebhookEndpoint
-	err := op.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		e, err = getEndpoint(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, op.d.DB, tid, func(tx pgx.Tx) (WebhookEndpoint, error) {
+		return getEndpoint(ctx, tx, id, false)
 	})
-	return e, err
 }
 
 func endpointAudit(e WebhookEndpoint) map[string]any {
@@ -653,13 +650,9 @@ func (op *openPlatform) ListDeliveries(ctx context.Context, tid, endpointID uuid
 }
 
 func (op *openPlatform) GetDelivery(ctx context.Context, tid, id uuid.UUID) (WebhookDelivery, error) {
-	var d WebhookDelivery
-	err := op.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		d, err = getDelivery(ctx, tx, id)
-		return err
+	return db.TenantRead(ctx, op.d.DB, tid, func(tx pgx.Tx) (WebhookDelivery, error) {
+		return getDelivery(ctx, tx, id)
 	})
-	return d, err
 }
 
 // Replay sends a delivery again as a new delivery (same event id and payload).

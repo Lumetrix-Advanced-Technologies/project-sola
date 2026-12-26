@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -234,41 +235,15 @@ func (store) listClusters(ctx context.Context, tx pgx.Tx, q clusterQuery) ([]Fee
 	if st == nil {
 		st = []string{}
 	}
-	rows, err := tx.Query(ctx, `SELECT `+clusterCols+` FROM notify.feedback_clusters c
+	return db.AllOrEmpty(ctx, tx, scanCluster, `SELECT `+clusterCols+` FROM notify.feedback_clusters c
 		WHERE (cardinality($1::text[]) = 0 OR c.status = ANY($1)) AND ($2 = '' OR c.team = $2) AND ($3 = '' OR c.area = $3)
 		  AND ($4 = '' OR c.severity = $4)
 		ORDER BY array_position(ARRAY['blocker','high','normal','low'], c.severity), c.reports DESC, c.last_seen DESC, c.id
 		LIMIT $5`, st, q.Team, q.Area, q.Severity, q.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []FeedbackCluster{}
-	for rows.Next() {
-		c, err := scanCluster(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }
 
 func (store) clusterMembers(ctx context.Context, tx pgx.Tx, id uuid.UUID, limit int) ([]contracts.FeedbackItem, error) {
-	rows, err := tx.Query(ctx, `SELECT `+fbCols+` FROM notify.feedback f WHERE f.cluster_id = $1 ORDER BY f.created_at, f.id LIMIT $2`, id, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []contracts.FeedbackItem{}
-	for rows.Next() {
-		f, err := scanFeedback(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanFeedback, `SELECT `+fbCols+` FROM notify.feedback f WHERE f.cluster_id = $1 ORDER BY f.created_at, f.id LIMIT $2`, id, limit)
 }
 
 // candidateRow is a report another may join, with its cluster's state.

@@ -35,10 +35,7 @@ func metaOf(r *http.Request) clientMeta {
 
 func (m *Module) publicExperience(w http.ResponseWriter, r *http.Request) error {
 	e, err := m.svc.Experience(r.Context(), chi.URLParam(r, "token"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, e)
+	return httpx.Reply(w, e, err)
 }
 
 func (m *Module) publicEvent(w http.ResponseWriter, r *http.Request) error {
@@ -47,10 +44,7 @@ func (m *Module) publicEvent(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := m.svc.RecordEvent(r.Context(), chi.URLParam(r, "token"), in, metaOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 func (m *Module) publicCheckout(w http.ResponseWriter, r *http.Request) error {
@@ -61,8 +55,5 @@ func (m *Module) publicCheckout(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	res, err := m.svc.Checkout(r.Context(), chi.URLParam(r, "token"), in, metaOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }

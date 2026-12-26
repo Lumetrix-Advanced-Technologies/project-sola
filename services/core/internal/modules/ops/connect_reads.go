@@ -169,10 +169,7 @@ func (m *Module) connectPrivacyReviews(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	list, err := c.OpsPrivacyReviews(r.Context(), r.URL.Query().Get("ref"), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": list})
+	return httpx.Reply(w, httpx.ListOf(list), err)
 }
 
 // connectAllConnections lists connections across workspaces (ids and states only: not audited as a workspace read).
@@ -431,8 +428,5 @@ func (m *Module) tenantAPIKeys(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	keys, err := d.WorkspaceAPIKeys(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": keys})
+	return httpx.Reply(w, httpx.ListOf(keys), err)
 }

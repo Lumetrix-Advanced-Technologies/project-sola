@@ -252,12 +252,10 @@ func (s *service) PullOrders(ctx context.Context, tid, connID uuid.UUID, trigger
 	if err != nil {
 		return s.finish(ctx, r, err, nil)
 	}
-	var cursor string
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		cursor, err = getCursor(ctx, tx, c.ID, "orders")
-		return err
-	}); err != nil {
+	cursor, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (string, error) {
+		return getCursor(ctx, tx, c.ID, "orders")
+	})
+	if err != nil {
 		return s.finish(ctx, r, err, nil)
 	}
 	imported, more := 0, false
@@ -856,12 +854,10 @@ func (s *service) RetryImports(ctx context.Context, tid, connID uuid.UUID) (int,
 	if err := s.gate(ctx, tid, c, commerce.CapOrdersRead, c.Settings.Sync.Orders); err != nil {
 		return 0, err
 	}
-	var failed []OrderLink
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		failed, err = listOrderLinks(ctx, tx, &c.ID, "failed", 100)
-		return err
-	}); err != nil {
+	failed, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]OrderLink, error) {
+		return listOrderLinks(ctx, tx, &c.ID, "failed", 100)
+	})
+	if err != nil {
 		return 0, err
 	}
 	if len(failed) == 0 {
@@ -950,12 +946,10 @@ func (s *service) PushInventory(ctx context.Context, tid, connID uuid.UUID, trig
 			return err
 		}
 	}
-	var links []Link
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		links, err = dirtyLinks(ctx, tx, c.ID, cfg.MaxPushPerMinute)
-		return err
-	}); err != nil {
+	links, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]Link, error) {
+		return dirtyLinks(ctx, tx, c.ID, cfg.MaxPushPerMinute)
+	})
+	if err != nil {
 		return err
 	}
 	if len(links) == 0 {
@@ -1119,12 +1113,10 @@ func (s *service) PushInventory(ctx context.Context, tid, connID uuid.UUID, trig
 			code = "push_refused"
 		}
 		r.itemFailed(t.link.ExternalVariantID, apperr.Unprocessable(code, x.Error))
-		var n int
-		if err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			n, err = linkPushFailed(ctx, tx, t.link.ID, x.Error, x.Permanent, now)
-			return err
-		}); err != nil {
+		n, err := db.TenantWrite(ctx, s.d.DB, tid, func(tx pgx.Tx) (int, error) {
+			return linkPushFailed(ctx, tx, t.link.ID, x.Error, x.Permanent, now)
+		})
+		if err != nil {
 			return s.finish(ctx, r, err, nil)
 		}
 		if (x.Permanent || n >= cfg.PushFailuresBeforeGuard) && !t.link.Paused {
@@ -1746,12 +1738,10 @@ func (s *service) CatchUp(ctx context.Context, tid, connID uuid.UUID, kind strin
 	now := s.now()
 	switch kind {
 	case "fulfillment":
-		var due []OrderLink
-		if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			due, err = dueFulfillments(ctx, tx, connID, now, 50)
-			return err
-		}); err != nil {
+		due, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]OrderLink, error) {
+			return dueFulfillments(ctx, tx, connID, now, 50)
+		})
+		if err != nil {
 			return err
 		}
 		var retryErr error

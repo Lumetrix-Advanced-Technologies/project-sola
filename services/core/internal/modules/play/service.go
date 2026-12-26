@@ -14,8 +14,10 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -23,7 +25,7 @@ import (
 type service struct {
 	d    *module.Deps
 	st   store
-	sign *signer
+	sign *linktoken.Signer
 
 	played   *prometheus.CounterVec
 	issued   *prometheus.CounterVec
@@ -480,13 +482,9 @@ func drawablePrizes(prizes []Prize) (drawable, winnable bool) {
 
 // pauseAll pauses every active campaign of the tenant (ops kill-switch style action).
 func (s *service) pauseAll(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error) {
-	var paused []uuid.UUID
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		paused, err = s.st.pauseAllActive(ctx, tx, s.now())
-		return err
+	return db.TenantWrite(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return s.st.pauseAllActive(ctx, tx, s.now())
 	})
-	return paused, err
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -759,7 +757,7 @@ func (s *service) IssueLink(ctx context.Context, tenantID, campaignID uuid.UUID,
 			} else if ok {
 				tok := s.sign.Token(l.ID, tenantID, l.ExpiresAt)
 				// the token issued, or the same link re-derived after an OWLETLY_LINK_SECRET rotation (BUG-1001)
-				if tokenMatches(tok, l.TokenHash) || s.sign.Derives(tok, l.ID, tenantID, l.ExpiresAt) {
+				if linktoken.Matches(tok, l.TokenHash) || s.sign.Derives(tok, l.ID, tenantID, l.ExpiresAt) {
 					out = IssuedLink{ID: l.ID, CampaignID: campaignID, ContactID: l.ContactID, URL: s.linkURL(cfg, tok), Token: tok,
 						ExpiresAt: l.ExpiresAt, Reused: true}
 					return nil
@@ -768,7 +766,7 @@ func (s *service) IssueLink(ctx context.Context, tenantID, campaignID uuid.UUID,
 		}
 		l := Link{ID: ids.New(), CampaignID: campaignID, ContactID: contactID, ExpiresAt: exp, IssuedVia: via, CreatedBy: by, CreatedAt: now}
 		tok := s.sign.Token(l.ID, tenantID, exp)
-		l.TokenHash = hashToken(tok)
+		l.TokenHash = linktoken.Hash(tok)
 		if err := s.st.insertLink(ctx, tx, tenantID, l); err != nil {
 			return err
 		}
@@ -805,13 +803,9 @@ func (s *service) scheduleTick(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 
 // ListPlays lists plays newest first (fetch limit+1 for the next page).
 func (s *service) ListPlays(ctx context.Context, tenantID uuid.UUID, f playFilter, limit int) ([]Play, error) {
-	var out []Play
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listPlays(ctx, tx, f, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Play, error) {
+		return s.st.listPlays(ctx, tx, f, limit)
 	})
-	return out, err
 }
 
 // RevokeLink invalidates a play link (idempotent): the customer's page answers "link revoked" from then on.
@@ -838,4 +832,9 @@ func (s *service) RevokeLink(ctx context.Context, tenantID, linkID uuid.UUID) (L
 		return s.auditTx(ctx, tx, "play.link.revoked", "play.link", linkID, nil, map[string]any{"campaign_id": l.CampaignID, "contact_id": l.ContactID})
 	})
 	return out, err
+}
+
+// newSigner is the link signer of play's key domain (platform/linktoken, D-056): a checkout or try token never opens a game.
+func newSigner(secret string, previous ...string) *linktoken.Signer {
+	return linktoken.NewSigner("play", secret, previous...)
 }

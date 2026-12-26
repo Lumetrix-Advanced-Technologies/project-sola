@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
@@ -260,12 +261,10 @@ func (s *service) runProcessWebhook(ctx context.Context, j jobs.Job) error {
 	if err := j.Decode(&p); err != nil || p.WebhookID == uuid.Nil {
 		return jobs.Permanent(apperr.BadRequest("invalid_payload", "webhook_id required"))
 	}
-	var w WebhookEvent
-	if err := s.d.DB.InTenantReadTx(ctx, *j.TenantID, func(tx pgx.Tx) error {
-		var err error
-		w, err = getWebhookEvent(ctx, tx, p.WebhookID)
-		return err
-	}); err != nil {
+	w, err := db.TenantRead(ctx, s.d.DB, *j.TenantID, func(tx pgx.Tx) (WebhookEvent, error) {
+		return getWebhookEvent(ctx, tx, p.WebhookID)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -274,7 +273,7 @@ func (s *service) runProcessWebhook(ctx context.Context, j jobs.Job) error {
 	if w.Status == "processed" || w.Status == hookIgnored {
 		return nil
 	}
-	_, err := s.replayWebhook(ctx, *j.TenantID, w)
+	_, err = s.replayWebhook(ctx, *j.TenantID, w)
 	if err != nil && payment.IsRetryable(err) {
 		return jobs.RetryAfter(err, 30*time.Second)
 	}

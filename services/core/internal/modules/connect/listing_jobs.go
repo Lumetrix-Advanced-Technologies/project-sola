@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -239,13 +240,9 @@ func (s *service) finishListingJob(ctx context.Context, tid, id uuid.UUID, statu
 }
 
 func (s *service) getListingJob(ctx context.Context, tid, id uuid.UUID) (ListingJob, error) {
-	var j ListingJob
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		j, err = scanListingJob(tx.QueryRow(ctx, `SELECT `+listingJobCols+` FROM connect.listing_jobs WHERE id=$1`, id))
-		return err
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (ListingJob, error) {
+		return scanListingJob(tx.QueryRow(ctx, `SELECT `+listingJobCols+` FROM connect.listing_jobs WHERE id=$1`, id))
 	})
-	return j, err
 }
 
 func (s *service) listListingJobs(ctx context.Context, tid uuid.UUID, status string) ([]ListingJob, error) {
@@ -283,10 +280,7 @@ func (m *Module) listListingJobs(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid status", apperr.Field("status", "invalid", "queued, running, succeeded, partial or failed"))
 	}
 	v, err := m.svc.listListingJobs(r.Context(), tid, st)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }
 
 func (m *Module) getListingJobRoute(w http.ResponseWriter, r *http.Request) error {
@@ -299,8 +293,5 @@ func (m *Module) getListingJobRoute(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	j, err := m.svc.getListingJob(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, j)
+	return httpx.Reply(w, j, err)
 }

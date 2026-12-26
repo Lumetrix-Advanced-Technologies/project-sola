@@ -18,6 +18,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -178,12 +179,10 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}()
 	details["public_replies_supported"] = public
 
-	var h healthCounts
-	if err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		var err error
-		h, err = s.st.healthCounts(ctx, tx, s.now().Add(-10*time.Minute))
-		return err
-	}); err != nil {
+	h, err := db.TenantRead(ctx, s.d.DB, routingScope, func(tx pgx.Tx) (healthCounts, error) {
+		return s.st.healthCounts(ctx, tx, s.now().Add(-10*time.Minute))
+	})
+	if err != nil {
 		details["db_error"] = apperr.From(err).Code
 		return module.Health{Status: module.HealthDown, Details: details}
 	}

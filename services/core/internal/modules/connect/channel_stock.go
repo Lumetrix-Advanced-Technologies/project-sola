@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -97,13 +98,11 @@ func (s *service) RefreshChannelStock(ctx context.Context, tid, connID uuid.UUID
 	if err := s.liveRead(ctx, tid, c); err != nil {
 		return ChannelLocation{}, err
 	}
-	var links []Link
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		links, err = collectLinks(tx.Query(ctx, `SELECT `+linkCols+` FROM connect.listing_links WHERE connection_id=$1 AND channel_held
-			ORDER BY id LIMIT 500`, connID))
-		return err
-	}); err != nil {
+	links, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]Link, error) {
+		return collectLinks(tx.Query(ctx, `SELECT `+linkCols+` FROM connect.listing_links WHERE connection_id=$1 AND channel_held
+		ORDER BY id LIMIT 500`, connID))
+	})
+	if err != nil {
 		return ChannelLocation{}, err
 	}
 	if len(links) > 0 {
@@ -244,10 +243,7 @@ func (m *Module) getChannelStock(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.ChannelStock(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) refreshChannelStock(w http.ResponseWriter, r *http.Request) error {
@@ -260,10 +256,7 @@ func (m *Module) refreshChannelStock(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	v, err := m.svc.RefreshChannelStock(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) putChannelStock(w http.ResponseWriter, r *http.Request) error {
@@ -283,10 +276,7 @@ func (m *Module) putChannelStock(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.CorrectChannelStock(r.Context(), tid, id, in.Qty, in.Reason)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) channelStockHistory(w http.ResponseWriter, r *http.Request) error {
@@ -299,8 +289,5 @@ func (m *Module) channelStockHistory(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	v, err := m.svc.ChannelStockHistory(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }

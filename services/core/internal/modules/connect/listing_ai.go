@@ -842,10 +842,7 @@ func (m *Module) getListingDraft(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.GetDraft(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) patchListingDraft(w http.ResponseWriter, r *http.Request) error {
@@ -862,10 +859,7 @@ func (m *Module) patchListingDraft(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	v, err := m.svc.EditDraft(r.Context(), tid, id, in, audit.ActorFrom(r.Context()).String(), signedInPerson(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) setDraftStatus(to string) func(http.ResponseWriter, *http.Request) error {
@@ -879,10 +873,7 @@ func (m *Module) setDraftStatus(to string) func(http.ResponseWriter, *http.Reque
 			return err
 		}
 		v, err := m.svc.SetDraftStatus(r.Context(), tid, id, to, audit.ActorFrom(r.Context()).String())
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, v)
+		return httpx.Reply(w, v, err)
 	}
 }
 
@@ -904,8 +895,5 @@ func (m *Module) publishListingDraft(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	v, err := m.svc.PublishDraft(r.Context(), tid, id, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -614,13 +615,9 @@ func (s *service) balance(ctx context.Context, tenantID uuid.UUID) (contracts.To
 	}
 	op := tokenOp{cfg: cfg, now: s.clock(ctx)}
 	op.mode, _ = s.tokenMode(ctx, tenantID, cfg.Tokens)
-	var b contracts.TokenBalance
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		b, err = s.balanceTx(ctx, tx, tenantID, op)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (contracts.TokenBalance, error) {
+		return s.balanceTx(ctx, tx, tenantID, op)
 	})
-	return b, err
 }
 
 // --- reservations -------------------------------------------------------------------------------------------------------

@@ -348,13 +348,9 @@ func (s *service) listRegisters(ctx context.Context, tenantID uuid.UUID, branchI
 	if err != nil {
 		return nil, err
 	}
-	var out []Register
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listRegisters(ctx, tx, scope, archived)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Register, error) {
+		return s.st.listRegisters(ctx, tx, scope, archived)
 	})
-	return out, err
 }
 
 // --- sessions -------------------------------------------------------------------------------------------------------
@@ -427,13 +423,9 @@ func (s *service) listSessions(ctx context.Context, tenantID uuid.UUID, branchID
 	if status != "" && status != SessionOpen && status != SessionClosed {
 		return nil, fieldErr("status", "invalid", "open or closed")
 	}
-	var out []Session
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listSessions(ctx, tx, sessionFilter{BranchIDs: scope, RegisterID: registerID, Status: status, Limit: limit})
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Session, error) {
+		return s.st.listSessions(ctx, tx, sessionFilter{BranchIDs: scope, RegisterID: registerID, Status: status, Limit: limit})
 	})
-	return out, err
 }
 
 // CloseInput is POST /v1/pos/sessions/{id}/close: the cash counted in the till.
@@ -687,13 +679,9 @@ func (s *service) listMovements(ctx context.Context, tenantID, sessionID uuid.UU
 	if _, err := s.getSession(ctx, tenantID, sessionID); err != nil {
 		return nil, err
 	}
-	var out []CashMovement
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listMovements(ctx, tx, sessionID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]CashMovement, error) {
+		return s.st.listMovements(ctx, tx, sessionID)
 	})
-	return out, err
 }
 
 // --- report ---------------------------------------------------------------------------------------------------------

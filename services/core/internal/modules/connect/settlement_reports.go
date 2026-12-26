@@ -524,12 +524,10 @@ func (s *service) ResolveReconciliation(ctx context.Context, tid, id uuid.UUID, 
 	default:
 		return ReconciliationItem{}, apperr.Invalid("invalid decision", apperr.Field("decision", "invalid", "accept, ignore or retry"))
 	}
-	var x ReconciliationItem
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		x, err = scanRecon(tx.QueryRow(ctx, `SELECT `+reconCols+` FROM connect.reconciliation_items WHERE id=$1`, id))
-		return err
-	}); err != nil {
+	x, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (ReconciliationItem, error) {
+		return scanRecon(tx.QueryRow(ctx, `SELECT `+reconCols+` FROM connect.reconciliation_items WHERE id=$1`, id))
+	})
+	if err != nil {
 		return ReconciliationItem{}, err
 	}
 	if x.Status != reconOpen {
@@ -942,10 +940,7 @@ func (m *Module) listSettlementImports(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	v, err := m.svc.ListSettlementImports(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }
 
 func (m *Module) rerunSettlement(w http.ResponseWriter, r *http.Request) error {
@@ -984,10 +979,7 @@ func (m *Module) listReconciliation(w http.ResponseWriter, r *http.Request) erro
 		return apperr.Invalid("invalid status", apperr.Field("status", "invalid", "open, accepted, ignored or resolved"))
 	}
 	v, err := m.svc.ListReconciliation(r.Context(), tid, conn, st)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }
 
 func (m *Module) resolveReconciliation(decision string) func(w http.ResponseWriter, r *http.Request) error {
@@ -1009,9 +1001,6 @@ func (m *Module) resolveReconciliation(decision string) func(w http.ResponseWrit
 			}
 		}
 		v, err := m.svc.ResolveReconciliation(r.Context(), tid, id, decision, in.Note)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, v)
+		return httpx.Reply(w, v, err)
 	}
 }

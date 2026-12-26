@@ -165,15 +165,7 @@ func (s *service) trainingConsentView(ctx context.Context, tenantID uuid.UUID) (
 }
 
 func (m *Module) getTrainingConsent(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.trainingConsentView(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.trainingConsentView)
 }
 
 // putTrainingConsent is the owner's opt-in or opt-out (a person with the owner role; never an API key or an agent).
@@ -229,8 +221,5 @@ func (m *Module) putTrainingConsent(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	v, err := m.svc.trainingConsentView(ctx, tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

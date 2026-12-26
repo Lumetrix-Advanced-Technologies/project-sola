@@ -199,10 +199,7 @@ func (m *Module) listSessionComments(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	list, err := m.svc.ListComments(r.Context(), tid, f, after, limit+1, order != "asc")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(list, limit, func(c Comment) any { return cursorOf(c.CreatedAt, c.ID) }))
+	return httpx.ReplyPage(w, list, limit, err, func(c Comment) any { return cursorOf(c.CreatedAt, c.ID) })
 }
 
 func (m *Module) getComment(w http.ResponseWriter, r *http.Request) error {

@@ -281,3 +281,36 @@ func TestReplyAndDone(t *testing.T) {
 		t.Fatalf("Done: %d", w.Code)
 	}
 }
+
+func TestAfter(t *testing.T) {
+	if c, err := After[posCursor](""); err != nil || c != nil {
+		t.Fatalf("no cursor: %v %v", c, err)
+	}
+	if c, err := After[posCursor](EncodeCursor(posCursor{N: 4})); err != nil || c == nil || c.N != 4 {
+		t.Fatalf("cursor: %v %v", c, err)
+	}
+	if _, err := After[posCursor]("!!"); !apperr.HasCode(err, "invalid_cursor") {
+		t.Fatalf("malformed: %v", err)
+	}
+}
+
+func TestReplyPage(t *testing.T) {
+	key := func(i int) posCursor { return posCursor{N: i} }
+	w := httptest.NewRecorder()
+	_ = ReplyPage(w, []int{1, 2, 3}, 2, nil, key)
+	wantJSON(t, w, 200, `{"data":[1,2],"next_cursor":"`+EncodeCursor(posCursor{N: 2})+`"}`)
+	w = httptest.NewRecorder()
+	_ = ReplyPage(w, []int(nil), 2, nil, key)
+	wantJSON(t, w, 200, `{"data":[],"next_cursor":null}`)
+	boom := errors.New("boom")
+	w = httptest.NewRecorder()
+	if err := ReplyPage(w, []int{1}, 2, boom, key); err != boom || w.Body.Len() != 0 {
+		t.Fatalf("ReplyPage with an error wrote %q (%v)", w.Body.String(), err)
+	}
+}
+
+func TestCreatedUnless(t *testing.T) {
+	if CreatedUnless(false) != http.StatusCreated || CreatedUnless(true) != http.StatusOK {
+		t.Fatalf("CreatedUnless: %d %d", CreatedUnless(false), CreatedUnless(true))
+	}
+}

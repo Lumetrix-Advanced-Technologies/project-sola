@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // vouchersPort is play's implementation of contracts.Vouchers. Every method joins the caller's
@@ -179,12 +180,10 @@ func (p vouchersPort) GetVoucher(ctx context.Context, tenantID, voucherID uuid.U
 func (p vouchersPort) ContactVouchers(ctx context.Context, tenantID, contactID uuid.UUID) ([]contracts.VoucherInfo, error) {
 	s := p.s
 	now := s.now()
-	var vs []Voucher
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		vs, err = s.st.activeVouchersOfContact(ctx, tx, contactID, now)
-		return err
-	}); err != nil {
+	vs, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Voucher, error) {
+		return s.st.activeVouchersOfContact(ctx, tx, contactID, now)
+	})
+	if err != nil {
 		return nil, err
 	}
 	out := make([]contracts.VoucherInfo, 0, len(vs))
@@ -210,12 +209,10 @@ func (p vouchersPort) IssueGameLink(ctx context.Context, tenantID uuid.UUID, in 
 // ActiveCampaigns implements contracts.Vouchers: live campaigns whose game kind is switched on.
 func (p vouchersPort) ActiveCampaigns(ctx context.Context, tenantID uuid.UUID) ([]contracts.GameCampaign, error) {
 	s := p.s
-	var cs []Campaign
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		cs, err = s.st.activeCampaigns(ctx, tx)
-		return err
-	}); err != nil {
+	cs, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Campaign, error) {
+		return s.st.activeCampaigns(ctx, tx)
+	})
+	if err != nil {
 		return nil, err
 	}
 	now := s.now()
@@ -240,13 +237,9 @@ func (s *service) ListVouchers(ctx context.Context, tenantID uuid.UUID, f vouche
 	}
 	f.Code = NormalizeCode(f.Code)
 	now := s.now()
-	var out []Voucher
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listVouchers(ctx, tx, f, now, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Voucher, error) {
+		return s.st.listVouchers(ctx, tx, f, now, limit)
 	})
-	return out, err
 }
 
 // GetVoucherAdmin returns one voucher for staff.

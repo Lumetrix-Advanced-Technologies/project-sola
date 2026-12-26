@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -187,12 +188,10 @@ func (s *service) storeHook(ctx context.Context, tid, cid uuid.UUID, ev commerce
 
 // ProcessWebhook acts on one inbox row (job; replay action).
 func (s *service) ProcessWebhook(ctx context.Context, tid, inboxID uuid.UUID, lastAttempt bool) error {
-	var w WebhookRow
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		w, err = getInbox(ctx, tx, inboxID)
-		return err
-	}); err != nil {
+	w, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (WebhookRow, error) {
+		return getInbox(ctx, tx, inboxID)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
@@ -163,20 +164,7 @@ func (store) listBroadcasts(ctx context.Context, tx pgx.Tx, status string, after
 		args = append(args, *afterAt, afterID)
 	}
 	q += ` ORDER BY created_at DESC, id DESC LIMIT $2`
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Broadcast
-	for rows.Next() {
-		b, err := scanBroadcast(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanBroadcast, q, args...)
 }
 
 func (store) insertRecipients(ctx context.Context, tx pgx.Tx, tid, broadcastID uuid.UUID, contacts []uuid.UUID, at time.Time) (int, error) {
@@ -201,21 +189,8 @@ func scanRecipient(row pgx.Row) (Recipient, error) {
 }
 
 func (store) pendingRecipients(ctx context.Context, tx pgx.Tx, broadcastID uuid.UUID, limit int) ([]Recipient, error) {
-	rows, err := tx.Query(ctx, `SELECT `+rcCols+` FROM closer.broadcast_recipients WHERE broadcast_id = $1 AND status = 'pending'
+	return db.All(ctx, tx, scanRecipient, `SELECT `+rcCols+` FROM closer.broadcast_recipients WHERE broadcast_id = $1 AND status = 'pending'
 		ORDER BY created_at, id LIMIT $2`, broadcastID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Recipient
-	for rows.Next() {
-		r, err := scanRecipient(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 func (store) listRecipients(ctx context.Context, tx pgx.Tx, broadcastID uuid.UUID, status string, afterAt *time.Time, afterID uuid.UUID, limit int) ([]Recipient, error) {
@@ -226,20 +201,7 @@ func (store) listRecipients(ctx context.Context, tx pgx.Tx, broadcastID uuid.UUI
 		args = append(args, *afterAt, afterID)
 	}
 	q += ` ORDER BY created_at, id LIMIT $3`
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Recipient
-	for rows.Next() {
-		r, err := scanRecipient(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanRecipient, q, args...)
 }
 
 func (store) setRecipient(ctx context.Context, tx pgx.Tx, r Recipient) error {
@@ -405,13 +367,9 @@ func (s *service) GetBroadcast(ctx context.Context, tid, id uuid.UUID) (Broadcas
 
 // ListBroadcasts returns broadcasts newest first.
 func (s *service) ListBroadcasts(ctx context.Context, tid uuid.UUID, status string, afterAt *time.Time, afterID uuid.UUID, limit int) ([]Broadcast, error) {
-	var out []Broadcast
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listBroadcasts(ctx, tx, status, afterAt, afterID, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]Broadcast, error) {
+		return s.st.listBroadcasts(ctx, tx, status, afterAt, afterID, limit)
 	})
-	return out, err
 }
 
 // UpdateBroadcast edits a draft or scheduled broadcast.
@@ -639,12 +597,10 @@ func (s *service) RunBroadcastBatch(ctx context.Context, tid, id uuid.UUID, batc
 	if err != nil {
 		return 0, err
 	}
-	var b Broadcast
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		b, err = s.st.getBroadcast(ctx, tx, id, false)
-		return err
-	}); err != nil {
+	b, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (Broadcast, error) {
+		return s.st.getBroadcast(ctx, tx, id, false)
+	})
+	if err != nil {
 		return 0, err
 	}
 	switch b.Status {
@@ -681,12 +637,10 @@ func (s *service) RunBroadcastBatch(ctx context.Context, tid, id uuid.UUID, batc
 			return 0, err
 		}
 	}
-	var pending []Recipient
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		pending, err = s.st.pendingRecipients(ctx, tx, id, cfg.BroadcastBatchSize)
-		return err
-	}); err != nil {
+	pending, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]Recipient, error) {
+		return s.st.pendingRecipients(ctx, tx, id, cfg.BroadcastBatchSize)
+	})
+	if err != nil {
 		return 0, err
 	}
 	for _, r := range pending {

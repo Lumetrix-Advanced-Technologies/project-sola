@@ -2,6 +2,7 @@ package sales
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -181,35 +182,15 @@ func decodeOptional(r *http.Request, dst any) error {
 // --- orders -----------------------------------------------------------------------------
 
 func (m *Module) createOrder(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in CreateOrderInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	o, err := m.svc.create(r.Context(), tid, in.toCreate())
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, o)
+	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in CreateOrderInput) (Order, error) {
+		return m.svc.create(ctx, tid, in.toCreate())
+	})
 }
 
 func (m *Module) quote(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in CreateOrderInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	o, err := m.svc.quote(r.Context(), tid, in.toCreate())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.Apply(w, r, http.StatusOK, func(ctx context.Context, tid uuid.UUID, in CreateOrderInput) (Order, error) {
+		return m.svc.quote(ctx, tid, in.toCreate())
+	})
 }
 
 // parseDateParam accepts a business date (YYYY-MM-DD, a day of loc: the workspace's zone, BUG-1043) or RFC 3339.
@@ -278,35 +259,15 @@ func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
 	if f.To, err = parseDateParam(r, "to", true, loc); err != nil {
 		return err
 	}
-	var after orderCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
+	if f.After, err = httpx.After[orderCursor](cursor); err != nil {
 		return err
-	}
-	if has {
-		f.After = &after
 	}
 	rows, err := m.svc.list(r.Context(), tid, f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(o Order) any { return orderCursor{At: o.CreatedAt, ID: o.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(o Order) orderCursor { return orderCursor{At: o.CreatedAt, ID: o.ID} })
 }
 
 func (m *Module) getOrder(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	o, err := m.svc.get(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.CallID(w, r, m.svc.get)
 }
 
 func (m *Module) getOrderByNumber(w http.ResponseWriter, r *http.Request) error {
@@ -319,53 +280,22 @@ func (m *Module) getOrderByNumber(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	o, err = m.svc.get(r.Context(), tid, o.ID) // with history
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.Reply(w, o, err)
 }
 
 func (m *Module) updateOrder(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	var in UpdateOrderInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	o, err := m.svc.update(r.Context(), tid, id, orderPatch{Customer: in.Customer, ShippingAddress: in.ShippingAddress,
-		Notes: in.Notes, DiscountMinor: in.DiscountMinor, DeliveryOverride: in.DeliveryChargeOverrideMinor,
-		ClearDeliveryOverr: in.ClearDeliveryOverride, VoucherCode: in.VoucherCode, PaymentMethod: in.PaymentMethod,
-		Channel: in.Channel, DeliveryMethod: in.DeliveryMethod, Reason: in.Reason, ExpectedVersion: in.Version})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.ApplyID(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in UpdateOrderInput) (Order, error) {
+		return m.svc.update(ctx, tid, id, orderPatch{Customer: in.Customer, ShippingAddress: in.ShippingAddress,
+			Notes: in.Notes, DiscountMinor: in.DiscountMinor, DeliveryOverride: in.DeliveryChargeOverrideMinor,
+			ClearDeliveryOverr: in.ClearDeliveryOverride, VoucherCode: in.VoucherCode, PaymentMethod: in.PaymentMethod,
+			Channel: in.Channel, DeliveryMethod: in.DeliveryMethod, Reason: in.Reason, ExpectedVersion: in.Version})
+	})
 }
 
 func (m *Module) replaceLines(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	var in ReplaceLinesInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	o, err := m.svc.updateLines(r.Context(), tid, id, toLineRequests(in.Lines, ""), in.Version)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.ApplyID(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in ReplaceLinesInput) (Order, error) {
+		return m.svc.updateLines(ctx, tid, id, toLineRequests(in.Lines, ""), in.Version)
+	})
 }
 
 func (m *Module) confirmOrder(w http.ResponseWriter, r *http.Request) error {
@@ -377,11 +307,7 @@ func (m *Module) cancelOrder(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) moveTo(w http.ResponseWriter, r *http.Request, to contracts.OrderStatus, defReason string) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -390,73 +316,32 @@ func (m *Module) moveTo(w http.ResponseWriter, r *http.Request, to contracts.Ord
 		return err
 	}
 	o, err := m.svc.transition(r.Context(), tid, id, to, orDefault(in.Reason, defReason), transitionOpts{Expected: in.Version, Merchant: true})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.Reply(w, o, err)
 }
 
 func (m *Module) transitionOrder(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	var in TransitionInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	if in.To == "" {
-		return fieldErr("to", "required", "target status is required")
-	}
-	o, err := m.svc.transition(r.Context(), tid, id, in.To, in.Reason, transitionOpts{Expected: in.Version,
-		Courier: in.Courier, TrackingID: in.TrackingID, Merchant: true})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.ApplyID(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in TransitionInput) (Order, error) {
+		if in.To == "" {
+			return Order{}, fieldErr("to", "required", "target status is required")
+		}
+		return m.svc.transition(ctx, tid, id, in.To, in.Reason, transitionOpts{Expected: in.Version,
+			Courier: in.Courier, TrackingID: in.TrackingID, Merchant: true})
+	})
 }
 
 func (m *Module) attachTracking(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	var in TrackingInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	o, err := m.svc.attachTracking(r.Context(), tid, id, in.Courier, in.TrackingID, true)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.ApplyID(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in TrackingInput) (Order, error) {
+		return m.svc.attachTracking(ctx, tid, id, in.Courier, in.TrackingID, true)
+	})
 }
 
 func (m *Module) recalculateOrder(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	if _, err := m.svc.recalculate(r.Context(), tid, id); err != nil {
-		return err
-	}
-	o, err := m.svc.get(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Order, error) {
+		if _, err := m.svc.recalculate(ctx, tid, id); err != nil {
+			return Order{}, err
+		}
+		return m.svc.get(ctx, tid, id)
+	})
 }
 
 // --- returns ------------------------------------------------------------------------------
@@ -480,19 +365,7 @@ type ReturnActionInput struct {
 }
 
 func (m *Module) createReturn(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in CreateReturnInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	ret, err := m.svc.createReturn(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, ret)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.createReturn)
 }
 
 func (m *Module) listReturns(w http.ResponseWriter, r *http.Request) error {
@@ -513,63 +386,23 @@ func (m *Module) listReturns(w http.ResponseWriter, r *http.Request) error {
 	if f.OrderID, err = httpx.QueryUUID(r, "order_id"); err != nil {
 		return err
 	}
-	var after orderCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
+	if f.After, err = httpx.After[orderCursor](cursor); err != nil {
 		return err
-	}
-	if has {
-		f.After = &after
 	}
 	rows, err := m.svc.listReturns(r.Context(), tid, f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(x Return) any { return orderCursor{At: x.CreatedAt, ID: x.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(x Return) orderCursor { return orderCursor{At: x.CreatedAt, ID: x.ID} })
 }
 
 func (m *Module) getReturn(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	ret, err := m.svc.getReturn(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, ret)
+	return httpx.CallID(w, r, m.svc.getReturn)
 }
 
 func (m *Module) updateReturn(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	var in returnPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	ret, err := m.svc.updateReturn(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, ret)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.updateReturn)
 }
 
 func (m *Module) returnAction(w http.ResponseWriter, r *http.Request, fn func(tid, id uuid.UUID, in ReturnActionInput) (Return, error)) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -578,10 +411,7 @@ func (m *Module) returnAction(w http.ResponseWriter, r *http.Request, fn func(ti
 		return err
 	}
 	ret, err := fn(tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, ret)
+	return httpx.Reply(w, ret, err)
 }
 
 func (m *Module) receiveReturn(w http.ResponseWriter, r *http.Request) error {
@@ -614,10 +444,7 @@ func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	st, err := m.svc.stats(r.Context(), tid, branchID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 // Meta is GET /v1/sales/meta: what the console needs to render order screens.
@@ -734,8 +561,5 @@ func (m *Module) putShipping(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.UpdateShippingSettings(r.Context(), tid, patch)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }

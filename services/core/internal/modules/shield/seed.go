@@ -242,12 +242,10 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, cfg Setting
 	aq := AssessAddress(o.ShippingAddress, o.Notes, "")
 	in.Q = aq.Q
 	providers := map[string]any{}
-	var cached map[string]cachedHistory
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		cached, err = s.st.cachedHistories(ctx, tx, s.phoneKey(e164))
-		return err
-	}); err != nil {
+	cached, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (map[string]cachedHistory, error) {
+		return s.st.cachedHistories(ctx, tx, s.phoneKey(e164))
+	})
+	if err != nil {
 		return false, err
 	}
 	if s.d.Integr != nil && s.d.Integr.Simulated() {
@@ -267,13 +265,11 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, cfg Setting
 			}
 		}
 	}
-	var net networkSignals
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		net, err = s.st.netSignals(ctx, tx, signalQuery{PhoneHMAC: phone, Requester: contributorKey(s.d.Config.PIIPepper, tenantID),
+	net, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (networkSignals, error) {
+		return s.st.netSignals(ctx, tx, signalQuery{PhoneHMAC: phone, Requester: contributorKey(s.d.Config.PIIPepper, tenantID),
 			AsOf: placed, ExcludeOrder: orderKey(s.d.Config.PIIPepper, o.ID), Participation: true}, cfg)
-		return err
-	}); err != nil {
+	})
+	if err != nil {
 		return false, err
 	}
 	in.DnetW, in.RnetW, in.B, in.V = net.DnetW, net.RnetW, net.BTotal, net.VOther

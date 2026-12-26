@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // bKash IPN subscriptions (review of BUG-0501). bKash's support sets IPN up for the merchant's wallet with the listener
@@ -77,21 +78,8 @@ func putIPN(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, r ipnSubscriptio
 
 // ipnRows lists the workspace's subscription confirmations of provider, newest first.
 func ipnRows(ctx context.Context, tx pgx.Tx, provider string) ([]ipnSubscription, error) {
-	rows, err := tx.Query(ctx, `SELECT `+ipnCols+` FROM payments.ipn_subscriptions WHERE provider = $1
+	return db.All(ctx, tx, scanIPN, `SELECT `+ipnCols+` FROM payments.ipn_subscriptions WHERE provider = $1
 		ORDER BY updated_at DESC, id DESC LIMIT 20`, provider)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ipnSubscription
-	for rows.Next() {
-		r, err := scanIPN(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 // isSNSSubscription reports whether a webhook body is an SNS subscription confirmation and for which topic (routing only:

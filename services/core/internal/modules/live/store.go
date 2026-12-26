@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -134,20 +135,7 @@ func (store) listSessions(ctx context.Context, tx pgx.Tx, f sessionFilter, after
 	}
 	args = append(args, limit)
 	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Session
-	for rows.Next() {
-		s, err := scanSession(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanSession, q, args...)
 }
 
 func (store) sessionCounts(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]*SessionCounts, error) {
@@ -200,21 +188,11 @@ func (store) sessionHasComments(ctx context.Context, tx pgx.Tx, id uuid.UUID) (b
 // ---- code mappings (featured products) --------------------------------------------------------
 
 func (store) listMappings(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) ([]Featured, error) {
-	rows, err := tx.Query(ctx, `SELECT code, product_id, sku, name, live_price_minor, currency, max_per_customer, position
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (f Featured, err error) {
+		err = row.Scan(&f.Code, &f.ProductID, &f.SKU, &f.Name, &f.LivePriceMinor, &f.Currency, &f.MaxPerCustomer, &f.Position)
+		return f, err
+	}, `SELECT code, product_id, sku, name, live_price_minor, currency, max_per_customer, position
 		FROM live.code_mappings WHERE session_id = $1 ORDER BY position, code`, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Featured{}
-	for rows.Next() {
-		var f Featured
-		if err := rows.Scan(&f.Code, &f.ProductID, &f.SKU, &f.Name, &f.LivePriceMinor, &f.Currency, &f.MaxPerCustomer, &f.Position); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
 }
 
 // mappingsFor loads the featured products of several sessions (session list).
@@ -582,37 +560,11 @@ func (store) dueClaims(ctx context.Context, tx pgx.Tx, cutoff time.Time, session
 	}
 	args = append(args, limit)
 	q += fmt.Sprintf(` ORDER BY expires_at LIMIT $%d`, len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, db.Column[uuid.UUID], q, args...)
 }
 
 func (store) lockedClaimIDs(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT id FROM live.claims WHERE session_id = $1 AND status = 'locked' ORDER BY created_at`, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT id FROM live.claims WHERE session_id = $1 AND status = 'locked' ORDER BY created_at`, sessionID)
 }
 
 // claimsOfOrder returns the claims converted into an order (FOR UPDATE).
@@ -674,38 +626,15 @@ type route struct {
 }
 
 func (store) routeLookup(ctx context.Context, tx pgx.Tx, platform string, keys []string) ([]route, error) {
-	rows, err := tx.Query(ctx, `SELECT video_key, tenant_id, session_id FROM live.route_lookup($1, $2)`, platform, keys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []route
-	for rows.Next() {
-		var r route
-		if err := rows.Scan(&r.Key, &r.TenantID, &r.SessionID); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, func(row pgx.Row) (r route, err error) {
+		err = row.Scan(&r.Key, &r.TenantID, &r.SessionID)
+		return r, err
+	}, `SELECT video_key, tenant_id, session_id FROM live.route_lookup($1, $2)`, platform, keys)
 }
 
 // dueClaimTenants lists tenants with locked claims expired before cutoff (SECURITY DEFINER, ids only).
 func (store) dueClaimTenants(ctx context.Context, tx pgx.Tx, cutoff time.Time, limit int) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT tenant_id FROM live.due_claim_tenants($1, $2)`, cutoff, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM live.due_claim_tenants($1, $2)`, cutoff, limit)
 }
 
 type healthCounts struct {

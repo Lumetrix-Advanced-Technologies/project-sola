@@ -14,6 +14,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -338,20 +339,7 @@ func (store) listOrders(ctx context.Context, tx pgx.Tx, f orderFilter) ([]Order,
 	}
 	args = append(args, limit)
 	q += fmt.Sprintf(" ORDER BY o.created_at DESC, o.id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Order
-	for rows.Next() {
-		o, err := scanOrder(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanOrder, q, args...)
 }
 
 // --- lines -------------------------------------------------------------------------------
@@ -751,24 +739,11 @@ func (store) returnedQty(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (map
 // staleOrders returns ids of orders eligible for auto-cancel (no money paid).
 func (store) staleOrders(ctx context.Context, tx pgx.Tx, statuses []string, confirmedBefore time.Time,
 	draftsBefore *time.Time, limit int) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT id FROM sales.orders
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT id FROM sales.orders
 		WHERE paid_minor = 0 AND (
 		  (status = ANY($1) AND confirmed_at < $2)
 		  OR ($3::timestamptz IS NOT NULL AND status = 'draft' AND created_at < $3::timestamptz))
 		ORDER BY created_at LIMIT $4`, statuses, confirmedBefore, draftsBefore, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 // hasUnverified reports whether any order could still become stale (keeps the hourly sweep chain alive).
@@ -780,20 +755,7 @@ func (store) hasOpenForSweep(ctx context.Context, tx pgx.Tx) (bool, error) {
 }
 
 func (store) ordersByReservationRef(ctx context.Context, tx pgx.Tx, ref string) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT id FROM sales.orders WHERE reservation_ref = $1`, ref)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT id FROM sales.orders WHERE reservation_ref = $1`, ref)
 }
 
 // peerModuleEnabled reports whether another module is enabled for the tenant,
@@ -824,20 +786,7 @@ func (store) setPeerModule(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m
 
 // ordersOfContact returns the ids of a contact's orders (oldest first).
 func (store) ordersOfContact(ctx context.Context, tx pgx.Tx, contactID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT id FROM sales.orders WHERE contact_id = $1 ORDER BY created_at, id`, contactID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT id FROM sales.orders WHERE contact_id = $1 ORDER BY created_at, id`, contactID)
 }
 
 // erasePIIText blanks the free-text fields of an order's lines and returns

@@ -307,15 +307,7 @@ func (s *service) completeLink(ctx context.Context, q map[string]string) (string
 }
 
 func (m *Module) linkStripe(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.LinkStripe(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Call(w, r, m.svc.LinkStripe)
 }
 
 func (m *Module) publicStripeOAuth(w http.ResponseWriter, r *http.Request) error {

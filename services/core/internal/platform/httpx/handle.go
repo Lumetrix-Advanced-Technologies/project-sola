@@ -156,12 +156,38 @@ func PageAfter[C any](r *http.Request) (limit int, after *C, err error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	after, err = After[C](cursor)
+	return limit, after, err
+}
+
+// After decodes a ?cursor= that PageParams read into a C: nil when there is none (the first page), 400
+// invalid_cursor when it is malformed. It is for a list that reads its filter between the page parameters and the
+// cursor, the order its handler had before the kit: `if f.After, err = httpx.After[pageKey](cursor); err != nil`.
+func After[C any](cursor string) (*C, error) {
 	var c C
 	has, err := DecodeCursor(cursor, &c)
 	if err != nil || !has {
-		return limit, nil, err
+		return nil, err
 	}
-	return limit, &c, nil
+	return &c, nil
+}
+
+// ReplyPage answers one keyset page of rows fetched with LIMIT limit+1 (NewPage: next_cursor is cursorOf the last
+// row kept), or returns err.
+func ReplyPage[T, C any](w http.ResponseWriter, rows []T, limit int, err error, cursorOf func(T) C) error {
+	if err != nil {
+		return err
+	}
+	return OK(w, NewPage(rows, limit, func(t T) any { return cursorOf(t) }))
+}
+
+// CreatedUnless is the status of a create that an idempotency key may replay: 200 when replayed (the record an
+// earlier request with the same key made), 201 Created otherwise.
+func CreatedUnless(replayed bool) int {
+	if replayed {
+		return http.StatusOK
+	}
+	return http.StatusCreated
 }
 
 // ListPage answers one keyset page: fn fetches up to n = limit+1 items after the cursor's position (the extra one
@@ -176,8 +202,5 @@ func ListPage[C, T any](w http.ResponseWriter, r *http.Request, fn func(ctx cont
 		return err
 	}
 	rows, err := fn(r.Context(), tid, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return OK(w, NewPage(rows, limit, func(t T) any { return cursorOf(t) }))
+	return ReplyPage(w, rows, limit, err, cursorOf)
 }

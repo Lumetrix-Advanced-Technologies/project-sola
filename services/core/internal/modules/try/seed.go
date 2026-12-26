@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -354,7 +355,7 @@ func (m *Module) seedLink(ctx context.Context, d *module.Deps, tenantID uuid.UUI
 			if spec.active && cur.StateAt(now) != LinkActive {
 				expires := now.Add(seedActiveTTL).Truncate(time.Second)
 				token := m.svc.sign.Token(id, tenantID, expires)
-				if err := m.svc.st.renewLink(ctx, tx, id, expires, hashToken(token), now); err != nil {
+				if err := m.svc.st.renewLink(ctx, tx, id, expires, linktoken.Hash(token), now); err != nil {
 					return err
 				}
 				cur.ExpiresAt = expires
@@ -376,7 +377,7 @@ func (m *Module) seedLink(ctx context.Context, d *module.Deps, tenantID uuid.UUI
 		expires := created.Add(ttl).Truncate(time.Second)
 		l := ShareLink{ID: id, ProductID: productID, ContactID: contact, Label: "Demo: " + entry.label, Channel: string(spec.channel),
 			ExpiresAt: expires, CreatedBy: "seed", CreatedAt: created, UpdatedAt: created}
-		l.TokenHash = hashToken(m.svc.sign.Token(id, tenantID, expires))
+		l.TokenHash = linktoken.Hash(m.svc.sign.Token(id, tenantID, expires))
 		// visits happen between the day the link was sent and the day it stopped working (or now)
 		end := expires
 		if spec.revoked {

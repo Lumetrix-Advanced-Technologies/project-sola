@@ -346,10 +346,7 @@ func (m *Module) requestAssist(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.RequestAssist(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, v)
+	return httpx.ReplyStatus(w, http.StatusCreated, v, err)
 }
 
 func (m *Module) listAssist(w http.ResponseWriter, r *http.Request) error {
@@ -358,10 +355,7 @@ func (m *Module) listAssist(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.ListAssist(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }
 
 func (m *Module) cancelAssist(w http.ResponseWriter, r *http.Request) error {
@@ -374,8 +368,5 @@ func (m *Module) cancelAssist(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.UpdateAssist(r.Context(), tid, id, assistCancelled, "", false)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

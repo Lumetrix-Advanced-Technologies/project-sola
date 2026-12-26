@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -517,13 +518,9 @@ func (in QuickReplyInput) apply(q *QuickReply) error {
 
 // ListQuickReplies returns quick replies (most used first).
 func (s *service) ListQuickReplies(ctx context.Context, tenantID uuid.UUID, search string) ([]QuickReply, error) {
-	var out []QuickReply
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listQuickReplies(ctx, tx, strings.TrimSpace(search))
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]QuickReply, error) {
+		return s.st.listQuickReplies(ctx, tx, strings.TrimSpace(search))
 	})
-	return out, err
 }
 
 // CreateQuickReply adds a quick reply (409 when the shortcut exists).

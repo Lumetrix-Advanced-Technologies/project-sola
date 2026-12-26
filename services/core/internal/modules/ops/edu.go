@@ -76,10 +76,7 @@ func (m *Module) eduListCourses(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	cs, err := a.ListCourses(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": cs})
+	return httpx.Reply(w, httpx.ListOf(cs), err)
 }
 
 func (m *Module) eduCreateCourse(w http.ResponseWriter, r *http.Request) error {
@@ -92,10 +89,7 @@ func (m *Module) eduCreateCourse(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := a.CreateCourse(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, c)
+	return httpx.ReplyStatus(w, http.StatusCreated, c, err)
 }
 
 func (m *Module) eduGetCourse(w http.ResponseWriter, r *http.Request) error {
@@ -128,10 +122,7 @@ func (m *Module) eduUpdateCourse(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := a.UpdateCourse(r.Context(), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) eduDeleteCourse(w http.ResponseWriter, r *http.Request) error {
@@ -143,10 +134,7 @@ func (m *Module) eduDeleteCourse(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := a.DeleteCourse(r.Context(), id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, a.DeleteCourse(r.Context(), id))
 }
 
 func (m *Module) eduReorderCourses(w http.ResponseWriter, r *http.Request) error {
@@ -164,10 +152,7 @@ func (m *Module) eduReorderCourses(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	cs, err := a.ListCourses(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": cs})
+	return httpx.Reply(w, httpx.ListOf(cs), err)
 }
 
 func (m *Module) eduCreateLesson(w http.ResponseWriter, r *http.Request) error {
@@ -184,10 +169,7 @@ func (m *Module) eduCreateLesson(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	l, err := a.CreateLesson(r.Context(), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, l)
+	return httpx.ReplyStatus(w, http.StatusCreated, l, err)
 }
 
 func (m *Module) eduReorderLessons(w http.ResponseWriter, r *http.Request) error {
@@ -225,10 +207,7 @@ func (m *Module) eduGetLesson(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	l, err := a.GetLesson(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.Reply(w, l, err)
 }
 
 func (m *Module) eduUpdateLesson(w http.ResponseWriter, r *http.Request) error {
@@ -245,10 +224,7 @@ func (m *Module) eduUpdateLesson(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	l, err := a.UpdateLesson(r.Context(), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.Reply(w, l, err)
 }
 
 func (m *Module) eduDeleteLesson(w http.ResponseWriter, r *http.Request) error {
@@ -260,10 +236,7 @@ func (m *Module) eduDeleteLesson(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := a.DeleteLesson(r.Context(), id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, a.DeleteLesson(r.Context(), id))
 }
 
 func (m *Module) eduStats(w http.ResponseWriter, r *http.Request) error {
@@ -272,10 +245,7 @@ func (m *Module) eduStats(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	st, err := a.Stats(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 func (m *Module) eduStarter(w http.ResponseWriter, r *http.Request) error {
@@ -292,8 +262,5 @@ func (m *Module) eduStarter(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	res, err := a.InstallStarter(r.Context(), in.Overwrite)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -833,22 +834,9 @@ func scanPolicy(row pgx.Row) (ShopPolicy, error) {
 
 // currentPolicies are the published policies: the newest version of each kind, unless it is a withdrawal.
 func (store) currentPolicies(ctx context.Context, tx pgx.Tx) ([]ShopPolicy, error) {
-	rows, err := tx.Query(ctx, `SELECT `+policyCols+` FROM (
+	return db.All(ctx, tx, scanPolicy, `SELECT `+policyCols+` FROM (
 		SELECT DISTINCT ON (kind) `+policyCols+` FROM checkout.shop_policies ORDER BY kind, version DESC) p
 		WHERE source <> 'withdrawn'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ShopPolicy
-	for rows.Next() {
-		p, err := scanPolicy(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // lockPolicy serialises changes to one policy of a tenant (two publishes never race to the same version) and returns

@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -1183,12 +1184,10 @@ func (s *service) Company(ctx context.Context) (Company, error) {
 	if err != nil {
 		return Company{}, err
 	}
-	var c *Company
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		c, err = s.st.company(ctx, tx)
-		return err
-	}); err != nil {
+	c, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (*Company, error) {
+		return s.st.company(ctx, tx)
+	})
+	if err != nil {
 		return Company{}, err
 	}
 	if c == nil {

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // ---------------------------------------------------------------------------
@@ -34,20 +35,7 @@ func (store) listBranches(ctx context.Context, tx pgx.Tx, includeArchived bool) 
 	if !includeArchived {
 		q += ` WHERE archived_at IS NULL`
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY is_default DESC, code, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Branch{}
-	for rows.Next() {
-		b, err := scanBranch(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanBranch, q+` ORDER BY is_default DESC, code, id`)
 }
 
 func (store) getBranch(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Branch, error) {

@@ -44,8 +44,46 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Post("/policies/{action}/resume", httpx.H(m.resumePolicy))
 }
 
-func (m *Module) getShadow(w http.ResponseWriter, r *http.Request) error {
+// caller reads the caller's tenant, then the principal: the services check its permissions and branches themselves.
+func caller(r *http.Request) (uuid.UUID, httpx.Principal, error) {
 	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return uuid.Nil, httpx.Principal{}, err
+	}
+	return tid, httpx.MustPrincipal(r.Context()), nil
+}
+
+// pathID reads the {id} path parameter; one that is not a uuid names no record of resource (404, not 400).
+func pathID(r *http.Request, resource string) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return uuid.Nil, apperr.NotFound(resource, chi.URLParam(r, "id"))
+	}
+	return id, nil
+}
+
+// ReasonInput is the optional body of POST /v1/pilot/stop and of /v1/pilot/approvals/{id}/approve and /reject.
+type ReasonInput struct {
+	Reason string `json:"reason"`
+}
+
+// reasonOf reads the optional ReasonInput (a reason of at most 500 characters). A body of unknown length (chunked) is
+// not read.
+func reasonOf(r *http.Request) (string, error) {
+	var in ReasonInput
+	if r.ContentLength > 0 {
+		if err := httpx.Decode(r, &in); err != nil {
+			return "", err
+		}
+	}
+	if len(in.Reason) > 500 {
+		return "", apperr.Invalid("invalid input", apperr.Field("reason", "too_long", "at most 500 characters"))
+	}
+	return in.Reason, nil
+}
+
+func (m *Module) getShadow(w http.ResponseWriter, r *http.Request) error {
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
@@ -55,121 +93,84 @@ func (m *Module) getShadow(w http.ResponseWriter, r *http.Request) error {
 			return apperr.Invalid("invalid filter", apperr.Field("days", "invalid", "1 to 30"))
 		}
 	}
-	v, err := m.svc.shadow(r.Context(), tid, httpx.MustPrincipal(r.Context()), days, r.URL.Query().Get("action"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	v, err := m.svc.shadow(r.Context(), tid, p, days, r.URL.Query().Get("action"))
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) postStop(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
-	var in StopInput
-	if r.ContentLength > 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	if len(in.Reason) > 500 {
-		return apperr.Invalid("invalid input", apperr.Field("reason", "too_long", "at most 500 characters"))
-	}
-	v, err := m.svc.stop(r.Context(), tid, httpx.MustPrincipal(r.Context()), StopViaConsole, in.Reason)
+	reason, err := reasonOf(r)
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, v)
+	v, err := m.svc.stop(r.Context(), tid, p, StopViaConsole, reason)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) postRelease(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
-	v, err := m.svc.release(r.Context(), tid, httpx.MustPrincipal(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	v, err := m.svc.release(r.Context(), tid, p)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) resumePolicy(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
-	v, err := m.svc.resumePolicy(r.Context(), tid, httpx.MustPrincipal(r.Context()), chi.URLParam(r, "action"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	v, err := m.svc.resumePolicy(r.Context(), tid, p, chi.URLParam(r, "action"))
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) listApprovals(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
-	v, err := m.svc.listApprovals(r.Context(), tid, httpx.MustPrincipal(r.Context()), r.URL.Query().Get("status"))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	v, err := m.svc.listApprovals(r.Context(), tid, p, r.URL.Query().Get("status"))
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) getApproval(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		return apperr.NotFound("pilot.approval", chi.URLParam(r, "id"))
-	}
-	v, err := m.svc.getApproval(r.Context(), tid, httpx.MustPrincipal(r.Context()), id)
+	id, err := pathID(r, "pilot.approval")
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, v)
-}
-
-// DecideInput is POST /v1/pilot/approvals/{id}/approve and /reject (the body is optional).
-type DecideInput struct {
-	Reason string `json:"reason"`
+	v, err := m.svc.getApproval(r.Context(), tid, p, id)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) decideApproval(approve bool) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, err := httpx.TenantID(r.Context())
+		tid, p, err := caller(r)
 		if err != nil {
 			return err
 		}
-		id, err := uuid.Parse(chi.URLParam(r, "id"))
-		if err != nil {
-			return apperr.NotFound("pilot.approval", chi.URLParam(r, "id"))
-		}
-		var in DecideInput
-		if r.ContentLength > 0 {
-			if err := httpx.Decode(r, &in); err != nil {
-				return err
-			}
-		}
-		if len(in.Reason) > 500 {
-			return apperr.Invalid("invalid input", apperr.Field("reason", "too_long", "at most 500 characters"))
-		}
-		v, err := m.svc.decideApproval(r.Context(), tid, httpx.MustPrincipal(r.Context()), id,
-			decision{approve: approve, via: ViaConsole, reason: in.Reason})
+		id, err := pathID(r, "pilot.approval")
 		if err != nil {
 			return err
 		}
-		return httpx.OK(w, v)
+		reason, err := reasonOf(r)
+		if err != nil {
+			return err
+		}
+		v, err := m.svc.decideApproval(r.Context(), tid, p, id, decision{approve: approve, via: ViaConsole, reason: reason})
+		return httpx.Reply(w, v, err)
 	}
 }
 
 func (m *Module) listProposals(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
@@ -189,43 +190,34 @@ func (m *Module) listProposals(w http.ResponseWriter, r *http.Request) error {
 		}
 		f.Before = &c
 	}
-	v, err := m.svc.listProposals(r.Context(), tid, httpx.MustPrincipal(r.Context()), f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	v, err := m.svc.listProposals(r.Context(), tid, p, f)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) getProposal(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		return apperr.NotFound("pilot.proposal", chi.URLParam(r, "id"))
-	}
-	v, err := m.svc.getProposal(r.Context(), tid, httpx.MustPrincipal(r.Context()), id)
+	id, err := pathID(r, "pilot.proposal")
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, v)
+	v, err := m.svc.getProposal(r.Context(), tid, p, id)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) listPolicies(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
-	v, err := m.svc.listPolicies(r.Context(), tid, httpx.MustPrincipal(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	v, err := m.svc.listPolicies(r.Context(), tid, p)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) putPolicy(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
@@ -233,15 +225,12 @@ func (m *Module) putPolicy(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	v, err := m.svc.setPolicy(r.Context(), tid, httpx.MustPrincipal(r.Context()), chi.URLParam(r, "action"), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	v, err := m.svc.setPolicy(r.Context(), tid, p, chi.URLParam(r, "action"), in)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) deletePolicy(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, p, err := caller(r)
 	if err != nil {
 		return err
 	}
@@ -249,10 +238,7 @@ func (m *Module) deletePolicy(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := m.svc.removePolicy(r.Context(), tid, httpx.MustPrincipal(r.Context()), chi.URLParam(r, "action"), branch); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.removePolicy(r.Context(), tid, p, chi.URLParam(r, "action"), branch))
 }
 
 // ActionView is one catalogue entry as GET /v1/pilot/actions lists it: the entry, whether the CALLER holds the
@@ -323,8 +309,5 @@ func (m *Module) listActions(w http.ResponseWriter, r *http.Request) error {
 
 func (m *Module) getAgent(w http.ResponseWriter, r *http.Request) error {
 	v, err := m.agentView(r)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

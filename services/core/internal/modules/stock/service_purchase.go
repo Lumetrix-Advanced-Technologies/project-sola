@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -66,13 +67,9 @@ func validateRule(r ReorderRule) error {
 }
 
 func (s *service) ListReorderRules(ctx context.Context, tenantID uuid.UUID, productID, warehouseID *uuid.UUID) ([]ReorderRule, error) {
-	var out []ReorderRule
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listReorderRules(ctx, tx, productID, warehouseID, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]ReorderRule, error) {
+		return s.st.listReorderRules(ctx, tx, productID, warehouseID, false)
 	})
-	return out, err
 }
 
 func (s *service) CreateReorderRule(ctx context.Context, tenantID uuid.UUID, in ReorderRuleInput) (ReorderRule, error) {
@@ -609,23 +606,15 @@ func (s *service) nextPONumber(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 }
 
 func (s *service) ListPOs(ctx context.Context, tenantID uuid.UUID, f POFilter, after *opCursor, limit int) ([]PurchaseOrder, error) {
-	var out []PurchaseOrder
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listPOs(ctx, tx, f, after, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]PurchaseOrder, error) {
+		return s.st.listPOs(ctx, tx, f, after, limit)
 	})
-	return out, err
 }
 
 func (s *service) GetPO(ctx context.Context, tenantID, id uuid.UUID) (PurchaseOrder, error) {
-	var out PurchaseOrder
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.getPO(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (PurchaseOrder, error) {
+		return s.st.getPO(ctx, tx, id, false)
 	})
-	return out, err
 }
 
 // buildPOLines validates PO lines against the catalog.

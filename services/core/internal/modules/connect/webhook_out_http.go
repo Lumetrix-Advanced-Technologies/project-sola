@@ -74,10 +74,7 @@ func (m *Module) getWebhookEndpoint(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	v, err := m.op.GetEndpoint(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) patchWebhookEndpoint(w http.ResponseWriter, r *http.Request) error {
@@ -97,10 +94,7 @@ func (m *Module) patchWebhookEndpoint(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	v, err := m.op.UpdateEndpoint(r.Context(), tid, id, in, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) deleteWebhookEndpoint(w http.ResponseWriter, r *http.Request) error {
@@ -115,10 +109,7 @@ func (m *Module) deleteWebhookEndpoint(w http.ResponseWriter, r *http.Request) e
 	if err := m.opReady(); err != nil {
 		return err
 	}
-	if err := m.op.DeleteEndpoint(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.op.DeleteEndpoint(r.Context(), tid, id))
 }
 
 func (m *Module) rotateWebhookSecret(w http.ResponseWriter, r *http.Request) error {
@@ -192,10 +183,7 @@ func (m *Module) listWebhookDeliveries(w http.ResponseWriter, r *http.Request) e
 		ap = &after
 	}
 	rows, err := m.op.ListDeliveries(r.Context(), tid, id, status, limit+1, ap)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(d WebhookDelivery) any { return deliveryCursor{At: d.CreatedAt, ID: d.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(d WebhookDelivery) any { return deliveryCursor{At: d.CreatedAt, ID: d.ID} })
 }
 
 func (m *Module) getWebhookDelivery(w http.ResponseWriter, r *http.Request) error {
@@ -211,10 +199,7 @@ func (m *Module) getWebhookDelivery(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	d, err := m.op.GetDelivery(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, d)
+	return httpx.Reply(w, d, err)
 }
 
 func (m *Module) replayWebhookDelivery(w http.ResponseWriter, r *http.Request) error {
@@ -230,8 +215,5 @@ func (m *Module) replayWebhookDelivery(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	d, err := m.op.Replay(r.Context(), tid, id, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, d)
+	return httpx.ReplyStatus(w, http.StatusCreated, d, err)
 }

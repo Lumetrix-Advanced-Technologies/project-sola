@@ -115,8 +115,5 @@ func (m *Module) connectAPIKey(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := m.svc.ConnectAPIKey(r.Context(), tid, in, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, c)
+	return httpx.ReplyStatus(w, http.StatusCreated, c, err)
 }

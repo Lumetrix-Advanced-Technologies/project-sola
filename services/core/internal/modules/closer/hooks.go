@@ -129,10 +129,7 @@ func (m *Module) metaHook(whatsappOnly bool) func(w http.ResponseWriter, r *http
 			return err
 		}
 		res, err := m.svc.handleMetaWebhook(r.Context(), body, r.Header, whatsappOnly)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, res)
+		return httpx.Reply(w, res, err)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
@@ -419,15 +420,15 @@ type resolved struct {
 // verifyToken checks signature and expiry. expired reports a correctly signed token whose lifetime is over: its
 // link id and tenant are still authentic (the MAC covers them), so the row may be read to tell a used link, which
 // keeps leading to its order, from a dead one. Every other failure is the opaque link_not_found.
-func (s *service) verifyToken(token string) (p parsedToken, expired bool, err error) {
+func (s *service) verifyToken(token string) (p linktoken.Parsed, expired bool, err error) {
 	p, err = s.sign.Verify(token, s.now())
 	switch {
 	case err == nil:
 		return p, false, nil
-	case errors.Is(err, errTokenExpired):
+	case errors.Is(err, linktoken.ErrExpired):
 		return p, true, nil
 	}
-	return parsedToken{}, false, errLinkNotFound
+	return linktoken.Parsed{}, false, errLinkNotFound
 }
 
 // usedLinkUntil is how long a used link keeps answering after its token expired: as long as the tracking link
@@ -467,7 +468,7 @@ func (s *service) resolve(ctx context.Context, token string, o resolveOpts) (res
 		}
 		// the token issued (its stored fingerprint), or the same link re-derived under a listed secret: a link shown
 		// again after an OWLETLY_LINK_SECRET rotation carries the new secret's token (BUG-1001)
-		if l.TenantID != tp.TenantID || !(tokenMatches(token, l.TokenHash) || s.sign.Derives(token, l.ID, l.TenantID, l.ExpiresAt)) {
+		if l.TenantID != tp.TenantID || !(linktoken.Matches(token, l.TokenHash) || s.sign.Derives(token, l.ID, l.TenantID, l.ExpiresAt)) {
 			return errLinkNotFound
 		}
 		now := s.now()

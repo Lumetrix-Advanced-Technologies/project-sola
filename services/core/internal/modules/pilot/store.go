@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/patihash/owletly/core/internal/platform/db"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -41,21 +42,8 @@ func scanPolicy(row pgx.Row) (Policy, error) {
 
 // policies lists the workspace's policy rows, the workspace's first, then by branch.
 func (store) policies(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]Policy, error) {
-	rows, err := tx.Query(ctx, `SELECT `+policyCols+` FROM pilot.policies WHERE tenant_id=$1
+	return db.AllOrEmpty(ctx, tx, scanPolicy, `SELECT `+policyCols+` FROM pilot.policies WHERE tenant_id=$1
 		ORDER BY action, branch_id NULLS FIRST`, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Policy{}
-	for rows.Next() {
-		p, err := scanPolicy(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // policy reads one row (ok false: none, the action's default applies).

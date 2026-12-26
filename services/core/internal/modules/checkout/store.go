@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds checkout's SQL. Every method takes the caller's tenant transaction, so row-level security
@@ -383,21 +384,8 @@ func (store) acceptedSubmission(ctx context.Context, tx pgx.Tx, linkID uuid.UUID
 }
 
 func (store) submissionsOfLink(ctx context.Context, tx pgx.Tx, linkID uuid.UUID, limit int) ([]Submission, error) {
-	rows, err := tx.Query(ctx, `SELECT `+submissionCols+` FROM checkout.submissions WHERE link_id=$1
+	return db.AllOrEmpty(ctx, tx, scanSubmission, `SELECT `+submissionCols+` FROM checkout.submissions WHERE link_id=$1
 		ORDER BY submitted_at DESC, id DESC LIMIT $2`, linkID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Submission{}
-	for rows.Next() {
-		s, err := scanSubmission(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }
 
 // liveStatusLink finds the tracking link to hand back for a used link: the newest still-usable order_status link
@@ -439,7 +427,10 @@ func sandboxCond(arg string) string {
 // funnelBy groups the links created in [from, to) by groupExpr (a column or an expression of this package, never
 // input); extra are bound as $6, $7, ... for groupExpr (the day grouping's time zone).
 func (store) funnelBy(ctx context.Context, tx pgx.Tx, groupExpr string, from, to, now time.Time, purposes []string, includeSandbox bool, extra ...any) ([]funnelRow, error) {
-	rows, err := tx.Query(ctx, `SELECT `+groupExpr+` AS k,
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (r funnelRow, err error) {
+		err = row.Scan(&r.Key, &r.Issued, &r.Opened, &r.Submitted, &r.Expired, &r.Revoked)
+		return r, err
+	}, `SELECT `+groupExpr+` AS k,
 		count(*),
 		count(*) FILTER (WHERE opened_at IS NOT NULL),
 		count(*) FILTER (WHERE submitted_at IS NOT NULL),
@@ -448,19 +439,6 @@ func (store) funnelBy(ctx context.Context, tx pgx.Tx, groupExpr string, from, to
 		FROM checkout.links
 		WHERE created_at >= $1 AND created_at < $2 AND (cardinality($4::text[]) = 0 OR purpose = ANY($4)) AND `+sandboxCond("$5")+`
 		GROUP BY k ORDER BY k`, append([]any{from, to, now, nonNilStrings(purposes), includeSandbox}, extra...)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []funnelRow{}
-	for rows.Next() {
-		var r funnelRow
-		if err := rows.Scan(&r.Key, &r.Issued, &r.Opened, &r.Submitted, &r.Expired, &r.Revoked); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 type submissionStats struct {

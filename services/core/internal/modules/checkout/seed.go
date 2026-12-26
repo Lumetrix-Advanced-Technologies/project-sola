@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -274,7 +275,7 @@ func (m *Module) seedActiveGeneration(ctx context.Context, tenantID uuid.UUID, c
 	token := m.svc.sign.Token(id, tenantID, expires)
 	err = m.deps.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE checkout.links SET expires_at=$2, token_hash=$3, revoked_at=NULL, revoke_reason=NULL, expired_at=NULL,
-			updated_at=$4 WHERE id=$1`, id, expires, hashToken(token), now)
+			updated_at=$4 WHERE id=$1`, id, expires, linktoken.Hash(token), now)
 		if err != nil {
 			return err
 		}
@@ -373,7 +374,7 @@ func (m *Module) seedSubmittedLink(ctx context.Context, tenantID uuid.UUID, now 
 		Source: LinkSource{ConversationID: "demo-" + strings.ToLower(o.Number)}, ExpiresAt: created.Add(72 * time.Hour).Truncate(time.Second),
 		OpenedAt: &opened, LastOpenedAt: &opened, OpenCount: 1 + seedJitter(key+"n", 4), SubmittedAt: &placed, Uses: 1, MaxUses: 1,
 		CreatedBy: "system:seed", Seeded: true, CreatedAt: created, UpdatedAt: placed}
-	link.TokenHash = hashToken(m.svc.sign.Token(link.ID, tenantID, link.ExpiresAt))
+	link.TokenHash = linktoken.Hash(m.svc.sign.Token(link.ID, tenantID, link.ExpiresAt))
 
 	pm := PayCOD
 	if o.PaymentMethod != "" && o.PaymentMethod != "cod" {
@@ -403,7 +404,7 @@ func (m *Module) seedSubmittedLink(ctx context.Context, tenantID uuid.UUID, now 
 			exp := placed.Add(30 * 24 * time.Hour).Truncate(time.Second)
 			st := Link{ID: sid, TenantID: tenantID, Kind: KindOrder, Purpose: PurposeOrderStatus, OrderID: &oid, ParentLinkID: &id, Cart: []contracts.CartLine{},
 				ContactID: &cid, Channel: o.Channel, ExpiresAt: exp, MaxUses: 1, CreatedBy: "system:checkout", Seeded: true, CreatedAt: placed, UpdatedAt: placed}
-			st.TokenHash = hashToken(m.svc.sign.Token(sid, tenantID, exp))
+			st.TokenHash = linktoken.Hash(m.svc.sign.Token(sid, tenantID, exp))
 			return m.svc.st.insertLink(ctx, tx, &st)
 		}
 		return nil
@@ -456,7 +457,7 @@ func (m *Module) seedDeadLinks(ctx context.Context, tenantID uuid.UUID, now time
 			reason := []string{"customer asked for a different size", "wrong product on the link"}[i%2]
 			l.RevokedAt, l.RevokeReason, l.UpdatedAt = &rv, reason, rv
 		}
-		l.TokenHash = hashToken(m.svc.sign.Token(l.ID, tenantID, l.ExpiresAt))
+		l.TokenHash = linktoken.Hash(m.svc.sign.Token(l.ID, tenantID, l.ExpiresAt))
 		rejected := sp.kind == "abandoned" && i%3 == 0
 		inserted := false
 		err := m.deps.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {

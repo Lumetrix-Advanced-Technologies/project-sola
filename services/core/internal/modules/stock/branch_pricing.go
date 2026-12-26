@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -77,13 +78,9 @@ func (s *service) ListBranchPrices(ctx context.Context, tenantID uuid.UUID, f Br
 	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(f.BranchID); err != nil {
 		return nil, err
 	}
-	var out []BranchPrice
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listBranchPrices(ctx, tx, f)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]BranchPrice, error) {
+		return s.st.listBranchPrices(ctx, tx, f)
 	})
-	return out, err
 }
 
 // SetBranchPrice creates or replaces the price of a product at a branch (the caller's branch: httpx.BranchScope).
@@ -292,21 +289,8 @@ func (store) listBranchPrices(ctx context.Context, tx pgx.Tx, f BranchPriceFilte
 	if f.ProductID != nil {
 		where = append(where, "bp.product_id = "+arg(*f.ProductID))
 	}
-	rows, err := tx.Query(ctx, `SELECT `+branchPriceCols+branchPriceFrom+` WHERE `+strings.Join(where, " AND ")+
+	return db.AllOrEmpty(ctx, tx, scanBranchPrice, `SELECT `+branchPriceCols+branchPriceFrom+` WHERE `+strings.Join(where, " AND ")+
 		` ORDER BY p.sku, bp.branch_id LIMIT 1000`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []BranchPrice{}
-	for rows.Next() {
-		b, err := scanBranchPrice(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
 }
 
 // branchPriceMap returns the live prices of the products at branch, by product.

@@ -327,13 +327,9 @@ func (s *service) rejectReturn(ctx context.Context, tenantID, id uuid.UUID, reas
 }
 
 func (s *service) getReturn(ctx context.Context, tenantID, id uuid.UUID) (Return, error) {
-	var r Return
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		r, err = s.st.getReturn(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Return, error) {
+		return s.st.getReturn(ctx, tx, id, false)
 	})
-	return r, err
 }
 
 func (s *service) listReturns(ctx context.Context, tenantID uuid.UUID, f returnFilter) ([]Return, error) {

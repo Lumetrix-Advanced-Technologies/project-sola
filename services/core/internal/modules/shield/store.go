@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -147,20 +148,7 @@ func (store) listAssessments(ctx context.Context, tx pgx.Tx, f assessmentFilter)
 	}
 	args = append(args, f.Limit)
 	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Assessment{}
-	for rows.Next() {
-		a, err := scanAssessment(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanAssessment, q, args...)
 }
 
 func (store) setOverride(ctx context.Context, tx pgx.Tx, id uuid.UUID, by, decision, reason string, at time.Time) error {
@@ -261,20 +249,7 @@ func (store) listVerifications(ctx context.Context, tx pgx.Tx, states []string, 
 	}
 	args = append(args, limit)
 	q += fmt.Sprintf(" ORDER BY updated_at DESC, id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Verification{}
-	for rows.Next() {
-		v, err := scanVerification(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanVerification, q, args...)
 }
 
 // orderBranch is the branch shield lists an order's rows under (BUG-1460): its verification's, else its newest
@@ -358,20 +333,7 @@ func (store) listCalls(ctx context.Context, tx pgx.Tx, orderID *uuid.UUID, statu
 	}
 	args = append(args, limit)
 	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []VoiceCall{}
-	for rows.Next() {
-		c, err := scanCall(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanCall, q, args...)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -522,21 +484,11 @@ func (store) insertAdvanceAttempt(ctx context.Context, tx pgx.Tx, tenantID uuid.
 
 // advanceAttemptsOf lists the payments attempts of an advance attempt, oldest first.
 func (store) advanceAttemptsOf(ctx context.Context, tx pgx.Tx, advanceID uuid.UUID) ([]advanceAttempt, error) {
-	rows, err := tx.Query(ctx, `SELECT advance_id, payment_attempt_id, seq, provider FROM shield.advance_payment_attempts
+	return db.All(ctx, tx, func(row pgx.Row) (a advanceAttempt, err error) {
+		err = row.Scan(&a.AdvanceID, &a.PaymentAttemptID, &a.Seq, &a.Provider)
+		return a, err
+	}, `SELECT advance_id, payment_attempt_id, seq, provider FROM shield.advance_payment_attempts
 		WHERE advance_id=$1 ORDER BY seq`, advanceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []advanceAttempt
-	for rows.Next() {
-		var a advanceAttempt
-		if err := rows.Scan(&a.AdvanceID, &a.PaymentAttemptID, &a.Seq, &a.Provider); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 // nextAdvanceAttemptSeq is the next attempt number of an advance (1 for the first).
@@ -608,21 +560,11 @@ func (store) walletPaymentsOf(ctx context.Context, tx pgx.Tx, adv AdvancePayment
 	if adv.ProviderPaymentID != nil {
 		cur = *adv.ProviderPaymentID
 	}
-	rows, err := tx.Query(ctx, `SELECT provider, provider_payment_id FROM shield.wallet_payments
+	return db.All(ctx, tx, func(row pgx.Row) (r walletPaymentRef, err error) {
+		err = row.Scan(&r.Provider, &r.PaymentID)
+		return r, err
+	}, `SELECT provider, provider_payment_id FROM shield.wallet_payments
 		WHERE advance_id=$1 AND NOT (provider=$2 AND provider_payment_id=$3) ORDER BY created_at, id`, adv.ID, adv.Provider, cur)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []walletPaymentRef
-	for rows.Next() {
-		var r walletPaymentRef
-		if err := rows.Scan(&r.Provider, &r.PaymentID); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 // listAdvances lists advance payments (newest first); branches narrows to those of verifications of those branches
@@ -648,20 +590,7 @@ func (store) listAdvances(ctx context.Context, tx pgx.Tx, orderID *uuid.UUID, st
 	}
 	args = append(args, limit)
 	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []AdvancePayment{}
-	for rows.Next() {
-		p, err := scanAdvance(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanAdvance, q, args...)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -792,20 +721,7 @@ func (store) listShipments(ctx context.Context, tx pgx.Tx, f shipmentFilter) ([]
 	}
 	args = append(args, f.Limit)
 	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Shipment{}
-	for rows.Next() {
-		s, err := scanShipment(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanShipment, q, args...)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -900,21 +816,11 @@ func (store) localOutcome(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (*l
 }
 
 func (store) allLocalOutcomes(ctx context.Context, tx pgx.Tx, since time.Time) ([]localOutcome, error) {
-	rows, err := tx.Query(ctx, `SELECT order_id, phone_hmac, outcome, occurred_at FROM shield.local_outcomes WHERE occurred_at >= $1
+	return db.All(ctx, tx, func(row pgx.Row) (o localOutcome, err error) {
+		err = row.Scan(&o.OrderID, &o.PhoneHMAC, &o.Outcome, &o.OccurredAt)
+		return o, err
+	}, `SELECT order_id, phone_hmac, outcome, occurred_at FROM shield.local_outcomes WHERE occurred_at >= $1
 		ORDER BY occurred_at`, since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []localOutcome
-	for rows.Next() {
-		var o localOutcome
-		if err := rows.Scan(&o.OrderID, &o.PhoneHMAC, &o.Outcome, &o.OccurredAt); err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -961,20 +867,7 @@ func (store) activeReport(ctx context.Context, tx pgx.Tx, phoneHMAC string) (*Bl
 }
 
 func (store) reportsForOrder(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) ([]BlacklistReport, error) {
-	rows, err := tx.Query(ctx, `SELECT `+reportCols+` FROM shield.blacklist_reports WHERE order_id=$1 AND status='active' AND NOT verified FOR UPDATE`, orderID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []BlacklistReport
-	for rows.Next() {
-		r, err := scanReport(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanReport, `SELECT `+reportCols+` FROM shield.blacklist_reports WHERE order_id=$1 AND status='active' AND NOT verified FOR UPDATE`, orderID)
 }
 
 func (store) updateReport(ctx context.Context, tx pgx.Tx, r *BlacklistReport, now time.Time) error {
@@ -1006,20 +899,7 @@ func (store) listReports(ctx context.Context, tx pgx.Tx, status string, now time
 	}
 	args = append(args, limit)
 	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []BlacklistReport{}
-	for rows.Next() {
-		r, err := scanReport(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanReport, q, args...)
 }
 
 // repointContact moves rows of merged contacts to the winner (crm.contact.merged).
@@ -1148,20 +1028,7 @@ func (store) routePut(ctx context.Context, tx pgx.Tx, kind, provider, ref string
 
 // phonesOfContact lists the phone keys shield holds for a contact (erasure).
 func (store) phonesOfContact(ctx context.Context, tx pgx.Tx, contactID uuid.UUID) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT phone_hmac FROM shield.assessments WHERE contact_id=$1 AND phone_hmac IS NOT NULL
+	return db.All(ctx, tx, db.Column[string], `SELECT phone_hmac FROM shield.assessments WHERE contact_id=$1 AND phone_hmac IS NOT NULL
 		UNION SELECT phone_hmac FROM shield.local_outcomes WHERE contact_id=$1
 		UNION SELECT phone_hmac FROM shield.blacklist_reports WHERE contact_id=$1`, contactID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var h string
-		if err := rows.Scan(&h); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }

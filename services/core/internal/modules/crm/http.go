@@ -210,10 +210,7 @@ func (m *Module) timeline(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.Timeline(r.Context(), tid, id, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(it TimelineItem) any { return timelineCursor{At: it.At, ID: it.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(it TimelineItem) any { return timelineCursor{At: it.At, ID: it.ID} })
 }
 
 func (m *Module) contactOrders(w http.ResponseWriter, r *http.Request) error {
@@ -501,10 +498,7 @@ func (m *Module) myTasks(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.MyTasks(r.Context(), tid, *user, scope, unassigned, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(x Activity) any { return taskCursor{DueAt: x.DueAt, ID: x.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(x Activity) any { return taskCursor{DueAt: x.DueAt, ID: x.ID} })
 }
 
 // --- segments ------------------------------------------------------------------------
@@ -562,8 +556,5 @@ func (m *Module) segmentMembers(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.SegmentMembers(r.Context(), tid, id, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(c Contact) any { return contactCursorOf(c) }))
+	return httpx.ReplyPage(w, rows, limit, err, func(c Contact) any { return contactCursorOf(c) })
 }

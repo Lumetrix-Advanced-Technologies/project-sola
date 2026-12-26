@@ -933,12 +933,10 @@ func (s *service) sweepExpired(ctx context.Context, tenantID uuid.UUID, sessionI
 		return SweepResult{}, err
 	}
 	res := SweepResult{IDs: []uuid.UUID{}}
-	var due []uuid.UUID
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		due, err = s.st.dueClaims(ctx, tx, s.now().Add(-cfg.grace()), sessionID, 5000)
-		return err
-	}); err != nil {
+	due, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return s.st.dueClaims(ctx, tx, s.now().Add(-cfg.grace()), sessionID, 5000)
+	})
+	if err != nil {
 		return res, err
 	}
 	for _, id := range due {
@@ -1050,12 +1048,10 @@ func (s *service) Simulate(ctx context.Context, tenantID, sessionID uuid.UUID, i
 	if in.Text == "" {
 		return ProcessResult{}, fieldErr("text", "required", "text is required")
 	}
-	var sess Session
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		sess, err = s.st.getSession(ctx, tx, sessionID, "")
-		return err
-	}); err != nil {
+	sess, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Session, error) {
+		return s.st.getSession(ctx, tx, sessionID, "")
+	})
+	if err != nil {
 		return ProcessResult{}, err
 	}
 	if sess.Status == SessionEnded {

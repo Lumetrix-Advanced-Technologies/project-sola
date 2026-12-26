@@ -1,6 +1,7 @@
 package try
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -37,8 +38,6 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/analytics", httpx.H(m.analytics))
 }
 
-func tenantOf(r *http.Request) (uuid.UUID, error) { return httpx.TenantID(r.Context()) }
-
 // actorOf names the caller for created_by columns.
 func actorOf(r *http.Request) string { return audit.ActorFrom(r.Context()).String() }
 
@@ -64,7 +63,7 @@ func queryEnum(r *http.Request, name string, allowed []string) (string, error) {
 // ---- meta --------------------------------------------------------------------------------------------------
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -95,7 +94,7 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 // ---- assets ------------------------------------------------------------------------------------------------
 
 func (m *Module) listAssets(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -113,74 +112,29 @@ func (m *Module) listAssets(w http.ResponseWriter, r *http.Request) error {
 	if f.Status, err = queryEnum(r, "status", Statuses); err != nil {
 		return err
 	}
-	var after pageKey
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
+	if f.After, err = httpx.After[pageKey](cursor); err != nil {
 		return err
-	}
-	if has {
-		f.After = &after
 	}
 	rows, err := m.svc.ListAssets(r.Context(), tid, f, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(a Asset) any { return pageKey{At: a.CreatedAt, ID: a.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(a Asset) pageKey { return pageKey{At: a.CreatedAt, ID: a.ID} })
 }
 
 func (m *Module) createAsset(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	var in AssetInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	a, err := m.svc.CreateAsset(r.Context(), tid, in, actorOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, a)
+	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in AssetInput) (Asset, error) {
+		return m.svc.CreateAsset(ctx, tid, in, actorOf(r))
+	})
 }
 
 func (m *Module) getAsset(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	a, err := m.svc.GetAsset(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.CallID(w, r, m.svc.GetAsset)
 }
 
 func (m *Module) updateAsset(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var p AssetPatch
-	if err := httpx.Decode(r, &p); err != nil {
-		return err
-	}
-	a, err := m.svc.UpdateAsset(r.Context(), tid, id, p)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateAsset)
 }
 
 func (m *Module) deleteAsset(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteAsset(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeleteAsset)
 }
 
 // validateResponse is POST /assets/{id}/validate: the asset after the check and what the probe saw.
@@ -199,7 +153,7 @@ type probeBrief struct {
 }
 
 func (m *Module) validateAsset(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -211,19 +165,10 @@ func (m *Module) validateAsset(w http.ResponseWriter, r *http.Request) error {
 		ContentType: res.ContentType, SizeBytes: res.SizeBytes}})
 }
 
-func tenantAndID(r *http.Request) (uuid.UUID, uuid.UUID, error) {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return uuid.Nil, uuid.Nil, err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	return tid, id, err
-}
-
 // ---- share links -------------------------------------------------------------------------------------------
 
 func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -241,23 +186,15 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
 	if f.State, err = queryEnum(r, "state", []string{LinkActive, LinkExpired, LinkRevoked}); err != nil {
 		return err
 	}
-	var after pageKey
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
+	if f.After, err = httpx.After[pageKey](cursor); err != nil {
 		return err
-	}
-	if has {
-		f.After = &after
 	}
 	rows, err := m.svc.ListShareLinks(r.Context(), tid, f, limit+1, canManageLinks(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(l ShareLink) any { return pageKey{At: l.CreatedAt, ID: l.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(l ShareLink) pageKey { return pageKey{At: l.CreatedAt, ID: l.ID} })
 }
 
 func (m *Module) createLink(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -271,48 +208,34 @@ func (m *Module) createLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	reused := !created
 	l.Reused = &reused
-	if !created {
-		return httpx.OK(w, l)
-	}
-	return httpx.Created(w, l)
+	return httpx.JSON(w, httpx.CreatedUnless(reused), l)
 }
 
 func (m *Module) getLink(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
-	if err != nil {
-		return err
-	}
-	l, err := m.svc.GetShareLink(r.Context(), tid, id, canManageLinks(r))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (ShareLink, error) {
+		return m.svc.GetShareLink(ctx, tid, id, canManageLinks(r))
+	})
 }
 
 func (m *Module) revokeLink(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if r.ContentLength != 0 && r.Body != nil && r.Body != http.NoBody {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	l, err := m.svc.RevokeShareLink(r.Context(), tid, id, in.Reason)
-	if err != nil {
+	if err := httpx.DecodeOptional(r, &in); err != nil {
 		return err
 	}
-	return httpx.OK(w, l)
+	l, err := m.svc.RevokeShareLink(r.Context(), tid, id, in.Reason)
+	return httpx.Reply(w, l, err)
 }
 
 // ---- sessions & analytics ----------------------------------------------------------------------------------
 
 func (m *Module) listSessions(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -337,23 +260,15 @@ func (m *Module) listSessions(w http.ResponseWriter, r *http.Request) error {
 		}
 		f.Converted = &v
 	}
-	var after pageKey
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
+	if f.After, err = httpx.After[pageKey](cursor); err != nil {
 		return err
-	}
-	if has {
-		f.After = &after
 	}
 	rows, err := m.svc.ListSessions(r.Context(), tid, f, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(s Session) any { return pageKey{At: s.StartedAt, ID: s.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(s Session) pageKey { return pageKey{At: s.StartedAt, ID: s.ID} })
 }
 
 func (m *Module) analytics(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -373,8 +288,5 @@ func (m *Module) analytics(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid limit", apperr.Field("limit", "out_of_range", "limit must be between 1 and 100"))
 	}
 	a, err := m.svc.Analytics(r.Context(), tid, q)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.Reply(w, a, err)
 }

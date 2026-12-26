@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -346,22 +347,12 @@ func (store) insertNotification(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 }
 
 func (store) notifications(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, includeDismissed bool, limit int) ([]Notification, error) {
-	rows, err := tx.Query(ctx, `SELECT id, kind, severity, title, body, invoice_id, recipients, created_at, dismissed_at
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (n Notification, err error) {
+		err = row.Scan(&n.ID, &n.Kind, &n.Severity, &n.Title, &n.Body, &n.InvoiceID, &n.Recipients, &n.CreatedAt, &n.DismissedAt)
+		return n, err
+	}, `SELECT id, kind, severity, title, body, invoice_id, recipients, created_at, dismissed_at
 		FROM billing.notifications WHERE tenant_id=$1 AND ($2 OR dismissed_at IS NULL)
 		ORDER BY created_at DESC, id DESC LIMIT $3`, tenantID, includeDismissed, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Notification{}
-	for rows.Next() {
-		var n Notification
-		if err := rows.Scan(&n.ID, &n.Kind, &n.Severity, &n.Title, &n.Body, &n.InvoiceID, &n.Recipients, &n.CreatedAt, &n.DismissedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
 }
 
 func (store) dismissNotification(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, now time.Time) error {

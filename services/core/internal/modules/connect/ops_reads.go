@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
@@ -496,12 +497,10 @@ func (p opsPort) OpsOrderLinks(ctx context.Context, tid, id uuid.UUID, q contrac
 	if after != nil {
 		oq.After = &orderLinkCursor{At: after.At, ID: after.ID}
 	}
-	var out []OrderLink
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = queryOrderLinks(ctx, tx, oq)
-		return err
-	}); err != nil {
+	out, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]OrderLink, error) {
+		return queryOrderLinks(ctx, tx, oq)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return rawJSON(httpx.NewPage(out, limit, func(o OrderLink) any { return opsCursor{At: o.CreatedAt, ID: o.ID} }))

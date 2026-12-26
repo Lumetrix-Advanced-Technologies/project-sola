@@ -16,6 +16,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
@@ -270,13 +271,9 @@ func (m *Module) listNotifications(w http.ResponseWriter, r *http.Request) error
 		if err != nil {
 			return nil, err
 		}
-		var out []Notification
-		err = m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			out, err = m.svc.st.notifications(ctx, tx, tid, all, 100)
-			return err
+		return db.TenantRead(ctx, m.svc.d.DB, tid, func(tx pgx.Tx) ([]Notification, error) {
+			return m.svc.st.notifications(ctx, tx, tid, all, 100)
 		})
-		return out, err
 	})
 }
 
@@ -290,13 +287,9 @@ func (m *Module) dismissNotification(w http.ResponseWriter, r *http.Request) err
 
 func (m *Module) listDunning(w http.ResponseWriter, r *http.Request) error {
 	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) ([]DunningEvent, error) {
-		var out []DunningEvent
-		err := m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			out, err = m.svc.st.dunningEvents(ctx, tx, tid, 100)
-			return err
+		return db.TenantRead(ctx, m.svc.d.DB, tid, func(tx pgx.Tx) ([]DunningEvent, error) {
+			return m.svc.st.dunningEvents(ctx, tx, tid, 100)
 		})
-		return out, err
 	})
 }
 

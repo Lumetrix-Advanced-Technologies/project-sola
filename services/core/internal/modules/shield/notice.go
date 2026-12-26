@@ -330,13 +330,5 @@ add_action( 'woocommerce_store_api_checkout_update_order_from_request', function
 const wooNoticeMeta = "_owletly_network_notice_version"
 
 func (m *Module) getNetworkNotice(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.networkNotice(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.networkNotice)
 }

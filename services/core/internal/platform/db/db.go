@@ -261,6 +261,28 @@ func (d *DB) InTenantReadTx(ctx context.Context, tenantID uuid.UUID, fn TxFunc) 
 	return d.tenantTx(ctx, tenantID, readOnly, fn)
 }
 
+// TenantRead runs fn in InTenantReadTx and returns what fn returns, in place of a variable outside the closure that
+// the closure sets: `return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]Order, error) { return s.st.list(ctx,
+// tx, f) })`. The value is fn's even when fn fails, as such a variable was.
+func TenantRead[T any](ctx context.Context, d *DB, tenantID uuid.UUID, fn func(tx pgx.Tx) (T, error)) (T, error) {
+	return valueOf(fn, func(f TxFunc) error { return d.InTenantReadTx(ctx, tenantID, f) })
+}
+
+// TenantWrite is TenantRead over InTenantTx (read-write; committed when fn succeeds).
+func TenantWrite[T any](ctx context.Context, d *DB, tenantID uuid.UUID, fn func(tx pgx.Tx) (T, error)) (T, error) {
+	return valueOf(fn, func(f TxFunc) error { return d.InTenantTx(ctx, tenantID, f) })
+}
+
+func valueOf[T any](fn func(tx pgx.Tx) (T, error), run func(TxFunc) error) (T, error) {
+	var v T
+	err := run(func(tx pgx.Tx) error {
+		var err error
+		v, err = fn(tx)
+		return err
+	})
+	return v, err
+}
+
 func (d *DB) tenantTx(ctx context.Context, tenantID uuid.UUID, opts pgx.TxOptions, fn TxFunc) error {
 	if tenantID == uuid.Nil {
 		return ErrNoTenant

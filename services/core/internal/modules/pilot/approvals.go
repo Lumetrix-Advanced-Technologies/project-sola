@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -608,12 +609,10 @@ func (s *service) runNotifyApproval(ctx context.Context, j jobs.Job) error {
 		return jobs.Permanent(fmt.Errorf("pilot: bad notify_approval payload: %v", err))
 	}
 	tid := *j.TenantID
-	var a Approval
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		a, err = s.st.approval(ctx, tx, tid, in.ApprovalID, false)
-		return err
-	}); err != nil {
+	a, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (Approval, error) {
+		return s.st.approval(ctx, tx, tid, in.ApprovalID, false)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}

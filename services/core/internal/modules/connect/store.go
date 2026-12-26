@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -92,20 +93,7 @@ func listConns(ctx context.Context, tx pgx.Tx, includeDisconnected bool) ([]Conn
 	if !includeDisconnected {
 		q += ` WHERE status <> 'disconnected'`
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY created_at DESC, id DESC LIMIT 200`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Connection
-	for rows.Next() {
-		c, err := scanConn(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanConn, q+` ORDER BY created_at DESC, id DESC LIMIT 200`)
 }
 
 func updateConn(ctx context.Context, tx pgx.Tx, c *Connection, now time.Time) error {
@@ -350,39 +338,19 @@ func routeAccountAny(ctx context.Context, tx pgx.Tx, platform, account string) (
 // routeAccountAll is every connection of the account in every workspace, disconnected ones included (the compliance
 // topics: whatever owletly still holds from that account is covered).
 func routeAccountAll(ctx context.Context, tx pgx.Tx, platform, account string) ([]dueRow, error) {
-	rows, err := tx.Query(ctx, `SELECT tenant_id, connection_id FROM connect.route_account_all($1, $2)`, platform, account)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []dueRow
-	for rows.Next() {
-		var r dueRow
-		if err := rows.Scan(&r.TenantID, &r.ConnectionID); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, func(row pgx.Row) (r dueRow, err error) {
+		err = row.Scan(&r.TenantID, &r.ConnectionID)
+		return r, err
+	}, `SELECT tenant_id, connection_id FROM connect.route_account_all($1, $2)`, platform, account)
 }
 
 type dueRow struct{ TenantID, ConnectionID uuid.UUID }
 
 func dueConnections(ctx context.Context, tx pgx.Tx, kind string, now, cutoff time.Time, limit int) ([]dueRow, error) {
-	rows, err := tx.Query(ctx, `SELECT tenant_id, connection_id FROM connect.due_connections($1, $2, $3, $4)`, kind, now, cutoff, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []dueRow
-	for rows.Next() {
-		var r dueRow
-		if err := rows.Scan(&r.TenantID, &r.ConnectionID); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, func(row pgx.Row) (r dueRow, err error) {
+		err = row.Scan(&r.TenantID, &r.ConnectionID)
+		return r, err
+	}, `SELECT tenant_id, connection_id FROM connect.due_connections($1, $2, $3, $4)`, kind, now, cutoff, limit)
 }
 
 // --- listing links ----------------------------------------------------------------------------------------------
@@ -639,23 +607,10 @@ func queryOrderLinks(ctx context.Context, tx pgx.Tx, q orderLinkQuery) ([]OrderL
 	if q.After != nil {
 		at, after = &q.After.At, &q.After.ID
 	}
-	rows, err := tx.Query(ctx, `SELECT `+orderLinkCols+` FROM connect.order_links WHERE ($1::uuid IS NULL OR connection_id = $1)
+	return db.AllOrEmpty(ctx, tx, scanOrderLink, `SELECT `+orderLinkCols+` FROM connect.order_links WHERE ($1::uuid IS NULL OR connection_id = $1)
 		AND ($2 = '' OR state = $2) AND ($3::uuid IS NULL OR order_id = $3)
 		AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5::uuid)) ORDER BY created_at DESC, id DESC LIMIT $6`,
 		q.ConnID, q.State, q.OrderID, at, after, q.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []OrderLink{}
-	for rows.Next() {
-		o, err := scanOrderLink(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
 }
 
 func getOrderLink(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (OrderLink, error) {
@@ -732,24 +687,11 @@ func clearStatusSyncError(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time
 // whose error may pass (a dependency, not the order: module_killed, unavailable, timeout, internal), oldest first.
 // A link is retried at most every minute.
 func orderLinksToResync(ctx context.Context, tx pgx.Tx, connID uuid.UUID, now time.Time, limit int) ([]OrderLink, error) {
-	rows, err := tx.Query(ctx, `SELECT `+orderLinkCols+` FROM connect.order_links WHERE connection_id=$1
+	return db.AllOrEmpty(ctx, tx, scanOrderLink, `SELECT `+orderLinkCols+` FROM connect.order_links WHERE connection_id=$1
 		AND ((status_sync_error <> '' AND order_id IS NOT NULL AND status_sync_failed_at < $2)
 		  OR (state='failed' AND last_synced_at < $2 AND (import_error LIKE 'module_killed:%' OR import_error LIKE 'unavailable:%'
 		      OR import_error LIKE 'timeout:%' OR import_error LIKE 'internal:%' OR import_error LIKE 'canceled:%')))
 		ORDER BY coalesce(status_sync_failed_at, last_synced_at), id LIMIT $3`, connID, now.Add(-time.Minute), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []OrderLink{}
-	for rows.Next() {
-		o, err := scanOrderLink(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
 }
 
 func setOrderLinkPayment(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) error {
@@ -824,22 +766,9 @@ func clearFulfillmentDue(ctx context.Context, tx pgx.Tx, id uuid.UUID, msg strin
 
 // dueFulfillments are a connection's fulfillments owed to the channel whose retry time has come, oldest first.
 func dueFulfillments(ctx context.Context, tx pgx.Tx, connID uuid.UUID, now time.Time, limit int) ([]OrderLink, error) {
-	rows, err := tx.Query(ctx, `SELECT `+orderLinkCols+` FROM connect.order_links WHERE connection_id=$1 AND fulfillment_due_at IS NOT NULL
+	return db.AllOrEmpty(ctx, tx, scanOrderLink, `SELECT `+orderLinkCols+` FROM connect.order_links WHERE connection_id=$1 AND fulfillment_due_at IS NOT NULL
 		AND fulfillment_pushed_at IS NULL AND fulfillment_retry_at <= $2 AND order_id IS NOT NULL
 		ORDER BY fulfillment_due_at, id LIMIT $3`, connID, now, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []OrderLink{}
-	for rows.Next() {
-		o, err := scanOrderLink(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
 }
 
 // rearmFulfillments makes every due fulfillment of a connection eligible now (resume, ops un-kill, "Sync now").
@@ -862,41 +791,18 @@ type catchUpRow struct {
 
 // catchUpDue lists the connections with fulfillments or sourcing orders to retry now (SECURITY DEFINER, ids only).
 func catchUpDue(ctx context.Context, tx pgx.Tx, now time.Time, limit int) ([]catchUpRow, error) {
-	rows, err := tx.Query(ctx, `SELECT tenant_id, connection_id, kind FROM connect.catchup_due($1, $2)`, now, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []catchUpRow
-	for rows.Next() {
-		var r catchUpRow
-		if err := rows.Scan(&r.TenantID, &r.ConnectionID, &r.Kind); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, func(row pgx.Row) (r catchUpRow, err error) {
+		err = row.Scan(&r.TenantID, &r.ConnectionID, &r.Kind)
+		return r, err
+	}, `SELECT tenant_id, connection_id, kind FROM connect.catchup_due($1, $2)`, now, limit)
 }
 
 func listOrderLinks(ctx context.Context, tx pgx.Tx, connID *uuid.UUID, state string, limit int) ([]OrderLink, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := tx.Query(ctx, `SELECT `+orderLinkCols+` FROM connect.order_links WHERE ($1::uuid IS NULL OR connection_id = $1)
+	return db.AllOrEmpty(ctx, tx, scanOrderLink, `SELECT `+orderLinkCols+` FROM connect.order_links WHERE ($1::uuid IS NULL OR connection_id = $1)
 		AND ($2 = '' OR state = $2) ORDER BY created_at DESC, id DESC LIMIT $3`, connID, state, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []OrderLink{}
-	for rows.Next() {
-		o, err := scanOrderLink(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
 }
 
 // --- webhook inbox ----------------------------------------------------------------------------------------------
@@ -939,20 +845,7 @@ func inboxByEvent(ctx context.Context, tx pgx.Tx, eventID string) (WebhookRow, e
 }
 
 func listInbox(ctx context.Context, tx pgx.Tx, connID uuid.UUID, limit int) ([]WebhookRow, error) {
-	rows, err := tx.Query(ctx, `SELECT `+inboxCols+` FROM connect.webhook_inbox WHERE connection_id=$1 ORDER BY received_at DESC LIMIT $2`, connID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []WebhookRow{}
-	for rows.Next() {
-		w, err := scanInbox(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanInbox, `SELECT `+inboxCols+` FROM connect.webhook_inbox WHERE connection_id=$1 ORDER BY received_at DESC LIMIT $2`, connID, limit)
 }
 
 func finishInbox(ctx context.Context, tx pgx.Tx, id uuid.UUID, status, msg string, dropBody bool, now time.Time) error {
@@ -1097,21 +990,11 @@ func replacePayoutLines(ctx context.Context, tx pgx.Tx, tid uuid.UUID, p Payout,
 }
 
 func payoutLines(ctx context.Context, tx pgx.Tx, payoutID uuid.UUID) ([]PayoutLine, error) {
-	rows, err := tx.Query(ctx, `SELECT line_no, type, external_order_id, amount_minor, description FROM connect.payout_lines
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (l PayoutLine, err error) {
+		err = row.Scan(&l.LineNo, &l.Type, &l.ExternalOrderID, &l.AmountMinor, &l.Description)
+		return l, err
+	}, `SELECT line_no, type, external_order_id, amount_minor, description FROM connect.payout_lines
 		WHERE payout_id=$1 ORDER BY line_no`, payoutID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []PayoutLine{}
-	for rows.Next() {
-		var l PayoutLine
-		if err := rows.Scan(&l.LineNo, &l.Type, &l.ExternalOrderID, &l.AmountMinor, &l.Description); err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
 }
 
 func getPayout(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Payout, error) {
@@ -1141,40 +1024,14 @@ func setPayoutReversed(ctx context.Context, tx pgx.Tx, id uuid.UUID, reversal uu
 // unsettledPayouts are the payouts whose books state may not match the channel: never posted, failed, reversed, or
 // posted from other amounts / another status than the channel shows now.
 func pendingPayouts(ctx context.Context, tx pgx.Tx, connID uuid.UUID) ([]Payout, error) {
-	rows, err := tx.Query(ctx, `SELECT `+payoutCols+` FROM connect.payouts WHERE connection_id=$1 AND (posting_status <> 'posted'
+	return db.AllOrEmpty(ctx, tx, scanPayout, `SELECT `+payoutCols+` FROM connect.payouts WHERE connection_id=$1 AND (posting_status <> 'posted'
 		OR posted_fingerprint <> (status || ':' || gross_minor || ':' || fees_minor || ':' || shipping_minor || ':' || refunds_minor || ':' ||
 		   adjustments_minor || ':' || net_minor)) ORDER BY created_at`, connID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Payout{}
-	for rows.Next() {
-		p, err := scanPayout(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 func listPayouts(ctx context.Context, tx pgx.Tx, connID *uuid.UUID, limit int) ([]Payout, error) {
-	rows, err := tx.Query(ctx, `SELECT `+payoutCols+` FROM connect.payouts WHERE ($1::uuid IS NULL OR connection_id=$1)
+	return db.AllOrEmpty(ctx, tx, scanPayout, `SELECT `+payoutCols+` FROM connect.payouts WHERE ($1::uuid IS NULL OR connection_id=$1)
 		ORDER BY created_at DESC, id DESC LIMIT $2`, connID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Payout{}
-	for rows.Next() {
-		p, err := scanPayout(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // --- app extras (global) ------------------------------------------------------------------------------------------

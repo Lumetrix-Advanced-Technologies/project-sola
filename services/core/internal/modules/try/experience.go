@@ -12,8 +12,10 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -156,32 +158,32 @@ type CheckoutResult struct {
 // ---- token / link resolution -------------------------------------------------------------------------------
 
 // verifyToken checks signature and expiry and maps failures to the public 404 codes.
-func (s *service) verifyToken(token string) (parsedToken, error) {
+func (s *service) verifyToken(token string) (linktoken.Parsed, error) {
 	tp, err := s.sign.Verify(token, s.now())
 	switch {
 	case err == nil:
 		return tp, nil
-	case err == errTokenExpired:
-		return parsedToken{}, errLinkExpired
+	case err == linktoken.ErrExpired:
+		return linktoken.Parsed{}, errLinkExpired
 	}
-	return parsedToken{}, errLinkNotFound
+	return linktoken.Parsed{}, errLinkNotFound
 }
 
 // enter verifies a token and the module guard for the tenant it carries (enablement, suspension, kill switch).
-func (s *service) enter(ctx context.Context, token string) (parsedToken, error) {
+func (s *service) enter(ctx context.Context, token string) (linktoken.Parsed, error) {
 	tp, err := s.verifyToken(token)
 	if err != nil {
-		return parsedToken{}, err
+		return linktoken.Parsed{}, err
 	}
 	if err := httpx.CheckModuleFor(ctx, tp.TenantID); err != nil {
-		return parsedToken{}, err
+		return linktoken.Parsed{}, err
 	}
 	return tp, nil
 }
 
 // loadActiveLink loads the link behind a verified token and requires it to be unrevoked, unexpired and the
 // very link the token was minted for (hash check on top of the MAC).
-func (s *service) loadActiveLink(ctx context.Context, tx pgx.Tx, tp parsedToken, token string, now time.Time) (ShareLink, error) {
+func (s *service) loadActiveLink(ctx context.Context, tx pgx.Tx, tp linktoken.Parsed, token string, now time.Time) (ShareLink, error) {
 	l, err := s.st.getLink(ctx, tx, tp.LinkID, false)
 	if err != nil {
 		if apperr.IsNotFound(err) {
@@ -190,7 +192,7 @@ func (s *service) loadActiveLink(ctx context.Context, tx pgx.Tx, tp parsedToken,
 		return ShareLink{}, err
 	}
 	// the token issued, or the same link re-derived under a listed secret (shown again after a rotation, BUG-1001)
-	if !tokenMatches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt.Truncate(time.Second)) {
+	if !linktoken.Matches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt.Truncate(time.Second)) {
 		return ShareLink{}, errLinkNotFound
 	}
 	switch {
@@ -481,7 +483,7 @@ func (s *service) RecordEvent(ctx context.Context, token string, in EventInput, 
 }
 
 // recordVisit finds or starts the session and applies the event inside one transaction.
-func (s *service) recordVisit(ctx context.Context, tp parsedToken, token, typ string, durationMS *int64, sessionID *uuid.UUID,
+func (s *service) recordVisit(ctx context.Context, tp linktoken.Parsed, token, typ string, durationMS *int64, sessionID *uuid.UUID,
 	meta clientMeta, cfg Settings) (EventResult, ShareLink, error) {
 	device, os := ClassifyUserAgent(meta.UserAgent)
 	now := s.now()
@@ -563,12 +565,10 @@ func (s *service) Checkout(ctx context.Context, token string, in CheckoutInput, 
 	}
 	// the product must still be sellable: do not hand out a cart link for something the shop stopped selling
 	now := s.now()
-	var link ShareLink
-	if err := s.d.DB.InTenantReadTx(ctx, tp.TenantID, func(tx pgx.Tx) error {
-		var err error
-		link, err = s.loadActiveLink(ctx, tx, tp, token, now)
-		return err
-	}); err != nil {
+	link, err := db.TenantRead(ctx, s.d.DB, tp.TenantID, func(tx pgx.Tx) (ShareLink, error) {
+		return s.loadActiveLink(ctx, tx, tp, token, now)
+	})
+	if err != nil {
 		return CheckoutResult{}, err
 	}
 	p, err := s.productView(ctx, tp.TenantID, link.ProductID, cfg, now)

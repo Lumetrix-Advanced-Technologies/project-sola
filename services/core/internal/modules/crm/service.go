@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -391,13 +392,9 @@ func (s *service) CreateContact(ctx context.Context, tenantID uuid.UUID, in Cont
 // GetContact returns a contact with its identities. Merged tombstones are
 // returned as-is (merged_into_id points to the winner).
 func (s *service) GetContact(ctx context.Context, tenantID, id uuid.UUID) (Contact, error) {
-	var c Contact
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		c, err = s.loadContact(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Contact, error) {
+		return s.loadContact(ctx, tx, id, false)
 	})
-	return c, err
 }
 
 func (s *service) loadContact(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (Contact, error) {

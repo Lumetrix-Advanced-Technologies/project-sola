@@ -958,11 +958,7 @@ func (s *service) returnsOf(ctx context.Context, tenantID, saleID uuid.UUID) ([]
 	if _, err := s.getSale(ctx, tenantID, saleID); err != nil {
 		return nil, err
 	}
-	var out []Return
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.returnsOfSale(ctx, tx, saleID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Return, error) {
+		return s.st.returnsOfSale(ctx, tx, saleID)
 	})
-	return out, err
 }

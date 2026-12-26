@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -776,24 +777,16 @@ func (s *service) settleRefunds(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 
 // GetAttempt returns one attempt.
 func (s *service) GetAttempt(ctx context.Context, tenantID, id uuid.UUID) (Attempt, error) {
-	var a Attempt
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		a, err = getAttempt(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Attempt, error) {
+		return getAttempt(ctx, tx, id, false)
 	})
-	return a, err
 }
 
 // AttemptsFor lists the attempts of one referenced document.
 func (s *service) AttemptsFor(ctx context.Context, tenantID uuid.UUID, refType string, refID uuid.UUID) ([]Attempt, error) {
-	var out []Attempt
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = attemptsForRef(ctx, tx, refType, refID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Attempt, error) {
+		return attemptsForRef(ctx, tx, refType, refID)
 	})
-	return out, err
 }
 
 // --- sync, capture, cancel, expire ----------------------------------------------------------------------------------
@@ -1010,12 +1003,10 @@ func (s *service) expireDue(ctx context.Context, tenantID uuid.UUID) (int, error
 // expireDueAt closes every open attempt of the tenant that is past its expiry at `at` (now, or the dev/test as_of
 // of the ops action payments.expire_attempts).
 func (s *service) expireDueAt(ctx context.Context, tenantID uuid.UUID, at time.Time) (int, error) {
-	var due []Attempt
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		due, err = dueOpenAttempts(ctx, tx, at, 200)
-		return err
-	}); err != nil {
+	due, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Attempt, error) {
+		return dueOpenAttempts(ctx, tx, at, 200)
+	})
+	if err != nil {
 		return 0, err
 	}
 	n := 0
@@ -1236,13 +1227,9 @@ func (s *service) settledMeanwhile(ctx context.Context, tenantID, refundID uuid.
 }
 
 func (s *service) refundByID(ctx context.Context, tenantID, id uuid.UUID) (Refund, error) {
-	var out Refund
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = getRefund(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Refund, error) {
+		return getRefund(ctx, tx, id, false)
 	})
-	return out, err
 }
 
 // refundInFlight is how long a refund's provider call may take, answer recorded, before its claim (sending_since) is
@@ -1516,12 +1503,10 @@ func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID
 // now: the ops action) are left alone. A refund whose call ended without its answer recorded is sent again only to a
 // provider that honours the key; on bKash sendRefund hands it to the merchant instead (BUG-1002).
 func (s *service) retryPendingRefunds(ctx context.Context, tenantID uuid.UUID, cutoff time.Time) (int, error) {
-	var pending []Refund
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		pending, err = stalePendingRefunds(ctx, tx, cutoff, s.now().Add(-refundInFlight), 50)
-		return err
-	}); err != nil {
+	pending, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Refund, error) {
+		return stalePendingRefunds(ctx, tx, cutoff, s.now().Add(-refundInFlight), 50)
+	})
+	if err != nil {
 		return 0, err
 	}
 	n := 0
@@ -1553,12 +1538,10 @@ func mismatchResult(a Attempt) string {
 
 // reconcile pulls stale open attempts of the tenant (provider "" = all) and retries stale refunds.
 func (s *service) reconcile(ctx context.Context, tenantID uuid.UUID, provider string, cutoff, since time.Time) (map[string]int, error) {
-	var stale []Attempt
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		stale, err = staleOpenAttempts(ctx, tx, provider, cutoff, since, 100)
-		return err
-	}); err != nil {
+	stale, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Attempt, error) {
+		return staleOpenAttempts(ctx, tx, provider, cutoff, since, 100)
+	})
+	if err != nil {
 		return nil, err
 	}
 	res := map[string]int{"checked": 0, "changed": 0, "errors": 0, "needs_review": 0, "mismatched": 0}
@@ -1585,12 +1568,10 @@ func (s *service) reconcile(ctx context.Context, tenantID uuid.UUID, provider st
 // reconcileProvider is the ops action: pull every non-final attempt of a provider created since `since`
 // (including paid ones, to pick up refunds and late captures).
 func (s *service) reconcileProvider(ctx context.Context, tenantID uuid.UUID, provider string, since time.Time) (map[string]int, error) {
-	var list []Attempt
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		list, err = attemptsForReconcile(ctx, tx, provider, since, 500)
-		return err
-	}); err != nil {
+	list, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Attempt, error) {
+		return attemptsForReconcile(ctx, tx, provider, since, 500)
+	})
+	if err != nil {
 		return nil, err
 	}
 	res := map[string]int{"checked": 0, "changed": 0, "errors": 0, "needs_review": 0, "mismatched": 0}

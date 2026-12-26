@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
@@ -169,7 +170,10 @@ type searchHit struct {
 // Variants only match by exact code/SKU/barcode; everything else returns top-level products.
 // vec is passed as a nullable parameter (never ”::vector, which would fail at plan time).
 func (store) searchProducts(ctx context.Context, tx pgx.Tx, q string, vec *string, model string, w, minTrgm, minVec float64, limit int) ([]searchHit, error) {
-	rows, err := tx.Query(ctx, `WITH input AS (
+	return db.All(ctx, tx, func(row pgx.Row) (h searchHit, err error) {
+		err = row.Scan(&h.ID, &h.Trigram, &h.Vector, &h.HasVec, &h.Exact, &h.Combined)
+		return h, err
+	}, `WITH input AS (
 			SELECT $1::text AS q, translate(upper(regexp_replace($1::text, '[\s#]', '', 'g')), '০১২৩৪৫৬৭৮৯', '0123456789') AS code
 		), trg AS (
 			SELECT p.id,
@@ -194,19 +198,6 @@ func (store) searchProducts(ctx context.Context, tx pgx.Tx, q string, vec *strin
 		WHERE t.exact OR t.score >= $5::float8 OR (v.id IS NOT NULL AND v.score >= $6::float8)
 		ORDER BY combined DESC, t.score DESC, t.id
 		LIMIT $7`, q, vec, model, w, minTrgm, minVec, limit, escapeLike(q))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []searchHit
-	for rows.Next() {
-		var h searchHit
-		if err := rows.Scan(&h.ID, &h.Trigram, &h.Vector, &h.HasVec, &h.Exact, &h.Combined); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }
 
 // claimTick records the tenant's next tick at slot when no live chain exists (no row, or tick_next_at older

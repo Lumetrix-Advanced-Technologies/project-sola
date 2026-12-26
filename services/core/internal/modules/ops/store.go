@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/incidents"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
@@ -466,21 +467,8 @@ func (store) listEvents(ctx context.Context, tx pgx.Tx, f eventFilter) ([]EventR
 		where = append(where, fmt.Sprintf("(created_at, id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
 	args = append(args, f.Limit)
-	rows, err := tx.Query(ctx, `SELECT `+eventCols+` FROM platform.outbox WHERE `+strings.Join(where, " AND ")+
+	return db.All(ctx, tx, func(r pgx.Row) (EventRecord, error) { return scanEvent(r) }, `SELECT `+eventCols+` FROM platform.outbox WHERE `+strings.Join(where, " AND ")+
 		fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args)), args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []EventRecord
-	for rows.Next() {
-		e, err := scanEvent(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
 }
 
 // consumedEvents lists the module's consumer deliveries (platform.inbox rows
@@ -717,22 +705,12 @@ type FlagOverride struct {
 }
 
 func (store) flagOverrides(ctx context.Context, tx pgx.Tx, key string) ([]FlagOverride, error) {
-	rows, err := tx.Query(ctx, `SELECT f.tenant_id, coalesce(t.slug::text, ''), f.enabled, f.updated_by, f.updated_at
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (o FlagOverride, err error) {
+		err = row.Scan(&o.TenantID, &o.Slug, &o.Enabled, &o.UpdatedBy, &o.UpdatedAt)
+		return o, err
+	}, `SELECT f.tenant_id, coalesce(t.slug::text, ''), f.enabled, f.updated_by, f.updated_at
 		FROM platform.feature_flags f LEFT JOIN platform.tenants t ON t.id = f.tenant_id
 		WHERE f.key = $1 ORDER BY f.tenant_id NULLS FIRST, f.updated_at DESC`, key)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []FlagOverride{}
-	for rows.Next() {
-		var o FlagOverride
-		if err := rows.Scan(&o.TenantID, &o.Slug, &o.Enabled, &o.UpdatedBy, &o.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
 }
 
 func (store) flagValue(ctx context.Context, tx pgx.Tx, key string, tenantID *uuid.UUID) (*bool, error) {
@@ -887,23 +865,10 @@ func (store) listIncidents(ctx context.Context, tx pgx.Tx, f incidentFilter) ([]
 		args = append(args, f.After.At, f.After.ID)
 		cond += fmt.Sprintf(` AND (i.opened_at, i.id) < ($%d, $%d)`, len(args)-1, len(args))
 	}
-	rows, err := tx.Query(ctx, `SELECT `+incidentCols+incidentFrom+`
+	return db.All(ctx, tx, scanIncident, `SELECT `+incidentCols+incidentFrom+`
 		WHERE ($1 = '' OR ($1 = 'open' AND i.status <> 'resolved') OR i.status = $1)
 		  AND ($2 = '' OR i.module_id = $2) AND ($3 = '' OR i.severity = $3)`+cond+`
 		ORDER BY i.opened_at DESC, i.id DESC LIMIT $4`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Incident
-	for rows.Next() {
-		in, err := scanIncident(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, in)
-	}
-	return out, rows.Err()
 }
 
 // openKillSwitchIncidents finds unresolved incidents opened by (or linked to)
@@ -1031,18 +996,8 @@ type Migration struct {
 }
 
 func (store) migrations(ctx context.Context, tx pgx.Tx, moduleID string) ([]Migration, error) {
-	rows, err := tx.Query(ctx, `SELECT version, name, applied_at, duration_ms FROM platform.schema_migrations WHERE module = $1 ORDER BY version`, moduleID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Migration{}
-	for rows.Next() {
-		var m Migration
-		if err := rows.Scan(&m.Version, &m.Name, &m.AppliedAt, &m.DurationMS); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (m Migration, err error) {
+		err = row.Scan(&m.Version, &m.Name, &m.AppliedAt, &m.DurationMS)
+		return m, err
+	}, `SELECT version, name, applied_at, duration_ms FROM platform.schema_migrations WHERE module = $1 ORDER BY version`, moduleID)
 }

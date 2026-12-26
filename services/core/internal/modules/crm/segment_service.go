@@ -170,13 +170,9 @@ func (s *service) CreateSegment(ctx context.Context, tenantID uuid.UUID, in Segm
 	if err != nil {
 		return Segment{}, err
 	}
-	var out Segment
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.createSegmentTx(ctx, tx, tenantID, v, by)
-		return err
+	return db.TenantWrite(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Segment, error) {
+		return s.createSegmentTx(ctx, tx, tenantID, v, by)
 	})
-	return out, err
 }
 
 // UpdateSegment edits a segment.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // ---------------------------------------------------------------------------
@@ -394,20 +395,7 @@ func scanSegment(row pgx.Row) (Segment, error) {
 }
 
 func (store) segments(ctx context.Context, tx pgx.Tx) ([]Segment, error) {
-	rows, err := tx.Query(ctx, `SELECT `+segmentCols+` FROM crm.segments ORDER BY lower(name), id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Segment{}
-	for rows.Next() {
-		s, err := scanSegment(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanSegment, `SELECT `+segmentCols+` FROM crm.segments ORDER BY lower(name), id`)
 }
 
 func (store) segmentByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Segment, error) {

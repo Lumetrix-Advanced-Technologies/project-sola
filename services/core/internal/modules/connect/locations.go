@@ -80,10 +80,7 @@ func (m *Module) listLocations(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := m.svc.Locations(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 // liveRead refuses a live platform call for a connection that cannot make one.

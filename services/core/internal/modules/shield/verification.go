@@ -547,12 +547,10 @@ func errAdvanceRecapped(next *AdvancePayment) error {
 // (a prepayment above the cap, nothing left to collect); an advance the shopper already paid at payments is left alone.
 // An advance past its expiry is left to shield.advance_expire: a new attempt would restart its clock.
 func (s *service) recheckOpenAdvance(ctx context.Context, tenantID uuid.UUID, cfg Settings, orderID uuid.UUID) error {
-	var adv AdvancePayment
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		adv, err = s.st.latestAdvance(ctx, tx, orderID)
-		return err
-	}); err != nil {
+	adv, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (AdvancePayment, error) {
+		return s.st.latestAdvance(ctx, tx, orderID)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -561,7 +559,7 @@ func (s *service) recheckOpenAdvance(ctx context.Context, tenantID uuid.UUID, cf
 	if adv.Status != PayInitiated || !s.now().Before(adv.ExpiresAt) {
 		return nil
 	}
-	_, _, err := s.recapAdvance(ctx, tenantID, cfg, adv)
+	_, _, err = s.recapAdvance(ctx, tenantID, cfg, adv)
 	return err
 }
 

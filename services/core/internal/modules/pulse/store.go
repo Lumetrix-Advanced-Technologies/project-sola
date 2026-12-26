@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -358,22 +359,12 @@ func (store) insertTouch(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, t t
 
 // touchesFor loads the touches of a conversation or a contact between lo and hi.
 func (store) touchesFor(ctx context.Context, tx pgx.Tx, conversationID, contactID *uuid.UUID, lo, hi time.Time) ([]Touch, error) {
-	rows, err := tx.Query(ctx, `SELECT conversation_id, contact_id, ad_ref, campaign_ref, touched_at FROM pulse.touches
+	return db.All(ctx, tx, func(row pgx.Row) (t Touch, err error) {
+		err = row.Scan(&t.ConversationID, &t.ContactID, &t.AdRef, &t.CampaignRef, &t.At)
+		return t, err
+	}, `SELECT conversation_id, contact_id, ad_ref, campaign_ref, touched_at FROM pulse.touches
 		WHERE (conversation_id = $1 OR contact_id = $2) AND touched_at BETWEEN $3 AND $4
 		ORDER BY touched_at, ad_ref, campaign_ref LIMIT 200`, conversationID, contactID, lo, hi)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Touch
-	for rows.Next() {
-		var t Touch
-		if err := rows.Scan(&t.ConversationID, &t.ContactID, &t.AdRef, &t.CampaignRef, &t.At); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
 }
 
 // ordersForTouch lists orders a new touch could earn: same conversation or contact, created after the touch
@@ -528,23 +519,13 @@ type allocOrder struct {
 // groupOrders lists the orders attributed to a campaign on a Dhaka day, oldest first (earlier orders get the
 // extra paisa of an uneven split).
 func (store) groupOrders(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, day string) ([]allocOrder, error) {
-	rows, err := tx.Query(ctx, `SELECT o.order_id, (o.stage >= 1 AND o.status <> 'cancelled') AS live
+	return db.All(ctx, tx, func(row pgx.Row) (a allocOrder, err error) {
+		err = row.Scan(&a.OrderID, &a.Live)
+		return a, err
+	}, `SELECT o.order_id, (o.stage >= 1 AND o.status <> 'cancelled') AS live
 		FROM pulse.attributions a JOIN pulse.order_economics o ON o.tenant_id = a.tenant_id AND o.order_id = a.order_id
 		WHERE a.campaign_id = $1 AND a.order_on = $2::date
 		ORDER BY coalesce(o.placed_at, o.created_at), o.order_id`, campaignID, day)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []allocOrder
-	for rows.Next() {
-		var a allocOrder
-		if err := rows.Scan(&a.OrderID, &a.Live); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 func (store) groupSpend(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, day string) (int64, error) {
@@ -766,21 +747,11 @@ func (store) deleteStaleSpend(ctx context.Context, tx pgx.Tx, accountID uuid.UUI
 
 // spendGroups lists the (campaign, day) pairs with attributed orders inside [from, to] (to re-allocate after a sync).
 func (store) attributedGroups(ctx context.Context, tx pgx.Tx, from, to string) ([]groupKey, error) {
-	rows, err := tx.Query(ctx, `SELECT DISTINCT campaign_id, order_on::text FROM pulse.attributions
+	return db.All(ctx, tx, func(row pgx.Row) (g groupKey, err error) {
+		err = row.Scan(&g.CampaignID, &g.Day)
+		return g, err
+	}, `SELECT DISTINCT campaign_id, order_on::text FROM pulse.attributions
 		WHERE campaign_id IS NOT NULL AND order_on BETWEEN $1::date AND $2::date ORDER BY order_on, campaign_id`, from, to)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []groupKey
-	for rows.Next() {
-		var g groupKey
-		if err := rows.Scan(&g.CampaignID, &g.Day); err != nil {
-			return nil, err
-		}
-		out = append(out, g)
-	}
-	return out, rows.Err()
 }
 
 // groupKey identifies one ad-cost allocation group.
@@ -954,20 +925,10 @@ type Alert struct {
 }
 
 func (store) alerts(ctx context.Context, tx pgx.Tx, limit int) ([]Alert, error) {
-	rows, err := tx.Query(ctx, `SELECT a.id, a.kind, a.campaign_id, coalesce(c.name, ''), a.date::text, a.detail, a.raised_at
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (a Alert, err error) {
+		err = row.Scan(&a.ID, &a.Kind, &a.CampaignID, &a.Campaign, &a.Date, &a.Detail, &a.RaisedAt)
+		return a, err
+	}, `SELECT a.id, a.kind, a.campaign_id, coalesce(c.name, ''), a.date::text, a.detail, a.raised_at
 		FROM pulse.alerts a LEFT JOIN pulse.campaigns c ON c.id = a.campaign_id
 		ORDER BY a.raised_at DESC, a.id LIMIT $1`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Alert{}
-	for rows.Next() {
-		var a Alert
-		if err := rows.Scan(&a.ID, &a.Kind, &a.CampaignID, &a.Campaign, &a.Date, &a.Detail, &a.RaisedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }

@@ -165,16 +165,13 @@ func (m *Module) listConversations(w http.ResponseWriter, r *http.Request) error
 		f.Sandbox = &sb
 	}
 	rows, err := m.svc.ListConversations(r.Context(), tid, f, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(c Conversation) any {
+	return httpx.ReplyPage(w, rows, limit, err, func(c Conversation) any {
 		at := c.CreatedAt
 		if c.LastMessageAt != nil {
 			at = *c.LastMessageAt
 		}
 		return cursorPos{At: at, ID: c.ID}
-	}))
+	})
 }
 
 func (m *Module) getConversation(w http.ResponseWriter, r *http.Request) error {
@@ -191,10 +188,7 @@ func (m *Module) listMessages(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.ListMessages(r.Context(), tid, id, at, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(x Message) any { return cursorPos{At: x.CreatedAt, ID: x.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(x Message) any { return cursorPos{At: x.CreatedAt, ID: x.ID} })
 }
 
 // messageAttachment serves a message's photo from the channel provider (media.go, BUG-1044): the bytes with their
@@ -376,10 +370,7 @@ func (m *Module) listBroadcasts(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.ListBroadcasts(r.Context(), tid, r.URL.Query().Get("status"), at, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(b Broadcast) any { return cursorPos{At: b.CreatedAt, ID: b.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(b Broadcast) any { return cursorPos{At: b.CreatedAt, ID: b.ID} })
 }
 
 func (m *Module) createBroadcast(w http.ResponseWriter, r *http.Request) error {
@@ -450,10 +441,7 @@ func (m *Module) listRecipients(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := m.svc.ListRecipients(r.Context(), tid, id, r.URL.Query().Get("status"), at, after, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(x Recipient) any { return cursorPos{At: x.CreatedAt, ID: x.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(x Recipient) any { return cursorPos{At: x.CreatedAt, ID: x.ID} })
 }
 
 // ---------------------------------------------------------------------------------------------
