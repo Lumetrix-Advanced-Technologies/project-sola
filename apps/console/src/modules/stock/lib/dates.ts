@@ -2,7 +2,7 @@
  * Asia/Dhaka helpers. Dhaka is UTC+6 all year (no DST), so wall-clock ↔ instant conversion is a fixed offset; the
  * API accepts RFC 3339 with "+06:00" and date-only "YYYY-MM-DD" (read in the tenant's pricing zone).
  */
-export const DHAKA_OFFSET_MIN = 6 * 60
+const DHAKA_OFFSET_MIN = 6 * 60
 const OFFSET_MS = DHAKA_OFFSET_MIN * 60_000
 
 function pad(n: number): string {
@@ -71,9 +71,4 @@ export function formatCountdown(ms: number): string {
   const h = Math.floor(s / 3600)
   if (h < 48) return `${h} h ${pad(Math.floor((s % 3600) / 60))} min`
   return `${Math.floor(h / 24)} days`
-}
-
-/** Whole days between two Dhaka dates (b − a). */
-export function daysBetween(a: string, b: string): number {
-  return Math.round((new Date(`${b}T00:00:00Z`).getTime() - new Date(`${a}T00:00:00Z`).getTime()) / 86_400_000)
 }

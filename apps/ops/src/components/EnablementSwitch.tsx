@@ -5,7 +5,7 @@ import { ops } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
 import { ConfirmDialog, Field, Spinner, Switch, Textarea, useToast } from '@owletly/ui'
 
-export interface EnablementSwitchProps {
+interface EnablementSwitchProps {
   tenantId: string
   tenantName: string
   moduleId: string

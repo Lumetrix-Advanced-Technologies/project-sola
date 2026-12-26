@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef } from 'react'
 
-export interface WedgeOptions {
+interface WedgeOptions {
   /** The longest gap between two keys of one scan (ms). People type 100 ms or more apart; scanners a few ms. */
   maxGapMs?: number
   /** The shortest code taken for a scan. */

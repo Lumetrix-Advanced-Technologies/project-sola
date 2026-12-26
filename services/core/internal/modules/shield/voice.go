@@ -101,12 +101,10 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 	if err != nil {
 		return err
 	}
-	var v Verification
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		v, err = s.st.verification(ctx, tx, p.OrderID, false)
-		return err
-	}); err != nil {
+	v, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Verification, error) {
+		return s.st.verification(ctx, tx, p.OrderID, false)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}
@@ -296,12 +294,10 @@ func (s *service) runVoicePoll(ctx context.Context, j jobs.Job) error {
 	}
 	tenantID := *j.TenantID
 	ctx = sysCtx(ctx)
-	var vc VoiceCall
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		vc, err = s.st.call(ctx, tx, p.CallID, false)
-		return err
-	}); err != nil {
+	vc, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (VoiceCall, error) {
+		return s.st.call(ctx, tx, p.CallID, false)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return nil
 		}

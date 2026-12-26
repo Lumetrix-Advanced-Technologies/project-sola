@@ -39,35 +39,25 @@ const JobUsage = "billing.usage_check"
 // UsageInterval is how often the usage check runs.
 const UsageInterval = time.Hour
 
+// UsageState is one of the usage states below.
+type UsageState = string
+
 // Usage states.
 const (
-	UsageOK        = "ok"
-	UsageNear      = "near"      // at or above usage.warn_percent of the limit
-	UsageOver      = "over"      // above the limit (warned; never refused while limits are not enforced)
-	UsageUnlimited = "unlimited" // no limit: the key is absent from the entitlements
-	UsageUnknown   = "unknown"   // the counting module is not running, or its count failed
+	UsageOK        UsageState = "ok"
+	UsageNear      UsageState = "near"      // at or above usage.warn_percent of the limit
+	UsageOver      UsageState = "over"      // above the limit (warned; never refused while limits are not enforced)
+	UsageUnlimited UsageState = "unlimited" // no limit: the key is absent from the entitlements
+	UsageUnknown   UsageState = "unknown"   // the counting module is not running, or its count failed
 )
 
 // UsageSettings is billing's settings object "usage".
 type UsageSettings struct {
 	// WarnPercent: the owner is warned when a limit's use reaches this share of it (default 80).
-	WarnPercent int `json:"warn_percent"`
+	WarnPercent int `json:"warn_percent" min:"1" max:"100" default:"80" doc:"The owner is warned when a limit's use reaches this share of it (percent)."`
 	// Notify: notices to the owner when a limit is near or exceeded (default true). Off: the counts are still shown.
-	Notify bool `json:"notify"`
+	Notify bool `json:"notify" default:"true" doc:"Tell the owner in billing's notices when a limit is near and when it is exceeded (once per limit, level and month)."`
 }
-
-func usageSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-		"description": "Usage of the plan and module limits (seats, orders, AI conversations, shield checks, locations, POS outlets; P2-14): counted by the modules that own the data and WARNED about, never enforced yet.",
-		"properties": map[string]any{
-			"warn_percent": map[string]any{"type": "integer", "minimum": 1, "maximum": 100,
-				"description": "The owner is warned when a limit's use reaches this share of it (percent)."},
-			"notify": map[string]any{"type": "boolean",
-				"description": "Tell the owner in billing's notices when a limit is near and when it is exceeded (once per limit, level and month)."},
-		}}
-}
-
-func usageDefaults() map[string]any { return map[string]any{"warn_percent": 80, "notify": true} }
 
 func (u UsageSettings) warnPercent() int {
 	if u.WarnPercent <= 0 || u.WarnPercent > 100 {
@@ -81,13 +71,13 @@ type UsageItem struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	// Period: month (counted from the start of the month in the workspace's time zone) or now (seats, locations, POS outlets).
-	Period string `json:"period"`
+	Period string `json:"period" ts:"'month' | 'now'"`
 	Used   int64  `json:"used"`
 	// Limit is absent when unlimited.
 	Limit *int64 `json:"limit,omitempty"`
 	// Percent is Used / Limit (floor; 0 when unlimited or unknown).
-	Percent int    `json:"percent"`
-	State   string `json:"state"`
+	Percent int        `json:"percent"`
+	State   UsageState `json:"state"`
 }
 
 // UsageView answers GET /v1/billing/usage.
@@ -232,15 +222,7 @@ func (s *service) usage(ctx context.Context, tenantID uuid.UUID) (UsageView, err
 
 // getUsage is GET /v1/billing/usage (read: owner, admin, accountant).
 func (m *Module) getUsage(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.usage(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.usage)
 }
 
 // Usage is a port extension (asserted by callers: ops, the modules that will enforce): a workspace's usage view.

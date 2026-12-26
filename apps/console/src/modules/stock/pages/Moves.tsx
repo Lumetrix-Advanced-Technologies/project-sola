@@ -1,11 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { useInfiniteQuery } from '@tanstack/react-query'
 import { ArrowDownToLine, ArrowLeftRight, ArrowRight, ChevronDown, ClipboardCheck, Trash2 } from 'lucide-react'
-import type { ProblemError } from '@owletly/sdk'
-import { useOwletlyClient } from '@owletly/sdk/react'
 import { stock, stockKeys, type Move, type MoveListParams, type OperationKind } from '@owletly/sdk/modules/stock'
 import { Button, DataTable, DateTime, EmptyState, Menu, Money, Select, cn, type Column } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { StockPage } from '../components/StockPage'
 import { BranchSelect, useBranchName } from '../components/BranchSelect'
 import { useBranchFilter } from '../../../shell/branch'
@@ -21,7 +19,6 @@ import { formatQty, qtyNumber } from '../lib/qty'
 const STOCK_KINDS = new Set(['internal', 'transit'])
 
 export function Component() {
-  const client = useOwletlyClient()
   const perms = usePermissions()
   const canMove = perms.can(PERM.move)
   const [params, setParams] = useSearchParams()
@@ -43,13 +40,7 @@ export function Component() {
   }
 
   const listParams: MoveListParams = { limit: 50, kind, product_id: productId, location_id: locationId, branch_id: branchId }
-  const moves = useInfiniteQuery<Awaited<ReturnType<typeof stock.listMoves>>, ProblemError>({
-    queryKey: stockKeys.moves(listParams),
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => stock.listMoves(client, { ...listParams, cursor: pageParam as string | null }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    staleTime: 15_000,
-  })
+  const moves = usePagedQuery(stockKeys.moves(listParams), (c, cursor, signal) => stock.listMoves(c, { ...listParams, cursor }, { signal }), { staleTime: 15_000 })
   const rows = useMemo(() => moves.data?.pages.flatMap((p) => p.data) ?? [], [moves.data])
 
   function direction(m: Move): 'in' | 'out' | 'internal' {
@@ -241,9 +232,7 @@ export function Component() {
         getRowId={(m) => m.id}
         density="compact"
         caption="Stock moves"
-        hasMore={moves.hasNextPage}
-        onLoadMore={() => void moves.fetchNextPage()}
-        loadingMore={moves.isFetchingNextPage}
+        {...pagingProps(moves)}
         empty={
           <EmptyState
             size="sm"

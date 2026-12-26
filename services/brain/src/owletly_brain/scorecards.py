@@ -41,7 +41,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .ownmodel import adapter_gate, is_own_card, run_problems, verdict
+from .ownmodel import is_own_card, run_problems, verdict
 from .scorecard import DATA_DIR, recheck
 
 ROOT = Path(
@@ -456,13 +456,6 @@ def new_review(card_path: Path, template: Path | None = None) -> str:
         ),
     ]
     return head + (sep or "\n## Replies") + "\n\n" + "\n".join(rows) + "\n"
-
-
-def own_model_gate(
-    root: Path = ROOT, profile: str | None = None, served_sha256: str | None = None
-) -> dict[str, Any]:
-    """The adapter gate for ``profile`` as ``GET /v1/info`` reports it (:func:`owletly_brain.ownmodel.adapter_gate`)."""
-    return adapter_gate(root, profile, served_sha256).as_dict()
 
 
 def main(argv: list[str] | None = None) -> int:

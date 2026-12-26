@@ -4,7 +4,7 @@ import type { CustomerStage, NextAction, PublicStatus } from '@owletly/sdk/modul
  * The customer's progress as four steps: placed → confirmed → shipped → delivered. Verifying and awaiting the
  * advance are both "confirming" (step 2 in progress). Returned and cancelled leave the track entirely.
  */
-export interface Progress {
+interface Progress {
   /** Steps fully done (0..4). */
   done: number
   /** The step in progress (index), or null when nothing is. */

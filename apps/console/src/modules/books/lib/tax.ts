@@ -6,7 +6,7 @@ import type { Tax, TaxRegime, TaxRegimeRate, TaxRegistrationStatus, TaxScope, Wo
  * page and the invoice's tax document. Nothing here is tax advice.
  */
 
-export const COUNTRY_NAME: Record<string, string> = { BD: 'Bangladesh', AU: 'Australia', IN: 'India', PK: 'Pakistan', LK: 'Sri Lanka', NP: 'Nepal', US: 'the United States', GB: 'the United Kingdom' }
+const COUNTRY_NAME: Record<string, string> = { BD: 'Bangladesh', AU: 'Australia', IN: 'India', PK: 'Pakistan', LK: 'Sri Lanka', NP: 'Nepal', US: 'the United States', GB: 'the United Kingdom' }
 
 export function countryName(cc: string | undefined): string {
   if (!cc) return 'your country'
@@ -21,7 +21,7 @@ export function regimeTitle(view: Pick<WorkspaceTaxView, 'configured' | 'country
 }
 
 /** Short names for the declared registration statuses (the regime carries the full meaning). */
-export const REGISTRATION_LABEL: Record<TaxRegistrationStatus, string> = {
+const REGISTRATION_LABEL: Record<TaxRegistrationStatus, string> = {
   below_enlistment: 'Below the enlistment threshold',
   enlisted_turnover_tax: 'Enlisted for turnover tax',
   registered_vat: 'VAT registered',

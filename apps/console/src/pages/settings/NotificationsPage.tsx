@@ -6,6 +6,7 @@ import { ProblemError, identity, identityKeys } from '@owletly/sdk'
 import { notify, notifyKeys, type NotificationPreferences, type NotifyLocale, type PreferencesPatch } from '@owletly/sdk/modules/notify'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, PageContainer, PageHeader, Select, Skeleton, Switch, buttonClass, cn, safeStorage } from '@owletly/ui'
+import { LangSwitch } from '../../shell/LangSwitch'
 
 type Lang = 'en' | 'bn'
 
@@ -179,7 +180,7 @@ export function Component() {
           description={t.description}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <LangSwitch lang={lang} onChange={setLang} label={t.lang} />
+              <LangSwitch lang={lang} onChange={setLang} label={t.lang} selected="bg-accent-soft font-medium text-fg" />
               <Link to="/settings" className={buttonClass({ variant: 'ghost', size: 'sm' })}>
                 <ArrowLeft aria-hidden="true" />
                 {t.back}
@@ -404,30 +405,5 @@ function QuietCard({ lang, prefs, update, pending }: { lang: Lang; prefs: Notifi
         <Toggle label={t.urgent} help={t.urgentHelp} checked={prefs.urgent_bypass} disabled={pending} onChange={(v) => update({ urgent_bypass: v })} />
       </CardBody>
     </Card>
-  )
-}
-
-/** Bangla / English for this page (the person's pick, kept in this browser). */
-function LangSwitch({ lang, onChange, label }: { lang: Lang; onChange: (l: Lang) => void; label: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex h-8.5 items-center rounded-full border border-line bg-surface p-0.5 shadow-xs">
-      {(['bn', 'en'] as const).map((l) => (
-        <button
-          key={l}
-          type="button"
-          role="radio"
-          aria-checked={lang === l}
-          lang={l}
-          onClick={() => onChange(l)}
-          className={cn(
-            'owl-press h-7 rounded-full px-3 text-sm outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-focus',
-            l === 'bn' && 'font-bengali',
-            lang === l ? 'bg-accent-soft font-medium text-fg' : 'text-fg-muted hover:text-fg',
-          )}
-        >
-          {l === 'bn' ? 'বাংলা' : 'English'}
-        </button>
-      ))}
-    </div>
   )
 }

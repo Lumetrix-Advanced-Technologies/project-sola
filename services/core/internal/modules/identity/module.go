@@ -21,6 +21,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +35,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // ModuleID is identity's module id.
@@ -50,30 +52,6 @@ type Module struct {
 
 // New returns the module.
 func New() module.Module { return &Module{} }
-
-var settingsSchema = map[string]any{
-	"type":                 "object",
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"allow_self_signup": map[string]any{"type": "boolean",
-			"description": "Allow POST /public/v1/identity/auth/signup. Default true for dev; set a global override to false in production."},
-		"session_ttl_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 720,
-			"description": "Access-token lifetime in hours."},
-		"password_min_length": map[string]any{"type": "integer", "minimum": 8, "maximum": 128,
-			"description": "Minimum password length for sign-up, invites and resets."},
-		"access_allowlist": map[string]any{"type": "boolean",
-			"description": "Only emails on the access list (and platform operators) may sign in to the console, and sign-up is closed. Always on while OWLETLY_ALPHA=1 (the internal alpha). Manage the list with the identity.access_allowlist_* actions. While it is on, an API key or a connected AI assistant stops working when the person who created it is taken off the list."},
-		"oauth": oauthSettingsSchema,
-		// public sign-up (E3; signup.go) and the owner two-step policy (E4; twostep_policy.go)
-		"signup_countries": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 250, "x-global-only": true,
-			"items":       map[string]any{"type": "string", "pattern": "^[A-Za-z]{2}$"},
-			"description": "ISO 3166-1 alpha-2 countries sign-up is open to (D-1691: BD and AU). A sign-up from any other country answers 403 signup_country_closed and the console offers the waiting list (identity.waitlist_list)."},
-		"current_terms_version": map[string]any{"type": "string", "maxLength": 40, "x-global-only": true,
-			"description": "The version of the terms of service and privacy policy in force (e.g. 2026-12-23). A sign-up must accept it (accepted_terms_version); a change shows every owner a banner until they accept the new one. Empty = nothing to accept (dev)."},
-		"owner_two_step": map[string]any{"type": "string", "enum": []any{OwnerTwoStepOptional, OwnerTwoStepRequired},
-			"description": "Two-step login for workspace owners (D-1682): optional (the default: the console prompts strongly) or required (7-day grace with a banner, then owner sessions without two-step login lose their roles until it is set up; owners cannot switch it off; identity.reset_two_step restarts the grace). A workspace override narrows or widens the global value."},
-	},
-}
 
 var emailsSchema = map[string]any{"type": "array", "minItems": 1, "maxItems": 200,
 	"items": map[string]any{"type": "string", "minLength": 3, "maxLength": 254}}
@@ -102,12 +80,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRoleRead, Description: "View roles and their permissions"},
 			{Key: PermOwnerManage, Description: "Grant or revoke the owner role (owners only)"},
 		},
-		Settings: module.SettingsSpec{
-			Schema: settingsSchema,
-			Defaults: map[string]any{"allow_self_signup": true, "session_ttl_hours": 12, "password_min_length": 10, "access_allowlist": false,
-				"oauth": oauthSettingsDefaults, "signup_countries": anyStrings(defaultSignupCountries), "current_terms_version": "",
-				"owner_two_step": OwnerTwoStepOptional},
-		},
+		Settings: module.SettingsOf[Settings](settings.Default("signup_countries", slices.Clone(defaultSignupCountries))),
 		Flags: []module.FlagSpec{
 			{Key: FlagAPIKeys, Description: "Accept API key authentication for this workspace (also its connected AI assistants)", Default: true},
 			{Key: FlagOAuth, Default: true, Description: "AI-assistant sign-in (OAuth 2.1 for the MCP server): off globally = no registration, no new connection, every assistant token refused; off for a workspace = its assistants' tokens are refused and no new one can be connected. API keys are not affected."},
@@ -254,15 +227,6 @@ const (
 	ActionWaitlistList   = "identity.waitlist_list"
 	ActionWaitlistRemove = "identity.waitlist_remove"
 )
-
-// anyStrings is a []string as a JSON-schema default ([]any).
-func anyStrings(in []string) []any {
-	out := make([]any, len(in))
-	for i, s := range in {
-		out[i] = s
-	}
-	return out
-}
 
 // sealedSecrets implements contracts.IdentitySealedSecrets (two-step secrets, re-sealed by connect.rewrap_secrets).
 type sealedSecrets struct{ s *service }

@@ -18,106 +18,15 @@
  *     the recent exports (never a link), and a cancel on the owner's request to privacy@ (`reason` = the ticket).
  */
 import type { RequestOptions, OwletlyClient } from '../client'
-import type { ID, Timestamp } from '../types'
+import type { ID } from '../types'
+import type { ClosureInput, ClosureListParams, PrivacyView, WorkspaceClosure, WorkspaceClosureView, WorkspaceExport, WorkspaceExportView } from '../generated/privacy.generated'
+export type * from '../generated/privacy.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
 const OWNER = '/v1/identity/privacy'
 const PUB = '/public/v1/identity/privacy'
 const OPS = '/ops/v1/privacy'
-
-export type ExportStatus = 'pending' | 'running' | 'ready' | 'failed' | 'expired'
-export type ClosureStatus = 'pending_confirmation' | 'scheduled' | 'purging' | 'done' | 'cancelled'
-
-/** The workspace's most recent export (GET /v1/identity/privacy `export`, POST …/exports). */
-export interface WorkspaceExport {
-  id: ID
-  status: ExportStatus
-  requested_at: Timestamp
-  finished_at?: Timestamp | null
-  /** The signed link stops working here (finished + 24 h). */
-  expires_at?: Timestamp | null
-  size_bytes: number
-  row_count: number
-  /** Module ids in the archive (one folder each: `<module>/<table>.csv` + `manifest.json`). */
-  modules: string[]
-  /** Present while the archive is ready and its 24 hours have not passed; a plain GET, no credentials. */
-  download_url?: string
-  error?: string
-}
-
-/** The workspace's current closure as the owner sees it (`cancelled_by` is "owner" or "operator", never a name). */
-export interface WorkspaceClosure {
-  status: ClosureStatus
-  requested_at: Timestamp
-  confirmed_at?: Timestamp | null
-  scheduled_for?: Timestamp | null
-  cancelled_at?: Timestamp | null
-  cancelled_by?: 'owner' | 'operator' | ''
-  reason?: string
-  /** How long the emailed confirmation link works (pending_confirmation only). */
-  confirm_expires_at?: Timestamp | null
-}
-
-/** GET /v1/identity/privacy. */
-export interface PrivacyView {
-  export: WorkspaceExport | null
-  /** The current closure; null when none, or when the last one was cancelled. */
-  closure: WorkspaceClosure | null
-  /** When the next export may be requested; absent = now. */
-  export_next_allowed_at?: Timestamp | null
-  /** Tables a closure keeps for the statutory period ("billing.invoices", …). */
-  kept: string[]
-}
-
-export interface ClosureInput {
-  /** Optional, at most 500 characters. */
-  reason?: string
-}
-
-/** A closure as operators see it (ids only: no personal data). */
-export interface WorkspaceClosureView {
-  workspace_id: ID
-  slug: string
-  status: ClosureStatus
-  requested_by: ID
-  requested_at: Timestamp
-  confirmed_at?: Timestamp | null
-  scheduled_for?: Timestamp | null
-  cancelled_at?: Timestamp | null
-  /** "owner", or "operator:<who>". */
-  cancelled_by?: string
-  cancel_reason?: string
-  started_at?: Timestamp | null
-  executed_at?: Timestamp | null
-  rows_deleted: number
-  kept: string[]
-  reason?: string
-  /** Why the purge is waiting (the owner connection, a failing table); operators act on it. */
-  error?: string
-  updated_at: Timestamp
-}
-
-/** An export as operators see it (never the link). */
-export interface WorkspaceExportView {
-  id: ID
-  workspace_id: ID
-  status: ExportStatus
-  requested_by: ID
-  requested_at: Timestamp
-  finished_at?: Timestamp | null
-  expires_at?: Timestamp | null
-  size_bytes: number
-  row_count: number
-  modules: string[]
-  error?: string
-}
-
-export interface ClosureListParams {
-  status?: ClosureStatus[]
-  /** 1-200, default 50. */
-  limit?: number
-}
 
 export const privacy = {
   // owner

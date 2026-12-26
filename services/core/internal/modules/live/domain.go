@@ -62,10 +62,13 @@ const (
 	JobExpireClaim    = "live.expire_claim"    // one per claim, at expires_at + expiry_grace_seconds
 )
 
+// LivePlatform is one of the platforms below.
+type LivePlatform = string
+
 // Platforms.
 const (
-	PlatformFacebook  = "facebook"
-	PlatformInstagram = "instagram"
+	PlatformFacebook  LivePlatform = "facebook"
+	PlatformInstagram LivePlatform = "instagram"
 )
 
 // ValidPlatform reports whether p is a supported live platform.
@@ -90,46 +93,58 @@ func ChannelPlatform(ch string) string {
 	return ""
 }
 
+// LiveSessionStatus is one of the session statuses below.
+type LiveSessionStatus = string
+
 // Session statuses.
 const (
-	SessionScheduled = "scheduled"
-	SessionLive      = "live"
-	SessionEnded     = "ended"
+	SessionScheduled LiveSessionStatus = "scheduled"
+	SessionLive      LiveSessionStatus = "live"
+	SessionEnded     LiveSessionStatus = "ended"
 )
+
+// LiveCommentAction is one of the comment actions (what live did with a comment) below.
+type LiveCommentAction = string
 
 // Comment actions (what live did with a comment).
 const (
-	ActionPending      = "pending" // persisted, not processed yet (webhook fast path)
-	ActionNone         = "none"    // not a claim (chatter, price question answered)
-	ActionClaimed      = "claimed"
-	ActionDuplicate    = "duplicate"
-	ActionOutOfStock   = "out_of_stock"
-	ActionUnknownCode  = "unknown_code"
-	ActionNeedsVariant = "needs_variant"
-	ActionIgnored      = "ignored" // session not live, auto-claim off, blocked...
+	ActionPending      LiveCommentAction = "pending" // persisted, not processed yet (webhook fast path)
+	ActionNone         LiveCommentAction = "none"    // not a claim (chatter, price question answered)
+	ActionClaimed      LiveCommentAction = "claimed"
+	ActionDuplicate    LiveCommentAction = "duplicate"
+	ActionOutOfStock   LiveCommentAction = "out_of_stock"
+	ActionUnknownCode  LiveCommentAction = "unknown_code"
+	ActionNeedsVariant LiveCommentAction = "needs_variant"
+	ActionIgnored      LiveCommentAction = "ignored" // session not live, auto-claim off, blocked...
 )
 
 // CommentActions lists every comment action (API filter validation).
 var CommentActions = []string{ActionPending, ActionNone, ActionClaimed, ActionDuplicate, ActionOutOfStock,
 	ActionUnknownCode, ActionNeedsVariant, ActionIgnored}
 
+// CommentSource is one of the comment sources below.
+type CommentSource = string
+
 // Comment sources.
 const (
-	SourceWebhook   = "webhook"
-	SourceSimulated = "simulated"
-	SourceSeed      = "seed"
+	SourceWebhook   CommentSource = "webhook"
+	SourceSimulated CommentSource = "simulated"
+	SourceSeed      CommentSource = "seed"
 )
 
 // SandboxContactTag marks crm contacts created by simulated comments (rehearsals), like closer's sandbox.
 const SandboxContactTag = "sandbox"
 
+// LiveClaimStatus is one of the constants below.
+type LiveClaimStatus = string
+
 // Claim statuses. Event catalog naming: claim = lock, ordered = converted.
 const (
-	ClaimLocked    = "locked"
-	ClaimOrdered   = "ordered"
-	ClaimExpired   = "expired"
-	ClaimReleased  = "released"
-	ClaimCancelled = "cancelled" // the order placed for the claim was cancelled
+	ClaimLocked    LiveClaimStatus = "locked"
+	ClaimOrdered   LiveClaimStatus = "ordered"
+	ClaimExpired   LiveClaimStatus = "expired"
+	ClaimReleased  LiveClaimStatus = "released"
+	ClaimCancelled LiveClaimStatus = "cancelled" // the order placed for the claim was cancelled
 )
 
 // ClaimStatuses lists every claim status.
@@ -166,14 +181,17 @@ const (
 	ReplyUnknownCode  = "unknown_code"
 )
 
+// LiveReplyStatus is one of the reply statuses below.
+type LiveReplyStatus = string
+
 // Reply statuses.
 const (
-	ReplyNone        = "none"
-	ReplyPending     = "pending"
-	ReplySent        = "sent"
-	ReplyFailed      = "failed"
-	ReplySkipped     = "skipped"
-	ReplyUnsupported = "unsupported" // public replies: the messenger port has no public-reply capability
+	ReplyNone        LiveReplyStatus = "none"
+	ReplyPending     LiveReplyStatus = "pending"
+	ReplySent        LiveReplyStatus = "sent"
+	ReplyFailed      LiveReplyStatus = "failed"
+	ReplySkipped     LiveReplyStatus = "skipped"
+	ReplyUnsupported LiveReplyStatus = "unsupported" // public replies: the messenger port has no public-reply capability
 )
 
 // ReservationRef is the stock reservation ref of a comment's lock (event catalog §3.4, sales D-087).
@@ -198,29 +216,29 @@ type Featured struct {
 
 // Session is a live-selling session.
 type Session struct {
-	ID                      uuid.UUID      `json:"id"`
-	Title                   string         `json:"title"`
-	Platform                string         `json:"platform"`
-	AccountID               string         `json:"account_id"`
-	ExternalVideoID         string         `json:"external_video_id"`
-	Status                  string         `json:"status"`
-	ScheduledAt             *time.Time     `json:"scheduled_at"`
-	StartedAt               *time.Time     `json:"started_at"`
-	EndedAt                 *time.Time     `json:"ended_at"`
-	LockTTLMinutes          *int           `json:"lock_ttl_minutes"`
-	EffectiveLockTTLMinutes int            `json:"effective_lock_ttl_minutes"`
-	CodePattern             string         `json:"code_pattern"`
-	CurrentCode             string         `json:"current_code"`
-	Notes                   string         `json:"notes"`
-	Featured                []Featured     `json:"featured"`
-	Stats                   map[string]any `json:"stats"`
-	Counts                  *SessionCounts `json:"counts,omitempty"`
-	CreatedBy               string         `json:"created_by"`
-	Seeded                  bool           `json:"seeded,omitempty"`
-	Version                 int            `json:"version"`
-	Rev                     int            `json:"rev"`
-	CreatedAt               time.Time      `json:"created_at"`
-	UpdatedAt               time.Time      `json:"updated_at"`
+	ID                      uuid.UUID         `json:"id"`
+	Title                   string            `json:"title"`
+	Platform                LivePlatform      `json:"platform"`
+	AccountID               string            `json:"account_id"`
+	ExternalVideoID         string            `json:"external_video_id"`
+	Status                  LiveSessionStatus `json:"status"`
+	ScheduledAt             *time.Time        `json:"scheduled_at"`
+	StartedAt               *time.Time        `json:"started_at"`
+	EndedAt                 *time.Time        `json:"ended_at"`
+	LockTTLMinutes          *int              `json:"lock_ttl_minutes"`
+	EffectiveLockTTLMinutes int               `json:"effective_lock_ttl_minutes"`
+	CodePattern             string            `json:"code_pattern"`
+	CurrentCode             string            `json:"current_code"`
+	Notes                   string            `json:"notes"`
+	Featured                []Featured        `json:"featured"`
+	Stats                   map[string]any    `json:"stats"`
+	Counts                  *SessionCounts    `json:"counts,omitempty"`
+	CreatedBy               string            `json:"created_by"`
+	Seeded                  bool              `json:"seeded,omitempty"`
+	Version                 int               `json:"version"`
+	Rev                     int               `json:"rev"`
+	CreatedAt               time.Time         `json:"created_at"`
+	UpdatedAt               time.Time         `json:"updated_at"`
 }
 
 // SessionCounts is the light summary shown in session lists.
@@ -233,30 +251,30 @@ type SessionCounts struct {
 
 // Comment is one live comment.
 type Comment struct {
-	ID                uuid.UUID  `json:"id"`
-	SessionID         uuid.UUID  `json:"session_id"`
-	Platform          string     `json:"platform"`
-	ExternalCommentID string     `json:"external_comment_id"`
-	AuthorExternalID  string     `json:"author_external_id"`
-	AuthorName        string     `json:"author_name"`
-	Text              string     `json:"text"`
-	Source            string     `json:"source"`
-	Parsed            Parsed     `json:"parsed"`
-	Action            string     `json:"action"`
-	ActionReason      string     `json:"action_reason"`
-	ProductID         *uuid.UUID `json:"product_id"`
-	ClaimID           *uuid.UUID `json:"claim_id"`
-	ContactID         *uuid.UUID `json:"contact_id"`
-	ReplyKind         string     `json:"reply_kind"`
-	ReplyStatus       string     `json:"reply_status"`
-	ReplyError        string     `json:"reply_error"`
-	RepliedAt         *time.Time `json:"replied_at"`
-	PublicReplyStatus string     `json:"public_reply_status"`
-	CommentedAt       time.Time  `json:"commented_at"`
-	ProcessedAt       *time.Time `json:"processed_at"`
-	Rev               int        `json:"rev"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	ID                uuid.UUID         `json:"id"`
+	SessionID         uuid.UUID         `json:"session_id"`
+	Platform          LivePlatform      `json:"platform"`
+	ExternalCommentID string            `json:"external_comment_id"`
+	AuthorExternalID  string            `json:"author_external_id"`
+	AuthorName        string            `json:"author_name"`
+	Text              string            `json:"text"`
+	Source            CommentSource     `json:"source"`
+	Parsed            Parsed            `json:"parsed"`
+	Action            LiveCommentAction `json:"action"`
+	ActionReason      string            `json:"action_reason"`
+	ProductID         *uuid.UUID        `json:"product_id"`
+	ClaimID           *uuid.UUID        `json:"claim_id"`
+	ContactID         *uuid.UUID        `json:"contact_id"`
+	ReplyKind         string            `json:"reply_kind" ts:"LiveReplyKind"`
+	ReplyStatus       LiveReplyStatus   `json:"reply_status"`
+	ReplyError        string            `json:"reply_error"`
+	RepliedAt         *time.Time        `json:"replied_at"`
+	PublicReplyStatus LiveReplyStatus   `json:"public_reply_status"`
+	CommentedAt       time.Time         `json:"commented_at"`
+	ProcessedAt       *time.Time        `json:"processed_at"`
+	Rev               int               `json:"rev"`
+	CreatedAt         time.Time         `json:"created_at"`
+	UpdatedAt         time.Time         `json:"updated_at"`
 	changedAt         time.Time
 	replyCtx          replyContext
 }
@@ -277,43 +295,43 @@ type replyContext struct {
 
 // Claim is a timed stock lock for one viewer (event catalog: lock).
 type Claim struct {
-	ID               uuid.UUID  `json:"id"`
-	SessionID        uuid.UUID  `json:"session_id"`
-	CommentID        uuid.UUID  `json:"comment_id"`
-	AuthorExternalID string     `json:"author_external_id"`
-	AuthorName       string     `json:"author_name"`
-	ContactID        *uuid.UUID `json:"contact_id"`
-	ProductID        uuid.UUID  `json:"product_id"`
-	Code             string     `json:"code"`
-	SKU              string     `json:"sku"`
-	ProductName      string     `json:"product_name"`
-	VariantLabel     string     `json:"variant_label"`
-	Qty              qty.Qty    `json:"qty"`
-	RequestedQty     qty.Qty    `json:"requested_qty"`
-	UnitPriceMinor   int64      `json:"unit_price_minor"`
-	Currency         string     `json:"currency"`
-	ValueMinor       int64      `json:"value_minor"`
-	ReservationRef   string     `json:"reservation_ref"`
-	ReservationID    *uuid.UUID `json:"reservation_id"`
-	LinkID           *uuid.UUID `json:"link_id"`
-	CheckoutURL      string     `json:"checkout_url"`
-	Status           string     `json:"status"`
-	ExpiresAt        time.Time  `json:"expires_at"`
-	OrderID          *uuid.UUID `json:"order_id"`
-	OrderNumber      string     `json:"order_number"`
-	OrderTotalMinor  *int64     `json:"order_total_minor"`
-	OrderCurrency    string     `json:"order_currency"`
-	OrderedAt        *time.Time `json:"ordered_at"`
-	ExpiredAt        *time.Time `json:"expired_at"`
-	ReleasedAt       *time.Time `json:"released_at"`
-	CancelledAt      *time.Time `json:"cancelled_at"`
-	ReleasedBy       string     `json:"released_by"`
-	ReleaseReason    string     `json:"release_reason"`
-	Pinned           bool       `json:"pinned"`
-	Seeded           bool       `json:"seeded,omitempty"`
-	Rev              int        `json:"rev"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID               uuid.UUID       `json:"id"`
+	SessionID        uuid.UUID       `json:"session_id"`
+	CommentID        uuid.UUID       `json:"comment_id"`
+	AuthorExternalID string          `json:"author_external_id"`
+	AuthorName       string          `json:"author_name"`
+	ContactID        *uuid.UUID      `json:"contact_id"`
+	ProductID        uuid.UUID       `json:"product_id"`
+	Code             string          `json:"code"`
+	SKU              string          `json:"sku"`
+	ProductName      string          `json:"product_name"`
+	VariantLabel     string          `json:"variant_label"`
+	Qty              qty.Qty         `json:"qty"`
+	RequestedQty     qty.Qty         `json:"requested_qty"`
+	UnitPriceMinor   int64           `json:"unit_price_minor"`
+	Currency         string          `json:"currency"`
+	ValueMinor       int64           `json:"value_minor"`
+	ReservationRef   string          `json:"reservation_ref"`
+	ReservationID    *uuid.UUID      `json:"reservation_id"`
+	LinkID           *uuid.UUID      `json:"link_id"`
+	CheckoutURL      string          `json:"checkout_url"`
+	Status           LiveClaimStatus `json:"status"`
+	ExpiresAt        time.Time       `json:"expires_at"`
+	OrderID          *uuid.UUID      `json:"order_id"`
+	OrderNumber      string          `json:"order_number"`
+	OrderTotalMinor  *int64          `json:"order_total_minor"`
+	OrderCurrency    string          `json:"order_currency"`
+	OrderedAt        *time.Time      `json:"ordered_at"`
+	ExpiredAt        *time.Time      `json:"expired_at"`
+	ReleasedAt       *time.Time      `json:"released_at"`
+	CancelledAt      *time.Time      `json:"cancelled_at"`
+	ReleasedBy       string          `json:"released_by"`
+	ReleaseReason    string          `json:"release_reason"`
+	Pinned           bool            `json:"pinned"`
+	Seeded           bool            `json:"seeded,omitempty"`
+	Rev              int             `json:"rev"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 	changedAt        time.Time
 }
 
@@ -327,31 +345,31 @@ func (c *Claim) value() {
 
 // Stats are the live console numbers for one session.
 type Stats struct {
-	SessionID          uuid.UUID      `json:"session_id"`
-	Status             string         `json:"status"`
-	Comments           int            `json:"comments"`
-	CommentsByAction   map[string]int `json:"comments_by_action"`
-	Viewers            int            `json:"viewers"` // distinct commenters
-	Claims             int            `json:"claims"`
-	ClaimsByStatus     map[string]int `json:"claims_by_status"`
-	Locked             int            `json:"locked"`
-	Ordered            int            `json:"ordered"`
-	Expired            int            `json:"expired"`
-	Released           int            `json:"released"`
-	Cancelled          int            `json:"cancelled"`
-	Orders             int            `json:"orders"`              // distinct orders
-	ConversionBP       int            `json:"conversion_bp"`       // ordered (incl. later cancelled) / claims, basis points
-	ConversionRate     float64        `json:"conversion_rate"`     // display convenience (0..1), never used for money
-	RevenueMinor       int64          `json:"revenue_minor"`       // Σ distinct order totals, excluding cancelled
-	ClaimedValueMinor  int64          `json:"claimed_value_minor"` // Σ unit price × qty over every claim
-	LockedValueMinor   int64          `json:"locked_value_minor"`  // Σ over claims still locked
-	OrderedValueMinor  int64          `json:"ordered_value_minor"` // Σ claim values that converted
-	Currency           string         `json:"currency"`
-	RepliesSent        int            `json:"replies_sent"`
-	RepliesFailed      int            `json:"replies_failed"`
-	AvgLockToOrderSecs *int64         `json:"avg_lock_to_order_seconds"`
-	TopProducts        []ProductStat  `json:"top_products"`
-	ComputedAt         time.Time      `json:"computed_at"`
+	SessionID          uuid.UUID         `json:"session_id"`
+	Status             LiveSessionStatus `json:"status"`
+	Comments           int               `json:"comments"`
+	CommentsByAction   map[string]int    `json:"comments_by_action" ts:"Record<LiveCommentAction, number>"`
+	Viewers            int               `json:"viewers"` // distinct commenters
+	Claims             int               `json:"claims"`
+	ClaimsByStatus     map[string]int    `json:"claims_by_status" ts:"Record<LiveClaimStatus, number>"`
+	Locked             int               `json:"locked"`
+	Ordered            int               `json:"ordered"`
+	Expired            int               `json:"expired"`
+	Released           int               `json:"released"`
+	Cancelled          int               `json:"cancelled"`
+	Orders             int               `json:"orders"`              // distinct orders
+	ConversionBP       int               `json:"conversion_bp"`       // ordered (incl. later cancelled) / claims, basis points
+	ConversionRate     float64           `json:"conversion_rate"`     // display convenience (0..1), never used for money
+	RevenueMinor       int64             `json:"revenue_minor"`       // Σ distinct order totals, excluding cancelled
+	ClaimedValueMinor  int64             `json:"claimed_value_minor"` // Σ unit price × qty over every claim
+	LockedValueMinor   int64             `json:"locked_value_minor"`  // Σ over claims still locked
+	OrderedValueMinor  int64             `json:"ordered_value_minor"` // Σ claim values that converted
+	Currency           string            `json:"currency"`
+	RepliesSent        int               `json:"replies_sent"`
+	RepliesFailed      int               `json:"replies_failed"`
+	AvgLockToOrderSecs *int64            `json:"avg_lock_to_order_seconds"`
+	TopProducts        []ProductStat     `json:"top_products"`
+	ComputedAt         time.Time         `json:"computed_at"`
 }
 
 // ProductStat is a per-product line of the session stats.

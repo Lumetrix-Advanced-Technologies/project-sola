@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Product tiers on sale (founders' D-1130 of 2026-12-11: the v2 prices are approved, ADR-0027 §3). A workspace buys the
@@ -345,12 +346,10 @@ func (s *service) configureTiers(ctx context.Context, cfg Settings, tenantID uui
 	if sub.providerManaged() || sub.Contingency != "" || !isWalletRail(sub.Rail) {
 		return withDetail(s.stripeSelection(ctx, cfg, sub, in, &q))
 	}
-	var items []Item
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		items, err = s.st.items(ctx, tx, tenantID)
-		return err
-	}); err != nil {
+	items, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Item, error) {
+		return s.st.items(ctx, tx, tenantID)
+	})
+	if err != nil {
 		return ModulesResult{}, err
 	}
 	chg := ModuleChange{Kind: ChangeNone, Added: []string{}, Removed: []string{}, Restored: []string{}, SwitchedOff: []string{}, SwitchedOn: []string{}}
@@ -381,21 +380,6 @@ func (s *service) configureTiers(ctx context.Context, cfg Settings, tenantID uui
 	}
 	chg.Kind, chg.Added, chg.RenewalMinor = ChangePurchase, q.Codes(), q.PriceMinor
 	return withDetail(s.modulesResult(ctx, cfg, tenantID, q, chg, &pay.Invoice, pay.NextAction))
-}
-
-// sameSelection reports whether items (active and removing) are exactly the wanted codes and quantities.
-func sameSelection(items []Item, want []string, qty map[string]int) bool {
-	held := codesOf(items, ItemActive, ItemRemoving)
-	if len(held) != len(want) || len(minus(want, held)) > 0 {
-		return false
-	}
-	have := quantities(items)
-	for _, c := range want {
-		if have[c] != max(qty[c], 1) {
-			return false
-		}
-	}
-	return true
 }
 
 // changeTiers changes a paid tier selection: dearer at once with a prorated charge, otherwise from the next period.

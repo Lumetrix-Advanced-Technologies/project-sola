@@ -96,7 +96,7 @@ func TestCredentialsNeverPrintSecrets(t *testing.T) {
 		t.Fatalf("masked %v", masked)
 	}
 	if !IsSecretKey(CredPassword) || !IsSecretKey(CredMerchantPrivateKey) || !IsSecretKey(CredStorePasswd) || IsSecretKey(CredAccountID) ||
-		IsSecretKey(CredStoreID) || len(SecretKeys()) != 7 {
+		IsSecretKey(CredStoreID) || len(secretKeys) != 7 {
 		t.Fatal("secret key list")
 	}
 	if back := ParseCredentials(c.Map()); back.String() != c.String() || back.Map()[CredLiveEnabled] != "true" {

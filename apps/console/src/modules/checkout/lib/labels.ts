@@ -34,7 +34,7 @@ export function channelLabel(c: string): string {
   return LINK_CHANNEL_LABEL[c as LinkChannel] ?? humanize(c)
 }
 
-export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
+const PAYMENT_LABEL: Record<PaymentMethod, string> = {
   cod: 'Cash on delivery',
   bkash: 'bKash',
   nagad: 'Nagad',

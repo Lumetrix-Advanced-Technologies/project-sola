@@ -26,6 +26,7 @@ import {
   useToast,
   type Column,
 } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { DeveloperPage } from '../components/DeveloperPage'
 import { EndpointDialog } from '../components/EndpointDialog'
 import { SECRET_LOCK_REASON, SecretReveal } from '../components/SecretReveal'
@@ -346,9 +347,7 @@ function DeliveryLog({ endpoint: e, canManage }: { endpoint: WebhookEndpoint; ca
             loading={list.isPending}
             getRowId={(d) => d.id}
             onRowClick={(d) => setOpen(d)}
-            hasMore={list.hasMore}
-            onLoadMore={list.loadMore}
-            loadingMore={list.loadingMore}
+            {...pagingProps(list)}
             density="compact"
             caption="Deliveries"
             empty={<p className="py-8 text-center text-sm text-fg-muted">{status ? 'No deliveries in this state.' : 'Nothing sent yet. Send a test event to see one here.'}</p>}

@@ -33,15 +33,7 @@ func (m *Module) signupInfo(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) joinWaitlist(w http.ResponseWriter, r *http.Request) error {
-	var in WaitlistInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.JoinWaitlist(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusAccepted, out)
+	return httpx.Decoded(w, r, http.StatusAccepted, m.svc.JoinWaitlist)
 }
 
 func (m *Module) acceptTerms(w http.ResponseWriter, r *http.Request) error {
@@ -49,46 +41,19 @@ func (m *Module) acceptTerms(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := m.svc.AcceptTerms(r.Context(), httpx.MustPrincipal(r.Context()), in); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.AcceptTerms(r.Context(), httpx.MustPrincipal(r.Context()), in))
 }
 
 func (m *Module) verifyEmail(w http.ResponseWriter, r *http.Request) error {
-	var in VerifyEmailInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.VerifyEmail(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Decoded(w, r, http.StatusOK, m.svc.VerifyEmail)
 }
 
 func (m *Module) resendVerification(w http.ResponseWriter, r *http.Request) error {
-	var in EmailInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.ResendVerification(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusAccepted, out)
+	return httpx.Decoded(w, r, http.StatusAccepted, m.svc.ResendVerification)
 }
 
 func (m *Module) forgotPassword(w http.ResponseWriter, r *http.Request) error {
-	var in EmailInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	out, err := m.svc.ForgotPassword(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusAccepted, out)
+	return httpx.Decoded(w, r, http.StatusAccepted, m.svc.ForgotPassword)
 }
 
 func (m *Module) resetPassword(w http.ResponseWriter, r *http.Request) error {
@@ -173,18 +138,12 @@ func (m *Module) changePassword(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := m.svc.ChangePassword(r.Context(), httpx.MustPrincipal(r.Context()), in); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.ChangePassword(r.Context(), httpx.MustPrincipal(r.Context()), in))
 }
 
 func (m *Module) mfaStatus(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.MFAStatusOf(r.Context(), httpx.MustPrincipal(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) totpSetup(w http.ResponseWriter, r *http.Request) error {
@@ -220,10 +179,7 @@ func (m *Module) totpDisable(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := m.svc.DisableTOTP(r.Context(), httpx.MustPrincipal(r.Context()), in); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.DisableTOTP(r.Context(), httpx.MustPrincipal(r.Context()), in))
 }
 
 func (m *Module) recoveryCodes(w http.ResponseWriter, r *http.Request) error {
@@ -259,10 +215,7 @@ func (m *Module) signup(w http.ResponseWriter, r *http.Request) error {
 
 func (m *Module) me(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.Me(r.Context(), httpx.MustPrincipal(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) roles(w http.ResponseWriter, _ *http.Request) error {
@@ -291,12 +244,7 @@ func (m *Module) logout(w http.ResponseWriter, _ *http.Request) error {
 }
 
 func (m *Module) listUsers(w http.ResponseWriter, r *http.Request) error {
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after memberCursor
-	ok, err := httpx.DecodeCursor(cur, &after)
+	limit, after, err := httpx.PageAfter[memberCursor](r)
 	if err != nil {
 		return err
 	}
@@ -311,12 +259,8 @@ func (m *Module) listUsers(w http.ResponseWriter, r *http.Request) error {
 	}
 	var rows []Member
 	err = m.deps.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var a *memberCursor
-		if ok {
-			a = &after
-		}
 		var err error
-		rows, err = m.svc.st.listMembers(r.Context(), tx, a, limit+1, within)
+		rows, err = m.svc.st.listMembers(r.Context(), tx, after, limit+1, within)
 		return err
 	})
 	if err != nil {
@@ -350,10 +294,7 @@ func (m *Module) updateUser(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.UpdateMember(r.Context(), httpx.MustPrincipal(r.Context()), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) listKeys(w http.ResponseWriter, r *http.Request) error {
@@ -367,10 +308,7 @@ func (m *Module) listKeys(w http.ResponseWriter, r *http.Request) error {
 		keys, err = m.svc.st.listKeys(r.Context(), tx)
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[APIKeyView]{Data: keys})
+	return httpx.Reply(w, httpx.Page[APIKeyView]{Data: keys}, err)
 }
 
 func (m *Module) createKey(w http.ResponseWriter, r *http.Request) error {
@@ -391,28 +329,14 @@ func (m *Module) revokeKey(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := m.svc.RevokeKey(r.Context(), id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.RevokeKey(r.Context(), id))
 }
 
 func (m *Module) getCompany(w http.ResponseWriter, r *http.Request) error {
 	c, err := m.svc.Company(r.Context())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) updateCompany(w http.ResponseWriter, r *http.Request) error {
-	var in CompanyPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	c, err := m.svc.UpdateCompany(r.Context(), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Decoded(w, r, http.StatusOK, m.svc.UpdateCompany)
 }

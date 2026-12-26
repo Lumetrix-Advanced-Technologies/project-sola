@@ -76,7 +76,7 @@ type MarketplaceRef struct {
 	// NoticeVersion is the Owletly shopper fraud-check notice version the channel's checkout showed the buyer (added
 	// 2026-12-25, beta D1 / D-1686): the merchant's own WooCommerce shop with Owletly's snippet writes it on the order
 	// (meta _owletly_network_notice_version). "" = no record; shield then keeps the order merchant-local.
-	NoticeVersion string `json:"notice_version,omitempty"`
+	NoticeVersion string `json:"notice_version,omitempty" ts:"-"`
 }
 
 // CreateOrderInput creates an order. IdempotencyKey makes creation
@@ -118,10 +118,13 @@ type CreateOrderInput struct {
 	PricedAt *time.Time `json:"priced_at,omitempty"`
 }
 
+// DeliveryMethod is one of the constants below.
+type DeliveryMethod = string
+
 // Delivery methods (CreateOrderInput.DeliveryMethod, OrderSnapshot.DeliveryMethod). Added 2026-12-18 (BUG-0490).
 const (
-	DeliveryShip   = "ship"   // shipped to the shipping address (every Bangladeshi order)
-	DeliveryPickup = "pickup" // collected by the customer (merchant shipping with pickup on)
+	DeliveryShip   DeliveryMethod = "ship"   // shipped to the shipping address (every Bangladeshi order)
+	DeliveryPickup DeliveryMethod = "pickup" // collected by the customer (merchant shipping with pickup on)
 )
 
 // OrderLine is a priced line on a snapshot.
@@ -135,8 +138,8 @@ type OrderLine struct {
 type TaxLine struct {
 	Code   string       `json:"code"` // e.g. "VAT15"
 	RateBP int64        `json:"rate_bp"`
-	Base   money.Amount `json:"base"`
-	Amount money.Amount `json:"amount"`
+	Base   money.Amount `json:"base" ts:"{ minor: number; currency: string }"`
+	Amount money.Amount `json:"amount" ts:"{ minor: number; currency: string }"`
 }
 
 // OrderTotals are the order money totals (all in the order currency).

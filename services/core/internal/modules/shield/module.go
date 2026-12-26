@@ -83,7 +83,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermBlacklist, Description: "Report customers to the Owletly network blacklist and withdraw reports"},
 			{Key: PermSettings, Description: "Change this workspace's shield settings and provider credentials"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			// off until a licensed SIP trunk exists (D-1683, gate G2): the manual call queue is the path
 			{Key: FlagVoice, Description: "Place automated voice confirmation calls (off, the default until a SIP trunk is contracted: voice_confirm orders go to manual review, where staff call the customer and mark the result)", Default: false},

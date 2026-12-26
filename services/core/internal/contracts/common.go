@@ -18,7 +18,6 @@
 package contracts
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -254,6 +253,3 @@ func (a Address) Validate(field string) error {
 	}
 	return nil
 }
-
-// ErrNotProvided is returned by optional port lookups in tests/tools.
-var ErrNotProvided = errors.New("contracts: port not provided")

@@ -6,7 +6,7 @@ import type { ProviderStats } from '@owletly/sdk/modules/payments'
 
 export type RefundMode = 'full' | 'partial'
 
-export interface RefundCheck {
+interface RefundCheck {
   /** What to send: undefined = everything still refundable (full refund). */
   amount?: MoneyValue
   /** The amount that will go back to the shopper (for the confirmation line). */
@@ -36,7 +36,7 @@ export function checkRefund(mode: RefundMode, typed: string, refundable: MoneyVa
 
 // ── stats ─────────────────────────────────────────────────────────────────────────────────────
 
-export interface CurrencyTotals {
+interface CurrencyTotals {
   currency: string
   attempts: number
   paid: number

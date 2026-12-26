@@ -40,8 +40,8 @@ type TierQuoteDetail struct {
 	// Modules are the catalogue modules the tiers switch on (entitlements).
 	Modules []string `json:"modules"`
 	// Purchasable: the v2 catalogue is approved (status), so the tiers are sold; a proposal is only quoted.
-	Purchasable bool   `json:"purchasable"`
-	Status      string `json:"status"`
+	Purchasable bool                 `json:"purchasable"`
+	Status      CatalogPricingStatus `json:"status"`
 }
 
 // errUnknownTier is the 400 for a tier the catalogue does not have.
@@ -283,7 +283,7 @@ type TokenActionView struct {
 	Unit         string `json:"unit,omitempty"`
 	Definition   string `json:"definition,omitempty"`
 	Reserve      bool   `json:"reserve"`
-	Availability string `json:"availability"`
+	Availability string `json:"availability" ts:"'available' | 'coming_soon'"`
 	AtZero       string `json:"at_zero,omitempty"`
 	// IncludedWith: a feature that makes the action unmetered (full_shield, live_unlimited).
 	IncludedWith string `json:"included_with,omitempty"`
@@ -295,7 +295,7 @@ type TokenActionView struct {
 	PriceMinor int64 `json:"price_minor"`
 	// PricePer1000Minor is the list price of 1,000 such actions at the smallest pack (tokens × list per 1,000), exact:
 	// an auto-reply in USD is 1800 (US$18 per 1,000, US$0.018 each). Show a single action's price from it.
-	PricePer1000Minor int64 `json:"price_per_1000_minor"`
+	PricePer1000Minor int64 `json:"price_per_1000_minor" ts:"?"`
 	// Supersedes: the cheaper action this one replaces for the same customer conversation (ai_chat → auto_reply): a
 	// conversation is charged at the highest type used in it, never both (founders, 2026-12-12).
 	Supersedes string `json:"supersedes,omitempty"`
@@ -304,7 +304,7 @@ type TokenActionView struct {
 // TierView is a tier priced in one currency.
 type TierView struct {
 	Code            string           `json:"code"`
-	Kind            string           `json:"kind"`
+	Kind            TierKind         `json:"kind"`
 	Name            string           `json:"name"`
 	Recommended     bool             `json:"recommended,omitempty"`
 	MonthlyMinor    int64            `json:"monthly_minor"`
@@ -328,7 +328,7 @@ type ProductView struct {
 	Name            string     `json:"name"`
 	Suite           string     `json:"suite,omitempty"`
 	Summary         string     `json:"summary,omitempty"`
-	Availability    string     `json:"availability"`
+	Availability    string     `json:"availability" ts:"'available' | 'coming_soon'"`
 	RequiresProduct string     `json:"requires_product,omitempty"`
 	Tiers           []TierView `json:"tiers"`
 }

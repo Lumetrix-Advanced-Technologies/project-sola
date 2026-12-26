@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
@@ -88,25 +89,12 @@ func (s *service) deviceSignalsTx(ctx context.Context, tx pgx.Tx, tenantID uuid.
 // current one, not two; and an order whose latest assessment no longer carries the device (forgotten, erased) is not
 // counted at all.
 func (store) ownDevicePhones(ctx context.Context, tx pgx.Tx, device, phoneHMAC string, exclude uuid.UUID, from, to time.Time) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT DISTINCT l.phone_hmac FROM (
+	return db.AllOrEmpty(ctx, tx, db.Column[string], `SELECT DISTINCT l.phone_hmac FROM (
 		  SELECT DISTINCT ON (a.order_id) a.phone_hmac, a.device_hmac, a.placed_at FROM shield.assessments a
 		  WHERE a.order_id IN (SELECT d.order_id FROM shield.assessments d WHERE d.device_hmac = $1 AND d.order_id <> $3)
 		  ORDER BY a.order_id, a.created_at DESC, a.id DESC) l
 		WHERE l.device_hmac = $1 AND l.phone_hmac IS NOT NULL AND l.phone_hmac <> $2
 		  AND l.placed_at > $4 AND l.placed_at <= $5 ORDER BY 1`, device, phoneHMAC, exclude, from, to)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var h string
-		if err := rows.Scan(&h); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }
 
 func (store) netDeviceSignals(ctx context.Context, tx pgx.Tx, device, phoneHMAC, requester string, asOf time.Time, windowHours, minMerchants int,

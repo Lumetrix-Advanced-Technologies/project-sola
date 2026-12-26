@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -29,22 +30,25 @@ import (
 // JobGenerateListings is the background kind.
 const JobGenerateListings = "connect.generate_listings"
 
+// ListingJobStatus is one of the listing job statuses below.
+type ListingJobStatus = string
+
 // Listing job statuses.
 const (
-	ListingJobQueued    = "queued"
-	ListingJobRunning   = "running"
-	ListingJobSucceeded = "succeeded"
-	ListingJobPartial   = "partial" // some products failed (errors)
-	ListingJobFailed    = "failed"  // every product failed, or the writer was switched off
+	ListingJobQueued    ListingJobStatus = "queued"
+	ListingJobRunning   ListingJobStatus = "running"
+	ListingJobSucceeded ListingJobStatus = "succeeded"
+	ListingJobPartial   ListingJobStatus = "partial" // some products failed (errors)
+	ListingJobFailed    ListingJobStatus = "failed"  // every product failed, or the writer was switched off
 )
 
 // ListingJob is one background generation.
 type ListingJob struct {
 	ID            uuid.UUID         `json:"id"`
-	Status        string            `json:"status"`
+	Status        ListingJobStatus  `json:"status"`
 	ProductIDs    []uuid.UUID       `json:"product_ids"`
 	ConnectionIDs []uuid.UUID       `json:"connection_ids"`
-	Languages     []string          `json:"languages"`
+	Languages     []string          `json:"languages" ts:"('bn' | 'en')[]"`
 	Tone          string            `json:"tone,omitempty"`
 	Total         int               `json:"total"`  // products
 	Done          int               `json:"done"`   // products finished (written or failed)
@@ -63,7 +67,7 @@ type ListingJob struct {
 
 // ListingJobError is one product the job could not write.
 type ListingJobError struct {
-	ProductID uuid.UUID `json:"product_id"`
+	ProductID uuid.UUID `json:"product_id" ts:"?"`
 	Code      string    `json:"code"`
 	Message   string    `json:"message"`
 }
@@ -239,13 +243,9 @@ func (s *service) finishListingJob(ctx context.Context, tid, id uuid.UUID, statu
 }
 
 func (s *service) getListingJob(ctx context.Context, tid, id uuid.UUID) (ListingJob, error) {
-	var j ListingJob
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		j, err = scanListingJob(tx.QueryRow(ctx, `SELECT `+listingJobCols+` FROM connect.listing_jobs WHERE id=$1`, id))
-		return err
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (ListingJob, error) {
+		return scanListingJob(tx.QueryRow(ctx, `SELECT `+listingJobCols+` FROM connect.listing_jobs WHERE id=$1`, id))
 	})
-	return j, err
 }
 
 func (s *service) listListingJobs(ctx context.Context, tid uuid.UUID, status string) ([]ListingJob, error) {
@@ -283,10 +283,7 @@ func (m *Module) listListingJobs(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid status", apperr.Field("status", "invalid", "queued, running, succeeded, partial or failed"))
 	}
 	v, err := m.svc.listListingJobs(r.Context(), tid, st)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }
 
 func (m *Module) getListingJobRoute(w http.ResponseWriter, r *http.Request) error {
@@ -299,8 +296,5 @@ func (m *Module) getListingJobRoute(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	j, err := m.svc.getListingJob(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, j)
+	return httpx.Reply(w, j, err)
 }

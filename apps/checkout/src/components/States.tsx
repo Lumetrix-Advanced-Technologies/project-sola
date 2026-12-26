@@ -4,7 +4,7 @@ import { ProblemError } from '@owletly/sdk'
 import { SHARED } from '../lib/copy'
 import type { Lang } from '../lib/lang'
 
-export const DEAD_LINK_CODES = new Set(['link_not_found', 'link_expired', 'link_revoked'])
+const DEAD_LINK_CODES = new Set(['link_not_found', 'link_expired', 'link_revoked'])
 
 /** True for the uniform 404 every public module answers for a tampered, expired or revoked link. */
 export function isDeadLink(e: unknown): boolean {

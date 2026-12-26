@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { BarChart3, Boxes, Link2 } from 'lucide-react'
-import { AreaFrame, type AreaNavItem } from '../../pulse/components/AreaFrame'
+import type { AreaTab } from '../../../shell/AreaFrame'
+import { AreaFrame } from '../../pulse/components/AreaFrame'
 
-const NAV: AreaNavItem[] = [
+const NAV: AreaTab[] = [
   { to: '/try', label: 'Products', icon: Boxes, match: (p) => p === '/try' || p === '/try/' || p.startsWith('/try/products') },
   { to: '/try/links', label: 'Share links', icon: Link2, match: (p) => p.startsWith('/try/links') },
   { to: '/try/analytics', label: 'Analytics', icon: BarChart3, match: (p) => p.startsWith('/try/analytics') },

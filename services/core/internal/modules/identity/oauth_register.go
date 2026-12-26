@@ -28,10 +28,13 @@ import (
 // OAuth clients: RFC 7591 dynamic registration (POST /oauth/register) and Client ID Metadata Documents (an https
 // client_id whose document is fetched on first use). Both end up as rows of identity.oauth_clients.
 
-// Client kinds (identity.oauth_clients.kind).
+// clientKind is how an OAuth client registered (identity.oauth_clients.kind).
+type clientKind = string
+
+// Client kinds.
 const (
-	clientDynamic  = "dynamic"
-	clientMetadata = "metadata_document"
+	clientDynamic  clientKind = "dynamic"
+	clientMetadata clientKind = "metadata_document"
 )
 
 // Token endpoint authentication methods.

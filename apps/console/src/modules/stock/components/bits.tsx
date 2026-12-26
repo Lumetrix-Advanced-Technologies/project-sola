@@ -1,28 +1,11 @@
 import { cloneElement, useState, type ReactElement, type ReactNode } from 'react'
-import { Badge, Tooltip, cn } from '@owletly/ui'
+import { MoreHorizontal } from 'lucide-react'
+import { Badge, IconButton, Menu, Tooltip, cn, type MenuEntry } from '@owletly/ui'
 import type { Product } from '@owletly/sdk/modules/stock'
 import type { StateMeta } from '../lib/labels'
 import { NO_PERMISSION } from '../lib/permissions'
 
-const BENGALI = /[ঀ-৿]/
-
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && BENGALI.test(s))
-}
-
-/**
- * Text that may be Bengali: sets lang="bn" so the Bengali font stack applies, and keeps it at the 14 px floor with
- * a 1.6 line height for conjuncts (brand guidelines §5). No letter-spacing, no italics.
- */
-export function Bn({ children, className, as: As = 'span' }: { children: string | null | undefined; className?: string; as?: 'span' | 'p' | 'div' }) {
-  if (!children) return null
-  const bn = hasBengali(children)
-  return (
-    <As lang={bn ? 'bn' : undefined} className={cn(bn && 'text-[14px] leading-[1.6] tracking-normal', className)}>
-      {children}
-    </As>
-  )
-}
+export { Bn } from '../../../lib/bengali'
 
 /** Status with icon + word, never colour alone. */
 export function StateBadge({ meta, className }: { meta: StateMeta; className?: string }) {
@@ -121,22 +104,6 @@ export function CodeChips({ codes, max = 3, className }: { codes: string[] | nul
   )
 }
 
-/** A labelled section inside a card or form. */
-export function Section({ title, description, aside, children, className }: { title: ReactNode; description?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={cn('flex flex-col gap-4', className)}>
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="font-display text-md font-medium text-fg">{title}</h2>
-          {description ? <p className="mt-0.5 text-sm text-fg-muted">{description}</p> : null}
-        </div>
-        {aside}
-      </div>
-      {children}
-    </section>
-  )
-}
-
 /** Small segmented control (filters): buttons with aria-pressed. */
 export function Segmented<T extends string>({
   value,
@@ -173,5 +140,21 @@ export function Segmented<T extends string>({
         )
       })}
     </div>
+  )
+}
+
+/** A card's or a table row's "…" menu (the trigger is a small icon button named after what it acts on). */
+export function MoreMenu({ label, items, width }: { label: string; items: MenuEntry[]; width: number }) {
+  return (
+    <Menu
+      align="end"
+      width={width}
+      items={items}
+      trigger={(p) => (
+        <IconButton {...p} aria-label={label} size="sm">
+          <MoreHorizontal />
+        </IconButton>
+      )}
+    />
   )
 }

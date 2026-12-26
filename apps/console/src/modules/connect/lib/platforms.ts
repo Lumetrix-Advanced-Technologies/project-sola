@@ -10,7 +10,7 @@ import type { MetaConnectStatus } from '@owletly/sdk/modules/connectMeta'
 /** Everything the gallery shows: the eight commerce platforms and the two Meta chat channels. */
 export type ChannelKey = Platform | 'facebook' | 'instagram' | 'whatsapp'
 
-export interface PlatformInfo {
+interface PlatformInfo {
   key: ChannelKey
   /** Short name for cards ("Google Merchant"); the API's `name` is used where it exists. */
   short: string
@@ -153,7 +153,7 @@ export function infoOf(key: string): PlatformInfo {
 }
 
 /** What a capability means for the owner, in plain words. */
-export const CAPABILITY_WORDS: Record<Capability, string> = {
+const CAPABILITY_WORDS: Record<Capability, string> = {
   'orders.read': 'Imports orders',
   'inventory.write': 'Keeps stock in sync',
   'inventory.read': 'Reads channel stock',

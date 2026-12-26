@@ -3,7 +3,7 @@ import { describeError } from '@owletly/sdk'
 import type { FlagState } from '@owletly/sdk/modules/ops'
 import { Badge, Button, Card, CardHeader, EmptyState, Spinner, Switch, useToast } from '@owletly/ui'
 
-export interface FlagsPanelProps {
+interface FlagsPanelProps {
   flags: FlagState[]
   /** Which layer a toggle writes: global overrides or one tenant's. */
   layer: 'global' | 'tenant'

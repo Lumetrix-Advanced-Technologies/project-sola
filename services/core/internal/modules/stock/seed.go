@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // seed loads the "Dhaka Threads Ltd." demo catalog and stock (idempotent: every step is keyed by a natural key —
@@ -405,7 +406,7 @@ func (s *service) seedPurchasing(ctx context.Context, tenantID uuid.UUID, whs ma
 		return err
 	}
 	main := whs["MAIN"]
-	vendor := seedCRMContactID(tenantID, 39)
+	vendor := seed.ContactID(tenantID, 39) // crm demo contact 39 (crm.md §4.1)
 	cost := func(t int64) *int64 { v := t * 100; return &v }
 	line := func(sku string, n, costTaka int64) POLineInput {
 		return POLineInput{ProductID: SeedProductID(tenantID, sku), Qty: qty.Int(n), UnitCostMinor: cost(costTaka)}

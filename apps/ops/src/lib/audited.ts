@@ -23,7 +23,7 @@ import { useOwletlyClient, type OwletlyQueryOptions } from '@owletly/sdk/react'
  *
  * Every ops read that sends the access reason must use one of the two (src/lib/audited.scan.test.ts checks).
  */
-export const AUDITED_READ = {
+const AUDITED_READ = {
   refetchInterval: false,
   refetchIntervalInBackground: false,
   refetchOnWindowFocus: false,
@@ -48,7 +48,7 @@ export function auditedReadOptions({ audited = true, refetchInterval }: AuditedP
   return audited ? AUDITED_READ : { refetchInterval: refetchInterval ?? (false as const) }
 }
 
-export type AuditedQueryOptions<T, TKey extends QueryKey = QueryKey> = Omit<OwletlyQueryOptions<T, TKey>, Automatic> & AuditedPolling
+type AuditedQueryOptions<T, TKey extends QueryKey = QueryKey> = Omit<OwletlyQueryOptions<T, TKey>, Automatic> & AuditedPolling
 
 /**
  * The query key of a read that may be audited: `key` plus the access reason the read sends, when it sends one (`reason`

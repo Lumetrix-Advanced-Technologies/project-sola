@@ -29,13 +29,16 @@ import (
 // (audited as pilot.policy.act_override).
 const DryRunDays = 7
 
+// PilotProposalOutcome is one of the constants below.
+type PilotProposalOutcome = string
+
 // Outcomes of a decision: what the autopilot does with a proposal (in dry run: what it would have done).
 const (
-	OutcomeOff     = "off"     // the policy is off: nothing, not even a record
-	OutcomeSuggest = "suggest" // shown to a person, who runs it themselves
-	OutcomeApprove = "approve" // runs once a person approves it
-	OutcomeAct     = "act"     // runs now (or when the quiet hours end) and is reported
-	OutcomeRefused = "refused" // past a limit the owner set, or nothing to weigh it by: not done, not asked
+	OutcomeOff                          = "off"     // the policy is off: nothing, not even a record
+	OutcomeSuggest PilotProposalOutcome = "suggest" // shown to a person, who runs it themselves
+	OutcomeApprove PilotProposalOutcome = "approve" // runs once a person approves it
+	OutcomeAct     PilotProposalOutcome = "act"     // runs now (or when the quiet hours end) and is reported
+	OutcomeRefused PilotProposalOutcome = "refused" // past a limit the owner set, or nothing to weigh it by: not done, not asked
 )
 
 // Reasons a decision gives for an outcome below the policy's mode.
@@ -77,7 +80,7 @@ type Policy struct {
 	ID       *uuid.UUID `json:"id"`
 	Action   string     `json:"action"`
 	BranchID *uuid.UUID `json:"branch_id"`
-	Mode     string     `json:"mode"`
+	Mode     PilotMode  `json:"mode"`
 	// Currency is the currency of the amount limits (the workspace's when the policy was written).
 	Currency       string `json:"currency"`
 	MaxAmountMinor *int64 `json:"max_amount_minor"` // per action: a proposal above it is refused
@@ -99,8 +102,8 @@ type Policy struct {
 	// action after an unusual day (the workspace's policy only): it runs at off, in every branch too, until an owner or
 	// admin resumes it; the mode and limits are kept. PausedIncident is the ops incident it opened ("INC-NNNN").
 	PausedAt       *time.Time     `json:"paused_at,omitempty"`
-	PausedReason   *string        `json:"paused_reason,omitempty"`
-	PausedDetail   map[string]any `json:"paused_detail,omitempty"`
+	PausedReason   *AnomalyReason `json:"paused_reason,omitempty"`
+	PausedDetail   map[string]any `json:"paused_detail,omitempty" ts:"Record<string, number | string>"`
 	PausedIncident *string        `json:"paused_incident,omitempty"`
 	Version        int            `json:"version"`
 	UpdatedBy      *uuid.UUID     `json:"updated_by,omitempty"`
@@ -108,7 +111,7 @@ type Policy struct {
 	UpdatedAt      *time.Time     `json:"updated_at,omitempty"`
 	// Ceiling is the workspace's policy bounding a branch's own (set by resolvePolicy, never stored; nil for the
 	// workspace's policy): the lower mode, its limits and its quiet hours apply too.
-	Ceiling *Policy `json:"ceiling,omitempty"`
+	Ceiling *Policy `json:"ceiling,omitempty" ts:"-"`
 }
 
 // EffectiveMode is the mode the policy runs at: its own, held to its ceiling's (the workspace's) when it has one; off

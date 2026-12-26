@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -120,5 +119,3 @@ func netStats(ctx context.Context, database *db.DB) (networkStats, error) {
 	})
 	return s, err
 }
-
-var errNoRoute = errors.New("shield: unknown provider reference")

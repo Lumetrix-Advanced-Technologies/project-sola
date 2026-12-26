@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
@@ -86,12 +87,10 @@ func (s *service) runExpireClaim(ctx context.Context, j jobs.Job) error {
 }
 
 func (s *service) runSweep(ctx context.Context, _ jobs.Job) error {
-	var tenants []uuid.UUID
-	if err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		var err error
-		tenants, err = s.st.dueClaimTenants(ctx, tx, s.now(), 500)
-		return err
-	}); err != nil {
+	tenants, err := db.TenantRead(ctx, s.d.DB, routingScope, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return s.st.dueClaimTenants(ctx, tx, s.now(), 500)
+	})
+	if err != nil {
 		return err
 	}
 	for _, tid := range tenants {

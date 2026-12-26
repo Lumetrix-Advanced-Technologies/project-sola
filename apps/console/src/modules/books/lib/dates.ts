@@ -77,13 +77,13 @@ export function formatMonth(d: string): string {
   }).format(new Date(`${day}T12:00:00+06:00`))
 }
 
-export interface FiscalYearInfo {
+interface FiscalYearInfo {
   fiscal_year_start: DateString
   fiscal_year_end: DateString
   fiscal_year_label: string
 }
 
-export interface RangePreset {
+interface RangePreset {
   id: string
   label: string
   from: DateString

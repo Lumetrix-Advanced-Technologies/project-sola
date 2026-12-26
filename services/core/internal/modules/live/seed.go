@@ -3,7 +3,6 @@ package live
 import (
 	"context"
 	"fmt"
-	"hash/fnv"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (owletly seed). live seeds after stock, sales, checkout and closer, so it reads
@@ -35,24 +35,11 @@ var SeedNamespace = uuid.MustParse("6c697665-5eed-5a00-9000-736f6c616c76")
 
 // SeedSessionID is the deterministic id of a demo session ("scheduled", "ended-1", "ended-2", ...).
 func SeedSessionID(tenantID uuid.UUID, key string) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(tenantID.String()+":live-session:"+key))
+	return seedUUID(tenantID, "session", key)
 }
 
 func seedUUID(tenantID uuid.UUID, kind, key string) uuid.UUID {
-	return uuid.NewSHA1(SeedNamespace, []byte(tenantID.String()+":live-"+kind+":"+key))
-}
-
-// crm's demo phones (re-derived: modules do not import each other).
-var seedOperators = []string{"17", "18", "19", "15", "16", "13"}
-
-func seedPhone(n int) string {
-	return fmt.Sprintf("+880%s115000%02d", seedOperators[(n-1)%len(seedOperators)], n)
-}
-
-func seedHash(key string, mod int) int {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(key))
-	return int(h.Sum32() % uint32(mod))
+	return seed.ID(SeedNamespace, tenantID, "live-"+kind, key)
 }
 
 // seedViewer is a demo commenter.
@@ -136,7 +123,7 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	if crm, ok := s.contacts(); ok {
 		orders, hasOrders := s.orders()
 		for n := 1; n <= 40; n++ {
-			c, err := crm.FindByPhone(ctx, tenantID, seedPhone(n))
+			c, err := crm.FindByPhone(ctx, tenantID, seed.Phone(n))
 			if err != nil {
 				continue
 			}
@@ -218,7 +205,7 @@ func (s *service) seedEndedSession(ctx context.Context, tenantID uuid.UUID, key,
 		end = anchor.Order.CreatedAt.Add(10 * time.Minute)
 	}
 	sess := Session{ID: sid, Title: title, Platform: PlatformFacebook, AccountID: "102938475610",
-		ExternalVideoID: fmt.Sprintf("102938475610_%d", 880000000+seedHash(key, 99999999)), Status: SessionEnded,
+		ExternalVideoID: fmt.Sprintf("102938475610_%d", 880000000+seed.Jitter(key, 99999999)), Status: SessionEnded,
 		ScheduledAt: &start, StartedAt: &start, EndedAt: &end, CodePattern: "", CurrentCode: products[0].Code,
 		Notes: "Demo history (owletly seed).", Stats: map[string]any{}, CreatedBy: "seed", Seeded: true,
 		CreatedAt: start.Add(-24 * time.Hour), UpdatedAt: end}
@@ -269,7 +256,7 @@ func (s *service) seedEndedSession(ctx context.Context, tenantID uuid.UUID, key,
 		sc.claim = cl
 		return cl
 	}
-	vw := func(i int) seedViewer { return viewers[(i+seedHash(key, 7))%len(viewers)] }
+	vw := func(i int) seedViewer { return viewers[(i+seed.Jitter(key, 7))%len(viewers)] }
 	prod := func(i int) seedProduct { return products[i%len(products)] }
 	codeText := func(p seedProduct, q int, style int) string {
 		size := ""
@@ -290,7 +277,7 @@ func (s *service) seedEndedSession(ctx context.Context, tenantID uuid.UUID, key,
 
 	// the story of the session
 	for i := 0; i < 4; i++ {
-		sc := add(vw(i), seedChatter[(i+seedHash(key, 5))%len(seedChatter)], 40*time.Second)
+		sc := add(vw(i), seedChatter[(i+seed.Jitter(key, 5))%len(seedChatter)], 40*time.Second)
 		sc.c.Action, sc.c.ActionReason = ActionNone, "not_a_claim"
 	}
 	// price questions (answered with the price, never locked)

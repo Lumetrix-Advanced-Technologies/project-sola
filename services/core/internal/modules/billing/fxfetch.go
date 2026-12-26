@@ -74,12 +74,12 @@ const (
 // FXSettings configure the automatic month-end rates (setting fx).
 type FXSettings struct {
 	// AutoFetch: job billing.fx_fetch proposes rates (a person still approves them). Off: rates are entered by hand.
-	AutoFetch bool `json:"auto_fetch"`
+	AutoFetch bool `json:"auto_fetch" default:"true" doc:"Propose the month's rates automatically (job billing.fx_fetch). A person approves them with billing.review_fx_rates."`
 	// Source: published (the RBA and Bangladesh Bank pages) | simulator (fixed rates). Simulator integration mode
 	// always uses the simulator.
-	Source            string `json:"source"`
-	RBAURL            string `json:"rba_url"`
-	BangladeshBankURL string `json:"bangladesh_bank_url"`
+	Source            string `json:"source" enum:"published,simulator" default:"published" doc:"published (RBA and Bangladesh Bank) or simulator (fixed rates); simulator integration mode always uses the simulator."`
+	RBAURL            string `json:"rba_url" max:"300" pattern:"^https://[^\\s]+$" default:"https://www.rba.gov.au/statistics/tables/csv/f11.1-data.csv"`
+	BangladeshBankURL string `json:"bangladesh_bank_url" max:"300" pattern:"^https://[^\\s]+$" default:"https://www.bb.org.bd/en/index.php/econdata/exchangerate"`
 }
 
 func (f FXSettings) validate() []apperr.FieldError {
@@ -88,24 +88,6 @@ func (f FXSettings) validate() []apperr.FieldError {
 		fes = append(fes, apperr.Field("fx.source", "invalid", "published | simulator"))
 	}
 	return fes
-}
-
-func fxSchema() map[string]any {
-	url := map[string]any{"type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 300}
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Month-end exchange rates for the AUD revenue total: fetched from the Reserve Bank of Australia and Bangladesh Bank, approved by a person (P2-08).",
-		"properties": map[string]any{
-			"auto_fetch":          map[string]any{"type": "boolean", "description": "Propose the month's rates automatically (job billing.fx_fetch). A person approves them with billing.review_fx_rates."},
-			"source":              map[string]any{"type": "string", "enum": []any{FXSourcePublished, FXSourceSimulator}, "description": "published (RBA and Bangladesh Bank) or simulator (fixed rates); simulator integration mode always uses the simulator."},
-			"rba_url":             url,
-			"bangladesh_bank_url": url,
-		}}
-}
-
-func fxDefaults() map[string]any {
-	return map[string]any{"auto_fetch": true, "source": FXSourcePublished,
-		"rba_url":             "https://www.rba.gov.au/statistics/tables/csv/f11.1-data.csv",
-		"bangladesh_bank_url": "https://www.bb.org.bd/en/index.php/econdata/exchangerate"}
 }
 
 // publishedRate is one rate as a source published it.

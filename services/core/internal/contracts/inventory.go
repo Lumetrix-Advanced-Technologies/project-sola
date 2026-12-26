@@ -12,12 +12,15 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
+// ReservationState is one of the reservation statuses below.
+type ReservationState = string
+
 // Reservation statuses.
 const (
-	ReservationActive    = "active"
-	ReservationCommitted = "committed" // turned into an outgoing stock move
-	ReservationReleased  = "released"
-	ReservationExpired   = "expired" // TTL elapsed (live-stream timed locks)
+	ReservationActive    ReservationState = "active"
+	ReservationCommitted ReservationState = "committed" // turned into an outgoing stock move
+	ReservationReleased  ReservationState = "released"
+	ReservationExpired   ReservationState = "expired" // TTL elapsed (live-stream timed locks)
 )
 
 // ReserveDefaultTTL asks stock to apply the tenant's reservation_ttl_minutes

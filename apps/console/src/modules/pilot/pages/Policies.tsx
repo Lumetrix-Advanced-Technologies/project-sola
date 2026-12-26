@@ -1,13 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Bot, Lock, OctagonX, CirclePause, ShieldAlert } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { identity, identityKeys } from '@owletly/sdk'
-import { useOwletlyMutation, useOwletlyQuery, useSession } from '@owletly/sdk/react'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { pilot, pilotKeys, type PilotPolicies, type PilotPolicyView } from '@owletly/sdk/modules/pilot'
 import { stock, stockKeys } from '@owletly/sdk/modules/stock'
 import { Badge, Button, Card, CardBody, EmptyState, PageContainer, PageHeader, Skeleton, cn, useToast, type Tone } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
-import { hasPermission } from '../../connect/lib/access'
+import { hasPermission, useMe } from '../../../lib/me'
 import { LangSwitch, PilotTabs } from '../components/LangSwitch'
 import { PolicyDialog, type PolicyTarget } from '../components/PolicyDialog'
 import { ACTION_TITLE_BN, COPY, MODE_LABEL, PROBLEM_TEXT, digits, formatMoney, pausedText, usePilotLang, type PilotLang } from '../lib/copy'
@@ -23,8 +22,7 @@ const MODE_TONE: Record<string, Tone> = { off: 'neutral', dry_run: 'info', sugge
  * action the anomaly stop paused shows why and can be resumed.
  */
 export function Component() {
-  const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useMe()
   const [lang, setLang] = usePilotLang(me.data?.tenant?.country === 'BD' ? 'bn' : 'en')
   const t = COPY[lang]
   const policies = useOwletlyQuery(pilotKeys.policies(), (c, { signal }) => pilot.listPolicies(c, { signal }), { staleTime: 15_000 })

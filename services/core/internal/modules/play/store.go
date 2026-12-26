@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store is the SQL layer: every method takes the caller's tenant transaction (RLS scopes every row to
@@ -134,41 +135,15 @@ func (store) listCampaigns(ctx context.Context, tx pgx.Tx, f campaignFilter, lim
 	if f.After != nil {
 		at, aid = &f.After.At, &f.After.ID
 	}
-	rows, err := tx.Query(ctx, `SELECT `+campaignCols+` FROM play.campaigns c
+	return db.All(ctx, tx, scanCampaign, `SELECT `+campaignCols+` FROM play.campaigns c
 		WHERE ($1::text IS NULL OR c.status = $1) AND ($2::text IS NULL OR c.kind = $2)
 		  AND ($3::timestamptz IS NULL OR (c.created_at, c.id) < ($3, $4::uuid))
 		ORDER BY c.created_at DESC, c.id DESC LIMIT $5`, status, kind, at, aid, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Campaign
-	for rows.Next() {
-		c, err := scanCampaign(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }
 
 // activeCampaigns lists campaigns with status active (the caller filters by window).
 func (store) activeCampaigns(ctx context.Context, tx pgx.Tx) ([]Campaign, error) {
-	rows, err := tx.Query(ctx, `SELECT `+campaignCols+` FROM play.campaigns c WHERE c.status = 'active' ORDER BY c.created_at DESC, c.id DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Campaign
-	for rows.Next() {
-		c, err := scanCampaign(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanCampaign, `SELECT `+campaignCols+` FROM play.campaigns c WHERE c.status = 'active' ORDER BY c.created_at DESC, c.id DESC`)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -418,23 +393,10 @@ func (store) listPlays(ctx context.Context, tx pgx.Tx, f playFilter, limit int) 
 	if f.After != nil {
 		at, aid = &f.After.At, &f.After.ID
 	}
-	rows, err := tx.Query(ctx, playSelect+`
+	return db.All(ctx, tx, scanPlay, playSelect+`
 		WHERE ($1::uuid IS NULL OR p.campaign_id = $1) AND ($2::uuid IS NULL OR p.contact_id = $2) AND ($3::text IS NULL OR p.outcome = $3)
 		  AND ($4::timestamptz IS NULL OR (p.played_at, p.id) < ($4, $5::uuid))
 		ORDER BY p.played_at DESC, p.id DESC LIMIT $6`, f.CampaignID, f.ContactID, outcome, at, aid, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Play
-	for rows.Next() {
-		p, err := scanPlay(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // lastPlay returns the most recent play of a player (contact, else fingerprint among contact-less plays) in a campaign.
@@ -701,20 +663,7 @@ func (store) campaignsToEnd(ctx context.Context, tx pgx.Tx, now time.Time) ([]Ca
 }
 
 func queryCampaigns(ctx context.Context, tx pgx.Tx, q string, args ...any) ([]Campaign, error) {
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Campaign
-	for rows.Next() {
-		c, err := scanCampaign(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanCampaign, q, args...)
 }
 
 // tickPending reports whether the tenant still has time-driven work: a campaign that will start or end,
@@ -729,21 +678,8 @@ func (store) tickPending(ctx context.Context, tx pgx.Tx) (bool, error) {
 
 // pauseAllActive pauses every active campaign and returns their ids.
 func (store) pauseAllActive(ctx context.Context, tx pgx.Tx, now time.Time) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `UPDATE play.campaigns SET status='paused', version=version+1, updated_at=$1
+	return db.All(ctx, tx, db.Column[uuid.UUID], `UPDATE play.campaigns SET status='paused', version=version+1, updated_at=$1
 		WHERE status='active' RETURNING id`, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 // errVoucherMissing is the store's "no such voucher"; the service maps it to the contract error or a 404.

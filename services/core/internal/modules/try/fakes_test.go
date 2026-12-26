@@ -42,18 +42,6 @@ func (c *fakeCatalog) add(sku, name string, priceMinor int64) contracts.Product 
 	return p
 }
 
-// addWithID registers a product under a given id (the seeder looks products up by SKU).
-func (c *fakeCatalog) addWithID(id uuid.UUID, sku, name string, priceMinor int64) contracts.Product {
-	p := c.add(sku, name, priceMinor)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.byID, p.ID)
-	p.ID = id
-	c.byID[id] = p
-	c.bySKU[sku] = id
-	return p
-}
-
 func (c *fakeCatalog) archive(id uuid.UUID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

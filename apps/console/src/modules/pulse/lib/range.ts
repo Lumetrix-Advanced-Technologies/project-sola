@@ -46,7 +46,7 @@ export function presetRange(days: number, today: string): DayRange {
   return { from: addDays(today, -(days - 1)), to: today }
 }
 
-export interface ParsedRange {
+interface ParsedRange {
   range: DayRange
   /** The preset the range matches, or 'custom'. */
   preset: PresetId | 'custom'

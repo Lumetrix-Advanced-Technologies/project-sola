@@ -15,6 +15,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
@@ -67,20 +68,7 @@ func (store) getRegister(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate
 func (store) listRegisters(ctx context.Context, tx pgx.Tx, branchIDs []uuid.UUID, archived bool) ([]Register, error) {
 	q := `SELECT ` + registerCols + ` FROM pos.registers r WHERE ($1::uuid[] IS NULL OR r.branch_id = ANY($1)) AND ($2 OR r.archived_at IS NULL)
 		ORDER BY r.code, r.id`
-	rows, err := tx.Query(ctx, q, branchIDs, archived)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Register{}
-	for rows.Next() {
-		r, err := scanRegister(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanRegister, q, branchIDs, archived)
 }
 
 func (store) updateRegister(ctx context.Context, tx pgx.Tx, r Register) error {
@@ -154,22 +142,9 @@ type sessionFilter struct {
 }
 
 func (store) listSessions(ctx context.Context, tx pgx.Tx, f sessionFilter) ([]Session, error) {
-	rows, err := tx.Query(ctx, `SELECT `+sessionCols+` FROM pos.sessions WHERE ($1::uuid[] IS NULL OR branch_id = ANY($1))
+	return db.AllOrEmpty(ctx, tx, scanSession, `SELECT `+sessionCols+` FROM pos.sessions WHERE ($1::uuid[] IS NULL OR branch_id = ANY($1))
 		AND ($2::uuid IS NULL OR register_id = $2) AND ($3 = '' OR status = $3) ORDER BY opened_at DESC, id DESC LIMIT $4`,
 		f.BranchIDs, f.RegisterID, f.Status, f.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Session{}
-	for rows.Next() {
-		s, err := scanSession(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }
 
 func (store) closeSession(ctx context.Context, tx pgx.Tx, s Session) error {
@@ -230,26 +205,16 @@ func (store) daySessions(ctx context.Context, tx pgx.Tx, from, to time.Time, bra
 
 // dayPayments reads the payments and refunds of the sessions given.
 func (store) dayPayments(ctx context.Context, tx pgx.Tx, sessionIDs []uuid.UUID) ([]dayPayment, error) {
-	rows, err := tx.Query(ctx, `SELECT session_id, method, kind, amount_minor, books_payment_id FROM pos.payments
+	return db.All(ctx, tx, func(row pgx.Row) (p dayPayment, err error) {
+		err = row.Scan(&p.SessionID, &p.Method, &p.Kind, &p.AmountMinor, &p.BooksPaymentID)
+		return p, err
+	}, `SELECT session_id, method, kind, amount_minor, books_payment_id FROM pos.payments
 		WHERE session_id = ANY($1) ORDER BY created_at, id`, sessionIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []dayPayment
-	for rows.Next() {
-		var p dayPayment
-		if err := rows.Scan(&p.SessionID, &p.Method, &p.Kind, &p.AmountMinor, &p.BooksPaymentID); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // MethodTotal is what a session took and paid back by one method.
 type MethodTotal struct {
-	Method        string `json:"method"`
+	Method        string `json:"method" ts:"PosMethod"`
 	PaymentsMinor int64  `json:"payments_minor"`
 	RefundsMinor  int64  `json:"refunds_minor"`
 	NetMinor      int64  `json:"net_minor"`

@@ -42,11 +42,34 @@ func (a *Action) Request(input map[string]any) (string, map[string]any, error) {
 }
 
 // Decide applies the owner policy of an action and branch to one proposal, given the day's usage of the workspace and
-// of the branch (the runtime of task C4 calls decide).
+// of the branch given here instead of counted from the proposals (the runtime's decideIn counts them).
 func (m *Module) Decide(ctx context.Context, tenantID uuid.UUID, code string, branchID *uuid.UUID, amount *money.Amount,
 	usage, branchUsage Usage) (Decision, Policy, error) {
-	return m.svc.decide(ctx, tenantID, code, branchID, amount, usage, branchUsage)
+	s := m.svc
+	a, ok := ActionByCode(code)
+	if !ok {
+		return Decision{}, Policy{}, errUnknownAction(code)
+	}
+	cur, _, loc, err := s.workspace(ctx, tenantID)
+	if err != nil {
+		return Decision{}, Policy{}, err
+	}
+	rows, err := s.policyRows(ctx, tenantID)
+	if err != nil {
+		return Decision{}, Policy{}, err
+	}
+	pol := resolvePolicy(rows, code, branchID, cur)
+	env := Env{Loc: loc, Usage: usage, BranchUsage: branchUsage}
+	if m := pol.EffectiveMode(); m == ModeAct || m == ModeDryRun { // the modes whose outcome may be "act"
+		if env.ActEntitled, err = s.actEntitled(ctx, tenantID); err != nil {
+			return Decision{}, Policy{}, err
+		}
+	}
+	return pol.Decide(a, amount, s.d.Clock.Now(), env), pol, nil
 }
+
+// Catalogue returns the catalogue in its order (the entries are shared: never change them).
+func Catalogue() []*Action { return append([]*Action(nil), catalogue...) }
 
 // ResolvePolicy is resolvePolicy.
 func ResolvePolicy(rows []Policy, action string, branchID *uuid.UUID, currency string) Policy {

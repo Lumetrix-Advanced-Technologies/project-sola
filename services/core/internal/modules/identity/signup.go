@@ -147,7 +147,7 @@ func checkTermsVersion(got, current string) []apperr.FieldError {
 
 // WaitlistInput is POST /public/v1/identity/waitlist: the address, and what the person had typed so far (optional).
 type WaitlistInput struct {
-	Email      string `json:"email"`
+	Email      string `json:"email" ts:"!"`
 	Country    string `json:"country,omitempty"`
 	TenantName string `json:"tenant_name,omitempty"`
 	Name       string `json:"name,omitempty"`
@@ -247,7 +247,7 @@ func (s *service) WaitlistRemove(ctx context.Context, emails []string) (int, err
 
 // AcceptTermsInput is POST /v1/identity/terms/accept.
 type AcceptTermsInput struct {
-	Version string `json:"version"`
+	Version string `json:"version" ts:"!"`
 }
 
 // AcceptTerms records that the signed-in person accepted the terms version in force for the current workspace (the

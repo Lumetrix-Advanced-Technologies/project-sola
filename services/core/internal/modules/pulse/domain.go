@@ -59,28 +59,37 @@ func StageOf(status string) (stage int, ok bool) {
 	return 0, false
 }
 
+// AttributionModel is one of the constants below.
+type AttributionModel = string
+
 // Attribution models (attributions.model).
 const (
-	ModelRefCode    = "ref_code"
-	ModelLastTouch  = "last_touch"
-	ModelFirstTouch = "first_touch"
+	ModelRefCode    AttributionModel = "ref_code"
+	ModelLastTouch  AttributionModel = "last_touch"
+	ModelFirstTouch AttributionModel = "first_touch"
 )
+
+// ShippingSource is one of the constants below.
+type ShippingSource = string
 
 // Shipping cost sources (order_economics.shipping_source), weakest to strongest.
 const (
-	ShipNone      = "none"
-	ShipEstimate  = "estimate"
-	ShipBooked    = "booked"
-	ShipDelivered = "delivered"
-	ShipSettled   = "settled"
+	ShipNone      ShippingSource = "none"
+	ShipEstimate  ShippingSource = "estimate"
+	ShipBooked    ShippingSource = "booked"
+	ShipDelivered ShippingSource = "delivered"
+	ShipSettled   ShippingSource = "settled"
 )
+
+// CogsSource is one of the constants below.
+type CogsSource = string
 
 // COGS sources (order_economics.cogs_source).
 const (
-	CogsNone       = "none"
-	CogsStock      = "stock"       // stock.move.completed (outgoing minus returns): the authoritative figure
-	CogsOrderLines = "order_lines" // unit cost snapshotted on the sales order lines
-	CogsCatalog    = "catalog"     // current moving-average cost from the catalog (fallback)
+	CogsNone       CogsSource = "none"
+	CogsStock      CogsSource = "stock"       // stock.move.completed (outgoing minus returns): the authoritative figure
+	CogsOrderLines CogsSource = "order_lines" // unit cost snapshotted on the sales order lines
+	CogsCatalog    CogsSource = "catalog"     // current moving-average cost from the catalog (fallback)
 )
 
 // shipSourceOf maps order_costs.forward_fee_rank to a source label.

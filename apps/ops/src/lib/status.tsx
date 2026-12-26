@@ -81,7 +81,7 @@ export function ModuleHealthPill({ status, killed }: { status: string; killed?: 
   return <StatusPill status={(['ok', 'degraded', 'down'].includes(status) ? status : 'unknown') as HealthStatus} />
 }
 
-export const TENANT_STATUS: Record<string, { tone: Tone; icon: LucideIcon; label: string }> = {
+const TENANT_STATUS: Record<string, { tone: Tone; icon: LucideIcon; label: string }> = {
   active: { tone: 'ok', icon: CircleCheck, label: 'Active' },
   suspended: { tone: 'down', icon: CircleX, label: 'Suspended' },
   archived: { tone: 'neutral', icon: CircleDashed, label: 'Archived' },

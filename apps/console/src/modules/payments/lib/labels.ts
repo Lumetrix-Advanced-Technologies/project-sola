@@ -29,7 +29,7 @@ export interface StatusLook {
   label: string
 }
 
-export const PAYMENT_STATUS: Record<PaymentStatus, StatusLook> = {
+const PAYMENT_STATUS: Record<PaymentStatus, StatusLook> = {
   created: { tone: 'neutral', icon: CircleDashed, label: 'Created' },
   requires_action: { tone: 'info', icon: Hourglass, label: 'Waiting for payer' },
   authorised: { tone: 'info', icon: Clock, label: 'Authorised' },
@@ -68,7 +68,7 @@ export const ACCOUNT_STATUS: Record<ProviderAccountStatus, StatusLook> = {
 }
 
 /** Provider names as merchants know them. Never "owletly Pay" (brand §2.4). */
-export const PROVIDER_LABEL: Record<AnyProviderName, string> = {
+const PROVIDER_LABEL: Record<AnyProviderName, string> = {
   bkash: 'bKash',
   nagad: 'Nagad',
   stripe: 'Stripe',
@@ -90,7 +90,7 @@ export function purposeLabel(p: string): string {
 }
 
 /** Why a provider cannot take a new payment, as a sentence the merchant can act on. */
-export const REASON_TEXT: Record<ProviderReason, string> = {
+const REASON_TEXT: Record<ProviderReason, string> = {
   not_in_country_pack: 'Not offered in your country.',
   disabled_for_tenant: 'Switched off for this workspace.',
   provider_killed: 'Paused by the Owletly operations team. Payments already started still finish.',
@@ -145,7 +145,7 @@ export function accountErrorText(code: string | null | undefined): string | unde
  * The `last_error` codes of a Stripe account Connect Stripe replaces with a new one (provider reason
  * `reconnect_required`): it may be active with charges on, yet Owletly never charges on it (BUG-1004).
  */
-export const REPLACED_ON_CONNECT: readonly string[] = ['account_other_environment', 'account_not_merchant_owned']
+const REPLACED_ON_CONNECT: readonly string[] = ['account_other_environment', 'account_not_merchant_owned']
 
 /** Whether the Stripe card must offer "Connect Stripe again": the server's reason, or the account's own last_error. */
 export function stripeNeedsReconnect(p: { reason?: string; account?: { last_error?: string | null } | null }): boolean {
@@ -162,7 +162,7 @@ export function stripeAccountGone(account: { last_error?: string | null } | null
   return account?.last_error === 'not_found'
 }
 
-export interface ModeLook {
+interface ModeLook {
   tone: Tone
   label: string
   /** True when no real money moves: show it loudly. */

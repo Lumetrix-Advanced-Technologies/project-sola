@@ -2,17 +2,12 @@ package stock
 
 import (
 	"fmt"
-	"regexp"
-	"slices"
-	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -82,25 +77,31 @@ const (
 	EvtTransferReceived   = "stock.transfer.received"
 )
 
+// Tracking is one of the product types / tracking / off-season behaviours below.
+type Tracking = string
+
 // Product types / tracking / off-season behaviours.
 const (
 	TypeStockable  = contracts.ProductStockable
 	TypeConsumable = contracts.ProductConsumable
 	TypeService    = contracts.ProductService
 
-	TrackNone   = "none"
-	TrackLot    = "lot"
-	TrackSerial = "serial"
+	TrackNone   Tracking = "none"
+	TrackLot    Tracking = "lot"
+	TrackSerial Tracking = "serial"
 )
+
+// LocationKind is one of the location kinds below.
+type LocationKind = string
 
 // Location kinds.
 const (
-	LocInternal = "internal"
-	LocCustomer = "customer"
-	LocSupplier = "supplier"
-	LocTransit  = "transit"
-	LocLoss     = "loss"
-	LocVirtual  = "virtual"
+	LocInternal LocationKind = "internal"
+	LocCustomer LocationKind = "customer"
+	LocSupplier LocationKind = "supplier"
+	LocTransit  LocationKind = "transit"
+	LocLoss     LocationKind = "loss"
+	LocVirtual  LocationKind = "virtual"
 )
 
 // Tenant-level (warehouse-less) location codes, created lazily per tenant.
@@ -112,14 +113,17 @@ const (
 	LocCodeTransit    = "VIRTUAL/TRANSIT"
 )
 
+// OperationKind is one of the constants below.
+type OperationKind = string
+
 // Operation kinds (stock.move.completed "kind").
 const (
-	OpReceipt    = "receipt"
-	OpOutgoing   = "outgoing"
-	OpReturn     = "return"
-	OpAdjustment = "adjustment"
-	OpTransfer   = "transfer"
-	OpWriteOff   = "write_off"
+	OpReceipt    OperationKind = "receipt"
+	OpOutgoing   OperationKind = "outgoing"
+	OpReturn     OperationKind = "return"
+	OpAdjustment OperationKind = "adjustment"
+	OpTransfer   OperationKind = "transfer"
+	OpWriteOff   OperationKind = "write_off"
 )
 
 // States.
@@ -135,15 +139,21 @@ const (
 	POStateCancelled = contracts.POStateCancelled
 )
 
+// PriceEventScope is one of the constants below.
+type PriceEventScope = string
+
+// PriceEventKind is one of the price event kinds / scopes below.
+type PriceEventKind = string
+
 // Price event kinds / scopes.
 const (
-	EventFestival = "festival"
-	EventFlash    = "flash"
-	EventSeason   = "season"
+	EventFestival PriceEventKind = "festival"
+	EventFlash    PriceEventKind = "flash"
+	EventSeason   PriceEventKind = "season"
 
-	ScopeProduct  = "product"
-	ScopeCategory = "category"
-	ScopeAll      = "all"
+	ScopeProduct  PriceEventScope = "product"
+	ScopeCategory PriceEventScope = "category"
+	ScopeAll      PriceEventScope = "all"
 )
 
 // Limits (validation; not tunables).
@@ -162,19 +172,19 @@ const (
 
 // Settings is the decoded effective settings of the module (manifest schema in module.go).
 type Settings struct {
-	DefaultWarehouseCode    string  `json:"default_warehouse_code"`
-	ReservationTTLMinutes   int     `json:"reservation_ttl_minutes"`
-	AllowNegativeStock      bool    `json:"allow_negative_stock"`
-	LowStockThreshold       float64 `json:"low_stock_threshold"`
-	SeasonAlertDaysBefore   int     `json:"season_alert_days_before"`
-	PricingTimezone         string  `json:"pricing_timezone"`
-	SearchVectorWeight      float64 `json:"search_vector_weight"`
-	SearchMinSimilarity     float64 `json:"search_min_similarity"`
-	SearchVectorMinSim      float64 `json:"search_vector_min_similarity"`
-	EventPriceRoundingMinor int64   `json:"event_price_rounding_minor"`
-	TickIntervalMinutes     int     `json:"tick_interval_minutes"`
-	AutoReturnOnRefusal     bool    `json:"auto_return_on_refusal"`
-	RestockCustomerReturns  bool    `json:"restock_customer_returns"`
+	DefaultWarehouseCode    string  `json:"default_warehouse_code" pattern:"^[A-Z0-9][A-Z0-9_-]{0,31}$" default:"MAIN" doc:"Warehouse used when a reservation, PO or reorder rule names none (and created on tenant provisioning)."`
+	ReservationTTLMinutes   int     `json:"reservation_ttl_minutes" min:"0" max:"10080" default:"30" doc:"Hold time for reservations that ask for the default TTL (live-stream locks, carts). 0 = no expiry."`
+	AllowNegativeStock      bool    `json:"allow_negative_stock" default:"false" doc:"Allow moves and reservations beyond on-hand stock (quants may go negative)."`
+	LowStockThreshold       float64 `json:"low_stock_threshold" min:"0" max:"1000000" default:"5" doc:"Available quantity under which products WITHOUT a reorder rule raise stock.reorder.triggered. 0 = off."`
+	SeasonAlertDaysBefore   int     `json:"season_alert_days_before" min:"0" max:"120" default:"14" doc:"Days before a seasonal product's season starts to publish stock.season.starting (re-engagement)."`
+	PricingTimezone         string  `json:"pricing_timezone" min:"1" max:"64" default:"Asia/Dhaka" doc:"IANA time zone for season months and business dates (unknown zones fall back to Asia/Dhaka)."`
+	SearchVectorWeight      float64 `json:"search_vector_weight" min:"0" max:"1" default:"0.5" doc:"Weight of embedding (cosine) similarity in hybrid search; trigram gets 1 − w."`
+	SearchMinSimilarity     float64 `json:"search_min_similarity" min:"0" max:"1" default:"0.15" doc:"Minimum trigram score for a search hit."`
+	SearchVectorMinSim      float64 `json:"search_vector_min_similarity" min:"0" max:"1" default:"0.3" doc:"Minimum cosine similarity for a vector-only search hit."`
+	EventPriceRoundingMinor int64   `json:"event_price_rounding_minor" min:"1" max:"100000" default:"100" doc:"Percent-off event prices are rounded (half away from zero) to this many minor units (100 = ৳1)."`
+	TickIntervalMinutes     int     `json:"tick_interval_minutes" min:"5" max:"1440" default:"60" doc:"How often the per-tenant sweep runs (overdue reservations, reorder rules, season alerts)."`
+	AutoReturnOnRefusal     bool    `json:"auto_return_on_refusal" default:"true" doc:"Book dispatched goods back into stock when an order is refused or returned."`
+	RestockCustomerReturns  bool    `json:"restock_customer_returns" default:"true" doc:"Book customer returns (sales.return.received with restock) back into stock, up to what was shipped."`
 }
 
 // location returns the pricing time zone (Asia/Dhaka when unset or unknown).
@@ -226,34 +236,34 @@ type Category struct {
 
 // Product is a catalog item. A product with ParentID is a variant of that template.
 type Product struct {
-	ID                  uuid.UUID         `json:"id"`
-	SKU                 string            `json:"sku"`
-	Name                string            `json:"name"`
-	NameBN              string            `json:"name_bn"`
-	Description         string            `json:"description"`
-	CategoryID          *uuid.UUID        `json:"category_id"`
-	CategoryName        string            `json:"category_name,omitempty"`
-	ParentID            *uuid.UUID        `json:"parent_id"`
-	Attributes          map[string]string `json:"attributes"`
-	Type                string            `json:"type"`
-	UOM                 string            `json:"uom"`
-	ListPriceMinor      int64             `json:"list_price_minor"`
-	CostMinor           int64             `json:"cost_minor"`
-	Currency            string            `json:"currency"`
-	TaxRateBP           int               `json:"tax_rate_bp"`
-	Barcode             *string           `json:"barcode"`
-	Tracking            string            `json:"tracking"`
-	Images              []string          `json:"images"`
-	Codes               []string          `json:"codes"`
-	IsSeasonal          bool              `json:"is_seasonal"`
-	ActiveMonths        []int             `json:"active_months"`
-	OffSeasonPriceMinor *int64            `json:"off_season_price_minor"`
-	OffSeasonBehavior   string            `json:"off_season_behavior"`
-	VariantCount        int               `json:"variant_count"`
-	Version             int               `json:"version"`
-	CreatedAt           time.Time         `json:"created_at"`
-	UpdatedAt           time.Time         `json:"updated_at"`
-	ArchivedAt          *time.Time        `json:"archived_at"`
+	ID                  uuid.UUID                   `json:"id"`
+	SKU                 string                      `json:"sku"`
+	Name                string                      `json:"name"`
+	NameBN              string                      `json:"name_bn"`
+	Description         string                      `json:"description"`
+	CategoryID          *uuid.UUID                  `json:"category_id"`
+	CategoryName        string                      `json:"category_name,omitempty"`
+	ParentID            *uuid.UUID                  `json:"parent_id"`
+	Attributes          map[string]string           `json:"attributes"`
+	Type                contracts.ProductType       `json:"type"`
+	UOM                 string                      `json:"uom"`
+	ListPriceMinor      int64                       `json:"list_price_minor"`
+	CostMinor           int64                       `json:"cost_minor"`
+	Currency            string                      `json:"currency"`
+	TaxRateBP           int                         `json:"tax_rate_bp"`
+	Barcode             *string                     `json:"barcode"`
+	Tracking            Tracking                    `json:"tracking"`
+	Images              []string                    `json:"images"`
+	Codes               []string                    `json:"codes"`
+	IsSeasonal          bool                        `json:"is_seasonal"`
+	ActiveMonths        []int                       `json:"active_months"`
+	OffSeasonPriceMinor *int64                      `json:"off_season_price_minor"`
+	OffSeasonBehavior   contracts.OffSeasonBehavior `json:"off_season_behavior"`
+	VariantCount        int                         `json:"variant_count"`
+	Version             int                         `json:"version"`
+	CreatedAt           time.Time                   `json:"created_at"`
+	UpdatedAt           time.Time                   `json:"updated_at"`
+	ArchivedAt          *time.Time                  `json:"archived_at"`
 }
 
 // Tracked reports whether the product's stock is enforced.
@@ -265,28 +275,28 @@ func (p Product) Active() bool { return p.ArchivedAt == nil }
 // ProductInput creates or replaces a product. Pointer fields are optional;
 // for variants, omitted fields are inherited from the template.
 type ProductInput struct {
-	SKU                 string            `json:"sku"`
-	Name                string            `json:"name"`
+	SKU                 string            `json:"sku" ts:"!"`
+	Name                string            `json:"name" ts:"!"`
 	NameBN              *string           `json:"name_bn,omitempty"`
 	Description         *string           `json:"description,omitempty"`
 	CategoryID          *uuid.UUID        `json:"category_id,omitempty"`
 	CategoryCode        *string           `json:"category_code,omitempty"` // import convenience
 	Attributes          map[string]string `json:"attributes,omitempty"`
-	Type                *string           `json:"type,omitempty"`
+	Type                *string           `json:"type,omitempty" ts:"'consumable' | 'service' | 'stockable'"`
 	UOM                 *string           `json:"uom,omitempty"`
 	ListPriceMinor      *int64            `json:"list_price_minor,omitempty"`
 	CostMinor           *int64            `json:"cost_minor,omitempty"` // initial cost only; receipts maintain it afterwards
 	Currency            *string           `json:"currency,omitempty"`
 	TaxRateBP           *int              `json:"tax_rate_bp,omitempty"`
 	Barcode             *string           `json:"barcode,omitempty"`
-	Tracking            *string           `json:"tracking,omitempty"`
+	Tracking            *string           `json:"tracking,omitempty" ts:"'lot' | 'none' | 'serial'"`
 	Images              []string          `json:"images,omitempty"`
 	Codes               []string          `json:"codes,omitempty"`
 	IsSeasonal          *bool             `json:"is_seasonal,omitempty"`
 	ActiveMonths        []int             `json:"active_months,omitempty"`
 	OffSeasonPriceMinor *int64            `json:"off_season_price_minor,omitempty"`
-	OffSeasonBehavior   *string           `json:"off_season_behavior,omitempty"`
-	Variants            []ProductInput    `json:"variants,omitempty"` // create / import only
+	OffSeasonBehavior   *string           `json:"off_season_behavior,omitempty" ts:"'hide' | 'off_season_price' | 'pre_order' | 'show_off_price'"`
+	Variants            []ProductInput    `json:"variants,omitempty" ts:"VariantInput[]"` // create / import only
 
 	// id fixes the product id (seeder: deterministic ids other modules' seeders can rely on). Unexported, so
 	// it can never come from a request body.
@@ -303,19 +313,19 @@ type ProductPatch struct {
 	CategoryID          *uuid.UUID         `json:"category_id,omitempty"`
 	ClearCategory       bool               `json:"clear_category,omitempty"`
 	Attributes          *map[string]string `json:"attributes,omitempty"`
-	Type                *string            `json:"type,omitempty"`
+	Type                *string            `json:"type,omitempty" ts:"'consumable' | 'service' | 'stockable'"`
 	UOM                 *string            `json:"uom,omitempty"`
 	ListPriceMinor      *int64             `json:"list_price_minor,omitempty"`
 	TaxRateBP           *int               `json:"tax_rate_bp,omitempty"`
 	Barcode             *string            `json:"barcode,omitempty"` // "" clears
-	Tracking            *string            `json:"tracking,omitempty"`
+	Tracking            *string            `json:"tracking,omitempty" ts:"'lot' | 'none' | 'serial'"`
 	Images              *[]string          `json:"images,omitempty"`
 	Codes               *[]string          `json:"codes,omitempty"`
 	IsSeasonal          *bool              `json:"is_seasonal,omitempty"`
 	ActiveMonths        *[]int             `json:"active_months,omitempty"`
 	OffSeasonPriceMinor *int64             `json:"off_season_price_minor,omitempty"`
 	ClearOffSeasonPrice bool               `json:"clear_off_season_price,omitempty"`
-	OffSeasonBehavior   *string            `json:"off_season_behavior,omitempty"`
+	OffSeasonBehavior   *string            `json:"off_season_behavior,omitempty" ts:"'hide' | 'off_season_price' | 'pre_order' | 'show_off_price'"`
 	// ApplyToVariants (default true) propagates season, category and type changes of a
 	// template to its variants, and a list-price change to variants that had the old price.
 	ApplyToVariants *bool `json:"apply_to_variants,omitempty"`
@@ -323,19 +333,19 @@ type ProductPatch struct {
 
 // PriceEvent is a festival / flash / season price overlay over [StartsAt, EndsAt).
 type PriceEvent struct {
-	ID            uuid.UUID  `json:"id"`
-	Code          string     `json:"code"`
-	Name          string     `json:"name"`
-	NameBN        string     `json:"name_bn"`
-	Kind          string     `json:"kind"`
-	StartsAt      time.Time  `json:"starts_at"`
-	EndsAt        time.Time  `json:"ends_at"`
-	PriceMinor    *int64     `json:"price_minor"`
-	PercentOffBPS *int       `json:"percent_off_bps"`
-	Currency      string     `json:"currency"`
-	Scope         string     `json:"scope"`
-	ProductID     *uuid.UUID `json:"product_id"`
-	CategoryID    *uuid.UUID `json:"category_id"`
+	ID            uuid.UUID       `json:"id"`
+	Code          string          `json:"code"`
+	Name          string          `json:"name"`
+	NameBN        string          `json:"name_bn"`
+	Kind          PriceEventKind  `json:"kind"`
+	StartsAt      time.Time       `json:"starts_at"`
+	EndsAt        time.Time       `json:"ends_at"`
+	PriceMinor    *int64          `json:"price_minor"`
+	PercentOffBPS *int            `json:"percent_off_bps"`
+	Currency      string          `json:"currency"`
+	Scope         PriceEventScope `json:"scope"`
+	ProductID     *uuid.UUID      `json:"product_id"`
+	CategoryID    *uuid.UUID      `json:"category_id"`
 	// BranchIDs limits the event to these branches (B7, flag stock.branch_pricing): it applies only to quotes for one
 	// of them (sales' counter and branch orders, the POS); empty = every branch and every channel.
 	BranchIDs  []uuid.UUID `json:"branch_ids"`
@@ -348,20 +358,20 @@ type PriceEvent struct {
 
 // PriceEventInput creates (or, with every field, replaces) a price event.
 type PriceEventInput struct {
-	Code          string      `json:"code"`
-	Name          string      `json:"name"`
-	NameBN        string      `json:"name_bn,omitempty"`
-	Kind          string      `json:"kind"`
-	StartsAt      time.Time   `json:"starts_at"`
-	EndsAt        time.Time   `json:"ends_at"`
-	PriceMinor    *int64      `json:"price_minor,omitempty"`
-	PercentOffBPS *int        `json:"percent_off_bps,omitempty"`
-	Currency      string      `json:"currency,omitempty"`
-	Scope         string      `json:"scope"`
-	ProductID     *uuid.UUID  `json:"product_id,omitempty"`
-	CategoryID    *uuid.UUID  `json:"category_id,omitempty"`
-	BranchIDs     []uuid.UUID `json:"branch_ids,omitempty"` // B7: limit the event to these branches
-	Priority      int         `json:"priority,omitempty"`
+	Code          string          `json:"code" ts:"!"`
+	Name          string          `json:"name" ts:"!"`
+	NameBN        string          `json:"name_bn,omitempty"`
+	Kind          PriceEventKind  `json:"kind" ts:"!"`
+	StartsAt      time.Time       `json:"starts_at" ts:"!"`
+	EndsAt        time.Time       `json:"ends_at" ts:"!"`
+	PriceMinor    *int64          `json:"price_minor,omitempty"`
+	PercentOffBPS *int            `json:"percent_off_bps,omitempty"`
+	Currency      string          `json:"currency,omitempty"`
+	Scope         PriceEventScope `json:"scope" ts:"!"`
+	ProductID     *uuid.UUID      `json:"product_id,omitempty"`
+	CategoryID    *uuid.UUID      `json:"category_id,omitempty"`
+	BranchIDs     []uuid.UUID     `json:"branch_ids,omitempty"` // B7: limit the event to these branches
+	Priority      int             `json:"priority,omitempty"`
 }
 
 // PriceEventPatch edits a price event (all optional).
@@ -369,7 +379,7 @@ type PriceEventPatch struct {
 	Version       *int       `json:"version,omitempty"`
 	Name          *string    `json:"name,omitempty"`
 	NameBN        *string    `json:"name_bn,omitempty"`
-	Kind          *string    `json:"kind,omitempty"`
+	Kind          *string    `json:"kind,omitempty" ts:"'festival' | 'flash' | 'season'"`
 	StartsAt      *time.Time `json:"starts_at,omitempty"`
 	EndsAt        *time.Time `json:"ends_at,omitempty"`
 	PriceMinor    *int64     `json:"price_minor,omitempty"`
@@ -412,8 +422,8 @@ func (b Branch) toContract() contracts.Branch {
 // BranchInput creates a branch. WarehouseID adopts an existing warehouse as the branch's default (its stock moves
 // to the new branch); without one a warehouse with the branch's code is created.
 type BranchInput struct {
-	Code         string            `json:"code"`
-	Name         string            `json:"name"`
+	Code         string            `json:"code" ts:"!"`
+	Name         string            `json:"name" ts:"!"`
 	Address      contracts.Address `json:"address"`
 	TradeLicence string            `json:"trade_licence,omitempty"`
 	BIN          string            `json:"bin,omitempty"`
@@ -454,14 +464,14 @@ type Warehouse struct {
 
 // Location is a node of the double-entry inventory graph.
 type Location struct {
-	ID          uuid.UUID  `json:"id"`
-	WarehouseID *uuid.UUID `json:"warehouse_id"`
-	Code        string     `json:"code"`
-	Name        string     `json:"name"`
-	Kind        string     `json:"kind"`
-	IsPrimary   bool       `json:"is_primary"`
-	CreatedAt   time.Time  `json:"created_at"`
-	ArchivedAt  *time.Time `json:"archived_at"`
+	ID          uuid.UUID    `json:"id"`
+	WarehouseID *uuid.UUID   `json:"warehouse_id"`
+	Code        string       `json:"code"`
+	Name        string       `json:"name"`
+	Kind        LocationKind `json:"kind"`
+	IsPrimary   bool         `json:"is_primary"`
+	CreatedAt   time.Time    `json:"created_at"`
+	ArchivedAt  *time.Time   `json:"archived_at"`
 }
 
 // holdsStock reports whether quants are tracked at the location.
@@ -472,7 +482,7 @@ type Lot struct {
 	ID        uuid.UUID `json:"id"`
 	ProductID uuid.UUID `json:"product_id"`
 	Code      string    `json:"code"`
-	Kind      string    `json:"kind"`
+	Kind      string    `json:"kind" ts:"'lot' | 'serial'"`
 	ExpiresOn *string   `json:"expires_on"` // YYYY-MM-DD
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -507,40 +517,40 @@ type StockLevel struct {
 
 // Operation groups moves done together (Odoo "picking").
 type Operation struct {
-	ID              uuid.UUID  `json:"id"`
-	Kind            string     `json:"kind"`
-	State           string     `json:"state"`
-	Ref             string     `json:"ref"`
-	BranchID        uuid.UUID  `json:"branch_id"`
-	WarehouseID     *uuid.UUID `json:"warehouse_id"`
-	ReservationID   *uuid.UUID `json:"reservation_id"`
-	PurchaseOrderID *uuid.UUID `json:"purchase_order_id"`
-	Note            string     `json:"note"`
-	CreatedBy       string     `json:"created_by"`
-	CreatedAt       time.Time  `json:"created_at"`
-	DoneAt          *time.Time `json:"done_at"`
-	CancelledAt     *time.Time `json:"cancelled_at"`
-	Moves           []Move     `json:"moves"`
+	ID              uuid.UUID     `json:"id"`
+	Kind            OperationKind `json:"kind"`
+	State           string        `json:"state" ts:"'cancelled' | 'done' | 'draft'"`
+	Ref             string        `json:"ref"`
+	BranchID        uuid.UUID     `json:"branch_id"`
+	WarehouseID     *uuid.UUID    `json:"warehouse_id"`
+	ReservationID   *uuid.UUID    `json:"reservation_id"`
+	PurchaseOrderID *uuid.UUID    `json:"purchase_order_id"`
+	Note            string        `json:"note"`
+	CreatedBy       string        `json:"created_by"`
+	CreatedAt       time.Time     `json:"created_at"`
+	DoneAt          *time.Time    `json:"done_at"`
+	CancelledAt     *time.Time    `json:"cancelled_at"`
+	Moves           []Move        `json:"moves"`
 }
 
 // Move is one product quantity going from one location to another.
 type Move struct {
-	ID             uuid.UUID  `json:"id"`
-	OperationID    uuid.UUID  `json:"operation_id"`
-	BranchID       uuid.UUID  `json:"branch_id"` // the operation's branch
-	ProductID      uuid.UUID  `json:"product_id"`
-	SKU            string     `json:"sku,omitempty"`
-	Qty            qty.Qty    `json:"qty"`
-	FromLocationID uuid.UUID  `json:"from_location_id"`
-	ToLocationID   uuid.UUID  `json:"to_location_id"`
-	State          string     `json:"state"`
-	Kind           string     `json:"kind"`
-	Ref            string     `json:"ref"`
-	LotID          *uuid.UUID `json:"lot_id"`
-	UnitCostMinor  int64      `json:"unit_cost_minor"`
-	Currency       string     `json:"currency"`
-	DoneAt         *time.Time `json:"done_at"`
-	CreatedAt      time.Time  `json:"created_at"`
+	ID             uuid.UUID     `json:"id"`
+	OperationID    uuid.UUID     `json:"operation_id"`
+	BranchID       uuid.UUID     `json:"branch_id"` // the operation's branch
+	ProductID      uuid.UUID     `json:"product_id"`
+	SKU            string        `json:"sku,omitempty"`
+	Qty            qty.Qty       `json:"qty"`
+	FromLocationID uuid.UUID     `json:"from_location_id"`
+	ToLocationID   uuid.UUID     `json:"to_location_id"`
+	State          string        `json:"state" ts:"MoveState"`
+	Kind           OperationKind `json:"kind"`
+	Ref            string        `json:"ref"`
+	LotID          *uuid.UUID    `json:"lot_id"`
+	UnitCostMinor  int64         `json:"unit_cost_minor"`
+	Currency       string        `json:"currency"`
+	DoneAt         *time.Time    `json:"done_at"`
+	CreatedAt      time.Time     `json:"created_at"`
 }
 
 // ReservationLine is one allocation of a reservation.
@@ -556,20 +566,20 @@ type ReservationLine struct {
 
 // Reservation is the API view of a stock hold.
 type Reservation struct {
-	ID                   uuid.UUID  `json:"id"`
-	Ref                  string     `json:"ref"`
-	State                string     `json:"state"`
-	ExpiresAt            *time.Time `json:"expires_at"`
-	ReleaseReason        string     `json:"release_reason"`
-	CommittedOperationID *uuid.UUID `json:"committed_operation_id"`
-	ReturnedOperationID  *uuid.UUID `json:"returned_operation_id"`
-	CreatedAt            time.Time  `json:"created_at"`
-	UpdatedAt            time.Time  `json:"updated_at"`
-	CommittedAt          *time.Time `json:"committed_at"`
-	ReleasedAt           *time.Time `json:"released_at"`
+	ID                   uuid.UUID                  `json:"id"`
+	Ref                  string                     `json:"ref"`
+	State                contracts.ReservationState `json:"state"`
+	ExpiresAt            *time.Time                 `json:"expires_at"`
+	ReleaseReason        string                     `json:"release_reason"`
+	CommittedOperationID *uuid.UUID                 `json:"committed_operation_id"`
+	ReturnedOperationID  *uuid.UUID                 `json:"returned_operation_id"`
+	CreatedAt            time.Time                  `json:"created_at"`
+	UpdatedAt            time.Time                  `json:"updated_at"`
+	CommittedAt          *time.Time                 `json:"committed_at"`
+	ReleasedAt           *time.Time                 `json:"released_at"`
 	// AllowNegative: held past the stock on hand (contracts.ReserveRequest.AllowNegative, a POS register that sells
 	// past its stock; public beta, track B3); its commit may take the quants below zero.
-	AllowNegative bool              `json:"allow_negative"`
+	AllowNegative bool              `json:"allow_negative" ts:"-"`
 	Lines         []ReservationLine `json:"lines"`
 }
 
@@ -612,24 +622,24 @@ type ReorderRule struct {
 
 // PurchaseOrder is a supplier order; receiving it creates incoming moves.
 type PurchaseOrder struct {
-	ID              uuid.UUID           `json:"id"`
-	Number          string              `json:"number"`
-	State           string              `json:"state"`
-	VendorContactID *uuid.UUID          `json:"vendor_contact_id"`
-	VendorName      string              `json:"vendor_name"`
-	WarehouseID     uuid.UUID           `json:"warehouse_id"`
-	Currency        string              `json:"currency"`
-	TotalMinor      int64               `json:"total_minor"`
-	ExpectedOn      *string             `json:"expected_on"`
-	Origin          string              `json:"origin"`
-	Note            string              `json:"note"`
-	Version         int                 `json:"version"`
-	CreatedAt       time.Time           `json:"created_at"`
-	UpdatedAt       time.Time           `json:"updated_at"`
-	SentAt          *time.Time          `json:"sent_at"`
-	ReceivedAt      *time.Time          `json:"received_at"`
-	CancelledAt     *time.Time          `json:"cancelled_at"`
-	Lines           []PurchaseOrderLine `json:"lines"`
+	ID              uuid.UUID                    `json:"id"`
+	Number          string                       `json:"number"`
+	State           contracts.PurchaseOrderState `json:"state"`
+	VendorContactID *uuid.UUID                   `json:"vendor_contact_id"`
+	VendorName      string                       `json:"vendor_name"`
+	WarehouseID     uuid.UUID                    `json:"warehouse_id"`
+	Currency        string                       `json:"currency"`
+	TotalMinor      int64                        `json:"total_minor"`
+	ExpectedOn      *string                      `json:"expected_on"`
+	Origin          string                       `json:"origin" ts:"'import' | 'manual' | 'reorder' | 'seed'"`
+	Note            string                       `json:"note"`
+	Version         int                          `json:"version"`
+	CreatedAt       time.Time                    `json:"created_at"`
+	UpdatedAt       time.Time                    `json:"updated_at"`
+	SentAt          *time.Time                   `json:"sent_at"`
+	ReceivedAt      *time.Time                   `json:"received_at"`
+	CancelledAt     *time.Time                   `json:"cancelled_at"`
+	Lines           []PurchaseOrderLine          `json:"lines" ts:"null"`
 }
 
 // PurchaseOrderLine is one product of a PO.
@@ -641,296 +651,4 @@ type PurchaseOrderLine struct {
 	Qty           qty.Qty   `json:"qty"`
 	QtyReceived   qty.Qty   `json:"qty_received"`
 	UnitCostMinor int64     `json:"unit_cost_minor"`
-}
-
-// ---------------------------------------------------------------------------
-// Validation helpers
-// ---------------------------------------------------------------------------
-
-var (
-	weekdays   = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
-	hoursRe    = regexp.MustCompile(`^(closed|([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d)$`)
-	skuRe      = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._/-]{0,63}$`)
-	codeRe     = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,15}$`)
-	slugRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	whCodeRe   = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{0,31}$`)
-	locCodeRe  = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_/-]{0,63}$`)
-	lotCodeRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`)
-	barcodeRe  = regexp.MustCompile(`^[0-9A-Za-z-]{4,64}$`)
-	currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
-)
-
-// NormalizeSKU upper-cases and trims a SKU.
-func NormalizeSKU(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
-
-// NormalizeCode upper-cases a live/chat code, strips spaces and a leading '#', and maps Bangla digits to ASCII
-// ("A১২" typed on a Bangla keyboard is code A12).
-func NormalizeCode(s string) string {
-	s = strings.ToUpper(strings.TrimSpace(s))
-	s = strings.TrimPrefix(s, "#")
-	s = strings.ReplaceAll(s, " ", "")
-	return strings.Map(func(r rune) rune {
-		if r >= '০' && r <= '৯' {
-			return '0' + (r - '০')
-		}
-		return r
-	}, s)
-}
-
-// normalizeBehavior maps the API alias "show_off_price" to the stored "off_season_price".
-func normalizeBehavior(b string) string {
-	b = strings.ToLower(strings.TrimSpace(b))
-	if b == contracts.OffSeasonShowPrice {
-		return contracts.OffSeasonPrice
-	}
-	return b
-}
-
-// normalizeMonths dedupes and sorts months; returns an error message on out-of-range values.
-func normalizeMonths(ms []int) ([]int, string) {
-	seen := map[int]bool{}
-	out := []int{}
-	for _, m := range ms {
-		if m < 1 || m > 12 {
-			return nil, fmt.Sprintf("month %d is not in 1..12", m)
-		}
-		if !seen[m] {
-			seen[m] = true
-			out = append(out, m)
-		}
-	}
-	sort.Ints(out)
-	return out, ""
-}
-
-// normalizeCodes upper-cases, dedupes and validates live/chat codes.
-func normalizeCodes(field string, codes []string) ([]string, []apperr.FieldError) {
-	var fes []apperr.FieldError
-	out := []string{}
-	for i, c := range codes {
-		n := NormalizeCode(c)
-		if !codeRe.MatchString(n) {
-			fes = append(fes, apperr.Field(fmt.Sprintf("%s[%d]", field, i), "invalid", "codes are 1-16 letters, digits or '-' (e.g. A12)"))
-			continue
-		}
-		if !slices.Contains(out, n) {
-			out = append(out, n)
-		}
-	}
-	if len(out) > maxCodes {
-		fes = append(fes, apperr.Field(field, "too_many", fmt.Sprintf("at most %d codes", maxCodes)))
-	}
-	return out, fes
-}
-
-// validateProduct checks a fully-resolved product before insert/update.
-func validateProduct(p Product, prefix string) []apperr.FieldError {
-	var fes []apperr.FieldError
-	f := func(field, code, msg string) { fes = append(fes, apperr.Field(prefix+field, code, msg)) }
-	if !skuRe.MatchString(p.SKU) {
-		f("sku", "invalid", "SKU is 1-64 characters: A-Z, 0-9, '.', '_', '/', '-' (upper-cased)")
-	}
-	if n := len([]rune(strings.TrimSpace(p.Name))); n < 1 || n > 200 {
-		f("name", "required", "name is required (max 200 characters)")
-	}
-	if len([]rune(p.NameBN)) > 200 {
-		f("name_bn", "too_long", "max 200 characters")
-	}
-	if len(p.Description) > 5000 {
-		f("description", "too_long", "max 5000 characters")
-	}
-	switch p.Type {
-	case TypeStockable, TypeConsumable, TypeService:
-	default:
-		f("type", "invalid", "type is stockable, consumable or service")
-	}
-	switch p.Tracking {
-	case TrackNone, TrackLot, TrackSerial:
-	default:
-		f("tracking", "invalid", "tracking is none, lot or serial")
-	}
-	if p.Tracking != TrackNone && p.Type != TypeStockable {
-		f("tracking", "invalid", "only stockable products can be lot/serial tracked")
-	}
-	if l := len(p.UOM); l < 1 || l > 16 {
-		f("uom", "invalid", "unit of measure is 1-16 characters")
-	}
-	if p.ListPriceMinor < 0 {
-		f("list_price_minor", "invalid", "must be >= 0")
-	}
-	if p.CostMinor < 0 {
-		f("cost_minor", "invalid", "must be >= 0")
-	}
-	if !currencyRe.MatchString(p.Currency) {
-		f("currency", "invalid", "ISO 4217 code, e.g. BDT")
-	}
-	if p.TaxRateBP < 0 || p.TaxRateBP > 10000 {
-		f("tax_rate_bp", "invalid", "basis points 0..10000")
-	}
-	if p.Barcode != nil && !barcodeRe.MatchString(*p.Barcode) {
-		f("barcode", "invalid", "4-64 letters, digits or '-'")
-	}
-	if len(p.Images) > maxImages {
-		f("images", "too_many", fmt.Sprintf("at most %d images", maxImages))
-	}
-	for i, u := range p.Images {
-		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "/") {
-			f(fmt.Sprintf("images[%d]", i), "invalid", "image must be an http(s) URL or an absolute path")
-		}
-	}
-	if len(p.Attributes) > 20 {
-		f("attributes", "too_many", "at most 20 attributes")
-	}
-	for k, v := range p.Attributes {
-		if k == "" || len(k) > 40 || len(v) > 100 {
-			f("attributes", "invalid", "attribute keys are 1-40 and values up to 100 characters")
-			break
-		}
-	}
-	if p.IsSeasonal && len(p.ActiveMonths) == 0 {
-		f("active_months", "required", "a seasonal product needs at least one active month")
-	}
-	if len(p.ActiveMonths) == 12 && p.IsSeasonal {
-		f("active_months", "invalid", "a product active in all 12 months is not seasonal")
-	}
-	switch p.OffSeasonBehavior {
-	case contracts.OffSeasonHide, contracts.OffSeasonPrice, contracts.OffSeasonPreOrder:
-	default:
-		f("off_season_behavior", "invalid", "hide, off_season_price (alias show_off_price) or pre_order")
-	}
-	if p.OffSeasonPriceMinor != nil && *p.OffSeasonPriceMinor < 0 {
-		f("off_season_price_minor", "invalid", "must be >= 0")
-	}
-	return fes
-}
-
-// validateBranch checks a fully-resolved branch before insert/update.
-func validateBranch(b Branch) []apperr.FieldError {
-	var fes []apperr.FieldError
-	f := func(field, code, msg string) { fes = append(fes, apperr.Field(field, code, msg)) }
-	if !whCodeRe.MatchString(b.Code) {
-		f("code", "invalid", "1-32 characters: A-Z, 0-9, '_' or '-' (e.g. CTG)")
-	}
-	if n := len([]rune(strings.TrimSpace(b.Name))); n < 1 || n > 120 {
-		f("name", "required", "name is required (max 120 characters)")
-	}
-	if len([]rune(b.TradeLicence)) > 64 {
-		f("trade_licence", "too_long", "max 64 characters")
-	}
-	if len([]rune(b.BIN)) > 32 {
-		f("bin", "too_long", "max 32 characters")
-	}
-	if len([]rune(b.Phone)) > 32 {
-		f("phone", "too_long", "max 32 characters")
-	}
-	if n := len(b.Timezone); n < 1 || n > 64 {
-		f("timezone", "invalid", "an IANA time zone such as Asia/Dhaka")
-	} else if _, err := time.LoadLocation(b.Timezone); err != nil {
-		f("timezone", "invalid", "unknown time zone "+b.Timezone)
-	}
-	for day, hours := range b.OpeningHours {
-		if !slices.Contains(weekdays, day) {
-			f("opening_hours", "invalid", "days are mon, tue, wed, thu, fri, sat, sun")
-			break
-		}
-		if !hoursRe.MatchString(hours) {
-			f("opening_hours."+day, "invalid", `"HH:MM-HH:MM" or "closed"`)
-		}
-	}
-	return fes
-}
-
-func validatePriceEvent(e PriceEvent) []apperr.FieldError {
-	var fes []apperr.FieldError
-	f := func(field, code, msg string) { fes = append(fes, apperr.Field(field, code, msg)) }
-	if !slugRe.MatchString(e.Code) {
-		f("code", "invalid", "code is a lower-case slug, e.g. eid_ul_fitr_2027")
-	}
-	if n := len([]rune(strings.TrimSpace(e.Name))); n < 1 || n > 120 {
-		f("name", "required", "name is required (max 120 characters)")
-	}
-	if len([]rune(e.NameBN)) > 120 {
-		f("name_bn", "too_long", "max 120 characters")
-	}
-	switch e.Kind {
-	case EventFestival, EventFlash, EventSeason:
-	default:
-		f("kind", "invalid", "kind is festival, flash or season")
-	}
-	if e.StartsAt.IsZero() || e.EndsAt.IsZero() || !e.EndsAt.After(e.StartsAt) {
-		f("ends_at", "invalid", "starts_at and ends_at are required and ends_at must be after starts_at")
-	}
-	if (e.PriceMinor == nil) == (e.PercentOffBPS == nil) {
-		f("price_minor", "invalid", "set exactly one of price_minor or percent_off_bps")
-	}
-	if e.PriceMinor != nil && *e.PriceMinor < 0 {
-		f("price_minor", "invalid", "must be >= 0")
-	}
-	if e.PercentOffBPS != nil && (*e.PercentOffBPS < 1 || *e.PercentOffBPS > 10000) {
-		f("percent_off_bps", "invalid", "basis points 1..10000 (1500 = 15% off)")
-	}
-	if !currencyRe.MatchString(e.Currency) {
-		f("currency", "invalid", "ISO 4217 code")
-	}
-	switch e.Scope {
-	case ScopeProduct:
-		if e.ProductID == nil || e.CategoryID != nil {
-			f("product_id", "required", "scope product needs product_id (and no category_id)")
-		}
-	case ScopeCategory:
-		if e.CategoryID == nil || e.ProductID != nil {
-			f("category_id", "required", "scope category needs category_id (and no product_id)")
-		}
-	case ScopeAll:
-		if e.CategoryID != nil || e.ProductID != nil {
-			f("scope", "invalid", "scope all takes neither product_id nor category_id")
-		}
-	default:
-		f("scope", "invalid", "scope is product, category or all")
-	}
-	if e.Priority < -1000 || e.Priority > 1000 {
-		f("priority", "invalid", "priority is -1000..1000")
-	}
-	if len(e.BranchIDs) > maxEventBranches {
-		f("branch_ids", "too_many", fmt.Sprintf("at most %d branches", maxEventBranches))
-	}
-	return fes
-}
-
-// normalizeBranchIDs dedupes and sorts branch ids (stored sorted so two events limited to the same branches compare
-// equal); nil becomes the empty list (every branch).
-func normalizeBranchIDs(ids []uuid.UUID) []uuid.UUID {
-	out := make([]uuid.UUID, 0, len(ids))
-	for _, id := range ids {
-		if id != uuid.Nil && !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	slices.SortFunc(out, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-	return out
-}
-
-func ptr[T any](v T) *T { return &v }
-
-// truncateRunes cuts s to at most n characters. Never slice free text by bytes: a Bangla reason cut inside a UTF-8
-// sequence is rejected by Postgres (22021) and failed the whole request.
-func truncateRunes(s string, n int) string {
-	if n < 0 {
-		n = 0
-	}
-	i := 0
-	for pos := range s {
-		if i == n {
-			return s[:pos]
-		}
-		i++
-	}
-	return s
-}
-
-func deref[T any](p *T, def T) T {
-	if p == nil {
-		return def
-	}
-	return *p
 }

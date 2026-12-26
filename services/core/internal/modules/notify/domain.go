@@ -25,15 +25,18 @@ const (
 	ChannelSMS   = "sms"
 )
 
+// NotifyCategory is one of the constants below.
+type NotifyCategory = string
+
 // Categories: what a message is about. account is mandatory (invitations, password and two-step notices, phone
 // codes, test messages); the others follow each person's preferences.
 const (
-	CatAccount  = "account"
-	CatAlerts   = "alerts"   // connect oversell, failed syncs, broken connections, disabled webhooks, shield refunds owed, generic alerts
-	CatBilling  = "billing"  // invoices, overdue and suspension reminders, failed payments
-	CatPrivacy  = "privacy"  // privacy request confirmations
-	CatFeedback = "feedback" // updates on a person's own feedback
-	CatTeam     = "team"     // the Owletly team's own mail (feedback copies, the daily digest): never to customers
+	CatAccount                 = "account"
+	CatAlerts   NotifyCategory = "alerts"   // connect oversell, failed syncs, broken connections, disabled webhooks, shield refunds owed, generic alerts
+	CatBilling  NotifyCategory = "billing"  // invoices, overdue and suspension reminders, failed payments
+	CatPrivacy  NotifyCategory = "privacy"  // privacy request confirmations
+	CatFeedback NotifyCategory = "feedback" // updates on a person's own feedback
+	CatTeam                    = "team"     // the Owletly team's own mail (feedback copies, the daily digest): never to customers
 )
 
 // Message statuses.
@@ -140,8 +143,8 @@ type Preferences struct {
 		End     string `json:"end"`
 		Email   bool   `json:"email"` // also hold alert and billing emails (SMS is always held)
 	} `json:"quiet_hours"`
-	UrgentBypass bool       `json:"urgent_bypass"` // oversell alerts break through quiet hours
-	Locale       string     `json:"locale"`        // "" = the workspace's language
+	UrgentBypass bool       `json:"urgent_bypass"`            // oversell alerts break through quiet hours
+	Locale       string     `json:"locale" ts:"NotifyLocale"` // "" = the workspace's language
 	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
 
 	pendingCodeHash  string

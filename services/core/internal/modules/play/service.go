@@ -14,8 +14,10 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -23,7 +25,7 @@ import (
 type service struct {
 	d    *module.Deps
 	st   store
-	sign *signer
+	sign *linktoken.Signer
 
 	played   *prometheus.CounterVec
 	issued   *prometheus.CounterVec
@@ -480,210 +482,8 @@ func drawablePrizes(prizes []Prize) (drawable, winnable bool) {
 
 // pauseAll pauses every active campaign of the tenant (ops kill-switch style action).
 func (s *service) pauseAll(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error) {
-	var paused []uuid.UUID
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		paused, err = s.st.pauseAllActive(ctx, tx, s.now())
-		return err
-	})
-	return paused, err
-}
-
-// ------------------------------------------------------------------------------------------------
-// prizes
-// ------------------------------------------------------------------------------------------------
-
-// ListPrizes returns a campaign's prizes.
-func (s *service) ListPrizes(ctx context.Context, tenantID, campaignID uuid.UUID) ([]Prize, error) {
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	var ps []Prize
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if _, err := s.st.getCampaign(ctx, tx, campaignID, false); err != nil {
-			return err
-		}
-		var err error
-		ps, err = s.st.listPrizes(ctx, tx, campaignID, false)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	var c Campaign
-	s.decorate(&c, ps, cfg, s.now())
-	if ps == nil {
-		ps = []Prize{}
-	}
-	return ps, nil
-}
-
-// AddPrize adds a prize to a campaign that has not ended.
-func (s *service) AddPrize(ctx context.Context, tenantID, campaignID uuid.UUID, in PrizeInput) (Prize, error) {
-	if err := in.Normalise(""); err != nil {
-		return Prize{}, err
-	}
-	if err := s.checkGift(ctx, tenantID, "", in.GiftProductID); err != nil {
-		return Prize{}, err
-	}
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return Prize{}, err
-	}
-	now := s.now()
-	var p Prize
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		c, err := s.st.getCampaign(ctx, tx, campaignID, true)
-		if err != nil {
-			return err
-		}
-		if c.Status == StatusEnded {
-			return errCampaignEnded.WithMessage("prizes cannot be added to an ended campaign")
-		}
-		n, err := s.st.countPrizes(ctx, tx, campaignID)
-		if err != nil {
-			return err
-		}
-		if n >= maxPrizesPerCampaign {
-			return apperr.Unprocessable("too_many_prizes", fmt.Sprintf("a campaign holds at most %d prizes", maxPrizesPerCampaign))
-		}
-		p = newPrize(campaignID, in, n, now)
-		if err := s.st.insertPrize(ctx, tx, tenantID, p); err != nil {
-			return err
-		}
-		return s.auditTx(ctx, tx, "play.prize.created", "play.prize", p.ID, nil, p)
-	})
-	if err != nil {
-		return Prize{}, err
-	}
-	ps := []Prize{p}
-	var c Campaign
-	s.decorate(&c, ps, cfg, now)
-	return ps[0], nil
-}
-
-// UpdatePrize edits a prize. The economics (type, value, minimum order, validity, gift, cap) freeze after the first award:
-// existing vouchers and the audit trail must keep meaning what they meant.
-func (s *service) UpdatePrize(ctx context.Context, tenantID, campaignID, prizeID uuid.UUID, p PrizePatch) (Prize, error) {
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return Prize{}, err
-	}
-	if p.GiftProductID.Set && !p.GiftProductID.Null {
-		if err := s.checkGift(ctx, tenantID, "", &p.GiftProductID.Val); err != nil {
-			return Prize{}, err
-		}
-	}
-	now := s.now()
-	var out Prize
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		c, err := s.st.getCampaign(ctx, tx, campaignID, true)
-		if err != nil {
-			return err
-		}
-		if c.Status == StatusEnded {
-			return errCampaignEnded.WithMessage("prizes of an ended campaign cannot be edited")
-		}
-		pr, err := s.st.getPrize(ctx, tx, campaignID, prizeID, true)
-		if err != nil {
-			return err
-		}
-		before := pr
-		economics := p.Type != nil || p.Value != nil || p.MinOrderMinor != nil || p.ValidityDays.Set || p.GiftProductID.Set || p.MaxDiscountMinor.Set
-		if p.Label != nil {
-			pr.Label = strings.TrimSpace(*p.Label)
-		}
-		if p.LabelBN != nil {
-			pr.LabelBN = strings.TrimSpace(*p.LabelBN)
-		}
-		if p.Type != nil {
-			pr.Type = *p.Type
-		}
-		if p.Value != nil {
-			pr.Value = *p.Value
-		}
-		if p.Weight != nil {
-			pr.Weight = *p.Weight
-		}
-		if p.MaxAwards.Set {
-			pr.MaxAwards = p.MaxAwards.Ptr()
-		}
-		if p.MinOrderMinor != nil {
-			pr.MinOrderMinor = *p.MinOrderMinor
-		}
-		if p.ValidityDays.Set {
-			pr.ValidityDays = p.ValidityDays.Ptr()
-		}
-		if p.GiftProductID.Set {
-			pr.GiftProductID = p.GiftProductID.Ptr()
-		}
-		if p.MaxDiscountMinor.Set {
-			pr.MaxDiscountMinor = p.MaxDiscountMinor.Ptr()
-		}
-		if p.CostMinor.Set {
-			pr.CostMinor = p.CostMinor.Ptr()
-		}
-		if p.Color != nil {
-			pr.Color = *p.Color
-		}
-		if p.SortOrder != nil {
-			pr.SortOrder = *p.SortOrder
-		}
-		if p.Active != nil {
-			pr.Active = *p.Active
-		}
-		if err := pr.validate(""); err != nil {
-			return err
-		}
-		if economics && before.AwardedCount > 0 && economicsChanged(before, pr) {
-			return apperr.Unprocessable("prize_locked", "this prize was already awarded: its type and terms are frozen; deactivate it and add a new prize")
-		}
-		pr.UpdatedAt = now
-		if err := s.st.updatePrize(ctx, tx, pr); err != nil {
-			return err
-		}
-		out = pr
-		return s.auditTx(ctx, tx, "play.prize.updated", "play.prize", prizeID, before, pr)
-	})
-	if err != nil {
-		return Prize{}, err
-	}
-	ps := []Prize{out}
-	var c Campaign
-	s.decorate(&c, ps, cfg, now)
-	return ps[0], nil
-}
-
-func economicsChanged(a, b Prize) bool {
-	eqI := func(x, y *int64) bool { return (x == nil && y == nil) || (x != nil && y != nil && *x == *y) }
-	eqN := func(x, y *int) bool { return (x == nil && y == nil) || (x != nil && y != nil && *x == *y) }
-	eqU := func(x, y *uuid.UUID) bool { return (x == nil && y == nil) || (x != nil && y != nil && *x == *y) }
-	return a.Type != b.Type || a.Value != b.Value || a.MinOrderMinor != b.MinOrderMinor || !eqN(a.ValidityDays, b.ValidityDays) ||
-		!eqU(a.GiftProductID, b.GiftProductID) || !eqI(a.MaxDiscountMinor, b.MaxDiscountMinor)
-}
-
-// DeletePrize removes a prize nobody has been awarded; otherwise deactivate it.
-func (s *service) DeletePrize(ctx context.Context, tenantID, campaignID, prizeID uuid.UUID) error {
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		c, err := s.st.getCampaign(ctx, tx, campaignID, true)
-		if err != nil {
-			return err
-		}
-		if c.Status == StatusEnded {
-			return errCampaignEnded.WithMessage("prizes of an ended campaign cannot be removed")
-		}
-		pr, err := s.st.getPrize(ctx, tx, campaignID, prizeID, true)
-		if err != nil {
-			return err
-		}
-		if pr.AwardedCount > 0 {
-			return apperr.Conflict("prize_has_history", "this prize was already awarded; deactivate it (active=false) instead of deleting")
-		}
-		if err := s.st.deletePrize(ctx, tx, prizeID); err != nil {
-			return err
-		}
-		return s.auditTx(ctx, tx, "play.prize.deleted", "play.prize", prizeID, pr, nil)
+	return db.TenantWrite(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return s.st.pauseAllActive(ctx, tx, s.now())
 	})
 }
 
@@ -759,7 +559,7 @@ func (s *service) IssueLink(ctx context.Context, tenantID, campaignID uuid.UUID,
 			} else if ok {
 				tok := s.sign.Token(l.ID, tenantID, l.ExpiresAt)
 				// the token issued, or the same link re-derived after an OWLETLY_LINK_SECRET rotation (BUG-1001)
-				if tokenMatches(tok, l.TokenHash) || s.sign.Derives(tok, l.ID, tenantID, l.ExpiresAt) {
+				if linktoken.Matches(tok, l.TokenHash) || s.sign.Derives(tok, l.ID, tenantID, l.ExpiresAt) {
 					out = IssuedLink{ID: l.ID, CampaignID: campaignID, ContactID: l.ContactID, URL: s.linkURL(cfg, tok), Token: tok,
 						ExpiresAt: l.ExpiresAt, Reused: true}
 					return nil
@@ -768,7 +568,7 @@ func (s *service) IssueLink(ctx context.Context, tenantID, campaignID uuid.UUID,
 		}
 		l := Link{ID: ids.New(), CampaignID: campaignID, ContactID: contactID, ExpiresAt: exp, IssuedVia: via, CreatedBy: by, CreatedAt: now}
 		tok := s.sign.Token(l.ID, tenantID, exp)
-		l.TokenHash = hashToken(tok)
+		l.TokenHash = linktoken.Hash(tok)
 		if err := s.st.insertLink(ctx, tx, tenantID, l); err != nil {
 			return err
 		}
@@ -805,13 +605,9 @@ func (s *service) scheduleTick(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 
 // ListPlays lists plays newest first (fetch limit+1 for the next page).
 func (s *service) ListPlays(ctx context.Context, tenantID uuid.UUID, f playFilter, limit int) ([]Play, error) {
-	var out []Play
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listPlays(ctx, tx, f, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Play, error) {
+		return s.st.listPlays(ctx, tx, f, limit)
 	})
-	return out, err
 }
 
 // RevokeLink invalidates a play link (idempotent): the customer's page answers "link revoked" from then on.
@@ -838,4 +634,9 @@ func (s *service) RevokeLink(ctx context.Context, tenantID, linkID uuid.UUID) (L
 		return s.auditTx(ctx, tx, "play.link.revoked", "play.link", linkID, nil, map[string]any{"campaign_id": l.CampaignID, "contact_id": l.ContactID})
 	})
 	return out, err
+}
+
+// newSigner is the link signer of play's key domain (platform/linktoken, D-056): a checkout or try token never opens a game.
+func newSigner(secret string, previous ...string) *linktoken.Signer {
+	return linktoken.NewSigner("play", secret, previous...)
 }

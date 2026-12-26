@@ -28,7 +28,7 @@ export function moduleOfPath(pathname: string, modules: readonly ConsoleModule[]
   return null
 }
 
-export interface Unlocks {
+interface Unlocks {
   /** The catalogue module that switches it on (`/billing/modules?add=<code>`); `base` = always included. */
   code: string
   title: string
@@ -37,7 +37,7 @@ export interface Unlocks {
 }
 
 /** What each module unlocks, in the merchant's words (the catalogue's own description is added when readable). */
-export const UNLOCKS: Record<string, Unlocks> = {
+const UNLOCKS: Record<string, Unlocks> = {
   checkout: {
     code: 'checkout',
     title: 'Checkout pages and payment links',

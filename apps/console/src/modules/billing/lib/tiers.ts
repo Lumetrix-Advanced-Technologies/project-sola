@@ -33,7 +33,7 @@ export function heldExtraSeats(sub: Pick<Subscription, 'items'> | null | undefin
 }
 
 /** Why the plans cannot be bought here right now, or null when they can (the owner check is separate). */
-export type TierSaleBlock = 'managed' | 'not_on_sale' | 'unpaid'
+type TierSaleBlock = 'managed' | 'not_on_sale' | 'unpaid'
 
 export function tierSaleBlock(sub: Pick<Subscription, 'plan' | 'status'> | null | undefined, pricingStatus: Catalog['pricing_status']): TierSaleBlock | null {
   if (sub?.plan === 'alpha') return 'managed'

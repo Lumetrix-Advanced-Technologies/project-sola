@@ -23,7 +23,7 @@ import { html, type Html } from '../html.js'
 import type { CatalogView, PricedAction, PricedProduct, PricedTier, PricingData, TokenInfo } from './catalog.js'
 import { formatFraction, formatPrice } from './quote.js'
 
-export interface PricingPage {
+interface PricingPage {
   body: Html
   /** The generated stylesheet (currency rules) and its content-hashed path under dist/. */
   css: string
@@ -39,7 +39,7 @@ const AI_CHAT = 'ai_chat'
 const AUTO_REPLY = 'auto_reply'
 
 /** The customer-conversation unit in the founders' words (2026-12-12); no price on the page is ever per reply. */
-export const CONVERSATION_UNIT = 'one customer, up to 24 hours or 20 replies'
+const CONVERSATION_UNIT = 'one customer, up to 24 hours or 20 replies'
 
 /**
  * How long tokens last, as the founders approved it (D-1131 plan rollover, D-1132 packs 365 days, D-1133 the refund of an
@@ -47,7 +47,7 @@ export const CONVERSATION_UNIT = 'one customer, up to 24 hours or 20 replies'
  * pack_refund_business_days (billing's buckets.plan_rollover and refunds.unused_pack_refund_business_days). N-11: the page
  * hard-coded the last two, so a change of the rule would have left the page promising the old one.
  */
-export function rolloverSentence(t: Pick<TokenInfo, 'plan_rollover'>): string {
+function rolloverSentence(t: Pick<TokenInfo, 'plan_rollover'>): string {
   const r = t.plan_rollover
   if (!r.enabled) return ''
   return `Unused plan tokens carry over once into the next month, up to ${r.cap_months > 1 ? `${r.cap_months} months’ allowance` : 'one month’s allowance'}, and are spent first.`
@@ -57,7 +57,7 @@ export function rolloverSentence(t: Pick<TokenInfo, 'plan_rollover'>): string {
 const businessDays = (n: number) => `${n} business ${n === 1 ? 'day' : 'days'}`
 
 /** The refund of an untouched pack, or nothing when the catalogue offers none (0 days). */
-export function packRefundSentence(t: Pick<TokenInfo, 'pack_refund_business_days'>): string {
+function packRefundSentence(t: Pick<TokenInfo, 'pack_refund_business_days'>): string {
   const n = t.pack_refund_business_days
   return n > 0 ? `A pack you have not used at all is refunded in full if you ask within ${businessDays(n)} of buying it.` : ''
 }
@@ -129,7 +129,7 @@ export function publicText(s: string): string {
 }
 
 /** The catalogue's third-person wording addressed to the reader ("the merchant's staff" → "your staff"). */
-export function toReader(s: string): string {
+function toReader(s: string): string {
   return s.replace(/\bthe merchant's\b/g, 'your').replace(/\bto the merchant\b/g, 'to you').replace(/\bthe merchant\b/g, 'you')
 }
 
@@ -508,7 +508,7 @@ function taxKind(label: string): 'included' | 'added' | 'zero' | 'none' {
 }
 
 /** The tax note's heading for one market ("Tax included" only where the price carries the tax). */
-export function taxTitle(v: Pick<CatalogView, 'tax_label' | 'tax_inclusive'>): string {
+function taxTitle(v: Pick<CatalogView, 'tax_label' | 'tax_inclusive'>): string {
   const kind = taxKind(v.tax_label.trim())
   return kind === 'included' || (kind === 'none' && v.tax_inclusive) ? 'Tax included' : 'Tax, stated up front'
 }

@@ -192,14 +192,14 @@ func (s *service) ListJournals(ctx context.Context, tid uuid.UUID) ([]Journal, e
 // return label default to the regime's; a given rate or scope must equal the regime's (merchants never change a
 // statutory rate: operators do, through the books global setting tax_rate_overrides).
 type TaxInput struct {
-	Code        string `json:"code"`
-	Name        string `json:"name"`
-	NameBn      string `json:"name_bn"`
-	RateBps     *int   `json:"rate_bps"`
-	Scope       string `json:"scope"`
-	Inclusive   bool   `json:"inclusive"`
-	AccountCode string `json:"account_code"`
-	MushakCode  string `json:"mushak_code"`
+	Code        string        `json:"code" ts:"!"`
+	Name        string        `json:"name"`
+	NameBn      string        `json:"name_bn"`
+	RateBps     *int          `json:"rate_bps"`
+	Scope       taxpack.Scope `json:"scope"`
+	Inclusive   bool          `json:"inclusive"`
+	AccountCode string        `json:"account_code"`
+	MushakCode  string        `json:"mushak_code"`
 }
 
 // TaxPatch edits a tax. The rate and scope are fixed once created (posted lines reference the tax; create a new

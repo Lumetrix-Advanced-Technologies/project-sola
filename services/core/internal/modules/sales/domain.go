@@ -85,24 +85,30 @@ const (
 	PayPartial = "partial"
 )
 
+// DeliveryZone is one of the constants below.
+type DeliveryZone = string
+
 // Delivery zones (orders.delivery_zone). The Dhaka zones price a Bangladeshi workspace's orders; shipping and pickup
 // those of a workspace under merchant shipping (outside Bangladesh, BUG-0490): pickup is the customer's choice, kept
 // on every re-price, and is what OrderSnapshot.DeliveryMethod reports.
 const (
-	ZoneInsideDhaka  = "inside_dhaka"
-	ZoneOutsideDhaka = "outside_dhaka"
-	ZoneShipping     = "shipping" // the merchant's flat rate (or free over its threshold)
-	ZonePickup       = "pickup"   // collected by the customer: no delivery charge, no shipping address needed
+	ZoneInsideDhaka  DeliveryZone = "inside_dhaka"
+	ZoneOutsideDhaka DeliveryZone = "outside_dhaka"
+	ZoneShipping     DeliveryZone = "shipping" // the merchant's flat rate (or free over its threshold)
+	ZonePickup       DeliveryZone = "pickup"   // collected by the customer: no delivery charge, no shipping address needed
 )
+
+// ReservationStatus is one of the reservation states mirrored on the order below.
+type ReservationStatus = string
 
 // Reservation states mirrored on the order.
 const (
-	ResNone      = "none"
-	ResActive    = "active"
-	ResCommitted = "committed"
-	ResReleased  = "released"
-	ResExpired   = "expired"
-	ResAdopted   = "adopted" // an existing reservation (live lock) taken over by the order
+	ResNone      ReservationStatus = "none"
+	ResActive    ReservationStatus = "active"
+	ResCommitted ReservationStatus = "committed"
+	ResReleased  ReservationStatus = "released"
+	ResExpired   ReservationStatus = "expired"
+	ResAdopted   ReservationStatus = "adopted" // an existing reservation (live lock) taken over by the order
 )
 
 // Verification modes (setting verification_mode).
@@ -137,15 +143,15 @@ func canReturnTransition(from, to string) bool { return slices.Contains(returnTr
 // contract OrderSource plus campaign_id (pulse attribution).
 type Source struct {
 	ConversationID string     `json:"conversation_id,omitempty"`
-	LiveSessionID  *uuid.UUID `json:"live_session_id,omitempty"`
-	CheckoutLinkID *uuid.UUID `json:"checkout_link_id,omitempty"`
+	LiveSessionID  *uuid.UUID `json:"live_session_id,omitempty" ts:"null"`
+	CheckoutLinkID *uuid.UUID `json:"checkout_link_id,omitempty" ts:"null"`
 	AdID           string     `json:"ad_id,omitempty"`
 	CampaignID     string     `json:"campaign_id,omitempty"`
 	PostID         string     `json:"post_id,omitempty"`
 	// Marketplace: the connected channel an imported order came from (owletly connect, marketplace.go).
 	Marketplace *contracts.MarketplaceRef `json:"marketplace,omitempty"`
 	// POSSaleID: the owlERP POS sale a counter order was rung up as (channel pos; set through the Orders port only).
-	POSSaleID *uuid.UUID `json:"pos_sale_id,omitempty"`
+	POSSaleID *uuid.UUID `json:"pos_sale_id,omitempty" ts:"-"`
 
 	// extra / marketplaceExtra keep the keys this build does not know (written by a newer build during a rolling
 	// deploy) so re-saving an order never drops them (source_json.go).
@@ -222,8 +228,8 @@ type Order struct {
 	ContactID                   *uuid.UUID            `json:"contact_id"`
 	Customer                    contracts.Customer    `json:"customer"`
 	ShippingAddress             contracts.Address     `json:"shipping_address"`
-	DeliveryZone                string                `json:"delivery_zone"`
-	PaymentMethod               string                `json:"payment_method"`
+	DeliveryZone                DeliveryZone          `json:"delivery_zone"`
+	PaymentMethod               string                `json:"payment_method" ts:"PaymentMethod"`
 	PaymentProvider             string                `json:"payment_provider"`
 	Currency                    string                `json:"currency"`
 	VATInclusive                bool                  `json:"vat_inclusive"`
@@ -238,14 +244,14 @@ type Order struct {
 	TotalMinor                  int64                 `json:"total_minor"`
 	AdvancePaidMinor            int64                 `json:"advance_paid_minor"`
 	PaidMinor                   int64                 `json:"paid_minor"`
-	HeldMinor                   int64                 `json:"held_minor"`        // advance shield holds to refund, left out of paid (BUG-1009)
+	HeldMinor                   int64                 `json:"held_minor" ts:"?"` // advance shield holds to refund, left out of paid (BUG-1009)
 	DueMinor                    int64                 `json:"due_minor"`         // still to collect from the customer (amountDue)
 	RefundDueMinor              int64                 `json:"refund_due_minor"`  // money held that the outcome does not justify (refundDue)
 	ChannelDueMinor             int64                 `json:"channel_due_minor"` // owed by the channel for a platform-collected marketplace order (channelDue)
 	CODCollectedMinor           int64                 `json:"cod_collected_minor"`
 	// CODPaidMinor is the part of CODCollectedMinor already in PaidMinor: books' echo of the courier's COD collection
 	// (books.payment.recorded, method cod_courier), net of its refunds. The due subtracts only the rest (BUG-1084).
-	CODPaidMinor       int64                   `json:"cod_paid_minor"`
+	CODPaidMinor       int64                   `json:"cod_paid_minor" ts:"?"`
 	Taxes              []TaxSummary            `json:"taxes"`
 	RiskScore          *int                    `json:"risk_score"`
 	RiskDecision       string                  `json:"risk_decision"`
@@ -253,7 +259,7 @@ type Order struct {
 	Courier            string                  `json:"courier"`
 	TrackingID         string                  `json:"tracking_id"`
 	ReservationRef     string                  `json:"reservation_ref"`
-	ReservationStatus  string                  `json:"reservation_status"`
+	ReservationStatus  ReservationStatus       `json:"reservation_status"`
 	Source             Source                  `json:"source"`
 	VoucherApplied     bool                    `json:"voucher_applied"`
 	VoucherCode        string                  `json:"voucher_code,omitempty"` // shown to staff only (API), never in events

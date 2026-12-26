@@ -20,43 +20,49 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
+// IncidentStatus is one of the constants below.
+type IncidentStatus = string
+
+// IncidentSeverity is one of the severities and statuses below.
+type IncidentSeverity = string
+
 // Severities and statuses.
 const (
-	Sev1 = "sev1"
-	Sev2 = "sev2"
-	Sev3 = "sev3"
-	Sev4 = "sev4"
+	Sev1 IncidentSeverity = "sev1"
+	Sev2 IncidentSeverity = "sev2"
+	Sev3 IncidentSeverity = "sev3"
+	Sev4 IncidentSeverity = "sev4"
 
-	StatusInvestigating = "investigating"
-	StatusIdentified    = "identified"
-	StatusMonitoring    = "monitoring"
-	StatusResolved      = "resolved"
+	StatusInvestigating IncidentStatus = "investigating"
+	StatusIdentified    IncidentStatus = "identified"
+	StatusMonitoring    IncidentStatus = "monitoring"
+	StatusResolved      IncidentStatus = "resolved"
 )
 
 // TimelineEntry is one dated note on an incident.
 type TimelineEntry struct {
 	At     time.Time `json:"at"`
 	Author string    `json:"author"`
-	Status string    `json:"status,omitempty"`
+	Status string    `json:"status,omitempty" ts:"'identified' | 'investigating' | 'monitoring' | 'resolved'"`
 	Note   string    `json:"note"`
 }
 
 // Incident is an operational incident.
 type Incident struct {
-	ID         uuid.UUID       `json:"id"`
-	TenantID   *uuid.UUID      `json:"tenant_id"`
-	Code       string          `json:"code"`
-	Title      string          `json:"title"`
-	Severity   string          `json:"severity"`
-	Status     string          `json:"status"`
-	ModuleID   string          `json:"module_id"`
-	Summary    string          `json:"summary"`
-	Timeline   []TimelineEntry `json:"timeline"`
-	RootCause  string          `json:"root_cause"`
-	OpenedBy   string          `json:"opened_by"`
-	OpenedAt   time.Time       `json:"opened_at"`
-	ResolvedAt *time.Time      `json:"resolved_at"`
-	UpdatedAt  time.Time       `json:"updated_at"`
+	ID         uuid.UUID        `json:"id"`
+	TenantID   *uuid.UUID       `json:"tenant_id"`
+	Code       string           `json:"code"`
+	Title      string           `json:"title"`
+	Severity   IncidentSeverity `json:"severity"`
+	Status     IncidentStatus   `json:"status"`
+	ModuleID   string           `json:"module_id"`
+	Summary    string           `json:"summary"`
+	Timeline   []TimelineEntry  `json:"timeline"`
+	RootCause  string           `json:"root_cause" ts:"?"`
+	OpenedBy   string           `json:"opened_by"`
+	OpenedAt   time.Time        `json:"opened_at"`
+	ResolvedAt *time.Time       `json:"resolved_at"`
+	UpdatedAt  time.Time        `json:"updated_at"`
 }
 
 // NewIncident is the input to Open.

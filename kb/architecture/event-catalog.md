@@ -445,7 +445,7 @@ What the existing events mean for it: `payments.payment.captured` is published o
 ### 3.15 billing (`billing.*`) — Flow A of [ADR-0021](../adr/0021-payment-providers.md)
 
 Platform billing (the merchant pays Owletly). No PII: notifications store owner user ids. Payload types `SubscriptionEvent`,
-`InvoiceEvent`, `PaymentFailedEvent` and (v0.3) `CreditNoteEvent` in `internal/modules/billing/events.go`, and (ADR-0027, 2026-12-11) `TokenBucketEvent` and `TokenBalanceEvent` of the action tokens in `tokens.go` ([modules/billing.md](modules/billing.md) §3.14 and §7). Money fields here are
+`InvoiceEvent`, `PaymentFailedEvent` and (v0.3) `CreditNoteEvent` in `internal/modules/billing/events.go`, and (ADR-0027, 2026-12-11) `TokenBucketEvent` and `TokenBalanceEvent` of the action tokens in `tokens_grants.go` ([modules/billing.md](modules/billing.md) §3.14 and §7). Money fields here are
 `amount_minor` + `currency` (ADR-0007); `payments.*` events instead carry `money.Amount` objects (`{minor, currency}`, §3.14). Status as of 2026-12-02:
 `billing.subscription.updated` and `billing.invoice.voided` are published (plan changes, cancel / resume, trial extension, grace, voiding a superseded or
 forgiven invoice) but **no test asserts them yet**, so they are `implemented†` and their payload is provisional (D-054). *2026-12-13 (BUG-0478):* both

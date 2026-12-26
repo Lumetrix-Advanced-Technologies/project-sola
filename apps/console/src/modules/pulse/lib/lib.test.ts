@@ -3,7 +3,6 @@ import type { FunnelStep, ProfitTiles } from '@owletly/sdk/modules/pulse'
 import { biggestDrop, bpPct, buildBridge, change, channelLabel, ratio } from './labels'
 import { addDays, isDay, parseRange, presetRange, rangeDays, rangeLabel, rangeSearch } from './range'
 import { zoneToday } from '../../../lib/zone'
-import { hasPermission as hasPermissionForTest } from './permissions'
 import { fieldLabel } from './problem'
 
 describe('range', () => {
@@ -92,14 +91,6 @@ describe('labels', () => {
 })
 
 describe('permissions and problems', () => {
-  it('matches wildcards', () => {
-    expect(hasPermissionForTest(['*'], 'try.link.manage')).toBe(true)
-    expect(hasPermissionForTest(['try.*'], 'try.link.manage')).toBe(true)
-    expect(hasPermissionForTest(['*.read'], 'pulse.read')).toBe(true)
-    expect(hasPermissionForTest(['*.read'], 'pulse.settings.manage')).toBe(false)
-    expect(hasPermissionForTest(['pulse.read'], 'try.read')).toBe(false)
-    expect(hasPermissionForTest(undefined, 'pulse.read')).toBe(false)
-  })
   it('names fields in plain words', () => {
     expect(fieldLabel('metadata.offset.x')).toBe('Offset x')
     expect(fieldLabel('url')).toBe('Address')

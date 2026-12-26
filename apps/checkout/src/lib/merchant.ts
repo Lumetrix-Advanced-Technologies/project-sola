@@ -12,7 +12,7 @@ import { labelOn, parseHex } from './contrast'
 const INK = '#0E2E32'
 const WHITE = '#FFFFFF'
 
-export interface MerchantAccent {
+interface MerchantAccent {
   /** The shop's colour (graphics: dots, rings, the waiting face), or null for the neutral page. */
   color: string | null
   /** Fill for buttons and selected states: the shop's colour when a label reaches AA on it, else ink. */

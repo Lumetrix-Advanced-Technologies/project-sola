@@ -65,8 +65,8 @@ func TestManifest(t *testing.T) {
 	if !slices.Equal(m.Publishes, []string{EventLessonCompleted, EventCourseCompleted}) {
 		t.Fatalf("publishes %v", m.Publishes)
 	}
-	for k, v := range settingsDefaults() {
-		if _, ok := settingsSchema["properties"].(map[string]any)[k]; !ok {
+	for k, v := range m.Settings.Defaults {
+		if _, ok := m.Settings.Schema["properties"].(map[string]any)[k]; !ok {
 			t.Errorf("default %s=%v has no schema property", k, v)
 		}
 	}

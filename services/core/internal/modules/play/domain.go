@@ -2,10 +2,7 @@ package play
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -34,57 +31,78 @@ const (
 	FlagScratchCard = "play.scratch_card"
 )
 
+// CampaignKind is one of the campaign kinds below.
+type CampaignKind = string
+
 // Campaign kinds.
 const (
-	KindSpinWheel   = contracts.GameSpinWheel
-	KindScratchCard = contracts.GameScratchCard
+	KindSpinWheel   CampaignKind = contracts.GameSpinWheel
+	KindScratchCard CampaignKind = contracts.GameScratchCard
 )
+
+// CampaignStatus is one of the campaign statuses below.
+type CampaignStatus = string
 
 // Campaign statuses.
 const (
-	StatusDraft  = "draft"
-	StatusActive = "active"
-	StatusPaused = "paused"
-	StatusEnded  = "ended"
+	StatusDraft  CampaignStatus = "draft"
+	StatusActive CampaignStatus = "active"
+	StatusPaused CampaignStatus = "paused"
+	StatusEnded  CampaignStatus = "ended"
 )
+
+// CampaignPhase is one of the campaign phases are the derived, time-aware view of a status (the API returns both) below.
+type CampaignPhase = string
 
 // Campaign phases are the derived, time-aware view of a status (the API returns both).
 const (
-	PhaseDraft     = "draft"
-	PhaseScheduled = "scheduled" // active but starts_at is still in the future
-	PhaseLive      = "live"
-	PhasePaused    = "paused"
-	PhaseEnded     = "ended" // ended, or active past ends_at (the tick job will record it)
+	PhaseDraft     CampaignPhase = "draft"
+	PhaseScheduled CampaignPhase = "scheduled" // active but starts_at is still in the future
+	PhaseLive      CampaignPhase = "live"
+	PhasePaused    CampaignPhase = "paused"
+	PhaseEnded     CampaignPhase = "ended" // ended, or active past ends_at (the tick job will record it)
 )
+
+// PrizeType is one of the constants below.
+type PrizeType = string
 
 // Prize types. Voucher-bearing types are the contract's voucher types.
 const (
-	PrizePercentOff   = contracts.VoucherPercentOff
-	PrizeAmountOff    = contracts.VoucherAmountOff
-	PrizeFreeDelivery = contracts.VoucherFreeDelivery
-	PrizeGiftProduct  = contracts.VoucherGiftProduct
-	PrizeNothing      = "nothing"
+	PrizePercentOff   PrizeType = contracts.VoucherPercentOff
+	PrizeAmountOff    PrizeType = contracts.VoucherAmountOff
+	PrizeFreeDelivery PrizeType = contracts.VoucherFreeDelivery
+	PrizeGiftProduct  PrizeType = contracts.VoucherGiftProduct
+	PrizeNothing      PrizeType = "nothing"
 )
+
+// PlayOutcome is one of the play outcomes below.
+type PlayOutcome = string
 
 // Play outcomes.
 const (
-	OutcomeWin     = "win"
-	OutcomeNothing = "nothing"
+	OutcomeWin     PlayOutcome = "win"
+	OutcomeNothing PlayOutcome = "nothing"
 )
+
+// VoucherStatus is one of the voucher statuses (derived) below.
+type VoucherStatus = string
 
 // Voucher statuses (derived).
 const (
-	VoucherActive   = contracts.VoucherStatusActive
-	VoucherRedeemed = contracts.VoucherStatusRedeemed
-	VoucherExpired  = contracts.VoucherStatusExpired
-	VoucherVoided   = contracts.VoucherStatusVoided
+	VoucherActive   VoucherStatus = contracts.VoucherStatusActive
+	VoucherRedeemed VoucherStatus = contracts.VoucherStatusRedeemed
+	VoucherExpired  VoucherStatus = contracts.VoucherStatusExpired
+	VoucherVoided   VoucherStatus = contracts.VoucherStatusVoided
 )
+
+// IssuedVia is one of the issue channels recorded on links below.
+type IssuedVia = string
 
 // Issue channels recorded on links.
 const (
-	ViaAPI  = "api"
-	ViaPort = "port"
-	ViaSeed = "seed"
+	ViaAPI  IssuedVia = "api"
+	ViaPort IssuedVia = "port"
+	ViaSeed IssuedVia = "seed"
 )
 
 // Hard limits.
@@ -184,29 +202,29 @@ type Theme struct {
 
 // Campaign is a game campaign.
 type Campaign struct {
-	ID                 uuid.UUID   `json:"id"`
-	Kind               string      `json:"kind"`
-	Name               string      `json:"name"`
-	NameBN             string      `json:"name_bn"`
-	Status             string      `json:"status"`
-	Phase              string      `json:"phase"`
-	StartsAt           *time.Time  `json:"starts_at"`
-	EndsAt             *time.Time  `json:"ends_at"`
-	BudgetMinor        *int64      `json:"budget_minor"` // null = unlimited
-	SpentMinor         int64       `json:"spent_minor"`  // expected cost of every prize awarded so far
-	Currency           string      `json:"currency"`
-	MaxPlaysPerContact int         `json:"max_plays_per_contact"`
-	Eligibility        Eligibility `json:"eligibility"`
-	Theme              Theme       `json:"theme"`
-	PlaysCount         int         `json:"plays_count"`
-	AwardsCount        int         `json:"awards_count"`
-	StartedAt          *time.Time  `json:"started_at"`
-	EndedAt            *time.Time  `json:"ended_at"`
-	Version            int         `json:"version"`
-	CreatedBy          *uuid.UUID  `json:"created_by,omitempty"`
-	CreatedAt          time.Time   `json:"created_at"`
-	UpdatedAt          time.Time   `json:"updated_at"`
-	Prizes             []Prize     `json:"prizes,omitempty"`
+	ID                 uuid.UUID      `json:"id"`
+	Kind               CampaignKind   `json:"kind"`
+	Name               string         `json:"name"`
+	NameBN             string         `json:"name_bn"`
+	Status             CampaignStatus `json:"status"`
+	Phase              CampaignPhase  `json:"phase"`
+	StartsAt           *time.Time     `json:"starts_at"`
+	EndsAt             *time.Time     `json:"ends_at"`
+	BudgetMinor        *int64         `json:"budget_minor"` // null = unlimited
+	SpentMinor         int64          `json:"spent_minor"`  // expected cost of every prize awarded so far
+	Currency           string         `json:"currency"`
+	MaxPlaysPerContact int            `json:"max_plays_per_contact"`
+	Eligibility        Eligibility    `json:"eligibility"`
+	Theme              Theme          `json:"theme"`
+	PlaysCount         int            `json:"plays_count"`
+	AwardsCount        int            `json:"awards_count"`
+	StartedAt          *time.Time     `json:"started_at"`
+	EndedAt            *time.Time     `json:"ended_at"`
+	Version            int            `json:"version"`
+	CreatedBy          *uuid.UUID     `json:"created_by,omitempty"`
+	CreatedAt          time.Time      `json:"created_at"`
+	UpdatedAt          time.Time      `json:"updated_at"`
+	Prizes             []Prize        `json:"prizes,omitempty" ts:"-"`
 }
 
 // PhaseAt derives the time-aware phase.
@@ -276,7 +294,7 @@ type Prize struct {
 	CampaignID       uuid.UUID  `json:"campaign_id"`
 	Label            string     `json:"label"`
 	LabelBN          string     `json:"label_bn"`
-	Type             string     `json:"type"`
+	Type             PrizeType  `json:"type"`
 	Value            int64      `json:"value"` // percent_off: basis points; amount_off: minor units; gift_product: gift cost (minor)
 	Weight           int        `json:"weight"`
 	MaxAwards        *int       `json:"max_awards"` // null = unlimited
@@ -346,360 +364,25 @@ func mulDivHalfUp(a, b, d int64) int64 {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Weighted, budget-aware selection (the fairness core). Pure and deterministic given the roll.
-// ------------------------------------------------------------------------------------------------
-
-// Exclusion reasons recorded in the audit trail.
-const (
-	ExclZeroWeight  = "zero_weight"
-	ExclStock       = "stock"
-	ExclBudget      = "budget"
-	ExclDailyBudget = "daily_budget"
-)
-
-// Candidate is a prize that can be drawn right now.
-type Candidate struct {
-	Prize Prize
-	Cost  int64
-}
-
-// Exclusion records why an active prize could not be drawn.
-type Exclusion struct {
-	PrizeID uuid.UUID `json:"prize_id"`
-	Reason  string    `json:"reason"`
-}
-
-// Limits are the spendable amounts left; nil = unlimited.
-type Limits struct {
-	Budget *int64 // campaign budget remaining
-	Daily  *int64 // tenant daily budget remaining
-}
-
-// BuildCandidates keeps the active prizes that still have stock and fit within both budgets (a prize
-// whose expected cost is 0 always fits). Order is preserved.
-func BuildCandidates(prizes []Prize, m CostModel, lim Limits) ([]Candidate, []Exclusion) {
-	var cands []Candidate
-	var excl []Exclusion
-	for _, p := range prizes {
-		if !p.Active {
-			continue
-		}
-		cost := p.ExpectedCost(m)
-		switch {
-		case p.Weight <= 0:
-			excl = append(excl, Exclusion{p.ID, ExclZeroWeight})
-		case p.Exhausted():
-			excl = append(excl, Exclusion{p.ID, ExclStock})
-		case lim.Budget != nil && cost > *lim.Budget:
-			excl = append(excl, Exclusion{p.ID, ExclBudget})
-		case lim.Daily != nil && cost > *lim.Daily:
-			excl = append(excl, Exclusion{p.ID, ExclDailyBudget})
-		default:
-			cands = append(cands, Candidate{Prize: p, Cost: cost})
-		}
-	}
-	return cands, excl
-}
-
-// IntnFunc returns a uniform integer in [0, n).
-type IntnFunc func(n int64) (int64, error)
-
-// CryptoIntn is the production IntnFunc: crypto/rand with rejection sampling (no modulo bias).
-func CryptoIntn(n int64) (int64, error) {
-	if n <= 0 {
-		return 0, errors.New("play: intn needs n > 0")
-	}
-	un := uint64(n)
-	thresh := -un % un // values below it would bias the result
-	var b [8]byte
-	for {
-		if _, err := rand.Read(b[:]); err != nil {
-			return 0, fmt.Errorf("play: random source: %w", err)
-		}
-		if v := binary.BigEndian.Uint64(b[:]); v >= thresh {
-			return int64(v % un), nil
-		}
-	}
-}
-
-// Draw is the result of one weighted selection.
-type Draw struct {
-	Index int   // into the candidates slice
-	Roll  int64 // uniform in [0, Total)
-	Total int64 // sum of candidate weights
-}
-
-// DrawPrize picks a candidate with probability weight/Σweights using cumulative weights: the winner is the
-// first candidate whose running total exceeds the roll. ErrExhausted when nothing can be drawn.
-func DrawPrize(cands []Candidate, intn IntnFunc) (Draw, error) {
-	var total int64
-	for _, c := range cands {
-		total += int64(c.Prize.Weight)
-	}
-	if len(cands) == 0 || total <= 0 {
-		return Draw{}, errExhausted
-	}
-	roll, err := intn(total)
-	if err != nil {
-		return Draw{}, err
-	}
-	return Draw{Index: pickByRoll(cands, roll), Roll: roll, Total: total}, nil
-}
-
-func pickByRoll(cands []Candidate, roll int64) int {
-	var run int64
-	for i, c := range cands {
-		run += int64(c.Prize.Weight)
-		if roll < run {
-			return i
-		}
-	}
-	return len(cands) - 1
-}
-
-// AuditCandidate is a drawable prize as recorded in the audit trail.
-type AuditCandidate struct {
-	PrizeID   uuid.UUID `json:"prize_id"`
-	Weight    int       `json:"weight"`
-	CostMinor int64     `json:"cost_minor"`
-}
-
-// PlayAudit is the deterministic audit record stored with every play: given Candidates (in order) and
-// Roll, the winner is Replay() — anyone can re-derive the result.
-type PlayAudit struct {
-	Algo                 string           `json:"algo"`
-	Roll                 int64            `json:"roll"`
-	TotalWeight          int64            `json:"total_weight"`
-	Candidates           []AuditCandidate `json:"candidates"`
-	Excluded             []Exclusion      `json:"excluded,omitempty"`
-	BudgetRemainingMinor *int64           `json:"budget_remaining_minor,omitempty"`
-	DailyRemainingMinor  *int64           `json:"daily_remaining_minor,omitempty"`
-}
-
-// AuditAlgo names the selection algorithm recorded in PlayAudit.Algo.
-const AuditAlgo = "cumulative-weights-v1"
-
-func newAudit(cands []Candidate, excl []Exclusion, d Draw, lim Limits) PlayAudit {
-	a := PlayAudit{Algo: AuditAlgo, Roll: d.Roll, TotalWeight: d.Total, Excluded: excl,
-		BudgetRemainingMinor: lim.Budget, DailyRemainingMinor: lim.Daily}
-	for _, c := range cands {
-		a.Candidates = append(a.Candidates, AuditCandidate{PrizeID: c.Prize.ID, Weight: c.Prize.Weight, CostMinor: c.Cost})
-	}
-	return a
-}
-
-// Replay re-derives the winning prize id from the recorded candidates and roll (uuid.Nil if inconsistent).
-func (a PlayAudit) Replay() uuid.UUID {
-	var run int64
-	for _, c := range a.Candidates {
-		run += int64(c.Weight)
-		if a.Roll < run {
-			return c.PrizeID
-		}
-	}
-	return uuid.Nil
-}
-
-// ------------------------------------------------------------------------------------------------
-// Vouchers
-// ------------------------------------------------------------------------------------------------
-
-// codeAlphabet has no 0, 1, I, L, O or U: nothing a customer can misread over the phone or in a chat.
-const codeAlphabet = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
-
-// Voucher code length bounds (setting voucher_code_length).
-const (
-	minCodeLen = 6
-	maxCodeLen = 16
-)
-
-// NormalizeCode upper-cases a typed code and drops separators and spaces ("k7m2-9qxt" → "K7M29QXT").
-func NormalizeCode(s string) string {
-	var b strings.Builder
-	for _, r := range strings.TrimSpace(s) {
-		switch {
-		case r >= 'a' && r <= 'z':
-			b.WriteRune(r - 'a' + 'A')
-		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-// ValidCodeShape reports whether a normalised code could have been generated (length and alphabet).
-func ValidCodeShape(code string) bool {
-	if len(code) < minCodeLen || len(code) > maxCodeLen {
-		return false
-	}
-	for i := 0; i < len(code); i++ {
-		if strings.IndexByte(codeAlphabet, code[i]) < 0 {
-			return false
-		}
-	}
-	return true
-}
-
-// FormatCode groups a code in fours for humans: "K7M29QXT" → "K7M2-9QXT".
-func FormatCode(code string) string {
-	var b strings.Builder
-	for i := 0; i < len(code); i++ {
-		if i > 0 && i%4 == 0 {
-			b.WriteByte('-')
-		}
-		b.WriteByte(code[i])
-	}
-	return b.String()
-}
-
-// MaskCode hides all but the first two characters ("K7••••••") for read-only roles.
-func MaskCode(code string) string {
-	if len(code) <= 2 {
-		return strings.Repeat("•", len(code))
-	}
-	return code[:2] + strings.Repeat("•", len(code)-2)
-}
-
-// GenerateCode returns n random characters from codeAlphabet (crypto/rand, no modulo bias).
-func GenerateCode(n int) (string, error) {
-	if n < minCodeLen || n > maxCodeLen {
-		return "", fmt.Errorf("play: code length %d out of range", n)
-	}
-	const limit = 256 - 256%len(codeAlphabet) // reject bytes ≥ 240 (30 × 8)
-	out := make([]byte, 0, n)
-	buf := make([]byte, n*2)
-	for len(out) < n {
-		if _, err := rand.Read(buf); err != nil {
-			return "", fmt.Errorf("play: random source: %w", err)
-		}
-		for _, v := range buf {
-			if int(v) >= limit {
-				continue
-			}
-			out = append(out, codeAlphabet[int(v)%len(codeAlphabet)])
-			if len(out) == n {
-				break
-			}
-		}
-	}
-	return string(out), nil
-}
-
-// Voucher is an issued prize.
-type Voucher struct {
-	ID               uuid.UUID  `json:"id"`
-	Code             string     `json:"code"`
-	DisplayCode      string     `json:"display_code"`
-	ContactID        *uuid.UUID `json:"contact_id,omitempty"`
-	CampaignID       uuid.UUID  `json:"campaign_id"`
-	PrizeID          *uuid.UUID `json:"prize_id,omitempty"`
-	PlayID           *uuid.UUID `json:"play_id,omitempty"`
-	Type             string     `json:"type"`
-	Value            int64      `json:"value"`
-	MinOrderMinor    int64      `json:"min_order_minor"`
-	MaxDiscountMinor *int64     `json:"max_discount_minor"`
-	GiftProductID    *uuid.UUID `json:"gift_product_id,omitempty"`
-	Currency         string     `json:"currency"`
-	IssuedAt         time.Time  `json:"issued_at"`
-	ExpiresAt        time.Time  `json:"expires_at"`
-	RedeemedAt       *time.Time `json:"redeemed_at"`
-	OrderID          *uuid.UUID `json:"order_id,omitempty"`
-	DiscountMinor    *int64     `json:"discount_minor"`
-	ReleasedCount    int        `json:"released_count"`
-	VoidedAt         *time.Time `json:"voided_at"`
-	VoidReason       string     `json:"void_reason,omitempty"`
-	Status           string     `json:"status"`
-	CreatedAt        time.Time  `json:"created_at"`
-
-	// PrizeLabel is joined for display (list endpoints).
-	PrizeLabel string `json:"prize_label,omitempty"`
-}
-
-// StatusAt derives the voucher status. Voided beats redeemed beats expired.
-func (v Voucher) StatusAt(now time.Time) string {
-	switch {
-	case v.VoidedAt != nil:
-		return VoucherVoided
-	case v.RedeemedAt != nil:
-		return VoucherRedeemed
-	case !now.Before(v.ExpiresAt):
-		return VoucherExpired
-	}
-	return VoucherActive
-}
-
-// CheckUsable returns the typed contract error that stops the voucher being applied by contactID to an
-// order of subtotal at now (nil = usable). Order of checks: voided, already redeemed, expired, wrong
-// customer, minimum order.
-func (v Voucher) CheckUsable(now time.Time, contactID *uuid.UUID, subtotal money.Amount) error {
-	switch v.StatusAt(now) {
-	case VoucherVoided:
-		return contracts.ErrVoucherNotFound
-	case VoucherRedeemed:
-		return contracts.ErrVoucherUsed
-	case VoucherExpired:
-		return contracts.ErrVoucherExpired
-	}
-	if v.ContactID != nil && (contactID == nil || *contactID != *v.ContactID) {
-		return contracts.ErrVoucherWrongContact
-	}
-	if v.MinOrderMinor > 0 && subtotal.Minor < v.MinOrderMinor {
-		return contracts.ErrVoucherMinOrder
-	}
-	return nil
-}
-
-// Quote prices the voucher for an order subtotal (minor units of the voucher's currency; a caller whose
-// order currency differs sees a quote in the voucher's currency and must reject it). The discount never
-// exceeds the subtotal; free_delivery and gift_product carry no order-level discount (the caller waives
-// the delivery charge / adds the gift).
-func (v Voucher) Quote(subtotal money.Amount) (discount money.Amount, freeDelivery bool) {
-	zero := money.Zero(v.Currency)
-	sub := max(subtotal.Minor, 0)
-	switch v.Type {
-	case contracts.VoucherPercentOff:
-		d, err := money.New(sub, v.Currency).Percent(v.Value)
-		if err != nil || d.Minor <= 0 {
-			return zero, false
-		}
-		if v.MaxDiscountMinor != nil && d.Minor > *v.MaxDiscountMinor {
-			d.Minor = *v.MaxDiscountMinor
-		}
-		return money.New(min(d.Minor, sub), v.Currency), false
-	case contracts.VoucherAmountOff:
-		return money.New(max(min(v.Value, sub), 0), v.Currency), false
-	case contracts.VoucherFreeDelivery:
-		return zero, true
-	}
-	return zero, false
-}
-
-func (v Voucher) info(now time.Time) contracts.VoucherInfo {
-	return contracts.VoucherInfo{ID: v.ID, Code: v.Code, DisplayCode: FormatCode(v.Code), CampaignID: v.CampaignID,
-		ContactID: v.ContactID, Type: v.Type, Value: v.Value, MinOrder: money.New(v.MinOrderMinor, v.Currency),
-		GiftProductID: v.GiftProductID, ExpiresAt: v.ExpiresAt, Status: v.StatusAt(now), OrderID: v.OrderID}
-}
-
-// ------------------------------------------------------------------------------------------------
 // Plays and links
 // ------------------------------------------------------------------------------------------------
 
 // Play is one recorded play.
 type Play struct {
-	ID                uuid.UUID  `json:"id"`
-	CampaignID        uuid.UUID  `json:"campaign_id"`
-	LinkID            *uuid.UUID `json:"link_id,omitempty"`
-	ContactID         *uuid.UUID `json:"contact_id,omitempty"`
-	PrizeID           *uuid.UUID `json:"prize_id,omitempty"`
-	VoucherID         *uuid.UUID `json:"voucher_id,omitempty"`
-	Outcome           string     `json:"outcome"`
-	ExpectedCostMinor int64      `json:"expected_cost_minor"`
-	Currency          string     `json:"currency"`
-	Audit             PlayAudit  `json:"audit"`
-	PlayedAt          time.Time  `json:"played_at"`
-	PrizeLabel        string     `json:"prize_label,omitempty"`
-	PrizeType         string     `json:"prize_type,omitempty"`
-	VerifiedFair      bool       `json:"audit_replay_ok"`
+	ID                uuid.UUID   `json:"id"`
+	CampaignID        uuid.UUID   `json:"campaign_id"`
+	LinkID            *uuid.UUID  `json:"link_id,omitempty"`
+	ContactID         *uuid.UUID  `json:"contact_id,omitempty"`
+	PrizeID           *uuid.UUID  `json:"prize_id,omitempty"`
+	VoucherID         *uuid.UUID  `json:"voucher_id,omitempty"`
+	Outcome           PlayOutcome `json:"outcome"`
+	ExpectedCostMinor int64       `json:"expected_cost_minor"`
+	Currency          string      `json:"currency"`
+	Audit             PlayAudit   `json:"audit"`
+	PlayedAt          time.Time   `json:"played_at"`
+	PrizeLabel        string      `json:"prize_label,omitempty"`
+	PrizeType         string      `json:"prize_type,omitempty" ts:"'amount_off' | 'free_delivery' | 'gift_product' | 'nothing' | 'percent_off'"`
+	VerifiedFair      bool        `json:"audit_replay_ok"`
 }
 
 // Link is a public play link.
@@ -713,8 +396,8 @@ type Link struct {
 	LastPlayedAt *time.Time `json:"last_played_at"`
 	PlaysCount   int        `json:"plays_count"`
 	RevokedAt    *time.Time `json:"revoked_at"`
-	IssuedVia    string     `json:"issued_via"`
-	CreatedBy    *uuid.UUID `json:"created_by,omitempty"`
+	IssuedVia    IssuedVia  `json:"issued_via"`
+	CreatedBy    *uuid.UUID `json:"created_by,omitempty" ts:"-"`
 	CreatedAt    time.Time  `json:"created_at"`
 }
 
@@ -814,29 +497,29 @@ func NormalizeTag(t string) string {
 
 // CampaignInput creates a campaign (optionally with its prizes).
 type CampaignInput struct {
-	Kind               string       `json:"kind"`
-	Name               string       `json:"name"`
+	Kind               CampaignKind `json:"kind" ts:"!"`
+	Name               string       `json:"name" ts:"!"`
 	NameBN             string       `json:"name_bn"`
-	StartsAt           *time.Time   `json:"starts_at"`
-	EndsAt             *time.Time   `json:"ends_at"`
-	BudgetMinor        *int64       `json:"budget_minor"`
+	StartsAt           *time.Time   `json:"starts_at" ts:"null"`
+	EndsAt             *time.Time   `json:"ends_at" ts:"null"`
+	BudgetMinor        *int64       `json:"budget_minor" ts:"null"`
 	Currency           string       `json:"currency"`
 	MaxPlaysPerContact *int         `json:"max_plays_per_contact"`
-	Eligibility        *Eligibility `json:"eligibility"`
+	Eligibility        *Eligibility `json:"eligibility" ts:"{ new_customers_only?: boolean; segment_id?: string; tags_any?: string[] }"`
 	Theme              *Theme       `json:"theme"`
 	Prizes             []PrizeInput `json:"prizes"`
 }
 
 // CampaignPatch edits a campaign; absent fields are untouched, nullable fields accept null.
 type CampaignPatch struct {
-	Kind               *string        `json:"kind"`
+	Kind               *string        `json:"kind" ts:"'scratch_card' | 'spin_wheel'"`
 	Name               *string        `json:"name"`
 	NameBN             *string        `json:"name_bn"`
 	StartsAt           Opt[time.Time] `json:"starts_at"`
 	EndsAt             Opt[time.Time] `json:"ends_at"`
 	BudgetMinor        Opt[int64]     `json:"budget_minor"`
 	MaxPlaysPerContact *int           `json:"max_plays_per_contact"`
-	Eligibility        *Eligibility   `json:"eligibility"`
+	Eligibility        *Eligibility   `json:"eligibility" ts:"{ new_customers_only?: boolean; segment_id?: string; tags_any?: string[] }"`
 	Theme              *Theme         `json:"theme"`
 	Version            *int           `json:"version"` // optimistic lock (optional)
 }
@@ -903,17 +586,17 @@ func (in *CampaignInput) Normalise(now time.Time) error {
 
 // PrizeInput creates a prize.
 type PrizeInput struct {
-	Label            string     `json:"label"`
+	Label            string     `json:"label" ts:"!"`
 	LabelBN          string     `json:"label_bn"`
-	Type             string     `json:"type"`
+	Type             PrizeType  `json:"type" ts:"!"`
 	Value            int64      `json:"value"`
-	Weight           int        `json:"weight"`
-	MaxAwards        *int       `json:"max_awards"`
+	Weight           int        `json:"weight" ts:"!"`
+	MaxAwards        *int       `json:"max_awards" ts:"null"`
 	MinOrderMinor    int64      `json:"min_order_minor"`
-	ValidityDays     *int       `json:"validity_days"`
+	ValidityDays     *int       `json:"validity_days" ts:"null"`
 	GiftProductID    *uuid.UUID `json:"gift_product_id"`
-	MaxDiscountMinor *int64     `json:"max_discount_minor"`
-	CostMinor        *int64     `json:"cost_minor"`
+	MaxDiscountMinor *int64     `json:"max_discount_minor" ts:"null"`
+	CostMinor        *int64     `json:"cost_minor" ts:"null"`
 	Color            string     `json:"color"`
 	SortOrder        *int       `json:"sort_order"`
 	Active           *bool      `json:"active"`

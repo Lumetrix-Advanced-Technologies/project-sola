@@ -3,11 +3,9 @@ package shield
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,9 +13,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations/brain"
-	"github.com/patihash/owletly/core/internal/integrations/courier"
-	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -434,136 +429,6 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	return ev, nil
 }
 
-func orEmpty(m map[string]any) map[string]any {
-	if m == nil {
-		return map[string]any{}
-	}
-	return m
-}
-
-// brainDistrict asks owletly-brain (heuristic fallback when unconfigured) for the district of an address.
-func (s *service) brainDistrict(ctx context.Context, a contracts.Address) string {
-	if s.d.Integr == nil {
-		return ""
-	}
-	bctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	defer cancel()
-	u, err := s.d.Integr.Brain().Understand(bctx, brain.UnderstandRequest{Text: a.String(), Context: map[string]any{"purpose": "address_district"}})
-	if err != nil {
-		return ""
-	}
-	return u.Entities.District
-}
-
-type historyResult struct {
-	provider string
-	h        courier.History
-	err      error
-}
-
-// courierHistory implements fraud-scoring §3.2: cached per tenant + phone_hmac,
-// parallel lookups with a timeout; a failure contributes 0 and TELEMETRY_DEGRADED.
-func (s *service) courierHistory(ctx context.Context, tenantID uuid.UUID, cfg Settings, e164, phoneHMAC string) (int, int, map[string]any, []DegradedProvider) {
-	providers := cfg.HistoryProviders()
-	snap := map[string]any{}
-	if len(providers) == 0 {
-		return 0, 0, snap, nil
-	}
-	var cached map[string]cachedHistory
-	_ = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		cached, err = s.st.cachedHistories(ctx, tx, phoneHMAC)
-		return err
-	})
-	now := s.now()
-	ttl := time.Duration(cfg.CourierHistoryCacheTTLHours) * time.Hour
-	dc, rc := 0, 0
-	var todo []string
-	for _, p := range providers {
-		if h, ok := cached[p]; ok && ttl > 0 && now.Sub(h.FetchedAt) < ttl {
-			dc += h.Delivered
-			rc += h.Returned
-			snap[p] = map[string]any{"delivered": h.Delivered, "returned": h.Returned, "cached": true}
-			continue
-		}
-		todo = append(todo, p)
-	}
-	results := make([]historyResult, len(todo))
-	var wg sync.WaitGroup
-	timeout := time.Duration(cfg.CourierHistoryTimeoutMS) * time.Millisecond
-	for i, p := range todo {
-		wg.Add(1)
-		go func(i int, name string) {
-			defer wg.Done()
-			results[i].provider = name
-			prov, err := s.d.Integr.Courier(name, cfg.Credentials.Provider(name))
-			if err != nil {
-				results[i].err = err
-				return
-			}
-			cctx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			type out struct {
-				h   courier.History
-				err error
-			}
-			ch := make(chan out, 1)
-			go func() {
-				h, err := prov.CustomerHistory(cctx, e164)
-				ch <- out{h, err}
-			}()
-			select {
-			case o := <-ch:
-				results[i].h, results[i].err = o.h, o.err
-			case <-cctx.Done():
-				results[i].err = context.DeadlineExceeded
-			}
-		}(i, p)
-	}
-	wg.Wait()
-	var degraded []DegradedProvider
-	var fresh []cachedHistory
-	for _, r := range results {
-		switch {
-		case r.err == nil:
-			dc += r.h.Delivered
-			rc += r.h.Returned
-			snap[r.provider] = map[string]any{"delivered": r.h.Delivered, "returned": r.h.Returned, "cached": false}
-			fresh = append(fresh, cachedHistory{Provider: r.provider, Delivered: r.h.Delivered, Returned: r.h.Returned,
-				Cancelled: r.h.Cancelled, FetchedAt: now})
-		case errors.Is(r.err, courier.ErrUnsupported):
-			snap[r.provider] = map[string]any{"unsupported": true}
-		case apperr.HasCode(r.err, "integration_not_configured"):
-			snap[r.provider] = map[string]any{"not_configured": true} // not "configured for the tenant" (§3.2)
-		default:
-			detail := "unavailable"
-			if errors.Is(r.err, context.DeadlineExceeded) {
-				detail = "timeout"
-			} else if errors.Is(r.err, ikit.ErrUnavailable) {
-				detail = "provider error"
-			}
-			degraded = append(degraded, DegradedProvider{Provider: r.provider, Detail: detail})
-			snap[r.provider] = map[string]any{"error": detail}
-			inc(s.met.historyErr, r.provider)
-			s.d.Log.Warn("shield: courier history lookup failed", "provider", r.provider, "err", r.err)
-		}
-	}
-	if len(fresh) > 0 && ttl > 0 {
-		err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-			for _, h := range fresh {
-				if err := s.st.putHistory(ctx, tx, tenantID, ids.New(), phoneHMAC, h); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			s.d.Log.Warn("shield: courier history cache write failed", "err", err)
-		}
-	}
-	return dc, rc, snap, degraded
-}
-
 // assessmentEvent is the shield.assessment.completed payload (event-catalog §3.8, + additive fields).
 type assessmentEvent struct {
 	AssessmentID    uuid.UUID          `json:"assessment_id"`
@@ -711,111 +576,6 @@ func (s *service) LatestAssessment(ctx context.Context, tenantID, orderID uuid.U
 		return contracts.Assessment{}, err
 	}
 	return a.Contract(), nil
-}
-
-// simulateRequest is the body of POST /v1/shield/simulate and the shield.simulate_score action.
-type simulateRequest struct {
-	Phone       string             `json:"phone"`
-	AmountMinor int64              `json:"amount_minor"`
-	TotalMinor  int64              `json:"total_minor"`
-	DeliveryFee int64              `json:"delivery_charge_minor"`
-	Currency    string             `json:"currency"`
-	District    string             `json:"district"`
-	Address     *contracts.Address `json:"address"`
-	Note        string             `json:"note"`
-	Prepaid     bool               `json:"prepaid"`
-	Channel     contracts.Channel  `json:"channel"`
-	Evidence    *evidenceOverride  `json:"evidence"`
-	Settings    map[string]any     `json:"settings"`
-}
-
-// simulation is the what-if response: the full assessment plus the inputs used.
-type simulation struct {
-	Assessment    contracts.Assessment  `json:"assessment"`
-	Derived       ScoreResult           `json:"derived"`
-	AdvanceFee    *contracts.AdvanceFee `json:"advance_fee"`
-	Persisted     bool                  `json:"persisted"`
-	SettingsDelta map[string]any        `json:"settings_overrides,omitempty"`
-}
-
-func (s *service) simulate(ctx context.Context, tenantID uuid.UUID, in simulateRequest) (simulation, error) {
-	if in.AmountMinor < 0 {
-		return simulation{}, apperr.Invalid("invalid input", apperr.Field("amount_minor", "invalid", "must be ≥ 0"))
-	}
-	if err := in.Evidence.validate(); err != nil {
-		return simulation{}, err
-	}
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return simulation{}, err
-	}
-	if len(in.Settings) > 0 {
-		eff, err := s.d.Settings.Effective(ctx, tenantID, ModuleID)
-		if err != nil {
-			return simulation{}, err
-		}
-		for k, v := range in.Settings {
-			if k == "credentials" {
-				return simulation{}, apperr.Invalid("invalid settings", apperr.Field("settings.credentials", "not_allowed", "credentials cannot be simulated"))
-			}
-			eff[k] = v
-		}
-		// the platform-wide keys (x-global-only: network_notice_version) are not the workspace's to change: a what-if
-		// naming one is refused, and the rest is validated as a workspace layer without them
-		if sp, ok := s.d.Settings.Spec(ModuleID); ok {
-			for _, p := range sp.GlobalOnly {
-				if _, asked := in.Settings[p]; asked {
-					return simulation{}, apperr.Invalid("invalid settings", apperr.Field("settings."+p, "not_allowed",
-						p+" is platform-wide and cannot be simulated"))
-				}
-				delete(eff, p)
-			}
-		}
-		tid := tenantID
-		if err := s.d.Settings.Validate(ctx, &tid, ModuleID, eff); err != nil {
-			return simulation{}, nestFields(err, "settings")
-		}
-		b, _ := json.Marshal(eff)
-		var c2 Settings
-		if err := json.Unmarshal(b, &c2); err != nil {
-			return simulation{}, apperr.Invalid("invalid settings: " + err.Error())
-		}
-		if err := c2.Validate(); err != nil {
-			return simulation{}, nestFields(err, "settings")
-		}
-		c2.NetworkNoticeVersion = cfg.NetworkNoticeVersion
-		// What-if settings may narrow network access, never widen it: a workspace that does not
-		// share with the network must not read it through a simulation (give-to-get, §3.1/§12).
-		c2.NetworkParticipation = c2.NetworkParticipation && cfg.NetworkParticipation
-		cfg = c2
-	}
-	addr := contracts.Address{District: in.District, Country: "BD"}
-	if in.Address != nil {
-		addr = *in.Address
-		if addr.District == "" {
-			addr.District = in.District
-		}
-	}
-	total := in.TotalMinor
-	if total == 0 {
-		total = in.AmountMinor
-	}
-	phone := in.Phone
-	if phone != "" {
-		if _, err := contracts.NormalizePhone(phone); err != nil {
-			return simulation{}, err
-		}
-	}
-	req := assessRequest{OrderID: ids.New(), Phone: phone, AmountMinor: in.AmountMinor, TotalMinor: total, DeliveryMinor: in.DeliveryFee,
-		Currency: in.Currency, Channel: in.Channel, Address: addr, Note: in.Note, Prepaid: in.Prepaid, PlacedAt: s.now(), Trigger: "port"}
-	ev, err := s.evaluate(ctx, tenantID, cfg, req, in.Evidence)
-	if err != nil {
-		return simulation{}, err
-	}
-	out := simulation{Assessment: ev.Assessment.Contract(), Derived: ev.Result, SettingsDelta: in.Settings}
-	out.Assessment.OrderID = uuid.Nil
-	out.AdvanceFee = out.Assessment.AdvanceFee
-	return out, nil
 }
 
 // orderOf loads an order through the Orders port.

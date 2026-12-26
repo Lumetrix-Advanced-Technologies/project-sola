@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AuditEntry } from '@owletly/sdk/modules/ops'
 import { binDigits, daysUntil, dueLabel, needsOperator, parseWithholdingQueue, resolutionInput } from './desk'
 import { accountMoves, dismissRequests, minorPlain, settlementActivity } from './connectQueues'
-import { feedbackApi, isBugRef, statusLook, triageDiff, triageOrder } from './feedback'
+import { feedbackApi, isBugRef, statusLook, triageDiff } from './feedback'
 import { bps, changeLine, changeState, parseTaxSchedule, type TaxRateChange } from './taxSchedule'
 import { oauthClients, redirectHosts } from './oauthClients'
 
@@ -113,26 +113,12 @@ describe('the feedback desk (A-19)', () => {
     expect(triageDiff(item, { status: 'resolved', assignee: '', bug_ref: '', note: 'Fixed in 0.6.1', notify: true })).toEqual({ status: 'resolved', note: 'Fixed in 0.6.1', notify_submitter: true })
   })
 
-  it('bug numbers follow kb/logbook/bugs.md; reports sort blockers and new ones first', () => {
+  it('bug numbers follow kb/logbook/bugs.md; statuses have labels', () => {
     expect(isBugRef('')).toBe(true)
     expect(isBugRef('BUG-0571')).toBe(true)
     expect(isBugRef(' bug-0571 ')).toBe(true)
     expect(isBugRef('bug-571')).toBe(false)
     expect(isBugRef('BUG-05711')).toBe(false)
-    const rows = [
-      { severity: 'normal', status: 'new', created_at: '2026-12-02' },
-      { severity: 'blocker', status: 'resolved', created_at: '2026-12-01' },
-      { severity: 'blocker', status: 'new', created_at: '2026-12-03' },
-      { severity: 'low', status: 'triaged', created_at: '2026-12-01' },
-      { severity: 'normal', status: 'new', created_at: '2026-12-01' },
-    ]
-    expect([...rows].sort(triageOrder).map((r) => `${r.severity}/${r.status}/${r.created_at}`)).toEqual([
-      'blocker/new/2026-12-03',
-      'normal/new/2026-12-01',
-      'normal/new/2026-12-02',
-      'low/triaged/2026-12-01',
-      'blocker/resolved/2026-12-01',
-    ])
     expect(statusLook('wont_fix').label).toBe('Won’t fix')
     expect(statusLook('odd').label).toBe('odd')
   })

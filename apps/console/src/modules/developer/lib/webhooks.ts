@@ -2,7 +2,7 @@ import type { DeliveryStatus, WebhookDelivery, WebhookEndpoint, WebhookEventType
 import type { HealthStatus, Tone } from '@owletly/ui'
 
 /** Event groups in the order the picker shows them, in the owner's words. */
-export const GROUPS: { id: WebhookGroup; label: string; blurb: string }[] = [
+const GROUPS: { id: WebhookGroup; label: string; blurb: string }[] = [
   { id: 'orders', label: 'Orders', blurb: 'Created, confirmed, dispatched, delivered, refused, returned, cancelled.' },
   { id: 'returns', label: 'Returns', blurb: 'Requested, received, refunded.' },
   { id: 'stock', label: 'Stock', blurb: 'Products, low stock, stock moves, purchase orders received.' },
@@ -11,7 +11,7 @@ export const GROUPS: { id: WebhookGroup; label: string; blurb: string }[] = [
   { id: 'inbox', label: 'Inbox', blurb: 'Conversations started, waiting for a person, closed.' },
 ]
 
-export const groupLabel = (g: string) => GROUPS.find((x) => x.id === g)?.label ?? g
+const groupLabel = (g: string) => GROUPS.find((x) => x.id === g)?.label ?? g
 
 /** Event types grouped in picker order; unknown groups (a newer server) go last. */
 export function groupEvents(types: readonly WebhookEventType[]): { id: string; label: string; blurb: string; types: WebhookEventType[] }[] {
@@ -38,7 +38,7 @@ export function groupState(types: readonly WebhookEventType[], selected: Readonl
   return n === 0 ? 'none' : n === types.length ? 'all' : 'some'
 }
 
-export interface EndpointState {
+interface EndpointState {
   pill: HealthStatus
   label: string
   /** One sentence for the banner / tooltip. */
@@ -72,7 +72,7 @@ export function endpointState(e: Pick<WebhookEndpoint, 'status' | 'disabled_reas
   return { pill: 'ok', label: 'Active', detail: 'Delivering events.', disabled: false }
 }
 
-export const DELIVERY_STATUS: Record<DeliveryStatus, { label: string; tone: Tone }> = {
+const DELIVERY_STATUS: Record<DeliveryStatus, { label: string; tone: Tone }> = {
   pending: { label: 'Waiting', tone: 'info' },
   succeeded: { label: 'Delivered', tone: 'ok' },
   failed: { label: 'Failed', tone: 'down' },

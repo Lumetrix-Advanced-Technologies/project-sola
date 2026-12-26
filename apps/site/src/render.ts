@@ -43,7 +43,7 @@ export interface SiteOptions {
 }
 
 /** Output path (relative to dist/) → the document. */
-export type Site = Map<string, string>
+type Site = Map<string, string>
 
 interface PageSpec {
   path: string
@@ -207,7 +207,7 @@ function toc(items: Heading[]): Html {
   return html`<nav class="toc" aria-label="Contents"><h2>Contents</h2><ol>${items.map((h) => html`<li><a href="#${h.id}">${h.text}</a></li>`)}</ol></nav>`
 }
 
-export function legalDoc(o: SiteOptions, page: LegalPage): PageSpec & { draft: boolean } {
+function legalDoc(o: SiteOptions, page: LegalPage): PageSpec & { draft: boolean } {
   const md = readFileSync(join(o.legalDir, page.file), 'utf8')
   const d = splitDraft(md)
   const byFile = new Map(LEGAL_PAGES.map((l) => [l.file, legalPath(l.slug)]))

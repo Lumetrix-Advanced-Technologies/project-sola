@@ -6,10 +6,10 @@ import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, ConfirmDialog, EmptyState, IconButton, Menu, PageContainer, PageHeader, Skeleton, StatTile, Tooltip, cn, useToast } from '@owletly/ui'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
-import { DIFFICULTIES, publishedLabel, reorderIds } from '../../lib/academy'
+import { DIFFICULTIES, publishedLabel } from '../../lib/academy'
 import { count, plural } from '../../lib/format'
-import { fromPointer, useFlip } from '../../lib/useFlip'
-import { AcademyCrumbs, Bn, EDU_STYLE, NewCourseDialog, ProductTag, StatusBadge, useAcademyRefresh } from './parts'
+import { fromPointer } from '../../lib/useFlip'
+import { AcademyCrumbs, Bn, EDU_STYLE, NewCourseDialog, ProductTag, StatusBadge, useAcademyRefresh, useReorder } from './parts'
 
 /**
  * owlEDU authoring (kb/architecture/modules/edu.md §5.2): every course of the merchant academy, drafts included, in
@@ -179,31 +179,10 @@ function Stats({ stats }: { stats: AcademyStats }) {
  */
 function CourseList({ courses, canWrite }: { courses: AcademyCourse[]; canWrite: boolean }) {
   const listRef = useRef<HTMLOListElement>(null)
-  const [order, setOrder] = useState<string[] | null>(null)
-  const { toast } = useToast()
-  const refresh = useAcademyRefresh()
-  const byId = new Map(courses.map((c) => [c.id, c]))
-  const shown = (order ?? courses.map((c) => c.id)).map((id) => byId.get(id)).filter((c): c is AcademyCourse => Boolean(c))
-  const capture = useFlip(listRef, shown.map((c) => c.id))
-  const save = useOwletlyMutation((c, ids: string[]) => eduOps.reorderCourses(c, ids), {
-    onSuccess: () => {
-      refresh()
-      setOrder(null)
-    },
-    onError: (e) => {
-      setOrder(null)
-      toast({ tone: 'down', title: 'The new order was not saved', description: e.detail || e.title })
-    },
-  })
-  const move = (index: number, delta: -1 | 1, animate: boolean) => {
-    const ids = reorderIds(shown, index, delta)
-    capture(animate)
-    setOrder(ids)
-    save.mutate(ids)
-  }
+  const { shown, move, saving } = useReorder(courses, listRef, (c, ids) => eduOps.reorderCourses(c, ids))
 
   return (
-    <ol ref={listRef} className="overflow-hidden rounded-lg border border-line bg-surface" aria-busy={save.isPending || undefined}>
+    <ol ref={listRef} className="overflow-hidden rounded-lg border border-line bg-surface" aria-busy={saving || undefined}>
       {shown.map((c, i) => (
         <li key={c.id} data-flip={c.id} className={cn('bg-surface', i > 0 && 'border-t border-line')}>
           <div className="grid grid-cols-[2rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-4 py-3.5 md:grid-cols-[2rem_minmax(0,1fr)_minmax(0,220px)_auto] md:items-center">
@@ -234,10 +213,10 @@ function CourseList({ courses, canWrite }: { courses: AcademyCourse[]; canWrite:
             <div className="col-start-2 flex items-center gap-1 md:col-start-auto">
               {canWrite ? (
                 <>
-                  <IconButton size="sm" aria-label={`Move “${c.title_en}” up`} disabled={i === 0 || save.isPending} onClick={(e) => move(i, -1, fromPointer(e))}>
+                  <IconButton size="sm" aria-label={`Move “${c.title_en}” up`} disabled={i === 0 || saving} onClick={(e) => move(i, -1, fromPointer(e))}>
                     <ArrowUp />
                   </IconButton>
-                  <IconButton size="sm" aria-label={`Move “${c.title_en}” down`} disabled={i === shown.length - 1 || save.isPending} onClick={(e) => move(i, 1, fromPointer(e))}>
+                  <IconButton size="sm" aria-label={`Move “${c.title_en}” down`} disabled={i === shown.length - 1 || saving} onClick={(e) => move(i, 1, fromPointer(e))}>
                     <ArrowDown />
                   </IconButton>
                 </>

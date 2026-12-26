@@ -12,7 +12,7 @@ export interface Prompt {
   input: Omit<SandboxInput, 'channel' | 'external_user_id'>
 }
 
-export interface SaleScript {
+interface SaleScript {
   product: Pick<Product, 'id' | 'name' | 'codes'>
   /** The customer's three messages: what they want, who they are, where to send it. */
   steps: (customerName: string) => string[]

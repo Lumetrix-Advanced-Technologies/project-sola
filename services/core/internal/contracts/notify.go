@@ -150,7 +150,7 @@ type FeedbackItem struct {
 
 // FeedbackUpdate is the latest in-app update on a report, in the tester's language.
 type FeedbackUpdate struct {
-	Code    string    `json:"code"` // received | in_progress | fixed | released | resolved | wont_fix | duplicate
+	Code    string    `json:"code" ts:"'duplicate' | 'fixed' | 'in_progress' | 'received' | 'released' | 'resolved' | 'wont_fix'"` // received | in_progress | fixed | released | resolved | wont_fix | duplicate
 	Message string    `json:"message"`
 	At      time.Time `json:"at"`
 	Unread  bool      `json:"unread"`

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, ExternalLink, Minus, Plus, Search, Trash2 } from 'lucide-react'
 import { checkout, checkoutKeys, type CheckoutMeta, type CreateLinkInput, type CreatedLink, type LinkChannel } from '@owletly/sdk/modules/checkout'
@@ -6,6 +6,7 @@ import { sales, salesKeys } from '@owletly/sdk/modules/sales'
 import { stock, stockKeys } from '@owletly/sdk/modules/stock'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, CopyButton, Dialog, Field, IconButton, Input, Money, OrderStatusPill, Select, Skeleton, buttonClass, cn, useToast } from '@owletly/ui'
+import { useDebounced } from '../../../lib/hooks'
 import { ContactPicker } from '../../closer/components/ContactPicker'
 import { ProblemNotice, fieldError } from '../../closer/components/ProblemNotice'
 import { priceRuleLabel } from '../../closer/lib/labels'
@@ -21,15 +22,6 @@ interface Line {
   qty: number
   variant: string
   hasVariants: boolean
-}
-
-function useDebounced<T>(value: T, ms = 250): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
 }
 
 function ProductSearch({ onAdd, disabled }: { onAdd: (l: Line) => void; disabled?: boolean }) {

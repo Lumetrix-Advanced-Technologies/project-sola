@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readOnlyWrite } from './crawl.ts'
+import { readOnlyWrite } from './capture'
 import { CONSOLE_CHOICES, QUOTE_BUDGET_MAX, QUOTE_BUDGET_SETTING, setQuoteBudget } from './quotes.ts'
 
 const ROOT = join(import.meta.dirname, '../../../..')
@@ -34,7 +34,8 @@ describe('the console screens the recorder asks quotes on', () => {
 })
 
 describe('the checkout form the recorder asks quotes on', () => {
-  const form = read('apps/checkout/src/checkout/CheckoutForm.tsx')
+  // the form and its pieces (the line rows with the quantity buttons, the payment choices)
+  const form = read('apps/checkout/src/checkout/CheckoutForm.tsx') + read('apps/checkout/src/checkout/CheckoutParts.tsx')
 
   it('still has the district picker, the payment choices and the quantity buttons', () => {
     expect(form).toContain('name="district"')
@@ -52,10 +53,11 @@ describe('the checkout quote budget the recorder raises (setQuoteBudget)', () =>
 
   it('is still core’s setting, with the same ceiling', () => {
     const settings = read('services/core/internal/modules/checkout/settings.go')
-    expect(settings).toContain(`QuoteRequestsPerHour  int  \`json:"${QUOTE_BUDGET_SETTING}"\``)
-    expect(settings).toMatch(new RegExp(`"${QUOTE_BUDGET_SETTING}": intProp\\(1, ${QUOTE_BUDGET_MAX},`))
+    const field = new RegExp(`QuoteRequestsPerHour\\s+int\\s+\`json:"${QUOTE_BUDGET_SETTING}"[^\`]*\``).exec(settings)?.[0]
+    expect(field).toBeDefined()
+    expect(field).toContain(`min:"1" max:"${QUOTE_BUDGET_MAX}"`)
     // the demo payment link alone takes more than the default: every district with every payment method
-    expect(Number(/"quote_requests_per_hour":\s+(\d+)/.exec(settings)?.[1])).toBeLessThan(64 * 2)
+    expect(Number(/default:"(\d+)"/.exec(field ?? '')?.[1])).toBeLessThan(64 * 2)
   })
 
   it('patches the shop’s checkout settings as the operator, and puts the default back', async () => {

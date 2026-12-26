@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"net/http"
 	"regexp"
 	"sort"
 	"strings"
@@ -23,7 +22,6 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -43,13 +41,16 @@ type ListingWriter interface {
 
 func (s *service) listingWriter() ListingWriter { return approvedDraftWriter{s: s} }
 
+// DraftStatus is one of the draft statuses below.
+type DraftStatus = string
+
 // Draft statuses.
 const (
-	draftDraft      = "draft"
-	draftApproved   = "approved"
-	draftPublished  = "published"
-	draftRejected   = "rejected"
-	draftSuperseded = "superseded"
+	draftDraft      DraftStatus = "draft"
+	draftApproved   DraftStatus = "approved"
+	draftPublished  DraftStatus = "published"
+	draftRejected   DraftStatus = "rejected"
+	draftSuperseded DraftStatus = "superseded"
 )
 
 // ListingDraft is one stored draft.
@@ -58,8 +59,8 @@ type ListingDraft struct {
 	ConnectionID   uuid.UUID         `json:"connection_id"`
 	Platform       string            `json:"platform"`
 	ProductID      uuid.UUID         `json:"product_id"`
-	Language       string            `json:"language"` // en | bn
-	Status         string            `json:"status"`   // draft | approved | published | rejected | superseded
+	Language       string            `json:"language" ts:"'bn' | 'en'"` // en | bn
+	Status         DraftStatus       `json:"status"`                    // draft | approved | published | rejected | superseded
 	Title          string            `json:"title"`
 	Bullets        []string          `json:"bullets"`
 	Description    string            `json:"description"`
@@ -88,10 +89,10 @@ type ListingDraft struct {
 
 // GenerateInput is POST /listing-drafts/generate.
 type GenerateInput struct {
-	ProductIDs    []uuid.UUID `json:"product_ids"`
-	ConnectionIDs []uuid.UUID `json:"connection_ids"`
-	Languages     []string    `json:"languages"` // default ["en", "bn"]
-	Tone          string      `json:"tone"`      // neutral | friendly | premium
+	ProductIDs    []uuid.UUID `json:"product_ids" ts:"!"`
+	ConnectionIDs []uuid.UUID `json:"connection_ids" ts:"!"`
+	Languages     []string    `json:"languages" ts:"('bn' | 'en')[]"`               // default ["en", "bn"]
+	Tone          string      `json:"tone" ts:"'friendly' | 'neutral' | 'premium'"` // neutral | friendly | premium
 	// Async runs the generation as a listing job even for one product (several products, or a writer with an
 	// LLM, always do; listing_jobs.go).
 	Async bool `json:"async,omitempty"`
@@ -778,134 +779,4 @@ func applyDraft(platform string, in commerce.ListingInput, d ListingDraft) comme
 	}
 	in.Attributes = attrs
 	return in
-}
-
-// --- HTTP -----------------------------------------------------------------------------------------------------------------
-
-func (m *Module) listListingDrafts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.QueryUUID(r, "product_id")
-	if err != nil {
-		return err
-	}
-	cid, err := httpx.QueryUUID(r, "connection_id")
-	if err != nil {
-		return err
-	}
-	status := strings.TrimSpace(r.URL.Query().Get("status"))
-	switch status {
-	case "", draftDraft, draftApproved, draftPublished, draftRejected, draftSuperseded:
-	default:
-		return apperr.Invalid("invalid filter", apperr.Field("status", "invalid", "draft, approved, published, rejected or superseded"))
-	}
-	v, err := m.svc.ListDrafts(r.Context(), tid, pid, cid, status)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v, "enabled": m.d.Flags.Enabled(r.Context(), tid, FlagListingAI)})
-}
-
-func (m *Module) generateListingDrafts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	var in GenerateInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	actor := audit.ActorFrom(r.Context()).String()
-	if generateAsJob(len(uniqueIDs(in.ProductIDs)), in.Async, m.svc.writerUsesLLM(r.Context())) { // listing_jobs.go
-		job, err := m.svc.StartListingJob(r.Context(), tid, in, actor)
-		if err != nil {
-			return err
-		}
-		return httpx.JSON(w, http.StatusAccepted, map[string]any{"data": []ListingDraft{}, "job": job})
-	}
-	v, err := m.svc.GenerateDrafts(r.Context(), tid, in, actor)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, map[string]any{"data": v})
-}
-
-func (m *Module) getListingDraft(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.GetDraft(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
-}
-
-func (m *Module) patchListingDraft(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var in DraftPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.EditDraft(r.Context(), tid, id, in, audit.ActorFrom(r.Context()).String(), signedInPerson(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
-}
-
-func (m *Module) setDraftStatus(to string) func(http.ResponseWriter, *http.Request) error {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, err := tenant(r)
-		if err != nil {
-			return err
-		}
-		id, err := idParam(r)
-		if err != nil {
-			return err
-		}
-		v, err := m.svc.SetDraftStatus(r.Context(), tid, id, to, audit.ActorFrom(r.Context()).String())
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, v)
-	}
-}
-
-func (m *Module) approveListingDraft(w http.ResponseWriter, r *http.Request) error {
-	return m.setDraftStatus(draftApproved)(w, r)
-}
-
-func (m *Module) rejectListingDraft(w http.ResponseWriter, r *http.Request) error {
-	return m.setDraftStatus(draftRejected)(w, r)
-}
-
-func (m *Module) publishListingDraft(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.PublishDraft(r.Context(), tid, id, audit.ActorFrom(r.Context()).String())
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
 }

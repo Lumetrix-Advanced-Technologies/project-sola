@@ -21,7 +21,7 @@ export function planCardPrice(plan: Pick<Plan, 'card'> | undefined): PlanCardPri
 }
 
 /** "US$29": a bare "$" would leave a Bangladeshi owner guessing which dollar. */
-export function cardMoney(price: Pick<PlanCardPrice, 'amount'>): string {
+function cardMoney(price: Pick<PlanCardPrice, 'amount'>): string {
   const s = formatMoney(price.amount.minor, { currency: price.amount.currency, fraction: 'auto' })
   return price.amount.currency.toUpperCase() === 'USD' && s.startsWith('$') ? `US${s}` : s
 }

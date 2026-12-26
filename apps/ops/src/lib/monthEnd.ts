@@ -60,7 +60,7 @@ export function listOf<T>(result: unknown): T[] {
 const pad = (n: number) => String(n).padStart(2, '0')
 
 /** "2026-11" for a date (its UTC month). */
-export function monthOf(d: Date): string {
+function monthOf(d: Date): string {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`
 }
 
@@ -86,7 +86,7 @@ export function monthEnded(month: string, now: Date = new Date()): boolean {
   return now.getTime() >= Date.UTC(Number(m[1]), Number(m[2]), 1)
 }
 
-export type MonthState = 'running' | 'no_rates' | 'to_review' | 'rejected' | 'approved' | 'closed'
+type MonthState = 'running' | 'no_rates' | 'to_review' | 'rejected' | 'approved' | 'closed'
 
 export const MONTH_STATE: Record<MonthState, { label: string; tone: 'ok' | 'degraded' | 'down' | 'neutral' | 'info'; next: string }> = {
   running: { label: 'Month running', tone: 'info', next: 'Rates are proposed every 6 hours while the month runs; approve them once it has ended.' },

@@ -61,19 +61,22 @@ const (
 	JobSealCredentials = "payments.seal_credentials"
 )
 
+// PaymentStatus is one of the constants below.
+type PaymentStatus = string
+
 // Attempt statuses (contracts.Payment*).
 const (
-	stCreated           = contracts.PaymentCreated
-	stRequiresAction    = contracts.PaymentRequiresAction
-	stAuthorised        = contracts.PaymentAuthorised
-	stCaptured          = contracts.PaymentCaptured
-	stPartiallyRefunded = contracts.PaymentPartiallyRefunded
-	stRefunded          = contracts.PaymentRefunded
-	stDisputed          = contracts.PaymentDisputed
-	stFailed            = contracts.PaymentFailed
-	stExpired           = contracts.PaymentExpired
-	stVoided            = contracts.PaymentVoided
-	stCancelled         = contracts.PaymentCancelled
+	stCreated           PaymentStatus = contracts.PaymentCreated
+	stRequiresAction    PaymentStatus = contracts.PaymentRequiresAction
+	stAuthorised        PaymentStatus = contracts.PaymentAuthorised
+	stCaptured          PaymentStatus = contracts.PaymentCaptured
+	stPartiallyRefunded PaymentStatus = contracts.PaymentPartiallyRefunded
+	stRefunded          PaymentStatus = contracts.PaymentRefunded
+	stDisputed          PaymentStatus = contracts.PaymentDisputed
+	stFailed            PaymentStatus = contracts.PaymentFailed
+	stExpired           PaymentStatus = contracts.PaymentExpired
+	stVoided            PaymentStatus = contracts.PaymentVoided
+	stCancelled         PaymentStatus = contracts.PaymentCancelled
 )
 
 // failureAmountMismatch is the failure_code of an open attempt held for review because the provider's record of it says
@@ -83,12 +86,15 @@ const (
 // keeps the code when the review closed it (failed: refunded in full, or closed by the operator).
 const failureAmountMismatch = "amount_mismatch"
 
+// ProviderAccountStatus is one of the provider account statuses below.
+type ProviderAccountStatus = string
+
 // Provider account statuses.
 const (
-	acctPending    = "pending"
-	acctActive     = "active"
-	acctRestricted = "restricted"
-	acctDisabled   = "disabled"
+	acctPending    ProviderAccountStatus = "pending"
+	acctActive     ProviderAccountStatus = "active"
+	acctRestricted ProviderAccountStatus = "restricted"
+	acctDisabled   ProviderAccountStatus = "disabled"
 )
 
 // Reasons (contracts.PaymentReason*).
@@ -198,20 +204,20 @@ func (a Attempt) event() contracts.PaymentEvent {
 
 // Refund is a refund of (part of) a captured attempt.
 type Refund struct {
-	ID               uuid.UUID    `json:"id"`
-	AttemptID        uuid.UUID    `json:"attempt_id"`
-	Seq              int          `json:"seq"`
-	ProviderRefundID string       `json:"provider_refund_id,omitempty"`
-	ExternalRef      string       `json:"external_ref,omitempty"` // manual only: the provider's reference (externalRef, BUG-0539)
-	Amount           money.Amount `json:"amount"`
-	Status           string       `json:"status"`
-	Origin           string       `json:"origin"` // owletly | provider (made in the provider's dashboard) | manual (no refund API)
-	Reason           string       `json:"reason"`
-	FailureCode      string       `json:"failure_code,omitempty"`
-	RequestedBy      string       `json:"requested_by,omitempty"`
-	CreatedAt        time.Time    `json:"created_at"`
-	UpdatedAt        time.Time    `json:"updated_at"`
-	CompletedAt      *time.Time   `json:"completed_at,omitempty"`
+	ID               uuid.UUID                     `json:"id"`
+	AttemptID        uuid.UUID                     `json:"attempt_id"`
+	Seq              int                           `json:"seq"`
+	ProviderRefundID string                        `json:"provider_refund_id,omitempty"`
+	ExternalRef      string                        `json:"external_ref,omitempty"` // manual only: the provider's reference (externalRef, BUG-0539)
+	Amount           money.Amount                  `json:"amount"`
+	Status           contracts.RefundStatus        `json:"status"`
+	Origin           contracts.PaymentRefundOrigin `json:"origin"` // owletly | provider (made in the provider's dashboard) | manual (no refund API)
+	Reason           string                        `json:"reason"`
+	FailureCode      string                        `json:"failure_code,omitempty"`
+	RequestedBy      string                        `json:"requested_by,omitempty"`
+	CreatedAt        time.Time                     `json:"created_at"`
+	UpdatedAt        time.Time                     `json:"updated_at"`
+	CompletedAt      *time.Time                    `json:"completed_at,omitempty"`
 }
 
 // Refund origins (contracts.PaymentRefundOrigin*).
@@ -248,45 +254,45 @@ func refundModeOf(caps payment.Capabilities) string {
 
 // Dispute is a chargeback on a captured attempt.
 type Dispute struct {
-	ID                uuid.UUID    `json:"id"`
-	AttemptID         uuid.UUID    `json:"attempt_id"`
-	Provider          string       `json:"provider"`
-	ProviderDisputeID string       `json:"provider_dispute_id"`
-	Status            string       `json:"status"` // open | won | lost | closed
-	ProviderStatus    string       `json:"provider_status"`
-	Reason            string       `json:"reason"`
-	Amount            money.Amount `json:"amount"`
-	OpenedAt          time.Time    `json:"opened_at"`
-	ClosedAt          *time.Time   `json:"closed_at,omitempty"`
-	UpdatedAt         time.Time    `json:"updated_at"`
+	ID                uuid.UUID                     `json:"id"`
+	AttemptID         uuid.UUID                     `json:"attempt_id"`
+	Provider          contracts.PaymentProviderName `json:"provider"`
+	ProviderDisputeID string                        `json:"provider_dispute_id"`
+	Status            string                        `json:"status" ts:"DisputeStatus"` // open | won | lost | closed
+	ProviderStatus    string                        `json:"provider_status"`
+	Reason            string                        `json:"reason"`
+	Amount            money.Amount                  `json:"amount"`
+	OpenedAt          time.Time                     `json:"opened_at"`
+	ClosedAt          *time.Time                    `json:"closed_at,omitempty"`
+	UpdatedAt         time.Time                     `json:"updated_at"`
 }
 
 // Settlement is a payout with its fees.
 type Settlement struct {
-	ID                   uuid.UUID        `json:"id"`
-	Provider             string           `json:"provider"`
-	ProviderSettlementID string           `json:"provider_settlement_id"`
-	Status               string           `json:"status"`
-	Gross                money.Amount     `json:"gross"`
-	Fees                 money.Amount     `json:"fees"`
-	Net                  money.Amount     `json:"net"`
-	ArrivalDate          *time.Time       `json:"arrival_date,omitempty"`
-	ProviderCreatedAt    *time.Time       `json:"provider_created_at,omitempty"`
-	LineCount            int              `json:"line_count"`
-	RecordedAt           time.Time        `json:"recorded_at"`
-	Lines                []SettlementLine `json:"lines,omitempty"`
+	ID                   uuid.UUID                     `json:"id"`
+	Provider             contracts.PaymentProviderName `json:"provider"`
+	ProviderSettlementID string                        `json:"provider_settlement_id"`
+	Status               string                        `json:"status"`
+	Gross                money.Amount                  `json:"gross"`
+	Fees                 money.Amount                  `json:"fees"`
+	Net                  money.Amount                  `json:"net"`
+	ArrivalDate          *time.Time                    `json:"arrival_date,omitempty"`
+	ProviderCreatedAt    *time.Time                    `json:"provider_created_at,omitempty"`
+	LineCount            int                           `json:"line_count"`
+	RecordedAt           time.Time                     `json:"recorded_at"`
+	Lines                []SettlementLine              `json:"lines,omitempty"`
 }
 
 // SettlementLine is one balance movement of a payout.
 type SettlementLine struct {
-	LineNo     int          `json:"line_no"`
-	Type       string       `json:"type"`
-	AttemptID  *uuid.UUID   `json:"attempt_id,omitempty"`
-	PaymentRef string       `json:"payment_ref,omitempty"`
-	SourceRef  string       `json:"source_ref,omitempty"`
-	Gross      money.Amount `json:"gross"`
-	Fee        money.Amount `json:"fee"`
-	Net        money.Amount `json:"net"`
+	LineNo     int              `json:"line_no"`
+	Type       payment.LineType `json:"type"`
+	AttemptID  *uuid.UUID       `json:"attempt_id,omitempty"`
+	PaymentRef string           `json:"payment_ref,omitempty"`
+	SourceRef  string           `json:"source_ref,omitempty"`
+	Gross      money.Amount     `json:"gross"`
+	Fee        money.Amount     `json:"fee"`
+	Net        money.Amount     `json:"net"`
 }
 
 // WebhookEvent is a received provider webhook (digest only; never the raw body).
@@ -301,7 +307,7 @@ type WebhookEvent struct {
 	ObjectRef     string     `json:"object_ref,omitempty"`
 	AttemptID     *uuid.UUID `json:"attempt_id,omitempty"`
 	PayloadDigest string     `json:"payload_digest"`
-	Status        string     `json:"status"`
+	Status        string     `json:"status" ts:"WebhookStatus"`
 	Error         string     `json:"error,omitempty"`
 	ProcessCount  int        `json:"process_count"`
 	ReceivedAt    time.Time  `json:"received_at"`
@@ -310,25 +316,25 @@ type WebhookEvent struct {
 
 // ProviderAccount is the merchant's account on one rail.
 type ProviderAccount struct {
-	ID                uuid.UUID       `json:"id"`
-	Provider          string          `json:"provider"`
-	Mode              string          `json:"mode"`
-	Status            string          `json:"status"`
-	ExternalAccountID string          `json:"external_account_id,omitempty"`
-	ChargesEnabled    bool            `json:"charges_enabled"`
-	PayoutsEnabled    bool            `json:"payouts_enabled"`
-	DetailsSubmitted  bool            `json:"details_submitted"`
-	Capabilities      json.RawMessage `json:"capabilities"`
-	Requirements      []string        `json:"requirements"`
-	Country           string          `json:"country,omitempty"`
-	DefaultCurrency   string          `json:"default_currency,omitempty"`
-	ConnectedAt       *time.Time      `json:"connected_at,omitempty"`
-	DisconnectedAt    *time.Time      `json:"disconnected_at,omitempty"`
-	LastSyncedAt      *time.Time      `json:"last_synced_at,omitempty"`
-	LastError         string          `json:"last_error,omitempty"`
-	CreatedAt         time.Time       `json:"created_at"`
-	UpdatedAt         time.Time       `json:"updated_at"`
-	Version           int             `json:"version"`
+	ID                uuid.UUID                     `json:"id"`
+	Provider          contracts.PaymentProviderName `json:"provider"`
+	Mode              contracts.PaymentMode         `json:"mode"`
+	Status            ProviderAccountStatus         `json:"status"`
+	ExternalAccountID string                        `json:"external_account_id,omitempty"`
+	ChargesEnabled    bool                          `json:"charges_enabled"`
+	PayoutsEnabled    bool                          `json:"payouts_enabled"`
+	DetailsSubmitted  bool                          `json:"details_submitted"`
+	Capabilities      json.RawMessage               `json:"capabilities" ts:"Partial<ProviderCapabilities>"`
+	Requirements      []string                      `json:"requirements"`
+	Country           string                        `json:"country,omitempty"`
+	DefaultCurrency   string                        `json:"default_currency,omitempty"`
+	ConnectedAt       *time.Time                    `json:"connected_at,omitempty"`
+	DisconnectedAt    *time.Time                    `json:"disconnected_at,omitempty"`
+	LastSyncedAt      *time.Time                    `json:"last_synced_at,omitempty"`
+	LastError         string                        `json:"last_error,omitempty"`
+	CreatedAt         time.Time                     `json:"created_at"`
+	UpdatedAt         time.Time                     `json:"updated_at"`
+	Version           int                           `json:"version"`
 }
 
 // ProviderView is one provider as the merchant sees it: pack availability, enablement, readiness, mode badge.
@@ -337,12 +343,12 @@ type ProviderView struct {
 	Killed bool `json:"killed"`
 	// Contingency: a provider of the country pack's dormant contingency (Bangladesh: sslcommerz), offered only while
 	// the operator switch payments.bd_card_contingency is on. Added 2026-12-03.
-	Contingency  bool                  `json:"contingency"`
+	Contingency  bool                  `json:"contingency" ts:"?"`
 	Capabilities *payment.Capabilities `json:"capabilities,omitempty"`
 	Account      *ProviderAccount      `json:"account,omitempty"`
 	Test         bool                  `json:"test"` // simulator or test mode: no real money moves
 	// Relationship says who the shopper pays and who holds the account (D-587). Added 2026-12-03.
-	Relationship Relationship `json:"relationship"`
+	Relationship Relationship `json:"relationship" ts:"?"`
 }
 
 // Relationship is the merchant-facing statement of Owletly's role on a rail (founders' rule D-587, 2026-12-03): the
@@ -350,12 +356,12 @@ type ProviderView struct {
 // merchant of record, and receives every shopper's payment directly; Owletly provides the software only and takes no
 // cut. The console shows Notice as is.
 type Relationship struct {
-	AccountHolder   string `json:"account_holder"`    // always "merchant": the business owner's own account
-	Seller          string `json:"seller"`            // always "merchant": shoppers buy from, and pay, the business owner
-	OwletlyTakesCut bool   `json:"owletly_takes_cut"` // always false (no application fee, no split, no commission)
+	AccountHolder   string `json:"account_holder" ts:"'merchant'"` // always "merchant": the business owner's own account
+	Seller          string `json:"seller" ts:"'merchant'"`         // always "merchant": shoppers buy from, and pay, the business owner
+	OwletlyTakesCut bool   `json:"owletly_takes_cut" ts:"false"`   // always false (no application fee, no split, no commission)
 	// Dashboard is where the merchant manages payments, refunds and disputes: "stripe_full" (its own full Stripe
 	// Dashboard), or "provider_panel" (the provider's merchant panel: bKash, Nagad, SSLCommerz).
-	Dashboard    string `json:"dashboard"`
+	Dashboard    string `json:"dashboard" ts:"'provider_panel' | 'stripe_full'"`
 	DashboardURL string `json:"dashboard_url,omitempty"`
 	Notice       string `json:"notice"`
 }

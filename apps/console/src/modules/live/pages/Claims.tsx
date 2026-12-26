@@ -4,6 +4,7 @@ import { Undo2 } from 'lucide-react'
 import { live, type LiveClaim, type LiveClaimStatus } from '@owletly/sdk/modules/live'
 import { useOwletlyClient } from '@owletly/sdk/react'
 import { ConfirmDialog, CopyButton, DataTable, DateTime, EmptyState, IconButton, Money, TabList, Tabs, Tooltip, type Column, useToast } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { LivePage } from '../components/LivePage'
 import { Bn, HoldRing, StateBadge } from '../components/bits'
 import { CLAIM_STATUS, reasonLabel } from '../lib/labels'
@@ -159,9 +160,7 @@ export function Component() {
           rows={rows}
           getRowId={(c) => c.id}
           loading={claims.isPending}
-          hasMore={claims.hasNextPage}
-          onLoadMore={() => void claims.fetchNextPage()}
-          loadingMore={claims.isFetchingNextPage}
+          {...pagingProps(claims)}
           empty={
             <EmptyState
               size="sm"

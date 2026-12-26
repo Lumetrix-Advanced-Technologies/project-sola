@@ -58,7 +58,7 @@ func acceptedReviews(t *testing.T) []string {
 // accepted review for the server's profile. closer does not refuse the setting at run time because the demo
 // recorder and the E2E flows switch it on against the fake model (owletly_brain.fakellm) on throw-away stacks.
 func TestLLMEnabledStaysOffUntilACommittedModelReview(t *testing.T) {
-	if on, _ := settingsDefaults()["llm_enabled"].(bool); on {
+	if on, _ := settingsSpec().Defaults["llm_enabled"].(bool); on {
 		t.Fatal("closer's llm_enabled defaults to on: it is off for every workspace until the owner consents")
 	}
 	if (Settings{}).ReplyMode() != "template" {

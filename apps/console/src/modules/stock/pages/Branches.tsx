@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, Clock, MapPin, MoreHorizontal, Pencil, Phone, Plus, Star, Store, Warehouse as WarehouseIcon } from 'lucide-react'
+import { Clock, Phone, Store, Warehouse as WarehouseIcon } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { stock, stockKeys, type Address, type Branch, type BranchInput, type BranchPatch, type Warehouse } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Skeleton, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, Input, Select, useToast } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
-import { Gate } from '../components/bits'
+import { PlaceActions, PlaceBadges, PlaceCardHeader, PlaceSkeletons, placeOrder } from '../components/PlaceCard'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { PERM, usePermissions } from '../lib/permissions'
 import { useBranches, useWarehouses } from '../lib/queries'
@@ -28,11 +28,6 @@ const DAYS: { key: string; label: string }[] = [
 ]
 
 const TIMEZONES = ['Asia/Dhaka', 'Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Kuala_Lumpur', 'Australia/Sydney', 'Europe/London', 'America/New_York']
-
-function addressLine(a: Address | undefined): string {
-  if (!a) return ''
-  return [a.line1, a.area, a.district, a.post_code].filter(Boolean).join(', ')
-}
 
 /** "10:00-21:00" → "10:00 to 21:00"; "closed" stays; a day without hours is not listed. */
 export function hoursLabel(hours: Record<string, string>): string {
@@ -187,54 +182,9 @@ function BranchDialog({ branch, warehouses, onClose }: { branch?: Branch; wareho
 function BranchCard({ b, warehouse, canEdit, onEdit, onArchive, onRestore }: { b: Branch; warehouse?: Warehouse; canEdit: boolean; onEdit: () => void; onArchive: () => void; onRestore: () => void }) {
   return (
     <Card className={b.archived_at ? 'opacity-70' : undefined}>
-      <CardHeader
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm text-fg-muted">{b.code}</span>
-            {b.name}
-          </span>
-        }
-        description={
-          addressLine(b.address) ? (
-            <span className="flex items-start gap-1">
-              <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              {addressLine(b.address)}
-            </span>
-          ) : (
-            'No address yet'
-          )
-        }
-        actions={
-          canEdit ? (
-            <Menu
-              align="end"
-              width={200}
-              items={[
-                { id: 'edit', label: 'Edit details', icon: <Pencil />, onSelect: onEdit },
-                { type: 'separator', id: 's' },
-                b.archived_at
-                  ? { id: 'restore', label: 'Restore', icon: <ArchiveRestore />, onSelect: onRestore }
-                  : { id: 'archive', label: 'Archive', icon: <Archive />, danger: true, onSelect: onArchive, disabled: b.is_default },
-              ]}
-              trigger={(p) => (
-                <IconButton {...p} aria-label={`Actions for ${b.name}`} size="sm">
-                  <MoreHorizontal />
-                </IconButton>
-              )}
-            />
-          ) : null
-        }
-      />
+      <PlaceCardHeader place={b} canEdit={canEdit} onEdit={onEdit} onArchive={onArchive} onRestore={onRestore} />
       <CardBody className="flex flex-col gap-3 text-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          {b.is_default ? (
-            <Badge tone="product" icon={<Star aria-hidden="true" />}>
-              Default
-            </Badge>
-          ) : null}
-          {b.archived_at ? <Badge icon={<Archive aria-hidden="true" />}>Archived</Badge> : null}
-          {b.bin ? <Badge tone="neutral">BIN {b.bin}</Badge> : <Badge tone="neutral">No BIN</Badge>}
-        </div>
+        <PlaceBadges place={b}>{b.bin ? <Badge tone="neutral">BIN {b.bin}</Badge> : <Badge tone="neutral">No BIN</Badge>}</PlaceBadges>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-fg-muted">
           <dt className="flex items-center gap-1.5 text-fg-subtle">
             <WarehouseIcon className="size-3.5" aria-hidden="true" /> Ships from
@@ -298,31 +248,12 @@ export function Component() {
     <StockPage
       title="Branches"
       description="Your shops, outlets and offices. Orders, stock moves and the books are reported by branch; each branch ships from its own warehouse."
-      actions={
-        <>
-          <Button size="sm" variant={showArchived ? 'secondary' : 'ghost'} aria-pressed={showArchived} icon={<Archive />} onClick={() => setShowArchived((v) => !v)}>
-            Archived
-          </Button>
-          <Gate allowed={canEdit} loading={perms.loading}>
-            <Button variant="primary" icon={<Plus />} onClick={() => setEditing('new')}>
-              New branch
-            </Button>
-          </Gate>
-        </>
-      }
+      actions={<PlaceActions showArchived={showArchived} onToggle={() => setShowArchived((v) => !v)} canEdit={canEdit} loading={perms.loading} onNew={() => setEditing('new')} newLabel="New branch" />}
     >
       {branches.error ? <ProblemNotice error={branches.error} onRetry={() => void branches.refetch()} /> : null}
       {archive.error ? <ProblemNotice error={archive.error} /> : null}
       {branches.isPending ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {[0, 1].map((i) => (
-            <Card key={i} className="p-5">
-              <Skeleton className="mb-3 h-5 w-48" />
-              <Skeleton className="mb-5 h-4 w-64" />
-              <Skeleton className="h-24 w-full" />
-            </Card>
-          ))}
-        </div>
+        <PlaceSkeletons />
       ) : list.length === 0 ? (
         <Card>
           <EmptyState icon={<Store />} title="No branches yet" description="Every workspace has a main branch; it appears here once stock is set up." />
@@ -330,7 +261,7 @@ export function Component() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {[...list]
-            .sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(Boolean(a.archived_at)) - Number(Boolean(b.archived_at)) || a.code.localeCompare(b.code))
+            .sort(placeOrder)
             .map((b) => (
               <BranchCard
                 key={b.id}

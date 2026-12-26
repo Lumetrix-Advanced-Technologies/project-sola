@@ -63,7 +63,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "View game campaigns, plays, vouchers and stats (voucher codes are masked)"},
 			{Key: PermManage, Description: "Create and run campaigns, edit prizes, issue game links, see and void voucher codes"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagSpinWheel, Description: "Spin-the-wheel games can be activated and played", Default: true},
 			{Key: FlagScratchCard, Description: "Scratch-card games can be activated and played", Default: true},

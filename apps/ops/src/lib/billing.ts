@@ -8,7 +8,7 @@ import type { Tone } from '@owletly/ui'
 
 // ── subscription ─────────────────────────────────────────────────────────────────────────────
 
-export const SUBSCRIPTION_STATUS: Record<string, { label: string; tone: Tone; meaning: string }> = {
+const SUBSCRIPTION_STATUS: Record<string, { label: string; tone: Tone; meaning: string }> = {
   trialing: { label: 'Trial', tone: 'info', meaning: 'In the free trial.' },
   active: { label: 'Active', tone: 'ok', meaning: 'Paid up.' },
   past_due: { label: 'Past due', tone: 'degraded', meaning: 'An invoice is overdue; reminders are going out.' },
@@ -55,7 +55,7 @@ export function monthlyRevenueMinor(sub: Pick<TenantBilling['subscription'], 'st
 
 // ── overview tiles ───────────────────────────────────────────────────────────────────────────
 
-export interface BillingTiles {
+interface BillingTiles {
   active: number
   trialing: number
   /** past_due + grace: being chased */
@@ -172,7 +172,7 @@ export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
 
 // ── plans catalog (billing settings) ─────────────────────────────────────────────────────────
 
-export interface CatalogPlan {
+interface CatalogPlan {
   code: string
   name: string
   prices: Record<string, { amount_minor: number; interval?: string; placeholder?: boolean }>
@@ -212,7 +212,7 @@ const REASON: Record<string, string> = {
   operator_override: 'Withheld by an operator override',
 }
 
-export function providerReasonLabel(reason: string | undefined): string {
+function providerReasonLabel(reason: string | undefined): string {
   if (!reason) return ''
   return REASON[reason] ?? reason.replace(/_/g, ' ')
 }

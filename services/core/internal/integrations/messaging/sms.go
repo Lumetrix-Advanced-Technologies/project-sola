@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // SMS is one text message to one number.
@@ -162,6 +161,3 @@ func hmacHex(key, msg []byte) string {
 	m.Write(msg)
 	return hex.EncodeToString(m.Sum(nil))
 }
-
-// validUTF8 guards provider payloads.
-func validUTF8(s string) bool { return utf8.ValidString(s) }

@@ -75,7 +75,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermSettings, Description: "Manage the chart of accounts, taxes and exchange rates"},
 			{Key: PermPeriodLock, Description: "Lock and reopen accounting periods"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagMultiCurrency, Description: "Allow documents and entries in foreign currencies (converted at books.fx_rates)", Default: false},
 			{Key: FlagBankReconcilation, Description: "Bank/wallet statement import and reconciliation", Default: true},

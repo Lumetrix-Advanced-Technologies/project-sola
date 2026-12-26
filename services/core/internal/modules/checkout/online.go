@@ -30,7 +30,6 @@ package checkout
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -40,20 +39,21 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/db"
-	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
+// PayKind is one of the payment option kinds below.
+type PayKind = string
+
 // Payment option kinds.
 const (
-	PayKindCOD     = "cod"
-	PayKindOnline  = "online"
-	PayKindAdvance = "advance" // legacy: shield's advance-fee flow collects it after the order is placed
+	PayKindCOD     PayKind = "cod"
+	PayKindOnline  PayKind = "online"
+	PayKindAdvance PayKind = "advance" // legacy: shield's advance-fee flow collects it after the order is placed
 )
 
 // Next actions of a pay-first order.
@@ -63,14 +63,17 @@ const (
 	NextPaid          = "paid"
 )
 
+// OnlineState is one of the constants below.
+type OnlineState = string
+
 // Online payment states (checkout.online_payments.state).
 const (
-	OnlineAwaiting  = "awaiting_payment"
-	OnlinePaid      = "paid"
-	OnlineFailed    = "failed"
-	OnlineCOD       = "cod_fallback"
-	OnlineReview    = "needs_review" // money captured but the order could not be confirmed (stock gone, order cancelled)
-	OnlineCancelled = "cancelled"    // the order was cancelled before it was paid
+	OnlineAwaiting  OnlineState = "awaiting_payment"
+	OnlinePaid      OnlineState = "paid"
+	OnlineFailed    OnlineState = "failed"
+	OnlineCOD       OnlineState = "cod_fallback"
+	OnlineReview    OnlineState = "needs_review" // money captured but the order could not be confirmed (stock gone, order cancelled)
+	OnlineCancelled OnlineState = "cancelled"    // the order was cancelled before it was paid
 )
 
 // payments.* events checkout consumes.
@@ -119,16 +122,16 @@ type onlinePayment struct {
 
 // PublicOnlinePayment is the online prepayment of a pay-first order on the status page (no PII, no card data).
 type PublicOnlinePayment struct {
-	State        string `json:"state"`    // awaiting_payment | paid | failed | cod_fallback | needs_review | cancelled
-	Provider     string `json:"provider"` // bkash | nagad | stripe
-	Method       string `json:"method"`   // bkash | nagad | card
-	Mode         string `json:"mode,omitempty"`
-	AmountMinor  int64  `json:"amount_minor"`
-	Currency     string `json:"currency"`
-	Attempts     int    `json:"attempts"`
-	FailureCode  string `json:"failure_code,omitempty"`
-	CanRetry     bool   `json:"can_retry"`
-	CODAvailable bool   `json:"cod_available"`
+	State        OnlineState `json:"state"`    // awaiting_payment | paid | failed | cod_fallback | needs_review | cancelled
+	Provider     string      `json:"provider"` // bkash | nagad | stripe
+	Method       string      `json:"method"`   // bkash | nagad | card
+	Mode         string      `json:"mode,omitempty"`
+	AmountMinor  int64       `json:"amount_minor"`
+	Currency     string      `json:"currency"`
+	Attempts     int         `json:"attempts"`
+	FailureCode  string      `json:"failure_code,omitempty"`
+	CanRetry     bool        `json:"can_retry"`
+	CODAvailable bool        `json:"cod_available"`
 }
 
 // --- ports ----------------------------------------------------------------------------------------------------
@@ -438,575 +441,6 @@ func (s *service) holdLines(ctx context.Context, tenantID uuid.UUID, picks []pic
 		out = append(out, contracts.ReserveLine{ProductID: p.ProductID, Qty: p.Qty})
 	}
 	return out, nil
-}
-
-// --- attempts -------------------------------------------------------------------------------------------------
-
-// ensureAttempt makes sure a pay-first order has a payment attempt to send the customer to: the current one while
-// it is open (or already paid), else — when the order has none yet, or retry and the last one closed — a new one
-// with the next number. It returns the row and the attempt (nil when there is none: the row is failed or done).
-func (s *service) ensureAttempt(ctx context.Context, tenantID, orderID uuid.UUID, cfg Settings, retry bool) (onlinePayment, *contracts.PaymentAttempt, error) {
-	pay, ok := s.payments()
-	if !ok {
-		return onlinePayment{}, nil, apperr.Unavailable("payments_unavailable", "online payments are not available right now")
-	}
-	row, found, err := s.onlineFor(ctx, tenantID, orderID)
-	if err != nil || !found {
-		if err == nil {
-			err = errNotOnline
-		}
-		return row, nil, err
-	}
-	if row.State != OnlineAwaiting && !(retry && row.State == OnlineFailed) {
-		return row, nil, nil
-	}
-	if row.AttemptID != nil {
-		a, err := pay.GetAttempt(ctx, tenantID, *row.AttemptID)
-		if err != nil {
-			return row, nil, err
-		}
-		if contracts.PaymentStatusOpen(a.Status) || contracts.PaymentStatusPaid(a.Status) || !retry {
-			return row, &a, nil
-		}
-	}
-	// a new attempt (or the in-flight one, same number = same idempotency key)
-	var n int
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, found, err := s.st.onlineByOrder(ctx, tx, orderID, true)
-		if err != nil || !found {
-			return err
-		}
-		if cur.State != OnlineAwaiting && cur.State != OnlineFailed {
-			row = cur
-			return nil
-		}
-		if cur.AttemptID != nil || cur.AttemptNo == 0 || cur.State == OnlineFailed {
-			cur.AttemptNo++
-		}
-		n = cur.AttemptNo
-		cur.AttemptID, cur.State, cur.FailureCode = nil, OnlineAwaiting, ""
-		if cur.OwnReservation && n > 1 { // the hold was released when the last attempt closed: take it again
-			if err := s.retake(db.WithTx(ctx, tx), tx, tenantID, cur, s.holdTTL(ctx, tenantID, cfg)); err != nil {
-				return err
-			}
-		}
-		row = cur
-		return s.st.updateOnline(ctx, tx, &cur, s.now())
-	})
-	if err != nil || n == 0 {
-		return row, nil, err
-	}
-	orders, err := s.orders()
-	if err != nil {
-		return row, nil, err
-	}
-	o, err := orders.GetOrder(ctx, tenantID, orderID)
-	if err != nil {
-		return row, nil, err
-	}
-	if o.Status != contracts.StatusDraft {
-		return row, nil, nil
-	}
-	due := o.Totals.Due
-	if !due.IsPositive() {
-		return row, nil, nil // nothing left to pay (recorded meanwhile)
-	}
-	var a contracts.PaymentAttempt
-	if retry && row.Provider == countrypack.ProviderSSLCommerz && !s.cardSiteReady(ctx, tenantID) {
-		// the card is paid again only while the shop's pages still carry what SSLCommerz's review lists, as when it was
-		// offered (BUG-0600): a policy withdrawn or a detail cleared since the order fails the new attempt instead
-		err = errCardSiteIncomplete
-	} else {
-		a, err = pay.CreatePayment(ctx, tenantID, contracts.PaymentRequest{Purpose: contracts.PaymentPurposeOrderPrepayment, RefType: refTypeOrder,
-			RefID: orderID, Amount: due, Description: "Order " + o.Number,
-			Customer:  contracts.PaymentCustomer{Name: o.Customer.Name, Phone: o.Customer.Phone, Email: o.Customer.Email},
-			ReturnURL: row.ReturnURL, CancelURL: row.ReturnURL, Provider: row.Provider,
-			IdempotencyKey: fmt.Sprintf("checkout:%s:%d", orderID, n)})
-	}
-	if err != nil {
-		code := "payment_unavailable"
-		if ae, ok := apperr.As(err); ok {
-			code = ae.Code
-		}
-		s.d.Log.Warn("checkout: could not open the online payment", "order", orderID, "attempt", n, "err", err)
-		if ferr := s.closeOnline(ctx, tenantID, orderID, nil, n, code); ferr != nil {
-			return row, nil, ferr
-		}
-		row.State, row.FailureCode = OnlineFailed, code
-		return row, nil, err
-	}
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, found, err := s.st.onlineByOrder(ctx, tx, orderID, true)
-		if err != nil || !found {
-			return err
-		}
-		if cur.AttemptNo == n && cur.AttemptID == nil {
-			id := a.ID
-			cur.AttemptID = &id
-			if err := s.st.updateOnline(ctx, tx, &cur, s.now()); err != nil {
-				return err
-			}
-		}
-		row = cur
-		return nil
-	})
-	if err != nil {
-		return row, nil, err
-	}
-	if contracts.PaymentStatusFinal(a.Status) && !contracts.PaymentStatusPaid(a.Status) { // declined at once
-		if err := s.closeOnline(ctx, tenantID, orderID, &a.ID, n, orDefault(a.FailureCode, "payment_"+a.Status)); err != nil {
-			return row, nil, err
-		}
-		row.State, row.FailureCode = OnlineFailed, orDefault(a.FailureCode, "payment_"+a.Status)
-	}
-	return row, &a, nil
-}
-
-// retake holds the stock of an online order again (its hold was released when an attempt closed). A hold that is
-// still active is kept as is; an insufficient stock answers 422 insufficient_stock.
-func (s *service) retake(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, row onlinePayment, ttl time.Duration) error {
-	inv, ok := s.inventory()
-	if !ok || row.ReservationRef == "" {
-		return nil
-	}
-	r, err := inv.GetReservation(ctx, tenantID, row.ReservationRef)
-	if err != nil {
-		if apperr.IsNotFound(err) {
-			return nil
-		}
-		return err
-	}
-	switch r.Status {
-	case contracts.ReservationActive, contracts.ReservationCommitted:
-		return nil
-	case contracts.ReservationExpired:
-		return nil // sales learnt it from stock.reservation.expired and reserves for the order itself on confirm
-	}
-	lines := make([]contracts.ReserveLine, 0, len(r.Lines))
-	for _, l := range r.Lines {
-		wh := l.WarehouseID
-		lines = append(lines, contracts.ReserveLine{ProductID: l.ProductID, WarehouseID: &wh, Qty: l.Qty})
-	}
-	if len(lines) == 0 {
-		return nil
-	}
-	return savepoint(ctx, tx, func() error {
-		_, err := inv.Reserve(ctx, tenantID, contracts.ReserveRequest{Ref: row.ReservationRef, Lines: lines, TTL: ttl})
-		return err
-	})
-}
-
-// pin removes the TTL of an online order's own hold once the order is confirmed (Release + Reserve TTL 0 on the same
-// ref inside the caller's transaction, like live's lock conversion): from then on the order holds its stock like any
-// confirmed order. A released hold is taken again (insufficient stock fails the confirmation); an expired one is
-// left to sales (it reserves for the order itself).
-func (s *service) pin(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, row onlinePayment) error {
-	inv, ok := s.inventory()
-	if !ok || !row.OwnReservation || row.ReservationRef == "" {
-		return nil
-	}
-	r, err := inv.GetReservation(ctx, tenantID, row.ReservationRef)
-	if err != nil {
-		if apperr.IsNotFound(err) {
-			return nil
-		}
-		return err
-	}
-	if r.Status == contracts.ReservationExpired || r.Status == contracts.ReservationCommitted {
-		return nil
-	}
-	lines := make([]contracts.ReserveLine, 0, len(r.Lines))
-	for _, l := range r.Lines {
-		wh := l.WarehouseID
-		lines = append(lines, contracts.ReserveLine{ProductID: l.ProductID, WarehouseID: &wh, Qty: l.Qty})
-	}
-	if len(lines) == 0 {
-		return nil
-	}
-	return savepoint(ctx, tx, func() error {
-		if r.Status == contracts.ReservationActive {
-			if err := inv.Release(ctx, tenantID, row.ReservationRef); err != nil {
-				return err
-			}
-		}
-		_, err := inv.Reserve(ctx, tenantID, contracts.ReserveRequest{Ref: row.ReservationRef, Lines: lines, TTL: 0})
-		return err
-	})
-}
-
-// release frees an online order's own hold (the attempt closed without money); idempotent.
-func (s *service) release(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, row onlinePayment) {
-	inv, ok := s.inventory()
-	if !ok || !row.OwnReservation || row.ReservationRef == "" {
-		return
-	}
-	if err := savepoint(ctx, tx, func() error { return inv.Release(ctx, tenantID, row.ReservationRef) }); err != nil && !apperr.IsNotFound(err) {
-		s.d.Log.Warn("checkout: could not release an online order's stock hold", "ref", row.ReservationRef, "err", err)
-	}
-}
-
-// closeOnline marks the current attempt (number n, or attempt id) of an awaiting order failed and releases its hold.
-func (s *service) closeOnline(ctx context.Context, tenantID, orderID uuid.UUID, attemptID *uuid.UUID, n int, code string) error {
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row, found, err := s.st.onlineByOrder(ctx, tx, orderID, true)
-		if err != nil || !found || row.State != OnlineAwaiting {
-			return err
-		}
-		current := (attemptID != nil && row.AttemptID != nil && *row.AttemptID == *attemptID) || (n > 0 && row.AttemptNo == n)
-		if !current {
-			return nil // an older attempt closed: the current one decides
-		}
-		row.State, row.FailureCode = OnlineFailed, truncateRunes(code, 60)
-		if attemptID != nil && row.AttemptID == nil {
-			row.AttemptID = attemptID
-		}
-		s.release(db.WithTx(ctx, tx), tx, tenantID, row)
-		if err := s.st.updateOnline(ctx, tx, &row, s.now()); err != nil {
-			return err
-		}
-		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "checkout.online_payment.failed", Resource: "checkout.online_payment",
-			ResourceID: row.ID.String(), After: map[string]any{"order_id": orderID, "attempt_no": row.AttemptNo, "failure_code": row.FailureCode},
-			At: s.now(), Actor: audit.System("checkout")})
-	})
-}
-
-// --- payments events --------------------------------------------------------------------------------------------
-
-// onPaymentEvent moves a pay-first order on its payment's outcome.
-func (s *service) onPaymentEvent(ctx context.Context, e events.Event) error {
-	var p contracts.PaymentEvent
-	if err := e.Decode(&p); err != nil {
-		return events.Permanent(errBadPayload(e.Type))
-	}
-	if p.RefType != refTypeOrder || p.Purpose != contracts.PaymentPurposeOrderPrepayment || p.RefID == uuid.Nil || p.AttemptID == uuid.Nil {
-		return nil
-	}
-	ctx = audit.WithActor(ctx, audit.System("checkout"))
-	if e.Type == contracts.EventPaymentCaptured {
-		return s.confirmPaid(ctx, e.TenantID, p)
-	}
-	code := strings.TrimPrefix(e.Type, "payments.payment.")
-	if p.FailureCode != "" {
-		code = p.FailureCode
-	} else {
-		code = "payment_" + code
-	}
-	return s.closeOnline(ctx, e.TenantID, p.RefID, &p.AttemptID, 0, code)
-}
-
-// confirmPaid records a captured online payment on the order and confirms the draft (→ pending_verification,
-// already paid) in one transaction. Money is always recorded; when the order cannot be confirmed (stock gone, the
-// order was cancelled meanwhile) the row is flagged needs_review for the merchant (refund or confirm by hand).
-func (s *service) confirmPaid(ctx context.Context, tenantID uuid.UUID, p contracts.PaymentEvent) error {
-	orders, err := s.orders()
-	if err != nil {
-		return err
-	}
-	amt := p.AmountCaptured
-	if amt.Minor <= 0 {
-		amt = p.Amount
-	}
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row, found, err := s.st.onlineByOrder(ctx, tx, p.RefID, true)
-		if err != nil || !found {
-			return err
-		}
-		if row.PaidAttemptID != nil && *row.PaidAttemptID == p.AttemptID {
-			return nil // duplicate delivery
-		}
-		tctx := db.WithTx(ctx, tx)
-		var snap contracts.OrderSnapshot
-		err = savepoint(tctx, tx, func() error {
-			var err error
-			snap, err = orders.RecordPayment(tctx, tenantID, row.OrderID, contracts.OrderPayment{DedupeKey: "payments:" + p.AttemptID.String(),
-				Kind: contracts.OrderPaymentPrepaid, Method: p.Provider, Reference: p.AttemptID.String(), Amount: amt, ReceivedAt: s.now()})
-			return err
-		})
-		if err != nil {
-			if !isClientError(err) {
-				return err
-			}
-			return s.flagReview(ctx, tx, &row, p.AttemptID, codeOf(err))
-		}
-		now := s.now()
-		switch {
-		case row.State == OnlinePaid || row.State == OnlineReview || row.State == OnlineCOD:
-			// a second capture, or one after the customer switched to cash on delivery: the money is recorded on
-			// the order (paid / refund_due tell the merchant); nothing to confirm
-			return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "checkout.online_payment.extra_capture", Resource: "checkout.online_payment",
-				ResourceID: row.ID.String(), After: map[string]any{"order_id": row.OrderID, "attempt_id": p.AttemptID, "state": row.State}, At: now})
-		case snap.Status == contracts.StatusCancelled:
-			return s.flagReview(ctx, tx, &row, p.AttemptID, "order_cancelled")
-		case snap.Status != contracts.StatusDraft: // confirmed some other way meanwhile (staff)
-			row.State, row.PaidAttemptID, row.PaidAt = OnlinePaid, &p.AttemptID, &now
-			return s.st.updateOnline(ctx, tx, &row, now)
-		}
-		err = savepoint(tctx, tx, func() error {
-			if err := s.pin(tctx, tx, tenantID, row); err != nil {
-				return err
-			}
-			_, err := orders.Transition(tctx, tenantID, row.OrderID, contracts.StatusPendingVerification, "paid online ("+p.Provider+")")
-			return err
-		})
-		if err != nil {
-			if !isClientError(err) {
-				return err
-			}
-			s.d.Log.Warn("checkout: a paid online order could not be confirmed", "order", row.OrderID, "err", err)
-			return s.flagReview(ctx, tx, &row, p.AttemptID, codeOf(err))
-		}
-		row.State, row.PaidAttemptID, row.PaidAt, row.ConfirmedAt, row.FailureCode = OnlinePaid, &p.AttemptID, &now, &now, ""
-		if err := s.st.updateOnline(ctx, tx, &row, now); err != nil {
-			return err
-		}
-		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "checkout.online_payment.paid", Resource: "checkout.online_payment",
-			ResourceID: row.ID.String(), After: map[string]any{"order_id": row.OrderID, "attempt_id": p.AttemptID, "amount_minor": amt.Minor,
-				"currency": amt.Currency}, At: now})
-	})
-}
-
-func (s *service) flagReview(ctx context.Context, tx pgx.Tx, row *onlinePayment, attemptID uuid.UUID, code string) error {
-	now := s.now()
-	row.State, row.PaidAttemptID, row.PaidAt, row.FailureCode = OnlineReview, &attemptID, &now, truncateRunes(code, 60)
-	if err := s.st.updateOnline(ctx, tx, row, now); err != nil {
-		return err
-	}
-	return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "checkout.online_payment.needs_review", Resource: "checkout.online_payment",
-		ResourceID: row.ID.String(), After: map[string]any{"order_id": row.OrderID, "attempt_id": attemptID, "reason": row.FailureCode}, At: now})
-}
-
-// onlineOrderCancelled closes the online payment of an order cancelled before it was paid: the open attempt is
-// cancelled at payments (best effort; a capture racing it is recorded by confirmPaid and flagged for review).
-func (s *service) onlineOrderCancelled(ctx context.Context, tenantID, orderID uuid.UUID) error {
-	var attempt *uuid.UUID
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		row, found, err := s.st.onlineByOrder(ctx, tx, orderID, true)
-		if err != nil || !found || (row.State != OnlineAwaiting && row.State != OnlineFailed) {
-			return err
-		}
-		if row.State == OnlineAwaiting {
-			attempt = row.AttemptID
-		}
-		row.State = OnlineCancelled
-		return s.st.updateOnline(ctx, tx, &row, s.now())
-	})
-	if err != nil || attempt == nil {
-		return err
-	}
-	if pay, ok := s.payments(); ok {
-		if _, err := pay.CancelAttempt(ctx, tenantID, *attempt, "order cancelled"); err != nil && !errors.Is(err, contracts.ErrPaymentNotCancellable) &&
-			!apperr.IsNotFound(err) {
-			s.d.Log.Warn("checkout: could not cancel the payment of a cancelled order", "order", orderID, "err", err)
-		}
-	}
-	return nil
-}
-
-// --- public: status, retry, cash on delivery --------------------------------------------------------------------
-
-// fillOnline adds the online payment of a pay-first order to its status: while the order is a draft the next action
-// is the payment (pay_online, payment_failed, paid).
-func (s *service) fillOnline(ctx context.Context, tenantID uuid.UUID, o contracts.OrderSnapshot, cfg Settings, st *PublicStatus) {
-	row, found, err := s.onlineFor(ctx, tenantID, o.ID)
-	if err != nil || !found {
-		return
-	}
-	pay := s.paymentChoices(ctx, tenantID, cfg)
-	pub := &PublicOnlinePayment{State: row.State, Provider: row.Provider, Method: row.Method, AmountMinor: row.AmountMinor, Currency: row.Currency,
-		Attempts: row.AttemptNo, FailureCode: row.FailureCode}
-	st.Payment = pub
-	if o.Status != contracts.StatusDraft {
-		return
-	}
-	var a *contracts.PaymentAttempt
-	var attemptErr error // why the open attempt could not be read (nil: read, or none on record)
-	if row.State == OnlineAwaiting {
-		if row.AttemptID == nil { // the attempt was never opened (the process stopped after the submit): open it now
-			// a refusal before the row was read (payments missing) returns no row: keep the one we have
-			if r, got, err := s.ensureAttempt(ctx, tenantID, o.ID, cfg, false); r.ID != uuid.Nil {
-				row, a, attemptErr = r, got, err
-			}
-		} else if p, ok := s.payments(); ok {
-			got, err := p.GetAttempt(ctx, tenantID, *row.AttemptID)
-			if err == nil {
-				a = &got
-			}
-			attemptErr = err
-		}
-		pub.State, pub.Attempts, pub.FailureCode = row.State, row.AttemptNo, row.FailureCode
-	}
-	if a != nil {
-		pub.Mode, pub.AmountMinor, pub.Currency = a.Mode, a.Amount.Minor, a.Amount.Currency
-	}
-	retryable := row.State == OnlineFailed || (a != nil && contracts.PaymentStatusFinal(a.Status) && !contracts.PaymentStatusPaid(a.Status))
-	// cash on delivery stays on offer for as long as the order is unpaid, also while an attempt is open: ChooseCOD
-	// cancels that attempt first (BUG-0456: it used to appear only once the attempt had failed or expired, so a
-	// shopper who decided not to pay online waited up to the attempt's TTL for the fallback). Not while payments does
-	// not answer for the attempt on record: ChooseCOD could not cancel it either, so the button would only lead to an
-	// error. An attempt payments no longer knows is closed, so ChooseCOD goes ahead and the button stays.
-	unreadable := row.AttemptID != nil && a == nil && attemptErr != nil && !apperr.IsNotFound(attemptErr)
-	cod := pay.offersCOD() && (row.State == OnlineFailed || (row.State == OnlineAwaiting && !unreadable))
-	pub.CanRetry = retryable
-	na := NextAction{Provider: row.Provider}
-	switch {
-	case row.State == OnlinePaid || row.State == OnlineReview || (a != nil && contracts.PaymentStatusPaid(a.Status)):
-		na.Type = NextPaid
-		st.Stage = StageReceived
-	case retryable || a == nil:
-		pub.CODAvailable = cod
-		na.Type, na.FailureCode, na.CanRetry, na.CODAvailable = NextPaymentFailed, orDefault(row.FailureCode, "payment_"+statusOf(a)), true, cod
-		if na.FailureCode == "payment_" {
-			na.FailureCode = "payment_unavailable"
-		}
-		pub.FailureCode = na.FailureCode
-		st.Stage = StageAwaitingPayment
-	default:
-		pub.CODAvailable = cod
-		amt := a.Amount.Minor
-		na.Type, na.PaymentURL, na.AmountMinor, na.Currency, na.ExpiresAt = NextPayOnline, a.NextAction.URL, &amt, a.Amount.Currency, a.ExpiresAt
-		na.CODAvailable = cod
-		st.Stage = StageAwaitingPayment
-	}
-	st.NextAction = na
-}
-
-func statusOf(a *contracts.PaymentAttempt) string {
-	if a == nil {
-		return ""
-	}
-	return a.Status
-}
-
-// orderForToken resolves a status-capable token (tracking link, used checkout link, advance link) to its order.
-func (s *service) orderForToken(ctx context.Context, token string) (resolved, uuid.UUID, error) {
-	r, err := s.resolve(ctx, token, resolveOpts{AllowSubmitted: true, UsedAfterExpiry: true})
-	if err != nil {
-		return r, uuid.Nil, err
-	}
-	l := r.Link
-	ok := l.OrderID != nil && (l.Purpose == PurposeOrderStatus || (l.Submittable() && l.State(s.now()) == StateSubmitted))
-	if !ok {
-		return r, uuid.Nil, errLinkNotFound
-	}
-	return r, *l.OrderID, nil
-}
-
-// RetryOnline answers POST /public/v1/checkout/orders/{token}/pay: a new payment attempt for a pay-first order whose
-// last one failed (the open one when there is one); the status carries next_action pay_online.
-func (s *service) RetryOnline(ctx context.Context, token string, meta reqMeta) (PublicStatus, error) {
-	r, orderID, err := s.orderForToken(ctx, token)
-	if err != nil {
-		return PublicStatus{}, err
-	}
-	if err := s.hit(ctx, "pay", r.Link, meta, r.Cfg.SubmitAttemptsPerHour); err != nil {
-		return PublicStatus{}, err
-	}
-	ctx = audit.WithActor(ctx, audit.Actor{Type: audit.ActorSystem, ID: "checkout-link:" + r.Link.ID.String(), Name: "customer via checkout link"})
-	row, _, err := s.ensureAttempt(ctx, r.Link.TenantID, orderID, r.Cfg, true)
-	if err != nil && (!isClientError(err) || errors.Is(err, errNotOnline) || apperr.HasCode(err, "insufficient_stock")) {
-		return PublicStatus{}, err
-	}
-	if row.State == OnlineCOD {
-		return PublicStatus{}, apperr.Conflict("cod_chosen", "this order is paid on delivery")
-	}
-	return s.statusFor(ctx, r.Link.TenantID, orderID, r.Cfg)
-}
-
-// ChooseCOD answers POST /public/v1/checkout/orders/{token}/cod: the customer gives up paying online and takes cash
-// on delivery (only when the store offers it). The open attempt is cancelled first; a capture that won the race
-// keeps the order paid instead.
-func (s *service) ChooseCOD(ctx context.Context, token string, meta reqMeta) (PublicStatus, error) {
-	r, orderID, err := s.orderForToken(ctx, token)
-	if err != nil {
-		return PublicStatus{}, err
-	}
-	tenantID, cfg := r.Link.TenantID, r.Cfg
-	if err := s.hit(ctx, "cod", r.Link, meta, cfg.SubmitAttemptsPerHour); err != nil {
-		return PublicStatus{}, err
-	}
-	ctx = audit.WithActor(ctx, audit.Actor{Type: audit.ActorSystem, ID: "checkout-link:" + r.Link.ID.String(), Name: "customer via checkout link"})
-	row, found, err := s.onlineFor(ctx, tenantID, orderID)
-	if err != nil {
-		return PublicStatus{}, err
-	}
-	if !found {
-		return PublicStatus{}, errNotOnline
-	}
-	switch row.State {
-	case OnlineCOD:
-		return s.statusFor(ctx, tenantID, orderID, cfg) // idempotent
-	case OnlinePaid, OnlineReview:
-		return PublicStatus{}, errPaidOnce
-	case OnlineCancelled:
-		return PublicStatus{}, apperr.Unprocessable("order_cancelled", "this order was cancelled")
-	}
-	if !s.paymentChoices(ctx, tenantID, cfg).offersCOD() {
-		return PublicStatus{}, errNoCOD
-	}
-	pay, ok := s.payments()
-	if ok && row.AttemptID != nil {
-		a, err := pay.CancelAttempt(ctx, tenantID, *row.AttemptID, "customer chose cash on delivery")
-		switch {
-		case err == nil:
-		case errors.Is(err, contracts.ErrPaymentNotCancellable) && contracts.PaymentStatusPaid(a.Status):
-			if err := s.confirmPaid(ctx, tenantID, eventOf(a)); err != nil {
-				return PublicStatus{}, err
-			}
-			return PublicStatus{}, errPaidOnce
-		case errors.Is(err, contracts.ErrPaymentNotCancellable), apperr.IsNotFound(err):
-			// already closed: nothing to stop
-		default:
-			return PublicStatus{}, err
-		}
-	}
-	orders, err := s.orders()
-	if err != nil {
-		return PublicStatus{}, err
-	}
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, found, err := s.st.onlineByOrder(ctx, tx, orderID, true)
-		if err != nil || !found {
-			return err
-		}
-		if cur.State == OnlineCOD {
-			return nil
-		}
-		if cur.State == OnlinePaid || cur.State == OnlineReview {
-			return errPaidOnce
-		}
-		tctx := db.WithTx(ctx, tx)
-		if cur.OwnReservation {
-			if err := s.retake(tctx, tx, tenantID, cur, s.holdTTL(ctx, tenantID, cfg)); err != nil {
-				return err
-			}
-		}
-		if _, err := orders.SetPaymentMethod(tctx, tenantID, orderID, PayCOD, "customer chose cash on delivery after the online payment"); err != nil {
-			return err
-		}
-		if err := s.pin(tctx, tx, tenantID, cur); err != nil {
-			return err
-		}
-		if _, err := orders.Transition(tctx, tenantID, orderID, contracts.StatusPendingVerification, "customer chose cash on delivery"); err != nil {
-			return err
-		}
-		now := s.now()
-		cur.State, cur.ConfirmedAt = OnlineCOD, &now
-		if err := s.st.updateOnline(ctx, tx, &cur, now); err != nil {
-			return err
-		}
-		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "checkout.online_payment.cod_fallback", Resource: "checkout.online_payment",
-			ResourceID: cur.ID.String(), After: map[string]any{"order_id": orderID, "attempts": cur.AttemptNo}, At: now})
-	})
-	if err != nil {
-		return PublicStatus{}, err
-	}
-	return s.statusFor(ctx, tenantID, orderID, cfg)
-}
-
-// eventOf turns an attempt into the payload confirmPaid needs (a capture that won a race with a cancellation).
-func eventOf(a contracts.PaymentAttempt) contracts.PaymentEvent {
-	return contracts.PaymentEvent{AttemptID: a.ID, Number: a.Number, Purpose: a.Purpose, RefType: a.RefType, RefID: a.RefID, Provider: a.Provider,
-		Mode: a.Mode, Status: a.Status, Amount: a.Amount, AmountCaptured: a.AmountCaptured, AmountRefunded: a.AmountRefunded}
 }
 
 // --- helpers --------------------------------------------------------------------------------------------------

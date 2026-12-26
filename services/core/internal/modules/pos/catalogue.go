@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -108,12 +109,10 @@ func decodeCursor(s string) (feedCursor, error) {
 }
 
 func (s *service) catalogue(ctx context.Context, tenantID, registerID uuid.UUID, since *time.Time, cursor string, limit int) (Catalogue, error) {
-	var reg Register
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		reg, err = s.st.getRegister(ctx, tx, registerID, false)
-		return err
-	}); err != nil {
+	reg, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Register, error) {
+		return s.st.getRegister(ctx, tx, registerID, false)
+	})
+	if err != nil {
 		return Catalogue{}, err
 	}
 	if err := httpx.BranchScopeFrom(ctx).Check(reg.BranchID); err != nil {

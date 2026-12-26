@@ -3,7 +3,6 @@ package payments_test
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -12,13 +11,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -91,24 +87,7 @@ func (f *fakeBkashMismatch) count() int {
 func newMismatchHarness(t *testing.T) (*harness, *fakeBkashMismatch, uuid.UUID) {
 	t.Helper()
 	fake := &fakeBkashMismatch{amount: "450.00"}
-	srv := httptest.NewTLSServer(fake) // the endpoint override must be https (operator-only base_url)
-	t.Cleanup(srv.Close)
-	mod := payments.New().(*payments.Module)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log,
-		HTTP: srv.Client()})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	h := wire(t, env, mod)
-	bd := h.tenant(t, "BD")
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
-		"app_key": "app-key-mismatch", "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL,
-		"mode": "test"}}}, "ops"); err != nil {
-		t.Fatal(err)
-	}
-	h.enable(t, bd, "bkash")
+	h, bd := newBkashTestHarness(t, fake, "app-key-mismatch")
 	return h, fake, bd
 }
 

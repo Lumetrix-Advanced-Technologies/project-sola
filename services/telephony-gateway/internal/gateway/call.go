@@ -7,7 +7,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,7 +41,6 @@ type run struct {
 	maxDur     time.Duration
 	events     chan ari.Event
 	originated atomic.Bool
-	closeOnce  sync.Once
 	done       chan struct{}
 
 	prompts  map[string]prompt

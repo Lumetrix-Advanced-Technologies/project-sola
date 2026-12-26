@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -390,5 +389,3 @@ func accountsFor(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, codes ...s
 }
 
 func ptr[T any](v T) *T { return &v }
-
-func itoa(n int64) string { return strconv.FormatInt(n, 10) }

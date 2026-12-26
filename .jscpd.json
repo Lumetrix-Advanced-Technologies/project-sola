@@ -1,0 +1,14 @@
+{
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/.venv/**",
+    "**/*.generated.ts",
+    "**/testdata/**",
+    "**/tests/data/**",
+    "**/api-surface.txt",
+    "**/api-requests.txt"
+  ],
+  "reporters": ["console"],
+  "absolute": false
+}

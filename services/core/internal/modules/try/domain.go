@@ -36,14 +36,17 @@ const (
 	FlagFaceAR   = "try.face_ar"   // face / ear / wrist try-on overlays are served to customers (horizon)
 )
 
+// AssetKind is one of the asset kinds below.
+type AssetKind = string
+
 // Asset kinds.
 const (
-	KindGLB          = "glb"
-	KindUSDZ         = "usdz"
-	KindImage360     = "image360"
-	KindFaceOverlay  = "face_overlay"
-	KindWristOverlay = "wrist_overlay"
-	KindEarOverlay   = "ear_overlay"
+	KindGLB          AssetKind = "glb"
+	KindUSDZ         AssetKind = "usdz"
+	KindImage360     AssetKind = "image360"
+	KindFaceOverlay  AssetKind = "face_overlay"
+	KindWristOverlay AssetKind = "wrist_overlay"
+	KindEarOverlay   AssetKind = "ear_overlay"
 )
 
 // Kinds lists every asset kind in display order.
@@ -65,24 +68,30 @@ func IsOverlayKind(k string) bool {
 	return k == KindFaceOverlay || k == KindWristOverlay || k == KindEarOverlay
 }
 
+// AssetStatus is one of the asset statuses below.
+type AssetStatus = string
+
 // Asset statuses.
 const (
-	StatusReady      = "ready"
-	StatusProcessing = "processing"
-	StatusFailed     = "failed"
+	StatusReady      AssetStatus = "ready"
+	StatusProcessing AssetStatus = "processing"
+	StatusFailed     AssetStatus = "failed"
 )
 
 // Statuses lists every asset status.
 var Statuses = []string{StatusReady, StatusProcessing, StatusFailed}
 
+// VisitEventType is one of the constants below.
+type VisitEventType = string
+
 // Session event types accepted by the public events endpoint. view, ar_launch, rotate and cta_click are the
 // spec; heartbeat is an additive type that only refreshes the visit duration.
 const (
-	EvView      = "view"
-	EvARLaunch  = "ar_launch"
-	EvRotate    = "rotate"
-	EvCTAClick  = "cta_click"
-	EvHeartbeat = "heartbeat"
+	EvView      VisitEventType = "view"
+	EvARLaunch  VisitEventType = "ar_launch"
+	EvRotate    VisitEventType = "rotate"
+	EvCTAClick  VisitEventType = "cta_click"
+	EvHeartbeat VisitEventType = "heartbeat"
 )
 
 // EventTypes lists the accepted event types.
@@ -95,19 +104,25 @@ const (
 	LinkRevoked = "revoked"
 )
 
+// OsName is one of the constants below.
+type OsName = string
+
+// DeviceClass is one of the device classes and operating systems recorded on a session below.
+type DeviceClass = string
+
 // Device classes and operating systems recorded on a session.
 const (
-	DeviceMobile  = "mobile"
-	DeviceTablet  = "tablet"
-	DeviceDesktop = "desktop"
-	DeviceUnknown = "unknown"
+	DeviceMobile  DeviceClass = "mobile"
+	DeviceTablet  DeviceClass = "tablet"
+	DeviceDesktop DeviceClass = "desktop"
+	DeviceUnknown DeviceClass = "unknown"
 
-	OSiOS     = "ios"
-	OSAndroid = "android"
-	OSWindows = "windows"
-	OSMacOS   = "macos"
-	OSLinux   = "linux"
-	OSOther   = "other"
+	OSiOS     OsName = "ios"
+	OSAndroid OsName = "android"
+	OSWindows OsName = "windows"
+	OSMacOS   OsName = "macos"
+	OSLinux   OsName = "linux"
+	OSOther   OsName = "other"
 )
 
 // Input and size limits that are not tunable (they bound abuse of the data model itself).
@@ -165,13 +180,13 @@ func (v Vec3) valid(limit float64) bool {
 // AssetMetadata is the placement hint stored with an asset (spec: {anchor, scale, offset, rotation}). The
 // set of keys is closed: unknown keys are rejected so the document stays a stable contract with the viewer.
 type AssetMetadata struct {
-	Anchor   string   `json:"anchor,omitempty"`   // where the asset attaches (see anchorsByKind)
-	Scale    *float64 `json:"scale,omitempty"`    // uniform scale factor, 0.01 .. 100
-	Offset   *Vec3    `json:"offset,omitempty"`   // metres from the anchor, each axis -10 .. 10
-	Rotation *Vec3    `json:"rotation,omitempty"` // degrees, each axis -360 .. 360
-	Frames   int      `json:"frames,omitempty"`   // image360: number of frames when the image is a spin strip
-	ARScale  string   `json:"ar_scale,omitempty"` // glb / usdz: "auto" (resizable in AR) or "fixed" (true size)
-	Credit   string   `json:"credit,omitempty"`   // attribution line (e.g. a CC-BY model)
+	Anchor   string   `json:"anchor,omitempty"`                         // where the asset attaches (see anchorsByKind)
+	Scale    *float64 `json:"scale,omitempty"`                          // uniform scale factor, 0.01 .. 100
+	Offset   *Vec3    `json:"offset,omitempty"`                         // metres from the anchor, each axis -10 .. 10
+	Rotation *Vec3    `json:"rotation,omitempty"`                       // degrees, each axis -360 .. 360
+	Frames   int      `json:"frames,omitempty"`                         // image360: number of frames when the image is a spin strip
+	ARScale  string   `json:"ar_scale,omitempty" ts:"'auto' | 'fixed'"` // glb / usdz: "auto" (resizable in AR) or "fixed" (true size)
+	Credit   string   `json:"credit,omitempty"`                         // attribution line (e.g. a CC-BY model)
 	License  string   `json:"license,omitempty"`
 	Source   string   `json:"source,omitempty"` // where the model came from (free text, e.g. "khronos-sample-assets")
 	Note     string   `json:"note,omitempty"`
@@ -252,12 +267,12 @@ func (m AssetMetadata) Validate(kind string) []apperr.FieldError {
 type Asset struct {
 	ID           uuid.UUID     `json:"id"`
 	ProductID    uuid.UUID     `json:"product_id"`
-	Kind         string        `json:"kind"`
+	Kind         AssetKind     `json:"kind"`
 	Name         string        `json:"name"`
 	URL          string        `json:"url"`
 	PosterURL    *string       `json:"poster_url"`
 	Metadata     AssetMetadata `json:"metadata"`
-	Status       string        `json:"status"`
+	Status       AssetStatus   `json:"status"`
 	StatusReason string        `json:"status_reason"`
 	SizeBytes    *int64        `json:"size_bytes"`
 	ContentType  string        `json:"content_type"`
@@ -271,11 +286,11 @@ type Asset struct {
 
 // AssetInput is the body of POST /v1/try/assets.
 type AssetInput struct {
-	ProductID uuid.UUID     `json:"product_id"`
-	Kind      string        `json:"kind"`
+	ProductID uuid.UUID     `json:"product_id" ts:"!"`
+	Kind      AssetKind     `json:"kind" ts:"!"`
 	Name      string        `json:"name"`
-	URL       string        `json:"url"`
-	PosterURL *string       `json:"poster_url"`
+	URL       string        `json:"url" ts:"!"`
+	PosterURL *string       `json:"poster_url" ts:"null"`
 	Metadata  AssetMetadata `json:"metadata"`
 	Position  *int          `json:"position"`
 }
@@ -468,8 +483,8 @@ type ShareLink struct {
 	ProductID     uuid.UUID  `json:"product_id"`
 	ContactID     *uuid.UUID `json:"contact_id"`
 	Label         string     `json:"label"`
-	Channel       string     `json:"channel"`
-	State         string     `json:"state"`
+	Channel       string     `json:"channel" ts:"LinkChannel | (string & {})"`
+	State         string     `json:"state" ts:"LinkState"`
 	ExpiresAt     time.Time  `json:"expires_at"`
 	RevokedAt     *time.Time `json:"revoked_at"`
 	RevokedReason string     `json:"revoked_reason,omitempty"`
@@ -503,40 +518,40 @@ func (l ShareLink) StateAt(now time.Time) string {
 
 // ShareLinkInput is the body of POST /v1/try/share-links.
 type ShareLinkInput struct {
-	ProductID uuid.UUID  `json:"product_id"`
-	ContactID *uuid.UUID `json:"contact_id"`
+	ProductID uuid.UUID  `json:"product_id" ts:"!"`
+	ContactID *uuid.UUID `json:"contact_id" ts:"null"`
 	TTLHours  *int       `json:"ttl_hours"`
 	Label     string     `json:"label"`
-	Channel   string     `json:"channel"`
+	Channel   string     `json:"channel" ts:"'instagram' | 'live_stream' | 'manual' | 'messenger' | 'pos' | 'web' | 'whatsapp'"`
 }
 
 // ---- sessions ----------------------------------------------------------------------------------------------
 
 // Session is one viewing visit of a share link.
 type Session struct {
-	ID          uuid.UUID  `json:"id"`
-	LinkID      uuid.UUID  `json:"link_id"`
-	ProductID   uuid.UUID  `json:"product_id"`
-	ContactID   *uuid.UUID `json:"contact_id,omitempty"` // of the link (staff views only)
-	StartedAt   time.Time  `json:"started_at"`
-	LastEventAt time.Time  `json:"last_event_at"`
-	DurationMS  int        `json:"duration_ms"`
-	ARLaunched  bool       `json:"ar_launched"`
-	ARLaunches  int        `json:"ar_launches"`
-	Rotations   int        `json:"rotations"`
-	CTAClicked  bool       `json:"cta_clicked"`
-	CTAClicks   int        `json:"cta_clicks"`
-	Converted   bool       `json:"converted"`
-	ConvertedAt *time.Time `json:"converted_at"`
-	Device      string     `json:"device"`
-	OS          string     `json:"os"`
+	ID          uuid.UUID   `json:"id"`
+	LinkID      uuid.UUID   `json:"link_id"`
+	ProductID   uuid.UUID   `json:"product_id"`
+	ContactID   *uuid.UUID  `json:"contact_id,omitempty" ts:"null"` // of the link (staff views only)
+	StartedAt   time.Time   `json:"started_at"`
+	LastEventAt time.Time   `json:"last_event_at"`
+	DurationMS  int         `json:"duration_ms"`
+	ARLaunched  bool        `json:"ar_launched"`
+	ARLaunches  int         `json:"ar_launches"`
+	Rotations   int         `json:"rotations"`
+	CTAClicked  bool        `json:"cta_clicked"`
+	CTAClicks   int         `json:"cta_clicks"`
+	Converted   bool        `json:"converted"`
+	ConvertedAt *time.Time  `json:"converted_at"`
+	Device      DeviceClass `json:"device"`
+	OS          OsName      `json:"os"`
 }
 
 // EventInput is the body of POST /public/v1/try/experiences/{token}/events.
 type EventInput struct {
-	Type       string     `json:"type"`
-	DurationMS *int64     `json:"duration_ms"`
-	SessionID  *uuid.UUID `json:"session_id"`
+	Type       VisitEventType `json:"type" ts:"!"`
+	DurationMS *int64         `json:"duration_ms"`
+	SessionID  *uuid.UUID     `json:"session_id"`
 }
 
 // Validate checks the event shape.

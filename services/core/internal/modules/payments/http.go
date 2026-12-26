@@ -56,7 +56,12 @@ func (m *Module) listProviders(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	v, err := m.svc.providerViews(r.Context(), tid)
+	return m.providers(w, r.Context(), tid)
+}
+
+// providers answers the provider list: {"data": [...], "simulated"}.
+func (m *Module) providers(w http.ResponseWriter, ctx context.Context, tid uuid.UUID) error {
+	v, err := m.svc.providerViews(ctx, tid)
 	if err != nil {
 		return err
 	}
@@ -72,76 +77,32 @@ func (m *Module) setProvider(enable bool) httpx.HandlerFunc {
 		if err := m.svc.SetProviderEnabled(r.Context(), tid, chi.URLParam(r, "name"), enable, actorOf(r.Context())); err != nil {
 			return err
 		}
-		v, err := m.svc.providerViews(r.Context(), tid)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, map[string]any{"data": v, "simulated": m.svc.d.Integr.Simulated()})
+		return m.providers(w, r.Context(), tid)
 	}
 }
 
 func (m *Module) connectStripe(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	res, err := m.svc.ConnectStripe(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Call(w, r, m.svc.ConnectStripe)
 }
 
 func (m *Module) disconnectStripe(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	p, err := m.svc.DisconnectStripe(r.Context(), tid, "disconnected by the merchant")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Call(w, r, func(ctx context.Context, tid uuid.UUID) (ProviderAccount, error) {
+		return m.svc.DisconnectStripe(ctx, tid, "disconnected by the merchant")
+	})
 }
 
 func (m *Module) stripeStatus(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	p, err := m.svc.RefreshStripe(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Call(w, r, m.svc.RefreshStripe)
 }
 
 func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.settingsView(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Call(w, r, m.svc.settingsView)
 }
 
 func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var patch map[string]any
-	if err := httpx.Decode(r, &patch); err != nil {
-		return err
-	}
-	v, err := m.svc.UpdateSettings(r.Context(), tid, patch, actorOf(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Apply(w, r, http.StatusOK, func(ctx context.Context, tid uuid.UUID, patch map[string]any) (SettingsView, error) {
+		return m.svc.UpdateSettings(ctx, tid, patch, actorOf(ctx))
+	})
 }
 
 // --- attempts -------------------------------------------------------------------------------------------------------
@@ -170,12 +131,7 @@ func (m *Module) listAttempts(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after pageCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
+	limit, after, err := httpx.PageAfter[pageCursor](r)
 	if err != nil {
 		return err
 	}
@@ -193,18 +149,12 @@ func (m *Module) listAttempts(w http.ResponseWriter, r *http.Request) error {
 	if f.To, err = parseTimeParam(r, "to"); err != nil {
 		return err
 	}
-	var ac *pageCursor
-	if has {
-		ac = &after
-	}
 	var rows []Attempt
-	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		rows, err = listAttempts(r.Context(), tx, f, ac, limit+1)
+	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
+		rows, err = listAttempts(r.Context(), tx, f, after, limit+1)
 		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(a Attempt) any { return pageCursor{At: a.CreatedAt, ID: a.ID} }))
+	})
+	return httpx.ReplyPage(w, rows, limit, err, func(a Attempt) pageCursor { return pageCursor{At: a.CreatedAt, ID: a.ID} })
 }
 
 // AttemptDetail is one attempt with its refunds, disputes and webhook trail.
@@ -252,19 +202,7 @@ func (m *Module) detail(ctx context.Context, tid, id uuid.UUID) (AttemptDetail, 
 }
 
 func (m *Module) getAttempt(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	d, err := m.detail(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, d)
+	return httpx.CallID(w, r, m.detail)
 }
 
 // createAttempt opens a payment for a sales order from the console ("send a payment link"). The amount is
@@ -338,66 +276,40 @@ func (m *Module) createAttempt(w http.ResponseWriter, r *http.Request) error {
 	a, err := m.svc.CreatePayment(ctx, tid, contracts.PaymentRequest{Purpose: in.Purpose, RefType: in.RefType, RefID: in.RefID,
 		Amount: due, Description: desc, Customer: contracts.PaymentCustomer{Name: o.Customer.Name, Phone: o.Customer.Phone, Email: o.Customer.Email},
 		ReturnURL: in.ReturnURL, CancelURL: in.CancelURL, Provider: in.Provider, IdempotencyKey: "api:" + truncate(key, 190)}, actorOf(ctx))
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, a)
+	return httpx.ReplyStatus(w, http.StatusCreated, a, err)
 }
 
 func (m *Module) cancelAttempt(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	a, err := m.svc.CancelAttempt(r.Context(), tid, id, in.Reason)
-	if err != nil {
+	if err := httpx.DecodeOptional(r, &in); err != nil {
 		return err
 	}
-	return httpx.OK(w, a)
+	a, err := m.svc.CancelAttempt(r.Context(), tid, id, in.Reason)
+	return httpx.Reply(w, a, err)
 }
 
 func (m *Module) syncAttempt(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
-	if err != nil {
-		return err
-	}
-	a, err := m.svc.GetAttempt(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	if _, err := m.svc.syncAttempt(r.Context(), tid, a); err != nil {
-		return err
-	}
-	d, err := m.detail(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, d)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (AttemptDetail, error) {
+		a, err := m.svc.GetAttempt(ctx, tid, id)
+		if err != nil {
+			return AttemptDetail{}, err
+		}
+		if _, err := m.svc.syncAttempt(ctx, tid, a); err != nil {
+			return AttemptDetail{}, err
+		}
+		return m.detail(ctx, tid, id)
+	})
 }
 
 func (m *Module) refundAttempt(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	tid, err := httpx.TenantID(ctx)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -405,10 +317,8 @@ func (m *Module) refundAttempt(w http.ResponseWriter, r *http.Request) error {
 		Amount *money.Amount `json:"amount"` // nil = everything still refundable
 		Reason string        `json:"reason"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
+	if err := httpx.DecodeOptional(r, &in); err != nil {
+		return err
 	}
 	amount := money.Amount{}
 	if in.Amount != nil {
@@ -437,12 +347,7 @@ func (m *Module) refundAttempt(w http.ResponseWriter, r *http.Request) error {
 // confirmManualRefund answers POST /v1/payments/refunds/{id}/confirm {external_ref, note}: the merchant made the
 // pending manual refund in the provider's merchant panel (Nagad).
 func (m *Module) confirmManualRefund(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	tid, err := httpx.TenantID(ctx)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -453,37 +358,24 @@ func (m *Module) confirmManualRefund(w http.ResponseWriter, r *http.Request) err
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	ref, err := m.svc.ConfirmManualRefund(ctx, tid, id, in.ExternalRef, in.Note, actorOf(ctx))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, ref)
+	ref, err := m.svc.ConfirmManualRefund(r.Context(), tid, id, in.ExternalRef, in.Note, actorOf(r.Context()))
+	return httpx.Reply(w, ref, err)
 }
 
 // cancelManualRefund answers POST /v1/payments/refunds/{id}/cancel {reason}: the pending manual refund will not be made.
 func (m *Module) cancelManualRefund(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	tid, err := httpx.TenantID(ctx)
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	ref, err := m.svc.CancelManualRefund(ctx, tid, id, in.Reason, actorOf(ctx))
-	if err != nil {
+	if err := httpx.DecodeOptional(r, &in); err != nil {
 		return err
 	}
-	return httpx.OK(w, ref)
+	ref, err := m.svc.CancelManualRefund(r.Context(), tid, id, in.Reason, actorOf(r.Context()))
+	return httpx.Reply(w, ref, err)
 }
 
 // --- settlements, disputes, webhook events, stats ------------------------------------------------------------------
@@ -493,12 +385,7 @@ func (m *Module) listSettlements(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after pageCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
+	limit, after, err := httpx.PageAfter[pageCursor](r)
 	if err != nil {
 		return err
 	}
@@ -507,7 +394,7 @@ func (m *Module) listSettlements(w http.ResponseWriter, r *http.Request) error {
 	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
 		q := `SELECT ` + settlementCols + ` FROM payments.settlements WHERE ($1 = '' OR provider = $1)`
 		args := []any{provider}
-		if has {
+		if after != nil {
 			q += ` AND (coalesce(provider_created_at, recorded_at), id) < ($2, $3)`
 			args = append(args, after.At, after.ID)
 		}
@@ -527,24 +414,17 @@ func (m *Module) listSettlements(w http.ResponseWriter, r *http.Request) error {
 		}
 		return rs.Err()
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(s Settlement) any {
+	return httpx.ReplyPage(w, rows, limit, err, func(s Settlement) pageCursor {
 		at := s.RecordedAt
 		if s.ProviderCreatedAt != nil {
 			at = *s.ProviderCreatedAt
 		}
 		return pageCursor{At: at, ID: s.ID}
-	}))
+	})
 }
 
 func (m *Module) getSettlement(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -557,13 +437,10 @@ func (m *Module) getSettlement(w http.ResponseWriter, r *http.Request) error {
 		s.Lines, err = settlementLines(r.Context(), tx, id)
 		return err
 	})
-	if err != nil {
-		return err
-	}
 	if s.Lines == nil {
 		s.Lines = []SettlementLine{}
 	}
-	return httpx.OK(w, s)
+	return httpx.Reply(w, s, err)
 }
 
 func (m *Module) listDisputes(w http.ResponseWriter, r *http.Request) error {
@@ -580,10 +457,7 @@ func (m *Module) listDisputes(w http.ResponseWriter, r *http.Request) error {
 		rows, err = disputesOf(r.Context(), tx, nil, r.URL.Query().Get("status"), limit)
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[Dispute]{Data: rows})
+	return httpx.Reply(w, httpx.Page[Dispute]{Data: rows}, err)
 }
 
 func (m *Module) listWebhookEvents(w http.ResponseWriter, r *http.Request) error {
@@ -604,10 +478,7 @@ func (m *Module) listWebhookEvents(w http.ResponseWriter, r *http.Request) error
 		rows, err = listWebhookEvents(r.Context(), tx, attempt, limit)
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.Page[WebhookEvent]{Data: rows})
+	return httpx.Reply(w, httpx.Page[WebhookEvent]{Data: rows}, err)
 }
 
 func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
@@ -631,10 +502,7 @@ func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid range", apperr.Field("from", "invalid", "from must be before to"))
 	}
 	st, err := m.svc.Stats(r.Context(), tid, from, to)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.Reply(w, st, err)
 }
 
 func itoa(n int) string {

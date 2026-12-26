@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -69,12 +70,12 @@ func ActTiers() []string { return slices.Clone(actTiers) }
 // PolicyInput is PUT /v1/pilot/policies/{action}: the whole policy of the action for the workspace (branch_id null) or
 // one branch. A limit left out (or null) is none.
 type PolicyInput struct {
-	BranchID         *uuid.UUID  `json:"branch_id"`
-	Mode             string      `json:"mode"`
-	MaxAmountMinor   *int64      `json:"max_amount_minor"`
-	DailyCount       *int        `json:"daily_count"`
-	DailyAmountMinor *int64      `json:"daily_amount_minor"`
-	QuietHours       *QuietHours `json:"quiet_hours"`
+	BranchID         *uuid.UUID  `json:"branch_id" ts:"null"`
+	Mode             PilotMode   `json:"mode" ts:"!"`
+	MaxAmountMinor   *int64      `json:"max_amount_minor" ts:"null"`
+	DailyCount       *int        `json:"daily_count" ts:"null"`
+	DailyAmountMinor *int64      `json:"daily_amount_minor" ts:"null"`
+	QuietHours       *QuietHours `json:"quiet_hours" ts:"null"`
 	// OverrideDryRun: an owner switches the action to "act" before its seven dry-run days, with OverrideReason.
 	OverrideDryRun bool   `json:"override_dry_run"`
 	OverrideReason string `json:"override_reason"`
@@ -96,7 +97,7 @@ type PolicyView struct {
 	DryRunDays int  `json:"dry_run_days"`
 	ActReady   bool `json:"act_ready"`
 	// EffectiveMode is the mode it runs at: a branch's policy held to the workspace's (the lower of the two).
-	EffectiveMode string `json:"effective_mode"`
+	EffectiveMode PilotMode `json:"effective_mode"`
 	// CallerHeld: a branch's policy an owner or admin wrote, and the caller is branch-scoped: they may only make it
 	// stricter, never remove it.
 	CallerHeld bool `json:"caller_held"`
@@ -114,7 +115,7 @@ type PoliciesView struct {
 	DryRunDaysRequired int         `json:"dry_run_days_required"`
 	CanOverrideDryRun  bool        `json:"can_override_dry_run"` // the caller is an owner
 	Enabled            bool        `json:"enabled"`              // the flag pilot.enabled
-	BranchIDs          []uuid.UUID `json:"branch_ids"`           // the caller's branches (null: every branch)
+	BranchIDs          []uuid.UUID `json:"branch_ids" ts:"null"` // the caller's branches (null: every branch)
 	// Stopped: the open one-tap stop (task C7; null: not stopped). CanStop: the caller holds pilot.stop; CanRelease:
 	// the caller is an owner (who releases a stop).
 	Stopped    *Stop `json:"stopped"`
@@ -125,13 +126,9 @@ type PoliciesView struct {
 // --- reads -----------------------------------------------------------------------------------------------------
 
 func (s *service) policyRows(ctx context.Context, tenantID uuid.UUID) ([]Policy, error) {
-	var out []Policy
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.policies(ctx, tx, tenantID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Policy, error) {
+		return s.st.policies(ctx, tx, tenantID)
 	})
-	return out, err
 }
 
 // policyActions is the executor's gate (enabledActions): the catalogue codes with an executing policy anywhere.
@@ -241,36 +238,6 @@ func (s *service) listPolicies(ctx context.Context, tenantID uuid.UUID, p httpx.
 		}
 	}
 	return v, nil
-}
-
-// --- decide ----------------------------------------------------------------------------------------------------
-
-// decide applies the policy that governs action in branch (resolvePolicy) to one proposal (task C4 calls it; the
-// day's usage comes from its proposals: usage the whole workspace's, branchUsage the proposal's branch's, which a
-// branch policy's own limits count; ignored without a branch). It does not look at the flag pilot.enabled: the
-// runtime does not run while it is off, and the executor refuses anyway.
-func (s *service) decide(ctx context.Context, tenantID uuid.UUID, code string, branchID *uuid.UUID, amount *money.Amount,
-	usage, branchUsage Usage) (Decision, Policy, error) {
-	a, ok := ActionByCode(code)
-	if !ok {
-		return Decision{}, Policy{}, errUnknownAction(code)
-	}
-	cur, _, loc, err := s.workspace(ctx, tenantID)
-	if err != nil {
-		return Decision{}, Policy{}, err
-	}
-	rows, err := s.policyRows(ctx, tenantID)
-	if err != nil {
-		return Decision{}, Policy{}, err
-	}
-	pol := resolvePolicy(rows, code, branchID, cur)
-	env := Env{Loc: loc, Usage: usage, BranchUsage: branchUsage}
-	if m := pol.EffectiveMode(); m == ModeAct || m == ModeDryRun { // the modes whose outcome may be "act"
-		if env.ActEntitled, err = s.actEntitled(ctx, tenantID); err != nil {
-			return Decision{}, Policy{}, err
-		}
-	}
-	return pol.Decide(a, amount, s.d.Clock.Now(), env), pol, nil
 }
 
 // --- writes ----------------------------------------------------------------------------------------------------

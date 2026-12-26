@@ -1,11 +1,11 @@
 import { useId } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { identity, identityKeys } from '@owletly/sdk'
 import type { Subscription } from '@owletly/sdk/modules/billing'
 import { checkout, checkoutKeys, type CheckoutMeta } from '@owletly/sdk/modules/checkout'
-import { useOwletlyMutation, useOwletlyQuery, useSession } from '@owletly/sdk/react'
+import { useOwletlyMutation, useSession } from '@owletly/sdk/react'
 import { Switch } from '@owletly/ui'
+import { useMe } from '../../../lib/me'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 import { useSubscription } from '../../billing/lib/queries'
 import { canReadBilling } from '../../payments/lib/access'
@@ -22,7 +22,7 @@ export function isPaidPlan(sub: Pick<Subscription, 'status' | 'amount'> | undefi
 
 function usePaidPlan(): { paid: boolean | null; canSeePlans: boolean } {
   const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useMe()
   const canSeePlans = canReadBilling(me.data?.roles ?? session?.claims.roles, me.data?.permissions)
   const sub = useSubscription(canSeePlans)
   return { paid: canSeePlans ? isPaidPlan(sub.data) : null, canSeePlans }

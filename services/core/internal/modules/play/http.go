@@ -59,8 +59,6 @@ func detail(c Campaign) campaignDetail {
 	return campaignDetail{Campaign: c, Prizes: ps}
 }
 
-func tenantOf(r *http.Request) (uuid.UUID, error) { return httpx.TenantID(r.Context()) }
-
 // userOf returns the acting user id (nil for API keys).
 func userOf(r *http.Request) *uuid.UUID {
 	p, ok := httpx.PrincipalFrom(r.Context())
@@ -86,7 +84,7 @@ func (v Voucher) masked() Voucher {
 // ---- meta & overview ---------------------------------------------------------------------------
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -109,21 +107,13 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	o, err := m.svc.Overview(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, o)
+	return httpx.Call(w, r, m.svc.Overview)
 }
 
 // ---- campaigns ---------------------------------------------------------------------------------
 
 func (m *Module) listCampaigns(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -132,23 +122,15 @@ func (m *Module) listCampaigns(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	f := campaignFilter{Status: r.URL.Query().Get("status"), Kind: r.URL.Query().Get("kind")}
-	var after pageKey
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
+	if f.After, err = httpx.After[pageKey](cursor); err != nil {
 		return err
-	}
-	if has {
-		f.After = &after
 	}
 	rows, err := m.svc.ListCampaigns(r.Context(), tid, f, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(c Campaign) any { return pageKey{At: c.CreatedAt, ID: c.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(c Campaign) pageKey { return pageKey{At: c.CreatedAt, ID: c.ID} })
 }
 
 func (m *Module) createCampaign(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -157,26 +139,20 @@ func (m *Module) createCampaign(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := m.svc.CreateCampaign(r.Context(), tid, in, userOf(r))
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, detail(c))
+	return httpx.ReplyStatus(w, http.StatusCreated, detail(c), err)
 }
 
 func (m *Module) getCampaign(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	c, err := m.svc.GetCampaign(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, detail(c))
+	return httpx.Reply(w, detail(c), err)
 }
 
 func (m *Module) updateCampaign(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -185,47 +161,26 @@ func (m *Module) updateCampaign(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := m.svc.UpdateCampaign(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, detail(c))
+	return httpx.Reply(w, detail(c), err)
 }
 
 func (m *Module) deleteCampaign(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteCampaign(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeleteCampaign)
 }
 
 func (m *Module) transition(action string) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, id, err := tenantAndID(r, "id")
+		tid, id, err := httpx.TenantAndID(r)
 		if err != nil {
 			return err
 		}
 		c, err := m.svc.Transition(r.Context(), tid, id, action)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, detail(c))
+		return httpx.Reply(w, detail(c), err)
 	}
 }
 
 func (m *Module) campaignStats(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
-	if err != nil {
-		return err
-	}
-	st, err := m.svc.CampaignStats(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.CallID(w, r, m.svc.CampaignStats)
 }
 
 // maxTenantSimulationN caps the console's simulation (the ops action allows maxSimulationN): a read-only
@@ -235,7 +190,7 @@ const maxTenantSimulationN = 100000
 // simulateCampaign is POST /campaigns/{id}/simulate {n?, respect_limits?}: the same Monte-Carlo fairness
 // check as the ops action play.simulate_distribution, for the merchant's console. Writes nothing.
 func (m *Module) simulateCampaign(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -243,10 +198,8 @@ func (m *Module) simulateCampaign(w http.ResponseWriter, r *http.Request) error 
 		N             int  `json:"n"`
 		RespectLimits bool `json:"respect_limits"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
+	if err := httpx.DecodeOptional(r, &in); err != nil {
+		return err
 	}
 	if in.N == 0 {
 		in.N = 10000
@@ -255,53 +208,26 @@ func (m *Module) simulateCampaign(w http.ResponseWriter, r *http.Request) error 
 		return apperr.Invalid("validation failed", apperr.Field("n", "out_of_range", "n must be between 1 and 100000"))
 	}
 	res, err := m.svc.Simulate(r.Context(), tid, id, in.N, in.RespectLimits)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
-}
-
-func tenantAndID(r *http.Request, param string) (uuid.UUID, uuid.UUID, error) {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return uuid.Nil, uuid.Nil, err
-	}
-	id, err := httpx.URLParamUUID(r, param)
-	return tid, id, err
+	return httpx.Reply(w, res, err)
 }
 
 // ---- prizes ------------------------------------------------------------------------------------
 
 func (m *Module) listPrizes(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	ps, err := m.svc.ListPrizes(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": ps})
+	return httpx.Reply(w, httpx.ListOf(ps), err)
 }
 
 func (m *Module) addPrize(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
-	if err != nil {
-		return err
-	}
-	var in PrizeInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	p, err := m.svc.AddPrize(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, p)
+	return httpx.ApplyID(w, r, http.StatusCreated, m.svc.AddPrize)
 }
 
 func (m *Module) updatePrize(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -314,14 +240,11 @@ func (m *Module) updatePrize(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	p, err := m.svc.UpdatePrize(r.Context(), tid, id, pid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Reply(w, p, err)
 }
 
 func (m *Module) deletePrize(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -329,39 +252,28 @@ func (m *Module) deletePrize(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := m.svc.DeletePrize(r.Context(), tid, id, pid); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.DeletePrize(r.Context(), tid, id, pid))
 }
 
 // ---- links -------------------------------------------------------------------------------------
 
 func (m *Module) issueLink(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	var in IssueLinkInput
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	l, err := m.svc.IssueLink(r.Context(), tid, id, in, ViaAPI, userOf(r))
-	if err != nil {
+	if err := httpx.DecodeOptional(r, &in); err != nil {
 		return err
 	}
-	if l.Reused {
-		return httpx.OK(w, l)
-	}
-	return httpx.Created(w, l)
+	l, err := m.svc.IssueLink(r.Context(), tid, id, in, ViaAPI, userOf(r))
+	return httpx.ReplyStatus(w, httpx.CreatedUnless(l.Reused), l, err)
 }
 
 // ---- plays & vouchers --------------------------------------------------------------------------
 
 func (m *Module) listPlays(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -379,23 +291,15 @@ func (m *Module) listPlays(w http.ResponseWriter, r *http.Request) error {
 	if f.Outcome != "" && f.Outcome != OutcomeWin && f.Outcome != OutcomeNothing {
 		return apperr.Invalid("validation failed", apperr.Field("outcome", "invalid", "outcome must be win or nothing"))
 	}
-	var after pageKey
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
+	if f.After, err = httpx.After[pageKey](cursor); err != nil {
 		return err
-	}
-	if has {
-		f.After = &after
 	}
 	rows, err := m.svc.ListPlays(r.Context(), tid, f, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(p Play) any { return pageKey{At: p.PlayedAt, ID: p.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(p Play) pageKey { return pageKey{At: p.PlayedAt, ID: p.ID} })
 }
 
 func (m *Module) listVouchers(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
+	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
 		return err
 	}
@@ -414,69 +318,45 @@ func (m *Module) listVouchers(w http.ResponseWriter, r *http.Request) error {
 	if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
 		return err
 	}
-	var after pageKey
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
+	if f.After, err = httpx.After[pageKey](cursor); err != nil {
 		return err
-	}
-	if has {
-		f.After = &after
 	}
 	rows, err := m.svc.ListVouchers(r.Context(), tid, f, limit+1)
-	if err != nil {
-		return err
-	}
-	if !canSeeCodes(r) {
+	if err == nil && !canSeeCodes(r) {
 		for i := range rows {
 			rows[i] = rows[i].masked()
 		}
 	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(v Voucher) any { return pageKey{At: v.CreatedAt, ID: v.ID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(v Voucher) pageKey { return pageKey{At: v.CreatedAt, ID: v.ID} })
 }
 
 func (m *Module) getVoucher(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	v, err := m.svc.GetVoucherAdmin(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	if !canSeeCodes(r) {
+	if err == nil && !canSeeCodes(r) {
 		v = v.masked()
 	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) voidVoucher(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	v, err := m.svc.VoidVoucher(r.Context(), tid, id, in.Reason, userOf(r))
-	if err != nil {
+	if err := httpx.DecodeOptional(r, &in); err != nil {
 		return err
 	}
-	return httpx.OK(w, v)
+	v, err := m.svc.VoidVoucher(r.Context(), tid, id, in.Reason, userOf(r))
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) revokeLink(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := tenantAndID(r, "id")
-	if err != nil {
-		return err
-	}
-	l, err := m.svc.RevokeLink(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.CallID(w, r, m.svc.RevokeLink)
 }

@@ -3,10 +3,11 @@ import { OctagonAlert, Plus, Search, X } from 'lucide-react'
 import { books, booksKeys, type EntryListParams, type EntryState, type JournalEntry } from '@owletly/sdk/modules/books'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, DataTable, DateTime, EmptyState, Input, Money, Select, buttonClass, type Column } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { AccountSelect, DateRange } from '../components/controls'
 import { BooksPage, DocNumber, EntryStateBadge, FillCell, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate, isDateString } from '../lib/dates'
-import { useFilterParams, useSearchBox } from '../lib/hooks'
+import { useFilterParams, useSearchBox } from '../../../lib/hooks'
 import { JOURNAL_TYPE, SOURCE_TYPE_FILTERS, createdByLabel, sourceTypeLabel, words } from '../lib/labels'
 import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice } from '../lib/problem'
@@ -233,9 +234,7 @@ export function Component() {
           loading={list.isPending}
           getRowId={(e) => e.id}
           onRowClick={(e) => navigate(`/books/entries/${e.id}`)}
-          hasMore={list.hasMore}
-          onLoadMore={list.loadMore}
-          loadingMore={list.loadingMore}
+          {...pagingProps(list)}
           caption="Journal entries"
           empty={
             filtered ? (

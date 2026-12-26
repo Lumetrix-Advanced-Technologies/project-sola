@@ -1,12 +1,28 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { BellRing, CircleCheck, MoreHorizontal, Pencil, Plus, Play, Trash2 } from 'lucide-react'
+import { BellRing, CircleCheck, Pencil, Plus, Play, Trash2 } from 'lucide-react'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type ReorderResult, type ReorderRule, type ReorderRuleInput, type ReorderRulePatch } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Card, ConfirmDialog, DataTable, DateTime, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Switch, formatDateTime, useToast, type Column } from '@owletly/ui'
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  DataTable,
+  DateTime,
+  Dialog,
+  EmptyState,
+  Field,
+  Input,
+  Select,
+  Switch,
+  formatDateTime,
+  useToast,
+  type Column,
+} from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
-import { Gate, ProductThumb } from '../components/bits'
+import { Gate, MoreMenu, ProductThumb } from '../components/bits'
 import { ProductPicker } from '../components/ProductPicker'
 import { VendorPicker, type VendorValue } from '../components/VendorPicker'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -292,18 +308,13 @@ export function Component() {
       cell: (r) =>
         canBuy ? (
           <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            <Menu
-              align="end"
+            <MoreMenu
+              label={`Actions for the ${index.byId.get(r.product_id)?.name ?? 'product'} rule`}
               width={160}
               items={[
                 { id: 'edit', label: 'Edit', icon: <Pencil />, onSelect: () => setEditing(r) },
                 { id: 'delete', label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => setDeleting(r) },
               ]}
-              trigger={(p) => (
-                <IconButton {...p} aria-label={`Actions for the ${index.byId.get(r.product_id)?.name ?? 'product'} rule`} size="sm">
-                  <MoreHorizontal />
-                </IconButton>
-              )}
             />
           </span>
         ) : null,

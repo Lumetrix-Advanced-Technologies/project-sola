@@ -113,10 +113,13 @@ func (s *service) scheduledChanges(ctx context.Context) (out []TaxRateChange, un
 	return out, undated, nil
 }
 
+// noticeSettings is the platform-wide setting of the advance notice (P2-11).
+type noticeSettings struct {
+	NoticeDays int `json:"tax_rate_change_notice_days" min:"1" max:"180" global:"true" default:"30" doc:"Owners are told this many days before a scheduled statutory rate change (tax_rate_overrides with effective_from) moves their tax codes and products (founders: automatic, with advance notice)."`
+}
+
 func (s *service) noticeDays(ctx context.Context) int {
-	var st struct {
-		NoticeDays int `json:"tax_rate_change_notice_days"`
-	}
+	var st noticeSettings
 	if err := s.d.Settings.Decode(ctx, uuid.Nil, ModuleID, &st); err != nil || st.NoticeDays <= 0 {
 		return defaultNoticeDays
 	}

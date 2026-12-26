@@ -2,7 +2,7 @@ import { RefreshCw } from 'lucide-react'
 import type { Health } from '@owletly/sdk/modules/ops'
 import { Card, CardBody, CardHeader, DateTime, IconButton, JsonViewer, KeyValue, StatusPill, Tooltip, type KeyValueItem } from '@owletly/ui'
 
-export interface HealthPanelProps {
+interface HealthPanelProps {
   health: Health | null | undefined
   /** When the health was read (for "checked 20 s ago"). */
   checkedAt?: Date | string | number

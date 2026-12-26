@@ -23,7 +23,7 @@ import {
 import { AccountDialog } from '../components/AccountDialog'
 import { BooksPage, Bn, CheckMark, GatedButton, Note } from '../components/ui'
 import { formatBizDate } from '../lib/dates'
-import { useFilterParams } from '../lib/hooks'
+import { useFilterParams } from '../../../lib/hooks'
 import { ACCOUNT_TYPE, ACCOUNT_TYPES, subtypeLabel } from '../lib/labels'
 import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice, problemMessage } from '../lib/problem'

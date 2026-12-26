@@ -88,7 +88,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermReturnManage, Description: "Create and process returns (receive, refund, reject)"},
 			{Key: PermSettings, Description: "Set how your shop charges shipping outside Bangladesh (flat rate, free-shipping threshold, pickup, countries)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagReturns, Description: "Customer returns (RMA) on delivered orders", Default: true},
 			{Key: FlagVouchers, Description: "Accept owlKEEPER Play voucher codes on orders (needs owlKEEPER Play)", Default: true},

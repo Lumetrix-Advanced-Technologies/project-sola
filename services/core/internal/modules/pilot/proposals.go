@@ -21,19 +21,22 @@ import (
 // The table is pilot.proposals (migration 0004); this file is its type, its reads and writes, and the list a person
 // reads on the console's Autopilot → Activity page.
 
+// PilotProposalStatus is one of the constants below.
+type PilotProposalStatus = string
+
 // Proposal statuses: where a proposal is. Every outcome is recorded on the row (never only in a log).
 const (
-	StatusQueued           = "queued"            // an "act": its job runs it now, or when the quiet hours end (not_before)
-	StatusExecuting        = "executing"         // the command call is under way, or was interrupted by a crash (resumed under the same key)
-	StatusExecuted         = "executed"          // the command answered 2xx
-	StatusFailed           = "failed"            // the command refused or failed (its answer is the error); never retried
-	StatusRefused          = "refused"           // a limit refused it, or the executor did before the call (the error says why)
-	StatusAwaitingApproval = "awaiting_approval" // "approve": a person decides (task C5)
-	StatusSuggested        = "suggested"         // "suggest": a person runs it themselves
-	StatusDryRun           = "dry_run"           // "dry_run": outcome is what would have happened; nothing ran
-	StatusSkipped          = "skipped"           // before it ran, the rule no longer applied or the policy no longer acted
-	StatusRejected         = "rejected"          // a person rejected its approval (task C5); nothing ran
-	StatusExpired          = "expired"           // nobody approved it in time (task C5); nothing ran
+	StatusQueued           PilotProposalStatus = "queued"            // an "act": its job runs it now, or when the quiet hours end (not_before)
+	StatusExecuting        PilotProposalStatus = "executing"         // the command call is under way, or was interrupted by a crash (resumed under the same key)
+	StatusExecuted         PilotProposalStatus = "executed"          // the command answered 2xx
+	StatusFailed           PilotProposalStatus = "failed"            // the command refused or failed (its answer is the error); never retried
+	StatusRefused          PilotProposalStatus = "refused"           // a limit refused it, or the executor did before the call (the error says why)
+	StatusAwaitingApproval PilotProposalStatus = "awaiting_approval" // "approve": a person decides (task C5)
+	StatusSuggested        PilotProposalStatus = "suggested"         // "suggest": a person runs it themselves
+	StatusDryRun           PilotProposalStatus = "dry_run"           // "dry_run": outcome is what would have happened; nothing ran
+	StatusSkipped          PilotProposalStatus = "skipped"           // before it ran, the rule no longer applied or the policy no longer acted
+	StatusRejected         PilotProposalStatus = "rejected"          // a person rejected its approval (task C5); nothing ran
+	StatusExpired          PilotProposalStatus = "expired"           // nobody approved it in time (task C5); nothing ran
 )
 
 // Reasons the runtime adds to a decision's (policy.go) on the proposal.
@@ -48,41 +51,41 @@ const (
 
 // Proposal is one row of pilot.proposals.
 type Proposal struct {
-	ID              uuid.UUID      `json:"id"`
-	Action          string         `json:"action"`
-	Title           string         `json:"title"`
-	MoneyOut        bool           `json:"money_out"`
-	Rule            string         `json:"rule"`
-	DedupeKey       string         `json:"dedupe_key"`
-	SourceEventID   uuid.UUID      `json:"source_event_id"`
-	SourceEventType string         `json:"source_event_type"`
-	Subject         string         `json:"subject"`
-	BranchID        *uuid.UUID     `json:"branch_id"`
-	Input           map[string]any `json:"input"`
-	AmountMinor     *int64         `json:"amount_minor"`
-	Currency        *string        `json:"currency"`
-	Status          string         `json:"status"`
-	Mode            string         `json:"mode"`    // the policy's mode when it was decided
-	Outcome         string         `json:"outcome"` // the decision: act, approve, suggest or refused (in dry run: what would have happened)
-	DryRun          bool           `json:"dry_run"`
+	ID              uuid.UUID            `json:"id"`
+	Action          string               `json:"action"`
+	Title           string               `json:"title"`
+	MoneyOut        bool                 `json:"money_out"`
+	Rule            string               `json:"rule"`
+	DedupeKey       string               `json:"dedupe_key"`
+	SourceEventID   uuid.UUID            `json:"source_event_id"`
+	SourceEventType string               `json:"source_event_type"`
+	Subject         string               `json:"subject"`
+	BranchID        *uuid.UUID           `json:"branch_id"`
+	Input           map[string]any       `json:"input"`
+	AmountMinor     *int64               `json:"amount_minor"`
+	Currency        *string              `json:"currency"`
+	Status          PilotProposalStatus  `json:"status"`
+	Mode            string               `json:"mode" ts:"'act' | 'approve' | 'dry_run' | 'suggest'"` // the policy's mode when it was decided
+	Outcome         PilotProposalOutcome `json:"outcome"`                                             // the decision: act, approve, suggest or refused (in dry run: what would have happened)
+	DryRun          bool                 `json:"dry_run"`
 	// WouldHave is a dry run's outcome (act, approve, suggest or refused: what it would have done; task C6's shadow
 	// log); empty for a live proposal.
-	WouldHave     string     `json:"would_have,omitempty"`
-	TwoStep       bool       `json:"two_step"`
-	Reasons       []string   `json:"reasons"`
-	NotBefore     *time.Time `json:"not_before,omitempty"`
-	PolicyID      *uuid.UUID `json:"policy_id,omitempty"`
-	PolicyVersion int        `json:"policy_version"`
-	AgentID       *uuid.UUID `json:"agent_id,omitempty"`
-	HTTPStatus    *int       `json:"http_status,omitempty"`
-	Replayed      bool       `json:"replayed"`
-	Error         *CallError `json:"error,omitempty"`
-	Attempts      int        `json:"attempts"`
-	StartedAt     *time.Time `json:"started_at,omitempty"`
-	ExecutedAt    *time.Time `json:"executed_at,omitempty"`
-	Version       int        `json:"version"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	WouldHave     PilotProposalOutcome `json:"would_have,omitempty"`
+	TwoStep       bool                 `json:"two_step"`
+	Reasons       []string             `json:"reasons" ts:"(PilotReason | (string & {}))[]"`
+	NotBefore     *time.Time           `json:"not_before,omitempty"`
+	PolicyID      *uuid.UUID           `json:"policy_id,omitempty"`
+	PolicyVersion int                  `json:"policy_version"`
+	AgentID       *uuid.UUID           `json:"agent_id,omitempty"`
+	HTTPStatus    *int                 `json:"http_status,omitempty"`
+	Replayed      bool                 `json:"replayed"`
+	Error         *CallError           `json:"error,omitempty"`
+	Attempts      int                  `json:"attempts"`
+	StartedAt     *time.Time           `json:"started_at,omitempty"`
+	ExecutedAt    *time.Time           `json:"executed_at,omitempty"`
+	Version       int                  `json:"version"`
+	CreatedAt     time.Time            `json:"created_at"`
+	UpdatedAt     time.Time            `json:"updated_at"`
 }
 
 const proposalCols = `id, action, rule, dedupe_key, source_event_id, source_event_type, subject, branch_id, input, amount_minor, currency,

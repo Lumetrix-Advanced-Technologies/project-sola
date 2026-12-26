@@ -10,7 +10,7 @@ import { isVoucherProblem, type FieldKey, type FormErrors } from './form'
  *    and load the page again (it then names the current versions, BUG-0600);
  *  - `banner`: anything else → one sentence above the button (price changed, stock, network, rate limit…).
  */
-export type SubmitFailure =
+type SubmitFailure =
   | { kind: 'fields'; errors: FormErrors }
   | { kind: 'voucher'; code: string; text: string }
   | { kind: 'consent'; errors: FormErrors }

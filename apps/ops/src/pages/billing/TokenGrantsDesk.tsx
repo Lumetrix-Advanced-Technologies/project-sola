@@ -17,7 +17,7 @@ const STATUS = [
   { value: 'rejected', label: 'Rejected' },
 ]
 
-export const grantsKey = (status: string) => ['ops', 'desk', 'token-grants', status] as const
+const grantsKey = (status: string) => ['ops', 'desk', 'token-grants', status] as const
 
 /**
  * Billing desk → Token grants (ADR-0027 §11): grants of free action tokens above the second-approver threshold wait

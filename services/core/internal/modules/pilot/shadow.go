@@ -36,11 +36,11 @@ type ShadowAction struct {
 	MoneyOut bool   `json:"money_out"`
 	// Mode is the workspace policy's mode now; DryRunDays its last dry run's whole days; ActReady: seven of them, or an
 	// owner's override on record.
-	Mode       string `json:"mode"`
-	DryRunDays int    `json:"dry_run_days"`
-	ActReady   bool   `json:"act_ready"`
+	Mode       PilotMode `json:"mode"`
+	DryRunDays int       `json:"dry_run_days"`
+	ActReady   bool      `json:"act_ready"`
 	// WouldHave: per outcome (act, approve, suggest, refused) what the dry run would have done.
-	WouldHave map[string]ShadowOutcome `json:"would_have"`
+	WouldHave map[string]ShadowOutcome `json:"would_have" ts:"{ act?: PilotShadowOutcome; approve?: PilotShadowOutcome; suggest?: PilotShadowOutcome; refused?: PilotShadowOutcome }"`
 	Total     int                      `json:"total"`
 }
 

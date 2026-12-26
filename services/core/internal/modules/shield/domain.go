@@ -144,65 +144,80 @@ const (
 	JobCalibration = "shield.calibration_snapshot"
 )
 
+// VerificationState is one of the verification states (fraud-scoring §10) below.
+type VerificationState = string
+
 // Verification states (fraud-scoring §10).
 const (
-	StAssessing       = "assessing"
-	StVoicePending    = "voice_pending"
-	StCalling         = "calling"
-	StRetryWait       = "retry_wait"
-	StExhausted       = "exhausted"
-	StAdvancePending  = "advance_pending"
-	StAwaitingPayment = "awaiting_payment"
-	StPaid            = "paid"
-	StExpired         = "expired"
-	StManualReview    = "manual_review"
-	StApproved        = "approved"
-	StRejected        = "rejected"
+	StAssessing       VerificationState = "assessing"
+	StVoicePending    VerificationState = "voice_pending"
+	StCalling         VerificationState = "calling"
+	StRetryWait       VerificationState = "retry_wait"
+	StExhausted       VerificationState = "exhausted"
+	StAdvancePending  VerificationState = "advance_pending"
+	StAwaitingPayment VerificationState = "awaiting_payment"
+	StPaid            VerificationState = "paid"
+	StExpired         VerificationState = "expired"
+	StManualReview    VerificationState = "manual_review"
+	StApproved        VerificationState = "approved"
+	StRejected        VerificationState = "rejected"
 )
 
 // openStates are verification states that still wait for something.
 var openStates = map[string]bool{StAssessing: true, StVoicePending: true, StCalling: true, StRetryWait: true,
 	StExhausted: true, StAdvancePending: true, StAwaitingPayment: true, StExpired: true, StManualReview: true}
 
+// CallStatus is one of the constants below.
+type CallStatus = string
+
 // Voice call statuses (shield.voice_calls.status).
 const (
-	CallQueued    = "queued"
-	CallRinging   = "ringing"
-	CallAnswered  = "answered" // answered but inconclusive
-	CallConfirmed = "confirmed"
-	CallDeclined  = "declined"
-	CallNoAnswer  = "no_answer"
-	CallFailed    = "failed"
+	CallQueued    CallStatus = "queued"
+	CallRinging   CallStatus = "ringing"
+	CallAnswered  CallStatus = "answered" // answered but inconclusive
+	CallConfirmed CallStatus = "confirmed"
+	CallDeclined  CallStatus = "declined"
+	CallNoAnswer  CallStatus = "no_answer"
+	CallFailed    CallStatus = "failed"
 )
+
+// AdvanceRail is one of the advance payment rails below.
+type AdvanceRail = string
 
 // Advance payment rails.
 const (
 	// RailPayments: the advance is collected through contracts.Payments (ADR-0021 step 4; every attempt created
 	// from 2026-12-02).
-	RailPayments = "payments"
+	RailPayments AdvanceRail = "payments"
 	// RailWallet is DEPRECATED: attempts created through the wallet kind before 2026-12-02. They finish on the legacy
 	// path (wallet callbacks, IPN, expiry pull, wallet refunds); no new attempt uses it. shield.migrate_advance_payments
 	// moves stragglers onto payments.
-	RailWallet = "wallet"
+	RailWallet AdvanceRail = "wallet"
 )
+
+// AdvanceStatus is one of the advance payment statuses below.
+type AdvanceStatus = string
 
 // Advance payment statuses.
 const (
-	PayInitiated = "initiated"
-	PayPaid      = "paid"
-	PayFailed    = "failed"
-	PayExpired   = "expired"
-	PayCancelled = "cancelled"
-	PayRefunded  = "refunded"
+	PayInitiated AdvanceStatus = "initiated"
+	PayPaid      AdvanceStatus = "paid"
+	PayFailed    AdvanceStatus = "failed"
+	PayExpired   AdvanceStatus = "expired"
+	PayCancelled AdvanceStatus = "cancelled"
+	PayRefunded  AdvanceStatus = "refunded"
 )
+
+// ShipmentStatus is one of the shipment statuses below.
+type ShipmentStatus = string
 
 // Shipment statuses.
 const (
-	ShipBooked    = "booked"
-	ShipInTransit = "in_transit"
-	ShipDelivered = "delivered"
-	ShipReturned  = "returned"
-	ShipCancelled = "cancelled"
+	ShipBooked    ShipmentStatus = "booked"
+	ShipInTransit ShipmentStatus = "in_transit"
+	ShipDelivered ShipmentStatus = "delivered"
+	ShipReturned  ShipmentStatus = "returned"
+	ShipCancelled ShipmentStatus = "cancelled"
 )
 
 // Outcomes (local and network ledgers).
@@ -220,21 +235,21 @@ type Assessment struct {
 	ID               uuid.UUID          `json:"id"`
 	OrderID          uuid.UUID          `json:"order_id"`
 	ContactID        *uuid.UUID         `json:"contact_id"`
-	Trigger          string             `json:"trigger"`
+	Trigger          string             `json:"trigger" ts:"AssessmentTrigger"`
 	ModelVersion     string             `json:"model_version"`
 	Score            int                `json:"score"`
 	Decision         contracts.Decision `json:"decision"`
-	DecisionBasis    string             `json:"decision_basis"`
+	DecisionBasis    string             `json:"decision_basis" ts:"DecisionBasis"`
 	Probability      float64            `json:"probability"`
 	Confidence       float64            `json:"confidence"`
 	Reasons          []contracts.Reason `json:"reasons"`
 	AdvanceFeeMinor  *int64             `json:"advance_fee_minor"`
 	AmountMinor      int64              `json:"amount_minor"`
 	Currency         string             `json:"currency"`
-	Inputs           json.RawMessage    `json:"inputs"`
+	Inputs           json.RawMessage    `json:"inputs" ts:"AssessmentInputs"`
 	SettingsHash     string             `json:"settings_hash"`
 	OverriddenBy     *string            `json:"overridden_by"`
-	OverrideDecision *string            `json:"override_decision"`
+	OverrideDecision *string            `json:"override_decision" ts:"'advance_fee' | 'auto_approve' | 'cancel' | 'voice_confirm' | null"`
 	OverrideReason   *string            `json:"override_reason"`
 	OverriddenAt     *time.Time         `json:"overridden_at"`
 	CreatedAt        time.Time          `json:"created_at"`
@@ -380,7 +395,7 @@ type Verification struct {
 	ContactID        *uuid.UUID         `json:"contact_id"`
 	AssessmentID     uuid.UUID          `json:"assessment_id"`
 	Decision         contracts.Decision `json:"decision"`
-	State            string             `json:"state"`
+	State            VerificationState  `json:"state"`
 	VoiceAttempts    int                `json:"voice_attempts"`
 	VoiceAttemptBase int                `json:"voice_attempt_base"`
 	NextAttemptAt    *time.Time         `json:"next_attempt_at"`
@@ -388,7 +403,7 @@ type Verification struct {
 	AdvanceDueAt     *time.Time         `json:"advance_due_at"`
 	AdvancePaidAt    *time.Time         `json:"advance_paid_at"`
 	OutcomeReason    *string            `json:"outcome_reason"`
-	LastVoiceResult  *string            `json:"last_voice_outcome"`
+	LastVoiceResult  *string            `json:"last_voice_outcome" ts:"'confirmed' | 'declined' | 'failed' | 'no_answer' | 'unclear' | null"`
 	Version          int                `json:"version"`
 	CreatedAt        time.Time          `json:"created_at"`
 	UpdatedAt        time.Time          `json:"updated_at"`
@@ -404,9 +419,9 @@ type VoiceCall struct {
 	Attempt        int             `json:"attempt"`
 	Provider       string          `json:"provider"`
 	ProviderCallID *string         `json:"provider_call_id"`
-	Status         string          `json:"status"`
+	Status         CallStatus      `json:"status"`
 	Outcome        *string         `json:"outcome"`
-	Script         json.RawMessage `json:"script"`
+	Script         json.RawMessage `json:"script" ts:"{ turns?: string[]; ssml?: string; language?: string }"`
 	DTMF           *string         `json:"dtmf"`
 	Transcript     *string         `json:"transcript"`
 	NewAddress     *string         `json:"new_address"`
@@ -426,60 +441,60 @@ type AdvancePayment struct {
 	OrderID        uuid.UUID `json:"order_id"`
 	Attempt        int       `json:"attempt"`
 	// Rail is RailPayments or RailWallet (deprecated). Added 2026-12-02.
-	Rail string `json:"rail"`
+	Rail AdvanceRail `json:"rail" ts:"?"`
 	// Provider is the payment provider (payments rail: the one the shopper chose, "" until then) or the wallet.
-	Provider string `json:"provider"`
+	Provider string `json:"provider" ts:"AdvanceProvider | ''"`
 	// PaymentAttemptID is the contracts.Payments attempt that holds (or last tried to collect) the money. Added 2026-12-02.
-	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id"`
+	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id" ts:"?"`
 	// RefundDueAt / RefundDueReason: the refund clock when the advance must go back to the shopper (DCOG 2021 ৩.৫.১;
 	// kb/legal/bangladesh-payments-and-bkash.md §5 A7–A11). Added 2026-12-02.
-	RefundDueAt       *time.Time `json:"refund_due_at"`
-	RefundDueReason   *string    `json:"refund_due_reason"`
-	AmountMinor       int64      `json:"amount_minor"`
-	Currency          string     `json:"currency"`
-	Mode              string     `json:"mode"`
-	ProviderPaymentID *string    `json:"provider_payment_id"`
-	PaymentURL        *string    `json:"payment_url"`
-	LinkURL           *string    `json:"link_url"`
-	LinkJTI           *uuid.UUID `json:"link_jti"`
-	Status            string     `json:"status"`
-	TrxID             *string    `json:"trx_id"`
-	FailureCode       *string    `json:"failure_code"`
-	PaidAmountMinor   *int64     `json:"paid_amount_minor"`
-	Unallocated       bool       `json:"unallocated"`
-	ExpiresAt         time.Time  `json:"expires_at"`
-	PaidAt            *time.Time `json:"paid_at"`
-	RefundedAt        *time.Time `json:"refunded_at"`
-	RefundRef         *string    `json:"refund_ref"`
-	NotifiedAt        *time.Time `json:"notified_at"`
-	RemindedAt        *time.Time `json:"reminded_at"`
-	ReturnURL         *string    `json:"-"`
-	RefundStartedAt   *time.Time `json:"-"`
+	RefundDueAt       *time.Time    `json:"refund_due_at" ts:"?"`
+	RefundDueReason   *string       `json:"refund_due_reason" ts:"?"`
+	AmountMinor       int64         `json:"amount_minor"`
+	Currency          string        `json:"currency"`
+	Mode              AdvanceMode   `json:"mode"`
+	ProviderPaymentID *string       `json:"provider_payment_id"`
+	PaymentURL        *string       `json:"payment_url"`
+	LinkURL           *string       `json:"link_url"`
+	LinkJTI           *uuid.UUID    `json:"link_jti"`
+	Status            AdvanceStatus `json:"status"`
+	TrxID             *string       `json:"trx_id"`
+	FailureCode       *string       `json:"failure_code"`
+	PaidAmountMinor   *int64        `json:"paid_amount_minor"`
+	Unallocated       bool          `json:"unallocated"`
+	ExpiresAt         time.Time     `json:"expires_at"`
+	PaidAt            *time.Time    `json:"paid_at"`
+	RefundedAt        *time.Time    `json:"refunded_at"`
+	RefundRef         *string       `json:"refund_ref"`
+	NotifiedAt        *time.Time    `json:"notified_at"`
+	RemindedAt        *time.Time    `json:"reminded_at"`
+	ReturnURL         *string       `json:"-"`
+	RefundStartedAt   *time.Time    `json:"-"`
 	// RefundedAmountMinor is what was refunded to the wallet (a refund may be partial).
-	RefundedAmountMinor *int64    `json:"refunded_amount_minor"`
+	RefundedAmountMinor *int64    `json:"refunded_amount_minor" ts:"?"`
 	CreatedAt           time.Time `json:"created_at"`
 	UpdatedAt           time.Time `json:"updated_at"`
 	// RefundMode is how this advance goes back to the shopper (rail payments, provider known): "api" (bKash: Owletly
 	// sends the refund) or "manual" (Nagad: the merchant refunds in the Nagad merchant panel, then confirms the pending
 	// manual refund under Payments with Nagad's reference). Response-only (not stored). Added 2026-12-02.
-	RefundMode string `json:"refund_mode,omitempty"`
+	RefundMode string `json:"refund_mode,omitempty" ts:"-"`
 	// ManualRefundID is the payments refund waiting for the merchant, on the answer of a refund request in manual
 	// mode (POST /v1/payments/refunds/{id}/confirm settles it). Response-only. Added 2026-12-02.
-	ManualRefundID *uuid.UUID `json:"manual_refund_id,omitempty"`
+	ManualRefundID *uuid.UUID `json:"manual_refund_id,omitempty" ts:"-"`
 	// RefundOutside says why the money still held can only go back to the shopper outside Owletly (RefundOutside*:
 	// no_online_payment, refund_window_closed, wallet_rest, no_refund_api): refund it from the provider's merchant panel,
 	// then record it (POST …/record-refund). Empty when Owletly refunds it or nothing is held. Response-only. Added
 	// 2026-12-18 (BUG-1021); on the wallet rail also Nagad and bKash past its window since 2026-12-19.
-	RefundOutside string `json:"refund_outside,omitempty"`
+	RefundOutside RefundOutside `json:"refund_outside,omitempty"`
 }
 
 // ShipmentEvent is one status step of a shipment.
 type ShipmentEvent struct {
-	Status        string    `json:"status"`
-	CourierStatus string    `json:"courier_status"`
-	At            time.Time `json:"at"`
-	Note          string    `json:"note,omitempty"`
-	Source        string    `json:"source"` // booking | webhook | poll | manual | seed
+	Status        ShipmentStatus `json:"status"`
+	CourierStatus string         `json:"courier_status"`
+	At            time.Time      `json:"at"`
+	Note          string         `json:"note,omitempty"`
+	Source        string         `json:"source" ts:"'booking' | 'manual' | 'poll' | 'seed' | 'webhook'"` // booking | webhook | poll | manual | seed
 }
 
 // Shipment is a courier parcel for an order.
@@ -487,11 +502,11 @@ type Shipment struct {
 	ID                uuid.UUID       `json:"id"`
 	OrderID           uuid.UUID       `json:"order_id"`
 	Attempt           int             `json:"attempt"`
-	Courier           string          `json:"courier"`
+	Courier           string          `json:"courier" ts:"CourierProvider"`
 	MerchantRef       string          `json:"merchant_ref"`
 	ConsignmentID     *string         `json:"consignment_id"`
 	TrackingCode      *string         `json:"tracking_code"`
-	Status            string          `json:"status"`
+	Status            ShipmentStatus  `json:"status"`
 	CourierStatus     *string         `json:"courier_status"`
 	CODAmountMinor    int64           `json:"cod_amount_minor"`
 	DeliveryFeeMinor  int64           `json:"delivery_fee_minor"`
@@ -500,10 +515,10 @@ type Shipment struct {
 	CODFeeMinor       *int64          `json:"cod_fee_minor"`
 	Currency          string          `json:"currency"`
 	Events            []ShipmentEvent `json:"events"`
-	ReturnReason      *string         `json:"return_reason"`
+	ReturnReason      *string         `json:"return_reason" ts:"'refused' | 'undeliverable' | null"`
 	SettlementID      *string         `json:"settlement_id"`
 	SettledAt         *time.Time      `json:"settled_at"`
-	Source            string          `json:"source"`
+	Source            string          `json:"source" ts:"'auto' | 'manual' | 'seed'"`
 	BookedBy          *string         `json:"booked_by"`
 	TrackFailures     int             `json:"track_failures"`
 	NeedsAttention    bool            `json:"needs_attention"`
@@ -522,9 +537,9 @@ type BlacklistReport struct {
 	ID          uuid.UUID  `json:"id"`
 	OrderID     *uuid.UUID `json:"order_id"`
 	ContactID   *uuid.UUID `json:"contact_id"`
-	ReasonCode  string     `json:"reason_code"`
+	ReasonCode  string     `json:"reason_code" ts:"BlacklistReasonCode"`
 	Note        *string    `json:"note"`
-	Status      string     `json:"status"` // active | withdrawn | rejected | expired
+	Status      string     `json:"status" ts:"ReportStatus"` // active | withdrawn | rejected | expired
 	Verified    bool       `json:"verified"`
 	VerifiedAt  *time.Time `json:"verified_at"`
 	VerifiedBy  *string    `json:"verified_by"`
@@ -535,11 +550,7 @@ type BlacklistReport struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-// Errors.
-var (
-	errVerificationNotFound = apperr.NotFound("verification", nil)
-	errNoRisk               = apperr.Unprocessable("phone_required", "the order has no valid customer phone to assess")
-)
+var errVerificationNotFound = apperr.NotFound("verification", nil)
 
 // callStatusFor maps a telephony transport status + outcome to a voice call status.
 func callStatusFor(status, outcome string) string {

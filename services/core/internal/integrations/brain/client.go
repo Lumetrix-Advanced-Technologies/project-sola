@@ -29,22 +29,25 @@ const (
 	LangMixed    = "mixed"
 )
 
+// Intent is one of the intents (closed set, contract §9) below.
+type Intent = string
+
 // Intents (closed set, contract §9).
 const (
-	IntentGreeting       = "greeting"
-	IntentProductInquiry = "product_inquiry"
-	IntentPriceInquiry   = "price_inquiry"
-	IntentAvailability   = "availability"
-	IntentOrderIntent    = "order_intent"
-	IntentProvidePhone   = "provide_phone"
-	IntentProvideAddress = "provide_address"
-	IntentConfirmOrder   = "confirm_order"
-	IntentCancelOrder    = "cancel_order"
-	IntentOrderStatus    = "order_status"
-	IntentComplaint      = "complaint"
-	IntentHumanHandoff   = "human_handoff"
-	IntentSmalltalk      = "smalltalk"
-	IntentUnknown        = "unknown"
+	IntentGreeting       Intent = "greeting"
+	IntentProductInquiry Intent = "product_inquiry"
+	IntentPriceInquiry   Intent = "price_inquiry"
+	IntentAvailability   Intent = "availability"
+	IntentOrderIntent    Intent = "order_intent"
+	IntentProvidePhone   Intent = "provide_phone"
+	IntentProvideAddress Intent = "provide_address"
+	IntentConfirmOrder   Intent = "confirm_order"
+	IntentCancelOrder    Intent = "cancel_order"
+	IntentOrderStatus    Intent = "order_status"
+	IntentComplaint      Intent = "complaint"
+	IntentHumanHandoff   Intent = "human_handoff"
+	IntentSmalltalk      Intent = "smalltalk"
+	IntentUnknown        Intent = "unknown"
 )
 
 // Providers reported in results.
@@ -270,15 +273,6 @@ const LiveDataHeader = "X-Owletly-Data"
 // when OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN was left on from the alpha.
 func WithLiveData(live bool) Option { return func(c *HTTPClient) { c.liveData = live } }
 
-// WithReplyTimeout overrides DefaultReplyTimeout for POST /v1/reply (<= 0 keeps the default).
-func WithReplyTimeout(d time.Duration) Option {
-	return func(c *HTTPClient) {
-		if d > 0 {
-			c.replyHTTP = &http.Client{Timeout: d}
-		}
-	}
-}
-
 // HTTPClient calls owletly-brain and falls back to heuristics on any error.
 type HTTPClient struct {
 	baseURL   string
@@ -295,8 +289,8 @@ type HTTPClient struct {
 }
 
 // New returns a client for baseURL ("" = heuristics only). timeout bounds
-// every call except POST /v1/reply (default 4s); replies use DefaultReplyTimeout
-// (or WithReplyTimeout), never less than timeout.
+// every call except POST /v1/reply (default 4s); replies use DefaultReplyTimeout,
+// never less than timeout.
 func New(baseURL string, timeout time.Duration, log *slog.Logger, opts ...Option) *HTTPClient {
 	if timeout <= 0 {
 		timeout = 4 * time.Second
@@ -361,11 +355,11 @@ func (c *HTTPClient) DataPolicy(ctx context.Context) (DataPolicy, error) {
 // a review that is accepted and valid (kb/runbooks/ai-models.md §4.6).
 type Deployment struct {
 	// AIProfile is OWLETLY_AI_PROFILE (deploy/ai/profiles, e.g. vps-16gb); "" = no local model (the 8 GB default).
-	AIProfile string `json:"ai_profile"`
+	AIProfile string `json:"ai_profile" ts:"?"`
 	// SelfHosted: the self-hosted model (llama.cpp on the private network) is a backend of the chain.
-	SelfHosted bool `json:"selfhosted"`
+	SelfHosted bool `json:"selfhosted" ts:"?"`
 	// ModelReview is nil when no review is committed for the profile.
-	ModelReview *ModelReview `json:"model_review"`
+	ModelReview *ModelReview `json:"model_review" ts:"?"`
 }
 
 // ModelReview is one committed review (services/brain/scorecards/<run>/REVIEW.md): never the rater's name.

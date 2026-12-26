@@ -107,16 +107,6 @@ var channelLimits = map[string]Limits{
 // ChannelLimits returns a channel's limits (ok = false for channels without listing copy, e.g. aliexpress sourcing).
 func ChannelLimits(channel string) (Limits, bool) { l, ok := channelLimits[channel]; return l, ok }
 
-// ListingChannels lists the channels the writer supports (sorted).
-func ListingChannels() []string {
-	out := make([]string, 0, len(channelLimits))
-	for k := range channelLimits {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // WriteListings implements ListingWriter: owletly-brain when reachable, LocalListings otherwise.
 func (c *HTTPClient) WriteListings(ctx context.Context, req ListingRequest) (ListingResult, error) {
 	if c.baseURL == "" {

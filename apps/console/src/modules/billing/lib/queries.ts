@@ -2,6 +2,7 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { billing, billingKeys, type BillingProvider, type Invoice, type ModulesInput, type Subscription } from '@owletly/sdk/modules/billing'
 import { useToast } from '@owletly/ui'
+import { useInvalidate } from '@owletly/ui/query'
 import { problemMessage } from '../../payments/lib/problem'
 import { payChoice, providerProblemText } from './pay'
 
@@ -25,10 +26,7 @@ export function useBillingRefunds(enabled = true) {
 }
 
 /** Refetch everything billing shows (after a plan change, payment return or dismissal). */
-export function useRefreshBilling() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: billingKeys.all })
-}
+export const useRefreshBilling = () => useInvalidate(billingKeys.all)
 
 /** Send the browser to a provider page (bKash, Stripe Checkout, the Stripe portal or the simulator's TEST page). */
 export function goTo(url: string) {

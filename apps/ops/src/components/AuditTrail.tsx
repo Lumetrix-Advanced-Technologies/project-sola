@@ -7,7 +7,7 @@ import { ProblemNotice } from './QueryState'
 import { auditedKey, useAuditedQuery } from '../lib/audited'
 import { useAccessReason } from '../lib/access'
 
-export interface AuditFilter {
+interface AuditFilter {
   /** One tenant's entries. This read is itself audited (ops.tenant_data.viewed) with the access reason. */
   tenant_id?: string
   resource?: string

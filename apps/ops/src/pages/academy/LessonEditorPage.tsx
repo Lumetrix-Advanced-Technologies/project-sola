@@ -14,24 +14,20 @@ import {
   DateTime,
   Dialog,
   Drawer,
-  EmptyState,
   Field,
   Input,
-  PageContainer,
   PageHeader,
   Select,
-  Skeleton,
   SuccessBurst,
   TabList,
   Tabs,
   Textarea,
   Tooltip,
-  buttonClass,
   cn,
   useToast,
 } from '@owletly/ui'
 import { Markdown } from '@owletly/ui/markdown'
-import { PageSkeleton, ProblemNotice } from '../../components/QueryState'
+import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import {
   DIFFICULTIES,
@@ -49,7 +45,7 @@ import {
 import { plural } from '../../lib/format'
 import { LessonPreview } from './LessonPreview'
 import { QuizBuilder } from './QuizBuilder'
-import { AcademyCrumbs, Bn, EDU_STYLE, ProductTag, StatusBadge, serverFieldErrors, useAcademyRefresh } from './parts'
+import { AcademyCrumbs, AcademyItemFrame, Bn, EDU_STYLE, ProductTag, StatusBadge, serverFieldErrors, useAcademyRefresh } from './parts'
 
 /**
  * The lesson editor: the lesson's facts (product, level, minutes, screens), its titles and summaries and the markdown
@@ -59,37 +55,10 @@ import { AcademyCrumbs, Bn, EDU_STYLE, ProductTag, StatusBadge, serverFieldError
 export function LessonEditorPage() {
   const { lid = '' } = useParams()
   const q = useOwletlyQuery(eduOpsKeys.lesson(lid), (c, { signal }) => eduOps.getLesson(c, lid, { signal }))
-  if (q.isError && q.error instanceof ProblemError && (q.error.status === 404 || q.error.status === 400)) {
-    return (
-      <PageContainer width="narrow">
-        <EmptyState
-          size="lg"
-          title="This lesson is not in the academy"
-          description="It may have been deleted."
-          action={
-            <Link to="/academy" className={buttonClass({ variant: 'primary' })}>
-              Back to the academy
-            </Link>
-          }
-        />
-      </PageContainer>
-    )
-  }
   return (
-    <PageContainer width="wide">
-      <div style={EDU_STYLE}>
-        {q.isPending ? (
-          <>
-            <PageHeader crumbs={<AcademyCrumbs>Lesson</AcademyCrumbs>} title={<Skeleton className="h-8 w-80" />} />
-            <PageSkeleton tiles={0} />
-          </>
-        ) : !q.data ? (
-          <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
-        ) : (
-          <Editor lesson={q.data} />
-        )}
-      </div>
-    </PageContainer>
+    <AcademyItemFrame q={q} crumb="Lesson" missing="This lesson is not in the academy" missingText="It may have been deleted." titleWidth="w-80">
+      {(lesson) => <Editor lesson={lesson} />}
+    </AcademyItemFrame>
   )
 }
 

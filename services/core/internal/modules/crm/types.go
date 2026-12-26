@@ -34,7 +34,7 @@ type Pipeline struct {
 
 // StageInput creates/edits a stage.
 type StageInput struct {
-	Name        string `json:"name"`
+	Name        string `json:"name" ts:"!"`
 	Probability int    `json:"probability"`
 	IsWon       bool   `json:"is_won"`
 	IsLost      bool   `json:"is_lost"`
@@ -77,7 +77,7 @@ func statusForStage(st Stage) DealStatus {
 // DealSource records where a deal came from (attribution).
 type DealSource struct {
 	Kind           string `json:"kind,omitempty"` // manual | conversation | ad | campaign | live | referral | import
-	Channel        string `json:"channel,omitempty"`
+	Channel        string `json:"channel,omitempty" ts:"'instagram' | 'live_stream' | 'manual' | 'messenger' | 'pos' | 'web' | 'whatsapp'"`
 	ConversationID string `json:"conversation_id,omitempty"`
 	AdID           string `json:"ad_id,omitempty"`
 	CampaignID     string `json:"campaign_id,omitempty"`
@@ -192,13 +192,13 @@ type Activity struct {
 
 // TimelineItem is one entry of a contact timeline (activity or system event).
 type TimelineItem struct {
-	Kind    string          `json:"kind"` // "activity" | "event"
+	Kind    string          `json:"kind" ts:"'activity' | 'event'"` // "activity" | "event"
 	ID      uuid.UUID       `json:"id"`
 	At      time.Time       `json:"at"`
 	Type    string          `json:"type"` // activity type, or event kind such as "order.delivered"
 	Title   string          `json:"title"`
 	Body    string          `json:"body,omitempty"`
-	Data    json.RawMessage `json:"data,omitempty"`
+	Data    json.RawMessage `json:"data,omitempty" ts:"Record<string, unknown>"`
 	DealID  *uuid.UUID      `json:"deal_id,omitempty"`
 	UserID  *uuid.UUID      `json:"user_id,omitempty"`
 	DueAt   *time.Time      `json:"due_at,omitempty"`

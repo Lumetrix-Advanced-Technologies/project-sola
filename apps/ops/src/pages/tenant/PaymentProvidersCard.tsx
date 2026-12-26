@@ -127,7 +127,7 @@ function Flag({ label, on }: { label: string; on: boolean }) {
  * what it keeps and withholds, why, who set it and when, with Override / Change / Clear. The choice offers only the
  * providers the country pack allows now (`allowed`); the payments module refuses anything else too.
  */
-export function OverrideSection({ t, ov }: { t: Pick<TenantDetail, 'id' | 'name'>; ov: OpsPaymentProviderOverride }) {
+function OverrideSection({ t, ov }: { t: Pick<TenantDetail, 'id' | 'name'>; ov: OpsPaymentProviderOverride }) {
   const can = useCan()
   const canRun = can('ops.action.run')
   const client = useOwletlyClient()

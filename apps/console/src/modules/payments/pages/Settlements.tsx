@@ -2,12 +2,13 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type Settlement, type SettlementLine } from '@owletly/sdk/modules/payments'
 import { DataTable, Drawer, EmptyState, Money, Skeleton, type Column } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { Fact, Mono } from '../components/bits'
 import { useWorkspace } from '../lib/access'
 import { humanize, providerLabel } from '../lib/labels'
 import { ProblemNotice } from '../lib/problem'
-import { availableProviders, useCursorList, useProviders } from '../lib/queries'
+import { availableProviders, useProviders } from '../lib/queries'
 import { When } from '../lib/time'
 
 /** Payouts from the provider to the merchant's bank, with fees; a row opens its balance lines. */
@@ -20,7 +21,7 @@ export function Component() {
   const withReports = offered.filter((p) => p.capabilities?.settlements)
   const withoutReports = offered.filter((p) => p.capabilities && !p.capabilities.settlements)
 
-  const list = useCursorList<Settlement>(paymentsKeys.settlements({ limit: 50 }), (c, cursor, signal) =>
+  const list = usePagedRows<Settlement>(paymentsKeys.settlements({ limit: 50 }), (c, cursor, signal) =>
     payments.listSettlements(c, { limit: 50, cursor: cursor ?? undefined }, { signal }),
   )
 
@@ -53,9 +54,7 @@ export function Component() {
         selectedId={settlementId}
         onRowClick={(r) => navigate(`/payments/settlements/${r.id}`)}
         caption="Settlements"
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           <EmptyState
             size="sm"

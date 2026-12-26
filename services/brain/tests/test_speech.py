@@ -435,12 +435,18 @@ def _passing_run(root: Path, tts_model: str, stt_model: str) -> None:
     """A committed speech evaluation of selfhosted TTS ``tts_model`` and STT ``stt_model`` that passed (the
     simulators' scores under the real providers' names, on the committed set)."""
     from owletly_brain import speech_eval as se
+    from owletly_brain import speech_set
 
     data = Path(__file__).parent / "data" / "speech_bn.jsonl"
-    sha = json.loads(se.manifest_path(data).read_text(encoding="utf-8"))["sha256"]
+    sha = json.loads(speech_set.manifest_path(data).read_text(encoding="utf-8"))["sha256"]
     report = asyncio.run(
         se.run_eval(
-            se.read_set(data), SimulatedTTS(), SimulatedSTT(), channel="phone", label="ok", set_sha256=sha
+            speech_set.read_set(data),
+            SimulatedTTS(),
+            SimulatedSTT(),
+            channel="phone",
+            label="ok",
+            set_sha256=sha,
         )
     )
     card = report.as_dict()

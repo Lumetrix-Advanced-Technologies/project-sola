@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
@@ -154,14 +155,6 @@ func (st store) embedCandidates(ctx context.Context, tx pgx.Tx, after uuid.UUID,
 	return collectProducts(rows)
 }
 
-// countEmbeddings returns (products eligible, products with an embedding of model).
-func (store) countEmbeddings(ctx context.Context, tx pgx.Tx, model string) (int, int, error) {
-	var total, have int
-	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM stock.products WHERE archived_at IS NULL AND parent_id IS NULL),
-		(SELECT count(*) FROM stock.product_embeddings WHERE embedding_model = $1)`, model).Scan(&total, &have)
-	return total, have, err
-}
-
 // searchHit is one scored search row.
 type searchHit struct {
 	ID       uuid.UUID
@@ -177,7 +170,10 @@ type searchHit struct {
 // Variants only match by exact code/SKU/barcode; everything else returns top-level products.
 // vec is passed as a nullable parameter (never ”::vector, which would fail at plan time).
 func (store) searchProducts(ctx context.Context, tx pgx.Tx, q string, vec *string, model string, w, minTrgm, minVec float64, limit int) ([]searchHit, error) {
-	rows, err := tx.Query(ctx, `WITH input AS (
+	return db.All(ctx, tx, func(row pgx.Row) (h searchHit, err error) {
+		err = row.Scan(&h.ID, &h.Trigram, &h.Vector, &h.HasVec, &h.Exact, &h.Combined)
+		return h, err
+	}, `WITH input AS (
 			SELECT $1::text AS q, translate(upper(regexp_replace($1::text, '[\s#]', '', 'g')), '০১২৩৪৫৬৭৮৯', '0123456789') AS code
 		), trg AS (
 			SELECT p.id,
@@ -202,19 +198,6 @@ func (store) searchProducts(ctx context.Context, tx pgx.Tx, q string, vec *strin
 		WHERE t.exact OR t.score >= $5::float8 OR (v.id IS NOT NULL AND v.score >= $6::float8)
 		ORDER BY combined DESC, t.score DESC, t.id
 		LIMIT $7`, q, vec, model, w, minTrgm, minVec, limit, escapeLike(q))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []searchHit
-	for rows.Next() {
-		var h searchHit
-		if err := rows.Scan(&h.ID, &h.Trigram, &h.Vector, &h.HasVec, &h.Exact, &h.Combined); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }
 
 // claimTick records the tenant's next tick at slot when no live chain exists (no row, or tick_next_at older
@@ -246,15 +229,6 @@ func (store) setTick(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, next, r
 		ON CONFLICT (tenant_id) DO UPDATE SET tick_next_at = EXCLUDED.tick_next_at, last_tick_at = EXCLUDED.last_tick_at`,
 		tenantID, next, ranAt)
 	return err
-}
-
-// tenantState is the tick bookkeeping of a tenant (health / ops).
-func (store) tenantState(ctx context.Context, tx pgx.Tx) (next, last *time.Time, err error) {
-	err = tx.QueryRow(ctx, `SELECT tick_next_at, last_tick_at FROM stock.tenant_state`).Scan(&next, &last)
-	if err == pgx.ErrNoRows {
-		return nil, nil, nil
-	}
-	return next, last, err
 }
 
 // sellableLeaves lists active products that can be ordered directly (standalone products and variants, never a

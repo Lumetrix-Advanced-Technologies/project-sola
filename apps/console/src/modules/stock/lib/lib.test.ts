@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { formatOffSeason, formatSeason, monthRange, monthsUntilSeason, seasonRuns, toggleMonth, wrapsYear } from './season'
-import { addDays, daysBetween, dhakaDate, dhakaMonth, formatCountdown, fromDhakaInput, monthStart, toDhakaInput } from './dates'
+import { formatOffSeason, formatSeason, monthsUntilSeason, seasonRuns } from './season'
+import { addDays, dhakaDate, dhakaMonth, formatCountdown, fromDhakaInput, monthStart, toDhakaInput } from './dates'
 import { formatQty, formatUnits, parseQtyInput, sumQty } from './qty'
-import { hasPermission } from './permissions'
 import { fieldLabel, isNotFound } from './problem'
 import { ProblemError } from '@owletly/sdk'
 import { shortRef, taxField } from './labels'
@@ -13,8 +12,6 @@ describe('season', () => {
   it('reports a wrap-around season as one run', () => {
     expect(seasonRuns([1, 2, 11, 12])).toEqual([[11, 2]])
     expect(formatSeason([11, 12, 1, 2])).toBe('Nov–Feb')
-    expect(wrapsYear([12, 1, 2])).toBe(true)
-    expect(wrapsYear([6, 7, 8, 9])).toBe(false)
   })
   it('formats simple, split, single and full seasons', () => {
     expect(formatSeason([6, 7, 8, 9])).toBe('Jun–Sep')
@@ -33,12 +30,6 @@ describe('season', () => {
     expect(monthsUntilSeason([11, 12, 1, 2], 3)).toBe(8)
     expect(monthsUntilSeason([], 3)).toBeNull()
   })
-  it('toggles and ranges across December', () => {
-    expect(toggleMonth([11, 12], 1)).toEqual([1, 11, 12])
-    expect(toggleMonth([1, 11, 12], 11)).toEqual([1, 12])
-    expect(monthRange(11, 2)).toEqual([11, 12, 1, 2])
-    expect(monthRange(3, 3)).toEqual([3])
-  })
 })
 
 describe('Dhaka dates', () => {
@@ -56,7 +47,6 @@ describe('Dhaka dates', () => {
   })
   it('does calendar arithmetic', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
-    expect(daysBetween('2026-11-28', '2027-04-14')).toBe(137)
   })
   it('formats TTL countdowns', () => {
     expect(formatCountdown(0)).toBe('now')
@@ -89,13 +79,6 @@ describe('quantities', () => {
 })
 
 describe('permissions and labels', () => {
-  it('matches wildcards', () => {
-    expect(hasPermission(['*'], 'stock.move.manage')).toBe(true)
-    expect(hasPermission(['stock.*'], 'stock.move.manage')).toBe(true)
-    expect(hasPermission(['stock.read'], 'stock.move.manage')).toBe(false)
-    expect(hasPermission(['*.read'], 'stock.read')).toBe(true)
-    expect(hasPermission(undefined, 'stock.read')).toBe(false)
-  })
   it('labels fields and refs', () => {
     expect(fieldLabel('lines.0.qty')).toBe('Line 1 qty')
     expect(fieldLabel('address.post_code')).toBe('Address post code')
@@ -104,7 +87,6 @@ describe('permissions and labels', () => {
     expect(shortRef('SEED-OPENING-MAIN')).toBe('SEED-OPENING-MAIN')
   })
 })
-
 
 const hoodie: Product = {
   id: 'p1',

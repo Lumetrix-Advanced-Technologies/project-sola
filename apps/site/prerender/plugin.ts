@@ -20,7 +20,7 @@ import type { Plugin } from 'vite'
 import { loadPricing, readSnapshot, type PricingData } from '../src/pricing/catalog.js'
 import { pageFor, renderSite, type SiteOptions } from '../src/render.js'
 
-export const SITE_PLUGIN = 'owletly-site'
+const SITE_PLUGIN = 'owletly-site'
 
 export function siteOptions(root: string, env: Record<string, string | undefined> = process.env): Omit<SiteOptions, 'stylesheets'> {
   return {

@@ -1578,8 +1578,36 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1521](#bug-1521) | 2026-12-26 | notify | S4 | notify TestUnsubscribeTokens fails about once in a thousand runs | Fixed |
 | [BUG-1522](#bug-1522) | 2026-12-26 | play | S4 | play TestGenerateCodeUsesOnlyUnambiguousSymbolsUniformly fails about once in two thousand runs | Fixed |
 | [BUG-1523](#bug-1523) | 2026-12-26 | brain / CI | S3 | The brain's lock check failed every pull request whenever a dependency published a release | Fixed |
+| [BUG-1524](#bug-1524) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool) | S3 | Snapshot tool: query and form parameters read by indexing url.Values were not recorded in handlers.txt | Fixed |
+| [BUG-1525](#bug-1525) | 2026-12-26 | core/internal/modules/all (TestAPIShapeAnswers) | S3 | Snapshot tool: answers.txt reached no success answer for routes needing query parameters, an ops reason, the branch flags or a nested id | Fixed |
+| [BUG-1526](#bug-1526) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: handlers.txt misses webhook inputs read by provider adapters (headers, form and query passed in a struct, as bytes or through an interface) | Open |
+| [BUG-1527](#bug-1527) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: request inputs a handler passes to a provider adapter (in a struct, as body bytes, or through an interface method) were not recorded in handlers. | Fixed |
+| [BUG-1528](#bug-1528) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md) | S3 | Snapshot tool: request headers read through http.Request accessors (BasicAuth, UserAgent) are not recorded in handlers.txt nor listed as a limit | Open |
+| [BUG-1529](#bug-1529) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: headers and cookies read through *http.Request accessor methods were not recorded in handlers.txt | Fixed |
+| [BUG-1530](#bug-1530) | 2026-12-26 | kb/architecture/compaction.md (§3.1 limits) | S4 | compaction.md §3.1 said billing's wallet callbacks get no body decode, but handlers.txt lists the SNS and bKash IPN decode shapes under them | Fixed |
+| [BUG-1531](#bug-1531) | 2026-12-26 | books | S3 | Credit-note posting dropped the error of the final invoice reload (shadowed err) | Fixed |
+| [BUG-1532](#bug-1532) | 2026-12-26 | web (checkout, console, ops) | S4 | Dependencies imported but missing from package.json (knip 'unlisted') | Open |
+| [BUG-1533](#bug-1533) | 2026-12-26 | tooling (knip.json) | S4 | knip reports 12 used files as unused (entry points it does not know) | Open |
+| [BUG-1534](#bug-1534) | 2026-12-26 | tooling (knip) | S4 | knip misses some dead exports (namespace or entry-glob blind spots) | Open |
+| [BUG-1535](#bug-1535) | 2026-12-26 | billing (test) | S4 | Flaky billing test: a 'forged' document token is sometimes still valid | Open |
+| [BUG-1536](#bug-1536) | 2026-12-26 | services/core/internal/modules/all (apishape snapshot tool) | S4 | API-shape tool never bound a generic callee's type parameters | Fixed |
+| [BUG-1537](#bug-1537) | 2026-12-26 | stock (seed / low-stock evaluation), platform/seed | S4 | owletly seed is not idempotent: a second run adds low-stock flags and outbox/audit rows | Open |
+| [BUG-1538](#bug-1538) | 2026-12-26 | payments (security_test.go) / integrations/payment simulator token | S4 | TestSimulatorWebhookSecurity is flaky: a forged simulator token with the last two characters changed sometimes verifies | Open |
+| [BUG-1539](#bug-1539) | 2026-12-26 | apps/console (SettingsPage) / identity | S4 | Console Settings page shows an empty Plan for the workspace | Open |
+| [BUG-1540](#bug-1540) | 2026-12-26 | packages/sdk | S4 | Hand-written SDK types had drifted from the Go API in several places (fixed in K4) | Fixed |
+| [BUG-1541](#bug-1541) | 2026-12-26 | services/core/internal/contracts (billing.go) / packages/sdk payments | S4 | Payments provider SDK union omits 'nagad' although payments can still answer it; Go comment misstates the enum | Open |
+| [BUG-1542](#bug-1542) | 2026-12-26 | packages/sdk/scripts/api-surface.ts (snapshot tool) | S3 | API-surface digests of library members depended on the TypeScript checker's union order | Fixed |
+| [BUG-1543](#bug-1543) | 2026-12-26 | apps/console (modules/crm/shared/problem.tsx) | S4 | crm ProblemNotice repeated the server detail when it only lower-cased the headline | Fixed |
+| [BUG-1544](#bug-1544) | 2026-12-26 | apps/console (modules/stock/lib/problem.tsx, modules/shield/lib/problem.tsx) | S4 | Stock and shield ProblemNotice listed bracketed line errors twice | Fixed |
+| [BUG-1545](#bug-1545) | 2026-12-26 | apps/console (src/lib/me.ts; crm, sales, closer and books screens) | S3 | Console permission checks disagree with each other and with the server about `*.read` | Open |
+| [BUG-1546](#bug-1546) | 2026-12-26 | tooling (CI lint) | S4 | golangci-lint 1.64.8 cannot type-check Go 1.27 packages | Open |
+| [BUG-1547](#bug-1547) | 2026-12-26 | scripts/compaction/finders.sh (measurement) | S4 | jscpd never read files over 1,000 lines, so the K0-K5 clone counts were too low | Fixed |
+| [BUG-1548](#bug-1548) | 2026-12-26 | apps/checkout, apps/console, apps/ops (package.json) | S4 | checkout imports lucide-react without listing it, and three apps import @owletly/demo without listing it | Open |
+| [BUG-1549](#bug-1549) | 2026-12-26 | kb/product/tools | S4 | kb/product/tools/name_casing_scan.py is not `ruff format` clean | Open |
+| [BUG-1550](#bug-1550) | 2026-12-26 | billing, closer, play (core); console connect lib test; demo scripts | S4 | Six code comments still name a split file's old location for a moved symbol | Open |
+| [BUG-1551](#bug-1551) | 2026-12-26 | core/internal/modules/all (TestSeedData) | S4 | The seed-data snapshot hashed a migration's duration_ms, so it failed now and then | Fixed |
 
-Next free number: **BUG-1524**.
+Next free number: **BUG-1552**.
 
 ---
 
@@ -17388,6 +17416,286 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** make lock-check re-resolved pyproject.toml's version ranges against today's PyPI, so a new upload anywhere in the tree changed the resolution.
 * **Fix:** The resolution is frozen at the cutoff the lock records on its first line (pip 26.3.1's --uploaded-prior-to through pip-tools 7.7.0): lock-check resolves at that cutoff and fails only when pyproject.toml changed without a re-lock; make lock moves the cutoff to now (CUTOFF=keep re-locks without moving it); the weekly brain-lock-refresh workflow re-locks, tests the new lock and opens a pull request into dev. Tests in test_supply_chain.py; checked that an earlier cutoff fails the check on fastapi.
 * **Links:** module `brain / CI`
+
+### BUG-1524
+
+**Snapshot tool: query and form parameters read by indexing url.Values were not recorded in handlers.txt** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** GET /v1/stock/stock-levels (?product_id) and GET /ops/v1/metrics/summary (?prefix), and the closer consent form's page_ids and ig_ids, had no `<` line, so a K batch could rename them without failing a snapshot
+* **Root cause:** hframe.walk only handled CallExpr leaves (Values.Get and Has); an IndexExpr over url.Values was never inspected
+* **Fix:** walk records an IndexExpr over net/url.Values, skipping assignment left-hand sides; handlers.txt regenerated in K0 (+4 lines)
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool)`
+
+### BUG-1525
+
+**Snapshot tool: answers.txt reached no success answer for routes needing query parameters, an ops reason, the branch flags or a nested id** · 2026-12-26 · core/internal/modules/all (TestAPIShapeAnswers) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** 31 GET routes answered only a problem, and 14 detail routes were never called, including all nine /ops/v1/modules/{id} GETs
+* **Root cause:** Calls had no query parameters and no X-Ops-Reason, ran no phase with the branch features on, and took detail ids only from a list item's top-level id
+* **Fix:** X-Ops-Reason on /ops/v1 calls, a branches phase, a queryFills table and an idSources map; the remaining 68 routes are listed by name in compaction.md §3.1
+* **Links:** module `core/internal/modules/all (TestAPIShapeAnswers)`
+
+### BUG-1526
+
+**Snapshot tool: handlers.txt misses webhook inputs read by provider adapters (headers, form and query passed in a struct, as bytes or through an interface)** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) · **S3** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The adapters read these inputs, but handlers.txt has no `<` line for them: POST /hooks/billing/stripe and /hooks/payments/stripe lack Stripe-Signature; POST /hooks/connect/{platform} lacks X-Shopify-Hmac-Sha256, -Topic, -Shop-Domain, -Webhook-Id, -Event-Id, -Triggered-At and X-WC-Webhook-Source; POST /hooks/payments/sslcommerz records no input at all (tran_id and verify_sign are missing). A K batch could change them without failing a snapshot, and compaction.md does not list this as a limit.
+* **Root cause:** hframe.walk follows only calls that pass an HTTP-typed argument to a concrete function. A struct literal such as payment.WebhookInput{Header: r.Header.Clone(), Query: r.URL.Query(), Body: body}, raw body bytes, and interface methods (client.ParseWebhook) are not followed.
+* **Fix:** Either list it as a named limit in compaction.md §3.1 and §3.6, naming the affected /hooks routes and the suites that pin them, or follow such struct fields and byte bodies into the ParseWebhook and VerifyWebhook implementations and regenerate handlers.txt as a fix to the tool.
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go)`
+
+### BUG-1527
+
+**Snapshot tool: request inputs a handler passes to a provider adapter (in a struct, as body bytes, or through an interface method) were not recorded in handlers.** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** POST /hooks/payments/stripe and /hooks/billing/stripe had no `< header Stripe-Signature`. POST /hooks/connect/{platform} listed only X-Owletly-Platform, without the X-Shopify-* and X-WC-* headers. POST /hooks/payments/sslcommerz recorded no input at all. The bkash and nagad callback query read through WebhookInput.Query was unpinned. So a K batch could change which header or field a provider webhook reads without failing a snapshot.
+* **Root cause:** The http walk followed only calls whose arguments were HTTP-typed and resolved to a concrete function. It did not follow interface methods, struct literals carrying r.Header, r.URL.Query() or the body, or []byte body arguments. headerSource and valuesSource could not see through a field of such a literal, and the depth limits cut the billing wallet chain short.
+* **Fix:** passesHTTP follows body bytes (bodyDerived) and request-carrying literals (carriesRequest). walk resolves callees through the error analysis's class hierarchy analysis, so every implementation of an interface method is walked. headerSource and valuesSource resolve literal fields (fieldValue/literalOf) and Header.Clone; url.ParseQuery of the body is labelled `form`; fields a literal leaves out are skipped (unset); depth limits were raised. handlers.txt was regenerated (+463 lines, 2 relabelled from param to form), with the TestAPIShapeHandlersFollowAdapters self-test and the limits documented in compaction.md §3.1 and §3.6.
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go)`
+
+### BUG-1528
+
+**Snapshot tool: request headers read through http.Request accessors (BasicAuth, UserAgent) are not recorded in handlers.txt nor listed as a limit** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md) · **S3** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** POST /oauth/token and POST /oauth/revoke accept HTTP Basic client authentication (identity/oauth_register.go:368, r.BasicAuth()), but their handlers.txt blocks have no `header Authorization`. checkout, play, try and notify feedback read r.UserAgent(), but handlers.txt has no User-Agent line anywhere. A K batch could drop Basic client auth, or lose UserAgent while merging the three identical metaOf helpers, and no snapshot would fail. compaction.md does not name this gap.
+* **Root cause:** leaf() records only (net/http.Header).Get/Values, FormValue/PostFormValue and url.Values reads. Accessors on *http.Request that read headers (BasicAuth -> Authorization, UserAgent -> User-Agent, Referer -> Referer) fall through to the default case and are not followed, because they are stdlib.
+* **Fix:** In leaf, map (*net/http.Request).BasicAuth to `header Authorization`, UserAgent to `header User-Agent` and Referer to `header Referer`, when fr.isRequest(selectorX(call)). Then regenerate handlers.txt as a tool-only fix and add these cases to TestAPIShapeHandlersFollowAdapters. Otherwise, list the gap by name in compaction.md §3.1 limits and the §3.6 table with the suites that pin it (identity OAuth tests for client_secret_basic; the checkout, play and try tests for the recorded user agent).
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md)`
+
+### BUG-1529
+
+**Snapshot tool: headers and cookies read through *http.Request accessor methods were not recorded in handlers.txt** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** POST /oauth/token and /oauth/revoke listed only form client_id and client_secret, with no Authorization header (HTTP Basic client authentication via r.BasicAuth). No route listed User-Agent, although checkout, play and try store it through three identical metaOf helpers and notify's feedback stores it too. The connect consent callback's cookie read was unrecorded. A K batch could drop any of these, for example when merging the metaOf helpers, without failing a snapshot.
+* **Root cause:** leaf recognised only (net/http.Header).Get and Values for header reads. Calls of (*http.Request).BasicAuth, UserAgent, Referer and Cookie fell through to the default case and were neither recorded nor followed.
+* **Fix:** leaf records BasicAuth, UserAgent and Referer as `header Authorization`, `header User-Agent` and `header Referer`, and Cookie(name) as `cookie NAME`, only when the receiver is the served request. handlers.txt was regenerated (+14 input lines and the legend). TestAPIShapeHandlerInputs gains cases for these reads. compaction.md §3.1 and §3.6 document the reads, the computed cookie name, and what stays unrecorded (SetCookie attributes, ContentLength, RemoteAddr, TLS).
+* **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go)`
+
+### BUG-1530
+
+**compaction.md §3.1 said billing's wallet callbacks get no body decode, but handlers.txt lists the SNS and bKash IPN decode shapes under them** · 2026-12-26 · kb/architecture/compaction.md (§3.1 limits) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The doc's only explanation for a `decode` line under a hook was 'a body the adapter fetches itself', yet GET and POST /hooks/billing/bkash and /nagad list the SNS envelope and the IPN shapes, although WebhookInput{Query: q} hands on no body.
+* **Root cause:** unset catches only a direct json.Unmarshal(in.Body, …). isSNS(in.Body, in.Header) is still followed through its header argument, and parseIPN decodes what an earlier decode produced. This over-approximates and causes no false negatives, but the doc described it wrongly.
+* **Fix:** Reworded the §3.1 limit. A field the literal leaves out is skipped only where the adapter reads it directly. Decodes of an unset field passed on to another function, and decodes of an earlier decode's output, still appear (the bkash and nagad billing hooks are the example). Both are over-approximations that hide no read. The tool is unchanged for this point.
+* **Links:** module `kb/architecture/compaction.md (§3.1 limits)`
+
+### BUG-1531
+
+**Credit-note posting dropped the error of the final invoice reload (shadowed err)** · 2026-12-26 · books · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** When posting a credit note with an origin invoice, if the reload after allocating the credit (s.loadInvoice) failed, postInvoice returned a zero-valued invoice and a nil error. The transaction committed and the caller answered success with an empty invoice.
+* **Root cause:** In services/core/internal/modules/books/invoice.go the reload `out, _, err = s.loadInvoice(...)` assigned to the `err` declared by `origin, err := invoiceByID(...)` in the inner block, while the function returned the outer err (nil at that point). staticcheck SA4006 flagged it.
+* **Fix:** The inner block now returns the reload's own result directly (`out, _, err = s.loadInvoice(ctx, tx, id); return out, err`). The error path is the only change and the success path is identical; books tests are green.
+* **Links:** module `books`
+
+### BUG-1532
+
+**Dependencies imported but missing from package.json (knip 'unlisted')** · 2026-12-26 · web (checkout, console, ops) · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** apps/checkout imports lucide-react in 15 files without listing it, and console, ops and checkout import @owletly/demo without listing it. They resolve only because npm workspaces hoist the packages; a standalone install of one app, or a change in hoisting, would break the build.
+* **Root cause:** The dependencies were never added to the apps' package.json; knip reports 22 unlisted imports.
+* **Fix:** Add lucide-react to apps/checkout dependencies and @owletly/demo ("*") to the three apps, then regenerate the lockfile. Not done in K1, because K1 only deletes.
+* **Links:** module `web (checkout, console, ops)`
+
+### BUG-1533
+
+**knip reports 12 used files as unused (entry points it does not know)** · 2026-12-26 · tooling (knip.json) · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** knip lists deploy/prod/load/*.js (k6), deploy/prod/status/status.css, integrations/apps/n8n/index.js, apps/site/src/entry.ts and deploy/eslint.config.js as unused files, which hides real findings in the counts.
+* **Root cause:** knip.json declares no entry points for k6 scripts, the n8n main file, the site's Vite entry or the deploy ESLint config.
+* **Fix:** Add these paths to knip.json `entry` (or `ignore`) so knip reports no files on a clean tree. It is K0 tooling, so whoever changes it should say so in their batch report.
+* **Links:** module `tooling (knip.json)`
+
+### BUG-1534
+
+**knip misses some dead exports (namespace or entry-glob blind spots)** · 2026-12-26 · tooling (knip) · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** knip in its default mode did not report Fact and Section in four console bits.tsx files, books SectionHead, connect OpenLink and isForbidden, stock rollingYear or ModulePlaceholder.tsx, although nothing imports them. A scan that resolves relative imports found them.
+* **Root cause:** knip treats some files as entries or counts namespace and test imports as uses, so exports in those files are never reported.
+* **Fix:** Later batches should not rely on knip alone. The import scan used in K1 (relative imports resolved with the TypeScript parser, test importers counted apart) is a useful second check and could be added to scripts/compaction/finders.sh.
+* **Links:** module `tooling (knip)`
+
+### BUG-1535
+
+**Flaky billing test: a 'forged' document token is sometimes still valid** · 2026-12-26 · billing (test) · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** TestBangladeshInvoiceGetsItsMushakDocument sometimes fails with 'mushak_integration_test.go:143: forged token: 200'. It failed in my full -p 2 run of the K1 tree and passed when I re-ran it alone.
+* **Root cause:** The test forges a token with `tok[:len(tok)-2] + "zz"`. The MAC is 16 bytes, written as 22 RawURLEncoding characters, and the last character carries only 2 meaningful bits. Go's non-strict base64 decoder ignores the padding bits. So when the token's second-to-last character is already 'z' and its last character's top two bits match 'z' (about 1 run in 256, since the invoice id is random), the 'forged' token decodes to the same MAC and verifies. The flaw is the same kind as the notify unsubscribe-token tamper test fixed in 5295bfe. It also means parseLink accepts a few different spellings of the same token, which is harmless because they carry the same MAC.
+* **Fix:** In the test, forge by flipping a character inside the MAC that is guaranteed to differ (for example change the character at len-3 to a different alphabet character), or by changing a decoded MAC byte and re-encoding. Optionally, make parseLink use base64.RawURLEncoding.Strict() so that non-canonical spellings are refused. That change touches production code and should be reviewed separately.
+* **Links:** module `billing (test)`
+
+### BUG-1536
+
+**API-shape tool never bound a generic callee's type parameters** · 2026-12-26 · services/core/internal/modules/all (apishape snapshot tool) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** compaction.md §3.1 says handlers.txt binds each type parameter to the call's type argument, but any value typed by a type parameter inside a generic helper came out as '?' or '<T>'. A generic handler helper would have shown up as a changed API shape.
+* **Root cause:** The loader built types.Info without an Instances map, so substFor's info.Instances lookup always missed. Separately, payload() sent every interface-underlying type, type parameters included, down the dynamic-resolution path.
+* **Fix:** Record Instances in the loader. Add boundTypeParam so a non-parameter value of a bound type parameter is shaped from its type argument. Snapshot files are unchanged on the K1 tree and after K2.
+* **Links:** module `services/core/internal/modules/all (apishape snapshot tool)`
+
+### BUG-1537
+
+**owletly seed is not idempotent: a second run adds low-stock flags and outbox/audit rows** · 2026-12-26 · stock (seed / low-stock evaluation), platform/seed · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** Running seed.Run twice on the demo tenant changes the data. stock.low_stock_flags goes from 1 to 6 rows (one product flagged twice), a reorder rule's triggered flips, platform.outbox gets +5 rows and platform.audit_log +2. The platform/seed package doc says 'Running it twice changes nothing'.
+* **Root cause:** Not investigated beyond the data: on a second run some stock seeding step (opening stock, operations or reorder evaluation) re-runs low-stock and reorder evaluation and publishes again. TestSeedData pins the current behaviour under '# after a second seed.Run, the tables it changed'.
+* **Fix:** Make the stock seeder's second pass skip the moves and evaluations it already made (keyed by its op refs), then regenerate seeddata.txt; its second-run section should then be empty.
+* **Links:** module `stock (seed / low-stock evaluation), platform/seed`
+
+### BUG-1538
+
+**TestSimulatorWebhookSecurity is flaky: a forged simulator token with the last two characters changed sometimes verifies** · 2026-12-26 · payments (security_test.go) / integrations/payment simulator token · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** In the full suite run on 2026-12-26 (feat/compaction, K3 review), payments TestSimulatorWebhookSecurity failed at security_test.go:268: `GET /public/v1/payments/sim/<tok[:len-2]+"xx">` answered 200 instead of 404. A rerun passed. The failing token's signature ended in "...uxw".
+* **Root cause:** The simulator token's signature is base64.RawURLEncoding of a 16-byte HMAC, which is 22 characters; the last character carries only 2 significant bits. parseToken (integrations/payment/simulator.go:467) decodes with the lenient RawURLEncoding, which ignores the unused low bits. When the real signature already ends in 'x' plus one of w/x/y/z, replacing the last two characters with "xx" decodes to the same MAC, so the 'forged' token verifies. The chance is about 1 in 1,024 runs, depending on the random token. This is a test flake: signature malleability, not a MAC forgery.
+* **Fix:** In the test, tamper a character that carries full bits: one in the middle of the signature, or one in the payload. Optionally also decode with base64.RawURLEncoding.Strict() in parseToken so non-canonical encodings are refused (they would still answer 404).
+* **Links:** module `payments (security_test.go) / integrations/payment simulator token`
+
+### BUG-1539
+
+**Console Settings page shows an empty Plan for the workspace** · 2026-12-26 · apps/console (SettingsPage) / identity · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** Settings → Workspace shows a 'Plan' row, but it is always blank.
+* **Root cause:** apps/console/src/pages/SettingsPage.tsx:80 reads me.data.tenant.plan. GET /v1/identity/me answers tenant as identity.TenantInfo, which has no plan field. The hand-written SDK type Tenant claimed plan?/status?, so the compiler never caught it. Found when the generated type dropped the field; identity's Tenant was kept hand-written in K4 so the console is unchanged.
+* **Fix:** Either add the plan to TenantInfo in /me, or read it from billing's subscription in the console. Then let identity Tenant be generated from TenantInfo.
+* **Links:** module `apps/console (SettingsPage) / identity`
+
+### BUG-1540
+
+**Hand-written SDK types had drifted from the Go API in several places (fixed in K4)** · 2026-12-26 · packages/sdk · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** Six types differed from what the server sends: PayProvider.holder was never sent; ApiKey lacked scopes and created_by_key; five copies of the address lacked city, line2 and region; WorkspaceTaxView.drift lacked confidence, scheduled_from and scheduled_rate_bps; ops Overview.system was typed as the system page's view; ops ReleaseResult.kill_switch was typed as the ops view.
+* **Root cause:** The TypeScript types were mirrored by hand from Go and drifted as the Go types grew.
+* **Fix:** The types are now generated from Go (cmd/gen-sdk), and the CI check keeps them current.
+* **Links:** module `packages/sdk`
+
+### BUG-1541
+
+**Payments provider SDK union omits 'nagad' although payments can still answer it; Go comment misstates the enum** · 2026-12-26 · services/core/internal/contracts (billing.go) / packages/sdk payments · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The generated payments PaymentProviderName is 'bkash' \| 'stripe'. A payment or refund row of a Nagad payment that was started before can carry provider "nagad". The Go comment says PaymentProviderName is "one of the constants below", but AccountNagad is left untyped on purpose so it stays out of the union.
+* **Root cause:** In K4, AccountNagad was left untyped so that the generated union matches the old hand-written PaymentProviderName. The payments Provider fields reuse billing's settlement-account constants as their enum.
+* **Fix:** Either type Provider fields as AnyPaymentProvider (or add 'nagad' to the payments union where in-flight Nagad rows can appear), or at least change the Go comment to say why Nagad is left out. Consider giving payments its own provider constants rather than reusing contracts.Account*.
+* **Links:** module `services/core/internal/contracts (billing.go) / packages/sdk payments`
+
+### BUG-1542
+
+**API-surface digests of library members depended on the TypeScript checker's union order** · 2026-12-26 · packages/sdk/scripts/api-surface.ts (snapshot tool) · **S3** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** Adding @owletly/ui/problem and @owletly/ui/query changed 21 digest lines in packages/ui/api-surface.txt (React aria and input unions), although no type changed.
+* **Root cause:** For inherited (library) members the digest uses checker.typeToString. That lists a union's members in the order the checker created the types, so the order moves whenever the program gains a file.
+* **Fix:** A new `libraryText` sorts a union's members before hashing. Both snapshots were regenerated. The SDK's differs from K4 only in two such digests; the UI's gains the two new entries. Documented in compaction.md §3.2 and §8.6.
+* **Links:** module `packages/sdk/scripts/api-surface.ts (snapshot tool)`
+
+### BUG-1543
+
+**crm ProblemNotice repeated the server detail when it only lower-cased the headline** · 2026-12-26 · apps/console (modules/crm/shared/problem.tsx) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** When the message fell through to the server's own detail, the status line under it repeated that detail ("HTTP 4xx, code: some detail") right after "Some detail".
+* **Root cause:** crm compared the raw detail with the sentence-cased message; books, pulse and stock compared the sentence form.
+* **Fix:** The problem kit hides the detail when it equals the message in either form.
+* **Links:** module `apps/console (modules/crm/shared/problem.tsx)`
+
+### BUG-1544
+
+**Stock and shield ProblemNotice listed bracketed line errors twice** · 2026-12-26 · apps/console (modules/stock/lib/problem.tsx, modules/shield/lib/problem.tsx) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** A form that shows line errors at their inputs (handledFields=['lines']) still listed `lines[0].qty` in the error box.
+* **Root cause:** stock and shield counted only `path.` children as handled, not `path[`. The stock API emits `lines[%d]` (transfers.go, service_inventory.go); play's and live's copies already handled both.
+* **Fix:** The kit treats `path`, `path.` and `path[` as handled in every module.
+* **Links:** module `apps/console (modules/stock/lib/problem.tsx, modules/shield/lib/problem.tsx)`
+
+### BUG-1545
+
+**Console permission checks disagree with each other and with the server about `*.read`** · 2026-12-26 · apps/console (src/lib/me.ts; crm, sales, closer and books screens) · **S3** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** A role holding `*.read` sees read-gated controls in stock, shield, pulse, payments and connect, but not in crm, sales, closer or books. Everywhere, the console grants `*.read` only for two-part keys (`books.read`). The server's rbac.Match grants it for any key ending in `.read` (`books.reports.read`).
+* **Root cause:** There were 11 copies of hasPermission, three of them without the `*.read` rule, and none of them matched platform/rbac Match.
+* **Fix:** Not changed (no behaviour change in K5): the two behaviours are kept explicitly as `usePermissions({ anyRead: false })`. Suggested: decide one rule matching rbac.Match and drop the option.
+* **Links:** module `apps/console (src/lib/me.ts; crm, sales, closer and books screens)`
+
+### BUG-1546
+
+**golangci-lint 1.64.8 cannot type-check Go 1.27 packages** · 2026-12-26 · tooling (CI lint) · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** With any linter that needs types (unused), golangci-lint reports thousands of 'undefined: pgx' typecheck errors across services/core.
+* **Root cause:** golangci-lint v1.64.8 is built on golang.org/x/tools v0.31. That version cannot read the export data that the Go 1.27 compiler produces, so every imported package looks missing. A build against newer x/tools could not be done offline: a dependency, purego v0.8.2, is not in the module cache.
+* **Fix:** Run unused as `staticcheck -checks U1000` (honnef.co/go/tools v0.8.2), and run golangci-lint with the syntax-only linters dupl and gocyclo. Move to golangci-lint v2 once it is available, then fold unused back in.
+* **Links:** module `tooling (CI lint)`
+
+### BUG-1547
+
+**jscpd never read files over 1,000 lines, so the K0-K5 clone counts were too low** · 2026-12-26 · scripts/compaction/finders.sh (measurement) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The clone counts in compaction.md §6 and §8.6 missed the 57 longest files. Before K6, Go was counted as 738 clones, but counting without the limit gives 914; TS was 212 against 227.
+* **Root cause:** jscpd's default maxLines is 1000 (and maxSize 100kb). finders.sh did not override either.
+* **Fix:** Documented in compaction.md §10.5. Since K6 no hand-written file is over 800 lines, so the limit leaves nothing out. The budgets use the counts measured with every file read.
+* **Links:** module `scripts/compaction/finders.sh (measurement)`
+
+### BUG-1548
+
+**checkout imports lucide-react without listing it, and three apps import @owletly/demo without listing it** · 2026-12-26 · apps/checkout, apps/console, apps/ops (package.json) · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** knip reports 23 unlisted dependencies: lucide-react in 16 checkout files, @owletly/demo in the main.tsx of console, ops and checkout, and the n8n and Zapier imports of the integration apps. The build only works because npm hoists these packages in the workspace.
+* **Root cause:** The dependencies are missing from the apps' package.json files. I did not add them, because that would change package-lock.json.
+* **Fix:** Add lucide-react to apps/checkout/package.json and @owletly/demo to console, ops and checkout as dev or optional dependencies, then lower `knip unlisted` in scripts/compaction/budget.txt.
+* **Links:** module `apps/checkout, apps/console, apps/ops (package.json)`
+
+### BUG-1549
+
+**kb/product/tools/name_casing_scan.py is not `ruff format` clean** · 2026-12-26 · kb/product/tools · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** `services/brain/.venv/bin/ruff format --check kb/product/tools` wants to reformat line 370. The prd_docx docstring says both tools are format clean.
+* **Root cause:** A long boolean expression was committed unformatted, already at HEAD.
+* **Fix:** Run `ruff format kb/product/tools/name_casing_scan.py`. I left it alone because it is outside this batch.
+* **Links:** module `kb/product/tools`
+
+### BUG-1550
+
+**Six code comments still name a split file's old location for a moved symbol** · 2026-12-26 · billing, closer, play (core); console connect lib test; demo scripts · **S4** · Open
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The comments point readers to the wrong file: billing/legal_footer.go:16 (lifecycle.go ensureCustomer), closer/media.go:29 (agent.go transcribe), closer/seed.go:302 (reply.py _STATUS_TEXT), play/module.go:6 (domain.go DrawPrize), apps/console/src/modules/connect/lib/lib.test.ts:99 (service.go shopifyShop), apps/demo/scripts/record.ts:526 (lib/crawl.ts keyFor).
+* **Root cause:** K6 moved the declarations into sibling files (lifecycle_stripe.go, agent_decide.go, reply_facts.py, draw.go, connect_flow.go, capture.ts). The pointer pass covered the KB docs but not cross-references in code comments.
+* **Fix:** Repoint each comment to the new file: lifecycle_stripe.go, agent_decide.go, reply_facts.py, draw.go, connect_flow.go, lib/capture.ts.
+* **Links:** module `billing, closer, play (core); console connect lib test; demo scripts`
+
+### BUG-1551
+
+**The seed-data snapshot hashed a migration's duration_ms, so it failed now and then** · 2026-12-26 · core/internal/modules/all (TestSeedData) · **S4** · Fixed
+
+* **Found by:** beta phase 6 builders and reviewers
+* **Symptom:** The phase-6 full gate failed TestSeedData on platform.schema_migrations with an unchanged row count.
+* **Root cause:** duration_ms is how long a migration took on the machine, a timing, and the dump hashed every column.
+* **Fix:** The dump leaves duration_ms out of that table; only that line of seeddata.txt changed; three repeat runs pass.
+* **Links:** module `core/internal/modules/all (TestSeedData)`
 
 ---
 

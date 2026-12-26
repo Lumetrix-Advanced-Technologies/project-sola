@@ -234,11 +234,6 @@ func (d *Doc) Line(x1, y1, x2, y2, width float64) {
 	fmt.Fprintf(d.page(), "q %s w %s %s m %s %s l S Q\n", num(width), num(x1), num(d.h-y1), num(x2), num(d.h-y2))
 }
 
-// Rect strokes a rectangle; (x, y) is its top-left corner.
-func (d *Doc) Rect(x, y, w, h, width float64) {
-	fmt.Fprintf(d.page(), "q %s w %s %s %s %s re S Q\n", num(width), num(x), num(d.h-y-h), num(w), num(h))
-}
-
 // FillRect fills a rectangle with a grey level (0 black, 1 white).
 func (d *Doc) FillRect(x, y, w, h, grey float64) {
 	fmt.Fprintf(d.page(), "q %s g %s %s %s %s re f Q\n", num(grey), num(x), num(d.h-y-h), num(w), num(h))

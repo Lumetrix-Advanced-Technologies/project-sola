@@ -14,7 +14,7 @@ export const POLICY_LABEL: Record<PolicyKind, string> = {
 }
 
 /** What each policy must say for SSLCommerz's website review (and for the shopper). */
-export const POLICY_HELP: Record<PolicyKind, string> = {
+const POLICY_HELP: Record<PolicyKind, string> = {
   terms: 'How orders, prices and payment work at your shop, and how shoppers reach you with a complaint.',
   refund: 'When an item can be returned, and how many days a refund takes (for example 7 to 10 working days).',
   privacy: 'What you do with the name, phone number and address shoppers give you, and who you share them with.',

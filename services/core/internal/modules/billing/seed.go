@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // SeedNamespace derives the demo subscription and invoice ids (idempotent seeding).
@@ -65,7 +66,7 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 		return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, is.location()).UTC()
 	}
 	start := dayStart(now.AddDate(0, 0, -10))
-	sub := Subscription{ID: uuid.NewSHA1(SeedNamespace, []byte(tenantID.String()+":subscription")), TenantID: tenantID,
+	sub := Subscription{ID: seed.ID(SeedNamespace, tenantID, "subscription"), TenantID: tenantID,
 		Rail: rail, Collection: collectionFor(p.Capabilities()), Status: StatusActive, Currency: currency, Interval: IntervalMonth,
 		CurrentPeriodStart: start, CreatedAt: start.AddDate(0, -seedHistory, 0), UpdatedAt: now, Version: 1}
 	sel, err := s.seedSelection(cfg, sub)
@@ -136,7 +137,7 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 			if err != nil {
 				return err
 			}
-			id := uuid.NewSHA1(SeedNamespace, []byte(fmt.Sprintf("%s:invoice:%d", tenantID, i)))
+			id := seed.ID(SeedNamespace, tenantID, "invoice", i)
 			inv := Invoice{ID: id, TenantID: tenantID, SubscriptionID: sub.ID, Number: number, Rail: rail, Kind: KindRenewal,
 				PlanCode: sel.plan, PeriodStart: ps, PeriodEnd: pe, AmountMinor: sel.amountMinor, Currency: currency,
 				Lines:  sel.lines(cfg, rail, ps, pe),

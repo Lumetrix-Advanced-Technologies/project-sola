@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
@@ -542,7 +543,7 @@ func TestLinkTokensVerifyWithPreviousSecret(t *testing.T) {
 	if cur != newSigner(newSecret).Token(link, tenant, exp) {
 		t.Fatal("new links must be signed with the current secret")
 	}
-	if _, err := newSigner(newSecret).Verify(old, t0); !errors.Is(err, errBadToken) {
+	if _, err := newSigner(newSecret).Verify(old, t0); !errors.Is(err, linktoken.ErrBad) {
 		t.Fatalf("the old secret dropped: %v", err)
 	}
 	if !rotated.Derives(old, link, tenant, exp) || !rotated.Derives(cur, link, tenant, exp) || rotated.Derives(cur, link, ids.New(), exp) {
@@ -555,7 +556,7 @@ func TestLinkTokens(t *testing.T) {
 	link, tenant := ids.New(), ids.New()
 	exp := t0.Add(72 * time.Hour).Truncate(time.Second)
 	tok := s.Token(link, tenant, exp)
-	if len(tok) != tokenEncedLen || strings.ContainsAny(tok, "+/=") {
+	if len(tok) != linktoken.EncodedLen || strings.ContainsAny(tok, "+/=") {
 		t.Fatalf("token shape: %q", tok)
 	}
 	if strings.Contains(tok, tenant.String()) || strings.Contains(tok, link.String()) {
@@ -565,7 +566,7 @@ func TestLinkTokens(t *testing.T) {
 	if err != nil || p.LinkID != link || p.TenantID != tenant || !p.ExpiresAt.Equal(exp) {
 		t.Fatalf("verify: %+v %v", p, err)
 	}
-	if p, err := s.Verify(tok, exp.Add(2*time.Second)); !errors.Is(err, errTokenExpired) || p.TenantID != tenant {
+	if p, err := s.Verify(tok, exp.Add(2*time.Second)); !errors.Is(err, linktoken.ErrExpired) || p.TenantID != tenant {
 		t.Fatalf("expired: %+v %v", p, err)
 	}
 	// forgery: flip each position; wrong secret; a checkout-domain token must not verify
@@ -580,15 +581,15 @@ func TestLinkTokens(t *testing.T) {
 			t.Fatalf("tampered token accepted (position %d)", i)
 		}
 	}
-	if _, err := newSigner("another-secret-of-sufficient-length-1").Verify(tok, t0); !errors.Is(err, errBadToken) {
+	if _, err := newSigner("another-secret-of-sufficient-length-1").Verify(tok, t0); !errors.Is(err, linktoken.ErrBad) {
 		t.Fatalf("wrong secret: %v", err)
 	}
-	for _, bad := range []string{"", "abc", strings.Repeat("A", tokenEncedLen), strings.Repeat("!", tokenEncedLen)} {
-		if _, err := s.Verify(bad, t0); !errors.Is(err, errBadToken) {
+	for _, bad := range []string{"", "abc", strings.Repeat("A", linktoken.EncodedLen), strings.Repeat("!", linktoken.EncodedLen)} {
+		if _, err := s.Verify(bad, t0); !errors.Is(err, linktoken.ErrBad) {
 			t.Errorf("garbage %q: %v", bad, err)
 		}
 	}
-	if !tokenMatches(tok, hashToken(tok)) || tokenMatches(tok+"x", hashToken(tok)) {
+	if !linktoken.Matches(tok, linktoken.Hash(tok)) || linktoken.Matches(tok+"x", linktoken.Hash(tok)) {
 		t.Error("token hash comparison")
 	}
 }

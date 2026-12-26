@@ -125,10 +125,7 @@ func (m *Module) getFeedback(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	it, err := m.feedbackItem(r, d, "notify.feedback")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, it)
+	return httpx.Reply(w, it, err)
 }
 
 func (m *Module) triageFeedback(w http.ResponseWriter, r *http.Request) error {
@@ -145,10 +142,7 @@ func (m *Module) triageFeedback(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	it, err := d.TriageFeedback(r.Context(), id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, it)
+	return httpx.Reply(w, it, err)
 }
 
 func (m *Module) feedbackScreenshot(w http.ResponseWriter, r *http.Request) error {

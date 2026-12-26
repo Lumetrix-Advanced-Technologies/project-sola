@@ -57,12 +57,15 @@ const (
 	trainingPage             = 1000
 )
 
+// trainingOutcome is one of the constants below.
+type trainingOutcome = string
+
 // Outcomes of an export attempt (ops.training_exports.outcome).
 const (
-	trainingRunning  = "running"
-	trainingExported = "exported"
-	trainingTooLarge = "too_large"
-	trainingFailed   = "failed"
+	trainingRunning  trainingOutcome = "running"
+	trainingExported trainingOutcome = "exported"
+	trainingTooLarge trainingOutcome = "too_large"
+	trainingFailed   trainingOutcome = "failed"
 )
 
 // TrainingExportInput is POST /ops/v1/training/exports.
@@ -74,26 +77,26 @@ type TrainingExportInput struct {
 
 // TrainingManifest describes one export (kept in ops.training_exports; the data is not).
 type TrainingManifest struct {
-	ID                uuid.UUID      `json:"id"`
-	Outcome           string         `json:"outcome"` // running | exported | too_large | failed (only exported ones hold data)
-	Format            string         `json:"format"`
-	FormatVersion     int            `json:"format_version"`
-	CreatedAt         time.Time      `json:"created_at"`
-	CreatedBy         string         `json:"created_by"`
-	Reason            string         `json:"reason"`
-	Since             time.Time      `json:"since"`
-	Until             time.Time      `json:"until"`
-	Rule              string         `json:"rule"`
-	PepperFingerprint string         `json:"pepper_fingerprint"`
-	Versions          map[string]any `json:"versions"`
-	Sources           []string       `json:"sources"` // the modules that offered records
-	Workspaces        int            `json:"workspaces"`
-	WorkspacesSkipped int            `json:"workspaces_not_opted_in"`
-	Counts            map[string]int `json:"counts"`
-	Records           int            `json:"records"`
-	Rejected          int            `json:"rejected"` // records a module offered that were not eligible (a defect; never written)
-	Bytes             int            `json:"bytes"`
-	SHA256            string         `json:"sha256"`
+	ID                uuid.UUID       `json:"id"`
+	Outcome           trainingOutcome `json:"outcome"` // running | exported | too_large | failed (only exported ones hold data)
+	Format            string          `json:"format"`
+	FormatVersion     int             `json:"format_version"`
+	CreatedAt         time.Time       `json:"created_at"`
+	CreatedBy         string          `json:"created_by"`
+	Reason            string          `json:"reason"`
+	Since             time.Time       `json:"since"`
+	Until             time.Time       `json:"until"`
+	Rule              string          `json:"rule"`
+	PepperFingerprint string          `json:"pepper_fingerprint"`
+	Versions          map[string]any  `json:"versions"`
+	Sources           []string        `json:"sources"` // the modules that offered records
+	Workspaces        int             `json:"workspaces"`
+	WorkspacesSkipped int             `json:"workspaces_not_opted_in"`
+	Counts            map[string]int  `json:"counts"`
+	Records           int             `json:"records"`
+	Rejected          int             `json:"rejected"` // records a module offered that were not eligible (a defect; never written)
+	Bytes             int             `json:"bytes"`
+	SHA256            string          `json:"sha256"`
 }
 
 // TrainingExport is the response: the manifest and the data (JSON Lines).
@@ -429,8 +432,5 @@ func (m *Module) listTrainingExports(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	out, err := m.svc.trainingExports(r.Context(), limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }

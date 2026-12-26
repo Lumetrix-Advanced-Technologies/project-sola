@@ -72,7 +72,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "Read ad performance, funnel, KPIs, alerts and the economics of every order"},
 			{Key: PermSettingsManage, Description: "Connect ad accounts, edit pulse settings and secrets, trigger syncs"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema(), Defaults: DefaultSettings()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagAdsSync, Description: "Sync ad spend from Meta on a schedule and on demand; off pauses every sync of the workspace", Default: true},
 			{Key: FlagProfitDashboard, Description: "Serve profit figures (net profit, cost of goods, per-order economics); off shows marketing metrics only", Default: true},

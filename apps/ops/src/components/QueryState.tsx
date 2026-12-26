@@ -4,7 +4,7 @@ import { ProblemError, describeError } from '@owletly/sdk'
 import { Button, Skeleton, cn } from '@owletly/ui'
 
 /** Plain-language headline for a problem+json error from the owletly API (owletly-core). */
-export function problemHeadline(error: unknown): string {
+function problemHeadline(error: unknown): string {
   if (!(error instanceof ProblemError)) return 'Something went wrong'
   if (error.isNetwork) return 'The Owletly API is not reachable from this browser'
   if (error.status === 400) return error.errors.length ? 'Some values are not valid' : 'The request was refused'

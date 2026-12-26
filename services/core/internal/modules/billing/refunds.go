@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -66,44 +67,30 @@ const (
 type RefundSettings struct {
 	// MaxAutoMinor caps an automatic refund per currency (minor units); above it an operator refunds. A currency
 	// without a cap is refunded automatically whatever the amount.
-	MaxAutoMinor map[string]int64 `json:"max_auto_minor"`
-}
-
-func refundsSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Refunds of money paid twice (P2-09: back to the paying wallet or card unless the merchant asks in writing for a credit).",
-		"properties": map[string]any{
-			"max_auto_minor": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
-				"additionalProperties": map[string]any{"type": "integer", "minimum": 0},
-				"description":          "Largest automatic refund per currency (minor units); larger ones wait for an operator."},
-		}}
-}
-
-func refundsDefaults() map[string]any {
-	return map[string]any{"max_auto_minor": map[string]any{"BDT": 5_000_000, "USD": 50_000, "AUD": 75_000}}
+	MaxAutoMinor map[string]int64 `json:"max_auto_minor" keys:"^[A-Z]{3}$" elem.min:"0" default:"AUD=75000,BDT=5000000,USD=50000" doc:"Largest automatic refund per currency (minor units); larger ones wait for an operator."`
 }
 
 // PaymentRefund is one refund Owletly owes.
 type PaymentRefund struct {
 	ID         uuid.UUID  `json:"id"`
-	TenantID   uuid.UUID  `json:"tenant_id"`
+	TenantID   uuid.UUID  `json:"tenant_id" ts:"-"`
 	InvoiceID  *uuid.UUID `json:"invoice_id,omitempty"`
-	Reason     string     `json:"reason"`
-	Provider   string     `json:"provider"`
+	Reason     string     `json:"reason" ts:"'duplicate_subscription' | 'closed_invoice' | (string & {})"`
+	Provider   string     `json:"provider" ts:"BillingProvider | 'simulator'"`
 	PaymentRef string     `json:"payment_ref"`
 	// ProviderPaymentID is the provider's id of the payment to refund when it differs from PaymentRef (bKash: the
 	// paymentID, while PaymentRef is the trxID); "" = refund by PaymentRef.
 	ProviderPaymentID      string     `json:"provider_payment_id,omitempty"`
-	ProviderSubscriptionID string     `json:"provider_subscription_id,omitempty"`
+	ProviderSubscriptionID string     `json:"provider_subscription_id,omitempty" ts:"-"`
 	AmountMinor            int64      `json:"amount_minor"`
 	Currency               string     `json:"currency"`
-	Status                 string     `json:"status"`
+	Status                 string     `json:"status" ts:"'pending' | 'refunded' | 'manual_required' | 'credit_requested' | 'failed'"`
 	ProviderRefundID       string     `json:"provider_refund_id,omitempty"`
-	WrittenRequestRef      string     `json:"written_request_ref,omitempty"`
+	WrittenRequestRef      string     `json:"written_request_ref,omitempty" ts:"-"`
 	Failure                string     `json:"failure,omitempty"`
-	Attempts               int        `json:"attempts"`
-	ResolvedAt             *time.Time `json:"resolved_at,omitempty"`
-	ResolvedBy             string     `json:"resolved_by,omitempty"`
+	Attempts               int        `json:"attempts" ts:"-"`
+	ResolvedAt             *time.Time `json:"resolved_at,omitempty" ts:"-"`
+	ResolvedBy             string     `json:"resolved_by,omitempty" ts:"-"`
 	CreatedAt              time.Time  `json:"created_at"`
 	UpdatedAt              time.Time  `json:"updated_at"`
 }
@@ -157,20 +144,7 @@ func (store) updateRefund(ctx context.Context, tx pgx.Tx, r PaymentRefund, now t
 }
 
 func (store) tenantRefunds(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]PaymentRefund, error) {
-	rows, err := tx.Query(ctx, `SELECT `+refundCols+` FROM billing.payment_refunds WHERE tenant_id=$1 ORDER BY created_at DESC, id`, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []PaymentRefund{}
-	for rows.Next() {
-		r, err := scanRefund(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanRefund, `SELECT `+refundCols+` FROM billing.payment_refunds WHERE tenant_id=$1 ORDER BY created_at DESC, id`, tenantID)
 }
 
 // refundForSubscription finds the duplicate-subscription refund placeholder of a provider subscription.
@@ -367,12 +341,10 @@ func (s *service) executeRefund(ctx context.Context, tenantID, id uuid.UUID) (Pa
 	if err != nil {
 		return PaymentRefund{}, err
 	}
-	var r PaymentRefund
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		r, err = s.st.refund(ctx, tx, tenantID, id, false)
-		return err
-	}); err != nil {
+	r, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (PaymentRefund, error) {
+		return s.st.refund(ctx, tx, tenantID, id, false)
+	})
+	if err != nil {
 		return PaymentRefund{}, err
 	}
 	if (r.Status != RefundPending && r.Status != RefundFailed) || strings.HasPrefix(r.PaymentRef, "subscription:") {
@@ -520,12 +492,10 @@ func (s *service) resolveRefund(ctx context.Context, tenantID uuid.UUID, in Refu
 	if err != nil {
 		return PaymentRefund{}, err
 	}
-	var r PaymentRefund
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		r, err = s.st.refund(ctx, tx, tenantID, in.RefundID, false)
-		return err
-	}); err != nil {
+	r, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (PaymentRefund, error) {
+		return s.st.refund(ctx, tx, tenantID, in.RefundID, false)
+	})
+	if err != nil {
 		return PaymentRefund{}, err
 	}
 	if r.Status == RefundDone || r.Status == RefundCreditRequested {
@@ -613,13 +583,9 @@ func (s *service) listRefunds(ctx context.Context, status string, limit int) ([]
 
 // workspaceRefunds is GET /v1/billing/refunds.
 func (s *service) workspaceRefunds(ctx context.Context, tenantID uuid.UUID) ([]PaymentRefund, error) {
-	var out []PaymentRefund
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.tenantRefunds(ctx, tx, tenantID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]PaymentRefund, error) {
+		return s.st.tenantRefunds(ctx, tx, tenantID)
 	})
-	return out, err
 }
 
 // auditEntry is an audit record for a tenant (used outside transitions).

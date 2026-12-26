@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { stock, stockKeys, type Branch, type Category, type Location, type Product, type Warehouse } from '@owletly/sdk/modules/stock'
+import { stock, stockKeys, type Branch, type Category, type Product } from '@owletly/sdk/modules/stock'
 
 /** Catalog snapshot cap for lookups and pickers (the demo tenant has 78 rows; v0.1 catalogs are 10²–10⁴). */
-export const CATALOG_INDEX_CAP = 1000
+const CATALOG_INDEX_CAP = 1000
 
 /**
  * The workspace's branches (public beta, track B1), the default first. Shared by every branch filter and column
@@ -66,7 +66,7 @@ export function useCategories() {
   return { ...q, list, byId }
 }
 
-export interface CatalogIndex {
+interface CatalogIndex {
   all: Product[]
   byId: Map<string, Product>
   /** Products that can hold stock: not services, not templates with variants. */
@@ -118,14 +118,6 @@ export function useInvalidateStock() {
   }
 }
 
-export function warehouseLabel(w: Warehouse | undefined, fallback = '—'): string {
-  return w ? `${w.name}` : fallback
-}
-
-export function locationLabel(l: Location | undefined, fallback = '—'): string {
-  return l ? l.code : fallback
-}
-
 export function categoryPath(cat: Category | undefined, byId: Map<string, Category>): string {
   if (!cat) return ''
   const parts: string[] = [cat.name]
@@ -136,12 +128,6 @@ export function categoryPath(cat: Category | undefined, byId: Map<string, Catego
     p = p.parent_id ? byId.get(p.parent_id) : undefined
   }
   return parts.join(' / ')
-}
-
-/** "Hoodie (M, Black)" style display name for a variant if the API name lacks attributes. */
-export function productLabel(p: Product | undefined): string {
-  if (!p) return 'Unknown product'
-  return p.name
 }
 
 export function attributeText(attrs: Record<string, string> | null | undefined): string {

@@ -24,16 +24,10 @@ export function shortId(id: string | null | undefined): string {
   return id.slice(0, 8)
 }
 
-const BENGALI = /[ঀ-৿]/
-
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && BENGALI.test(s))
-}
-
 const DHAKA_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 /** The Asia/Dhaka calendar day of an instant: "2026-11-28". */
-export function dhakaDay(d: Date = new Date()): string {
+function dhakaDay(d: Date = new Date()): string {
   return DHAKA_DAY.format(d)
 }
 
@@ -47,12 +41,12 @@ export function addDays(day: string, n: number): string {
 const SHORT_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 /** "2026-11-22" → "22 Nov" (the string is already a Dhaka day, so format it as UTC). */
-export function shortDay(day: string): string {
+function shortDay(day: string): string {
   const d = new Date(`${day}T00:00:00Z`)
   return Number.isNaN(d.getTime()) ? day : SHORT_DAY.format(d)
 }
 
-export interface DayWindow {
+interface DayWindow {
   /** Inclusive Dhaka days, as /stats takes them. */
   from: string
   to: string

@@ -1,5 +1,4 @@
-import { identity, identityKeys } from '@owletly/sdk'
-import { useOwletlyQuery, useSession } from '@owletly/sdk/react'
+import { useMe } from './me'
 
 /**
  * The currency a screen types and shows money in (BUG-1024): the record's own currency when it has one (a product, a
@@ -8,10 +7,6 @@ import { useOwletlyQuery, useSession } from '@owletly/sdk/react'
  * until /me has answered (the console shell already fetches it, so this is a cache hit).
  */
 export function useMoneyCurrency(record?: string | null): string {
-  const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
-    enabled: Boolean(session),
-    staleTime: 5 * 60_000,
-  })
+  const me = useMe()
   return (record || me.data?.tenant?.currency || 'BDT').toUpperCase()
 }

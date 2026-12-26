@@ -32,8 +32,8 @@ func TestRailsProvidersAndHolders(t *testing.T) {
 			t.Errorf("account %s: contract holder %s ≠ billing holder %s", a, contracts.HolderOfAccount(a), holderOf(railOf(a)))
 		}
 	}
-	if !slices.Equal(contracts.AccountsOf(contracts.HolderLumetrix), []string{"bkash", "nagad", "stripe"}) || railOf("paypal") != "" {
-		t.Fatal("accounts of Lumetrix")
+	if railOf("paypal") != "" {
+		t.Fatal("an unknown account has no rail")
 	}
 	// an invoice's account: the provider recorded on it when it is one of its rail's, else the rail's default
 	cases := []struct{ rail, provider, want string }{

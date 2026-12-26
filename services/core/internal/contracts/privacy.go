@@ -10,64 +10,70 @@ import (
 	"github.com/google/uuid"
 )
 
-// Workspace closure statuses (identity.workspace_closures.status).
+// ClosureStatus is a workspace closure's status (identity.workspace_closures.status).
+type ClosureStatus = string
+
+// Workspace closure statuses.
 const (
-	ClosurePendingConfirmation = "pending_confirmation" // requested; the owner has to confirm from the email
-	ClosureScheduled           = "scheduled"            // confirmed; deleted ScheduledFor (30 days later) unless cancelled
-	ClosurePurging             = "purging"              // the day came: access is closed, the purge runs (or waits for the owner connection)
-	ClosureDone                = "done"
-	ClosureCancelled           = "cancelled"
+	ClosurePendingConfirmation ClosureStatus = "pending_confirmation" // requested; the owner has to confirm from the email
+	ClosureScheduled           ClosureStatus = "scheduled"            // confirmed; deleted ScheduledFor (30 days later) unless cancelled
+	ClosurePurging             ClosureStatus = "purging"              // the day came: access is closed, the purge runs (or waits for the owner connection)
+	ClosureDone                ClosureStatus = "done"
+	ClosureCancelled           ClosureStatus = "cancelled"
 )
 
-// Workspace export statuses (identity.workspace_exports.status).
+// ExportStatus is a workspace export's status (identity.workspace_exports.status).
+type ExportStatus = string
+
+// Workspace export statuses.
 const (
-	ExportPending = "pending"
-	ExportRunning = "running"
-	ExportReady   = "ready"
-	ExportFailed  = "failed"
-	ExportExpired = "expired"
+	ExportPending ExportStatus = "pending"
+	ExportRunning ExportStatus = "running"
+	ExportReady   ExportStatus = "ready"
+	ExportFailed  ExportStatus = "failed"
+	ExportExpired ExportStatus = "expired"
 )
 
 // WorkspaceClosureView is one workspace closure as operators see it. No personal data: the requester is an id.
 type WorkspaceClosureView struct {
-	WorkspaceID  uuid.UUID  `json:"workspace_id"`
-	Slug         string     `json:"slug"`
-	Status       string     `json:"status"`
-	RequestedBy  uuid.UUID  `json:"requested_by"`
-	RequestedAt  time.Time  `json:"requested_at"`
-	ConfirmedAt  *time.Time `json:"confirmed_at,omitempty"`
-	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
-	CancelledAt  *time.Time `json:"cancelled_at,omitempty"`
-	CancelledBy  string     `json:"cancelled_by,omitempty"`
-	CancelReason string     `json:"cancel_reason,omitempty"`
-	StartedAt    *time.Time `json:"started_at,omitempty"`
-	ExecutedAt   *time.Time `json:"executed_at,omitempty"`
-	RowsDeleted  int64      `json:"rows_deleted"`
-	Kept         []string   `json:"kept"` // tables kept for the statutory period
-	Reason       string     `json:"reason,omitempty"`
-	Error        string     `json:"error,omitempty"` // why the purge is waiting (operators act on it)
-	UpdatedAt    time.Time  `json:"updated_at"`
+	WorkspaceID  uuid.UUID     `json:"workspace_id"`
+	Slug         string        `json:"slug"`
+	Status       ClosureStatus `json:"status"`
+	RequestedBy  uuid.UUID     `json:"requested_by"`
+	RequestedAt  time.Time     `json:"requested_at"`
+	ConfirmedAt  *time.Time    `json:"confirmed_at,omitempty" ts:"null"`
+	ScheduledFor *time.Time    `json:"scheduled_for,omitempty" ts:"null"`
+	CancelledAt  *time.Time    `json:"cancelled_at,omitempty" ts:"null"`
+	CancelledBy  string        `json:"cancelled_by,omitempty"`
+	CancelReason string        `json:"cancel_reason,omitempty"`
+	StartedAt    *time.Time    `json:"started_at,omitempty" ts:"null"`
+	ExecutedAt   *time.Time    `json:"executed_at,omitempty" ts:"null"`
+	RowsDeleted  int64         `json:"rows_deleted"`
+	Kept         []string      `json:"kept"` // tables kept for the statutory period
+	Reason       string        `json:"reason,omitempty"`
+	Error        string        `json:"error,omitempty"` // why the purge is waiting (operators act on it)
+	UpdatedAt    time.Time     `json:"updated_at"`
 }
 
 // WorkspaceExportView is one workspace export as operators see it (never the link).
 type WorkspaceExportView struct {
-	ID          uuid.UUID  `json:"id"`
-	WorkspaceID uuid.UUID  `json:"workspace_id"`
-	Status      string     `json:"status"`
-	RequestedBy uuid.UUID  `json:"requested_by"`
-	RequestedAt time.Time  `json:"requested_at"`
-	FinishedAt  *time.Time `json:"finished_at,omitempty"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-	SizeBytes   int64      `json:"size_bytes"`
-	RowCount    int64      `json:"row_count"`
-	Modules     []string   `json:"modules"`
-	Error       string     `json:"error,omitempty"`
+	ID          uuid.UUID    `json:"id"`
+	WorkspaceID uuid.UUID    `json:"workspace_id"`
+	Status      ExportStatus `json:"status"`
+	RequestedBy uuid.UUID    `json:"requested_by"`
+	RequestedAt time.Time    `json:"requested_at"`
+	FinishedAt  *time.Time   `json:"finished_at,omitempty" ts:"null"`
+	ExpiresAt   *time.Time   `json:"expires_at,omitempty" ts:"null"`
+	SizeBytes   int64        `json:"size_bytes"`
+	RowCount    int64        `json:"row_count"`
+	Modules     []string     `json:"modules"`
+	Error       string       `json:"error,omitempty"`
 }
 
 // ClosureQuery filters ListWorkspaceClosures.
 type ClosureQuery struct {
-	Status []string `json:"status,omitempty"` // empty = every status
-	Limit  int      `json:"limit,omitempty"`  // default 50, max 200
+	Status []ClosureStatus `json:"status,omitempty"` // empty = every status
+	Limit  int             `json:"limit,omitempty"`  // default 50, max 200
 }
 
 // PrivacyOps is the operators' side of the merchants' privacy requests (ops Privacy page). Platform-wide: the caller

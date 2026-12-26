@@ -152,8 +152,5 @@ func (m *Module) team(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.Team(r.Context(), p.TenantID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }

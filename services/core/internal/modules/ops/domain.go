@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
@@ -151,8 +152,8 @@ func scopeOf(tenantID *uuid.UUID) string {
 
 // KillSwitchInput is POST /ops/v1/modules/{id}/kill-switch.
 type KillSwitchInput struct {
-	Reason       string     `json:"reason"`
-	TenantID     *uuid.UUID `json:"tenant_id"`
+	Reason       string     `json:"reason" ts:"!"`
+	TenantID     *uuid.UUID `json:"tenant_id" ts:"null"`
 	IncidentCode string     `json:"incident_code,omitempty"`
 	ApprovedBy   string     `json:"approved_by,omitempty"`
 }
@@ -338,13 +339,13 @@ func knownModule(reg []module.Manifest, id string) bool {
 
 // CreateTenantInput is POST /ops/v1/tenants.
 type CreateTenantInput struct {
-	Slug     string          `json:"slug"`
-	Name     string          `json:"name"`
+	Slug     string          `json:"slug" ts:"!"`
+	Name     string          `json:"name" ts:"!"`
 	Country  string          `json:"country,omitempty"`
 	Currency string          `json:"currency,omitempty"`
 	Timezone string          `json:"timezone,omitempty"`
 	Locale   string          `json:"locale,omitempty"`
-	Plan     string          `json:"plan,omitempty"`
+	Plan     string          `json:"plan,omitempty" ts:"'demo' | 'enterprise' | 'growth' | 'internal' | 'scale' | 'starter' | 'trial'"`
 	Metadata map[string]any  `json:"metadata,omitempty"`
 	Modules  map[string]bool `json:"modules,omitempty"` // initial enablement (default: every module on)
 	Owner    *OwnerInput     `json:"owner,omitempty"`
@@ -353,7 +354,7 @@ type CreateTenantInput struct {
 
 // OwnerInput is the first owner of a new tenant.
 type OwnerInput struct {
-	Email    string `json:"email"`
+	Email    string `json:"email" ts:"!"`
 	Name     string `json:"name"`
 	Password string `json:"password,omitempty"` // optional; identity generates a temporary one otherwise
 
@@ -369,7 +370,7 @@ type OwnerResult struct {
 	TemporaryPassword string    `json:"temporary_password,omitempty"`
 	// InvitationSent: the notifications module emailed the one-time password (contracts.Invitations), so it is not
 	// shown here; the operator tells the person to look in their mailbox (A-27).
-	InvitationSent bool `json:"invitation_sent,omitempty"`
+	InvitationSent bool `json:"invitation_sent,omitempty" ts:"-"`
 }
 
 var emailRe = regexp.MustCompile(`^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$`)
@@ -461,13 +462,13 @@ func (in *CreateTenantInput) validate() error {
 
 // TenantPatchInput is PATCH /ops/v1/tenants/{id}.
 type TenantPatchInput struct {
-	Name     *string        `json:"name,omitempty"`
-	Status   *string        `json:"status,omitempty"`
-	Plan     *string        `json:"plan,omitempty"`
-	Timezone *string        `json:"timezone,omitempty"`
-	Locale   *string        `json:"locale,omitempty"`
-	Metadata map[string]any `json:"metadata,omitempty"`
-	Reason   string         `json:"reason,omitempty"`
+	Name     *string                    `json:"name,omitempty"`
+	Status   *contracts.WorkspaceStatus `json:"status,omitempty"`
+	Plan     *string                    `json:"plan,omitempty"`
+	Timezone *string                    `json:"timezone,omitempty"`
+	Locale   *string                    `json:"locale,omitempty"`
+	Metadata map[string]any             `json:"metadata,omitempty"`
+	Reason   string                     `json:"reason,omitempty"`
 }
 
 func (p *TenantPatchInput) validate() error {
@@ -524,34 +525,34 @@ func (p *TenantPatchInput) validate() error {
 type Incident struct {
 	incidents.Incident
 	Draft  bool   `json:"draft"`
-	Source string `json:"source"`
+	Source string `json:"source" ts:"'manual' | 'kill_switch' | 'seed' | 'module' | (string & {})"`
 }
 
 // IncidentInput is POST /ops/v1/incidents.
 type IncidentInput struct {
-	Title    string     `json:"title"`
-	Severity string     `json:"severity"`
-	ModuleID string     `json:"module_id,omitempty"`
-	TenantID *uuid.UUID `json:"tenant_id,omitempty"`
-	Summary  string     `json:"summary,omitempty"`
+	Title    string                     `json:"title" ts:"!"`
+	Severity incidents.IncidentSeverity `json:"severity" ts:"!"`
+	ModuleID string                     `json:"module_id,omitempty"`
+	TenantID *uuid.UUID                 `json:"tenant_id,omitempty" ts:"null"`
+	Summary  string                     `json:"summary,omitempty"`
 }
 
 // IncidentPatch is PATCH /ops/v1/incidents/{id}.
 type IncidentPatch struct {
 	Title     *string `json:"title,omitempty"`
-	Severity  *string `json:"severity,omitempty"`
-	Status    *string `json:"status,omitempty"`
+	Severity  *string `json:"severity,omitempty" ts:"'sev1' | 'sev2' | 'sev3' | 'sev4'"`
+	Status    *string `json:"status,omitempty" ts:"'identified' | 'investigating' | 'monitoring' | 'resolved'"`
 	ModuleID  *string `json:"module_id,omitempty"`
 	Summary   *string `json:"summary,omitempty"`
 	RootCause *string `json:"root_cause,omitempty"`
 	Note      string  `json:"note,omitempty"`
-	Draft     *bool   `json:"draft,omitempty"` // false confirms an auto-opened draft
+	Draft     *bool   `json:"draft,omitempty" ts:"false"` // false confirms an auto-opened draft
 }
 
 // TimelineInput is POST /ops/v1/incidents/{id}/timeline.
 type TimelineInput struct {
-	Note   string `json:"note"`
-	Status string `json:"status,omitempty"`
+	Note   string `json:"note" ts:"!"`
+	Status string `json:"status,omitempty" ts:"'identified' | 'investigating' | 'monitoring' | 'resolved'"`
 }
 
 var (

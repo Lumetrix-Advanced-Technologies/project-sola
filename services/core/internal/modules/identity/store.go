@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds identity's SQL. Every method takes the caller's transaction:
@@ -168,21 +169,11 @@ func (store) upsertWaitlist(ctx context.Context, tx pgx.Tx, e WaitlistEntry, now
 
 // listWaitlist returns the waiting list, oldest first (at most limit rows).
 func (store) listWaitlist(ctx context.Context, tx pgx.Tx, limit int) ([]WaitlistEntry, error) {
-	rows, err := tx.Query(ctx, `SELECT email::text, country, reason, tenant_name, name, requests, created_at, updated_at
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (e WaitlistEntry, err error) {
+		err = row.Scan(&e.Email, &e.Country, &e.Reason, &e.TenantName, &e.Name, &e.Requests, &e.CreatedAt, &e.UpdatedAt)
+		return e, err
+	}, `SELECT email::text, country, reason, tenant_name, name, requests, created_at, updated_at
 		FROM identity.signup_waitlist ORDER BY created_at, email LIMIT $1`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []WaitlistEntry{}
-	for rows.Next() {
-		var e WaitlistEntry
-		if err := rows.Scan(&e.Email, &e.Country, &e.Reason, &e.TenantName, &e.Name, &e.Requests, &e.CreatedAt, &e.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
 }
 
 // removeWaitlist takes addresses off the waiting list (invited, or asked to be forgotten), returning how many were there.
@@ -228,20 +219,7 @@ func (store) listMembers(ctx context.Context, tx pgx.Tx, after *memberCursor, li
 		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
 	q += ` ORDER BY m.created_at, m.user_id LIMIT $1`
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Member{}
-	for rows.Next() {
-		m, err := scanMember(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanMember, q, args...)
 }
 
 func (store) member(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (Member, error) {
@@ -426,20 +404,7 @@ func scanKey(row pgx.Row) (APIKeyView, error) {
 }
 
 func (store) listKeys(ctx context.Context, tx pgx.Tx) ([]APIKeyView, error) {
-	rows, err := tx.Query(ctx, `SELECT `+keyCols+` FROM identity.api_keys ORDER BY created_at DESC, id DESC LIMIT 500`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []APIKeyView{}
-	for rows.Next() {
-		k, err := scanKey(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, k)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanKey, `SELECT `+keyCols+` FROM identity.api_keys ORDER BY created_at DESC, id DESC LIMIT 500`)
 }
 
 func (store) insertKey(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, k APIKeyView, hash string) error {
@@ -477,42 +442,16 @@ func (store) revokeKey(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Ti
 	if !exists {
 		return nil, apperr.NotFound("api key", id)
 	}
-	rows, err := tx.Query(ctx, `WITH RECURSIVE tree(id) AS (
+	return db.All(ctx, tx, db.Column[string], `WITH RECURSIVE tree(id) AS (
 			SELECT $1::uuid
 			UNION SELECT k.id FROM identity.api_keys k JOIN tree t ON k.created_by_key = t.id
 		)
 		UPDATE identity.api_keys SET revoked_at=$2 WHERE id IN (SELECT id FROM tree) AND revoked_at IS NULL RETURNING key_hash`, id, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var h string
-		if err := rows.Scan(&h); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
 }
 
 // revokeAllKeys revokes every active key of the current tenant, returning their hashes.
 func (store) revokeAllKeys(ctx context.Context, tx pgx.Tx, now time.Time) ([]string, error) {
-	rows, err := tx.Query(ctx, `UPDATE identity.api_keys SET revoked_at=$1 WHERE revoked_at IS NULL RETURNING key_hash`, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var h string
-		if err := rows.Scan(&h); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, db.Column[string], `UPDATE identity.api_keys SET revoked_at=$1 WHERE revoked_at IS NULL RETURNING key_hash`, now)
 }
 
 // keyState is the cached resolution of an API key hash. Scopes nil = an entry cached before scopes existed (full).

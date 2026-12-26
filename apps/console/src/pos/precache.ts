@@ -24,7 +24,7 @@ export interface ShellChunk {
 export const POS_NAVIGATION = /^\/pos(?:\/|$)/
 
 /** A module of the POS app: anything under src/pos/ (Windows paths too). */
-export function isPosModule(id: string | null | undefined): boolean {
+function isPosModule(id: string | null | undefined): boolean {
   return Boolean(id && /[\\/]src[\\/]pos[\\/]/.test(id))
 }
 

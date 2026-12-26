@@ -15,7 +15,7 @@ import (
 // defaultSettings decodes the manifest defaults exactly as Settings.Decode would.
 func defaultSettings(t testing.TB) Settings {
 	t.Helper()
-	b, err := json.Marshal(settingsDefaults())
+	b, err := json.Marshal(settingsSpec().Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,11 +27,11 @@ func defaultSettings(t testing.TB) Settings {
 }
 
 func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
-	sch, err := jsonschemax.Compile("shield", settingsSchema)
+	sch, err := jsonschemax.Compile("shield", settingsSpec().Schema)
 	if err != nil {
 		t.Fatalf("schema does not compile: %v", err)
 	}
-	if err := sch.Validate(settingsDefaults()); err != nil {
+	if err := sch.Validate(settingsSpec().Defaults); err != nil {
 		t.Fatalf("defaults do not validate: %v", err)
 	}
 	cfg := defaultSettings(t)
@@ -51,7 +51,7 @@ func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 		// srs-2.1 (ADR-0031, fraud-scoring §4) and the calibration programme (§9)
 		"device_reuse_window_hours": 168, "device_reuse_min_phones": 2, "device_reuse_points_per_phone": 5, "device_reuse_points_cap": 15,
 		"calibration_window_days": 90, "calibration_min_labels": 400}
-	d := settingsDefaults()
+	d := settingsSpec().Defaults
 	for k, v := range want {
 		got, ok := toFloat(d[k])
 		if !ok || got != v {
@@ -99,13 +99,13 @@ func TestSettingsCrossFieldValidation(t *testing.T) {
 			t.Errorf("%s: expected a validation error", name)
 		}
 	}
-	sch := jsonschemax.MustCompile("shield", settingsSchema)
-	bad := settingsDefaults()
+	sch := jsonschemax.MustCompile("shield", settingsSpec().Schema)
+	bad := settingsSpec().Defaults
 	bad["min_merchants"] = 1
 	if sch.Validate(bad) == nil {
 		t.Error("schema accepted min_merchants = 1")
 	}
-	bad = settingsDefaults()
+	bad = settingsSpec().Defaults
 	bad["unknown_key"] = true
 	if sch.Validate(bad) == nil {
 		t.Error("schema accepted an unknown key")

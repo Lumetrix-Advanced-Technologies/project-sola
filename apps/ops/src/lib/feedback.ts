@@ -15,7 +15,7 @@
 import type { OwletlyClient, Page } from '@owletly/sdk'
 import type { FeedbackCluster, FeedbackClusterReport, FeedbackClusterUpdate, FeedbackTeam } from '@owletly/sdk/modules/notify'
 
-export type { FeedbackCluster, FeedbackClusterReport, FeedbackClusterUpdate, FeedbackTeam }
+export type { FeedbackCluster, FeedbackClusterReport }
 
 export type FeedbackStatus = 'new' | 'triaged' | 'in_progress' | 'fixed' | 'released' | 'resolved' | 'wont_fix' | 'duplicate'
 export type FeedbackSeverity = 'low' | 'normal' | 'high' | 'blocker'
@@ -59,7 +59,7 @@ export interface FeedbackItem {
   released_in?: string
 }
 
-export interface FeedbackQuery {
+interface FeedbackQuery {
   status?: FeedbackStatus[]
   severity?: FeedbackSeverity | ''
   tenant_id?: string
@@ -67,7 +67,7 @@ export interface FeedbackQuery {
   cursor?: string
 }
 
-export interface FeedbackTriage {
+interface FeedbackTriage {
   status?: FeedbackStatus
   assignee?: string
   bug_ref?: string
@@ -141,13 +141,6 @@ export function triageDiff(item: Pick<FeedbackItem, 'status' | 'assignee' | 'bug
   if (Object.keys(body).length === 0) return null
   if (next.notify) body.notify_submitter = true
   return body
-}
-
-/** Reports first by what needs attention: blockers, then high, then the oldest new ones. */
-export function triageOrder(a: Pick<FeedbackItem, 'severity' | 'status' | 'created_at'>, b: Pick<FeedbackItem, 'severity' | 'status' | 'created_at'>): number {
-  const sev = (s: string) => ({ blocker: 0, high: 1, normal: 2, low: 3 })[s] ?? 2
-  const st = (s: string) => (s === 'new' ? 0 : OPEN_STATUSES.includes(s as FeedbackStatus) ? 1 : 2)
-  return st(a.status) - st(b.status) || sev(a.severity) - sev(b.severity) || a.created_at.localeCompare(b.created_at)
 }
 
 // ── the triage board (D-1127: Owletly sorts every report; people override) ─────────────────────────────────────

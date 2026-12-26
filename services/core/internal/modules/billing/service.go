@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -138,23 +139,15 @@ func (s *service) provider(ctx context.Context, cfg Settings, rail string) (paym
 
 // read loads the tenant's subscription in a tenant read transaction (404 when it has none).
 func (s *service) read(ctx context.Context, tenantID uuid.UUID) (Subscription, error) {
-	var sub Subscription
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		sub, err = s.st.subscription(ctx, tx, tenantID, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Subscription, error) {
+		return s.st.subscription(ctx, tx, tenantID, false)
 	})
-	return sub, err
 }
 
 func (s *service) readInvoice(ctx context.Context, tenantID, id uuid.UUID) (Invoice, error) {
-	var inv Invoice
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		inv, err = s.st.invoice(ctx, tx, tenantID, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Invoice, error) {
+		return s.st.invoice(ctx, tx, tenantID, id, false)
 	})
-	return inv, err
 }
 
 // --- transitions (one platform transaction) ------------------------------------------------------------------------

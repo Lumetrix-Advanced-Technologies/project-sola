@@ -38,8 +38,3 @@ export function fromDhakaInput(value: string): string | null {
   const d = new Date(`${value}:00+06:00`)
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
-
-/** Today's date in Dhaka as YYYY-MM-DD. */
-export function dhakaDate(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: DHAKA_TZ }).format(now)
-}

@@ -10,7 +10,7 @@ import type { AssessmentInputs, Decision, DecisionBasis, Reason } from '@owletly
  * Nothing here re-scores: the server's numbers are shown, and these helpers only lay them out.
  */
 
-export interface Band {
+interface Band {
   decision: Decision
   from: number
   to: number
@@ -32,7 +32,7 @@ export function decisionForScore(score: number, low: number = DEFAULT_THRESHOLDS
   return score < low ? 'auto_approve' : score < high ? 'voice_confirm' : 'advance_fee'
 }
 
-export interface Step {
+interface Step {
   /** Position before and after this step on the 0–100 ruler (unclamped). */
   start: number
   end: number
@@ -40,7 +40,7 @@ export interface Step {
   reason: Reason
 }
 
-export interface Breakdown {
+interface Breakdown {
   base: number
   steps: Step[]
   /** Base + Σ points, before rounding and clamping. */
@@ -75,7 +75,7 @@ export function breakdown(probability: number, reasons: Reason[], score: number)
   return { base, steps, raw, score, adjusted: Math.abs(raw - score) >= 0.5 || clamped, clamped, scored, informational }
 }
 
-export interface EvidenceRow {
+interface EvidenceRow {
   id: 'network' | 'courier' | 'local'
   label: string
   delivered: number
@@ -85,7 +85,7 @@ export interface EvidenceRow {
   note: string
 }
 
-export interface Evidence {
+interface Evidence {
   rows: EvidenceRow[]
   D: number
   R: number

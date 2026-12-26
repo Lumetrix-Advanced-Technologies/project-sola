@@ -102,7 +102,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermBroadcastManage, Description: "Create, edit, schedule, send and cancel broadcasts"},
 			{Key: PermSettingsManage, Description: "Connect and disconnect channel accounts (Meta page, Instagram account, WhatsApp number)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: []module.FlagSpec{
 			{Key: FlagAutopilot, Description: "The AI agent may answer customers (off: every conversation is human-only; messages are still stored)", Default: true},
 			{Key: FlagVoiceNotes, Description: "Transcribe customer voice notes with owletly-brain speech-to-text (off or unconfigured: ask the customer to type)", Default: true},

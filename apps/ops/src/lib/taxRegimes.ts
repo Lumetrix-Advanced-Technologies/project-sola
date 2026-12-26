@@ -9,12 +9,12 @@ import { RAIL_ACCOUNTS, type RevenueHolder, type SettingsView, type SettlementAc
  * every figure carries its source and whether an adviser verified it.
  */
 
-export const COUNTRY_NAME: Record<string, string> = { BD: 'Bangladesh', AU: 'Australia' }
+const COUNTRY_NAME: Record<string, string> = { BD: 'Bangladesh', AU: 'Australia' }
 export const countryName = (cc: string) => COUNTRY_NAME[cc] ?? cc
 
-export type Confidence = 'high' | 'medium' | 'low'
+type Confidence = 'high' | 'medium' | 'low'
 
-export interface RateOverride {
+interface RateOverride {
   rate_bps?: number
   effective_from?: string
   source_url?: string
@@ -221,7 +221,7 @@ export function issuersFromBilling(effective: Record<string, unknown> | undefine
 
 // ── tax collected per country and period (GET /ops/v1/billing/tax-summary) ───────────────────
 
-export interface TaxPeriodRow {
+interface TaxPeriodRow {
   country: string
   regime: string
   taxName: string

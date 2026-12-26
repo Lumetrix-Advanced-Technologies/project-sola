@@ -14,7 +14,7 @@
  */
 import { formatMoney, parseMoneyInput } from '@owletly/ui'
 
-export type ModuleKind = 'core' | 'paid' | 'free'
+type ModuleKind = 'core' | 'paid' | 'free'
 export type CatalogStatus = 'proposal' | 'approved'
 
 export interface CatalogModule {

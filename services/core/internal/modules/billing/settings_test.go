@@ -15,7 +15,7 @@ import (
 
 func decodeDefaults(t *testing.T) Settings {
 	t.Helper()
-	raw, err := json.Marshal(settingsDefaults())
+	raw, err := json.Marshal(settingsSpec().Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,11 +27,11 @@ func decodeDefaults(t *testing.T) Settings {
 }
 
 func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
-	sch, err := jsonschemax.Compile("billing", settingsSchema)
+	sch, err := jsonschemax.Compile("billing", settingsSpec().Schema)
 	if err != nil {
 		t.Fatalf("schema does not compile: %v", err)
 	}
-	if err := sch.Validate(settingsDefaults()); err != nil {
+	if err := sch.Validate(settingsSpec().Defaults); err != nil {
 		t.Fatalf("defaults violate the schema: %v", err)
 	}
 	cfg := decodeDefaults(t)
@@ -75,7 +75,7 @@ func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
 		t.Fatalf("issuers %+v %+v", cfg.IssuerBD, cfg.IssuerIntl)
 	}
 	// ADR-0028: one issuer, no agent, no patiHash anywhere in the defaults
-	defaults, _ := json.Marshal(settingsDefaults())
+	defaults, _ := json.Marshal(settingsSpec().Defaults)
 	if cfg.Issuer.LegalName != "Lumetrix" || cfg.Issuer.ABN != "" || cfg.BDCollectionAgent.set() || strings.Contains(strings.ToLower(string(defaults)), "patihash") {
 		t.Fatalf("issuer defaults %+v / %+v", cfg.Issuer, cfg.BDCollectionAgent)
 	}
@@ -137,11 +137,11 @@ func TestSettingsRulesRejectBadCatalogs(t *testing.T) {
 }
 
 func TestSettingsSchemaMarksSecretsAndRejectsTypos(t *testing.T) {
-	sch, err := jsonschemax.Compile("billing", settingsSchema)
+	sch, err := jsonschemax.Compile("billing", settingsSpec().Schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	props := settingsSchema["properties"].(map[string]any)
+	props := settingsSpec().Schema["properties"].(map[string]any)
 	bk := props["credentials"].(map[string]any)["properties"].(map[string]any)["bkash"].(map[string]any)["properties"].(map[string]any)
 	for _, k := range []string{"app_key", "app_secret", "username", "password"} {
 		if bk[k].(map[string]any)["writeOnly"] != true {
@@ -194,7 +194,7 @@ func TestPublicURLsFromTheDeployment(t *testing.T) {
 			t.Errorf("%s %q %q: %q %q", c.cfg.Env, c.apiBase, c.console, a, b)
 		}
 	}
-	if d := settingsDefaults(); d["public_api_base_url"] != "" || d["console_billing_url"] != "" {
+	if d := settingsSpec().Defaults; d["public_api_base_url"] != "" || d["console_billing_url"] != "" {
 		t.Errorf("defaults %v", d)
 	}
 	// an operator's localhost value left on a production deployment is reported by health; development is exempt
@@ -228,5 +228,36 @@ func TestCredentialsUnlockLiveOnlyWithFlagAndMode(t *testing.T) {
 	// credentials never print in clear (payment.Credentials masks itself)
 	if s := payment.ParseCredentials(cfg.credentials(payment.NameStripe, false)).String(); strings.Contains(s, "sk_test_1") || strings.Contains(s, "whsec_1") {
 		t.Fatalf("credentials leaked: %s", s)
+	}
+}
+
+// The code patterns of the schema (its field tags carry them as text) are the validators' own regular expressions.
+func TestSchemaCodePatternsAreTheValidators(t *testing.T) {
+	at := func(path ...string) string {
+		n := settingsSpec().Schema
+		for _, p := range path {
+			if p == "[]" {
+				n = n["items"].(map[string]any)
+				continue
+			}
+			n = n["properties"].(map[string]any)[p].(map[string]any)
+		}
+		return n["pattern"].(string)
+	}
+	for _, c := range []struct {
+		path []string
+		want string
+	}{
+		{[]string{"plans", "[]", "code"}, planCodeRe.String()},
+		{[]string{"free_plan"}, planCodeRe.String()},
+		{[]string{"trial_plan"}, planCodeRe.String()},
+		{[]string{"catalog", "modules", "[]", "code"}, catalogCodeRe.String()},
+		{[]string{"catalog", "bundles", "[]", "code"}, catalogCodeRe.String()},
+		{[]string{"pricing", "actions", "[]", "code"}, catalogCodeRe.String()},
+		{[]string{"pricing", "products", "[]", "code"}, catalogCodeRe.String()},
+	} {
+		if got := at(c.path...); got != c.want {
+			t.Errorf("%s: pattern %q, the validator's %q", strings.Join(c.path, "."), got, c.want)
+		}
 	}
 }

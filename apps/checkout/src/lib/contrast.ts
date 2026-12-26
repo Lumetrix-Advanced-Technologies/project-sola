@@ -31,7 +31,7 @@ export function contrastRatio(l1: number, l2: number): number {
 const INK_L = 0.0228
 const WHITE_L = 1
 
-export interface Label {
+interface Label {
   /** Which label colour reads best on the fill. */
   on: 'ink' | 'white'
   ratio: number

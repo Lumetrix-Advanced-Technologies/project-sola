@@ -8,7 +8,7 @@ import type { BillingProvider, Invoice, PayProvider, Subscription } from '@owlet
 
 export const WALLET_LABEL: Record<'bkash' | 'nagad', string> = { bkash: 'bKash', nagad: 'Nagad' }
 
-export interface PayOption {
+interface PayOption {
   /** Undefined on the card rail (Stripe decides nothing here: one "Pay now"). */
   provider?: BillingProvider
   /** "Pay with bKash", "Pay with Nagad", "Pay now". */
@@ -21,7 +21,7 @@ export interface PayOption {
   href?: string
 }
 
-export interface PayChoice {
+interface PayChoice {
   options: PayOption[]
   /** Wallets offered on this rail but not usable now, with why (shown as a note, never as a dead button). */
   unavailable: Array<{ provider: BillingProvider; name: string; reason: string }>

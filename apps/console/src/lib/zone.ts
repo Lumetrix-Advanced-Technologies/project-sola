@@ -1,6 +1,5 @@
-import { identity, identityKeys } from '@owletly/sdk'
-import { useOwletlyQuery, useSession } from '@owletly/sdk/react'
 import { DHAKA_TZ } from '@owletly/ui'
+import { useMe } from './me'
 
 /**
  * The workspace's calendar (D-024, BUG-1043): "today", "this week", date ranges and the wall clock of date-time inputs
@@ -115,10 +114,6 @@ export function zonePlace(tz: string): string {
  * until /me answers, or when the workspace names no zone this browser knows.
  */
 export function useWorkspaceZone(): string {
-  const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
-    enabled: Boolean(session),
-    staleTime: 5 * 60_000,
-  })
+  const me = useMe()
   return validZone(me.data?.tenant?.timezone)
 }

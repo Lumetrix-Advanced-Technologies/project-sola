@@ -34,11 +34,11 @@ import (
 
 // FeedbackInput is POST /v1/notify/feedback.
 type FeedbackInput struct {
-	Text       string                 `json:"text"`
-	Kind       string                 `json:"kind"`
-	Severity   string                 `json:"severity"`
+	Text       string                 `json:"text" ts:"!"`
+	Kind       string                 `json:"kind" ts:"'bug' | 'idea' | 'other' | 'praise' | 'question'"`
+	Severity   string                 `json:"severity" ts:"'blocker' | 'high' | 'low' | 'normal'"`
 	PageURL    string                 `json:"page_url"`
-	App        string                 `json:"app"`
+	App        string                 `json:"app" ts:"! FeedbackApp"`
 	AppVersion string                 `json:"app_version"`
 	Locale     string                 `json:"locale"`
 	Context    *FeedbackClientContext `json:"context,omitempty"`
@@ -53,7 +53,7 @@ type FeedbackClientContext struct {
 // ClientError is one failed call (kind api) or uncaught script error (kind script) in the app.
 type ClientError struct {
 	At        string `json:"at,omitempty"`
-	Kind      string `json:"kind"`
+	Kind      string `json:"kind" ts:"'api' | 'script'"`
 	Status    int    `json:"status,omitempty"`
 	Code      string `json:"code,omitempty"`
 	RequestID string `json:"request_id,omitempty"`

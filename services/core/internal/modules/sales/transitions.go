@@ -329,11 +329,6 @@ func (s *service) courierReturn(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 	return s.st.insertReturn(ctx, tx, tenantID, &r)
 }
 
-// cancel is the convenience wrapper used by HTTP and the stale sweep.
-func (s *service) cancel(ctx context.Context, tenantID, id uuid.UUID, reason string, expected *int) (Order, error) {
-	return s.transition(ctx, tenantID, id, contracts.StatusCancelled, orDefault(reason, "cancelled"), transitionOpts{Expected: expected})
-}
-
 // attachTracking records the courier and tracking id (emits sales.order.tracking_attached).
 // attachTracking records the courier and tracking number. merchant: the merchant asked through the API (POST
 // /orders/{id}/tracking), refused on a channel-fulfilled marketplace order (the channel's tracking comes through the

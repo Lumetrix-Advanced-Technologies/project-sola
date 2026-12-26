@@ -53,7 +53,7 @@ export type FeedbackOutcome =
 export const MAX_MESSAGE = 4000
 /** A screenshot larger than this is refused before upload (after shrinking): the notify module's default cap (2 MiB). */
 export const MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024
-export const SCREENSHOT_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
+const SCREENSHOT_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 
 /** The page as a report names it: the path, never the query string or the fragment. */
 export function pageOf(location: Pick<Location, 'pathname'>): string {

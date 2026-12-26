@@ -347,11 +347,11 @@ func TestTemplateEscapesDataAndRejectsUnsafeLinks(t *testing.T) {
 }
 
 func TestSettingsDefaultsMatchSchema(t *testing.T) {
-	sch, err := jsonschemax.Compile("notify-settings", settingsSchema)
+	sch, err := jsonschemax.Compile("notify-settings", settingsSpec().Schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sch.Validate(settingsDefaults()); err != nil {
+	if err := sch.Validate(settingsSpec().Defaults); err != nil {
 		t.Fatalf("defaults do not satisfy the schema: %v", err)
 	}
 	var s Settings

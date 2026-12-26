@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -55,22 +56,22 @@ type ActionUsage struct {
 
 // TokensView answers GET /v1/billing/tokens.
 type TokensView struct {
-	Mode          string                 `json:"mode"`
+	Mode          contracts.TokenMode    `json:"mode"`
 	Balance       contracts.TokenBalance `json:"balance"`
 	Currency      string                 `json:"currency"`
-	CatalogStatus string                 `json:"catalog_status"`
+	CatalogStatus CatalogPricingStatus   `json:"catalog_status"`
 	Tiers         []TierHeld             `json:"tiers"`
 	Buckets       []Bucket               `json:"buckets"`
 	Last30Days    []ActionUsage          `json:"last_30_days"`
 	Packs         []PackView             `json:"packs"`
 	// Rules the console shows next to the balance.
-	ConsumptionOrder    []string `json:"consumption_order"`
-	PackExpiryDays      int      `json:"pack_expiry_days"`
-	FreeStartExpiryDays int      `json:"free_start_expiry_days"`
+	ConsumptionOrder    []BucketSource `json:"consumption_order"`
+	PackExpiryDays      int            `json:"pack_expiry_days"`
+	FreeStartExpiryDays int            `json:"free_start_expiry_days"`
 	// PlanRollover: unused plan tokens carry over once (D-1131); PackRefundBusinessDays: an untouched pack is refundable on
 	// request within this many business days (D-1133).
-	PlanRollover           PlanRollover `json:"plan_rollover"`
-	PackRefundBusinessDays int          `json:"pack_refund_business_days"`
+	PlanRollover           PlanRollover `json:"plan_rollover" ts:"?"`
+	PackRefundBusinessDays int          `json:"pack_refund_business_days" ts:"?"`
 	Notes                  []string     `json:"notes"`
 }
 
@@ -347,7 +348,10 @@ func totalsByAction(days []TokenUsageDay, pr PricingSettings) []ActionUsage {
 // its tokens without counting the conversation again; a turn's hold refusal (shadow) is not the conversation's.
 func (store) usage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, to time.Time, tz string, pr PricingSettings) ([]TokenUsageDay, error) {
 	lower, higher := pr.supersedePairs()
-	rows, err := tx.Query(ctx, `WITH pairs AS (SELECT * FROM unnest($5::text[], $6::text[]) AS p(lower, higher)),
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (d TokenUsageDay, err error) {
+		err = row.Scan(&d.Date, &d.Action, &d.Count, &d.Tokens, &d.WouldRefuse)
+		return d, err
+	}, `WITH pairs AS (SELECT * FROM unnest($5::text[], $6::text[]) AS p(lower, higher)),
 		r AS (
 		  SELECT l.at, l.kind, l.action_id, l.tokens,
 		    coalesce((SELECT p.higher FROM pairs p WHERE p.lower = l.action AND EXISTS (SELECT 1 FROM billing.token_ledger u
@@ -365,19 +369,6 @@ func (store) usage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, to 
 		  coalesce(-sum(tokens) FILTER (WHERE kind IN ('consume', 'settle', 'debt')), 0),
 		  count(DISTINCT action_id) FILTER (WHERE kind = 'would_refuse' AND NOT upgrade AND NOT hold)
 		FROM r GROUP BY 1, 2 ORDER BY 1, 2`, tenantID, from, to, tz, lower, higher, reasonHold)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []TokenUsageDay{}
-	for rows.Next() {
-		var d TokenUsageDay
-		if err := rows.Scan(&d.Date, &d.Action, &d.Count, &d.Tokens, &d.WouldRefuse); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
 }
 
 // TokenStatement answers GET /v1/billing/tokens/statement and the ops action billing.token_statement.
@@ -482,10 +473,7 @@ func (m *Module) postPackCheckout(w http.ResponseWriter, r *http.Request) error 
 		}
 	}
 	out, err := m.svc.checkoutPack(r.Context(), tid, chi.URLParam(r, "code"), in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 // PackRefundRequest is POST /v1/billing/tokens/buckets/{id}/refund.

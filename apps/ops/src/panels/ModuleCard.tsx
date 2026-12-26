@@ -6,7 +6,7 @@ import { productStyle } from '../components/ModuleName'
 import { featureName } from '../lib/family'
 import { plural } from '../lib/format'
 
-export interface ModuleCardProps {
+interface ModuleCardProps {
   module: ModuleSummary
   /** Link target (usually /modules/{id}). Omit for a static card. */
   to?: string

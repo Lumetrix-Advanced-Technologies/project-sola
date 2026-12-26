@@ -1,19 +1,11 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Check, Search, X } from 'lucide-react'
 import { crm, crmKeys, type Contact } from '@owletly/sdk/modules/crm'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { IconButton, Input, Skeleton, cn } from '@owletly/ui'
+import { useDebounced } from '../../../lib/hooks'
 import { formatBdPhone, langOf } from '../lib/text'
 import { ContactName } from './ContactName'
-
-function useDebounced<T>(value: T, ms = 250): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
 
 export interface ContactPickerProps {
   value: string[]

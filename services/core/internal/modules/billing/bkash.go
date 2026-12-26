@@ -35,47 +35,27 @@ type BkashRules struct {
 	// agreement_pin_each_cycle (tokenized checkout with agreement) would still need the payer's PIN on bKash's page
 	// every cycle, so it is not auto-debit; auto_debit_fixed (Subscription Payment / Direct Charge) needs bKash
 	// enablement and counsel (Q2, Q6). Neither is built (BUG-0500).
-	CollectionMode string `json:"collection_mode"`
+	CollectionMode string `json:"collection_mode" enum:"pay_link_per_cycle" default:"pay_link_per_cycle" doc:"pay_link_per_cycle: the customer authorises every payment with wallet + OTP + PIN on bKash's page. Auto-debit (Subscription Payment / Direct Charge) needs bKash enablement and counsel first."`
 	// MaxPaymentMinor caps one bKash payment (0 = no cap; bKash enforces its own limits).
-	MaxPaymentMinor int64 `json:"max_payment_minor"`
+	MaxPaymentMinor int64 `json:"max_payment_minor" min:"0" default:"0" doc:"Cap on one bKash payment in poisha (0 = none; bKash's own limit errors are shown as returned)."`
 	// RefundWindowDays: bKash refunds are possible this many days after the payment (bKash docs: 60).
-	RefundWindowDays int `json:"refund_window_days"`
+	RefundWindowDays int `json:"refund_window_days" min:"1" max:"365" default:"60" doc:"Days after a payment within which bKash accepts a refund (bKash docs: 60)."`
 	// MaxPartialRefunds per payment (bKash docs: 10).
-	MaxPartialRefunds int `json:"max_partial_refunds"`
+	MaxPartialRefunds int `json:"max_partial_refunds" min:"1" max:"100" default:"10" doc:"Partial refunds allowed per payment (bKash docs: 10)."`
 	// SourceNote records where these values come from and whether counsel verified them.
-	SourceNote        string `json:"source_note"`
-	VerifiedByAdviser bool   `json:"verified_by_adviser"`
+	SourceNote        string `json:"source_note" max:"1000" default:"bKash developer documentation (tokenized checkout v2: refund within 60 days, up to 10 partial refunds, refunds paid from the current collection balance) and bKash Subscription Payment T&C, accessed 2026-12-02; kb/legal/bangladesh-payments-and-bkash.md §3.3-3.6. Not reviewed by counsel."`
+	VerifiedByAdviser bool   `json:"verified_by_adviser" default:"false"`
 }
 
 // Collection modes.
 const CollectionPayLinkPerCycle = "pay_link_per_cycle"
 
-func bkashRulesSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "bKash collection rules for Owletly's own subscription invoices (kb/legal/bangladesh-payments-and-bkash.md §3). Not legal advice.",
-		"properties": map[string]any{
-			"collection_mode": map[string]any{"type": "string", "enum": []any{CollectionPayLinkPerCycle},
-				"description": "pay_link_per_cycle: the customer authorises every payment with wallet + OTP + PIN on bKash's page. Auto-debit (Subscription Payment / Direct Charge) needs bKash enablement and counsel first."},
-			"max_payment_minor":   map[string]any{"type": "integer", "minimum": 0, "description": "Cap on one bKash payment in poisha (0 = none; bKash's own limit errors are shown as returned)."},
-			"refund_window_days":  intRange(1, 365, "Days after a payment within which bKash accepts a refund (bKash docs: 60)."),
-			"max_partial_refunds": intRange(1, 100, "Partial refunds allowed per payment (bKash docs: 10)."),
-			"source_note":         map[string]any{"type": "string", "maxLength": 1000},
-			"verified_by_adviser": map[string]any{"type": "boolean"},
-		}}
-}
-
-func bkashRulesDefaults() map[string]any {
-	return map[string]any{"collection_mode": CollectionPayLinkPerCycle, "max_payment_minor": 0, "refund_window_days": 60,
-		"max_partial_refunds": 10, "verified_by_adviser": false,
-		"source_note": "bKash developer documentation (tokenized checkout v2: refund within 60 days, up to 10 partial refunds, refunds paid from the current collection balance) and bKash Subscription Payment T&C, accessed 2026-12-02; kb/legal/bangladesh-payments-and-bkash.md §3.3-3.6. Not reviewed by counsel."}
-}
-
 // CollectionNotice is the copy the console shows next to a Bangladeshi plan purchase and on every Bangladeshi
 // invoice (R7). Since 2026-12-02 the payer chooses bKash or Nagad (Providers: the usable ones, default first).
 type CollectionNotice struct {
-	Method    string   `json:"method"`    // bkash_pay_link: a Owletly pay link per invoice on the Bangladesh rail (bKash or Nagad)
-	Providers []string `json:"providers"` // the wallets the payer can choose now (bkash, nagad)
-	Automatic bool     `json:"automatic"` // false: every payment is authorised by the customer
+	Method    string   `json:"method" ts:"'bkash_pay_link'"`       // bkash_pay_link: a Owletly pay link per invoice on the Bangladesh rail (bKash or Nagad)
+	Providers []string `json:"providers" ts:"? BillingProvider[]"` // the wallets the payer can choose now (bkash, nagad)
+	Automatic bool     `json:"automatic" ts:"false"`               // false: every payment is authorised by the customer
 	Text      string   `json:"text"`
 	TextBN    string   `json:"text_bn"`
 	Cancel    string   `json:"cancel"`
@@ -101,11 +81,14 @@ func collectionNotice(cfg Settings, sub Subscription, vds bool, wallets []string
 
 // --- VAT withheld at source (VDS) ------------------------------------------------------------------------------
 
+// VDSStatus is one of the constants below.
+type VDSStatus = string
+
 // VDS statuses (billing.invoices.vds_status).
 const (
-	VDSNone     = "none"
-	VDSPending  = "pending"  // the customer withholds the VAT; the Mushak-6.6 certificate is not recorded yet
-	VDSReceived = "received" // the certificate is recorded
+	VDSNone     VDSStatus = "none"
+	VDSPending  VDSStatus = "pending"  // the customer withholds the VAT; the Mushak-6.6 certificate is not recorded yet
+	VDSReceived VDSStatus = "received" // the certificate is recorded
 )
 
 // VDSCertificateInput records a Mushak-6.6 certificate against an invoice.

@@ -40,9 +40,9 @@ type AuditEvent struct {
 // AuditActor is who did it: type user | api_key | system | platform_admin, the id to filter by (a member's user id, an
 // API key's id, a job's name; empty for an operator) and a display name.
 type AuditActor struct {
-	Type string `json:"type"`
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	Type audit.ActorType `json:"type"`
+	ID   string          `json:"id"`
+	Name string          `json:"name"`
 }
 
 // AuditFilter is the request's filters (all optional).

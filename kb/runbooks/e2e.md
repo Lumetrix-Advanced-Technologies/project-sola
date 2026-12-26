@@ -307,10 +307,11 @@ time only for your own workspace (`e.RunDunning(t, workspaceID, asOf)`) or order
 (`e.OpsGlobalSettings`, `e.EffectiveSettings`, `ExpectedTax`, `e.EnsureFXRate`, `Convert`, `CSVRows`, `e.BuyPlanBD`) in
 `tax_fixtures_test.go`; advance-fee helpers (`e.newAdvanceOrder`, `e.payAdvanceOnline`, `e.followReturn`,
 `e.verifyAdvanceBookedOnce`) in `advance_payments_test.go`; contingency helpers (`e.waitProviders`, `optionMethods`,
-`entryByCode`, `trialNet`, `e.verifyDormantShopperSide`, `e.verifyNoCardSubscription`) in `card_contingency_test.go`; connect
-helpers (`connectRun`: `connectStore` / `consent` (TEST consent round trip), `simOrder`, `setStatus`, `waitImported`,
-`channelQty` / `waitChannel` (the channel's own stock), `commerceHook` (`e.commerceHookKey()`), `waitRun` / `runIDs`,
-`clearing`, `metaConsent`, `noSecrets`) in `connect_test.go`, and
+`entryByCode`, `trialNet`, `e.verifyDormantShopperSide`, `e.verifyNoCardSubscription`) in
+`card_contingency_helpers_test.go`; connect helpers (`connectRun`: `connectStore` / `consent` (TEST consent round trip),
+`simOrder`, `setStatus`, `waitImported`, `channelQty` / `waitChannel` (the channel's own stock), `commerceHook`
+(`e.commerceHookKey()`), `waitRun` / `runIDs`, `noSecrets`) in `connect_test.go`, its steps in `connect_flows_test.go`
+(with `clearing`) and `connect_ops_test.go` (with `metaConsent`), and
 `e.LedgerBalancedFor(t, client)` checks any workspace's books. `e.loginTo(name, email, password, tenantSlug)` signs a
 person who belongs to several workspaces in to one of them (`TestOwlEDU`); `noVendorName` checks that a shopper-facing
 answer names neither Owletly nor the former name Sola (`TestOwletlyBrand`); `Problem` also checks the `urn:owletly:problem:` type. A flag switched with `OpsTenantFlag` registers its restore on

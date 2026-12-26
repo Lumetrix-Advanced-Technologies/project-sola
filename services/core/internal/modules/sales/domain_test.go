@@ -110,7 +110,7 @@ func TestManifestIsValid(t *testing.T) {
 }
 
 func TestSettingsSchemaRejectsBadValues(t *testing.T) {
-	sch := jsonschemax.MustCompile("settings/sales", settingsSchema)
+	sch := jsonschemax.MustCompile("settings/sales", New().Manifest().Settings.Schema)
 	bad := []map[string]any{
 		{"order_prefix": "so"},
 		{"order_prefix": "TOO-LONG-PREFIX"},

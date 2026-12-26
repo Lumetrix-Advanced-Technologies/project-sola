@@ -30,6 +30,8 @@
  */
 import type { RequestOptions, OwletlyClient, PageParams } from '../client'
 import type { ID, Page, Timestamp } from '../types'
+import type { ClientError, FeedbackInput, FeedbackTeam, FeedbackUpdate, NotificationPreferences, PhoneVerificationStarted, PreferencesPatch } from '../generated/notify.generated'
+export type * from '../generated/notify.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
@@ -39,53 +41,7 @@ const API = '/v1/notify'
 // ── preferences ──────────────────────────────────────────────────────────────────────────────────
 
 export type NotifyChannel = 'email' | 'sms'
-/** Categories a member may switch off (account mail is mandatory). */
-export type NotifyCategory = 'alerts' | 'billing' | 'privacy' | 'feedback'
 export type NotifyLocale = '' | 'en' | 'bn'
-
-export interface NotificationPreferences {
-  email: { alerts: boolean; billing: boolean; privacy: boolean; feedback: boolean }
-  sms: { alerts: boolean; billing: boolean }
-  /** E.164; '' until a number is verified. */
-  sms_phone: string
-  sms_phone_verified_at?: Timestamp
-  /** A number waiting for its code. */
-  pending_phone?: string
-  quiet_hours: {
-    enabled: boolean
-    /** HH:MM in the workspace's time zone; '' = the workspace default (22:00-09:00). */
-    start: string
-    end: string
-    /** Also hold alert and billing emails (SMS is always held). */
-    email: boolean
-  }
-  /** Oversell alerts break through quiet hours. */
-  urgent_bypass: boolean
-  /** '' = the workspace's language. */
-  locale: NotifyLocale
-  updated_at?: Timestamp
-  /** A real SMS route exists on this server (false: hide the SMS section). */
-  sms_available: boolean
-  categories: NotifyCategory[]
-}
-
-/** PUT body: send only what changes. */
-export interface PreferencesPatch {
-  email?: Partial<NotificationPreferences['email']>
-  sms?: Partial<NotificationPreferences['sms']>
-  quiet_hours?: Partial<NotificationPreferences['quiet_hours']>
-  urgent_bypass?: boolean
-  locale?: NotifyLocale
-}
-
-export interface PhoneVerificationStarted {
-  /** Masked: "+880******123". */
-  pending_phone: string
-  expires_at: Timestamp
-  channel: 'sms'
-  /** Development or test server: no real SMS left the server. */
-  simulated: boolean
-}
 
 // ── delivery log ─────────────────────────────────────────────────────────────────────────────────
 
@@ -138,44 +94,6 @@ export type FeedbackSeverity = 'low' | 'normal' | 'high' | 'blocker'
 export type FeedbackApp = 'console' | 'ops' | 'checkout' | 'api'
 /** new → triaged → in_progress → fixed → released; resolved, wont_fix and duplicate close a report without a release. */
 export type FeedbackStatus = 'new' | 'triaged' | 'in_progress' | 'fixed' | 'released' | 'resolved' | 'wont_fix' | 'duplicate'
-/** The owning team queues (product families). */
-export type FeedbackTeam = 'platform' | 'keeper' | 'erp' | 'edu' | 'live' | 'xr'
-
-/** One failed call (`api`) or uncaught script error (`script`) the app saw before the report (codes and ids only). */
-export interface ClientError {
-  at?: Timestamp
-  kind: 'api' | 'script'
-  status?: number
-  code?: string
-  request_id?: string
-  method?: string
-  /** A path only: the server drops a query string or a host. */
-  route?: string
-  message?: string
-}
-
-export interface FeedbackInput {
-  /** 1-5000 characters. */
-  text: string
-  kind?: FeedbackKind
-  severity?: FeedbackSeverity
-  app: FeedbackApp
-  /** The page's URL or path (≤ 500). */
-  page_url?: string
-  /** Build id / version (≤ 64). */
-  app_version?: string
-  locale?: string
-  /** The last few errors the app saw (createErrorTrail().recent()); the server keeps 10, scrubbed. */
-  context?: { recent_errors?: ClientError[] }
-}
-
-/** The latest in-app update on a report, in the tester's language. */
-export interface FeedbackUpdate {
-  code: 'received' | 'in_progress' | 'fixed' | 'released' | 'resolved' | 'wont_fix' | 'duplicate'
-  message: string
-  at: Timestamp
-  unread: boolean
-}
 
 export interface FeedbackCreated {
   id: ID
@@ -396,37 +314,6 @@ export const NOTIFY_ACTIONS = {
 /** Why a cluster is as severe as it is (explicit rules; `human`: a person set it). */
 export type SeverityReason = 'security' | 'data_loss' | 'money' | 'blocked' | 'reported_blocker' | 'widespread' | 'human'
 
-/** A group of similar reports on ops' triage board (platform data: it spans workspaces). */
-export interface FeedbackCluster {
-  id: ID
-  title: string
-  area: string
-  area_label: string
-  kind: FeedbackKind
-  severity: FeedbackSeverity
-  severity_reasons: SeverityReason[]
-  team: FeedbackTeam
-  team_label: string
-  status: FeedbackStatus
-  reports: number
-  reporters: number
-  workspaces: number
-  duplicates: number
-  assignee: string
-  bug_ref: string
-  note: string
-  released_in: string
-  overridden_by?: string
-  overridden_at?: Timestamp
-  escalated_severity?: '' | 'high' | 'blocker'
-  escalated_at?: Timestamp
-  digested_at?: Timestamp
-  first_seen: Timestamp
-  last_seen: Timestamp
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
 export interface FeedbackClusterQuery {
   /** Default: new, triaged, in_progress, fixed. */
   status?: FeedbackStatus[]
@@ -458,21 +345,4 @@ export interface FeedbackClusterReport {
   recent_errors: number
   area: string
   team: FeedbackTeam
-}
-
-/** A person's change of a cluster (omitted = unchanged). Area, kind, severity, team and title pin the cluster. */
-export interface FeedbackClusterUpdate {
-  cluster_id: ID
-  title?: string
-  area?: string
-  kind?: FeedbackKind
-  severity?: FeedbackSeverity
-  team?: FeedbackTeam
-  status?: FeedbackStatus
-  assignee?: string
-  bug_ref?: string
-  note?: string
-  released_in?: string
-  /** Also email the testers for resolved, wont_fix and duplicate (fixed and released always are). */
-  notify_testers?: boolean
 }

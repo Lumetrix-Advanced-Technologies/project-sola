@@ -7,17 +7,19 @@ import { Badge, Button, Card, CardBody, CardHeader, DateTime, EmptyState, Skelet
 import { ProblemNotice } from '../../components/QueryState'
 import {
   STATUS_LABEL,
-  channelSummary,
   connectionVerdict,
-  healthReadFor,
-  healthUnreadReasonFor,
   lagLimitSeconds,
-  metaWorkspaceProblems,
-  parseChannelHealth,
   parseConnectHealth,
-  parseMetaHealth,
   LEVEL_RANK,
 } from '../../lib/connect'
+import {
+  channelSummary,
+  healthReadFor,
+  healthUnreadReasonFor,
+  metaWorkspaceProblems,
+  parseChannelHealth,
+  parseMetaHealth,
+} from '../../lib/metaHealth'
 import { count, plural } from '../../lib/format'
 import { useAllConnections, usePrivacyReviews, useTenantConnections } from '../connect/data'
 import { ResolveReviewDialog, ReviewActions, type ReviewChoice } from '../connect/PrivacyReview'

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addDays, bpPercent, formatPhone, isInsideDhaka, minorToTaka, normTag, takaToMinor } from './format'
 import { isoToZonedLocal, zoneToday, zonedLocalToIso } from '../../../lib/zone'
-import { hasPermission } from './permissions'
 import { cleanRules, describeRules } from '../components/RuleBuilder'
 import { trackStops } from '../../sales/components/Lifecycle'
 
@@ -47,15 +46,6 @@ describe('format helpers', () => {
     expect(isoToZonedLocal('2026-11-28T11:00:00Z', 'Asia/Dhaka')).toBe('2026-11-28T17:00')
     expect(zonedLocalToIso('2026-11-28T17:00', 'Australia/Sydney')).toBe('2026-11-28T06:00:00.000Z')
     expect(isoToZonedLocal('2026-11-28T06:00:00Z', 'Australia/Sydney')).toBe('2026-11-28T17:00')
-  })
-})
-
-describe('permissions', () => {
-  it('honours *, module wildcards and exact keys', () => {
-    expect(hasPermission(['*'], 'sales.order.manage')).toBe(true)
-    expect(hasPermission(['crm.*'], 'crm.deal.manage')).toBe(true)
-    expect(hasPermission(['crm.read'], 'crm.deal.manage')).toBe(false)
-    expect(hasPermission(undefined, 'crm.read')).toBe(false)
   })
 })
 

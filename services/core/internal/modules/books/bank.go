@@ -22,8 +22,8 @@ import (
 
 // StatementLineInput is one imported transaction (+ money in, − money out).
 type StatementLineInput struct {
-	Date        Date   `json:"date"`
-	AmountMinor int64  `json:"amount_minor"`
+	Date        Date   `json:"date" ts:"!"`
+	AmountMinor int64  `json:"amount_minor" ts:"!"`
 	Ref         string `json:"ref"`
 	Description string `json:"description"`
 	PartnerName string `json:"partner_name"`
@@ -33,7 +33,7 @@ type StatementLineInput struct {
 // StatementImport is POST /bank-statements. Lines come as a JSON array (lines) or as JSON lines (jsonl: one
 // StatementLineInput object per line, the format bank/wallet exports are converted to).
 type StatementImport struct {
-	AccountCode          string               `json:"account_code"`
+	AccountCode          string               `json:"account_code" ts:"!"`
 	Name                 string               `json:"name"`
 	StatementDate        Date                 `json:"statement_date"`
 	StartingBalanceMinor *int64               `json:"starting_balance_minor"`
@@ -408,7 +408,7 @@ func (s *service) Suggestions(ctx context.Context, tid, lineID uuid.UUID) ([]Mat
 type ReconcileInput struct {
 	JournalLineID          *uuid.UUID `json:"journal_line_id"`
 	CounterpartAccountCode string     `json:"counterpart_account_code"`
-	ContactID              *uuid.UUID `json:"contact_id"`
+	ContactID              *uuid.UUID `json:"contact_id" ts:"null"`
 	Description            string     `json:"description"`
 }
 

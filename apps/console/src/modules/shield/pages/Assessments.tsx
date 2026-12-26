@@ -3,13 +3,14 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { FlaskConical, PenLine, X } from 'lucide-react'
 import { shield, shieldKeys, type Assessment, type AssessmentListParams, type Decision, type DecisionBasis } from '@owletly/sdk/modules/shield'
 import { Badge, Button, DataTable, DateTime, EmptyState, Field, Input, Money, Select, Tooltip, buttonClass, type Column } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { ShieldPage } from '../components/ShieldPage'
 import { DecisionBadge, FilterBar, OrderCell, ScoreChip } from '../components/bits'
 import { ProblemNotice } from '../lib/problem'
 import { BASIS, DECISION, DECISIONS, REASON, reasonLabel } from '../lib/labels'
 import { pct, signedPoints } from '../lib/format'
 import { confidenceWord } from '../lib/score'
-import { useCursorList, useOrderLookup, useShieldSettings, useThresholds } from '../lib/queries'
+import { useOrderLookup, useShieldSettings, useThresholds } from '../lib/queries'
 
 const TRIGGER: Record<string, string> = { order: 'New order', amended: 'Order changed', reassess: 'Re-scored', port: 'Port check', seed: 'Demo data' }
 
@@ -37,7 +38,7 @@ export function Component() {
   }, [params])
   const filtered = Boolean(filter.decision || filter.basis || filter.min_score !== undefined || filter.max_score !== undefined || filter.from || filter.to)
 
-  const list = useCursorList<Assessment>(shieldKeys.assessments(filter), (c, cursor, signal) => shield.listAssessments(c, { ...filter, cursor }, { signal }))
+  const list = usePagedRows<Assessment>(shieldKeys.assessments(filter), (c, cursor, signal) => shield.listAssessments(c, { ...filter, cursor }, { signal }))
   const orders = useOrderLookup(list.rows?.map((a) => a.order_id) ?? [])
 
   const set = (key: string, value: string) =>
@@ -224,9 +225,7 @@ export function Component() {
         loading={list.isPending}
         getRowId={(a) => a.id}
         onRowClick={(a) => navigate(`/shield/assessments/${a.id}`)}
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           filtered ? (
             <EmptyState

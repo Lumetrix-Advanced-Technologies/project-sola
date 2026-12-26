@@ -3,13 +3,14 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { X } from 'lucide-react'
 import { payments, paymentsKeys, type PaymentAttempt } from '@owletly/sdk/modules/payments'
 import { Button, DataTable, EmptyState, Field, Input, Money, Select, type Column } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { PaymentStatusPill } from '../components/bits'
 import { useWorkspace } from '../lib/access'
 import { EMPTY_FILTERS, activeFilterCount, rangeError, readFilters, toAttemptFilter, writeFilters, type TxFilters } from '../lib/filters'
 import { PURPOSE_LABEL, STATUS_GROUPS, providerLabel, purposeLabel } from '../lib/labels'
 import { ProblemNotice } from '../lib/problem'
-import { availableProviders, useCursorList, useProviders } from '../lib/queries'
+import { availableProviders, useProviders } from '../lib/queries'
 import { When } from '../lib/time'
 
 /** Every payment attempt, filterable by status, provider, purpose and date (filters live in the URL). */
@@ -23,7 +24,7 @@ export function Component() {
   const providers = useProviders()
   const offered = availableProviders(providers.data?.data)
 
-  const list = useCursorList<PaymentAttempt>(
+  const list = usePagedRows<PaymentAttempt>(
     paymentsKeys.attempts(apiFilter),
     (c, cursor, signal) => payments.listAttempts(c, { ...apiFilter, cursor: cursor ?? undefined }, { signal }),
     { enabled: !badRange && !ws.loading },
@@ -140,9 +141,7 @@ export function Component() {
         getRowId={(r) => r.id}
         onRowClick={(r) => navigate(`/payments/transactions/${r.id}`)}
         caption="Payment transactions"
-        hasMore={list.hasNextPage}
-        onLoadMore={() => void list.fetchNextPage()}
-        loadingMore={list.isFetchingNextPage}
+        {...pagingProps(list)}
         empty={
           count ? (
             <EmptyState size="sm" title="No payments match these filters" description="Widen the dates or clear a filter." />

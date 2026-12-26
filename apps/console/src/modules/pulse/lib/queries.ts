@@ -1,6 +1,6 @@
 import { keepPreviousData } from '@tanstack/react-query'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { pulse, pulseKeys, type OrderListParams, type OverviewParams, type RangeParams } from '@owletly/sdk/modules/pulse'
+import { pulse, pulseKeys, type OverviewParams, type RangeParams } from '@owletly/sdk/modules/pulse'
 import type { DayRange } from './range'
 
 /**
@@ -46,4 +46,3 @@ export function useOrderEconomics(id: string | undefined) {
   return useOwletlyQuery(pulseKeys.orderEconomics(id ?? ''), (c, { signal }) => pulse.orderEconomics(c, id!, { signal }), { enabled: Boolean(id) })
 }
 
-export type { OrderListParams }

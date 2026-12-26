@@ -146,15 +146,6 @@ func MessageWriterProvenance(sender, provider string, byPerson bool) string {
 	return ""
 }
 
-// MessageProvenance is a closer message's provenance: its conversation's, unless its writer gives it another
-// (MessageWriterProvenance).
-func MessageProvenance(conversation, sender, provider string, byPerson bool) string {
-	if w := MessageWriterProvenance(sender, provider, byPerson); w != "" {
-		return w
-	}
-	return conversation
-}
-
 // EditedProvenance is a record's provenance after its text was edited: a person's edit keeps it, any other editor's
 // (WriterAPI) makes a first-party record "model:api" (and so never consented); a platform's record keeps its platform.
 func EditedProvenance(current string, byPerson bool) string {

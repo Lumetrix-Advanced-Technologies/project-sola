@@ -120,8 +120,5 @@ func (m *Module) cancelClosure(w http.ResponseWriter, r *http.Request) error {
 		by = who.UserID.String()
 	}
 	out, err := p.CancelWorkspaceClosure(r.Context(), wid, by, strings.TrimSpace(in.Reason))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }

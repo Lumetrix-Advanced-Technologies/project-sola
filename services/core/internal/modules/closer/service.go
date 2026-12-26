@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -271,7 +272,7 @@ type Overview struct {
 	Counts          map[string]int   `json:"counts"`
 	Agent           AgentState       `json:"agent"`
 	Accounts        []ChannelAccount `json:"channel_accounts"`
-	IntegrationMode string           `json:"integrations_mode"`
+	IntegrationMode string           `json:"integrations_mode" ts:"'simulator' | 'live' | (string & {})"`
 	Autopilot       bool             `json:"autopilot_flag"`
 	BrainProvider   string           `json:"brain"`
 }
@@ -471,7 +472,7 @@ type QuickReplyInput struct {
 	Shortcut *string  `json:"shortcut"`
 	Title    *string  `json:"title"`
 	Body     *string  `json:"body"`
-	Language *string  `json:"language"`
+	Language *string  `json:"language" ts:"'' | 'banglish' | 'bn' | 'en'"`
 	Tags     []string `json:"tags"`
 }
 
@@ -517,13 +518,9 @@ func (in QuickReplyInput) apply(q *QuickReply) error {
 
 // ListQuickReplies returns quick replies (most used first).
 func (s *service) ListQuickReplies(ctx context.Context, tenantID uuid.UUID, search string) ([]QuickReply, error) {
-	var out []QuickReply
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listQuickReplies(ctx, tx, strings.TrimSpace(search))
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]QuickReply, error) {
+		return s.st.listQuickReplies(ctx, tx, strings.TrimSpace(search))
 	})
-	return out, err
 }
 
 // CreateQuickReply adds a quick reply (409 when the shortcut exists).
@@ -592,8 +589,8 @@ func (s *service) DeleteQuickReply(ctx context.Context, tenantID, id uuid.UUID) 
 
 // ConnectInput connects a Meta page / IG account / WhatsApp number.
 type ConnectInput struct {
-	Channel   string `json:"channel"`
-	AccountID string `json:"account_id"`
+	Channel   string `json:"channel" ts:"! CloserChannel"`
+	AccountID string `json:"account_id" ts:"!"`
 	Name      string `json:"name"`
 }
 

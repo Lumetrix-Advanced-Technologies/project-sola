@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -29,14 +30,7 @@ type RateLimitError struct {
 }
 
 func (e *RateLimitError) Error() string {
-	return fmt.Sprintf("%s: rate limited, retry after %s", orDefault(e.Platform, "channel"), e.RetryAfter)
-}
-
-func orDefault(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
+	return fmt.Sprintf("%s: rate limited, retry after %s", cmp.Or(e.Platform, "channel"), e.RetryAfter)
 }
 
 // RetryAfterOf extracts the wait of a *RateLimitError (anywhere in the chain).

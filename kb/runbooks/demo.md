@@ -65,8 +65,9 @@ asset of the build) and answers every request to owletly-core's API (`/v1/`, `/p
 | any other read | the problem **404 `not_in_demo`** ("This part of Owletly is not in the demo yet …"), which the app shows as its error message, and a toast **"Not in the demo"** once per screen |
 | live updates (server-sent events) | 204 (EventSource stops reconnecting) |
 
-**The tab's own changes** (`src/runtime/overlay.ts`). What someone creates, edits, archives or deletes stays in their
-browser tab and shows wherever the recording is served, so the screens behave like the product within that tab:
+**The tab's own changes** (`src/runtime/overlay.ts`; the records it builds and merges in `records.ts`). What someone
+creates, edits, archives or deletes stays in their browser tab and shows wherever the recording is served, so the
+screens behave like the product within that tab:
 
 - **Create**: a POST to a path whose list is recorded (`POST /v1/crm/contacts`, list `GET /v1/crm/contacts`) builds the
   new record from the newest recorded item of that list (the likeliest still in its first state: a draft, a lead). The
@@ -302,8 +303,9 @@ npm run demo:build && npm run demo:serve
 git diff --stat apps/demo/fixtures
 ```
 
-What `demo:record` does (`apps/demo/scripts/record.ts`, `lib/stack.ts`, `lib/scenes.ts`, `lib/crawl.ts`,
-`lib/quotes.ts`, all unit tested; the walk's guard and blocker also in a real Chromium when it is installed):
+What `demo:record` does (`apps/demo/scripts/record.ts`, `lib/stack.ts`, `lib/scenes.ts`, `lib/crawl.ts` with its
+guards and capture in `lib/capture.ts`, `lib/quotes.ts`, all unit tested; the walk's guard and blocker also in a real
+Chromium when it is installed):
 
 | Step | Detail |
 |---|---|

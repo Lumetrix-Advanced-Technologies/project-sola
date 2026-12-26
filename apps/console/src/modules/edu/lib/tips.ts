@@ -1,6 +1,6 @@
 import type { EduProduct } from '@owletly/sdk/modules/edu'
 
-export interface TipPlace {
+interface TipPlace {
   product: EduProduct
   /** Screen id the academy tags lessons with (kb/architecture/modules/edu.md §3). */
   context: string

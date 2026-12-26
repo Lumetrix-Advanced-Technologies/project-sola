@@ -6,8 +6,8 @@ import { useSyncExternalStore } from 'react'
  * simulator's TEST page `/pay/sim/<token>` (simulator mode only; `sim_<payload>.<mac>`, so dots are allowed).
  * Tokens are opaque URL-safe strings (signed + expiring server-side); the server is the judge of validity.
  */
-export type RouteName = 'order' | 'try' | 'play' | 'sim'
-export type Route = { name: RouteName; token: string } | { name: 'none' }
+type RouteName = 'order' | 'try' | 'play' | 'sim'
+type Route = { name: RouteName; token: string } | { name: 'none' }
 
 const SHAPES: Array<[RegExp, RouteName]> = [
   [/^\/o\/([A-Za-z0-9_-]{4,256})\/?$/, 'order'],
@@ -22,12 +22,6 @@ export function parseRoute(pathname: string): Route {
     if (m?.[1]) return { name, token: m[1] }
   }
   return { name: 'none' }
-}
-
-/** Kept for callers that only care about checkout links. */
-export function matchOrderToken(pathname: string): string | null {
-  const r = parseRoute(pathname)
-  return r.name === 'order' ? r.token : null
 }
 
 /** Fired by lib/navigate after a client-side route change. */

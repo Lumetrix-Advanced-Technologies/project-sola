@@ -7,7 +7,7 @@ import { PRESET_DEFAULT_ROLE, SCOPE_PRESETS, keyPolicyProblem, type ApiKeyScope,
  */
 export type PresetId = 'readonly' | 'rest' | 'zapier' | 'assistant_read' | 'assistant'
 
-export interface AccessPreset {
+interface AccessPreset {
   id: PresetId
   label: string
   /** One sentence: what a tool holding the key can do. */
@@ -80,7 +80,7 @@ export function presetOf(scopes: readonly ApiKeyScope[]): AccessPreset | null {
   return PRESETS.find((p) => sameSet(effectiveScopes(p.scopes), have)) ?? null
 }
 
-export const SCOPE_LABEL: Record<ApiKeyScope, string> = {
+const SCOPE_LABEL: Record<ApiKeyScope, string> = {
   read: 'REST read',
   write: 'REST write',
   'webhooks:manage': 'Webhooks',
@@ -141,7 +141,7 @@ export function rolesFor(preset: PresetId, isOwner: boolean): typeof ROLE_CHOICE
 }
 
 /** Why the key policy refuses a key, in the owner's words (the server answers the same codes with 422). */
-export const KEY_POLICY_TEXT: Record<'full_access_key_refused' | 'assistant_key_owner_refused', string> = {
+const KEY_POLICY_TEXT: Record<'full_access_key_refused' | 'assistant_key_owner_refused', string> = {
   full_access_key_refused: 'A key cannot hold every kind of access at once. Give each tool its own key with only what it needs.',
   assistant_key_owner_refused: 'An AI assistant cannot act as the owner. Pick Sales (or Admin, if it must publish listings).',
 }

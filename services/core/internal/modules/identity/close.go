@@ -65,15 +65,15 @@ var confirmRate = cache.Rate{Limit: 10, Per: time.Hour, Burst: 10}
 
 // WorkspaceClosure is a closure as the console sees it (GET /v1/identity/privacy, POST/DELETE /v1/identity/privacy/closure).
 type WorkspaceClosure struct {
-	Status       string     `json:"status"` // pending_confirmation | scheduled | purging | done | cancelled
-	RequestedAt  time.Time  `json:"requested_at"`
-	ConfirmedAt  *time.Time `json:"confirmed_at,omitempty"`
-	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
-	CancelledAt  *time.Time `json:"cancelled_at,omitempty"`
-	CancelledBy  string     `json:"cancelled_by,omitempty"` // "owner" or "operator"
-	Reason       string     `json:"reason,omitempty"`
+	Status       contracts.ClosureStatus `json:"status"`
+	RequestedAt  time.Time               `json:"requested_at"`
+	ConfirmedAt  *time.Time              `json:"confirmed_at,omitempty" ts:"null"`
+	ScheduledFor *time.Time              `json:"scheduled_for,omitempty" ts:"null"`
+	CancelledAt  *time.Time              `json:"cancelled_at,omitempty" ts:"null"`
+	CancelledBy  string                  `json:"cancelled_by,omitempty" ts:"'owner' | 'operator' | ''"` // "owner" or "operator"
+	Reason       string                  `json:"reason,omitempty"`
 	// ConfirmExpiresAt: how long the emailed link works (pending_confirmation only).
-	ConfirmExpiresAt *time.Time `json:"confirm_expires_at,omitempty"`
+	ConfirmExpiresAt *time.Time `json:"confirm_expires_at,omitempty" ts:"null"`
 }
 
 // PrivacyView is GET /v1/identity/privacy: the workspace's privacy requests.
@@ -81,7 +81,7 @@ type PrivacyView struct {
 	Export  *WorkspaceExport  `json:"export"`  // the most recent export (nil when none)
 	Closure *WorkspaceClosure `json:"closure"` // the current closure (nil when none or cancelled)
 	// ExportNextAllowedAt: when the next export can be requested (nil = now).
-	ExportNextAllowedAt *time.Time `json:"export_next_allowed_at,omitempty"`
+	ExportNextAllowedAt *time.Time `json:"export_next_allowed_at,omitempty" ts:"null"`
 	// Kept names what a closure leaves behind (so the owner reads it before confirming).
 	Kept []string `json:"kept"`
 }
@@ -194,60 +194,21 @@ func (store) upsertClosure(ctx context.Context, tx pgx.Tx, c closureRow) error {
 
 // listClosures is every closure, the ones in progress first then the most recent (platform transaction; ops).
 func (store) listClosures(ctx context.Context, tx pgx.Tx, status []string, limit int) ([]closureRow, error) {
-	rows, err := tx.Query(ctx, `SELECT `+closureCols+` FROM identity.workspace_closures
+	return db.All(ctx, tx, scanClosure, `SELECT `+closureCols+` FROM identity.workspace_closures
 		WHERE cardinality($1::text[]) = 0 OR status = ANY($1)
 		ORDER BY (status IN ('purging', 'scheduled', 'pending_confirmation')) DESC, updated_at DESC LIMIT $2`, status, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []closureRow
-	for rows.Next() {
-		c, err := scanClosure(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }
 
 // dueClosures lists the closures to purge: scheduled ones whose day came, and purging ones waiting to be retried.
 func (store) dueClosures(ctx context.Context, tx pgx.Tx, now time.Time) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT workspace_id FROM identity.workspace_closures
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT workspace_id FROM identity.workspace_closures
 		WHERE (status = $1 AND scheduled_for <= $3) OR status = $2 ORDER BY scheduled_for LIMIT 20`,
 		contracts.ClosureScheduled, contracts.ClosurePurging, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 // tenantExportOIDs lists the export archives of a workspace (platform transaction), to unlink before the purge.
 func (store) tenantExportOIDs(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]uint32, error) {
-	rows, err := tx.Query(ctx, `SELECT archive_oid FROM identity.workspace_exports WHERE tenant_id = $1 AND archive_oid IS NOT NULL`, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uint32
-	for rows.Next() {
-		var oid uint32
-		if err := rows.Scan(&oid); err != nil {
-			return nil, err
-		}
-		out = append(out, oid)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, db.Column[uint32], `SELECT archive_oid FROM identity.workspace_exports WHERE tenant_id = $1 AND archive_oid IS NOT NULL`, tenantID)
 }
 
 // --- the owner's requests -----------------------------------------------------------------------------------------
@@ -654,21 +615,11 @@ func (s *service) purgeWorkspace(ctx context.Context, id uuid.UUID) error {
 // closureMembers lists the workspace's members as the purge needs them: who to delete afterwards (members of nothing
 // else) and which owners to tell.
 func closureMembers(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]closureMember, error) {
-	rows, err := tx.Query(ctx, `SELECT m.user_id, u.email::text, u.name, $2 = ANY(m.roles) FROM identity.memberships m
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (m closureMember, err error) {
+		err = row.Scan(&m.UserID, &m.Email, &m.Name, &m.Owner)
+		return m, err
+	}, `SELECT m.user_id, u.email::text, u.name, $2 = ANY(m.roles) FROM identity.memberships m
 		JOIN identity.users u ON u.id = m.user_id WHERE m.tenant_id = $1 ORDER BY m.user_id`, id, rbac.Owner)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []closureMember{}
-	for rows.Next() {
-		var m closureMember
-		if err := rows.Scan(&m.UserID, &m.Email, &m.Name, &m.Owner); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
 }
 
 // closureWaits records why a purge stopped (the operators act on it) and returns the cause; the hourly job retries.
@@ -780,10 +731,7 @@ func (m *Module) privacyPublicRoutes(r chi.Router) {
 
 func (m *Module) privacy(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.Privacy(r.Context(), httpx.MustPrincipal(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) requestExport(w http.ResponseWriter, r *http.Request) error {
@@ -810,10 +758,7 @@ func (m *Module) requestClosure(w http.ResponseWriter, r *http.Request) error {
 
 func (m *Module) cancelClosure(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.CancelClosure(r.Context(), httpx.MustPrincipal(r.Context()))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) confirmClosure(w http.ResponseWriter, r *http.Request) error {

@@ -107,7 +107,7 @@ func TestReviewJobFetchLimit(t *testing.T) {
 // returns the field errors (nil when valid).
 func schemaErrors(t *testing.T, over map[string]any) []apperr.FieldError {
 	t.Helper()
-	err := jsonschemax.MustCompile("ops-review", settingsSchema).Validate(mergeInto(settingsDefaults, over))
+	err := jsonschemax.MustCompile("ops-review", New().Manifest().Settings.Schema).Validate(mergeInto(New().Manifest().Settings.Defaults, over))
 	if err == nil {
 		return nil
 	}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { keepPreviousData } from '@tanstack/react-query'
 import { ChevronDown, RotateCcw, Sparkles } from 'lucide-react'
 import { useOwletlyQuery } from '@owletly/sdk/react'
@@ -20,6 +20,7 @@ import {
   parseMoneyInput,
   toBengaliDigits,
 } from '@owletly/ui'
+import { useDebounced } from '../../../lib/hooks'
 import { ShieldPage } from '../components/ShieldPage'
 import { EvidenceTable, ScoreLedger, ScoreRuler } from '../components/ScoreExplain'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -103,15 +104,6 @@ const PRESETS: { id: string; label: string; note: string; form: Partial<Form> }[
 ]
 
 const CHANNELS = ['messenger', 'whatsapp', 'instagram', 'web', 'live_stream', 'phone', 'pos']
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
 
 function toInput(f: Form): { input: SimulateInput | null; local: Record<string, string> } {
   const local: Record<string, string> = {}

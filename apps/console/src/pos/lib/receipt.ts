@@ -55,7 +55,7 @@ export interface LocalReceipt {
 }
 
 /** The address of a branch as receipt lines. */
-export function addressLines(a: { line1?: string; area?: string; upazila?: string; district?: string; post_code?: string } | undefined): string[] {
+function addressLines(a: { line1?: string; area?: string; upazila?: string; district?: string; post_code?: string } | undefined): string[] {
   if (!a) return []
   const second = [a.area, a.upazila, [a.district, a.post_code].filter(Boolean).join(' ')].filter(Boolean).join(', ')
   return [a.line1 ?? '', second].filter(Boolean)
@@ -117,7 +117,7 @@ export function printedSeller(branch: Pick<Branch, 'name' | 'address' | 'bin' | 
   }
 }
 
-export interface CartLineInfo {
+interface CartLineInfo {
   productId: string
   name: string
   sku: string

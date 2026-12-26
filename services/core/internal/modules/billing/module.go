@@ -75,7 +75,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "See the workspace's Owletly plan, invoices and billing notices (owner, admin, accountant)"},
 			{Key: PermManage, Description: "Buy, change or cancel the Owletly plan and pay Owletly invoices (owner only)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags: append([]module.FlagSpec{
 			{Key: FlagSuspendOnNonpayment, Default: true,
 				Description: "Suspend a workspace when its invoice is still unpaid after the dunning reminders and grace_days (tenant_suspended). Off: dunning stops at grace."},

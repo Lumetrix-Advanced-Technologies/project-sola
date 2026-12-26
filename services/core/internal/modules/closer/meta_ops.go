@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/metaapi"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -527,12 +528,10 @@ func (s *service) SimulateMetaInbound(ctx context.Context, tid uuid.UUID, in con
 	if in.Kind != channel.KindMessage && in.Kind != channel.KindComment {
 		return contracts.MetaSimulatedResult{}, apperr.Invalid("invalid kind", apperr.Field("kind", "invalid", "message or comment"))
 	}
-	var a metaAsset
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		a, err = s.st.metaAsset(ctx, tx, in.AssetID, false)
-		return err
-	}); err != nil {
+	a, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (metaAsset, error) {
+		return s.st.metaAsset(ctx, tx, in.AssetID, false)
+	})
+	if err != nil {
 		return contracts.MetaSimulatedResult{}, err
 	}
 	if a.Status != MetaActive {

@@ -230,7 +230,7 @@ func TestUsageState(t *testing.T) {
 func TestUsagePOSOutletsAtTheLimitAreNoWarning(t *testing.T) {
 	h := newHarness(t)
 	bd := h.env.Tenant
-	plans := settingsDefaults()["plans"].([]any)
+	plans := settingsSpec().Defaults["plans"].([]any)
 	for _, p := range plans {
 		if pm := p.(map[string]any); pm["code"] == "free" {
 			pm["entitlements"].(map[string]any)["limits"].(map[string]any)[LimitPOSOutlets] = 1 // as ERP Pro grants

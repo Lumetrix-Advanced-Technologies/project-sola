@@ -6,7 +6,6 @@ import { buildAccountTree, flattenTree, parentIds } from './tree'
 import { amountToMinor, balanceOf, minorToInput, signedAmountToMinor, type DraftLine } from './amounts'
 import { formatRate, mushakNote, createdByLabel } from './labels'
 import { fieldLabel } from './problem'
-import { hasPermission } from './permissions'
 import { divRound, lineFigures, parseQty } from './invoiceMath'
 import { normaliseDate, parseJsonl, parseStatementCsv } from './statementCsv'
 
@@ -151,12 +150,6 @@ describe('labels', () => {
     expect(createdByLabel('user:01a21b99-f678 (Nusrat Jahan)')).toBe('Nusrat Jahan')
     expect(createdByLabel('system:books.seed')).toBe('Sample data')
     expect(fieldLabel('lines.0.debit_minor')).toBe('Line 1 debit')
-  })
-  it('matches wildcard permissions', () => {
-    expect(hasPermission(['*'], 'books.period.lock')).toBe(true)
-    expect(hasPermission(['books.*'], 'books.period.lock')).toBe(true)
-    expect(hasPermission(['books.read'], 'books.journal.post')).toBe(false)
-    expect(hasPermission(undefined, 'books.read')).toBe(false)
   })
 })
 

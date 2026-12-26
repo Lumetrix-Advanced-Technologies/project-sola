@@ -94,3 +94,6 @@ func TestLimiterWithoutAPrimaryIsTheMemoryBucket(t *testing.T) {
 		t.Fatalf("second: %+v %v", d, fb)
 	}
 }
+
+// Engaged reports whether the limiter currently serves from its in-memory buckets.
+func (l *Limiter) Engaged() bool { return l.engaged.Load() }

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { SchemaForm, parseNumberInput } from './SchemaForm'
+import { SchemaForm } from './SchemaForm'
+import { parseNumberInput } from './SchemaNodes'
 import type { JSONSchema } from './schema'
 
 const schema: JSONSchema = {
@@ -224,7 +225,7 @@ describe('<SchemaForm>', () => {
   })
 })
 
-/** The shape of billing.plans (core billing settings.go planSchema), trimmed. */
+/** The shape of billing.plans (core billing settings.go, the Plans field and Plan type), trimmed. */
 const plansSchema: JSONSchema = {
   type: 'object',
   properties: {

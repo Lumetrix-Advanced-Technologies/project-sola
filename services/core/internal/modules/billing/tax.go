@@ -38,13 +38,16 @@ import (
 //   - Invoices store a full snapshot (regime, code, rate, parties, title, required fields, provenance) and
 //     net + tax = total. Invoices issued before 0.2 stay tax_status "legacy" (tax 0) and are never rewritten.
 
+// TaxStatus is one of the constants below.
+type TaxStatus = string
+
 // Invoice tax statuses (billing.invoices.tax_status).
 const (
-	TaxLegacy        = "legacy"         // issued before tax was computed (net = total, tax 0)
-	TaxComputed      = "computed"       // billing computed the tax (bKash rail, Owletly-collected invoices)
-	TaxNotRegistered = "not_registered" // the issuer is not registered for VAT / GST: no tax charged
-	TaxUnconfigured  = "unconfigured"   // the issuer's country has no configured regime: no tax computed
-	TaxProvider      = "provider"       // mirrored from the provider's invoice (Stripe Billing applied the rate)
+	TaxLegacy        TaxStatus = "legacy"         // issued before tax was computed (net = total, tax 0)
+	TaxComputed      TaxStatus = "computed"       // billing computed the tax (bKash rail, Owletly-collected invoices)
+	TaxNotRegistered TaxStatus = "not_registered" // the issuer is not registered for VAT / GST: no tax charged
+	TaxUnconfigured  TaxStatus = "unconfigured"   // the issuer's country has no configured regime: no tax computed
+	TaxProvider      TaxStatus = "provider"       // mirrored from the provider's invoice (Stripe Billing applied the rate)
 )
 
 // Price bases (tax.price_basis).
@@ -53,18 +56,24 @@ const (
 	BasisExclusive = "exclusive"
 )
 
+// taxRule is one of the rule keys of the decision snapshot below.
+type taxRule = string
+
 // Rule keys of the decision snapshot.
 const (
-	ruleDomestic        = "domestic"
-	ruleForeign         = "foreign"
-	ruleForeignFallback = "foreign_fallback"
+	ruleDomestic        taxRule = "domestic"
+	ruleForeign         taxRule = "foreign"
+	ruleForeignFallback taxRule = "foreign_fallback"
 )
+
+// BusinessStatus is one of the constants below.
+type BusinessStatus = string
 
 // Business statuses a customer declares (billing.tax_profiles.business_status).
 const (
-	StatusUnknownBuyer = "unknown"
-	StatusBusiness     = "business"
-	StatusConsumer     = "consumer"
+	StatusUnknownBuyer BusinessStatus = "unknown"
+	StatusBusiness     BusinessStatus = "business"
+	StatusConsumer     BusinessStatus = "consumer"
 )
 
 // TaxSettings are billing's tax settings (global).
@@ -72,9 +81,9 @@ type TaxSettings struct {
 	// PriceBasis declares, per billing currency, whether catalog prices include VAT / GST ("inclusive": the price
 	// is the total, tax is carved out) or exclude it ("exclusive": tax is added on top). A currency without an entry
 	// is exclusive.
-	PriceBasis map[string]string `json:"price_basis"`
+	PriceBasis map[string]string `json:"price_basis" keys:"^[A-Z]{3}$" elem.enum:"inclusive,exclusive" doc:"Per billing currency: catalog prices include tax (inclusive) or exclude it (exclusive). Missing = exclusive."`
 	// Rules choose the rate codes per ISSUER country (keys BD, AU): only that country's own regime codes.
-	Rules map[string]TaxRule `json:"rules"`
+	Rules map[string]TaxRule `json:"rules" doc:"Which of the issuer country's own codes applies to Owletly's subscription (C-BD-6, C-AU-2/3)."`
 }
 
 // TaxRule is how one issuer country taxes Owletly's subscription (kb/legal platform_billing_rules).
@@ -183,19 +192,13 @@ func ruleSchema(country string, allowed []string, desc string) map[string]any {
 		}}
 }
 
-func taxSchema() map[string]any {
+// taxRulesSchema is the JSON Schema of setting tax.rules: one rule per issuer country, its codes the country's own.
+func taxRulesSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "VAT / GST on Owletly's own subscription invoices, country-locked to the issuing entity's country (kb/legal/tax-per-market.md). Rates themselves are the tax engine's (books global setting tax_rate_overrides). Not tax advice.",
+		"description": "Which of the issuer country's own codes applies to Owletly's subscription (C-BD-6, C-AU-2/3).",
 		"properties": map[string]any{
-			"price_basis": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
-				"additionalProperties": map[string]any{"type": "string", "enum": []any{BasisInclusive, BasisExclusive}},
-				"description":          "Per billing currency: catalog prices include tax (inclusive) or exclude it (exclusive). Missing = exclusive."},
-			"rules": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "Which of the issuer country's own codes applies to Owletly's subscription (C-BD-6, C-AU-2/3).",
-				"properties": map[string]any{
-					"BD": ruleSchema("BD", []string{"VAT15", "VAT5", "VATEX"}, "Lumetrix (Bangladesh rail) → Bangladeshi customers. Default VAT15 (s.15(3)); VAT5 only if an adviser confirms ITES S099.10; VATEX only if an adviser confirms an exemption applies to the seller (SRO 147/2026 named a registered startup)."),
-					"AU": ruleSchema("AU", nil, "Lumetrix (Stripe rail) → Australian customers (GST10) and customers abroad (GST_EXPORT under s.38-190 item 2 when the evidence holds, else the fallback)."),
-				}},
+			"BD": ruleSchema("BD", []string{"VAT15", "VAT5", "VATEX"}, "Lumetrix (Bangladesh rail) → Bangladeshi customers. Default VAT15 (s.15(3)); VAT5 only if an adviser confirms ITES S099.10; VATEX only if an adviser confirms an exemption applies to the seller (SRO 147/2026 named a registered startup)."),
+			"AU": ruleSchema("AU", nil, "Lumetrix (Stripe rail) → Australian customers (GST10) and customers abroad (GST_EXPORT under s.38-190 item 2 when the evidence holds, else the fallback)."),
 		}}
 }
 
@@ -244,20 +247,20 @@ type TaxParty struct {
 // TaxBuyer is the customer party plus its declarations (tax evidence).
 type TaxBuyer struct {
 	TaxParty
-	BusinessStatus          string `json:"business_status"`
-	WithholdingEntity       bool   `json:"withholding_entity,omitempty"`
-	AustralianEstablishment bool   `json:"australian_establishment,omitempty"`
-	OperatorReviewed        bool   `json:"operator_reviewed,omitempty"`
+	BusinessStatus          BusinessStatus `json:"business_status"`
+	WithholdingEntity       bool           `json:"withholding_entity,omitempty"`
+	AustralianEstablishment bool           `json:"australian_establishment,omitempty"`
+	OperatorReviewed        bool           `json:"operator_reviewed,omitempty"`
 }
 
 // InvoiceTax is the tax snapshot an invoice was issued with (billing.invoices.tax). It never changes after issue.
 type InvoiceTax struct {
-	Status        string `json:"status"` // Tax*
-	Regime        string `json:"regime"`
-	RegimeVersion string `json:"regime_version,omitempty"`
-	RegimeStatus  string `json:"regime_status,omitempty"` // proposed | active | unconfigured
-	Country       string `json:"country"`                 // the regime's (issuer's) country
-	TaxName       string `json:"tax_name,omitempty"`
+	Status        TaxStatus `json:"status"` // Tax*
+	Regime        string    `json:"regime"`
+	RegimeVersion string    `json:"regime_version,omitempty"`
+	RegimeStatus  string    `json:"regime_status,omitempty"` // proposed | active | unconfigured
+	Country       string    `json:"country"`                 // the regime's (issuer's) country
+	TaxName       string    `json:"tax_name,omitempty"`
 	// Title of the document: "Tax Invoice" (BD Mushak-6.3), "Tax invoice" (AU) or "Invoice".
 	Title      string `json:"title"`
 	TitleLocal string `json:"title_local,omitempty"`
@@ -271,9 +274,9 @@ type InvoiceTax struct {
 	Inclusive bool   `json:"inclusive"`
 	Rounding  string `json:"rounding,omitempty"` // "half_up/per_line"
 	// Rule: which billing rule chose the code (domestic | foreign | foreign_fallback) and why.
-	Rule             string `json:"rule,omitempty"`
-	RuleReason       string `json:"rule_reason,omitempty"`
-	DecisionRequired bool   `json:"decision_required"`
+	Rule             taxRule `json:"rule,omitempty"`
+	RuleReason       string  `json:"rule_reason,omitempty"`
+	DecisionRequired bool    `json:"decision_required"`
 	// Parties. CollectionAgent (ADR-0028) is the Bangladesh collection agent's legal line, on Bangladesh invoices only and
 	// only when setting bd_collection_agent is recorded: "Collected on behalf of the seller by <name>, BIN <bin>".
 	Issuer          TaxParty  `json:"issuer"`

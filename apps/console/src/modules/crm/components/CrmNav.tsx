@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { Contact, Funnel, Handshake, ListTodo, SquareKanban } from 'lucide-react'
-import { AreaNav, type AreaNavItem } from '../shared/ui'
+import { AreaNav, type AreaTab } from '../../../shell/AreaFrame'
 
-const ITEMS: AreaNavItem[] = [
+const ITEMS: AreaTab[] = [
   { to: '/crm', label: 'Contacts', icon: Contact, match: (p) => p === '/crm' || p.startsWith('/crm/contacts') || p === '/crm/merge' },
   { to: '/crm/pipeline', label: 'Pipeline', icon: SquareKanban },
   { to: '/crm/deals', label: 'Deals', icon: Handshake },

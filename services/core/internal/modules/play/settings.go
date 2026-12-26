@@ -9,35 +9,37 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // Settings are the play module settings (ops edits them globally or per tenant). Every runtime-tunable
-// behaviour lives here; the manifest schema below validates writes and its own defaults.
+// behaviour lives here; the field tags give the schema that validates writes and the defaults.
 type Settings struct {
 	// DefaultVoucherValidityDays is how long a voucher lives when its prize sets no validity_days.
-	DefaultVoucherValidityDays int `json:"default_voucher_validity_days"`
+	DefaultVoucherValidityDays int `json:"default_voucher_validity_days" min:"1" max:"365" default:"14" doc:"Voucher lifetime in days when the prize does not set its own validity_days."`
 	// VoucherCodeLength is the number of characters of new voucher codes.
-	VoucherCodeLength int `json:"voucher_code_length"`
+	VoucherCodeLength int `json:"voucher_code_length" default:"8" doc:"Characters in a new voucher code (unambiguous alphabet, 30 symbols). 8 symbols ≈ 39 bits."`
 	// MaxDailyBudgetMinor caps the expected cost of prizes awarded per day of the workspace's zone (Asia/Dhaka in
 	// Bangladesh; BUG-1043) across all campaigns (0 = no cap).
-	MaxDailyBudgetMinor int64 `json:"max_daily_budget_minor"`
+	MaxDailyBudgetMinor int64 `json:"max_daily_budget_minor" min:"0" default:"0" doc:"Cap on the expected cost of prizes awarded per day (the workspace's time zone) across all campaigns, minor units. 0 = no cap."`
 	// AllowAnonymousPlay lets shareable (contact-less) links be issued and played.
-	AllowAnonymousPlay bool `json:"allow_anonymous_play"`
+	AllowAnonymousPlay bool `json:"allow_anonymous_play" default:"false" doc:"Allow shareable play links that are not bound to a customer (vouchers then are bearer vouchers)."`
 	// LinkTTLHours is the default lifetime of an issued play link.
-	LinkTTLHours int `json:"link_ttl_hours"`
+	LinkTTLHours int `json:"link_ttl_hours" min:"1" max:"720" default:"72" doc:"Default lifetime of an issued play link, hours."`
 	// MaxPlaysPerDevicePerDay stops one browser/IP from farming many links (0 = off).
-	MaxPlaysPerDevicePerDay int `json:"max_plays_per_device_per_day"`
+	MaxPlaysPerDevicePerDay int `json:"max_plays_per_device_per_day" min:"0" max:"1000" default:"20" doc:"Plays one device (IP + user agent fingerprint) may make per 24 h across all links. 0 = off."`
 	// MaxPlayAttemptsPerLinkPerHour throttles hammering of one link (0 = off).
-	MaxPlayAttemptsPerLinkPerHour int `json:"max_play_attempts_per_link_per_hour"`
+	MaxPlayAttemptsPerLinkPerHour int `json:"max_play_attempts_per_link_per_hour" min:"0" max:"10000" default:"30" doc:"Play attempts one link accepts per hour (throttle against hammering). 0 = off."`
 	// AssumedOrderValueMinor prices percent_off prizes for budget accounting.
-	AssumedOrderValueMinor int64 `json:"assumed_order_value_minor"`
+	AssumedOrderValueMinor int64 `json:"assumed_order_value_minor" min:"0" default:"250000" doc:"Typical order value used to cost percent_off prizes in budget accounting, minor units."`
 	// AssumedDeliveryCostMinor prices free_delivery prizes for budget accounting.
-	AssumedDeliveryCostMinor int64 `json:"assumed_delivery_cost_minor"`
+	AssumedDeliveryCostMinor int64 `json:"assumed_delivery_cost_minor" min:"0" default:"12000" doc:"Typical delivery cost used to cost free_delivery prizes in budget accounting, minor units."`
 	// PublicBaseURL overrides OWLETLY_PUBLIC_BASE_URL for play links ("" = platform default).
-	PublicBaseURL string `json:"public_base_url"`
+	PublicBaseURL string `json:"public_base_url" max:"200" pattern:"^(https?://.+)?$" default:"" doc:"Origin for play links (empty = OWLETLY_PUBLIC_BASE_URL)."`
 	// LinkPathPrefix is the route of the game page under the public origin: <origin><prefix>/<token>.
-	LinkPathPrefix string `json:"link_path_prefix"`
+	LinkPathPrefix string `json:"link_path_prefix" max:"40" pattern:"^(/[A-Za-z0-9_-]+)*$" default:"/play" doc:"Route of the game page under the public origin: <origin><prefix>/<token>. Must match the route apps/checkout serves."`
 
 	// loc is the workspace's zone (not a setting): set by settings() when MaxDailyBudgetMinor applies.
 	loc *time.Location
@@ -49,49 +51,9 @@ func (s Settings) costModel() CostModel {
 
 func (s Settings) linkTTL() time.Duration { return time.Duration(s.LinkTTLHours) * time.Hour }
 
-var settingsSchema = map[string]any{
-	"type":                 "object",
-	"additionalProperties": false,
-	"properties": map[string]any{
-		"default_voucher_validity_days": map[string]any{"type": "integer", "minimum": 1, "maximum": 365,
-			"description": "Voucher lifetime in days when the prize does not set its own validity_days."},
-		"voucher_code_length": map[string]any{"type": "integer", "minimum": minCodeLen, "maximum": maxCodeLen,
-			"description": "Characters in a new voucher code (unambiguous alphabet, 30 symbols). 8 symbols ≈ 39 bits."},
-		"max_daily_budget_minor": map[string]any{"type": "integer", "minimum": 0,
-			"description": "Cap on the expected cost of prizes awarded per day (the workspace's time zone) across all campaigns, minor units. 0 = no cap."},
-		"allow_anonymous_play": map[string]any{"type": "boolean",
-			"description": "Allow shareable play links that are not bound to a customer (vouchers then are bearer vouchers)."},
-		"link_ttl_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 720,
-			"description": "Default lifetime of an issued play link, hours."},
-		"max_plays_per_device_per_day": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000,
-			"description": "Plays one device (IP + user agent fingerprint) may make per 24 h across all links. 0 = off."},
-		"max_play_attempts_per_link_per_hour": map[string]any{"type": "integer", "minimum": 0, "maximum": 10000,
-			"description": "Play attempts one link accepts per hour (throttle against hammering). 0 = off."},
-		"assumed_order_value_minor": map[string]any{"type": "integer", "minimum": 0,
-			"description": "Typical order value used to cost percent_off prizes in budget accounting, minor units."},
-		"assumed_delivery_cost_minor": map[string]any{"type": "integer", "minimum": 0,
-			"description": "Typical delivery cost used to cost free_delivery prizes in budget accounting, minor units."},
-		"public_base_url": map[string]any{"type": "string", "pattern": "^(https?://.+)?$", "maxLength": 200,
-			"description": "Origin for play links (empty = OWLETLY_PUBLIC_BASE_URL)."},
-		"link_path_prefix": map[string]any{"type": "string", "pattern": "^(/[A-Za-z0-9_-]+)*$", "maxLength": 40,
-			"description": "Route of the game page under the public origin: <origin><prefix>/<token>. Must match the route apps/checkout serves."},
-	},
-}
-
-func settingsDefaults() map[string]any {
-	return map[string]any{
-		"default_voucher_validity_days":       14,
-		"voucher_code_length":                 8,
-		"max_daily_budget_minor":              0,
-		"allow_anonymous_play":                false,
-		"link_ttl_hours":                      72,
-		"max_plays_per_device_per_day":        20,
-		"max_play_attempts_per_link_per_hour": 30,
-		"assumed_order_value_minor":           250000,
-		"assumed_delivery_cost_minor":         12000,
-		"public_base_url":                     "",
-		"link_path_prefix":                    "/play",
-	}
+// settingsSpec is the manifest's settings: Settings, with the code lengths a voucher code may have (domain.go).
+func settingsSpec() module.SettingsSpec {
+	return module.SettingsOf[Settings](settings.Merge("voucher_code_length", map[string]any{"minimum": minCodeLen, "maximum": maxCodeLen}))
 }
 
 func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, error) {

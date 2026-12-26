@@ -26,14 +26,17 @@ const FlagEnabled = "pilot.enabled"
 // Agent is the agent id of the autopilot's principal (identity.api_keys.agent, contracts.AgentPrincipals).
 const Agent = "pilot"
 
+// PilotMode is one of the constants below.
+type PilotMode = string
+
 // Modes of an action's owner policy (ADR-0030; the policies themselves are task C3). Every action ships "off" and
 // needs seven dry-run days before "act" (D-1681).
 const (
-	ModeOff     = "off"
-	ModeDryRun  = "dry_run" // records what it would have done, executes nothing
-	ModeSuggest = "suggest" // shows the proposal; a person runs it
-	ModeApprove = "approve" // runs after a person approves it
-	ModeAct     = "act"     // runs and reports
+	ModeOff     PilotMode = "off"
+	ModeDryRun  PilotMode = "dry_run" // records what it would have done, executes nothing
+	ModeSuggest PilotMode = "suggest" // shows the proposal; a person runs it
+	ModeApprove PilotMode = "approve" // runs after a person approves it
+	ModeAct     PilotMode = "act"     // runs and reports
 )
 
 // Modes lists every mode, least autonomous first.

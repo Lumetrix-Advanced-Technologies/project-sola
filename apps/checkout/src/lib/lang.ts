@@ -50,7 +50,7 @@ export function useLang(): [Lang, (l: Lang) => void] {
 }
 
 /** Shoppers' formatting rules (brand §10.5): Bengali digits for amounts, counts and dates; Latin for IDs and phones. */
-export interface Fmt {
+interface Fmt {
   lang: Lang
   money: (minor: number, currency?: string) => string
   num: (n: number | string) => string

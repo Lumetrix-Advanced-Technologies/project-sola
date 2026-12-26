@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
@@ -39,10 +40,13 @@ const (
 	AuditReleased = "pilot.released"
 )
 
+// StopVia is one of the how a stop was made below.
+type StopVia = string
+
 // How a stop was made.
 const (
-	StopViaConsole = "console"
-	StopViaLink    = "link" // the digest's signed link
+	StopViaConsole StopVia = "console"
+	StopViaLink    StopVia = "link" // the digest's signed link
 )
 
 // Stop is one row of pilot.stops.
@@ -50,18 +54,13 @@ type Stop struct {
 	ID            uuid.UUID  `json:"id"`
 	StoppedBy     uuid.UUID  `json:"stopped_by"`
 	StoppedByName string     `json:"stopped_by_name"`
-	Via           string     `json:"via"`
+	Via           StopVia    `json:"via"`
 	Reason        string     `json:"reason,omitempty"`
-	FlagBefore    string     `json:"flag_before"` // the workspace's own override of pilot.enabled before it: on, off, unset
+	FlagBefore    string     `json:"flag_before" ts:"'off' | 'on' | 'unset'"` // the workspace's own override of pilot.enabled before it: on, off, unset
 	PoliciesOff   int        `json:"policies_off"`
 	ReleasedAt    *time.Time `json:"released_at,omitempty"`
 	ReleasedBy    *uuid.UUID `json:"released_by,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
-}
-
-// StopInput is POST /v1/pilot/stop (the body is optional).
-type StopInput struct {
-	Reason string `json:"reason"`
 }
 
 // StopView answers the stop and the release: the stop, and whether the flag is on now.
@@ -230,13 +229,9 @@ func (s *service) release(ctx context.Context, tenantID uuid.UUID, p httpx.Princ
 
 // currentStop is the workspace's open stop for the policies page (nil: not stopped).
 func (s *service) currentStop(ctx context.Context, tenantID uuid.UUID) (*Stop, error) {
-	var out *Stop
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.openStop(ctx, tx, tenantID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (*Stop, error) {
+		return s.st.openStop(ctx, tx, tenantID)
 	})
-	return out, err
 }
 
 // resumePolicy is POST /v1/pilot/policies/{action}/resume: an owner or admin lifts the anomaly stop's pause.

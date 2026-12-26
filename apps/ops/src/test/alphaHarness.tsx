@@ -6,7 +6,7 @@ import { createAuthStore, createClient, type AuthStore } from '@owletly/sdk'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
 import { ToastProvider } from '@owletly/ui'
 
-export interface Call {
+interface Call {
   method: string
   path: string
   body: unknown

@@ -26,6 +26,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -91,7 +92,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermManage, Description: "Enable payment providers, connect accounts, change payment settings, create and cancel payment requests"},
 			{Key: PermRefund, Description: "Refund online payments (money leaves the merchant's account)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema(), Defaults: settingsDefaults()},
+		Settings: settingsSpec(),
 		Flags:    flags,
 		Actions: append([]module.ActionSpec{
 			{Key: ActionReconcile, Title: "Reconcile a provider", Scope: module.ScopeTenant,
@@ -274,12 +275,10 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		if err := call.DecodeInput(&in); err != nil {
 			return nil, apperr.BadRequest("invalid_input", err.Error())
 		}
-		var w WebhookEvent
-		if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			w, err = getWebhookByEventID(ctx, tx, strings.TrimSpace(in.EventID))
-			return err
-		}); err != nil {
+		w, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (WebhookEvent, error) {
+			return getWebhookByEventID(ctx, tx, strings.TrimSpace(in.EventID))
+		})
+		if err != nil {
 			return nil, err
 		}
 		status, err := s.replayWebhook(ctx, tid, w)

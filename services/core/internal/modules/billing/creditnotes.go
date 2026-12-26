@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
@@ -64,13 +65,13 @@ func creditNoteParties(cfg Settings, inv Invoice) (TaxParty, *TaxParty) {
 
 // CreditNote is a recorded refund.
 type CreditNote struct {
-	ID        uuid.UUID `json:"id"`
-	InvoiceID uuid.UUID `json:"invoice_id"`
-	Number    string    `json:"number"`
-	Rail      string    `json:"rail"`
+	ID        uuid.UUID               `json:"id"`
+	InvoiceID uuid.UUID               `json:"invoice_id"`
+	Number    string                  `json:"number"`
+	Rail      countrypack.BillingRail `json:"rail"`
 	// Account is the settlement account the refund leaves (the one that collected the invoice: bkash | nagad |
 	// stripe). Set when recorded and on listings by invoice (not stored: it is the invoice's). Added 2026-12-02.
-	Account     string        `json:"account,omitempty"`
+	Account     string        `json:"account,omitempty" ts:"'bkash' | 'nagad' | 'stripe'"`
 	Currency    string        `json:"currency"`
 	AmountMinor int64         `json:"amount_minor"`
 	NetMinor    int64         `json:"net_minor"`
@@ -79,7 +80,7 @@ type CreditNote struct {
 	Reference   string        `json:"reference"`
 	RefundedAt  time.Time     `json:"refunded_at"`
 	Tax         CreditNoteTax `json:"tax"`
-	CreatedBy   string        `json:"created_by,omitempty"`
+	CreatedBy   string        `json:"created_by,omitempty" ts:"-"`
 	CreatedAt   time.Time     `json:"created_at"`
 }
 
@@ -107,21 +108,8 @@ func scanCreditNote(row pgx.Row) (CreditNote, error) {
 
 // creditNotes lists an invoice's credit notes (oldest first).
 func (store) creditNotes(ctx context.Context, tx pgx.Tx, tenantID, invoiceID uuid.UUID) ([]CreditNote, error) {
-	rows, err := tx.Query(ctx, `SELECT `+cnCols+` FROM billing.credit_notes WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY refunded_at, id`,
+	return db.AllOrEmpty(ctx, tx, scanCreditNote, `SELECT `+cnCols+` FROM billing.credit_notes WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY refunded_at, id`,
 		tenantID, invoiceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []CreditNote{}
-	for rows.Next() {
-		c, err := scanCreditNote(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }
 
 func (store) insertCreditNote(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c CreditNote) error {

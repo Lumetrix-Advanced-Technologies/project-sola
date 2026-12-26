@@ -2,7 +2,7 @@ import type { LiveParsed } from '@owletly/sdk/modules/live'
 
 export type TokenKind = 'code' | 'qty' | 'size' | 'color' | 'keyword' | 'question' | 'negation'
 
-export interface Segment {
+interface Segment {
   text: string
   kind?: TokenKind
 }

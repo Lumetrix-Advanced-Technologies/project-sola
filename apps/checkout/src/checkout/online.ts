@@ -75,7 +75,7 @@ export function onlineViewOf(
 }
 
 /** Copy key for a failure code (provider codes and checkout's own), so the shopper hears what happened. */
-export type FailureKey = 'declined' | 'balance' | 'expired' | 'cancelled' | 'unavailable' | 'amount' | 'generic'
+type FailureKey = 'declined' | 'balance' | 'expired' | 'cancelled' | 'unavailable' | 'amount' | 'generic'
 
 export function failureKeyOf(code: string | undefined): FailureKey {
   switch (code) {
@@ -133,7 +133,7 @@ export function isTestMode(mode: string | undefined): boolean {
 }
 
 /** Which buttons the pay-first part of the status page renders. */
-export interface OnlineChoices {
+interface OnlineChoices {
   /** `pay`: the card with the button to the provider's page; `failed`: the failure's ways forward; null: no buttons. */
   panel: 'pay' | 'failed' | null
   /** Try again: a new attempt. */

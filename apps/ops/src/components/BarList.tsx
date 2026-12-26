@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { cn } from '@owletly/ui'
 import { count } from '../lib/format'
 
-export interface BarItem {
+interface BarItem {
   key: string
   label: ReactNode
   value: number
@@ -10,7 +10,7 @@ export interface BarItem {
   aside?: ReactNode
 }
 
-export interface BarListProps {
+interface BarListProps {
   items: BarItem[]
   /** Accessible name of the chart ("Events published in the last 24 hours, by type"). */
   label: string

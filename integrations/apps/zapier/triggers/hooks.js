@@ -76,4 +76,4 @@ const lowStock = hookTrigger({
   sample: { id: 'evt_sample3', type: 'stock.reorder.triggered', product_id: '01a2-sample', sku: 'PANJ-M', available: '2' },
 })
 
-module.exports = { hookTrigger, newOrder, orderDispatched, lowStock }
+module.exports = { newOrder, orderDispatched, lowStock }

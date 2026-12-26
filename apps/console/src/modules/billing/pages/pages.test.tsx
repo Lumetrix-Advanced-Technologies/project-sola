@@ -223,8 +223,8 @@ describe('Invoice', () => {
 
 describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
   const wallets: Subscription['pay_providers'] = [
-    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', account_label: 'bKash merchant account', holder: 'lumetrix', holder_entity: 'Lumetrix · Owletly team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
-    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', account_label: 'Nagad merchant account', holder: 'lumetrix', holder_entity: 'Lumetrix · Owletly team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', account_label: 'bKash merchant account', holder_entity: 'Lumetrix · Owletly team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', account_label: 'Nagad merchant account', holder_entity: 'Lumetrix · Owletly team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
   ]
 
   it('the owner pays an overdue invoice with Nagad: the chosen provider is sent', async () => {

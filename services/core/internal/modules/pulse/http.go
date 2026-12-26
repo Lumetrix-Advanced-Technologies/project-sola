@@ -1,6 +1,7 @@
 package pulse
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -55,6 +56,20 @@ func (m *Module) requireProfit(r *http.Request, tid uuid.UUID) error {
 	return nil
 }
 
+// ranged answers 200 with fn(ctx, tenant, ?from&to): a report over the range alone.
+func ranged[T any](m *Module, w http.ResponseWriter, r *http.Request, fn func(ctx context.Context, tid uuid.UUID, rg DateRange) (T, error)) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	rg, err := m.rangeOf(r, tid)
+	if err != nil {
+		return err
+	}
+	v, err := fn(r.Context(), tid, rg)
+	return httpx.Reply(w, v, err)
+}
+
 // GET /overview?from&to&branch_id — KPI tiles with the previous period and the daily series (branch_id: one branch's).
 func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
@@ -70,36 +85,17 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.Overview(r.Context(), tid, rg, branch)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 // GET /campaigns?from&to — spend, funnel, ROAS and profit per campaign.
 func (m *Module) campaigns(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	rg, err := m.rangeOf(r, tid)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.Campaigns(r.Context(), tid, rg)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return ranged(m, w, r, m.svc.Campaigns)
 }
 
 // GET /campaigns/{id}?from&to — ads and daily series of one campaign.
 func (m *Module) campaign(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -108,44 +104,17 @@ func (m *Module) campaign(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.CampaignDetail(r.Context(), tid, id, rg)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 // GET /funnel?from&to — conversations → carts → orders → confirmed → … → delivered.
 func (m *Module) funnel(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	rg, err := m.rangeOf(r, tid)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.Funnel(r.Context(), tid, rg)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return ranged(m, w, r, m.svc.Funnel)
 }
 
 // GET /channels?from&to — orders, delivery rate and profit per sales channel.
 func (m *Module) channels(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	rg, err := m.rangeOf(r, tid)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.Channels(r.Context(), tid, rg)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return ranged(m, w, r, m.svc.Channels)
 }
 
 // GET /orders?from&to&status&channel&campaign_id&branch_id — order economics list (profit flag required).
@@ -190,10 +159,7 @@ func (m *Module) orders(w http.ResponseWriter, r *http.Request) error {
 		}{after.At, after.ID}
 	}
 	rows, err := m.svc.Orders(r.Context(), tid, f)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(o OrderRow) any { return map[string]any{"a": o.CreatedAt, "i": o.OrderID} }))
+	return httpx.ReplyPage(w, rows, limit, err, func(o OrderRow) map[string]any { return map[string]any{"a": o.CreatedAt, "i": o.OrderID} })
 }
 
 // GET /orders/{id}/economics — the profit waterfall of one order.
@@ -210,10 +176,7 @@ func (m *Module) orderEconomics(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.OrderEconomics(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 // GET /alerts — raised alerts, newest first.
@@ -227,14 +190,12 @@ func (m *Module) alerts(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var out []Alert
-	if err := m.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgxTx) error {
+	err = m.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgxTx) error {
 		var err error
 		out, err = m.svc.st.alerts(r.Context(), tx, min(max(limit, 1), 200))
 		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 // GET /ad-accounts — connected accounts with their sync state.
@@ -243,23 +204,15 @@ func (m *Module) adAccounts(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var out []adAccountView
-	if err := m.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgxTx) error {
+	out := []adAccountView{}
+	err = m.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgxTx) error {
 		list, err := m.svc.st.adAccounts(r.Context(), tx)
-		if err != nil {
-			return err
-		}
 		for _, a := range list {
 			out = append(out, viewOf(a))
 		}
-		return nil
-	}); err != nil {
 		return err
-	}
-	if out == nil {
-		out = []adAccountView{}
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 // adAccountView adds the synced-through date to the account.
@@ -284,14 +237,12 @@ func (m *Module) syncRuns(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var out []syncRun
-	if err := m.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgxTx) error {
+	err = m.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgxTx) error {
 		var err error
 		out, err = m.svc.st.syncRuns(r.Context(), tx, 50)
 		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 // POST /ad-accounts {external_id, name?, access_token?} — connect a Meta ad account.
@@ -305,19 +256,12 @@ func (m *Module) connectAccount(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	a, err := m.svc.ConnectAccount(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, viewOf(a))
+	return httpx.ReplyStatus(w, http.StatusCreated, viewOf(a), err)
 }
 
 // POST /ad-accounts/{id}/sync — sync one account now (synchronous).
 func (m *Module) syncAccountNow(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -337,19 +281,12 @@ func (m *Module) syncAccountNow(w http.ResponseWriter, r *http.Request) error {
 
 // DELETE /ad-accounts/{id} — stop syncing the account (history is kept).
 func (m *Module) disconnectAccount(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	a, err := m.svc.DisconnectAccount(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, viewOf(a))
+	return httpx.Reply(w, viewOf(a), err)
 }
 
 // --- settings -----------------------------------------------------------------------------------
@@ -394,10 +331,7 @@ func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.settingsView(r, tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 // PUT /settings — merge a partial update into the tenant's overrides. A masked secret ("••••1234") sent back
@@ -471,8 +405,5 @@ func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	v, err := m.settingsView(r, tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

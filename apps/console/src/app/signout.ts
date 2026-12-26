@@ -8,7 +8,7 @@
  */
 const KEY = 'owletly.console.signed-out'
 
-export type SignOutReason = 'access_not_allowlisted' | 'tenant_suspended' | 'till_session_expired'
+type SignOutReason = 'access_not_allowlisted' | 'tenant_suspended' | 'till_session_expired'
 
 const REASONS: readonly string[] = ['access_not_allowlisted', 'tenant_suspended', 'till_session_expired'] satisfies SignOutReason[]
 

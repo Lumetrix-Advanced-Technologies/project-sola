@@ -25,29 +25,13 @@ import (
 // NagadRules are billing's Nagad collection settings (global).
 type NagadRules struct {
 	// MaxPaymentMinor caps one Nagad payment (0 = no cap; Nagad enforces its own limits).
-	MaxPaymentMinor int64 `json:"max_payment_minor"`
+	MaxPaymentMinor int64 `json:"max_payment_minor" min:"0" default:"0" doc:"Cap on one Nagad payment in poisha (0 = none; Nagad's own limit errors are shown as returned)."`
 	// RefundWindowDays: refunds through the Nagad merchant panel are possible this many days after the payment
 	// (0 = unknown, not enforced).
-	RefundWindowDays int `json:"refund_window_days"`
+	RefundWindowDays int `json:"refund_window_days" min:"0" max:"365" default:"0" doc:"Days after a payment within which the Nagad merchant panel accepts a refund (0 = unknown: not enforced)."`
 	// SourceNote records where these values come from and whether counsel verified them.
-	SourceNote        string `json:"source_note"`
-	VerifiedByAdviser bool   `json:"verified_by_adviser"`
-}
-
-func nagadRulesSchema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Nagad collection rules for Owletly's own Bangladeshi invoices (Lumetrix's Nagad merchant account, D-1675). Not legal advice; Nagad's merchant terms are not researched yet.",
-		"properties": map[string]any{
-			"max_payment_minor":   map[string]any{"type": "integer", "minimum": 0, "description": "Cap on one Nagad payment in poisha (0 = none; Nagad's own limit errors are shown as returned)."},
-			"refund_window_days":  intRange(0, 365, "Days after a payment within which the Nagad merchant panel accepts a refund (0 = unknown: not enforced)."),
-			"source_note":         map[string]any{"type": "string", "maxLength": 1000},
-			"verified_by_adviser": map[string]any{"type": "boolean"},
-		}}
-}
-
-func nagadRulesDefaults() map[string]any {
-	return map[string]any{"max_payment_minor": 0, "refund_window_days": 0, "verified_by_adviser": false,
-		"source_note": "Nagad check-out API v-0.2.0 (no refund call: refunds are made in the Nagad merchant panel). Nagad's merchant terms, fees, limits and refund window were not researched (kb/legal/bangladesh-payments-and-bkash.md §10, accessed 2026-12-02). Not reviewed by counsel."}
+	SourceNote        string `json:"source_note" max:"1000" default:"Nagad check-out API v-0.2.0 (no refund call: refunds are made in the Nagad merchant panel). Nagad's merchant terms, fees, limits and refund window were not researched (kb/legal/bangladesh-payments-and-bkash.md §10, accessed 2026-12-02). Not reviewed by counsel."`
+	VerifiedByAdviser bool   `json:"verified_by_adviser" default:"false"`
 }
 
 // checkPaymentLimit refuses a payment above the operator's cap of the chosen provider (bKash, Nagad).

@@ -15,7 +15,7 @@ import { useSyncExternalStore } from 'react'
 
 export type PrinterKind = 'dialog' | 'usb' | 'bluetooth'
 
-export interface PrinterSettings {
+interface PrinterSettings {
   kind: PrinterKind
   /** Characters per line (font A): 32 on 58 mm paper, 48 on 80 mm; 0 = from the register's paper. */
   columns: number
@@ -25,14 +25,14 @@ export interface PrinterSettings {
   device?: { vendorId?: number; productId?: number; serialNumber?: string; id?: string; name: string }
 }
 
-export interface PrinterLink {
+interface PrinterLink {
   kind: 'usb' | 'bluetooth'
   name: string
   write(bytes: Uint8Array): Promise<void>
 }
 
 const KEY = 'owletly.pos.printer'
-export const DEFAULT_PRINTER: PrinterSettings = { kind: 'dialog', columns: 0, kick: false }
+const DEFAULT_PRINTER: PrinterSettings = { kind: 'dialog', columns: 0, kick: false }
 
 // --- the browser APIs this needs (not in TypeScript's DOM types) ---------------------------------------------------
 
@@ -62,7 +62,7 @@ export interface UsbDevice {
   claimInterface(n: number): Promise<void>
   transferOut(endpoint: number, data: BufferSource): Promise<unknown>
 }
-export interface Usb {
+interface Usb {
   requestDevice(opts: { filters: { classCode?: number; vendorId?: number }[] }): Promise<UsbDevice>
   getDevices(): Promise<UsbDevice[]>
 }
@@ -81,13 +81,13 @@ export interface BtDevice {
   name?: string
   gatt?: { connected: boolean; connect(): Promise<{ getPrimaryServices(): Promise<BtService[]> }> }
 }
-export interface Bluetooth {
+interface Bluetooth {
   requestDevice(opts: { acceptAllDevices: boolean; optionalServices: string[] }): Promise<BtDevice>
   getDevices?: () => Promise<BtDevice[]>
 }
 
 /** The GATT services BLE receipt printers write through (the common thermal ones, the ISSC transparent UART, …). */
-export const BT_SERVICES = [
+const BT_SERVICES = [
   '000018f0-0000-1000-8000-00805f9b34fb',
   'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
   '49535343-fe7d-4ae5-8fa9-9fafd205e455',
@@ -226,7 +226,7 @@ export async function restorePrinter(nav: unknown = typeof navigator === 'undefi
 }
 
 /** Forgets the connection (a write failed: the printer went away). */
-export function dropPrinter() {
+function dropPrinter() {
   setLink(null)
 }
 

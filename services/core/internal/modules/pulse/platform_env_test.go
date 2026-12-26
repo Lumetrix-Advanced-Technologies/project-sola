@@ -31,11 +31,11 @@ func TestApplyPlatformMeta(t *testing.T) {
 	if msg := redact("boom env-app-secret-0001 EAAB-workspace-token", cfg); msg != "boom [redacted] [redacted]" {
 		t.Fatalf("redact %q", msg)
 	}
-	props := settingsSchema()["properties"].(map[string]any)
+	props := settingsSpec().Schema["properties"].(map[string]any)
 	if _, ok := props["meta_app_secret"]; ok {
 		t.Error("meta_app_secret is still in the schema")
 	}
-	if _, ok := DefaultSettings()["meta_app_secret"]; ok {
+	if _, ok := settingsSpec().Defaults["meta_app_secret"]; ok {
 		t.Error("meta_app_secret is still a default")
 	}
 	if len(secretKeys) != 1 || secretKeys[0] != "meta_ads_access_token" {

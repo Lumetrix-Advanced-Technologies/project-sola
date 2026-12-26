@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -254,12 +255,10 @@ func (s *service) runExecute(ctx context.Context, j jobs.Job) error {
 
 // claim decides whether a proposal's job runs it now (run true: it is marked executing).
 func (s *service) claim(ctx context.Context, tid, id uuid.UUID) (Proposal, bool, error) {
-	var p Proposal
-	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		p, err = s.st.proposal(ctx, tx, tid, id, false)
-		return err
-	}); err != nil {
+	p, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (Proposal, error) {
+		return s.st.proposal(ctx, tx, tid, id, false)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return Proposal{}, false, nil
 		}
@@ -291,7 +290,7 @@ func (s *service) claim(ctx context.Context, tid, id uuid.UUID) (Proposal, bool,
 		}
 	}
 	run := false
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		if err := s.st.lockAction(ctx, tx, tid, p.Action); err != nil {
 			return err
 		}

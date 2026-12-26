@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
-import { useInfiniteQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
-import type { OwletlyClient, Page, ProblemError } from '@owletly/sdk'
-import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type Connection, type LinkStatus } from '@owletly/sdk/modules/connect'
 import { connectMeta, connectMetaKeys } from '@owletly/sdk/modules/connectMeta'
 import { stock, type Product } from '@owletly/sdk/modules/stock'
+import { useInvalidate } from '@owletly/ui/query'
 
 /** Every platform with its capabilities, mode, gate and whether it can be connected now. */
 export function usePlatforms() {
@@ -64,10 +64,7 @@ export function useCatalog(enabled = true) {
 }
 
 /** Invalidate everything connect shows (cheap: a handful of queries). */
-export function useRefreshConnect() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: connectKeys.all })
-}
+export const useRefreshConnect = () => useInvalidate(connectKeys.all)
 
 /** Patch one connection in the cached list and detail after a change (no flicker before the refetch lands). */
 export function usePutConnection() {
@@ -81,22 +78,4 @@ export function usePutConnection() {
 /** A product's label for tables: "Name (M) · SKU". */
 export function productLabel(p: Pick<Product, 'name' | 'sku'> | undefined): string {
   return p ? `${p.name} · ${p.sku}` : 'Unknown product'
-}
-
-/** Cursor-paginated list with "Load more". Rows of every loaded page are flattened in order. */
-export function useCursorList<T>(
-  queryKey: QueryKey,
-  fetchPage: (c: OwletlyClient, cursor: string | null, signal: AbortSignal) => Promise<Page<T>>,
-  options: { enabled?: boolean } = {},
-) {
-  const client = useOwletlyClient()
-  const q = useInfiniteQuery<Page<T>, ProblemError, { pages: Page<T>[] }, QueryKey, string | null>({
-    queryKey,
-    initialPageParam: null,
-    queryFn: ({ pageParam, signal }) => fetchPage(client, pageParam, signal),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: options.enabled,
-  })
-  const rows = useMemo(() => q.data?.pages.flatMap((p) => p.data), [q.data])
-  return { ...q, rows }
 }

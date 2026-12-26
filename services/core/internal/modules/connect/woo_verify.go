@@ -39,15 +39,18 @@ import (
 // status) and works one (connect.handle_assist_request {request_id, status, note}: the merchant sees the note and is
 // told). Every step is audited.
 
+// assistStatus is one of the constants below.
+type assistStatus = string
+
 const (
-	verifyMaxAttempts       = 5
-	ActionListAssist        = "connect.list_assist_requests"
-	ActionHandleAssist      = "connect.handle_assist_request"
-	assistOpen              = "open"
-	assistInProgress        = "in_progress"
-	assistDone              = "done"
-	assistCancelled         = "cancelled"
-	verifyUnavailableReason = "the code could not be placed in the shop"
+	verifyMaxAttempts                    = 5
+	ActionListAssist                     = "connect.list_assist_requests"
+	ActionHandleAssist                   = "connect.handle_assist_request"
+	assistOpen              assistStatus = "open"
+	assistInProgress        assistStatus = "in_progress"
+	assistDone              assistStatus = "done"
+	assistCancelled         assistStatus = "cancelled"
+	verifyUnavailableReason              = "the code could not be placed in the shop"
 )
 
 func verifyDigest(stateID uuid.UUID, code string) string {
@@ -168,17 +171,17 @@ func verificationView(st stateRow) *PendingVerification {
 
 // AssistRequest is a merchant's request for help connecting a shop.
 type AssistRequest struct {
-	ID           uuid.UUID  `json:"id"`
-	Platform     string     `json:"platform"`
-	Shop         string     `json:"shop,omitempty"`
-	Message      string     `json:"message,omitempty"`
-	RequestedBy  string     `json:"requested_by"`
-	Status       string     `json:"status"`
-	OpsNote      string     `json:"ops_note,omitempty"`
-	HandledBy    string     `json:"handled_by,omitempty"`
-	ConnectionID *uuid.UUID `json:"connection_id,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID           uuid.UUID         `json:"id"`
+	Platform     commerce.Platform `json:"platform"`
+	Shop         string            `json:"shop,omitempty"`
+	Message      string            `json:"message,omitempty"`
+	RequestedBy  string            `json:"requested_by"`
+	Status       assistStatus      `json:"status"`
+	OpsNote      string            `json:"ops_note,omitempty"`
+	HandledBy    string            `json:"handled_by,omitempty"`
+	ConnectionID *uuid.UUID        `json:"connection_id,omitempty"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
 }
 
 // AssistInput asks for help.
@@ -346,10 +349,7 @@ func (m *Module) requestAssist(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.RequestAssist(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, v)
+	return httpx.ReplyStatus(w, http.StatusCreated, v, err)
 }
 
 func (m *Module) listAssist(w http.ResponseWriter, r *http.Request) error {
@@ -358,10 +358,7 @@ func (m *Module) listAssist(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.ListAssist(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.Reply(w, httpx.ListOf(v), err)
 }
 
 func (m *Module) cancelAssist(w http.ResponseWriter, r *http.Request) error {
@@ -374,8 +371,5 @@ func (m *Module) cancelAssist(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.UpdateAssist(r.Context(), tid, id, assistCancelled, "", false)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }

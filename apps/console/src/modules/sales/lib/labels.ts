@@ -3,7 +3,7 @@ import type { DeliveryZone, PaymentMethod, ReturnState } from '@owletly/sdk/modu
 import { ORDER_STATUS, type Tone } from '@owletly/ui'
 
 /** The COD lifecycle as merchants think of it: stations grouped by where the parcel is. */
-export const LIFECYCLE_GROUPS: { id: string; label: string; statuses: OrderStatus[] }[] = [
+const LIFECYCLE_GROUPS: { id: string; label: string; statuses: OrderStatus[] }[] = [
   { id: 'before', label: 'Before shipping', statuses: ['draft', 'pending_verification', 'voice_confirming', 'advance_required', 'ready_for_dispatch'] },
   { id: 'road', label: 'On the road', statuses: ['dispatched'] },
   { id: 'outcome', label: 'Outcome', statuses: ['delivered', 'refused', 'returned'] },
@@ -66,7 +66,7 @@ export function courierLabel(c: string): string {
   return COURIERS.find((x) => x.value === c)?.label ?? (c ? c.charAt(0).toUpperCase() + c.slice(1) : '')
 }
 
-export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
+const PAYMENT_LABEL: Record<PaymentMethod, string> = {
   cod: 'Cash on delivery',
   prepaid: 'Paid in advance',
   partial: 'Part paid, rest on delivery',
@@ -82,7 +82,7 @@ export function paymentLabel(m: string, provider?: string): string {
  * How an order's delivery was priced: Bangladesh's courier zones, or outside Bangladesh the shop's own shipping (its
  * flat rate, free over the threshold) or pickup (BUG-0490).
  */
-export const DELIVERY_ZONE_LABEL: Record<DeliveryZone, string> = {
+const DELIVERY_ZONE_LABEL: Record<DeliveryZone, string> = {
   inside_dhaka: 'Inside Dhaka',
   outside_dhaka: 'Outside Dhaka',
   shipping: 'Shipping',

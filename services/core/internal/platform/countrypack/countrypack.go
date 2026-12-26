@@ -71,21 +71,24 @@ const (
 // DefaultCountry is the country assumed when none is given (Bangladesh first, ADR-0019).
 const DefaultCountry = "BD"
 
+// Provider is one of the payment providers (adapter names of the `payment` integration kind) below.
+type Provider = string
+
 // Payment providers (adapter names of the `payment` integration kind).
 const (
-	ProviderBkash  = "bkash"
-	ProviderStripe = "stripe"
+	ProviderBkash  Provider = "bkash"
+	ProviderStripe Provider = "stripe"
 	// ProviderNagad is the Nagad wallet. Since 2026-12-07 (founders: "Nagad only for our subscriptions") it collects
 	// Owletly's OWN subscription invoices only (Flow A, BillingProviders of the BD pack, the team's Nagad merchant
 	// account); no pack offers it to shoppers (Flow B: checkout, shield's advance fee). It was a first-class Flow B
 	// provider from 2026-12-02 to 2026-12-07. Nagad has no refund API: refunds of Owletly invoices are made in the
 	// Nagad merchant panel and recorded in billing.
-	ProviderNagad = "nagad"
+	ProviderNagad Provider = "nagad"
 	// ProviderSSLCommerz is SSLCommerz, a Bangladeshi card gateway, on the MERCHANT's own store (the merchant's own
 	// agreement with SSLCommerz; Owletly never holds the money). The Bangladesh card contingency of D-585 / D-586
 	// (founders 2026-12-03): a GATED provider of the BD pack, offered only while the contingency switch is on. Added
 	// 2026-12-03.
-	ProviderSSLCommerz = "sslcommerz"
+	ProviderSSLCommerz Provider = "sslcommerz"
 )
 
 // Checkout methods a shopper can choose.
@@ -96,10 +99,13 @@ const (
 	MethodNagad = "nagad" // Nagad wallet: no longer a checkout method (founders, 2026-12-07; it was one from 2026-12-02)
 )
 
+// BillingRail is one of the billing rails for Flow A (merchant pays Owletly) below.
+type BillingRail = string
+
 // Billing rails for Flow A (merchant pays Owletly).
 const (
-	RailBkash  = "bkash"  // BDT invoice + bKash pay link, Owletly-run dunning (owletly_managed)
-	RailStripe = "stripe" // Stripe Billing on the team's Stripe account (provider_managed)
+	RailBkash  BillingRail = "bkash"  // BDT invoice + bKash pay link, Owletly-run dunning (owletly_managed)
+	RailStripe BillingRail = "stripe" // Stripe Billing on the team's Stripe account (provider_managed)
 )
 
 // Address models: the address a shopper gives at checkout (and sales validates on an order). Added 2026-12-18
@@ -113,14 +119,17 @@ const (
 	AddressInternational = "international"
 )
 
+// DeliveryModel is one of the constants below.
+type DeliveryModel = string
+
 // Delivery models: how an order's delivery charge is priced (sales). Added 2026-12-18 (BUG-0490).
 const (
 	// DeliveryBDZones: the inside / outside Dhaka courier zones (sales' delivery_charge_*_dhaka_minor settings,
 	// operator-set).
-	DeliveryBDZones = "bd_zones"
+	DeliveryBDZones DeliveryModel = "bd_zones"
 	// DeliveryMerchantShipping: shipping the merchant defines (sales' shipping settings, merchant-set): a flat rate per
 	// order, an optional free-over threshold (free_delivery_over_minor), optional pickup, to the countries it ships to.
-	DeliveryMerchantShipping = "merchant_shipping"
+	DeliveryMerchantShipping DeliveryModel = "merchant_shipping"
 )
 
 // Pack is one market's defaults. JSON is snake_case for ops display and API payloads.
@@ -428,9 +437,4 @@ func All() []Pack {
 		out = append(out, p)
 	}
 	return append(out, intl.clone())
-}
-
-// Codes returns every pack code (dedicated packs sorted, then INTL).
-func Codes() []string {
-	return append(slices.Sorted(maps.Keys(packs)), CodeINTL)
 }

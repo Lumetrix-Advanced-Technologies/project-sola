@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
@@ -19,15 +20,18 @@ import (
 // hides both. Non-payment ends in the existing tenant_suspended path (ops), never in an ad-hoc check in another module.
 // Lumetrix is the sole owner, seller of record and invoice issuer on every rail (D-1675).
 
+// SubscriptionStatus is one of the subscription statuses below.
+type SubscriptionStatus = string
+
 // Subscription statuses.
 const (
-	SubscriptionNone      = "none"      // no subscription (internal or comped workspace)
-	SubscriptionTrialing  = "trialing"  // in the free trial
-	SubscriptionActive    = "active"    // paid up
-	SubscriptionPastDue   = "past_due"  // a renewal failed; dunning in progress
-	SubscriptionGrace     = "grace"     // the last reminder went out; suspension follows when grace ends
-	SubscriptionSuspended = "suspended" // dunning exhausted; the workspace is suspended
-	SubscriptionCancelled = "cancelled" // ended (by the merchant or by Owletly)
+	SubscriptionNone      SubscriptionStatus = "none"      // no subscription (internal or comped workspace)
+	SubscriptionTrialing  SubscriptionStatus = "trialing"  // in the free trial
+	SubscriptionActive    SubscriptionStatus = "active"    // paid up
+	SubscriptionPastDue   SubscriptionStatus = "past_due"  // a renewal failed; dunning in progress
+	SubscriptionGrace     SubscriptionStatus = "grace"     // the last reminder went out; suspension follows when grace ends
+	SubscriptionSuspended SubscriptionStatus = "suspended" // dunning exhausted; the workspace is suspended
+	SubscriptionCancelled SubscriptionStatus = "cancelled" // ended (by the merchant or by Owletly)
 )
 
 // Collection methods.
@@ -44,17 +48,17 @@ const (
 
 // SubscriptionSummary is a tenant's subscription as other modules and the console see it.
 type SubscriptionSummary struct {
-	Plan              string       `json:"plan"`       // plan code (mirrors platform.tenants.plan)
-	Status            string       `json:"status"`     // Subscription*
-	Rail              string       `json:"rail"`       // countrypack.RailBkash | countrypack.RailStripe ("" when none)
-	Collection        string       `json:"collection"` // CollectionOwletlyManaged | CollectionProviderManaged
-	Currency          string       `json:"currency"`   // billing currency (countrypack BillingCurrency)
-	Amount            money.Amount `json:"amount"`     // price per interval
-	Interval          string       `json:"interval"`   // BillingMonthly | BillingYearly
-	CurrentPeriodEnd  *time.Time   `json:"current_period_end,omitempty"`
-	TrialEnd          *time.Time   `json:"trial_end,omitempty"`
-	CancelAtPeriodEnd bool         `json:"cancel_at_period_end"`
-	PastDueSince      *time.Time   `json:"past_due_since,omitempty"`
+	Plan              string                  `json:"plan"`                           // plan code (mirrors platform.tenants.plan)
+	Status            SubscriptionStatus      `json:"status" ts:"SubscriptionStatus"` // Subscription*
+	Rail              countrypack.BillingRail `json:"rail"`                           // countrypack.RailBkash | countrypack.RailStripe ("" when none)
+	Collection        string                  `json:"collection" ts:"Collection"`     // CollectionOwletlyManaged | CollectionProviderManaged
+	Currency          string                  `json:"currency"`                       // billing currency (countrypack BillingCurrency)
+	Amount            money.Amount            `json:"amount"`                         // price per interval
+	Interval          string                  `json:"interval" ts:"BillingInterval"`  // BillingMonthly | BillingYearly
+	CurrentPeriodEnd  *time.Time              `json:"current_period_end,omitempty"`
+	TrialEnd          *time.Time              `json:"trial_end,omitempty"`
+	CancelAtPeriodEnd bool                    `json:"cancel_at_period_end"`
+	PastDueSince      *time.Time              `json:"past_due_since,omitempty"`
 	// LegalIssuer is the legal entity that issues the tax invoice for this rail (from billing's settings; entity
 	// names appear only here and on invoices / settlement accounts, ADR-0021 context).
 	LegalIssuer string `json:"legal_issuer"`
@@ -62,17 +66,17 @@ type SubscriptionSummary struct {
 	// from it yet (a Bangladeshi workspace still on its wallet rail with a card contingency checkout, or a card-rail
 	// workspace without a card subscription). If it was paid and every webhook was lost, billing.sync_from_stripe
 	// adopts it (BUG-0572); the ops tenant panel offers that action on this signal as well as on the card rail (BUG-0991).
-	CheckoutPending bool `json:"checkout_pending,omitempty"`
+	CheckoutPending bool `json:"checkout_pending,omitempty" ts:"-"`
 }
 
 // Entitlements are what the tenant's plan allows.
 type Entitlements struct {
-	Plan    string   `json:"plan"`
-	Status  string   `json:"status"`  // the subscription status the entitlements derive from
-	Modules []string `json:"modules"` // module ids the plan includes
+	Plan    string             `json:"plan"`
+	Status  SubscriptionStatus `json:"status"`  // the subscription status the entitlements derive from
+	Modules []string           `json:"modules"` // module ids the plan includes
 	// Limits are plan quotas keyed by billing-defined names ("users", "orders_per_month", ...); a key that is
 	// absent means unlimited.
-	Limits map[string]int64 `json:"limits"`
+	Limits map[string]int64 `json:"limits" ts:"Partial<Record<LimitKey | string, number>>"`
 }
 
 // InGoodStanding reports whether the subscription is paid up or trialing (no dunning, not suspended or ended).
@@ -202,6 +206,9 @@ type Billing interface {
 
 // --- revenue and tax reporting (Owletly's own subscription revenue) -----------------------------------------------
 
+// PaymentProviderName is one of the constants below.
+type PaymentProviderName = string
+
 // Settlement accounts and their holder entity (ADR-0021; ADR-0028, D-1675). Owletly's own subscription money lands in a
 // SETTLEMENT ACCOUNT (the provider that collected it); every account belongs to the ONE holder, Lumetrix — Owletly's sole
 // owner, seller of record and invoice issuer in every market. Revenue is reported per account, per holder and per
@@ -218,9 +225,9 @@ type Billing interface {
 // the account is in Account. Changed 2026-12-22: the second holder was removed (D-1675, ADR-0028); billing migration
 // 0076 relabelled the stored rows.
 const (
-	AccountBkash  = "bkash"
-	AccountNagad  = "nagad"
-	AccountStripe = "stripe"
+	AccountBkash  PaymentProviderName = "bkash"
+	AccountNagad                      = "nagad"
+	AccountStripe PaymentProviderName = "stripe"
 
 	HolderLumetrix = "lumetrix"
 )
@@ -233,17 +240,6 @@ var accountHolders = map[string]string{AccountBkash: HolderLumetrix, AccountNaga
 
 // HolderOfAccount returns the holder entity id of a settlement account ("" for an unknown account).
 func HolderOfAccount(account string) string { return accountHolders[account] }
-
-// AccountsOf returns the settlement accounts of a holder entity in a fixed order (bkash, nagad, stripe).
-func AccountsOf(holder string) []string {
-	out := []string{}
-	for _, a := range []string{AccountBkash, AccountNagad, AccountStripe} {
-		if accountHolders[a] == holder {
-			out = append(out, a)
-		}
-	}
-	return out
-}
 
 // RevenueQuery selects a reporting period. Invoiced figures follow the invoice issue date, collected figures the
 // payment date, refunds the refund date (all in [From, To)); outstanding is measured at To.
@@ -285,9 +281,9 @@ type RevenueFigures struct {
 	// Voided: invoices issued in an earlier month (or before a period starting inside their month) and voided in the
 	// period (the reversal of what they added to an earlier Invoiced): total, net of tax, tax. Invoiced − Voided is the
 	// period's net invoicing.
-	VoidedMinor    int64 `json:"voided_minor"`
-	VoidedNetMinor int64 `json:"voided_net_minor"`
-	VoidedTaxMinor int64 `json:"voided_tax_minor"`
+	VoidedMinor    int64 `json:"voided_minor" ts:"?"`
+	VoidedNetMinor int64 `json:"voided_net_minor" ts:"?"`
+	VoidedTaxMinor int64 `json:"voided_tax_minor" ts:"?"`
 	// Collected: money received into the holder account for invoices paid in the period.
 	CollectedMinor int64 `json:"collected_minor"`
 	// VATWithheldMinor: VAT the customer withheld at source on invoices paid in the period (Bangladesh VDS). It is
@@ -305,7 +301,7 @@ type RevenueFigures struct {
 	Invoices        int   `json:"invoices"`      // invoices issued
 	PaidInvoices    int   `json:"paid_invoices"` // invoices paid
 	Refunds         int   `json:"refunds"`       // credit notes
-	Voids           int   `json:"voids"`         // reversals (invoices of earlier months voided in the period)
+	Voids           int   `json:"voids" ts:"?"`  // reversals (invoices of earlier months voided in the period)
 }
 
 // RevenueRow is one group of a revenue report: a detail row (account × currency × plan × month), an account row
@@ -327,9 +323,9 @@ type RevenueRow struct {
 // RevenueTaxRow is the tax collected of one holder entity per regime and currency (never netted across regimes).
 // Tax is the holder's liability whichever of its accounts collected the money, so it is never split by account.
 type RevenueTaxRow struct {
-	Holder            string `json:"holder"`  // HolderLumetrix
-	Country           string `json:"country"` // the regime's country (the rail's)
-	Regime            string `json:"regime"`  // BD_VAT | AU_GST | UNCONFIGURED | LEGACY (invoices issued before tax)
+	Holder            string `json:"holder" ts:"ReportHolder"` // HolderLumetrix
+	Country           string `json:"country"`                  // the regime's country (the rail's)
+	Regime            string `json:"regime"`                   // BD_VAT | AU_GST | UNCONFIGURED | LEGACY (invoices issued before tax)
 	Currency          string `json:"currency"`
 	TaxCollectedMinor int64  `json:"tax_collected_minor"`
 	VATWithheldMinor  int64  `json:"vat_withheld_minor"`
@@ -341,7 +337,7 @@ type RevenueTaxRow struct {
 // MRR is a holder-level figure only: a Bangladeshi payer chooses bKash or Nagad at every payment, so future
 // revenue has no account yet.
 type MRRRow struct {
-	Holder        string `json:"holder"` // HolderLumetrix
+	Holder        string `json:"holder" ts:"ReportHolder"` // HolderLumetrix
 	HolderEntity  string `json:"holder_entity"`
 	Currency      string `json:"currency"`
 	Subscriptions int    `json:"subscriptions"`
@@ -488,7 +484,7 @@ type TaxSummaryQuery struct {
 // TaxSummaryRow is the tax of one holder × regime × code × currency × month (the rail's time zone). The tax is the
 // holder's (the issuer's) liability whichever of its accounts collected the money.
 type TaxSummaryRow struct {
-	Holder       string `json:"holder"` // HolderLumetrix
+	Holder       string `json:"holder" ts:"ReportHolder"` // HolderLumetrix
 	HolderEntity string `json:"holder_entity"`
 	Country      string `json:"country"`
 	Regime       string `json:"regime"`
@@ -512,9 +508,9 @@ type TaxSummaryRow struct {
 	// Voids in the period of invoices counted in an earlier one (issued in an earlier month, or before the period
 	// starts): decreasing adjustments, like the revenue report's voided figures (P2-08, D-1442; BUG-0990, 2026-12-18).
 	// An invoice voided in its own month inside the period counts in neither.
-	Voids              int   `json:"voids"`
-	VoidedTaxableMinor int64 `json:"voided_taxable_minor"`
-	VoidedTaxMinor     int64 `json:"voided_tax_minor"`
+	Voids              int   `json:"voids" ts:"?"`
+	VoidedTaxableMinor int64 `json:"voided_taxable_minor" ts:"?"`
+	VoidedTaxMinor     int64 `json:"voided_tax_minor" ts:"?"`
 	// NetTaxMinor = TaxMinor − CreditNoteTaxMinor − VoidedTaxMinor (invoice basis).
 	NetTaxMinor       int64 `json:"net_tax_minor"`
 	VerifiedByAdviser bool  `json:"verified_by_adviser"`

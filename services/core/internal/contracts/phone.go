@@ -59,15 +59,6 @@ func NormalizePhone(raw string) (string, error) {
 	return "+880" + d, nil
 }
 
-// MustNormalizePhone panics on invalid input (tests/fixtures only).
-func MustNormalizePhone(raw string) string {
-	p, err := NormalizePhone(raw)
-	if err != nil {
-		panic(err)
-	}
-	return p
-}
-
 // LocalPhone renders an E.164 BD number as "01XXXXXXXXX" (display/SMS).
 func LocalPhone(e164 string) string {
 	if strings.HasPrefix(e164, "+880") && len(e164) == 14 {

@@ -41,13 +41,13 @@ type Tenant struct {
 	ID        uuid.UUID      `json:"id"`
 	Slug      string         `json:"slug"`
 	Name      string         `json:"name"`
-	Status    string         `json:"status"`
+	Status    string         `json:"status" ts:"TenantStatus | (string & {})"`
 	Country   string         `json:"country"`
 	Currency  string         `json:"currency"`
 	Timezone  string         `json:"timezone"`
 	Locale    string         `json:"locale"`
 	Plan      string         `json:"plan"`
-	Metadata  map[string]any `json:"metadata"`
+	Metadata  map[string]any `json:"metadata" ts:"?"`
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 }

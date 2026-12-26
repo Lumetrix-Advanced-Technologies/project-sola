@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
@@ -138,7 +139,7 @@ func (store) origins(ctx context.Context, tx pgx.Tx, orderIDs []uuid.UUID) (map[
 
 // unclassifiedOrders lists orders shield learned from (outcomes, network-recorded assessments) without provenance.
 func (store) unclassifiedOrders(ctx context.Context, tx pgx.Tx, limit int) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT order_id FROM (
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT order_id FROM (
 			SELECT o.order_id FROM shield.local_outcomes o
 			 WHERE NOT EXISTS (SELECT 1 FROM shield.order_origins g WHERE g.tenant_id = o.tenant_id AND g.order_id = o.order_id)
 			UNION
@@ -146,19 +147,6 @@ func (store) unclassifiedOrders(ctx context.Context, tx pgx.Tx, limit int) ([]uu
 			 WHERE a.trigger IN ('order','port')
 			   AND NOT EXISTS (SELECT 1 FROM shield.order_origins g WHERE g.tenant_id = a.tenant_id AND g.order_id = a.order_id)
 		) t ORDER BY order_id LIMIT $1`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 func (store) netWithdrawOrders(ctx context.Context, tx pgx.Tx, contributor string, orderKeys []string) (int64, error) {

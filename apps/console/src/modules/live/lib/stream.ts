@@ -3,14 +3,14 @@ import { live, type LiveClaim, type LiveComment, type LiveFeed, type LiveSession
 import { useAuthStore, useOwletlyClient } from '@owletly/sdk/react'
 
 /** Drop and reopen the stream when nothing, not even a keep-alive (every 15 s), arrived for this long. */
-export const IDLE_TIMEOUT_MS = 22_000
+const IDLE_TIMEOUT_MS = 22_000
 
 /** How many comments the control room keeps in memory (older ones load on demand from the list API). */
 export const MAX_COMMENTS = 400
 
 export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'ended' | 'failed'
 
-export interface LiveRoomState {
+interface LiveRoomState {
   status: StreamStatus
   /** HTTP status when the stream was refused (404, 403…). */
   failure: number | null
@@ -25,7 +25,7 @@ export interface LiveRoomState {
   snapshotAt: number | null
 }
 
-export type RoomAction =
+type RoomAction =
   | { type: 'event'; event: LiveStreamEvent; at: number }
   | { type: 'merge'; comments?: LiveComment[]; claims?: LiveClaim[]; older?: boolean }
   | { type: 'status'; status: StreamStatus; failure?: number | null }

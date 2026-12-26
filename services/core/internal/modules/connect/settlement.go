@@ -449,11 +449,11 @@ type ClearingOrder struct {
 
 // ClearingView is what a channel (or the payment gateway behind it) still owes the merchant, aged.
 type ClearingView struct {
-	ConnectionID uuid.UUID `json:"connection_id"`
-	Platform     string    `json:"platform"`
-	DisplayName  string    `json:"display_name"`
-	AccountCode  string    `json:"account_code"`
-	Currency     string    `json:"currency"`
+	ConnectionID uuid.UUID         `json:"connection_id"`
+	Platform     commerce.Platform `json:"platform"`
+	DisplayName  string            `json:"display_name"`
+	AccountCode  string            `json:"account_code"`
+	Currency     string            `json:"currency"`
 	// BalanceMinor is the clearing account's ledger balance (books): the money still owed. BooksAvailable false =
 	// books is not installed and the balance is derived from the orders alone.
 	BalanceMinor   int64 `json:"balance_minor"`
@@ -466,12 +466,12 @@ type ClearingView struct {
 	// base currency). When that is not the connection's currency (a USD Whop shop in a BDT workspace) the view is
 	// built from the orders in the connection's currency instead and BooksAvailable is false (2026-12-05 review: a
 	// BDT balance was compared with USD order amounts).
-	LedgerBalanceMinor int64  `json:"ledger_balance_minor"`
+	LedgerBalanceMinor int64  `json:"ledger_balance_minor" ts:"?"`
 	LedgerCurrency     string `json:"ledger_currency,omitempty"`
 	// PerOrder: the channel's payouts list the orders they pay, so every unsettled order is outstanding; otherwise
 	// the balance is explained newest orders first (FIFO).
-	PerOrder   bool             `json:"per_order"`
-	Buckets    map[string]int64 `json:"buckets"` // 0_7 | 8_14 | 15_30 | 31_60 | 61_plus days since collected
+	PerOrder   bool             `json:"per_order" ts:"?"`
+	Buckets    map[string]int64 `json:"buckets" ts:"Record<'0_7' | '8_14' | '15_30' | '31_60' | '61_plus', number>"` // 0_7 | 8_14 | 15_30 | 31_60 | 61_plus days since collected
 	ByMethod   map[string]int64 `json:"by_method"`
 	OldestDays int              `json:"oldest_days"`
 	Orders     []ClearingOrder  `json:"orders"` // outstanding, oldest first (at most 100)
@@ -604,9 +604,9 @@ func (s *service) Clearing(ctx context.Context, tid uuid.UUID, connID *uuid.UUID
 // SettleInput settles channel-collected orders the channel (or its payment gateway) paid out outside a payout
 // owletly can read: a Shopify order paid through a bKash or SSLCOMMERZ app, a WooCommerce gateway payment.
 type SettleInput struct {
-	ExternalOrderIDs []string   `json:"external_order_ids"`
-	FeesMinor        int64      `json:"fees_minor"` // what the gateway kept
-	Reference        string     `json:"reference"`  // the gateway's settlement / bank reference
+	ExternalOrderIDs []string   `json:"external_order_ids" ts:"!"`
+	FeesMinor        int64      `json:"fees_minor"`       // what the gateway kept
+	Reference        string     `json:"reference" ts:"!"` // the gateway's settlement / bank reference
 	SettledAt        *time.Time `json:"settled_at,omitempty"`
 }
 

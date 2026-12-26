@@ -10,7 +10,7 @@ import { TRY_COPY } from '../try/copy'
 import { accessibleFill, contrastRatio, labelOn, luminance, parseHex } from './contrast'
 import { SHARED } from './copy'
 import { fmtFor } from './lang'
-import { appPathOf, matchOrderToken, parseRoute } from './route'
+import { appPathOf, parseRoute } from './route'
 
 describe('routes', () => {
   it('matches the three link shapes the backend issues', () => {
@@ -20,7 +20,6 @@ describe('routes', () => {
     expect(parseRoute('/o/')).toEqual({ name: 'none' })
     expect(parseRoute('/x/abc123')).toEqual({ name: 'none' })
     expect(parseRoute('/o/abc/../x')).toEqual({ name: 'none' })
-    expect(matchOrderToken('/o/abcd')).toBe('abcd')
   })
   it('serves every simulator TEST page link, the billing portal included (BUG-0492)', () => {
     // the shape owletly-core's simulator issues: sim_<base64url claims>.<base64url mac>, one path segment

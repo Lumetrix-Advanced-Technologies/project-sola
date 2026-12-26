@@ -1,0 +1,41 @@
+# golangci-lint for owletly-core and the voice gateway (ci.yml, jobs go and voice; ADR-0033, D-1695). Run from the
+# module's directory (services/core, services/telephony-gateway): golangci-lint finds this file in a parent.
+#
+#   go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run ./...
+#
+# The thresholds are set at the tree of batch K6 (2026-12-26, kb/architecture/compaction.md §10) so it passes, and
+# only ever go down:
+#   dupl     a clone of 150 tokens or more fails (golangci-lint's default). At K6 it found four pairs: three were merged
+#            (shield's lists of calls and of advances: filteredList; two bKash test harnesses: newBkashTestHarness;
+#            sales' dispatched COD order: dispatchedCODOrder), and two of ops' route tables, alike in shape only, carry
+#            a //nolint:dupl that says so.
+#   gocyclo  a function outside the tests with a cyclomatic complexity over 128 fails. At K6 the most complex is
+#            billing's PricingSettings.validate (128), then config.Config.Validate (89); 154 functions outside the
+#            tests are over golangci-lint's default of 30 (in the gateway one, Gateway.validate at 39).
+#            Tests are left out: a scenario test is long by design (the most complex, 139, is billing's
+#            TestBuildRevenue table).
+# `unused` runs as staticcheck's U1000 (the analyser golangci-lint wraps): golangci-lint 1.64.8 reads the export data
+# of Go 1.27 packages as missing and fails on every import, so ci.yml runs `staticcheck -checks U1000` beside it.
+run:
+  timeout: 20m
+  tests: true
+
+linters:
+  disable-all: true
+  enable:
+    - dupl
+    - gocyclo
+
+linters-settings:
+  dupl:
+    threshold: 150
+  gocyclo:
+    min-complexity: 128
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  exclude-rules:
+    - path: _test\.go
+      linters:
+        - gocyclo

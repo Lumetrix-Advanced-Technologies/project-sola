@@ -33,15 +33,6 @@ const (
 	ReasonUndeliverable = "undeliverable" // unreachable, wrong address, ...
 )
 
-// Final reports whether a status is terminal.
-func Final(status string) bool {
-	switch status {
-	case StatusDelivered, StatusPartialDelivered, StatusReturned, StatusCancelled:
-		return true
-	}
-	return false
-}
-
 // ErrUnsupported is returned by adapters for operations the provider's API does
 // not offer (e.g. RedX has no customer-history endpoint). Callers treat it as
 // "no data", not as an outage.

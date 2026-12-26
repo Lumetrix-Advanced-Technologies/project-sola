@@ -19,7 +19,7 @@ export const NETWORK_NOTICE_VERSION = '2026-12-25'
 /** Owletly's privacy policy (the public site, /legal/privacy). */
 export const NOTICE_PRIVACY_URL = 'https://owletly.com/legal/privacy'
 
-export interface NoticeCopy {
+interface NoticeCopy {
   heading: string
   /** `{shop}` stands for the shop's name (shown bold). */
   text: string
@@ -44,7 +44,7 @@ export const NETWORK_NOTICE: Record<Lang, NoticeCopy> = {
 }
 
 /** One piece of the notice: plain text, or the shop's name. */
-export type NoticePart = { kind: 'text'; text: string } | { kind: 'shop'; text: string }
+type NoticePart = { kind: 'text'; text: string } | { kind: 'shop'; text: string }
 
 /** The notice for a shop, split around its name so the page can set the name in bold. Pure, so it is unit tested. */
 export function noticeParts(lang: Lang, shop: string | undefined): NoticePart[] {

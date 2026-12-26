@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
@@ -69,7 +70,7 @@ type Analytics struct {
 	OS       []GroupMetrics   `json:"os"`
 	// Timezone is the IANA zone of Daily's days and of date-only bounds: the workspace's own (BUG-1043; Asia/Dhaka
 	// for a Bangladeshi workspace).
-	Timezone string `json:"timezone"`
+	Timezone string `json:"timezone" ts:"?"`
 }
 
 // AnalyticsQuery selects the range (From inclusive, To exclusive), an optional product and the product list size.
@@ -223,11 +224,7 @@ func (s *service) nameProducts(ctx context.Context, tenantID uuid.UUID, rows []P
 
 // ListSessions lists visits newest first (fetch limit+1 for the next page).
 func (s *service) ListSessions(ctx context.Context, tenantID uuid.UUID, f sessionFilter, limit int) ([]Session, error) {
-	var out []Session
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listSessions(ctx, tx, f, limit)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Session, error) {
+		return s.st.listSessions(ctx, tx, f, limit)
 	})
-	return out, err
 }

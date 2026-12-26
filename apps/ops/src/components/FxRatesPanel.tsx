@@ -9,7 +9,7 @@ import { NO_PERMISSION, useCan } from '../lib/access'
 import { REPORTING_CURRENCIES, fxRowsFromResult, trimRate, validateFXRate, type FXRateInput, type FXTableRow } from '../lib/revenue'
 import { ProblemNotice } from './QueryState'
 
-export const fxTableKey = ['ops', 'billing', 'fx-rates'] as const
+const fxTableKey = ['ops', 'billing', 'fx-rates'] as const
 
 const todayUTC = () => new Date().toISOString().slice(0, 10)
 

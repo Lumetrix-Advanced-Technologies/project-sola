@@ -19,7 +19,7 @@ export const SUPPORT_HOURS = '10:00 to 22:00 Dhaka time'
 /** The day the disclosure policy (/legal/security/) last changed. */
 export const SECURITY_POLICY_UPDATED = '2026-12-23'
 
-export interface LegalEntity {
+interface LegalEntity {
   /** The registered legal name behind the brand ("Lumetrix" until the founders record the full name). */
   legalName: string
   /** The ABN, 11 digits, spaces allowed; "" until recorded. */
@@ -30,7 +30,7 @@ export interface LegalEntity {
 export const LEGAL_ENTITY: LegalEntity = { legalName: legalEntity.legal_name, abn: legalEntity.abn }
 
 /** An 11-digit ABN the way the Australian Business Register prints it (12 345 678 901); another length as entered. */
-export const formatAbn = (abn: string): string => (abn.length === 11 ? `${abn.slice(0, 2)} ${abn.slice(2, 5)} ${abn.slice(5, 8)} ${abn.slice(8)}` : abn)
+const formatAbn = (abn: string): string => (abn.length === 11 ? `${abn.slice(0, 2)} ${abn.slice(2, 5)} ${abn.slice(5, 8)} ${abn.slice(8)}` : abn)
 
 /**
  * The legal footer line: with the ABN once recorded, the legal name alone until then (an empty ABN is never printed),
@@ -55,7 +55,7 @@ export const WAITLIST_HREF = mailto(
   'Hello Owletly team,\n\nPlease add my business to the waitlist.\n\nBusiness name:\nWhat we sell:\nWhere we sell (Facebook, Instagram, WhatsApp, a shop, a website):\nCity:\n',
 )
 
-export interface FamilyCard {
+interface FamilyCard {
   id: 'erp' | 'keeper' | 'live' | 'edu' | 'xr'
   /** "owl" + the coloured suffix */
   suffix: string
@@ -80,7 +80,7 @@ export const FAMILY: FamilyCard[] = PRODUCT_ORDER.map((id) => {
   return { id: id as FamilyCard['id'], suffix: p.word, name: p.name, tagline: p.tagline, taglineBn: p.taglineBn, does: DOES[id as FamilyCard['id']] }
 })
 
-export interface Principle {
+interface Principle {
   title: string
   text: string
 }

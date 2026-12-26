@@ -79,71 +79,29 @@ func openPlatformEvents() []string { return []string{EventWebhookEndpointDisable
 
 func openPlatformConsumes() []string { return webhookEventTypes() }
 
-// openPlatformSettings adds the open platform's settings (objects open_platform and listing_ai) to the module's.
-func openPlatformSettings(spec module.SettingsSpec) module.SettingsSpec {
-	props, _ := spec.Schema["properties"].(map[string]any)
-	if props == nil {
-		return spec
-	}
-	props["open_platform"] = map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Owletly as a platform: outbound webhooks and the MCP server (ADR-0025 §6).",
-		"properties": map[string]any{
-			"webhook_max_attempts":           intProp(1, 30, "Delivery attempts per event before the delivery is marked failed (it can still be replayed)."),
-			"webhook_backoff_base_seconds":   intProp(1, 3600, "Retry delay after the first failed attempt; it doubles with every attempt."),
-			"webhook_backoff_max_seconds":    intProp(60, 86400, "Longest delay between two attempts."),
-			"webhook_timeout_seconds":        intProp(2, 30, "How long Owletly waits for the endpoint to answer (any 2xx is success)."),
-			"webhook_disable_after_failures": intProp(3, 1000, "Consecutive failed attempts (across deliveries) before the endpoint is disabled..."),
-			"webhook_disable_after_hours":    intProp(0, 720, "...and only once it has been failing for at least this long (0 = the count alone). The owner is told and can enable it again."),
-			"webhook_max_endpoints":          intProp(1, 100, "Endpoints per workspace."),
-			"delivery_retention_days":        intProp(1, 365, "Delivery log rows (and their minimised payloads) older than this are deleted."),
-			"mcp_rate_per_minute":            intProp(1, 10000, "MCP requests per API key per minute (429 above)."),
-			"mcp_ip_rate_per_minute":         globalOnly(intProp(1, 100000, "MCP requests per client address per minute, checked before the API key (global only: a workspace value is refused; 429 above): slows key guessing and floods.")),
-			"mcp_max_results":                intProp(1, 200, "Most rows an MCP read tool returns at once."),
-			"mcp_confirm_above": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0},
-				"propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
-				"description":   "Per currency (ISO code → minor units): an order an AI assistant creates above this total waits as a draft until a person confirms it in the console (NEW-18). 0 = every assistant order waits; a currency not listed always waits."},
-			"mcp_confirm_hours": intProp(1, 720, "An assistant's order nobody confirmed in this many hours is cancelled."),
-		}}
-	props["listing_ai"] = map[string]any{"type": "object", "additionalProperties": false,
-		"description": "The AI listing writer (ADR-0025 §5).",
-		"properties": map[string]any{
-			"max_products":    intProp(1, 50, "Products per generate request."),
-			"max_connections": intProp(1, 20, "Connections per generate request."),
-		}}
-	if spec.Defaults == nil {
-		spec.Defaults = map[string]any{}
-	}
-	spec.Defaults["open_platform"] = map[string]any{"webhook_max_attempts": 12, "webhook_backoff_base_seconds": 30,
-		"webhook_backoff_max_seconds": 21600, "webhook_timeout_seconds": 10, "webhook_disable_after_failures": 15,
-		"webhook_disable_after_hours": 72, "webhook_max_endpoints": 20, "delivery_retention_days": 30,
-		"mcp_rate_per_minute": 120, "mcp_ip_rate_per_minute": 300, "mcp_max_results": 50,
-		"mcp_confirm_above": defaultConfirmAbove, "mcp_confirm_hours": 48}
-	spec.Defaults["listing_ai"] = map[string]any{"max_products": 10, "max_connections": 8}
-	return spec
-}
-
 // openSettings are the open platform's settings (decoded from the module's effective settings).
 type openSettings struct {
 	OpenPlatform struct {
-		WebhookMaxAttempts          int `json:"webhook_max_attempts"`
-		WebhookBackoffBaseSeconds   int `json:"webhook_backoff_base_seconds"`
-		WebhookBackoffMaxSeconds    int `json:"webhook_backoff_max_seconds"`
-		WebhookTimeoutSeconds       int `json:"webhook_timeout_seconds"`
-		WebhookDisableAfterFailures int `json:"webhook_disable_after_failures"`
-		WebhookDisableAfterHours    int `json:"webhook_disable_after_hours"`
-		WebhookMaxEndpoints         int `json:"webhook_max_endpoints"`
-		DeliveryRetentionDays       int `json:"delivery_retention_days"`
-		MCPRatePerMinute            int `json:"mcp_rate_per_minute"`
-		MCPIPRatePerMinute          int `json:"mcp_ip_rate_per_minute"`
-		MCPMaxResults               int `json:"mcp_max_results"`
-		// MCPConfirmAbove: currency → minor units above which an assistant's order waits for a person (mcp_confirm.go)
-		MCPConfirmAbove map[string]int64 `json:"mcp_confirm_above"`
-		MCPConfirmHours int              `json:"mcp_confirm_hours"`
-	} `json:"open_platform"`
+		WebhookMaxAttempts          int `json:"webhook_max_attempts" min:"1" max:"30" default:"12" doc:"Delivery attempts per event before the delivery is marked failed (it can still be replayed)."`
+		WebhookBackoffBaseSeconds   int `json:"webhook_backoff_base_seconds" min:"1" max:"3600" default:"30" doc:"Retry delay after the first failed attempt; it doubles with every attempt."`
+		WebhookBackoffMaxSeconds    int `json:"webhook_backoff_max_seconds" min:"60" max:"86400" default:"21600" doc:"Longest delay between two attempts."`
+		WebhookTimeoutSeconds       int `json:"webhook_timeout_seconds" min:"2" max:"30" default:"10" doc:"How long Owletly waits for the endpoint to answer (any 2xx is success)."`
+		WebhookDisableAfterFailures int `json:"webhook_disable_after_failures" min:"3" max:"1000" default:"15" doc:"Consecutive failed attempts (across deliveries) before the endpoint is disabled..."`
+		WebhookDisableAfterHours    int `json:"webhook_disable_after_hours" min:"0" max:"720" default:"72" doc:"...and only once it has been failing for at least this long (0 = the count alone). The owner is told and can enable it again."`
+		WebhookMaxEndpoints         int `json:"webhook_max_endpoints" min:"1" max:"100" default:"20" doc:"Endpoints per workspace."`
+		DeliveryRetentionDays       int `json:"delivery_retention_days" min:"1" max:"365" default:"30" doc:"Delivery log rows (and their minimised payloads) older than this are deleted."`
+		MCPRatePerMinute            int `json:"mcp_rate_per_minute" min:"1" max:"10000" default:"120" doc:"MCP requests per API key per minute (429 above)."`
+		MCPIPRatePerMinute          int `json:"mcp_ip_rate_per_minute" min:"1" max:"100000" global:"true" default:"300" doc:"MCP requests per client address per minute, checked before the API key (global only: a workspace value is refused; 429 above): slows key guessing and floods."`
+		MCPMaxResults               int `json:"mcp_max_results" min:"1" max:"200" default:"50" doc:"Most rows an MCP read tool returns at once."`
+		// MCPConfirmAbove: currency → minor units above which an assistant's order waits for a person (mcp_confirm.go). The
+		// defaults are Tk 10,000, US$100, A$150 (founders to confirm; needs_from_founder). A currency not listed always waits.
+		MCPConfirmAbove map[string]int64 `json:"mcp_confirm_above" keys:"^[A-Z]{3}$" elem.min:"0" default:"AUD=15000,BDT=1000000,USD=10000" doc:"Per currency (ISO code → minor units): an order an AI assistant creates above this total waits as a draft until a person confirms it in the console (NEW-18). 0 = every assistant order waits; a currency not listed always waits."`
+		MCPConfirmHours int              `json:"mcp_confirm_hours" min:"1" max:"720" default:"48" doc:"An assistant's order nobody confirmed in this many hours is cancelled."`
+	} `json:"open_platform" doc:"Owletly as a platform: outbound webhooks and the MCP server (ADR-0025 §6)."`
 	ListingAI struct {
-		MaxProducts    int `json:"max_products"`
-		MaxConnections int `json:"max_connections"`
-	} `json:"listing_ai"`
+		MaxProducts    int `json:"max_products" min:"1" max:"50" default:"10" doc:"Products per generate request."`
+		MaxConnections int `json:"max_connections" min:"1" max:"20" default:"8" doc:"Connections per generate request."`
+	} `json:"listing_ai" doc:"The AI listing writer (ADR-0025 §5)."`
 }
 
 func orInt(v, def int) int {

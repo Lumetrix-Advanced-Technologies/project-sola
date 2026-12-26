@@ -14,6 +14,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds stock's SQL. Every method takes the caller's tenant transaction (db.InTenantTx /
@@ -99,20 +100,7 @@ func (store) listCategories(ctx context.Context, tx pgx.Tx, includeArchived bool
 	if !includeArchived {
 		q += ` WHERE archived_at IS NULL`
 	}
-	rows, err := tx.Query(ctx, q+` ORDER BY name, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Category{}
-	for rows.Next() {
-		c, err := scanCategory(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, scanCategory, q+` ORDER BY name, id`)
 }
 
 func (store) getCategory(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Category, error) {

@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { useInfiniteQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { ProblemError, hasRole, identity, identityKeys } from '@owletly/sdk'
-import type { AuditActor, AuditEvent, AuditListParams, Page } from '@owletly/sdk'
-import { useAuthStore, useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import type { AuditActor, AuditEvent, AuditListParams } from '@owletly/sdk'
+import { useAuthStore, useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, DataTable, DateTime, EmptyState, Field, PageContainer, PageHeader, Select, buttonClass, type Column } from '@owletly/ui'
+import { pagingProps, usePagedRows } from '@owletly/ui/query'
 
 /**
  * Settings → Activity (beta E17): what was done in this workspace, for its owners and admins. Rows come from
@@ -106,9 +106,7 @@ export function Component() {
             getRowId={(e) => e.id}
             caption="Activity"
             density="compact"
-            hasMore={log.hasNextPage}
-            onLoadMore={() => void log.fetchNextPage()}
-            loadingMore={log.isFetchingNextPage}
+            {...pagingProps(log)}
             empty={<EmptyState size="sm" title="Nothing here yet" description={actor || area ? 'Nothing matches these filters.' : 'Sign-ins, invitations, keys and changes to your workspace appear here as they happen.'} />}
           />
         </>
@@ -121,16 +119,7 @@ const PAGE = 50
 
 /** The log, a page at a time (the same shape as the payments module's cursor lists). */
 function useAuditLog(params: AuditListParams, enabled: boolean) {
-  const client = useOwletlyClient()
-  const q = useInfiniteQuery<Page<AuditEvent>, ProblemError, { pages: Page<AuditEvent>[] }, ReturnType<typeof identityKeys.audit>, string | null>({
-    queryKey: identityKeys.audit(params),
-    initialPageParam: null,
-    queryFn: ({ pageParam, signal }) => identity.listAudit(client, { ...params, cursor: pageParam ?? undefined }, { signal }),
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled,
-  })
-  const rows = useMemo(() => q.data?.pages.flatMap((p) => p.data), [q.data])
-  return { ...q, rows }
+  return usePagedRows(identityKeys.audit(params), (c, cursor, signal) => identity.listAudit(c, { ...params, cursor: cursor ?? undefined }, { signal }), { enabled })
 }
 
 function Who({ actor, names }: { actor: AuditActor; names: Map<string, string> }) {

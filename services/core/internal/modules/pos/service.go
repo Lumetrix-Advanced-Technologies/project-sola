@@ -152,18 +152,18 @@ func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ty
 
 // RegisterInput is POST /v1/pos/registers.
 type RegisterInput struct {
-	BranchID       uuid.UUID `json:"branch_id"`
-	Code           string    `json:"code"`
-	Name           string    `json:"name"`
+	BranchID       uuid.UUID `json:"branch_id" ts:"!"`
+	Code           string    `json:"code" ts:"!"`
+	Name           string    `json:"name" ts:"!"`
 	ReceiptHeader  string    `json:"receipt_header"`
 	ReceiptFooter  string    `json:"receipt_footer"`
 	AllowNegative  bool      `json:"allow_negative"`
-	PaymentMethods []string  `json:"payment_methods"` // default cash, merchant_bkash_qr, merchant_card_terminal
+	PaymentMethods []string  `json:"payment_methods" ts:"PosMethod[]"` // default cash, merchant_bkash_qr, merchant_card_terminal
 	// The merchant's own bKash merchant number and QR text the till shows (B4, record-only), the receipt paper width
 	// (58 or 80 mm, default 80) and the optional "Owletly" footer (default off).
 	BkashMerchantNumber  string `json:"bkash_merchant_number"`
 	BkashQRPayload       string `json:"bkash_qr_payload"`
-	ReceiptWidthMM       int    `json:"receipt_width_mm"`
+	ReceiptWidthMM       int    `json:"receipt_width_mm" ts:"58 | 80"`
 	ReceiptOwletlyFooter bool   `json:"receipt_owletly_footer"`
 }
 
@@ -348,13 +348,9 @@ func (s *service) listRegisters(ctx context.Context, tenantID uuid.UUID, branchI
 	if err != nil {
 		return nil, err
 	}
-	var out []Register
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listRegisters(ctx, tx, scope, archived)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Register, error) {
+		return s.st.listRegisters(ctx, tx, scope, archived)
 	})
-	return out, err
 }
 
 // --- sessions -------------------------------------------------------------------------------------------------------
@@ -427,13 +423,9 @@ func (s *service) listSessions(ctx context.Context, tenantID uuid.UUID, branchID
 	if status != "" && status != SessionOpen && status != SessionClosed {
 		return nil, fieldErr("status", "invalid", "open or closed")
 	}
-	var out []Session
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listSessions(ctx, tx, sessionFilter{BranchIDs: scope, RegisterID: registerID, Status: status, Limit: limit})
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Session, error) {
+		return s.st.listSessions(ctx, tx, sessionFilter{BranchIDs: scope, RegisterID: registerID, Status: status, Limit: limit})
 	})
-	return out, err
 }
 
 // CloseInput is POST /v1/pos/sessions/{id}/close: the cash counted in the till.
@@ -575,9 +567,9 @@ func abs(v int64) int64 {
 
 // MovementInput is POST /v1/pos/sessions/{id}/cash-movements.
 type MovementInput struct {
-	Kind        string `json:"kind"` // in | out
-	AmountMinor int64  `json:"amount_minor"`
-	Reason      string `json:"reason"`
+	Kind        CashKind `json:"kind" ts:"!"` // in | out
+	AmountMinor int64    `json:"amount_minor" ts:"!"`
+	Reason      string   `json:"reason" ts:"!"`
 	// AccountCode posts the movement to books against this account (paid out for an expense: Dr it / Cr till; paid
 	// in from elsewhere: Dr till / Cr it). "" = money moved within the shop's cash in hand (the safe), not posted.
 	// Paid out: an expense account or one of the setting cash_transfer_account_codes; paid in: one of those only
@@ -687,13 +679,9 @@ func (s *service) listMovements(ctx context.Context, tenantID, sessionID uuid.UU
 	if _, err := s.getSession(ctx, tenantID, sessionID); err != nil {
 		return nil, err
 	}
-	var out []CashMovement
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listMovements(ctx, tx, sessionID)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]CashMovement, error) {
+		return s.st.listMovements(ctx, tx, sessionID)
 	})
-	return out, err
 }
 
 // --- report ---------------------------------------------------------------------------------------------------------

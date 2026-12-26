@@ -15,6 +15,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // store holds closer's SQL. Every method runs inside a tenant transaction
@@ -92,22 +93,9 @@ func (store) findConversation(ctx context.Context, tx pgx.Tx, ch, account, threa
 
 // contactConversations returns the contact's conversations, most recently active first.
 func (store) contactConversations(ctx context.Context, tx pgx.Tx, contactID uuid.UUID, ch string, includeSandbox bool) ([]Conversation, error) {
-	rows, err := tx.Query(ctx, `SELECT `+convCols+` FROM closer.conversations c
+	return db.All(ctx, tx, func(r pgx.Row) (Conversation, error) { return scanConversation(r) }, `SELECT `+convCols+` FROM closer.conversations c
 		WHERE c.contact_id = $1 AND ($2 = '' OR c.channel = $2) AND ($3 OR NOT c.sandbox)
 		ORDER BY c.last_inbound_at DESC NULLS LAST, c.last_message_at DESC NULLS LAST, c.created_at DESC LIMIT 20`, contactID, ch, includeSandbox)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Conversation
-	for rows.Next() {
-		c, err := scanConversation(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }
 
 func (store) insertConversation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c Conversation) error {
@@ -317,7 +305,7 @@ func (store) insertMessage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m
 	}
 	// training provenance and consent (beta D5): the conversation's provenance, unless a model Owletly does not run
 	// wrote the text, or a "human" message came from no signed-in person (an API key, an OAuth or MCP client:
-	// contracts.MessageProvenance; never consented); a first-party message is consented when the workspace was opted
+	// contracts.MessageWriterProvenance; never consented); a first-party message is consented when the workspace was opted
 	// in as it was written (m.trainingOptIn)
 	writer := contracts.MessageWriterProvenance(m.Sender, deref(m.Provider), m.SenderUserID != nil)
 	q := `INSERT INTO closer.messages (id, tenant_id, conversation_id, channel, direction, sender, sender_user_id, type, body,
@@ -361,15 +349,6 @@ func (store) messageByIdempotencyKey(ctx context.Context, tx pgx.Tx, key string)
 	return m, err == nil, err
 }
 
-func (store) inboundByProviderID(ctx context.Context, tx pgx.Tx, ch, providerID string) (Message, bool, error) {
-	m, err := scanMessage(tx.QueryRow(ctx, `SELECT `+msgCols+` FROM closer.messages
-		WHERE channel = $1 AND provider_message_id = $2 AND direction = 'in'`, ch, providerID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return m, false, nil
-	}
-	return m, err == nil, err
-}
-
 // aiReplyFor returns the AI reply that answers inbound message id (one per inbound).
 func (store) aiReplyFor(ctx context.Context, tx pgx.Tx, inboundID uuid.UUID) (Message, bool, error) {
 	m, err := scanMessage(tx.QueryRow(ctx, `SELECT `+msgCols+` FROM closer.messages
@@ -396,39 +375,7 @@ func (store) listMessages(ctx context.Context, tx pgx.Tx, convID uuid.UUID, befo
 		args = append(args, *beforeAt, beforeID)
 	}
 	q += ` ORDER BY created_at DESC, id DESC LIMIT $2`
-	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Message
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
-}
-
-// recentTurns returns the last n text messages of a conversation in chronological order (reply context).
-func (store) recentTurns(ctx context.Context, tx pgx.Tx, convID uuid.UUID, n int) ([]Message, error) {
-	rows, err := tx.Query(ctx, `SELECT `+msgCols+` FROM (SELECT * FROM closer.messages WHERE conversation_id = $1
-		ORDER BY created_at DESC, id DESC LIMIT $2) x ORDER BY created_at, id`, convID, n)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Message
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanMessage, q, args...)
 }
 
 func (store) setUnderstanding(ctx context.Context, tx pgx.Tx, m Message) error {
@@ -514,22 +461,9 @@ func scanQR(row pgx.Row) (QuickReply, error) {
 }
 
 func (store) listQuickReplies(ctx context.Context, tx pgx.Tx, search string) ([]QuickReply, error) {
-	rows, err := tx.Query(ctx, `SELECT `+qrCols+` FROM closer.quick_replies
+	return db.All(ctx, tx, scanQR, `SELECT `+qrCols+` FROM closer.quick_replies
 		WHERE $1 = '' OR shortcut ILIKE $2 OR title ILIKE $2 OR body ILIKE $2
 		ORDER BY usage_count DESC, shortcut LIMIT $3`, search, "%"+escapeLike(search)+"%", maxQuickReplies)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []QuickReply
-	for rows.Next() {
-		q, err := scanQR(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, q)
-	}
-	return out, rows.Err()
 }
 
 func (store) getQuickReply(ctx context.Context, tx pgx.Tx, id uuid.UUID) (QuickReply, error) {
@@ -582,20 +516,7 @@ func scanAccount(row pgx.Row) (ChannelAccount, error) {
 }
 
 func (store) listAccounts(ctx context.Context, tx pgx.Tx) ([]ChannelAccount, error) {
-	rows, err := tx.Query(ctx, `SELECT `+acctCols+` FROM closer.channel_accounts ORDER BY channel, account_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ChannelAccount
-	for rows.Next() {
-		a, err := scanAccount(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanAccount, `SELECT `+acctCols+` FROM closer.channel_accounts ORDER BY channel, account_id`)
 }
 
 func (store) getAccount(ctx context.Context, tx pgx.Tx, id uuid.UUID) (ChannelAccount, error) {
@@ -732,23 +653,10 @@ func (store) voidPurchases(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) er
 
 // pastBuyers returns distinct contacts with active purchases of a category / product (or any, when both are nil).
 func (store) pastBuyers(ctx context.Context, tx pgx.Tx, categoryID, productID *uuid.UUID, category string, limit int) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT contact_id FROM closer.purchases WHERE status = 'active'
+	return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT contact_id FROM closer.purchases WHERE status = 'active'
 		AND (($1::uuid IS NULL AND $3 = '') OR category_id = $1 OR ($3 <> '' AND category = $3))
 		AND ($2::uuid IS NULL OR product_id = $2 OR parent_product_id = $2)
 		GROUP BY contact_id ORDER BY max(ordered_at) DESC LIMIT $4`, categoryID, productID, category, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 // repointContact moves closer rows from merged contacts to the winner (crm.contact.merged).

@@ -54,7 +54,7 @@ export interface CampaignDraft {
 }
 
 let seq = 0
-export const newKey = () => `p${Date.now().toString(36)}${(seq++).toString(36)}`
+const newKey = () => `p${Date.now().toString(36)}${(seq++).toString(36)}`
 
 export function blankPrize(index: number, type: PrizeType = 'percent_off'): PrizeDraft {
   return {
@@ -79,7 +79,7 @@ export function blankPrize(index: number, type: PrizeType = 'percent_off'): Priz
 }
 
 /** A sensible starting wheel: three prizes with minimum orders and a "Try again" quarter. */
-export function starterPrizes(): PrizeDraft[] {
+function starterPrizes(): PrizeDraft[] {
   return [
     { ...blankPrize(0), label: '10% off', label_bn: '১০% ছাড়', percent: '10', weight: '30', minOrder: '1000', maxDiscount: '500' },
     { ...blankPrize(1, 'amount_off'), label: '৳100 off', label_bn: '১০০ টাকা ছাড়', amount: '100', weight: '25', minOrder: '800' },
@@ -155,7 +155,7 @@ const money = (s: string, currency: string): number | null => {
 const int = (s: string): number | null => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null)
 
 /** Basis points for a typed percent ("12.5" → 1250); null when not a number. */
-export function percentToBp(s: string): number | null {
+function percentToBp(s: string): number | null {
   const n = Number(s.trim().replace('%', ''))
   return s.trim() && Number.isFinite(n) ? Math.round(n * 100) : null
 }

@@ -68,7 +68,8 @@ stateDiagram-v2
 
 ### 3.2 Tokens
 
-A token is **one URL-safe string of 71 characters** over 53 bytes (`token.go`):
+A token is **one URL-safe string of 71 characters** over 53 bytes (`platform/linktoken`, shared with play and try,
+each under its own key domain; `newSigner` in `service.go` signs in the domain `checkout`):
 `version(1) | link id(16) | tenant id XOR keystream(16) | expiry(4, unix s) | MAC(16)`, base64url without padding.
 
 * The MAC is `HMAC-SHA256(derived key, bytes 0..36)[:16]`, derived from `OWLETLY_LINK_SECRET` with domain separation;
@@ -628,7 +629,8 @@ Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
 
 `cd services/core && OWLETLY_TEST_DATABASE_URL='postgres://owletly:owletly@localhost:55432/postgres?sslmode=disable' go test -p 2 ./internal/modules/checkout/...`
 
-* **Unit / table tests** (no database): token format, tampering and expiry boundary (`token_test.go`); manifest and
+* **Unit / table tests** (no database): token format, tampering and expiry boundary (`platform/linktoken/linktoken_test.go`, with
+  the tokens each module issued before the move, byte for byte); manifest and
   settings schema validate their own defaults, link state, line picking, cart merging, customer validation, districts
   (the 64 districts equal `apps/checkout/src/districts.ts`), masking, stages and next actions, link planning, TTL / URL
   rules, deterministic seed ids (`domain_test.go`).

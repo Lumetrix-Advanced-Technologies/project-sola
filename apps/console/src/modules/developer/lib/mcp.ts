@@ -6,7 +6,7 @@ import type { McpTool } from '@owletly/sdk/modules/developer'
  */
 
 /** The environment variable every snippet reads the secret from. */
-export const KEY_ENV = 'OWLETLY_API_KEY'
+const KEY_ENV = 'OWLETLY_API_KEY'
 
 const isHttp = (u: URL) => u.protocol === 'http:' || u.protocol === 'https:'
 
@@ -47,7 +47,7 @@ const isLoopback = (url: string) => {
 }
 
 /** Where the owner pastes the secret of the key they picked (never the secret itself). */
-export function secretPlaceholder(key?: { name: string; prefix: string }): string {
+function secretPlaceholder(key?: { name: string; prefix: string }): string {
   return key ? `<the secret of “${key.name}”, starting ${key.prefix}>` : '<your key’s secret, starting owletly_sk_>'
 }
 

@@ -75,9 +75,6 @@ func StartOfDayDhaka(t time.Time) time.Time {
 // (the accounting/business date used by books, pulse and reports).
 func DhakaDate(t time.Time) string { return t.In(Dhaka).Format("2006-01-02") }
 
-// DhakaMonth returns the Dhaka calendar month of t (seasonal pricing uses this).
-func DhakaMonth(t time.Time) time.Month { return t.In(Dhaka).Month() }
-
 // ParseDhakaDate parses YYYY-MM-DD as a Dhaka-local midnight.
 func ParseDhakaDate(s string) (time.Time, error) {
 	return time.ParseInLocation("2006-01-02", s, Dhaka)

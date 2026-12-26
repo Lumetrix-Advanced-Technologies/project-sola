@@ -3,13 +3,6 @@
  * Money and dates go through @owletly/ui (<Money>, <DateTime>), never through these.
  */
 
-const BENGALI = /[ঀ-৿]/
-
-/** True when the string carries Bengali script (it then needs lang="bn" and ≥ 14 px). */
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && BENGALI.test(s))
-}
-
 /**
  * "+8801711500001" → "01711-500001" (how merchants read and type BD mobiles). Anything that is not a
  * BD mobile is returned unchanged. Phones always stay in Latin digits (they are copied into apps).
@@ -22,16 +15,10 @@ export function formatPhone(phone: string | null | undefined): string {
   return `${local.slice(0, 5)}-${local.slice(5)}`
 }
 
-/** Digits a person might type for a phone search ("017115", "+880 1711…"); null when it is not phone-like. */
-export function phoneDigits(q: string): string | null {
-  const d = q.replace(/[\s\-+()]/g, '')
-  return /^\d{4,}$/.test(d) ? d : null
-}
-
 const DISTRICT_SUFFIX = /\s+(district|city|zila|zilla|jela|sadar)$/i
 
 /** Normalised district for zone matching, mirroring sales (case-insensitive, suffixes ignored). */
-export function normDistrict(d: string | null | undefined): string {
+function normDistrict(d: string | null | undefined): string {
   return (d ?? '').trim().replace(DISTRICT_SUFFIX, '').toLowerCase()
 }
 

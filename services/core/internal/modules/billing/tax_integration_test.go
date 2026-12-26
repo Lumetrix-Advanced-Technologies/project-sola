@@ -207,7 +207,7 @@ func TestVATWithheldAtSource(t *testing.T) {
 func TestBuyerDetailsRequiredAboveThreshold(t *testing.T) {
 	h := newHarness(t)
 	tid := h.env.Tenant
-	plans := settingsDefaults()["plans"].([]any)
+	plans := settingsSpec().Defaults["plans"].([]any)
 	for _, p := range plans {
 		pm := p.(map[string]any)
 		if pm["code"] == "scale" {

@@ -2,10 +2,11 @@ import { Link, useNavigate } from 'react-router'
 import { FilePlus, Search, X } from 'lucide-react'
 import { books, booksKeys, type Invoice, type InvoiceKind, type InvoiceListParams, type InvoiceState } from '@owletly/sdk/modules/books'
 import { Button, DataTable, EmptyState, Input, Money, Select, Switch, buttonClass, cn, type Column } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { DateRange } from '../components/controls'
 import { BooksPage, DocNumber, InvoiceStateBadge } from '../components/ui'
 import { daysBetween, formatBizDate, isDateString, todayDhaka } from '../lib/dates'
-import { useFilterParams, useSearchBox } from '../lib/hooks'
+import { useFilterParams, useSearchBox } from '../../../lib/hooks'
 import { INVOICE_KIND, INVOICE_STATE, INVOICE_STATES } from '../lib/labels'
 import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice } from '../lib/problem'
@@ -226,9 +227,7 @@ export function Component() {
           loading={list.isPending}
           getRowId={(i) => i.id}
           onRowClick={(i) => navigate(`/books/invoices/${i.id}`)}
-          hasMore={list.hasMore}
-          onLoadMore={list.loadMore}
-          loadingMore={list.loadingMore}
+          {...pagingProps(list)}
           caption={KINDS.find((k) => k.value === kind)?.label ?? 'Documents'}
           empty={
             filtered ? (

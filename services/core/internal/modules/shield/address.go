@@ -15,11 +15,11 @@ const AddressParserVersion = "bd-v1"
 type AddressQuality struct {
 	Q                float64 `json:"q"`
 	District         string  `json:"district,omitempty"` // canonical name when resolved
-	DistrictResolved bool    `json:"district_resolved"`
+	DistrictResolved bool    `json:"district_resolved" ts:"?"`
 	DistrictSource   string  `json:"district_source,omitempty"` // field | text | brain
-	UpazilaResolved  bool    `json:"upazila_resolved"`
-	StreetDetail     bool    `json:"street_detail"`
-	Landmark         bool    `json:"landmark"`
+	UpazilaResolved  bool    `json:"upazila_resolved" ts:"?"`
+	StreetDetail     bool    `json:"street_detail" ts:"?"`
+	Landmark         bool    `json:"landmark" ts:"?"`
 	Parser           string  `json:"parser"`
 }
 

@@ -90,7 +90,7 @@ export const BRANCH = {
 export const ME: MeSnapshot = { userName: 'Rahim', tenantName: 'Dhaka Threads Ltd.', permissions: ['pos.*', 'stock.read'], posEnabled: true }
 
 export const PANJABI = item('pnj', { name: 'Eid Panjabi', sku: 'PNJ-40', barcode: '8941000000017', price_minor: 245_000, available: '3' })
-export const CAP = item('cap', { name: 'Tupi cap', sku: 'CAP-1', price_minor: 15_000, available: '10', tax_rate_bp: 0 })
+const CAP = item('cap', { name: 'Tupi cap', sku: 'CAP-1', price_minor: 15_000, available: '10', tax_rate_bp: 0 })
 
 /** Fills a till's store as a synced till holds it. */
 export async function seedTill(store: PosStore, over: { register?: Partial<Register>; items?: CatalogueItem[]; branch?: Branch | null } = {}) {

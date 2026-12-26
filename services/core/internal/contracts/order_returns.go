@@ -35,8 +35,8 @@ type CounterReturnInput struct {
 
 // CounterReturnLine is a quantity of one product of the order.
 type CounterReturnLine struct {
-	ProductID uuid.UUID `json:"product_id"`
-	Qty       qty.Qty   `json:"qty"`
+	ProductID uuid.UUID `json:"product_id" ts:"!"`
+	Qty       qty.Qty   `json:"qty" ts:"!"`
 }
 
 // OrderReturn is a sales return as recorded.

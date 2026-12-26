@@ -21,15 +21,13 @@
  */
 import type { OwletlyClient, RequestOptions, PageParams } from '../client'
 import type { ID, Page, Role, Timestamp } from '../types'
+import type { ApiKeyScope, CreateScopedKey, DeliveryStatus, DraftPatch, DraftStatus, EndpointInput, EndpointWithSecret, GenerateDrafts, ListingDraft, ListingJob, ListingJobStatus, McpConfirmation, ScopedApiKey, WebhookDelivery, WebhookEndpoint } from '../generated/developer.generated'
+export type * from '../generated/developer.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
 const enc = encodeURIComponent
 const API = '/v1/connect'
-
-// ── API keys with scopes ────────────────────────────────────────────────────────────────────
-
-export type ApiKeyScope = 'read' | 'write' | 'mcp:read' | 'mcp:write' | 'webhooks:manage'
 
 /** Ready-made scope sets for the console's "create key" dialog. */
 export const SCOPE_PRESETS: Record<'rest' | 'readonly' | 'zapier' | 'assistant_read' | 'assistant', ApiKeyScope[]> = {
@@ -65,45 +63,6 @@ export function keyPolicyProblem(roles: Role[], scopes: ApiKeyScope[]): 'full_ac
   return null
 }
 
-export interface ScopedApiKey {
-  id: ID
-  name: string
-  prefix: string
-  roles: Role[]
-  scopes: ApiKeyScope[]
-  created_by: ID | null
-  /** The API key that created this key (revoking that key revokes this one). */
-  created_by_key?: ID
-  created_at: Timestamp
-  last_used_at: Timestamp | null
-  revoked_at: Timestamp | null
-  /** "oauth" = an AI assistant connected through the consent screen (no secret; revoke = disconnect). "agent" = the
-   * autopilot's agent principal "pilot@<workspace>" (no secret, no role; revoke = the autopilot stops; ADR-0030). */
-  kind?: 'api_key' | 'oauth' | 'agent'
-  /** The agent of a kind "agent" row ("pilot"). */
-  agent?: string
-  /** Exactly what a kind "agent" row holds: the permissions of the autopilot's enabled actions. */
-  agent_permissions?: string[]
-  agent_updated_at?: Timestamp
-  oauth_client_id?: string
-  oauth_client_name?: string
-  /** NEW-18: re-issue this key (every scope at once, or an assistant with the owner role). */
-  full_access?: boolean
-  full_access_reason?: 'all_scopes' | 'assistant_owner'
-  /** The branches the key is limited to; null = every branch its creator reaches (public beta, B2). */
-  branch_ids?: ID[] | null
-}
-
-export interface CreateScopedKey {
-  name: string
-  /** Omitted = Sales (NEW-18). */
-  roles?: Role[]
-  /** Empty = read + write. `write` implies `read`, `mcp:write` implies `mcp:read`. */
-  scopes?: ApiKeyScope[]
-  /** Limit the key to these branches; a branch-scoped member must name theirs (B2). */
-  branch_ids?: ID[]
-}
-
 // ── outbound webhooks ───────────────────────────────────────────────────────────────────────
 
 export type WebhookGroup = 'orders' | 'returns' | 'stock' | 'payments' | 'connect' | 'inbox'
@@ -115,69 +74,6 @@ export interface WebhookEventType {
   /** The payload fields delivered (ids, statuses, amounts — never names, phones or addresses). */
   fields: string[]
   line_fields?: string[]
-}
-
-export interface WebhookEndpoint {
-  id: ID
-  url: string
-  description: string
-  event_types: string[]
-  /** "••••abcd" */
-  secret_hint: string
-  status: 'active' | 'disabled'
-  disabled_reason?: '' | 'owner' | 'failures' | 'ops'
-  disabled_at?: Timestamp
-  consecutive_failures: number
-  failing_since?: Timestamp
-  last_success_at?: Timestamp
-  last_failure_at?: Timestamp
-  last_error?: string
-  /** Owner-facing explanation of a disabled endpoint (show it as a banner). */
-  notice?: string
-  created_by: string
-  created_at: Timestamp
-  updated_at: Timestamp
-  version: number
-}
-
-export interface EndpointWithSecret {
-  endpoint: WebhookEndpoint
-  /** "whsec_…": shown once. */
-  secret: string
-}
-
-export interface EndpointInput {
-  /** https (any http / private address is refused outside simulator mode: SSRF guard). */
-  url?: string
-  event_types?: string[]
-  description?: string
-  enabled?: boolean
-  version?: number
-}
-
-export type DeliveryStatus = 'pending' | 'succeeded' | 'failed' | 'cancelled'
-
-export interface WebhookDelivery {
-  id: ID
-  endpoint_id: ID
-  /** = X-Owletly-Event-Id (stable across retries and replays). */
-  event_id: ID
-  event_type: string
-  occurred_at: Timestamp
-  status: DeliveryStatus
-  attempts: number
-  next_attempt_at?: Timestamp
-  last_attempt_at?: Timestamp
-  response_status?: number
-  response_ms?: number
-  last_error?: string
-  trigger: 'event' | 'replay' | 'test'
-  replay_of?: ID
-  delivered_at?: Timestamp
-  created_at: Timestamp
-  /** Detail only. */
-  payload?: Record<string, unknown>
-  attempt_log?: { at: Timestamp; status: number | null; ms: number; error: string }[]
 }
 
 /** The body owletly POSTs to an endpoint. */
@@ -202,30 +98,6 @@ export interface McpTool {
   scope: 'mcp:read' | 'mcp:write'
 }
 
-/**
- * An order an AI assistant created above the workspace's confirmation amount (`open_platform.mcp_confirm_above`, per
- * currency; NEW-18): it is a draft until a signed-in person approves it (confirmed in their name) or rejects it
- * (cancelled); unanswered ones are cancelled after `mcp_confirm_hours`. `failed`: the order changed meanwhile.
- */
-export interface McpConfirmation {
-  id: ID
-  api_key_id: ID
-  key_name: string
-  tool: 'create_manual_order'
-  order_id: ID
-  order_number: string
-  total_minor: number
-  currency: string
-  threshold_minor: number
-  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'failed'
-  created_at: Timestamp
-  expires_at: Timestamp
-  decided_at?: Timestamp
-  decided_by?: string
-  reason?: string
-  error?: string
-}
-
 /** The MCP server's OAuth discovery (RFC 9728): what Claude.ai / ChatGPT connectors read first. */
 export interface ProtectedResourceMetadata {
   resource: string
@@ -233,111 +105,6 @@ export interface ProtectedResourceMetadata {
   scopes_supported: string[]
   bearer_methods_supported: string[]
   resource_name?: string
-}
-
-// ── AI listing writer ───────────────────────────────────────────────────────────────────────
-
-export type DraftStatus = 'draft' | 'approved' | 'published' | 'rejected' | 'superseded'
-
-export interface ListingLimits {
-  title: number
-  bullets: number
-  bullet: number
-  description: number
-  html: boolean
-  source: string
-}
-
-export interface ListingDraft {
-  id: ID
-  connection_id: ID
-  platform: string
-  product_id: ID
-  language: 'en' | 'bn'
-  status: DraftStatus
-  title: string
-  bullets: string[]
-  description: string
-  category_hint: string
-  attributes: Record<string, string>
-  warnings: string[]
-  /** anthropic | template (owletly-brain) | core-template (owletly-core offline). */
-  provider: string
-  model?: string
-  fallback_reason?: string
-  edited: boolean
-  /** The product changed since the draft was written. */
-  stale: boolean
-  limits: ListingLimits
-  created_by: string
-  approved_by?: string
-  approved_at?: Timestamp
-  published_at?: Timestamp
-  publish_error?: string
-  created_at: Timestamp
-  updated_at: Timestamp
-  version: number
-}
-
-export interface GenerateDrafts {
-  product_ids: ID[]
-  connection_ids: ID[]
-  /** Default ['en', 'bn']. */
-  languages?: ('en' | 'bn')[]
-  tone?: 'neutral' | 'friendly' | 'premium'
-  /** Run as a listing job even for one product (several products, or a writer with an LLM, always do). */
-  async?: boolean
-}
-
-export type ListingJobStatus = 'queued' | 'running' | 'succeeded' | 'partial' | 'failed'
-
-/** A product the job could not write. */
-export interface ListingJobError {
-  /** Absent when the whole job was refused (e.g. listing_ai_disabled). */
-  product_id?: ID
-  code: string
-  message: string
-}
-
-/**
- * The AI listing writer as a background job (2026-12-04): `generateDrafts` answers 202 `{ data: [], job }` for several
- * products, for `async: true`, or when owletly-brain writes with an LLM; poll `getListingJob` until
- * `listingJobFinished(job)`, then list the drafts. One product with the deterministic writer stays synchronous
- * (201 `{ data: drafts }`).
- */
-export interface ListingJob {
-  id: ID
-  status: ListingJobStatus
-  product_ids: ID[]
-  connection_ids: ID[]
-  languages: ('en' | 'bn')[]
-  tone?: string
-  /** Products in the job. */
-  total: number
-  /** Products finished (written or failed). */
-  done: number
-  failed: number
-  /** Drafts written so far. */
-  drafts: number
-  /** done / total, 0..1. */
-  progress: number
-  errors: ListingJobError[]
-  provider?: string
-  created_by: string
-  created_at: Timestamp
-  started_at?: Timestamp
-  finished_at?: Timestamp
-}
-
-export interface DraftPatch {
-  title?: string
-  bullets?: string[]
-  description?: string
-  category_hint?: string
-  /** Replaces the draft's per-channel attributes (the channel's own names, at most 30; "" drops one). On publish they
-   * fill only what the listing's channel details leave empty: the owner's values always win. */
-  attributes?: Record<string, string>
-  version?: number
 }
 
 // ── API ─────────────────────────────────────────────────────────────────────────────────────

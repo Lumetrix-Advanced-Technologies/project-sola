@@ -21,17 +21,8 @@ import (
 
 // returnLineRequest asks to return qty of one order line.
 type returnLineRequest struct {
-	OrderLineID uuid.UUID `json:"order_line_id"`
-	Qty         qty.Qty   `json:"qty"`
-}
-
-type createReturnInput struct {
-	OrderID     uuid.UUID           `json:"order_id"`
-	Lines       []returnLineRequest `json:"lines"` // empty = every remaining unit
-	Reason      string              `json:"reason"`
-	Restock     *bool               `json:"restock"`      // default true
-	RefundMinor *int64              `json:"refund_minor"` // default: proportional to the lines' paid amounts (incl. VAT)
-	Notes       string              `json:"notes"`
+	OrderLineID uuid.UUID `json:"order_line_id" ts:"!"`
+	Qty         qty.Qty   `json:"qty" ts:"!"`
 }
 
 // lineRefund is the refundable amount of q units of l: what the customer paid
@@ -68,7 +59,7 @@ func (s *service) returnsEnabled(ctx context.Context, tenantID uuid.UUID) error 
 	return nil
 }
 
-func (s *service) createReturn(ctx context.Context, tenantID uuid.UUID, in createReturnInput) (Return, error) {
+func (s *service) createReturn(ctx context.Context, tenantID uuid.UUID, in CreateReturnInput) (Return, error) {
 	if err := s.returnsEnabled(ctx, tenantID); err != nil {
 		return Return{}, err
 	}
@@ -336,13 +327,9 @@ func (s *service) rejectReturn(ctx context.Context, tenantID, id uuid.UUID, reas
 }
 
 func (s *service) getReturn(ctx context.Context, tenantID, id uuid.UUID) (Return, error) {
-	var r Return
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		r, err = s.st.getReturn(ctx, tx, id, false)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Return, error) {
+		return s.st.getReturn(ctx, tx, id, false)
 	})
-	return r, err
 }
 
 func (s *service) listReturns(ctx context.Context, tenantID uuid.UUID, f returnFilter) ([]Return, error) {

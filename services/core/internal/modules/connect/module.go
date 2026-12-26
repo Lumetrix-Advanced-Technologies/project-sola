@@ -33,6 +33,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/flags"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 //go:embed migrations/*.sql
@@ -88,7 +89,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRead, Description: "See connected channels, listing links, sync runs, imported orders, payouts and oversell alerts"},
 			{Key: PermManage, Description: "Connect and disconnect channels, change their settings, link and publish listings, sync now, source products"},
 		}, m.openPlatformPermissions()...),
-		Settings:     openPlatformSettings(module.SettingsSpec{Schema: settingsSchema(), Defaults: settingsDefaults()}),
+		Settings:     module.SettingsOf[Settings](settings.Include[openSettings]()),
 		Flags:        append(append(platformFlags(true), openPlatformFlags()...), phase2Flags()...),
 		Actions:      append(append(actionSpecs(), openPlatformActions()...), phase2ActionSpecs()...),
 		Publishes:    append(publishedEvents(), openPlatformEvents()...),

@@ -17,6 +17,7 @@ import {
   formatMoneyCompact,
   type Column,
 } from '@owletly/ui'
+import { pagingProps } from '@owletly/ui/query'
 import { LIVE_BUTTON, LivePage } from '../components/LivePage'
 import { LiveDot, SessionStatusBadge } from '../components/bits'
 import { PLATFORM_LABEL } from '../lib/labels'
@@ -211,9 +212,7 @@ export function Component() {
             getRowId={(s) => s.id}
             loading={sessions.isPending}
             onRowClick={(s) => navigate(`/live/sessions/${s.id}`)}
-            hasMore={sessions.hasNextPage}
-            onLoadMore={() => void sessions.fetchNextPage()}
-            loadingMore={sessions.isFetchingNextPage}
+            {...pagingProps(sessions)}
             empty={
               <EmptyState
                 size="sm"

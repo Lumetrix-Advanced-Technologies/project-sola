@@ -127,26 +127,26 @@ func TestTaxDecisionUnregisteredAndUnconfiguredIssuers(t *testing.T) {
 // Country lock: an operator cannot make the BD issuer charge AU GST — the settings schema only offers BD codes, the
 // read-time rules refuse another regime's code, and the decision refuses it again against the effective registry.
 func TestTaxCountryLock(t *testing.T) {
-	sch, err := jsonschemax.Compile("billing", settingsSchema)
+	sch, err := jsonschemax.Compile("billing", settingsSpec().Schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := settingsDefaults()
+	bad := settingsSpec().Defaults
 	bad["tax"].(map[string]any)["rules"].(map[string]any)["BD"].(map[string]any)["domestic_code"] = "GST10"
 	if err := sch.Validate(bad); err == nil {
 		t.Fatal("schema accepted GST10 for the BD issuer")
 	}
-	bad = settingsDefaults()
+	bad = settingsSpec().Defaults
 	bad["tax"].(map[string]any)["rules"].(map[string]any)["AU"].(map[string]any)["domestic_code"] = "VAT15"
 	if err := sch.Validate(bad); err == nil {
 		t.Fatal("schema accepted VAT15 for the AU issuer")
 	}
-	bad = settingsDefaults()
+	bad = settingsSpec().Defaults
 	bad["issuer_bd"].(map[string]any)["country"] = "AU"
 	if err := sch.Validate(bad); err == nil {
 		t.Fatal("schema accepted an AU issuer for the bKash rail")
 	}
-	bad = settingsDefaults()
+	bad = settingsSpec().Defaults
 	bad["tax"].(map[string]any)["rules"].(map[string]any)["IN"] = map[string]any{"domestic_code": "GST18"}
 	if err := sch.Validate(bad); err == nil {
 		t.Fatal("schema accepted a rule for a country without a regime")

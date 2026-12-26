@@ -59,7 +59,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermRegisterManage, Description: "Create, change and archive registers (receipt header and footer, payment methods, selling past the stock)"},
 			{Key: PermSessionManage, Description: "Open a session with its float, record cash paid in or out, count the till and close it (the cash over or short is posted to the books)"},
 		},
-		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
+		Settings: module.SettingsOf[Settings](),
 		Flags: []module.FlagSpec{
 			{Key: FlagNagadCounter, Description: "Record Nagad payments taken on the merchant's own Nagad number at the counter (built, off until decision 3 of the alpha plan, D-1679)", Default: false},
 		},

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Catalogue } from '@owletly/sdk/modules/pos'
 import { fakeApi } from '../../modules/connect/test/harness'
-import { catalogueMeta, findByCode, fullSyncDue, loadCatalogue, searchCatalogue, subQty, syncCatalogue, takeStock } from './catalogue'
+import { catalogueMeta, findByCode, fullSyncDue, loadCatalogue, searchCatalogue, syncCatalogue, takeStock } from './catalogue'
 import { memoryStore } from './db'
 import { shortfalls } from './oversell'
 import { enqueue, type QueuedSale } from './queue'
@@ -82,7 +82,6 @@ describe('the till’s catalogue (B4)', () => {
     await takeStock(store, REG, [{ product_id: 'a', qty: '3' }])
     expect((await loadCatalogue(store, REG))[0]!.available).toBe('-1')
     expect((await store.get<{ available: string }>('catalogue', `${REG}:a`))!.available).toBe('2') // the server's figure stays as sent
-    expect(subQty('1.5', '0.25')).toBe('1.25')
   })
 
   it('a sync that runs while the queue is replayed never overstates the stock: only sales sent before it began leave the ledger', async () => {

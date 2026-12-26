@@ -18,7 +18,7 @@ import { usePrivacyReviews } from './data'
 import { useModule, type ConnectCtx } from './shared'
 
 const TABS = ['overview', 'connections', 'queues', 'apps', 'meta', 'open-platform'] as const
-export type ConnectTab = (typeof TABS)[number]
+type ConnectTab = (typeof TABS)[number]
 
 /**
  * ops → Connect: owletly connect across every workspace (ADR-0025). Platforms with their live gates and flags, the

@@ -15,44 +15,44 @@ type Company struct {
 	Country              string    `json:"country"`
 	BaseCurrency         string    `json:"base_currency"`
 	FiscalYearStartMonth int       `json:"fiscal_year_start_month"`
-	LockDate             Date      `json:"lock_date"`
+	LockDate             Date      `json:"lock_date" ts:"DateString | null"`
 	IsDefault            bool      `json:"is_default"`
 	CreatedAt            time.Time `json:"created_at"`
 	// Tax registration (country-locked to Country's regime, taxpack): legal name and address for tax documents,
 	// the BIN / ABN, and the declared status ("" = undeclared). Edited through PATCH /v1/books/company.
 	LegalName string `json:"legal_name"`
 	TaxID     string `json:"tax_id"`
-	TaxStatus string `json:"tax_status"`
+	TaxStatus string `json:"tax_status" ts:"'' | 'below_enlistment' | 'enlisted_turnover_tax' | 'not_registered' | 'registered_gst' | 'registered_startup_exempt' | 'registered_vat'"`
 	Address   string `json:"address"`
 }
 
 // Account is a chart-of-accounts entry.
 type Account struct {
-	ID           uuid.UUID  `json:"id"`
-	CompanyID    uuid.UUID  `json:"company_id"`
-	Code         string     `json:"code"`
-	Name         string     `json:"name"`
-	NameBn       string     `json:"name_bn"`
-	Type         string     `json:"type"`
-	Subtype      string     `json:"subtype"`
-	ParentID     *uuid.UUID `json:"parent_id"`
-	Reconcilable bool       `json:"reconcilable"`
-	Currency     *string    `json:"currency"`
-	Description  string     `json:"description"`
-	IsSystem     bool       `json:"is_system"`
-	ArchivedAt   *time.Time `json:"archived_at"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID           uuid.UUID   `json:"id"`
+	CompanyID    uuid.UUID   `json:"company_id"`
+	Code         string      `json:"code"`
+	Name         string      `json:"name"`
+	NameBn       string      `json:"name_bn"`
+	Type         AccountType `json:"type"`
+	Subtype      string      `json:"subtype"`
+	ParentID     *uuid.UUID  `json:"parent_id"`
+	Reconcilable bool        `json:"reconcilable"`
+	Currency     *string     `json:"currency"`
+	Description  string      `json:"description"`
+	IsSystem     bool        `json:"is_system"`
+	ArchivedAt   *time.Time  `json:"archived_at"`
+	CreatedAt    time.Time   `json:"created_at"`
+	UpdatedAt    time.Time   `json:"updated_at"`
 }
 
 // Journal is a posting journal.
 type Journal struct {
-	ID               uuid.UUID  `json:"id"`
-	Code             string     `json:"code"`
-	Name             string     `json:"name"`
-	Type             string     `json:"type"`
-	DefaultAccountID *uuid.UUID `json:"default_account_id"`
-	ArchivedAt       *time.Time `json:"archived_at"`
+	ID               uuid.UUID   `json:"id"`
+	Code             string      `json:"code"`
+	Name             string      `json:"name"`
+	Type             JournalType `json:"type"`
+	DefaultAccountID *uuid.UUID  `json:"default_account_id"`
+	ArchivedAt       *time.Time  `json:"archived_at"`
 }
 
 // Tax is a VAT rate.
@@ -62,7 +62,7 @@ type Tax struct {
 	Name       string     `json:"name"`
 	NameBn     string     `json:"name_bn"`
 	RateBps    int        `json:"rate_bps"`
-	Scope      string     `json:"scope"`
+	Scope      string     `json:"scope" ts:"TaxScope"`
 	Inclusive  bool       `json:"inclusive"`
 	AccountID  *uuid.UUID `json:"account_id"`
 	MushakCode string     `json:"mushak_code"`
@@ -108,7 +108,7 @@ type Entry struct {
 	SourceType   string     `json:"source_type"`
 	SourceID     *uuid.UUID `json:"source_id"`
 	SourceRef    *string    `json:"source_ref"`
-	State        string     `json:"state"`
+	State        string     `json:"state" ts:"EntryState"`
 	ReversalOf   *uuid.UUID `json:"reversal_of"`
 	ReversedBy   *uuid.UUID `json:"reversed_by"`
 	ReversedAt   *time.Time `json:"reversed_at"`
@@ -123,31 +123,31 @@ type Entry struct {
 
 // Line is a journal line (debit/credit in base currency).
 type Line struct {
-	ID                  uuid.UUID  `json:"id"`
-	EntryID             uuid.UUID  `json:"entry_id"`
-	LineNo              int        `json:"line_no"`
-	AccountID           uuid.UUID  `json:"account_id"`
-	AccountCode         string     `json:"account_code"`
-	AccountName         string     `json:"account_name"`
-	AccountType         string     `json:"account_type"`
-	ContactID           *uuid.UUID `json:"contact_id"`
-	PartnerName         string     `json:"partner_name"`
-	DebitMinor          int64      `json:"debit_minor"`
-	CreditMinor         int64      `json:"credit_minor"`
-	Currency            string     `json:"currency"`
-	AmountCurrencyMinor int64      `json:"amount_currency_minor"`
-	TaxID               *uuid.UUID `json:"tax_id"`
-	TaxRole             *string    `json:"tax_role"`
-	Description         string     `json:"description"`
+	ID                  uuid.UUID   `json:"id"`
+	EntryID             uuid.UUID   `json:"entry_id"`
+	LineNo              int         `json:"line_no"`
+	AccountID           uuid.UUID   `json:"account_id"`
+	AccountCode         string      `json:"account_code"`
+	AccountName         string      `json:"account_name"`
+	AccountType         AccountType `json:"account_type"`
+	ContactID           *uuid.UUID  `json:"contact_id"`
+	PartnerName         string      `json:"partner_name"`
+	DebitMinor          int64       `json:"debit_minor"`
+	CreditMinor         int64       `json:"credit_minor"`
+	Currency            string      `json:"currency"`
+	AmountCurrencyMinor int64       `json:"amount_currency_minor"`
+	TaxID               *uuid.UUID  `json:"tax_id"`
+	TaxRole             *string     `json:"tax_role" ts:"'base' | 'tax' | null"`
+	Description         string      `json:"description"`
 }
 
 // Invoice is a customer invoice, credit note or vendor bill.
 type Invoice struct {
 	ID              uuid.UUID     `json:"id"`
 	CompanyID       uuid.UUID     `json:"company_id"`
-	Kind            string        `json:"kind"`
+	Kind            InvoiceKind   `json:"kind"`
 	Number          *string       `json:"number"`
-	State           string        `json:"state"`
+	State           InvoiceState  `json:"state"`
 	ContactID       *uuid.UUID    `json:"contact_id"`
 	SupplierID      *uuid.UUID    `json:"supplier_id"`
 	PartnerName     string        `json:"partner_name"`
@@ -196,7 +196,7 @@ type Invoice struct {
 type InvoiceLine struct {
 	ID             uuid.UUID  `json:"id"`
 	LineNo         int        `json:"line_no"`
-	Kind           string     `json:"kind"`
+	Kind           string     `json:"kind" ts:"InvoiceLineKind"`
 	ProductID      *uuid.UUID `json:"product_id"`
 	SKU            string     `json:"sku"`
 	Description    string     `json:"description"`
@@ -216,36 +216,36 @@ type InvoiceLine struct {
 
 // Payment is money received or paid.
 type Payment struct {
-	ID                   uuid.UUID    `json:"id"`
-	CompanyID            uuid.UUID    `json:"company_id"`
-	Number               string       `json:"number"`
-	Direction            string       `json:"direction"`
-	Method               string       `json:"method"`
-	JournalID            uuid.UUID    `json:"journal_id"`
-	AccountID            uuid.UUID    `json:"account_id"`
-	CounterpartAccountID uuid.UUID    `json:"counterpart_account_id"`
-	AmountMinor          int64        `json:"amount_minor"`
-	Currency             string       `json:"currency"`
-	FXRate               Rate         `json:"fx_rate"` // 1 currency = fx_rate base (the rate the payment was posted at)
-	Date                 Date         `json:"date"`
-	ContactID            *uuid.UUID   `json:"contact_id"`
-	PartnerName          string       `json:"partner_name"`
-	OrderID              *uuid.UUID   `json:"order_id"`
-	Ref                  string       `json:"ref"`
-	Memo                 string       `json:"memo"`
-	State                string       `json:"state"`
-	EntryID              uuid.UUID    `json:"entry_id"`
-	AmountAllocatedMinor int64        `json:"amount_allocated_minor"`
-	AmountRefundedMinor  int64        `json:"amount_refunded_minor"`
-	AmountForfeitedMinor int64        `json:"amount_forfeited_minor"`
-	AmountUnappliedMinor int64        `json:"amount_unapplied_minor"`
-	SourceModule         string       `json:"source_module"`
-	SourceRef            *string      `json:"source_ref"`
-	RefundOf             *uuid.UUID   `json:"refund_of"`
-	HeldForRefund        bool         `json:"held_for_refund"` // an advance shield holds to refund: never applied nor forfeited (BUG-1009)
-	StatementRef         string       `json:"statement_ref"`   // what the merchant's statement shows for the money (TrxID, approval code; B5)
-	CreatedAt            time.Time    `json:"created_at"`
-	Allocations          []Allocation `json:"allocations,omitempty"`
+	ID                   uuid.UUID        `json:"id"`
+	CompanyID            uuid.UUID        `json:"company_id"`
+	Number               string           `json:"number"`
+	Direction            PaymentDirection `json:"direction"`
+	Method               string           `json:"method" ts:"PaymentMethod"`
+	JournalID            uuid.UUID        `json:"journal_id"`
+	AccountID            uuid.UUID        `json:"account_id"`
+	CounterpartAccountID uuid.UUID        `json:"counterpart_account_id"`
+	AmountMinor          int64            `json:"amount_minor"`
+	Currency             string           `json:"currency"`
+	FXRate               Rate             `json:"fx_rate"` // 1 currency = fx_rate base (the rate the payment was posted at)
+	Date                 Date             `json:"date"`
+	ContactID            *uuid.UUID       `json:"contact_id"`
+	PartnerName          string           `json:"partner_name"`
+	OrderID              *uuid.UUID       `json:"order_id"`
+	Ref                  string           `json:"ref"`
+	Memo                 string           `json:"memo"`
+	State                string           `json:"state" ts:"PaymentState"`
+	EntryID              uuid.UUID        `json:"entry_id"`
+	AmountAllocatedMinor int64            `json:"amount_allocated_minor"`
+	AmountRefundedMinor  int64            `json:"amount_refunded_minor"`
+	AmountForfeitedMinor int64            `json:"amount_forfeited_minor"`
+	AmountUnappliedMinor int64            `json:"amount_unapplied_minor"`
+	SourceModule         string           `json:"source_module"`
+	SourceRef            *string          `json:"source_ref"`
+	RefundOf             *uuid.UUID       `json:"refund_of"`
+	HeldForRefund        bool             `json:"held_for_refund" ts:"-"` // an advance shield holds to refund: never applied nor forfeited (BUG-1009)
+	StatementRef         string           `json:"statement_ref" ts:"?"`   // what the merchant's statement shows for the money (TrxID, approval code; B5)
+	CreatedAt            time.Time        `json:"created_at"`
+	Allocations          []Allocation     `json:"allocations,omitempty"`
 }
 
 // Allocation settles an invoice with a payment or a credit note.
@@ -294,7 +294,7 @@ type StatementLine struct {
 	Description        string     `json:"description"`
 	PartnerName        string     `json:"partner_name"`
 	ExternalID         string     `json:"external_id"`
-	State              string     `json:"state"`
+	State              string     `json:"state" ts:"StatementLineState"`
 	JournalLineID      *uuid.UUID `json:"journal_line_id"`
 	CounterpartEntryID *uuid.UUID `json:"counterpart_entry_id"`
 	ReconciledAt       *time.Time `json:"reconciled_at"`
@@ -306,7 +306,7 @@ type Rejection struct {
 	ID           uuid.UUID `json:"id"`
 	SourceModule string    `json:"source_module"`
 	SourceRef    string    `json:"source_ref"`
-	Reason       string    `json:"reason"`
+	Reason       string    `json:"reason" ts:"RejectionReason"`
 	Detail       string    `json:"detail"`
 	CreatedAt    time.Time `json:"created_at"`
 }

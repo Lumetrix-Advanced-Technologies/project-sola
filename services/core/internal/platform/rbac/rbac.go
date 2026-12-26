@@ -32,17 +32,20 @@ import (
 	"strings"
 )
 
+// Role is a role name (the SDK's Role).
+type Role = string
+
 // Role names.
 const (
-	Owner         = "owner"
-	Admin         = "admin"
-	BranchManager = "branch_manager" // public beta, track B2: runs the branches the membership is scoped to
-	Accountant    = "accountant"
-	Sales         = "sales"
-	Warehouse     = "warehouse"
-	Marketer      = "marketer"
-	Cashier       = "cashier" // public beta, track B2: sells at the counter of the scoped branch
-	Viewer        = "viewer"
+	Owner         Role = "owner"
+	Admin         Role = "admin"
+	BranchManager Role = "branch_manager" // public beta, track B2: runs the branches the membership is scoped to
+	Accountant    Role = "accountant"
+	Sales         Role = "sales"
+	Warehouse     Role = "warehouse"
+	Marketer      Role = "marketer"
+	Cashier       Role = "cashier" // public beta, track B2: sells at the counter of the scoped branch
+	Viewer        Role = "viewer"
 )
 
 // Roles lists every role, most privileged first.

@@ -147,22 +147,22 @@ const (
 
 // OpsReconRow is a reconciliation item as ops sees it across workspaces (no report text).
 type OpsReconRow struct {
-	ID              uuid.UUID `json:"id"`
-	TenantID        uuid.UUID `json:"tenant_id"`
-	ConnectionID    uuid.UUID `json:"connection_id"`
-	Platform        string    `json:"platform"`
-	ImportID        uuid.UUID `json:"import_id"`
-	ExternalOrderID string    `json:"external_order_id,omitempty"`
-	Reason          string    `json:"reason"`
-	GrossMinor      int64     `json:"gross_minor"`
-	FeeMinor        int64     `json:"fee_minor"`
-	RefundMinor     int64     `json:"refund_minor"`
-	ExpectedMinor   *int64    `json:"expected_minor,omitempty"`
-	Currency        string    `json:"currency"`
-	Status          string    `json:"status"`
-	Attempts        int       `json:"attempts"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              uuid.UUID   `json:"id"`
+	TenantID        uuid.UUID   `json:"tenant_id"`
+	ConnectionID    uuid.UUID   `json:"connection_id"`
+	Platform        string      `json:"platform"`
+	ImportID        uuid.UUID   `json:"import_id"`
+	ExternalOrderID string      `json:"external_order_id,omitempty"`
+	Reason          string      `json:"reason" ts:"'already_settled' | 'amount_mismatch' | 'currency_mismatch' | 'no_order' | 'not_collected' | 'refund_unrecorded' | 'unknown_line'"`
+	GrossMinor      int64       `json:"gross_minor"`
+	FeeMinor        int64       `json:"fee_minor"`
+	RefundMinor     int64       `json:"refund_minor"`
+	ExpectedMinor   *int64      `json:"expected_minor,omitempty"`
+	Currency        string      `json:"currency"`
+	Status          reconStatus `json:"status"`
+	Attempts        int         `json:"attempts"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
 }
 
 // opsReconRows lists reconciliation items across workspaces (oldest first, at most 500).

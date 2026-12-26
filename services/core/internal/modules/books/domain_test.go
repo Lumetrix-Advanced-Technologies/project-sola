@@ -49,12 +49,12 @@ func TestManifestIsValid(t *testing.T) {
 		}
 	}
 	// invalid values are rejected
-	bad := settingsDefaults()
+	bad := settingsSpec().Defaults
 	bad["revenue_recognition"] = "on_payment"
 	if err := sch.Validate(bad); err == nil {
 		t.Error("revenue_recognition on_payment should be rejected")
 	}
-	bad = settingsDefaults()
+	bad = settingsSpec().Defaults
 	bad["lock_date"] = "2026/07/31"
 	if err := sch.Validate(bad); err == nil {
 		t.Error("malformed lock_date should be rejected")

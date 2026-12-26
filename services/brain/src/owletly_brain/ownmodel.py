@@ -49,7 +49,6 @@ from .providers.chain import ChainLink, ProviderChain
 from .providers.llm import LLMProvider, LLMResult
 from .providers.openai_compat import OpenAICompatProvider
 
-VARIANTS = ("base", "own")
 SIMULATOR_BACKEND = "own-sim"
 # The providers a reply phrased by the own model names (the served backend id, or its simulator)
 OWN_PROVIDERS = frozenset({OWN_BACKEND, SIMULATOR_BACKEND})

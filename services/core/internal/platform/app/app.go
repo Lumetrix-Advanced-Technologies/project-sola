@@ -323,9 +323,6 @@ func moduleRootRoutes(d *module.Deps, r chi.Router, self func() http.Handler) {
 	}
 }
 
-// Handler returns the HTTP handler (after Init).
-func (a *App) Handler() http.Handler { return a.handler }
-
 // Root registers /healthz (liveness), /readyz (dependencies) and /metrics.
 func (a *App) Root(r chi.Router) {
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {

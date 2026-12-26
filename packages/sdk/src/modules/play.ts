@@ -25,8 +25,9 @@
  * candidates, their weights and the roll (`Play.audit`); `audit_replay_ok` says the stored roll re-derives the prize.
  */
 import type { RequestOptions, OwletlyClient } from '../client'
-import type { ID, Page, Timestamp } from '../types'
-import type { PublicMerchant } from './checkout'
+import type { ID, Page } from '../types'
+import type { Campaign, CampaignInput, CampaignKind, CampaignPatch, CampaignStats, CampaignStatus, IssueLinkInput, IssuedLink, Link, OverviewStats, Play, PlayOutcome, PlaySettings, Prize, PrizeInput, PrizeType, PublicGame, PublicResult, PublicVoucher, Voucher, VoucherStatus } from '../generated/play.generated'
+export type * from '../generated/play.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 type PublicOpts = Omit<Opts, 'auth'>
@@ -34,25 +35,6 @@ type PublicOpts = Omit<Opts, 'auth'>
 const enc = encodeURIComponent
 const PUB = '/public/v1/play'
 const API = '/v1/play'
-
-// ── enums ────────────────────────────────────────────────────────────────────────────────────
-
-export type CampaignKind = 'spin_wheel' | 'scratch_card'
-/** Stored lifecycle: draft → active ⇄ paused → ended (terminal). */
-export type CampaignStatus = 'draft' | 'active' | 'paused' | 'ended'
-/**
- * Time-aware view of the status: an `active` campaign is `scheduled` before `starts_at` and `ended` after
- * `ends_at` (the hourly sweep records the end a little later).
- */
-export type CampaignPhase = 'draft' | 'scheduled' | 'live' | 'paused' | 'ended'
-/**
- * `percent_off` value = basis points; `amount_off` value = minor units; `gift_product` adds `gift_product_id`
- * at zero price (value = the gift's cost, for budgeting); `free_delivery` waives the delivery charge;
- * `nothing` is the "try again" segment (no voucher).
- */
-export type PrizeType = 'percent_off' | 'amount_off' | 'free_delivery' | 'gift_product' | 'nothing'
-export type VoucherStatus = 'active' | 'redeemed' | 'expired' | 'voided'
-export type PlayOutcome = 'win' | 'nothing'
 
 /** What the game page should render for a link. */
 export type GameState =
@@ -105,122 +87,9 @@ export type PlayProblemCode =
   | 'crm_unavailable'
   | (string & {})
 
-// ── shared bits ──────────────────────────────────────────────────────────────────────────────
-
-/** Public look and feel of the game page. Colours are `#RRGGBB` (or `#RRGGBBAA`); `logo_url` must be https. */
-export interface Theme {
-  brand_name?: string
-  logo_url?: string
-  primary?: string
-  secondary?: string
-  background?: string
-  text?: string
-  title?: string
-  title_bn?: string
-  subtitle?: string
-  subtitle_bn?: string
-  cta_label?: string
-  cta_label_bn?: string
-  /** Default true. */
-  sound?: boolean
-  /** Default true. */
-  confetti?: boolean
-}
-
-/** Who may play. Checked when a link is issued and again on every play. */
-export interface Eligibility {
-  /** Enforced when the crm provider exposes segment membership; recorded either way. */
-  segment_id?: ID
-  /** Excludes customers who have bought before (crm lifecycle `customer`). */
-  new_customers_only: boolean
-  /** The contact must carry at least one of these tags (normalised: lower-case, spaces → "-"). */
-  tags_any?: string[]
-}
-
-// ── tenant: campaigns and prizes ─────────────────────────────────────────────────────────────
-
-export interface Prize {
-  id: ID
-  campaign_id: ID
-  label: string
-  label_bn: string
-  type: PrizeType
-  /** percent_off: basis points; amount_off: minor units; gift_product: the gift's cost (minor); else 0. */
-  value: number
-  /** Relative weight (0 = never drawn). The chance is weight / Σ weights of the prizes that can be drawn. */
-  weight: number
-  /** Stock; null = unlimited. */
-  max_awards: number | null
-  /** Times it has come up (also counts "nothing"). */
-  awarded_count: number
-  min_order_minor: number
-  /** null = the setting `default_voucher_validity_days`. */
-  validity_days: number | null
-  gift_product_id?: ID
-  /** Cap on a percent_off discount, minor units. */
-  max_discount_minor: number | null
-  /** Expected-cost override for budgeting (null = computed from the type). */
-  cost_minor: number | null
-  color: string
-  sort_order: number
-  active: boolean
-  created_at: Timestamp
-  updated_at: Timestamp
-  /** What one award is expected to cost; this is what is charged against the campaign budget. */
-  expected_cost_minor: number
-  /** Can be drawn right now ignoring budgets (active, weight > 0, stock left). */
-  available: boolean
-}
-
-export interface Campaign {
-  id: ID
-  kind: CampaignKind
-  name: string
-  name_bn: string
-  status: CampaignStatus
-  phase: CampaignPhase
-  starts_at: Timestamp | null
-  ends_at: Timestamp | null
-  /** Expected-cost budget; null = unlimited, 0 = free prizes only. */
-  budget_minor: number | null
-  /** Expected cost of every prize awarded so far. */
-  spent_minor: number
-  currency: string
-  max_plays_per_contact: number
-  eligibility: Eligibility
-  theme: Theme
-  plays_count: number
-  awards_count: number
-  /** When the window actually opened / the campaign ended (drive `play.campaign.started|ended`). */
-  started_at: Timestamp | null
-  ended_at: Timestamp | null
-  /** Optimistic-lock counter: send it back in `updateCampaign` to detect concurrent edits. */
-  version: number
-  created_by?: ID
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
 /** A single-campaign response: always carries its prizes. List rows are plain `Campaign`s. */
 export interface CampaignDetail extends Campaign {
   prizes: Prize[]
-}
-
-export interface PrizeInput {
-  label: string
-  label_bn?: string
-  type: PrizeType
-  value?: number
-  weight: number
-  max_awards?: number | null
-  min_order_minor?: number
-  validity_days?: number | null
-  gift_product_id?: ID
-  max_discount_minor?: number | null
-  cost_minor?: number | null
-  color?: string
-  sort_order?: number
-  active?: boolean
 }
 
 /** Absent fields stay; nullable fields accept `null` to clear. Type and terms freeze after the first award. */
@@ -232,120 +101,12 @@ export type PrizePatch = Partial<Omit<PrizeInput, 'max_awards' | 'validity_days'
   gift_product_id?: ID | null
 }
 
-export interface CampaignInput {
-  kind: CampaignKind
-  name: string
-  name_bn?: string
-  starts_at?: Timestamp | null
-  ends_at?: Timestamp | null
-  budget_minor?: number | null
-  currency?: string
-  /** Default 1. */
-  max_plays_per_contact?: number
-  /** The whole rule set (omitted rules are off). */
-  eligibility?: Partial<Eligibility>
-  /** The whole theme. */
-  theme?: Theme
-  /** Create the prizes with the campaign. */
-  prizes?: PrizeInput[]
-}
-
-/** Absent fields stay; `starts_at`, `ends_at` and `budget_minor` accept `null`. The kind only changes in draft. */
-export interface CampaignPatch {
-  kind?: CampaignKind
-  name?: string
-  name_bn?: string
-  starts_at?: Timestamp | null
-  ends_at?: Timestamp | null
-  budget_minor?: number | null
-  max_plays_per_contact?: number
-  /** Replaces the whole rule set (omitted rules are off), like `theme`. */
-  eligibility?: Partial<Eligibility>
-  theme?: Theme
-  /** Send the `version` you loaded to fail with 409 `version_conflict` if someone else edited meanwhile. */
-  version?: number
-}
-
 // A type literal (not an interface) so it is assignable to the client's Query index signature.
 export type ListCampaignsParams = {
   limit?: number
   cursor?: string | null
   status?: CampaignStatus
   kind?: CampaignKind
-}
-
-// ── tenant: links ────────────────────────────────────────────────────────────────────────────
-
-export interface IssueLinkInput {
-  /** The customer the link is for. Omit for a shareable link (needs the setting `allow_anonymous_play`). */
-  contact_id?: ID
-  /** Default: the setting `link_ttl_hours` (72). Max 720. Not capped by the campaign window. */
-  ttl_hours?: number
-}
-
-/** `reused: true` (HTTP 200): the contact already had a live link for this campaign, here it is again. */
-export interface IssuedLink {
-  id: ID
-  campaign_id: ID
-  contact_id?: ID
-  /** The page to send the customer: `<public origin>/play/<token>`. A bearer secret: it is the credential. */
-  url: string
-  token: string
-  expires_at: Timestamp
-  reused: boolean
-}
-
-export interface Link {
-  id: ID
-  campaign_id: ID
-  contact_id?: ID
-  expires_at: Timestamp
-  opened_at: Timestamp | null
-  last_played_at: Timestamp | null
-  plays_count: number
-  revoked_at: Timestamp | null
-  issued_via: 'api' | 'port' | 'seed'
-  created_at: Timestamp
-}
-
-// ── tenant: plays, vouchers, stats ───────────────────────────────────────────────────────────
-
-export interface AuditCandidate {
-  prize_id: ID
-  weight: number
-  cost_minor: number
-}
-
-/**
- * The deterministic record of one draw. The candidates in order and the `roll` (0 ≤ roll < total_weight)
- * re-derive the winner: the first candidate whose running weight total exceeds the roll.
- */
-export interface PlayAudit {
-  algo: string
-  roll: number
-  total_weight: number
-  candidates: AuditCandidate[]
-  excluded?: { prize_id: ID; reason: ExclusionReason }[]
-  budget_remaining_minor?: number
-  daily_remaining_minor?: number
-}
-
-export interface Play {
-  id: ID
-  campaign_id: ID
-  link_id?: ID
-  contact_id?: ID
-  prize_id?: ID
-  voucher_id?: ID
-  outcome: PlayOutcome
-  expected_cost_minor: number
-  currency: string
-  audit: PlayAudit
-  played_at: Timestamp
-  prize_label?: string
-  prize_type?: PrizeType
-  /** True when replaying `audit` yields `prize_id`. */
-  audit_replay_ok: boolean
 }
 
 // A type literal (not an interface) so it is assignable to the client's Query index signature.
@@ -357,37 +118,6 @@ export type ListPlaysParams = {
   outcome?: PlayOutcome
 }
 
-export interface Voucher {
-  id: ID
-  /** Masked (`K7••••••`) unless the caller holds `play.campaign.manage`. */
-  code: string
-  display_code: string
-  contact_id?: ID
-  campaign_id: ID
-  prize_id?: ID
-  play_id?: ID
-  type: Exclude<PrizeType, 'nothing'>
-  value: number
-  min_order_minor: number
-  max_discount_minor: number | null
-  gift_product_id?: ID
-  currency: string
-  issued_at: Timestamp
-  expires_at: Timestamp
-  redeemed_at: Timestamp | null
-  /** The sales order that redeemed it. */
-  order_id?: ID
-  /** The discount the order applied (from the sales order events). */
-  discount_minor: number | null
-  /** Times it was freed again after an order cancel. */
-  released_count: number
-  voided_at: Timestamp | null
-  void_reason?: string
-  status: VoucherStatus
-  created_at: Timestamp
-  prize_label?: string
-}
-
 // A type literal (not an interface) so it is assignable to the client's Query index signature.
 export type ListVouchersParams = {
   limit?: number
@@ -397,74 +127,6 @@ export type ListVouchersParams = {
   status?: VoucherStatus
   /** Exact code (any case, separators ignored). Needs `play.campaign.manage` (403 `code_search_forbidden` otherwise). */
   code?: string
-}
-
-export interface DistributionRow {
-  prize_id: ID
-  label: string
-  label_bn: string
-  type: PrizeType
-  active: boolean
-  weight: number
-  /** weight / Σ active weights, basis points. */
-  configured_bp: number
-  draws: number
-  /** draws / all plays, basis points. */
-  actual_bp: number
-  max_awards: number | null
-  /** Stock left; null = unlimited. */
-  remaining: number | null
-  expected_cost_minor: number
-}
-
-export interface VoucherStats {
-  issued: number
-  active: number
-  redeemed: number
-  expired: number
-  voided: number
-  /** redeemed / issued, basis points. */
-  redemption_rate_bp: number
-  /** Applied discount of redeemed vouchers, minor units. */
-  discount_minor: number
-}
-
-export interface CampaignStats {
-  campaign_id: ID
-  status: CampaignStatus
-  phase: CampaignPhase
-  plays: number
-  unique_contacts: number
-  wins: number
-  win_rate_bp: number
-  /** Configured odds vs what happened, per prize. */
-  distribution: DistributionRow[]
-  vouchers: VoucherStats
-  cost: {
-    currency: string
-    budget_minor: number | null
-    /** Expected cost accounted at award time. */
-    expected_spent_minor: number
-    /** expected_spent / budget, basis points (null without a budget). */
-    budget_used_bp: number | null
-    /** What redemptions really cost. */
-    realized_discount_minor: number
-  }
-  /** The funnel of links issued for the campaign. */
-  links: { issued: number; opened: number; played: number }
-}
-
-export interface OverviewStats {
-  campaigns: Record<CampaignStatus, number>
-  plays_today: number
-  wins_today: number
-  spent_today_minor: number
-  /** The setting `max_daily_budget_minor`; 0 = no cap. */
-  daily_budget_minor: number
-  vouchers: VoucherStats
-  active_vouchers: number
-  currency: string
-  day_started_at: Timestamp
 }
 
 /** Everything the console's "new campaign" form needs. */
@@ -479,93 +141,6 @@ export interface PlayMeta {
   /** Whether each game type is switched on for the workspace. */
   flags: { 'play.spin_wheel': boolean; 'play.scratch_card': boolean }
   can_see_codes: boolean
-}
-
-export interface PlaySettings {
-  default_voucher_validity_days: number
-  voucher_code_length: number
-  max_daily_budget_minor: number
-  allow_anonymous_play: boolean
-  link_ttl_hours: number
-  max_plays_per_device_per_day: number
-  max_play_attempts_per_link_per_hour: number
-  assumed_order_value_minor: number
-  assumed_delivery_cost_minor: number
-  public_base_url: string
-  /** Route of the game page under the public origin: `<origin><prefix>/<token>`. Default `/play`. */
-  link_path_prefix: string
-}
-
-// ── public: the game page ────────────────────────────────────────────────────────────────────
-
-/** One wheel segment / scratch outcome as the customer's page sees it (no weights, stock or costs). */
-export interface PublicPrize {
-  id: ID
-  /** Position on the wheel; `PublicResult.segment_index` refers to it. */
-  index: number
-  label: string
-  label_bn: string
-  type: PrizeType
-  /** percent_off: basis points; amount_off: minor units; else 0. */
-  value: number
-  min_order_minor: number
-  max_discount_minor?: number
-  validity_days: number
-  color: string
-}
-
-export interface PublicCampaign {
-  id: ID
-  kind: CampaignKind
-  name: string
-  name_bn: string
-  starts_at: Timestamp | null
-  ends_at: Timestamp | null
-  theme: Theme
-}
-
-/** The customer's voucher. The code is a bearer secret shown to the link holder only. */
-export interface PublicVoucher {
-  code: string
-  /** Grouped for humans: "K7M2-9QXT". */
-  display_code: string
-  type: Exclude<PrizeType, 'nothing'>
-  value: number
-  min_order_minor: number
-  currency: string
-  expires_at: Timestamp
-}
-
-/** The outcome of a play, and what a returning visitor sees again. */
-export interface PublicResult {
-  play_id: ID
-  outcome: PlayOutcome
-  prize: PublicPrize | null
-  /** Index of the prize in `segments` to animate to; -1 when it is not shown any more (use `prize`). */
-  segment_index: number
-  /** Present on a win. */
-  voucher_code?: string
-  expires_at?: Timestamp
-  voucher?: PublicVoucher
-  played_at: Timestamp
-}
-
-/** `GET /public/v1/play/games/{token}`. */
-export interface PublicGame {
-  /**
-   * The seller, as the shop's checkout pages show it: name, initials, colour and whether "Powered by owletly" shows
-   * (`show_powered_by`: on unless a paid plan turned it off). `campaign.theme`'s `brand_name`, `logo_url` and
-   * `primary` override it on this page. Absent from servers before BUG-0625 (show the footer then).
-   */
-  merchant?: PublicMerchant
-  campaign: PublicCampaign
-  /** What the wheel / card can land on right now, in display order. Unavailable prizes are not shown. */
-  segments: PublicPrize[]
-  state: GameState
-  can_play: boolean
-  plays_remaining: number
-  /** The customer's last play, when there is one. */
-  result?: PublicResult
 }
 
 /** `POST /public/v1/play/games/{token}/play`. */

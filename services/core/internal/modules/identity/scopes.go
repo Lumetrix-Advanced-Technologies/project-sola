@@ -12,6 +12,9 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
 
+// ApiKeyScope is one of the constants below.
+type ApiKeyScope = string
+
 // API-key scopes (ADR-0025 §6, owletly as a platform). Roles say what a key's holder may do; scopes narrow WHERE the
 // key may be used, so an owner can hand Zapier a key that only reads, or an AI assistant a key that only reaches the
 // MCP server:
@@ -27,11 +30,11 @@ import (
 // AuthenticateAPIKeyScopes and checks mcp:read / mcp:write itself. Keys created before scopes existed keep the full
 // set (migration 0002; dev-era backward compatibility). A key created without scopes gets {read, write}.
 const (
-	ScopeRead           = "read"
-	ScopeWrite          = "write"
-	ScopeMCPRead        = "mcp:read"
-	ScopeMCPWrite       = "mcp:write"
-	ScopeWebhooksManage = "webhooks:manage"
+	ScopeRead           ApiKeyScope = "read"
+	ScopeWrite          ApiKeyScope = "write"
+	ScopeMCPRead        ApiKeyScope = "mcp:read"
+	ScopeMCPWrite       ApiKeyScope = "mcp:write"
+	ScopeWebhooksManage ApiKeyScope = "webhooks:manage"
 )
 
 // AllScopes lists every scope in canonical order.

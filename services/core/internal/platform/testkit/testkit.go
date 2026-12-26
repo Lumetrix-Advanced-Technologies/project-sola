@@ -50,7 +50,6 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/platform/app"
-	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/db"
@@ -208,9 +207,7 @@ func adminExec(ctx context.Context, admin, sql string) error {
 
 type options struct {
 	reg     *module.Registry
-	clk     *clock.Fixed
 	cfg     func(*config.Config)
-	cache   cache.Cache
 	modules []module.Module
 	mode    string // integrations hub mode ("" = simulator)
 }
@@ -218,18 +215,12 @@ type options struct {
 // Option customises NewDeps / New.
 type Option func(*options)
 
-// WithClock uses c instead of a Fixed clock at Epoch.
-func WithClock(c *clock.Fixed) Option { return func(o *options) { o.clk = c } }
-
 // WithConfig mutates the test config (e.g. SeedPassword, CORSOrigins).
 func WithConfig(fn func(*config.Config)) Option { return func(o *options) { o.cfg = fn } }
 
 // WithIntegrationsMode builds the integrations hub in mode (config.ModeSimulator by default; config.ModeLive for
 // tests of live-only refusals such as the TEST tools answering 404, D-851). The config's IntegrationsMode follows.
 func WithIntegrationsMode(mode string) Option { return func(o *options) { o.mode = mode } }
-
-// WithCache replaces the memory cache.
-func WithCache(c cache.Cache) Option { return func(o *options) { o.cache = c } }
 
 // WithModules overrides the module set (default: the modules given to NewDB).
 func WithModules(mods ...module.Module) Option { return func(o *options) { o.modules = mods } }
@@ -257,9 +248,7 @@ func NewDeps(t testing.TB, database *db.DB, opts ...Option) *module.Deps {
 	} else {
 		o.reg = Registry(t)
 	}
-	if o.clk == nil {
-		o.clk = clock.NewFixed(Epoch)
-	}
+	clk := clock.NewFixed(Epoch)
 	cfg := Config()
 	if o.cfg != nil {
 		o.cfg(&cfg)
@@ -269,9 +258,9 @@ func NewDeps(t testing.TB, database *db.DB, opts ...Option) *module.Deps {
 	if o.mode != "" {
 		mode, cfg.IntegrationsMode = o.mode, o.mode
 	}
-	hub := integrations.NewHub(integrations.Options{Mode: mode, WebhookSecret: cfg.LinkSecret, Clock: o.clk, Log: log})
+	hub := integrations.NewHub(integrations.Options{Mode: mode, WebhookSecret: cfg.LinkSecret, Clock: clk, Log: log})
 	d, err := app.BuildDeps(app.DepsOptions{
-		Config: cfg, DB: database, Registry: o.reg, Clock: o.clk, Log: log, Cache: o.cache, Hub: hub,
+		Config: cfg, DB: database, Registry: o.reg, Clock: clk, Log: log, Hub: hub,
 		SettingsTTL: time.Millisecond, FlagsTTL: time.Millisecond, TenancyTTL: time.Millisecond, StoreClock: clock.Real{},
 		Relay: events.RelayOptions{BackoffBase: time.Second, BackoffMax: time.Minute},
 	})

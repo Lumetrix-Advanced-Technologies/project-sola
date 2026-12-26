@@ -6,7 +6,7 @@ import { OwletlyProvider } from '@owletly/sdk/react'
 import type { PaymentOption, PublicLink, PublicSite } from '@owletly/sdk/modules/checkout'
 import ShopFooter, { telHref } from '../components/ShopFooter'
 import { PolicyText } from '../components/PolicySheet'
-import { SITE, listOf } from '../lib/siteCopy'
+import { SITE } from '../lib/siteCopy'
 import { ConsentBox } from './ConsentBox'
 import { consentPolicies, isBangla, needsConsent, paragraphsOf } from './consent'
 import { loadCheckoutCopy } from './copy'
@@ -139,12 +139,6 @@ describe('the consent box', () => {
     expect(page(cartLink())).toMatch(/name="accept_terms"/)
     expect(page(cartLink({ payment: { default: 'cod', options: [cod, bkash] } }))).not.toMatch(/name="accept_terms"/)
     expect(page(cartLink({ site: undefined }))).not.toMatch(/name="accept_terms"/)
-  })
-
-  it('joins the names in each language', () => {
-    expect(listOf(['a', 'b', 'c'], 'en')).toBe('a, b and c')
-    expect(listOf(['a', 'b'], 'bn')).toBe('a ও b')
-    expect(listOf(['a'], 'en')).toBe('a')
   })
 })
 

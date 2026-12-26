@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 )
 
 // clientMeta is what the public handler knows about the requester (never stored raw).
@@ -40,26 +41,26 @@ func (s *service) fingerprint(tenantID uuid.UUID, m clientMeta) string {
 // ------------------------------------------------------------------------------------------------
 
 // verifyToken checks signature and expiry and maps failures onto the public errors.
-func (s *service) verifyToken(token string) (parsedToken, error) {
+func (s *service) verifyToken(token string) (linktoken.Parsed, error) {
 	p, err := s.sign.Verify(token, s.now())
 	switch {
 	case err == nil:
 		return p, nil
-	case errors.Is(err, errTokenExpired):
+	case errors.Is(err, linktoken.ErrExpired):
 		return p, errLinkExpired
 	}
-	return parsedToken{}, errLinkNotFound
+	return linktoken.Parsed{}, errLinkNotFound
 }
 
 // resolveLink verifies a token, honours module enablement / kill switches for its tenant and returns the
 // link row checked against the token's fingerprint.
-func (s *service) loadLink(ctx context.Context, tx pgx.Tx, tp parsedToken, token string) (Link, error) {
+func (s *service) loadLink(ctx context.Context, tx pgx.Tx, tp linktoken.Parsed, token string) (Link, error) {
 	l, err := s.st.getLink(ctx, tx, tp.LinkID, false)
 	if err != nil {
 		return Link{}, err
 	}
 	// the token issued, or the same link re-derived under a listed secret (shown again after a rotation, BUG-1001)
-	if !tokenMatches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt) {
+	if !linktoken.Matches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt) {
 		return Link{}, errLinkNotFound
 	}
 	if l.RevokedAt != nil {

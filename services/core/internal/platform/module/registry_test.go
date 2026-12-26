@@ -133,3 +133,12 @@ func TestRedactShownOnce(t *testing.T) {
 		t.Fatalf("dropped data: %s", s)
 	}
 }
+
+// MustRegistry is NewRegistry that panics.
+func MustRegistry(mods ...Module) *Registry {
+	r, err := NewRegistry(mods...)
+	if err != nil {
+		panic(err)
+	}
+	return r
+}

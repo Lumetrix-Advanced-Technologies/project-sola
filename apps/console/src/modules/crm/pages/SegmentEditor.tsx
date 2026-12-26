@@ -5,12 +5,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { crm, crmKeys, type ContactBrief, type Segment, type SegmentRules } from '@owletly/sdk/modules/crm'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, EmptyState, Field, Input, Money, PageContainer, PageHeader, Skeleton, Spinner, Textarea, buttonClass, cn, useToast, type Column } from '@owletly/ui'
+import { pagingProps, useCursorList } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { RuleBuilder, cleanRules, describeRules } from '../components/RuleBuilder'
 import { formatPhone } from '../shared/format'
-import { useDebounced } from '../shared/hooks'
-import { useCursorList } from '../shared/paging'
+import { useDebounced } from '../../../lib/hooks'
 import { NO_PERMISSION, PERM, usePermissions } from '../shared/permissions'
 import { ProblemNotice, fieldError, problemMessage } from '../shared/problem'
 import { Bn, LifecycleBadge, TagChip } from '../shared/ui'
@@ -208,9 +208,7 @@ function Editor({ segment }: { segment?: Segment }) {
                   rows={members.rows?.map((m): ContactBrief => ({ id: m.id, name: m.name, phone: m.phone, district: m.district, tags: m.tags, lifecycle: m.lifecycle, marketing_opt_in: m.marketing_opt_in, ltv_minor: m.stats.ltv_minor, currency: m.stats.currency }))}
                   loading={members.isPending}
                   getRowId={(c) => c.id}
-                  hasMore={members.hasMore}
-                  onLoadMore={members.loadMore}
-                  loadingMore={members.loadingMore}
+                  {...pagingProps(members)}
                   density="compact"
                   caption="Segment members"
                   empty={<p className="py-6 text-center text-sm text-fg-subtle">Nobody matches these conditions yet.</p>}

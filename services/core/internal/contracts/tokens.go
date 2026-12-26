@@ -50,11 +50,14 @@ type Tokens interface {
 	Balance(ctx context.Context, tenantID uuid.UUID) (TokenBalance, error)
 }
 
+// TokenMode is one of the constants below.
+type TokenMode = string
+
 // Token modes (billing setting tokens.mode; per workspace overridable by an operator).
 const (
-	TokenModeOff     = "off"     // nothing metered
-	TokenModeShadow  = "shadow"  // metered, shown and warned about, never refused (a refusal is recorded as would_refuse)
-	TokenModeEnforce = "enforce" // metered actions stop at zero as listed in the catalogue's at_zero
+	TokenModeOff     TokenMode = "off"     // nothing metered
+	TokenModeShadow  TokenMode = "shadow"  // metered, shown and warned about, never refused (a refusal is recorded as would_refuse)
+	TokenModeEnforce TokenMode = "enforce" // metered actions stop at zero as listed in the catalogue's at_zero
 )
 
 // Metered action codes (catalogue setting pricing.actions; kb/product/pricing-v2.json is the source of truth).
@@ -160,7 +163,7 @@ type TokenResult struct {
 
 // TokenBalance is a workspace's balance.
 type TokenBalance struct {
-	Mode string `json:"mode"`
+	Mode TokenMode `json:"mode"`
 	// Available = tokens left in open buckets − tokens held by reservations − debt (never below zero).
 	Available int64 `json:"available"`
 	Left      int64 `json:"left"` // tokens left in open buckets

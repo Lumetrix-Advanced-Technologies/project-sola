@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo data for "Dhaka Threads Ltd." (closer runs after crm, stock, sales and
@@ -39,23 +40,17 @@ import (
 var closerSeedNS = uuid.MustParse("c105e7ed-5eed-5a11-8c10-5e0000000001")
 
 func closerSeedID(tid uuid.UUID, kind, key string) uuid.UUID {
-	return uuid.NewSHA1(closerSeedNS, []byte(fmt.Sprintf("%s:%s:%s", tid, kind, key)))
-}
-
-var seedOperators = []string{"17", "18", "19", "15", "16", "13"}
-
-func seedContactPhone(n int) string {
-	return fmt.Sprintf("+880%s115000%02d", seedOperators[(n-1)%len(seedOperators)], n)
+	return seed.ID(closerSeedNS, tid, kind, key)
 }
 
 func seedExternalID(ch string, n int) string {
 	switch ch {
 	case string(contracts.ChannelMessenger):
-		return fmt.Sprintf("24%014d", 7310000000+n*7919)
+		return seed.PSID(n)
 	case string(contracts.ChannelInstagram):
-		return fmt.Sprintf("17841%011d", 40000000000+n*104729)
+		return seed.IGSID(n)
 	}
-	return strings.TrimPrefix(seedContactPhone(n), "+")
+	return strings.TrimPrefix(seed.Phone(n), "+")
 }
 
 func seedAccountID(ch string) string { return "dhaka-threads-" + ch }
@@ -670,7 +665,7 @@ func (sd *seeder) purchases(ctx context.Context) error {
 		return nil
 	}
 	for n := 1; n <= 40; n++ {
-		ct, err := cp.FindByPhone(ctx, sd.tid, seedContactPhone(n))
+		ct, err := cp.FindByPhone(ctx, sd.tid, seed.Phone(n))
 		if err != nil {
 			continue
 		}

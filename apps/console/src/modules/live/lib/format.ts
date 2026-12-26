@@ -51,11 +51,6 @@ export function holdProgress(created: string, expires: string, now: number): { l
   return { left, fraction: Math.min(1, Math.max(0, (end - now) / (end - start))) }
 }
 
-/** Has the text any Bengali script? (lang="bn" switches to Hind Siliguri at ≥ 14 px.) */
-export function hasBengali(s: string | null | undefined): boolean {
-  return Boolean(s && /[ঀ-৿]/.test(s))
-}
-
 /** RFC 3339 → value for <input type="datetime-local"> in Asia/Dhaka (UTC+6, no DST). */
 export function toDhakaLocalInput(iso: string | null | undefined): string {
   if (!iso) return ''

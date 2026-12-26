@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Bot } from 'lucide-react'
-import { identity, identityKeys } from '@owletly/sdk'
-import { useOwletlyQuery, useSession } from '@owletly/sdk/react'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 import { pilot, pilotKeys, type PilotProposal, type PilotProposalQuery, type PilotProposalStatus, type PilotShadow } from '@owletly/sdk/modules/pilot'
 import { Badge, Button, Card, CardBody, EmptyState, Field, PageContainer, PageHeader, Select, Skeleton, type Tone } from '@owletly/ui'
+import { useMe } from '../../../lib/me'
 import { productStyle } from '../../../shell/productStyle'
 import { LangSwitch, PilotTabs } from '../components/LangSwitch'
 import { ACTION_TITLE_BN, ACTIVITY, COPY, MODE_LABEL, OUTCOME_TEXT, PROBLEM_TEXT, REASON_TEXT, STATUS_LABEL, digits, formatMoney, usePilotLang, type PilotLang } from '../lib/copy'
@@ -34,8 +34,7 @@ const STATUSES: PilotProposalStatus[] = ['executed', 'failed', 'refused', 'await
  * how much.
  */
 export function Component() {
-  const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useMe()
   const [lang, setLang] = usePilotLang(me.data?.tenant?.country === 'BD' ? 'bn' : 'en')
   const t = ACTIVITY[lang]
   const [status, setStatus] = useState<PilotProposalStatus | ''>('')

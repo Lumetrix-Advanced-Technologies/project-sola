@@ -38,12 +38,15 @@ const (
 	ActionPurge      = "checkout.purge_expired_links"
 )
 
+// LinkPurpose is one of the link purposes (the contracts constants, re-exported for readability) below.
+type LinkPurpose = string
+
 // Link purposes (the contracts constants, re-exported for readability).
 const (
-	PurposeCheckout     = contracts.LinkCheckout
-	PurposeLiveCheckout = contracts.LinkLiveCheckout
-	PurposeAdvanceFee   = contracts.LinkAdvanceFee
-	PurposeOrderStatus  = contracts.LinkOrderStatus
+	PurposeCheckout     LinkPurpose = contracts.LinkCheckout
+	PurposeLiveCheckout LinkPurpose = contracts.LinkLiveCheckout
+	PurposeAdvanceFee   LinkPurpose = contracts.LinkAdvanceFee
+	PurposeOrderStatus  LinkPurpose = contracts.LinkOrderStatus
 )
 
 // Purposes lists every purpose.
@@ -59,10 +62,13 @@ func ValidPurpose(p string) bool {
 	return false
 }
 
+// LinkKind is one of the constants below.
+type LinkKind = string
+
 // Link kinds (checkout.links.kind).
 const (
-	KindOrder = "order" // tied to an existing order (advance fee, order status, draft-order confirmation)
-	KindCart  = "cart"  // prefilled cart, the order is created on submit
+	KindOrder LinkKind = "order" // tied to an existing order (advance fee, order status, draft-order confirmation)
+	KindCart  LinkKind = "cart"  // prefilled cart, the order is created on submit
 )
 
 // Link states, derived from the row and the clock (never stored).
@@ -73,11 +79,14 @@ const (
 	StateRevoked   = "revoked"
 )
 
+// SubmissionOutcome is one of the constants below.
+type SubmissionOutcome = string
+
 // Submission outcomes (checkout.submissions.outcome).
 const (
-	OutcomeCreated  = "order_created"
-	OutcomeUpdated  = "order_updated"
-	OutcomeRejected = "rejected"
+	OutcomeCreated  SubmissionOutcome = "order_created"
+	OutcomeUpdated  SubmissionOutcome = "order_updated"
+	OutcomeRejected SubmissionOutcome = "rejected"
 )
 
 // Customer-facing next actions on the status endpoint.
@@ -90,16 +99,19 @@ const (
 	NextAdvanceExpired = "advance_expired"
 )
 
+// CustomerStage is one of the customer-facing stages (a simplification of the order lifecycle for the status page) below.
+type CustomerStage = string
+
 // Customer-facing stages (a simplification of the order lifecycle for the status page).
 const (
-	StageReceived        = "received"
-	StageVerifying       = "verifying"
-	StageAwaitingPayment = "awaiting_payment"
-	StageConfirmed       = "confirmed"
-	StageShipped         = "shipped"
-	StageDelivered       = "delivered"
-	StageReturned        = "returned"
-	StageCancelled       = "cancelled"
+	StageReceived        CustomerStage = "received"
+	StageVerifying       CustomerStage = "verifying"
+	StageAwaitingPayment CustomerStage = "awaiting_payment"
+	StageConfirmed       CustomerStage = "confirmed"
+	StageShipped         CustomerStage = "shipped"
+	StageDelivered       CustomerStage = "delivered"
+	StageReturned        CustomerStage = "returned"
+	StageCancelled       CustomerStage = "cancelled"
 )
 
 // Input hygiene limits (not tunables: they bound what we store).
@@ -349,8 +361,8 @@ func pollAfter(s contracts.OrderStatus, fast int) int {
 
 // reqLine is one line of a submit/quote request.
 type reqLine struct {
-	ProductID         uuid.UUID `json:"product_id"`
-	Qty               qty.Qty   `json:"qty"`
+	ProductID         uuid.UUID `json:"product_id" ts:"!"`
+	Qty               qty.Qty   `json:"qty" ts:"!"`
 	ExpectedUnitPrice *int64    `json:"expected_unit_price_minor,omitempty"` // the price the customer was shown
 }
 

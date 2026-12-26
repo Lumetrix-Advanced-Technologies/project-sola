@@ -14,7 +14,7 @@ import (
 // defaultSettings decodes the defaults the way the settings store would.
 func defaultSettings(t *testing.T) Settings {
 	t.Helper()
-	raw, err := json.Marshal(settingsDefaults())
+	raw, err := json.Marshal(settingsSpec().Defaults)
 	if err != nil {
 		t.Fatal(err)
 	}

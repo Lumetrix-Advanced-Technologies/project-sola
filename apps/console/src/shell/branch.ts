@@ -1,7 +1,8 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'react-router'
-import { branchScopeOf, identity, identityKeys } from '@owletly/sdk'
-import { useOwletlyQuery, useSession } from '@owletly/sdk/react'
+import { branchScopeOf } from '@owletly/sdk'
+import { useSession } from '@owletly/sdk/react'
+import { useMe } from '../lib/me'
 
 /**
  * The active branch of the console (public beta, track B2). One selection, shared by the shell's branch switcher
@@ -83,8 +84,7 @@ export function useActiveBranch(): [string, (id: string) => void] {
  * admins and members without branches), else the ids.
  */
 export function useBranchScope(): { ids: string[] | null; scoped: boolean; loading: boolean } {
-  const session = useSession()
-  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useMe()
   const ids = branchScopeOf(me.data)
   return { ids, scoped: ids !== null, loading: me.isPending }
 }

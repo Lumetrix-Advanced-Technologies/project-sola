@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { cn } from '@owletly/ui'
 import { useCompany } from '../../lib/queries'
 import { isDateString, todayDhaka, type DateString } from '../../lib/dates'
-import { useFilterParams } from '../../lib/hooks'
+import { useFilterParams } from '../../../../lib/hooks'
 
 export interface ReportDef {
   id: string
@@ -114,15 +114,4 @@ export function useAsOfParam(): [DateString, (v: DateString) => void] {
   const [params, setParams] = useFilterParams()
   const v = params.get('as_of')
   return [v && isDateString(v) ? v : todayDhaka(), (x) => setParams({ as_of: x === todayDhaka() ? '' : x })]
-}
-
-/** Report section heading with its total on the right. */
-export function SectionHead({ title, total, children }: { title: ReactNode; total?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-line px-4 py-2.5">
-      <h3 className="font-display text-sm font-medium text-fg">{title}</h3>
-      {children}
-      {total}
-    </div>
-  )
 }

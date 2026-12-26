@@ -74,7 +74,7 @@ require without making the agent a party to revenue.
 | Concept | Before (D-545 to D-548) | Now (D-1675) |
 |---|---|---|
 | Holder entities (`contracts.Holder*`) | `patihash`, `lumetrix` | **`lumetrix` only** (`HolderPatiHash` removed) |
-| Settlement accounts (`contracts.Account*`) | bkash, nagad → patihash; stripe → lumetrix | bkash, nagad, stripe → **lumetrix** (`AccountsOf("lumetrix")` = all three; `sslcommerz` is added the day it collects Owletly's own invoices) |
+| Settlement accounts (`contracts.Account*`) | bkash, nagad → patihash; stripe → lumetrix | bkash, nagad, stripe → **lumetrix** (`HolderOfAccount` = `lumetrix` for all three; `sslcommerz` is added the day it collects Owletly's own invoices) |
 | Rails | `bkash` (BD, issuer patiHash), `stripe` (INTL, issuer Lumetrix) | unchanged ids; **both issued by Lumetrix**; a rail is now a tax-and-numbering profile, not an entity |
 | Public issuer line | "Lumetrix · Owletly team" | unchanged |
 | Internal entity (`issuer_*.entity`) | "patiHash" / "Lumetrix", kept out of merchant responses | **derived** from the new setting `issuer.legal_name`; the field stays only for stored invoice snapshots and old layers (deprecated) |
@@ -152,7 +152,7 @@ accounts are Owletly's own, held for Lumetrix). [billing.md](../architecture/mod
 ### Confirmation
 
 * `contracts` unit test: `HolderOfAccount` answers `lumetrix` for bkash, nagad and stripe and `""` for an unknown
-  account; `AccountsOf("lumetrix")` lists the three accounts in fixed order; `patihash` is not a holder.
+  account; `Holders` is `lumetrix` alone; `patihash` is not a holder.
 * Billing migration test on a database migrated to 0075 and seeded with `patihash` rows (a token bucket, an invoice
   snapshot with entity patiHash, a closed month, a settings layer): after 0076 every value reads `lumetrix` / `Lumetrix`,
   the audit row carries the counts, and inserting a `patihash` bucket is refused by the CHECK.

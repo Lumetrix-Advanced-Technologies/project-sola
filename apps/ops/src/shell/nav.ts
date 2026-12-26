@@ -1,6 +1,6 @@
 import { Activity, BookMarked, Building2, FlaskConical, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, MessageSquareText, Percent, Plug, ReceiptText, Route, ScrollText, Server, ShieldCheck, Siren, Tags, type LucideIcon } from 'lucide-react'
 
-export interface OpsNavItem {
+interface OpsNavItem {
   to: string
   label: string
   icon: LucideIcon

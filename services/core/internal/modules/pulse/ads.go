@@ -1,6 +1,7 @@
 package pulse
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/settings"
@@ -36,7 +38,7 @@ type SyncResult struct {
 	ExternalID     string    `json:"external_id"`
 	From           string    `json:"from"`
 	To             string    `json:"to"`
-	Status         string    `json:"status"` // ok | failed
+	Status         string    `json:"status" ts:"'failed' | 'ok'"` // ok | failed
 	Rows           int       `json:"rows"`
 	Campaigns      int       `json:"campaigns"`
 	Ads            int       `json:"ads"`
@@ -349,12 +351,10 @@ func (s *service) afterSpendChange(ctx context.Context, tx pgx.Tx, tenantID uuid
 // resolvePending re-derives the orders whose attribution waited for an ad / campaign that is now synced, one order
 // per transaction like an event handler (each re-splits its own groups and marks its days).
 func (s *service) resolvePending(ctx context.Context, tenantID uuid.UUID, cfg Settings) error {
-	var pending []uuid.UUID
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		pending, err = s.st.unresolvedAttributions(ctx, tx, 500)
-		return err
-	}); err != nil {
+	pending, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return s.st.unresolvedAttributions(ctx, tx, 500)
+	})
+	if err != nil {
 		return err
 	}
 	return s.mutateEach(ctx, tenantID, cfg, pending)
@@ -443,12 +443,10 @@ func (s *service) runAdsSync(ctx context.Context, j jobs.Job) error {
 			s.mu.Unlock()
 			return nil // the chain ends; ensureAdsSync restarts it when ad accounts and the flag are back
 		}
-		var slot time.Time
-		if err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			slot, err = s.scheduleAdsSync(ctx, tx, tid, cfg)
-			return err
-		}); err != nil {
+		slot, err := db.TenantWrite(ctx, s.d.DB, tid, func(tx pgx.Tx) (time.Time, error) {
+			return s.scheduleAdsSync(ctx, tx, tid, cfg)
+		})
+		if err != nil {
 			return err
 		}
 		s.mu.Lock()
@@ -465,7 +463,7 @@ func (s *service) runAdsSync(ctx context.Context, j jobs.Job) error {
 
 // ConnectInput connects a Meta ad account.
 type ConnectInput struct {
-	ExternalID  string `json:"external_id"`
+	ExternalID  string `json:"external_id" ts:"!"`
 	Name        string `json:"name"`
 	AccessToken string `json:"access_token"` // optional: stored as the write-only meta_ads_access_token setting
 }
@@ -532,7 +530,7 @@ func (s *service) ConnectAccount(ctx context.Context, tenantID uuid.UUID, in Con
 			return err
 		}
 		if !ok {
-			a = AdAccount{ID: ids.New(), TenantID: tenantID, ExternalID: ext, Name: orDefault(name, ext), Provider: "meta",
+			a = AdAccount{ID: ids.New(), TenantID: tenantID, ExternalID: ext, Name: cmp.Or(name, ext), Provider: "meta",
 				Currency: cfg.ReportingCurrency, Status: "active", CreatedAt: now}
 			if err := s.st.insertAdAccount(ctx, tx, a); err != nil {
 				return err
@@ -557,21 +555,12 @@ func (s *service) ConnectAccount(ctx context.Context, tenantID uuid.UUID, in Con
 	return acct, err
 }
 
-func orDefault(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
-}
-
 // DisconnectAccount removes the account from the sync set (history is kept; the account is paused).
 func (s *service) DisconnectAccount(ctx context.Context, tenantID, id uuid.UUID) (AdAccount, error) {
-	var a AdAccount
-	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		a, err = s.st.adAccount(ctx, tx, id)
-		return err
-	}); err != nil {
+	a, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (AdAccount, error) {
+		return s.st.adAccount(ctx, tx, id)
+	})
+	if err != nil {
 		return a, err
 	}
 	layer, err := s.d.Settings.Get(ctx, &tenantID, ModuleID)

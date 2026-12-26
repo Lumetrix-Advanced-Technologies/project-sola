@@ -837,8 +837,8 @@ The merchant's side of §15.1-§15.8 in Apps & channels (`apps/console/src/modul
 | Connection → Orders | A dismissal answered 202 (the channel may have paid it out): "sent to Owletly's team", and the row says the dismissal was asked, by whom and why, until ops decides | `components/DismissImportDialog.tsx`, `pages/detail/Orders.tsx` |
 
 Tests: `pages/phase2.test.tsx` (words, last unit, safety buffer, reconciliation, settlement import, home queues and
-assist requests, P2i notice, account move, channel-held stock, trusted suppliers), `pages/pages.test.tsx` (202
-dismissal, unmapped locations, the WooCommerce shop code and "Assist me"), `lib/lib.test.ts` (settings patch). Browser walk at 1280 and 375 px (2026-12-08).
+assist requests, P2i notice, account move, channel-held stock, trusted suppliers), `pages/pages.test.tsx` and
+`pages/channels.test.tsx` (202 dismissal, unmapped locations, the WooCommerce shop code and "Assist me"), `lib/lib.test.ts` (settings patch). Browser walk at 1280 and 375 px (2026-12-08).
 - 2026-12-22 — D-1676 (platform credentials in the server environment): `appCreds` applies the hub's
   `OWLETLY_<PLATFORM>_*` app over the sealed row — with no row at all the environment alone configures the platform
   (`TestPlatformEnvConfiguresWithoutSealedRow`: the MetaApp port, `GET /v1/connect/meta` `app_source: platform_env`,

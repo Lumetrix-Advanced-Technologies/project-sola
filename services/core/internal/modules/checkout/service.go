@@ -16,9 +16,10 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -48,7 +49,7 @@ const (
 type service struct {
 	d    *module.Deps
 	st   store
-	sign *signer
+	sign *linktoken.Signer
 
 	issued  *prometheus.CounterVec
 	opens   *prometheus.CounterVec
@@ -306,7 +307,7 @@ func (s *service) issueTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cf
 	if actor == "" {
 		actor = audit.ActorFrom(ctx).String()
 	}
-	l := Link{ID: id, TenantID: tenantID, TokenHash: hashToken(token), Kind: plan.Kind, Purpose: plan.Purpose, OrderID: plan.OrderID,
+	l := Link{ID: id, TenantID: tenantID, TokenHash: linktoken.Hash(token), Kind: plan.Kind, Purpose: plan.Purpose, OrderID: plan.OrderID,
 		ParentLinkID: o.ParentID, Cart: plan.Cart, ContactID: in.ContactID, Channel: plan.Channel,
 		Source:         LinkSource{ConversationID: plan.ConversationID, LiveSessionID: in.LiveSessionID, Sandbox: in.Sandbox},
 		ReservationRef: plan.ReservationRef, AmountMinor: plan.Amount, Currency: plan.Cur, ExpiresAt: expires,
@@ -619,10 +620,10 @@ func (s *service) completeByOrder(ctx context.Context, tenantID, orderID uuid.UU
 // LinkView is a link as the merchant console sees it.
 type LinkView struct {
 	ID             uuid.UUID            `json:"id"`
-	Kind           string               `json:"kind"`
-	Purpose        string               `json:"purpose"`
-	State          string               `json:"state"`
-	Channel        contracts.Channel    `json:"channel"`
+	Kind           LinkKind             `json:"kind"`
+	Purpose        LinkPurpose          `json:"purpose"`
+	State          string               `json:"state" ts:"LinkState"`
+	Channel        contracts.Channel    `json:"channel" ts:"LinkChannel"`
 	OrderID        *uuid.UUID           `json:"order_id,omitempty"`
 	ParentLinkID   *uuid.UUID           `json:"parent_link_id,omitempty"`
 	ContactID      *uuid.UUID           `json:"contact_id,omitempty"`
@@ -643,7 +644,7 @@ type LinkView struct {
 	CreatedBy      string               `json:"created_by"`
 	Seeded         bool                 `json:"seeded,omitempty"`
 	// Sandbox: a test link from closer's "Try the agent" (also in source.sandbox); excluded from stats.
-	Sandbox   bool      `json:"sandbox"`
+	Sandbox   bool      `json:"sandbox" ts:"?"`
 	CreatedAt time.Time `json:"created_at"`
 	// URL is the shareable link; only returned to callers who may manage links (it is a bearer secret).
 	URL string `json:"url,omitempty"`
@@ -666,13 +667,9 @@ func (s *service) List(ctx context.Context, tenantID uuid.UUID, f linkFilter, af
 	if limit <= 0 || limit > maxListLimit {
 		limit = 50
 	}
-	var out []Link
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listLinks(ctx, tx, f, after, s.now(), limit+1)
-		return err
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Link, error) {
+		return s.st.listLinks(ctx, tx, f, after, s.now(), limit+1)
 	})
-	return out, err
 }
 
 // LinkDetail is one link with its submissions.
@@ -736,128 +733,7 @@ func (s *service) Purge(ctx context.Context, tenantID uuid.UUID, olderThanDays i
 	return n, err
 }
 
-// ---------------------------------------------------------------------------------------------------
-// Stats
-// ---------------------------------------------------------------------------------------------------
-
-// Stats is the checkout funnel for a window of the workspace's days (its own zone, BUG-1043).
-type Stats struct {
-	From        string          `json:"from"`     // date in Timezone, inclusive
-	To          string          `json:"to"`       // date in Timezone, inclusive
-	Timezone    string          `json:"timezone"` // IANA zone the days are counted in: the workspace's (Asia/Dhaka in Bangladesh)
-	Days        int             `json:"days"`
-	Funnel      Funnel          `json:"funnel"`
-	Rates       Rates           `json:"rates"`
-	ByPurpose   []funnelRow     `json:"by_purpose"`
-	ByChannel   []funnelRow     `json:"by_channel"`
-	Daily       []funnelRow     `json:"daily"`
-	Submissions submissionStats `json:"submissions"`
-	// MedianMinutesToSubmit is the median time from link creation to submission (checkout links; null when none).
-	MedianMinutesToSubmit *float64 `json:"median_minutes_to_submit"`
-	ActiveLinks           int64    `json:"active_links"`
-	// OnlinePayments counts the pay-first orders created in the window by state (awaiting_payment, paid, failed,
-	// cod_fallback, needs_review, cancelled).
-	OnlinePayments map[string]int64 `json:"online_payments"`
-}
-
-// Funnel counts the checkout (cart) links created in the window.
-type Funnel struct {
-	Issued    int64 `json:"issued"`
-	Opened    int64 `json:"opened"`
-	Submitted int64 `json:"submitted"`
-	Expired   int64 `json:"expired"`
-	Revoked   int64 `json:"revoked"`
-}
-
-// Rates are ratios in [0,1] (null when the denominator is zero).
-type Rates struct {
-	Open       *float64 `json:"open_rate"`       // opened / issued
-	Submit     *float64 `json:"submit_rate"`     // submitted / opened
-	Conversion *float64 `json:"conversion_rate"` // submitted / issued
-}
-
-func ratio(n, d int64) *float64 {
-	if d <= 0 {
-		return nil
-	}
-	v := float64(n) / float64(d)
-	return &v
-}
-
-// Stats is the link funnel of the last `days` days of the workspace's zone (today included; D-024, BUG-1043).
-// Sandbox (test) links count only with includeSandbox.
-func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int, includeSandbox bool) (Stats, error) {
-	if days <= 0 {
-		days = 30
-	}
-	if days > 366 {
-		days = 366
-	}
-	zone, loc, zerr := contracts.WorkspaceZone(ctx, s.d.Ports, tenantID)
-	if zerr != nil && ports.Has[contracts.Workspace](s.d.Ports) { // still answered, in Dhaka days, and Timezone says so
-		s.d.Log.Warn("checkout: workspace time zone unavailable; stats in Dhaka days", "tenant_id", tenantID, "err", zerr)
-	}
-	now := s.now()
-	today := clock.StartOfDayIn(now, loc)
-	from := today.AddDate(0, 0, -(days - 1))
-	to := today.AddDate(0, 0, 1)
-	funnelPurposes := []string{PurposeCheckout, PurposeLiveCheckout}
-	out := Stats{From: clock.DateIn(from, loc), To: clock.DateIn(today, loc), Timezone: zone, Days: days}
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		if out.ByPurpose, err = s.st.funnelBy(ctx, tx, "purpose", from, to, now, nil, includeSandbox); err != nil {
-			return err
-		}
-		if out.ByChannel, err = s.st.funnelBy(ctx, tx, "channel", from, to, now, funnelPurposes, includeSandbox); err != nil {
-			return err
-		}
-		daily, err := s.st.funnelBy(ctx, tx, "(created_at AT TIME ZONE $6::text)::date::text", from, to, now, funnelPurposes, includeSandbox, zone)
-		if err != nil {
-			return err
-		}
-		out.Daily = fillDays(daily, from, days)
-		if out.Submissions, err = s.st.submissionStats(ctx, tx, from, to, includeSandbox); err != nil {
-			return err
-		}
-		if out.MedianMinutesToSubmit, err = s.st.medianMinutesToSubmit(ctx, tx, from, to, includeSandbox); err != nil {
-			return err
-		}
-		if out.OnlinePayments, err = s.st.onlineStateCounts(ctx, tx, from, to); err != nil {
-			return err
-		}
-		out.ActiveLinks, _, err = s.st.liveCounts(ctx, tx, now)
-		return err
-	})
-	if err != nil {
-		return Stats{}, err
-	}
-	for _, r := range out.ByChannel { // channel rows are already restricted to checkout purposes
-		out.Funnel.Issued += r.Issued
-		out.Funnel.Opened += r.Opened
-		out.Funnel.Submitted += r.Submitted
-		out.Funnel.Expired += r.Expired
-		out.Funnel.Revoked += r.Revoked
-	}
-	out.Rates = Rates{Open: ratio(out.Funnel.Opened, out.Funnel.Issued), Submit: ratio(out.Funnel.Submitted, out.Funnel.Opened),
-		Conversion: ratio(out.Funnel.Submitted, out.Funnel.Issued)}
-	return out, nil
-}
-
-// fillDays returns one row per day of the window (from is a midnight of the workspace's zone), zero rows included, so
-// charts need no gap logic.
-func fillDays(rows []funnelRow, from time.Time, days int) []funnelRow {
-	by := make(map[string]funnelRow, len(rows))
-	for _, r := range rows {
-		by[r.Key] = r
-	}
-	out := make([]funnelRow, 0, days)
-	for i := 0; i < days; i++ {
-		k := from.AddDate(0, 0, i).Format("2006-01-02") // AddDate keeps local midnight across daylight saving
-		r, ok := by[k]
-		if !ok {
-			r = funnelRow{Key: k}
-		}
-		out = append(out, r)
-	}
-	return out
+// newSigner is the link signer of checkout's key domain (platform/linktoken, D-056): a play or try token never opens a checkout link.
+func newSigner(secret string, previous ...string) *linktoken.Signer {
+	return linktoken.NewSigner("checkout", secret, previous...)
 }

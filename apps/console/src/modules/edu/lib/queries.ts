@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useSession, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { edu, eduKeys, type TipsQuery } from '@owletly/sdk/modules/edu'
 import { ProblemError } from '@owletly/sdk'
+import { useInvalidate } from '@owletly/ui/query'
 
 /** Learner reads (every role has `edu.read`). Progress needs a signed-in user, which the console always has. */
 
@@ -36,10 +37,7 @@ export function useTips(q: TipsQuery | null) {
 }
 
 /** Invalidate everything the academy shows (progress changes ripple to courses, the home widget and tips). */
-export function useInvalidateEdu() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: eduKeys.all })
-}
+export const useInvalidateEdu = () => useInvalidate(eduKeys.all)
 
 export function useStartLesson() {
   const qc = useQueryClient()

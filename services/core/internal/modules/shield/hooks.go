@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/courier"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -190,12 +191,10 @@ func (m *Module) telephonyHook(w http.ResponseWriter, r *http.Request) error {
 		inc(m.svc.met.webhooks, "telephony", "rejected")
 		return err
 	}
-	var vc VoiceCall
-	if err := m.svc.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		vc, err = m.svc.st.callByProviderIDRead(ctx, tx, provider, call.ID)
-		return err
-	}); err != nil {
+	vc, err := db.TenantRead(ctx, m.svc.d.DB, tenantID, func(tx pgx.Tx) (VoiceCall, error) {
+		return m.svc.st.callByProviderIDRead(ctx, tx, provider, call.ID)
+	})
+	if err != nil {
 		if apperr.IsNotFound(err) {
 			return ack(w, "ignored")
 		}

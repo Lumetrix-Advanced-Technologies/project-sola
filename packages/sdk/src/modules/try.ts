@@ -30,8 +30,9 @@
  * 429 `rate_limited` (honour `retry_after`), 503 `catalog_unavailable` / `checkout_unavailable`.
  */
 import type { RequestOptions, OwletlyClient } from '../client'
-import type { ID, Page, Timestamp } from '../types'
-import type { PublicMerchant } from './checkout'
+import type { ID, Page } from '../types'
+import type { AssetKind, AssetStatus, CheckoutResult, CreateAssetInput, CreateShareLinkInput, DeviceClass, Experience, PublicAsset, PublicPrice, ShareLink, TryAnalytics, TryAsset, TrySettings, UpdateAssetInput, Visit, VisitEventInput, VisitEventResult, VisitEventType } from '../generated/try.generated'
+export type * from '../generated/try.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 type PublicOpts = Omit<Opts, 'auth'>
@@ -39,23 +40,9 @@ type PublicOpts = Omit<Opts, 'auth'>
 const enc = encodeURIComponent
 const PUB = '/public/v1/try'
 const API = '/v1/try'
-
-// ── enums ────────────────────────────────────────────────────────────────────────────────────
-
-/** `glb` / `usdz`: 3D models (usdz is iOS AR Quick Look); `image360`: a 360° image or spin strip; overlays: try-on layers. */
-export type AssetKind = 'glb' | 'usdz' | 'image360' | 'face_overlay' | 'wrist_overlay' | 'ear_overlay'
-export type AssetStatus = 'ready' | 'processing' | 'failed'
 /** Derived from the row and the clock: revoked wins over expired. */
 export type LinkState = 'active' | 'expired' | 'revoked'
 export type LinkChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
-/** `heartbeat` only refreshes the visit's duration. */
-export type VisitEventType = 'view' | 'ar_launch' | 'rotate' | 'cta_click' | 'heartbeat'
-export type DeviceClass = 'mobile' | 'tablet' | 'desktop' | 'unknown'
-export type OsName = 'ios' | 'android' | 'windows' | 'macos' | 'linux' | 'other'
-/** What the page renders: `no_assets` = sellable but nothing viewable yet; `unavailable` = product archived / gone. */
-export type ExperienceState = 'ready' | 'no_assets' | 'unavailable'
-/** Viewer modes the assets can feed, in default-preference order. */
-export type ViewerMode = '3d' | '360' | 'ar' | 'face_tryon' | 'ear_tryon' | 'wrist_tryon'
 export type CheckoutUnavailableReason = 'disabled' | 'links_unavailable' | 'not_sellable'
 
 /** Valid placement anchors per kind (the first is the viewer's default). `image360` has none. */
@@ -66,80 +53,6 @@ export const ANCHORS: Record<AssetKind, readonly string[]> = {
   face_overlay: ['face', 'forehead', 'eyes', 'nose', 'mouth', 'chin'],
   ear_overlay: ['both_ears', 'left_ear', 'right_ear'],
   wrist_overlay: ['left_wrist', 'right_wrist'],
-}
-
-// ── assets ───────────────────────────────────────────────────────────────────────────────────
-
-export interface Vec3 {
-  x: number
-  y: number
-  z: number
-}
-
-/** Placement hints stored with an asset. A closed set of keys: anything else is rejected with 400. */
-export interface AssetMetadata {
-  anchor?: string
-  /** Uniform scale, 0.01 .. 100. */
-  scale?: number
-  /** Metres from the anchor, each axis -10 .. 10. */
-  offset?: Vec3
-  /** Degrees, each axis -360 .. 360. */
-  rotation?: Vec3
-  /** image360 only: frames of a spin strip (2..360). */
-  frames?: number
-  /** glb / usdz only: `auto` = resizable in AR, `fixed` = true size. */
-  ar_scale?: 'auto' | 'fixed'
-  credit?: string
-  license?: string
-  source?: string
-  note?: string
-}
-
-export interface TryAsset {
-  id: ID
-  product_id: ID
-  kind: AssetKind
-  name: string
-  url: string
-  poster_url: string | null
-  metadata: AssetMetadata
-  status: AssetStatus
-  /** Why the check failed (`http_404: …`, `bad_content_type`, `too_large`, `timeout`, …). */
-  status_reason: string
-  size_bytes: number | null
-  content_type: string
-  position: number
-  checked_at: Timestamp | null
-  /** Bumped on every edit; send it back in a PATCH for optimistic locking. */
-  version: number
-  created_by?: string
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
-export interface CreateAssetInput {
-  product_id: ID
-  kind: AssetKind
-  name?: string
-  /** https, public DNS name, port 443, extension fitting the kind (a URL without extension is fine). */
-  url: string
-  poster_url?: string | null
-  metadata?: AssetMetadata
-  /** Display order; default = after the product's last asset. */
-  position?: number
-}
-
-/** The kind and the product are fixed for life: replace the asset instead. `poster_url: null` clears the poster. */
-export interface UpdateAssetInput {
-  name?: string
-  /** A new URL sends the asset back through the check (`processing`). */
-  url?: string
-  poster_url?: string | null
-  /** Replaces the whole metadata document. */
-  metadata?: AssetMetadata
-  position?: number
-  /** 409 `version_conflict` when someone else edited it meanwhile. */
-  version?: number
 }
 
 export interface AssetProbe {
@@ -166,71 +79,12 @@ export type ListAssetsParams = {
   cursor?: string | null
 }
 
-// ── share links ──────────────────────────────────────────────────────────────────────────────
-
-export interface ShareLink {
-  id: ID
-  product_id: ID
-  contact_id: ID | null
-  label: string
-  channel: LinkChannel | (string & {})
-  state: LinkState
-  expires_at: Timestamp
-  revoked_at: Timestamp | null
-  revoked_reason?: string
-  opened_at: Timestamp | null
-  last_viewed_at: Timestamp | null
-  /** Visits (not page loads): a retried view of the same visit does not count twice. */
-  views_count: number
-  created_by?: string
-  created_at: Timestamp
-  updated_at: Timestamp
-  /** The customer's URL (<origin>/try/<token>). Only for `try.link.manage`, only while `state === 'active'`. */
-  url?: string
-  /** The bearer secret inside `url`. Same visibility. */
-  token?: string
-  /** Only on create: true when an identical live link was returned instead of a new one (HTTP 200 instead of 201). */
-  reused?: boolean
-}
-
-export interface CreateShareLinkInput {
-  product_id: ID
-  /** Link it to a customer: pressing "send" twice returns the same link while it has half its life left. */
-  contact_id?: ID | null
-  /** Hours; default = setting `share_link_ttl_hours` (168), capped by `max_share_link_ttl_hours`. */
-  ttl_hours?: number
-  label?: string
-  channel?: LinkChannel
-}
-
 export type ListShareLinksParams = {
   product_id?: ID
   contact_id?: ID
   state?: LinkState
   limit?: number
   cursor?: string | null
-}
-
-// ── visits and analytics ─────────────────────────────────────────────────────────────────────
-
-/** One viewing visit of a share link. No personal data: only the device class and OS of the browser. */
-export interface Visit {
-  id: ID
-  link_id: ID
-  product_id: ID
-  contact_id?: ID | null
-  started_at: Timestamp
-  last_event_at: Timestamp
-  duration_ms: number
-  ar_launched: boolean
-  ar_launches: number
-  rotations: number
-  cta_clicked: boolean
-  cta_clicks: number
-  converted: boolean
-  converted_at: Timestamp | null
-  device: DeviceClass
-  os: OsName
 }
 
 export type ListVisitsParams = {
@@ -242,58 +96,6 @@ export type ListVisitsParams = {
   cursor?: string | null
 }
 
-export interface FunnelCounts {
-  /** Visits. */
-  views: number
-  /** Distinct share links that were visited. */
-  links: number
-  /** Visits that launched AR / how many launches. */
-  ar_sessions: number
-  ar_launches: number
-  /** Visits that tapped the order button / how many taps. */
-  cta_sessions: number
-  cta_clicks: number
-  /** Visits that ended in an order. */
-  conversions: number
-  avg_duration_ms: number
-}
-
-/** Rates are basis points of visits (2500 = 25 %); `cta_conversion_rate_bp` is orders per button-tapping visit. */
-export interface FunnelMetrics extends FunnelCounts {
-  ar_rate_bp: number
-  cta_rate_bp: number
-  conversion_rate_bp: number
-  cta_conversion_rate_bp: number
-}
-
-export interface ProductFunnel extends FunnelMetrics {
-  product_id: ID
-  sku?: string
-  name?: string
-}
-
-export interface DayFunnel extends FunnelMetrics {
-  /** Calendar day of the workspace's zone (`TryAnalytics.timezone`), YYYY-MM-DD; every day of the range is present (zero-filled). */
-  day: string
-}
-
-export interface GroupFunnel extends FunnelMetrics {
-  key: string
-}
-
-export interface TryAnalytics {
-  from: Timestamp
-  to: Timestamp
-  totals: FunnelMetrics
-  /** Most visited first. */
-  products: ProductFunnel[]
-  daily: DayFunnel[]
-  devices: GroupFunnel[]
-  os: GroupFunnel[]
-  /** IANA zone of the days: the workspace's (Asia/Dhaka in Bangladesh; BUG-1043). */
-  timezone?: string
-}
-
 /** `from` / `to`: a date of the workspace's zone (YYYY-MM-DD, `to` inclusive) or an RFC 3339 instant (`to` exclusive); default = the last 30 days. */
 export type AnalyticsParams = {
   from?: string
@@ -301,48 +103,6 @@ export type AnalyticsParams = {
   product_id?: ID
   /** Products listed (default 20, max 100). */
   limit?: number
-}
-
-// ── settings and meta ────────────────────────────────────────────────────────────────────────
-
-export interface ViewerTheme {
-  brand_name: string
-  logo_url: string
-  /** The shop's accent, `#RRGGBB`; empty (the default) = neutral ink, never an owletly colour */
-  primary: string
-  background: string
-  text: string
-  cta_label: string
-  cta_label_bn: string
-  show_price: boolean
-  auto_rotate: boolean
-  shadow_intensity: number
-  exposure: number
-  environment: 'neutral' | 'studio' | 'outdoor'
-}
-
-/** Effective module settings (defaults ⊕ global ⊕ workspace); edited from the ops console. */
-export interface TrySettings {
-  max_asset_mb: number
-  enabled_kinds: AssetKind[]
-  share_link_ttl_hours: number
-  max_share_link_ttl_hours: number
-  viewer_theme: ViewerTheme
-  max_assets_per_product: number
-  probe_assets: boolean
-  probe_timeout_seconds: number
-  asset_host_allowlist: string[]
-  cta_enabled: boolean
-  cta_link_ttl_hours: number
-  cta_prefetch: boolean
-  events_per_link_per_hour: number
-  sessions_per_link_per_hour: number
-  session_window_minutes: number
-  max_session_minutes: number
-  expired_link_retention_days: number
-  session_retention_days: number
-  public_base_url: string
-  link_path_prefix: string
 }
 
 /** What the console needs to build its forms. Flags: `try.viewer_3d` (default on), `try.face_ar` (horizon, default off). */
@@ -355,116 +115,6 @@ export interface TryMeta {
   flags: Record<string, boolean>
   can_manage_assets: boolean
   can_manage_links: boolean
-}
-
-// ── public experience ────────────────────────────────────────────────────────────────────────
-
-/** An asset as the customer's page sees it: ready, enabled and flag-allowed only. */
-export interface PublicAsset {
-  id: ID
-  kind: AssetKind
-  name: string
-  url: string
-  poster_url: string | null
-  size_bytes: number | null
-  content_type: string
-  metadata: AssetMetadata
-}
-
-/** The live price of the product (owletly stock: season, event and off-season rules). `null` when the theme hides prices. */
-export interface PublicPrice {
-  amount_minor: number
-  /** The regular price, for "was ৳X" displays. */
-  list_minor: number
-  currency: string
-  /** Formatted for people, e.g. ৳1,299.00. */
-  display: string
-  on_sale: boolean
-  rule: string
-  detail?: string
-  event_name?: string
-  pre_order: boolean
-  valid_until?: Timestamp
-}
-
-export interface PublicProduct {
-  id: ID
-  sku: string
-  name: string
-  name_bn?: string
-  description?: string
-  category?: string
-  images?: string[]
-  attributes?: Record<string, string>
-  variant_count: number
-  /** false once the product is archived. */
-  active: boolean
-  /** Sellable right now (a pre-order counts). */
-  available: boolean
-  price: PublicPrice | null
-}
-
-export interface ARSupport {
-  /** iOS: a usdz asset exists. */
-  quick_look: boolean
-  /** Android: a glb asset exists. */
-  scene_viewer: boolean
-  webxr: boolean
-}
-
-export interface ViewerConfig {
-  theme: ViewerTheme
-  modes: ViewerMode[]
-  default_mode: ViewerMode | ''
-  ar: ARSupport
-}
-
-/** The order button. `url` is the single-use cart link when present; null → call `checkout` when it is tapped. */
-export interface CheckoutCta {
-  available: boolean
-  label?: string
-  label_bn?: string
-  url: string | null
-  reason?: CheckoutUnavailableReason
-}
-
-/** GET /public/v1/try/experiences/{token}. */
-export interface Experience {
-  state: ExperienceState
-  link: { id: ID; expires_at: Timestamp }
-  /**
-   * The seller, as the shop's checkout pages show it: name, initials, colour and whether "Powered by owletly" shows
-   * (`show_powered_by`: on unless a paid plan turned it off). `viewer.theme`'s `brand_name`, `logo_url` and `primary`
-   * override it on this page. Absent from servers before BUG-0625 (show the footer then).
-   */
-  merchant?: PublicMerchant
-  product: PublicProduct | null
-  assets: PublicAsset[]
-  viewer: ViewerConfig
-  checkout: CheckoutCta
-}
-
-export interface VisitEventInput {
-  type: VisitEventType
-  /** Time on the page so far, ms. The server caps it by the wall clock, so it cannot be inflated. */
-  duration_ms?: number
-  /** From the first answer; without it a `view` starts a new visit and other events join the latest fresh one. */
-  session_id?: ID
-}
-
-export interface VisitEventResult {
-  session_id: ID | null
-  recorded: boolean
-  /** true when this event started a new visit. */
-  started: boolean
-  /** `bot`: a link-preview or crawler request that was ignored. */
-  reason?: string
-}
-
-export interface CheckoutResult {
-  /** The single-use cart link (apps/checkout `/o/<token>`). */
-  url: string
-  session_id: ID | null
 }
 
 // ── client ───────────────────────────────────────────────────────────────────────────────────

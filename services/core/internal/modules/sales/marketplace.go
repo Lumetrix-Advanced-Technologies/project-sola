@@ -1,6 +1,7 @@
 package sales
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -213,7 +214,7 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 		if at.IsZero() {
 			at = now
 		}
-		pay = &paymentRow{OrderID: o.ID, Kind: kind, DedupeKey: dk, Method: orDefaultStr(cleanText(p.Method, 40), ref.Platform),
+		pay = &paymentRow{OrderID: o.ID, Kind: kind, DedupeKey: dk, Method: cmp.Or(cleanText(p.Method, 40), ref.Platform),
 			Reference: cleanText(p.Reference, 200), AmountMinor: amt, Currency: o.Currency, ReceivedAt: at}
 		o.PaidMinor, o.AdvancePaidMinor = amt, amt
 	}
@@ -402,13 +403,6 @@ func sumAmounts(ls []priceLineInput) int64 {
 	return max(t, 0)
 }
 
-func orDefaultStr(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
-}
-
 // resolveImportLines prices lines at the channel's prices: products must exist and be sellable leaves (a template
 // with variants is refused: connect links variants), tax follows the workspace's country lock.
 func (s *service) resolveImportLines(ctx context.Context, tenantID uuid.UUID, cfg Settings, cur string, in []contracts.ImportLine) ([]priceLineInput, error) {
@@ -434,7 +428,7 @@ func (s *service) resolveImportLines(ctx context.Context, tenantID uuid.UUID, cf
 			return nil, contracts.ErrVariantRequired.WithMessage("%s (%s) comes in variants; link the variant", p.Name, p.SKU).
 				WithMeta("product_id", p.ID).WithMeta("line", i)
 		}
-		pc := strings.ToUpper(orDefaultStr(l.UnitPrice.Currency, cur))
+		pc := strings.ToUpper(cmp.Or(l.UnitPrice.Currency, cur))
 		if cur != "" && pc != "" && pc != cur {
 			return nil, apperr.Unprocessable("currency_mismatch", fmt.Sprintf("%s is sold in %s but the order is in %s", p.SKU, pc, cur))
 		}

@@ -50,11 +50,14 @@ import (
 // queued and approved proposals are skipped with action_paused when their job decides them again) until an owner or
 // admin resumes it (POST /v1/pilot/policies/{action}/resume), which keeps the mode and limits the owner set.
 
+// AnomalyReason is one of the reasons of the anomaly stop (on the refused proposal, and the pause's paused_reason) below.
+type AnomalyReason = string
+
 // Reasons of the anomaly stop (on the refused proposal, and the pause's paused_reason).
 const (
-	ReasonAnomalySingleAmount = "anomaly_single_amount"
-	ReasonAnomalyDayCount     = "anomaly_day_count"
-	ReasonAnomalyDayAmount    = "anomaly_day_amount"
+	ReasonAnomalySingleAmount AnomalyReason = "anomaly_single_amount"
+	ReasonAnomalyDayCount     AnomalyReason = "anomaly_day_count"
+	ReasonAnomalyDayAmount    AnomalyReason = "anomaly_day_amount"
 )
 
 const (

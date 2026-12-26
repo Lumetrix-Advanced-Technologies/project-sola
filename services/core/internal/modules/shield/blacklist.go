@@ -42,7 +42,7 @@ type ReportInput struct {
 	OrderID    *uuid.UUID `json:"order_id,omitempty"`
 	ContactID  *uuid.UUID `json:"contact_id,omitempty"`
 	Phone      string     `json:"phone,omitempty"`
-	ReasonCode string     `json:"reason_code"`
+	ReasonCode string     `json:"reason_code" ts:"! BlacklistReasonCode"`
 	Note       string     `json:"note,omitempty"`
 }
 

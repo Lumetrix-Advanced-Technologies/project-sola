@@ -41,26 +41,6 @@ func VerifyHMACBase64(body []byte, sig string, secrets ...string) bool {
 	return ok
 }
 
-// SignHMACBase64 is the signer for VerifyHMACBase64 (tests, simulator).
-func SignHMACBase64(secret string, body []byte) string {
-	return base64.StdEncoding.EncodeToString(mac(secret, body))
-}
-
-// VerifyHMACHex checks a hex HMAC-SHA256 (optional "sha256=" prefix) of body.
-func VerifyHMACHex(body []byte, sig string, secrets ...string) bool {
-	got, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(sig), "sha256="))
-	if err != nil || len(got) != sha256.Size {
-		return false
-	}
-	ok := false
-	for _, s := range secrets {
-		if s != "" && hmac.Equal(got, mac(s, body)) {
-			ok = true
-		}
-	}
-	return ok
-}
-
 // SignTimestamped returns "t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>" (the X-Owletly-Signature scheme
 // the simulator uses, same as Stripe-Signature).
 func SignTimestamped(secret string, t time.Time, body []byte) string {

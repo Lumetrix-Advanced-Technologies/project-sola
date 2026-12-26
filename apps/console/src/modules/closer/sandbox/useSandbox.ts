@@ -8,7 +8,7 @@ import { newSandboxUserId } from '../lib/text'
 import { useConversation, useMessages } from '../inbox/hooks'
 
 /** One simulated customer per channel, remembered per browser so a reload continues the chat. */
-export interface SandboxSession {
+interface SandboxSession {
   externalUserId: string
   name: string
   conversationId?: string
@@ -40,7 +40,7 @@ function load(): Record<CloserChannel, SandboxSession> {
   return out
 }
 
-export interface PendingTurn {
+interface PendingTurn {
   text: string
   at: string
 }

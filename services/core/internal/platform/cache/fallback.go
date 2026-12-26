@@ -45,9 +45,6 @@ func NewLimiter(primary Cache, clk clock.Clock) *Limiter {
 	return &Limiter{primary: primary, mem: NewMemory(clk), clk: clk}
 }
 
-// Engaged reports whether the limiter currently serves from its in-memory buckets.
-func (l *Limiter) Engaged() bool { return l.engaged.Load() }
-
 // Take consumes one token for key at rate r. fellBack is true when the decision came from the in-memory bucket. The
 // error is never non-nil: a failing primary is what the fallback is for. A nil primary is the in-memory bucket alone
 // (dev without Redis), reported as not fallen back.

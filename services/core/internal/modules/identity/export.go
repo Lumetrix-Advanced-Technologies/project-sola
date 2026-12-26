@@ -53,14 +53,14 @@ const (
 
 // WorkspaceExport is an export as the console sees it (GET /v1/identity/privacy, POST /v1/identity/privacy/exports).
 type WorkspaceExport struct {
-	ID          uuid.UUID  `json:"id"`
-	Status      string     `json:"status"` // pending | running | ready | failed | expired
-	RequestedAt time.Time  `json:"requested_at"`
-	FinishedAt  *time.Time `json:"finished_at,omitempty"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-	SizeBytes   int64      `json:"size_bytes"`
-	RowCount    int64      `json:"row_count"`
-	Modules     []string   `json:"modules"`
+	ID          uuid.UUID              `json:"id"`
+	Status      contracts.ExportStatus `json:"status"`
+	RequestedAt time.Time              `json:"requested_at"`
+	FinishedAt  *time.Time             `json:"finished_at,omitempty" ts:"null"`
+	ExpiresAt   *time.Time             `json:"expires_at,omitempty" ts:"null"`
+	SizeBytes   int64                  `json:"size_bytes"`
+	RowCount    int64                  `json:"row_count"`
+	Modules     []string               `json:"modules"`
 	// DownloadURL is the signed link, present while the archive is ready and its 24 hours have not passed.
 	DownloadURL string `json:"download_url,omitempty"`
 	Error       string `json:"error,omitempty"`
@@ -143,39 +143,13 @@ func (store) updateExport(ctx context.Context, tx pgx.Tx, x exportRow) error {
 
 // listExports is every workspace's recent exports, newest first (platform transaction; ops).
 func (store) listExports(ctx context.Context, tx pgx.Tx, limit int) ([]exportRow, error) {
-	rows, err := tx.Query(ctx, `SELECT `+exportCols+` FROM identity.workspace_exports ORDER BY requested_at DESC, id LIMIT $1`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []exportRow
-	for rows.Next() {
-		x, err := scanExport(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return db.All(ctx, tx, scanExport, `SELECT `+exportCols+` FROM identity.workspace_exports ORDER BY requested_at DESC, id LIMIT $1`, limit)
 }
 
 // expiredExports lists the ready exports whose link has passed (platform transaction).
 func (store) expiredExports(ctx context.Context, tx pgx.Tx, now time.Time) ([]exportRow, error) {
-	rows, err := tx.Query(ctx, `SELECT `+exportCols+` FROM identity.workspace_exports WHERE status = $1 AND expires_at < $2 LIMIT 500`,
+	return db.All(ctx, tx, scanExport, `SELECT `+exportCols+` FROM identity.workspace_exports WHERE status = $1 AND expires_at < $2 LIMIT 500`,
 		contracts.ExportReady, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []exportRow
-	for rows.Next() {
-		x, err := scanExport(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
 }
 
 // unlinkArchive frees the large object of an export (best effort: an archive already gone is fine).

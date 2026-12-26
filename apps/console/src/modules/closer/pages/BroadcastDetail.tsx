@@ -1,32 +1,11 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CalendarClock, Ban, FileText, Pencil, Send, Trash2 } from 'lucide-react'
-import type { Page, ProblemError } from '@owletly/sdk'
 import { closer, closerKeys, type Recipient, type RecipientStatus } from '@owletly/sdk/modules/closer'
-import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import {
-  Badge,
-  Button,
-  Card,
-  CardBody,
-  CardHeader,
-  ConfirmDialog,
-  DataTable,
-  DateTime,
-  EmptyState,
-  KeyValue,
-  PageContainer,
-  PageHeader,
-  Skeleton,
-  Tabs,
-  TabList,
-  Tooltip,
-  buttonClass,
-  formatDateTime,
-  useToast,
-  type Column,
-} from '@owletly/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, DateTime, EmptyState, KeyValue, PageContainer, PageHeader, Skeleton, Tabs, TabList, Tooltip, buttonClass, formatDateTime, useToast, type Column } from '@owletly/ui'
+import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { ChannelName } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
@@ -49,14 +28,9 @@ const RECIPIENT_FILTERS = [
 ]
 
 function Recipients({ id, live }: { id: string; live: boolean }) {
-  const client = useOwletlyClient()
   const [status, setStatus] = useState('')
   const params = status ? { status: status as RecipientStatus } : {}
-  const q = useInfiniteQuery<Page<Recipient>, ProblemError, InfiniteData<Page<Recipient>>, readonly unknown[], string | null>({
-    queryKey: [...closerKeys.recipients(id), params],
-    queryFn: ({ pageParam, signal }) => closer.listRecipients(client, id, { ...params, limit: 50, cursor: pageParam }, { signal }),
-    initialPageParam: null,
-    getNextPageParam: (p) => p.next_cursor,
+  const q = usePagedQuery([...closerKeys.recipients(id), params], (c, cursor, signal) => closer.listRecipients(c, id, { ...params, limit: 50, cursor }, { signal }), {
     refetchInterval: live ? 4000 : false,
   })
   const columns: Column<Recipient>[] = [
@@ -117,9 +91,7 @@ function Recipients({ id, live }: { id: string; live: boolean }) {
           loading={q.isPending}
           getRowId={(r) => r.id}
           density="compact"
-          hasMore={q.hasNextPage}
-          onLoadMore={() => void q.fetchNextPage()}
-          loadingMore={q.isFetchingNextPage}
+          {...pagingProps(q)}
           caption="Recipients"
           empty={<p className="text-center text-sm text-fg-subtle">{status ? 'Nobody with this status.' : 'Recipients are listed once the broadcast starts sending.'}</p>}
         />

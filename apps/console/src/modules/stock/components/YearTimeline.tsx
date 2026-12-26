@@ -3,7 +3,7 @@ import { Tooltip, cn, formatDateTime } from '@owletly/ui'
 import type { PriceEventKind } from '@owletly/sdk/modules/stock'
 import { EVENT_KIND } from '../lib/labels'
 import { monthShort, normalizeMonths } from '../lib/season'
-import { addDays, dhakaDate, dhakaDayStart, monthStart } from '../lib/dates'
+import { dhakaDate, dhakaDayStart, monthStart } from '../lib/dates'
 
 export interface TimelineBar {
   id: string
@@ -251,10 +251,4 @@ export function YearTimeline({ bars, from, months = 12, seasonMonths, seasonLabe
       </div>
     </div>
   )
-}
-
-/** The window that starts at the first of this month (Dhaka). */
-export function rollingYear(now = new Date()): { from: string; to: string } {
-  const from = monthStart(now)
-  return { from, to: addDays(monthStart(now, 12), -1) }
 }
