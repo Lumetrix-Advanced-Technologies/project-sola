@@ -1,6 +1,7 @@
 package crm
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -103,169 +104,69 @@ func splitList(v string) []string {
 	return out
 }
 
-func pathID(r *http.Request) (uuid.UUID, error) { return httpx.URLParamUUID(r, "id") }
+func contactCursorOf(c Contact) contactCursor { return contactCursor{CreatedAt: c.CreatedAt, ID: c.ID} }
+
+func activityCursorOf(x Activity) activityCursor {
+	return activityCursor{CreatedAt: x.CreatedAt, ID: x.ID}
+}
 
 // --- summary -------------------------------------------------------------------------
 
 func (m *Module) summary(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	out, err := m.svc.Summary(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Call(w, r, m.svc.Summary)
 }
 
 // --- contacts ------------------------------------------------------------------------
 
 func (m *Module) listContacts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after contactCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
-		return err
-	}
-	q := r.URL.Query()
-	owner, err := httpx.QueryUUID(r, "owner_id")
-	if err != nil {
-		return err
-	}
-	inclArch, err := httpx.QueryBool(r, "include_archived", false)
-	if err != nil {
-		return err
-	}
-	f := contactFilter{Q: q.Get("q"), Tags: splitList(q.Get("tags")), Lifecycle: Lifecycle(q.Get("lifecycle")), Kind: Kind(q.Get("kind")),
-		OwnerID: owner, Channel: strings.TrimSpace(q.Get("channel")), IncludeArchived: inclArch}
-	var ap *contactCursor
-	if has {
-		ap = &after
-	}
-	rows, err := m.svc.ListContacts(r.Context(), tid, f, ap, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(c Contact) any { return contactCursor{CreatedAt: c.CreatedAt, ID: c.ID} }))
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *contactCursor, n int) ([]Contact, error) {
+		q := r.URL.Query()
+		owner, err := httpx.QueryUUID(r, "owner_id")
+		if err != nil {
+			return nil, err
+		}
+		inclArch, err := httpx.QueryBool(r, "include_archived", false)
+		if err != nil {
+			return nil, err
+		}
+		f := contactFilter{Q: q.Get("q"), Tags: splitList(q.Get("tags")), Lifecycle: Lifecycle(q.Get("lifecycle")), Kind: Kind(q.Get("kind")),
+			OwnerID: owner, Channel: strings.TrimSpace(q.Get("channel")), IncludeArchived: inclArch}
+		return m.svc.ListContacts(ctx, tid, f, after, n)
+	}, contactCursorOf)
 }
 
 func (m *Module) createContact(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ContactInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	c, err := m.svc.CreateContact(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, c)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreateContact)
 }
 
 // upsertContact is UpsertByPhone over HTTP (imports, integrations).
 func (m *Module) upsertContact(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in contracts.UpsertContactInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	if in.Source != "" && !in.Source.Valid() {
-		return apperr.Invalid("invalid contact", apperr.Field("source", "invalid", "unknown channel"))
-	}
-	c, err := m.svc.upsertByPhone(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Apply(w, r, http.StatusOK, func(ctx context.Context, tid uuid.UUID, in contracts.UpsertContactInput) (Contact, error) {
+		if in.Source != "" && !in.Source.Valid() {
+			return Contact{}, apperr.Invalid("invalid contact", apperr.Field("source", "invalid", "unknown channel"))
+		}
+		return m.svc.upsertByPhone(ctx, tid, in)
+	})
 }
 
 func (m *Module) getContact(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.GetContact(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, m.svc.GetContact)
 }
 
 func (m *Module) updateContact(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	var in ContactPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	c, err := m.svc.UpdateContact(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateContact)
 }
 
 func (m *Module) archiveContact(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.ArchiveContact(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.ArchiveContact)
 }
 
 func (m *Module) restoreContact(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.RestoreContact(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, m.svc.RestoreContact)
 }
 
 func (m *Module) tagContact(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -277,10 +178,7 @@ func (m *Module) tagContact(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := m.svc.UpdateTags(r.Context(), tid, id, in.Add, in.Remove, true)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) mergeContacts(w http.ResponseWriter, r *http.Request) error {
@@ -299,35 +197,19 @@ func (m *Module) mergeContacts(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid merge", apperr.Field("primary_id", "required", "primary_id is required"))
 	}
 	res, err := m.svc.Merge(r.Context(), tid, in.PrimaryID, in.DuplicateIDs, "manual")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.Reply(w, res, err)
 }
 
 func (m *Module) timeline(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
-	id, err := pathID(r)
+	limit, after, err := httpx.PageAfter[timelineCursor](r)
 	if err != nil {
 		return err
 	}
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after timelineCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
-		return err
-	}
-	var ap *timelineCursor
-	if has {
-		ap = &after
-	}
-	rows, err := m.svc.Timeline(r.Context(), tid, id, ap, limit+1)
+	rows, err := m.svc.Timeline(r.Context(), tid, id, after, limit+1)
 	if err != nil {
 		return err
 	}
@@ -335,43 +217,25 @@ func (m *Module) timeline(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) contactOrders(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	rows, err := m.svc.ContactOrders(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": rows})
+	return httpx.Reply(w, httpx.ListOf(rows), err)
 }
 
 func (m *Module) contactIdentities(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	c, err := m.svc.GetContact(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": c.Identities})
+	return httpx.Reply(w, httpx.ListOf(c.Identities), err)
 }
 
 func (m *Module) linkIdentity(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -385,18 +249,11 @@ func (m *Module) linkIdentity(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	x, err := m.svc.LinkIdentity(r.Context(), tid, id, in.Channel, in.ExternalID, in.AccountID, in.Move)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, x)
+	return httpx.ReplyStatus(w, http.StatusCreated, x, err)
 }
 
 func (m *Module) unlinkIdentity(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -404,26 +261,17 @@ func (m *Module) unlinkIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := m.svc.UnlinkIdentity(r.Context(), tid, id, xid); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.UnlinkIdentity(r.Context(), tid, id, xid))
 }
 
 func (m *Module) findIdentity(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	ch, ext, err := identityQuery(r.URL.Query().Get("channel"), r.URL.Query().Get("external_id"))
-	if err != nil {
-		return err
-	}
-	x, err := m.svc.FindIdentity(r.Context(), tid, ch, ext)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, x)
+	return httpx.Call(w, r, func(ctx context.Context, tid uuid.UUID) (Identity, error) {
+		ch, ext, err := identityQuery(r.URL.Query().Get("channel"), r.URL.Query().Get("external_id"))
+		if err != nil {
+			return Identity{}, err
+		}
+		return m.svc.FindIdentity(ctx, tid, ch, ext)
+	})
 }
 
 func (m *Module) tags(w http.ResponseWriter, r *http.Request) error {
@@ -439,123 +287,49 @@ func (m *Module) tags(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid limit", apperr.Field("limit", "out_of_range", "between 1 and 500"))
 	}
 	rows, err := m.svc.Tags(r.Context(), tid, limit)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": rows})
+	return httpx.Reply(w, httpx.ListOf(rows), err)
 }
 
 // --- pipelines -----------------------------------------------------------------------
 
 func (m *Module) listPipelines(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	incl, err := httpx.QueryBool(r, "include_archived", false)
-	if err != nil {
-		return err
-	}
-	ps, err := m.svc.ListPipelines(r.Context(), tid, incl)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": ps})
+	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) ([]Pipeline, error) {
+		incl, err := httpx.QueryBool(r, "include_archived", false)
+		if err != nil {
+			return nil, err
+		}
+		return m.svc.ListPipelines(ctx, tid, incl)
+	})
 }
 
 func (m *Module) createPipeline(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in PipelineInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	p, err := m.svc.CreatePipeline(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, p)
+	return httpx.Apply(w, r, http.StatusCreated, m.svc.CreatePipeline)
 }
 
 func (m *Module) getPipeline(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	p, err := m.svc.GetPipeline(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.CallID(w, r, m.svc.GetPipeline)
 }
 
 func (m *Module) updatePipeline(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	var in PipelinePatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	p, err := m.svc.UpdatePipeline(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdatePipeline)
 }
 
 func (m *Module) archivePipeline(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.ArchivePipeline(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.ArchivePipeline)
 }
 
 func (m *Module) board(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	per, err := httpx.QueryInt(r, "per_stage", 50)
-	if err != nil {
-		return err
-	}
-	b, err := m.svc.Board(r.Context(), tid, id, per)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, b)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Board, error) {
+		per, err := httpx.QueryInt(r, "per_stage", 50)
+		if err != nil {
+			return Board{}, err
+		}
+		return m.svc.Board(ctx, tid, id, per)
+	})
 }
 
 func (m *Module) addStage(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -567,18 +341,11 @@ func (m *Module) addStage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	st, err := m.svc.AddStage(r.Context(), tid, id, in.StageInput, in.Position)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, st)
+	return httpx.ReplyStatus(w, http.StatusCreated, st, err)
 }
 
 func (m *Module) reorderStages(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -589,302 +356,126 @@ func (m *Module) reorderStages(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	p, err := m.svc.ReorderStages(r.Context(), tid, id, in.StageIDs)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+	return httpx.Reply(w, p, err)
 }
 
 func (m *Module) updateStage(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	var in StagePatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	st, err := m.svc.UpdateStage(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, st)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateStage)
 }
 
 func (m *Module) deleteStage(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	moveTo, err := httpx.QueryUUID(r, "move_to")
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteStage(r.Context(), tid, id, moveTo); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, func(ctx context.Context, tid, id uuid.UUID) error {
+		moveTo, err := httpx.QueryUUID(r, "move_to")
+		if err != nil {
+			return err
+		}
+		return m.svc.DeleteStage(ctx, tid, id, moveTo)
+	})
 }
 
 // --- deals ---------------------------------------------------------------------------
 
 func (m *Module) listDeals(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after dealCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
-		return err
-	}
-	var f dealFilter
-	for name, dst := range map[string]**uuid.UUID{"pipeline_id": &f.PipelineID, "stage_id": &f.StageID, "contact_id": &f.ContactID, "owner_id": &f.OwnerID} {
-		v, err := httpx.QueryUUID(r, name)
-		if err != nil {
-			return err
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *dealCursor, n int) ([]Deal, error) {
+		var f dealFilter
+		for name, dst := range map[string]**uuid.UUID{"pipeline_id": &f.PipelineID, "stage_id": &f.StageID, "contact_id": &f.ContactID, "owner_id": &f.OwnerID} {
+			v, err := httpx.QueryUUID(r, name)
+			if err != nil {
+				return nil, err
+			}
+			*dst = v
 		}
-		*dst = v
-	}
-	f.Status = DealStatus(strings.TrimSpace(r.URL.Query().Get("status")))
-	if f.Status != "" && !f.Status.Valid() {
-		return apperr.Invalid("invalid filter", apperr.Field("status", "invalid", "open, won or lost"))
-	}
-	f.Q = r.URL.Query().Get("q")
-	if f.IncludeArchived, err = httpx.QueryBool(r, "include_archived", false); err != nil {
-		return err
-	}
-	var ap *dealCursor
-	if has {
-		ap = &after
-	}
-	rows, err := m.svc.ListDeals(r.Context(), tid, f, ap, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(d Deal) any { return dealCursor{CreatedAt: d.CreatedAt, ID: d.ID} }))
+		f.Status = DealStatus(strings.TrimSpace(r.URL.Query().Get("status")))
+		if f.Status != "" && !f.Status.Valid() {
+			return nil, apperr.Invalid("invalid filter", apperr.Field("status", "invalid", "open, won or lost"))
+		}
+		f.Q = r.URL.Query().Get("q")
+		var err error
+		if f.IncludeArchived, err = httpx.QueryBool(r, "include_archived", false); err != nil {
+			return nil, err
+		}
+		return m.svc.ListDeals(ctx, tid, f, after, n)
+	}, func(d Deal) dealCursor { return dealCursor{CreatedAt: d.CreatedAt, ID: d.ID} })
 }
 
 func (m *Module) createDeal(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in DealInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	if in.OwnerUserID == nil {
-		in.OwnerUserID = callerUser(r)
-	}
-	d, err := m.svc.CreateDeal(r.Context(), tid, in)
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, d)
+	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in DealInput) (Deal, error) {
+		if in.OwnerUserID == nil {
+			in.OwnerUserID = callerUser(r)
+		}
+		return m.svc.CreateDeal(ctx, tid, in)
+	})
 }
 
 func (m *Module) getDeal(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	d, err := m.svc.GetDeal(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, d)
+	return httpx.CallID(w, r, m.svc.GetDeal)
 }
 
 func (m *Module) updateDeal(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	var in DealPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	d, err := m.svc.UpdateDeal(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, d)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateDeal)
 }
 
 func (m *Module) moveDeal(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	var in MoveInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	if in.StageID == uuid.Nil {
-		return apperr.Invalid("invalid move", apperr.Field("stage_id", "required", "stage_id is required"))
-	}
-	d, err := m.svc.MoveDeal(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, d)
+	return httpx.ApplyID(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in MoveInput) (Deal, error) {
+		if in.StageID == uuid.Nil {
+			return Deal{}, apperr.Invalid("invalid move", apperr.Field("stage_id", "required", "stage_id is required"))
+		}
+		return m.svc.MoveDeal(ctx, tid, id, in)
+	})
 }
 
 func (m *Module) archiveDeal(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.ArchiveDeal(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.ArchiveDeal)
 }
 
 // --- activities ----------------------------------------------------------------------
 
 func (m *Module) listActivities(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after activityCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
-		return err
-	}
-	var f activityFilter
-	for name, dst := range map[string]**uuid.UUID{"contact_id": &f.ContactID, "deal_id": &f.DealID, "user_id": &f.UserID} {
-		v, err := httpx.QueryUUID(r, name)
-		if err != nil {
-			return err
+	return httpx.ListPage(w, r, func(ctx context.Context, tid uuid.UUID, after *activityCursor, n int) ([]Activity, error) {
+		var f activityFilter
+		for name, dst := range map[string]**uuid.UUID{"contact_id": &f.ContactID, "deal_id": &f.DealID, "user_id": &f.UserID} {
+			v, err := httpx.QueryUUID(r, name)
+			if err != nil {
+				return nil, err
+			}
+			*dst = v
 		}
-		*dst = v
-	}
-	if t := strings.TrimSpace(r.URL.Query().Get("type")); t != "" {
-		f.Type = ActivityType(t)
-		if !f.Type.Valid() {
-			return apperr.Invalid("invalid filter", apperr.Field("type", "invalid", "call, note, task, meeting or message"))
+		if t := strings.TrimSpace(r.URL.Query().Get("type")); t != "" {
+			f.Type = ActivityType(t)
+			if !f.Type.Valid() {
+				return nil, apperr.Invalid("invalid filter", apperr.Field("type", "invalid", "call, note, task, meeting or message"))
+			}
 		}
-	}
-	if v := strings.TrimSpace(r.URL.Query().Get("open")); v != "" {
-		b, err := httpx.QueryBool(r, "open", false)
-		if err != nil {
-			return err
+		if v := strings.TrimSpace(r.URL.Query().Get("open")); v != "" {
+			b, err := httpx.QueryBool(r, "open", false)
+			if err != nil {
+				return nil, err
+			}
+			f.Open = &b
 		}
-		f.Open = &b
-	}
-	var ap *activityCursor
-	if has {
-		ap = &after
-	}
-	rows, err := m.svc.ListActivities(r.Context(), tid, f, ap, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(x Activity) any { return activityCursor{CreatedAt: x.CreatedAt, ID: x.ID} }))
+		return m.svc.ListActivities(ctx, tid, f, after, n)
+	}, activityCursorOf)
 }
 
 func (m *Module) createActivity(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in ActivityInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	x, err := m.svc.CreateActivity(r.Context(), tid, in, callerUser(r))
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, x)
+	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in ActivityInput) (Activity, error) {
+		return m.svc.CreateActivity(ctx, tid, in, callerUser(r))
+	})
 }
 
 func (m *Module) getActivity(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	x, err := m.svc.GetActivity(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, x)
+	return httpx.CallID(w, r, m.svc.GetActivity)
 }
 
 func (m *Module) updateActivity(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	var in ActivityPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	x, err := m.svc.UpdateActivity(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, x)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateActivity)
 }
 
 func (m *Module) deleteActivity(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteActivity(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeleteActivity)
 }
 
+// myTasks refuses an API key before it reads the page parameters.
 func (m *Module) myTasks(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
@@ -894,12 +485,7 @@ func (m *Module) myTasks(w http.ResponseWriter, r *http.Request) error {
 	if user == nil {
 		return apperr.Forbidden("user_required", "my tasks needs a signed-in user (API keys have no tasks)")
 	}
-	limit, cursor, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	var after taskCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
+	limit, after, err := httpx.PageAfter[taskCursor](r)
 	if err != nil {
 		return err
 	}
@@ -914,11 +500,7 @@ func (m *Module) myTasks(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var ap *taskCursor
-	if has {
-		ap = &after
-	}
-	rows, err := m.svc.MyTasks(r.Context(), tid, *user, scope, unassigned, ap, limit+1)
+	rows, err := m.svc.MyTasks(r.Context(), tid, *user, scope, unassigned, after, limit+1)
 	if err != nil {
 		return err
 	}
@@ -928,35 +510,19 @@ func (m *Module) myTasks(w http.ResponseWriter, r *http.Request) error {
 // --- segments ------------------------------------------------------------------------
 
 func (m *Module) listSegments(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	counts, err := httpx.QueryBool(r, "counts", true)
-	if err != nil {
-		return err
-	}
-	rows, err := m.svc.ListSegments(r.Context(), tid, counts)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": rows})
+	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) ([]Segment, error) {
+		counts, err := httpx.QueryBool(r, "counts", true)
+		if err != nil {
+			return nil, err
+		}
+		return m.svc.ListSegments(ctx, tid, counts)
+	})
 }
 
 func (m *Module) createSegment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	var in SegmentInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	s, err := m.svc.CreateSegment(r.Context(), tid, in, callerUser(r))
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, s)
+	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in SegmentInput) (Segment, error) {
+		return m.svc.CreateSegment(ctx, tid, in, callerUser(r))
+	})
 }
 
 func (m *Module) previewSegment(w http.ResponseWriter, r *http.Request) error {
@@ -971,88 +537,33 @@ func (m *Module) previewSegment(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.PreviewSegment(r.Context(), tid, in.Rules)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) getSegment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	s, err := m.svc.GetSegment(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.CallID(w, r, m.svc.GetSegment)
 }
 
 func (m *Module) updateSegment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	var in SegmentPatch
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	s, err := m.svc.UpdateSegment(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, s)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateSegment)
 }
 
 func (m *Module) deleteSegment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err := m.svc.DeleteSegment(r.Context(), tid, id); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.DoID(w, r, m.svc.DeleteSegment)
 }
 
 func (m *Module) segmentMembers(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
-	id, err := pathID(r)
+	limit, after, err := httpx.PageAfter[contactCursor](r)
 	if err != nil {
 		return err
 	}
-	limit, cursor, err := httpx.PageParams(r)
+	rows, err := m.svc.SegmentMembers(r.Context(), tid, id, after, limit+1)
 	if err != nil {
 		return err
 	}
-	var after contactCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
-	if err != nil {
-		return err
-	}
-	var ap *contactCursor
-	if has {
-		ap = &after
-	}
-	rows, err := m.svc.SegmentMembers(r.Context(), tid, id, ap, limit+1)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(c Contact) any { return contactCursor{CreatedAt: c.CreatedAt, ID: c.ID} }))
+	return httpx.OK(w, httpx.NewPage(rows, limit, func(c Contact) any { return contactCursorOf(c) }))
 }

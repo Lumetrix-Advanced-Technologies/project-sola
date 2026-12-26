@@ -126,6 +126,12 @@ Limits, by design and named so nobody mistakes them for proof (§3.6 says what c
   suites (`payments/security_test.go`, `payments/bkash_v2_test.go`, `billing/stripe_integration_test.go`,
   `connect/connect_integration_test.go`, `shield/dispatch_integration_test.go`, `notify/sms_replay_integration_test.go`), §3.6.
   `TestAPIShapeHandlerInputs` pins the tool itself on these cases.
+* **Fixed in the tool at K2** (no snapshot changed): the source loader did not record `types.Info.Instances`, so the
+  binding of a generic callee's type parameters to the call's type arguments (`substFor`) found nothing and a value
+  typed by a type parameter read `?`. The loader now records them, and a value of a type parameter that the followed
+  call binds to a type that is not an interface is shaped by that type (`boundTypeParam`: the result `httpx.Call`
+  gets from its `fn`, the body `httpx.Apply` decodes); a parameter is still followed into the caller's argument, so a
+  map literal handed to `httpx.Reply` keeps its keys. The K1 tree gives the same nine files with and without the fix.
 * `answers.txt` calls GET routes only. Of the 367 GET routes at K0, **299 have a success skeleton** in at least one
   phase; the other 68 are listed here by name, so nobody reads `answers.txt` as pinning their success answers (their
   shape is in `handlers.txt`, their run in the module suites, §3.6):
@@ -372,3 +378,35 @@ Measured at K0 (`wc -l` lines; code lines by scc where given):
 The SDK modules mirror the Go request and response types by hand; generating them from the Go source (under the four
 conditions of §1) is the largest single reduction, and the surface snapshot of §3.2 proves the generated types equal
 the hand-written ones.
+
+## 8. The shared kits
+
+### 8.1 The handler kit (K2)
+
+`platform/httpx/handle.go` holds the shapes the modules' handlers repeat. A handler stays a named method of its module
+(the K0 snapshot finds it by name, and the KB names handlers), and its body calls one of them:
+
+| Helper | Reads, in this order | Answers |
+|---|---|---|
+| `Call(w, r, fn)` | the tenant | 200 `fn(ctx, tid)` |
+| `CallID(w, r, fn)` | the tenant, `{id}` | 200 `fn(ctx, tid, id)`: a get by id (404 from `fn`) or an action on it |
+| `DoID(w, r, fn)` | the tenant, `{id}` | 204 once `fn(ctx, tid, id)` succeeds |
+| `Apply(w, r, status, fn)` | the tenant, the JSON body as an `In` | `status` `fn(ctx, tid, in)` |
+| `ApplyID(w, r, status, fn)` | the tenant, `{id}`, the body | `status` `fn(ctx, tid, id, in)` |
+| `Decoded(w, r, status, fn)` | the body (no tenant: a public form, or a service that reads the caller from ctx) | `status` `fn(ctx, in)` |
+| `CallList(w, r, fn)` | the tenant | 200 `{"data": fn(ctx, tid)}` (`List[T]`, `ListOf`: `null` for a nil slice, as the map literals did) |
+| `ListPage(w, r, fn, cursorOf)` | the tenant, `?limit=` and `?cursor=` (`PageAfter`) | 200 one keyset page: `fn` fetches `limit+1` rows after the cursor |
+
+and the pieces for a handler that does more: `TenantAndID`, `PageAfter[C]` (nil on the first page), `DecodeOptional`
+(no body, `Content-Length` 0, leaves the input as it is), and the tails `Reply` (200 or the error), `ReplyStatus` and
+`Done` (204 or the error). The order of the reads is the hand-written handlers' order, so a request wrong in two ways
+meets the same first problem; whatever a module checks between reading and calling goes in `fn`, a function literal
+then. A handler whose order differs (identity's user list reads the page before the tenant, crm's task list refuses an
+API key before the page, checkout's link list hands `List` the bare limit) or that sets something on the response
+before it answers (connect's binding cookie, identity's `NoReplay`) keeps its own body, using the pieces.
+
+At K2 the first half of the modules (billing to notify, alphabetically) use the kit; the code lines of their `http.go`
+(scc) went from 5,848 to 3,948 (billing 534 → 376, books 1,009 → 615, checkout 392 → 287, closer 724 → 535, connect
+769 → 585, crm 976 → 485, edu 145 → 111, identity 366 → 290, live 600 → 355, notify 333 → 309), with every snapshot of
+§3 unchanged.
+

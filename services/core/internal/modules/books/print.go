@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/pdf/mushak"
 )
 
@@ -146,7 +147,7 @@ func (s *service) PrintInvoice(ctx context.Context, tid, id uuid.UUID, lang stri
 // printInvoice is GET /v1/books/invoices/{id}/print?lang=bn|en (books.read): the PDF inline, for the browser's print
 // dialogue; a workspace's tax record, never cached by a shared cache.
 func (m *Module) printInvoice(w http.ResponseWriter, r *http.Request) error {
-	x, err := ids2(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -154,7 +155,7 @@ func (m *Module) printInvoice(w http.ResponseWriter, r *http.Request) error {
 	if lang == "" {
 		lang = mushak.LangEnglish
 	}
-	p, err := m.svc.PrintInvoice(r.Context(), x.tid, x.id, lang)
+	p, err := m.svc.PrintInvoice(r.Context(), tid, id, lang)
 	if err != nil {
 		return err
 	}

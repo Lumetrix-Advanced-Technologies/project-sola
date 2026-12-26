@@ -81,28 +81,20 @@ func (m *Module) listPlatforms(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.Platforms(r.Context(), tid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v, "mode": m.svc.mode()})
+	return httpx.Reply(w, map[string]any{"data": v, "mode": m.svc.mode()}, err)
 }
 
 func (m *Module) listConnections(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	all, err := httpx.QueryBool(r, "include_disconnected", false)
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.List(r.Context(), tid, all)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) ([]Connection, error) {
+		all, err := httpx.QueryBool(r, "include_disconnected", false)
+		if err != nil {
+			return nil, err
+		}
+		return m.svc.List(ctx, tid, all)
+	})
 }
 
+// startConnect sets the binding cookie of the connect request before it answers (consent.go).
 func (m *Module) startConnect(w http.ResponseWriter, r *http.Request) error {
 	tid, err := tenant(r)
 	if err != nil {
@@ -121,67 +113,29 @@ func (m *Module) startConnect(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) getConnection(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.Detail(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, m.svc.Detail)
 }
 
 func (m *Module) patchConnection(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var p SettingsPatch
-	if err := httpx.Decode(r, &p); err != nil {
-		return err
-	}
-	if _, err := m.svc.UpdateSettings(r.Context(), tid, id, p); err != nil {
-		return err
-	}
-	c, err := m.svc.Detail(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.ApplyID(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, p SettingsPatch) (Connection, error) {
+		if _, err := m.svc.UpdateSettings(ctx, tid, id, p); err != nil {
+			return Connection{}, err
+		}
+		return m.svc.Detail(ctx, tid, id)
+	})
 }
 
 func (m *Module) disconnect(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	c, err := m.svc.Disconnect(r.Context(), tid, id, "disconnected by the owner")
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Connection, error) {
+		return m.svc.Disconnect(ctx, tid, id, "disconnected by the owner")
+	})
 }
 
+// pause, syncNow and confirmLink read a body only when one is announced (Content-Length > 0): a chunked body is
+// ignored.
 func (m *Module) pause(paused bool) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, err := tenant(r)
-		if err != nil {
-			return err
-		}
-		id, err := idParam(r)
+		tid, id, err := httpx.TenantAndID(r)
 		if err != nil {
 			return err
 		}
@@ -197,21 +151,14 @@ func (m *Module) pause(paused bool) httpx.HandlerFunc {
 			return err
 		}
 		c, err := m.svc.Detail(r.Context(), tid, id)
-		if err != nil {
-			return err
-		}
-		return httpx.OK(w, c)
+		return httpx.Reply(w, c, err)
 	}
 }
 
 // syncNow queues the streams now ("Sync now"); body {"streams": ["orders","inventory","catalog","payouts","fulfillment","sourcing"],
 // "retry_failed": true}.
 func (m *Module) syncNow(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -226,34 +173,20 @@ func (m *Module) syncNow(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	queued, err := m.svc.Resync(r.Context(), tid, id, in.Streams, in.Full, in.RetryFailed, TriggerManual)
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusAccepted, map[string]any{"queued": queued})
+	return httpx.ReplyStatus(w, http.StatusAccepted, map[string]any{"queued": queued}, err)
 }
 
 func (m *Module) health(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	c, err := m.svc.Detail(r.Context(), tid, id)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, c.Health)
+	return httpx.Reply(w, c.Health, err)
 }
 
 func (m *Module) listRuns(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -289,16 +222,12 @@ func (m *Module) listRuns(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listWebhooks(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	var out []WebhookRow
-	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
+	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
 		// like every other sub-resource: an unknown connection (or another workspace's) is 404, not an empty list
 		if _, err := getConn(r.Context(), tx, id, false); err != nil {
 			return err
@@ -306,18 +235,12 @@ func (m *Module) listWebhooks(w http.ResponseWriter, r *http.Request) error {
 		var err error
 		out, err = listInbox(r.Context(), tx, id, 100)
 		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -328,25 +251,19 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid filter", apperr.Field("status", "invalid", "linked, proposed, unmatched or ignored"))
 	}
 	var out []Link
-	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
+	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
 		if _, err := getConn(r.Context(), tx, id, false); err != nil {
 			return err
 		}
 		var err error
 		out, err = listLinks(r.Context(), tx, id, status, 500)
 		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	})
+	return httpx.Reply(w, httpx.ListOf(out), err)
 }
 
 func (m *Module) publish(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -376,31 +293,11 @@ func (m *Module) publish(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) patchLink(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var p LinkPatch
-	if err := httpx.Decode(r, &p); err != nil {
-		return err
-	}
-	l, err := m.svc.UpdateLink(r.Context(), tid, id, p)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.UpdateLink)
 }
 
 func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -413,26 +310,13 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	l, err := m.svc.ConfirmLink(r.Context(), tid, id, in.ProductID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.Reply(w, l, err)
 }
 
 func (m *Module) rejectLink(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	l, err := m.svc.UpdateLink(r.Context(), tid, id, LinkPatch{Unlink: true})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, l)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Link, error) {
+		return m.svc.UpdateLink(ctx, tid, id, LinkPatch{Unlink: true})
+	})
 }
 
 func optUUID(r *http.Request, name string) (*uuid.UUID, error) { return httpx.QueryUUID(r, name) }
@@ -471,8 +355,7 @@ func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
 	}
 	q.Limit = limit + 1
 	var out []OrderLink
-	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
+	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) (err error) {
 		out, err = queryOrderLinks(r.Context(), tx, q)
 		return err
 	}); err != nil {
@@ -482,124 +365,70 @@ func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listPayouts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	cid, err := optUUID(r, "connection_id")
-	if err != nil {
-		return err
-	}
-	var out []Payout
-	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = listPayouts(r.Context(), tx, cid, 100)
-		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) (out []Payout, err error) {
+		cid, err := optUUID(r, "connection_id")
+		if err != nil {
+			return nil, err
+		}
+		err = m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) (err error) {
+			out, err = listPayouts(ctx, tx, cid, 100)
+			return err
+		})
+		return out, err
+	})
 }
 
 func (m *Module) getPayout(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var p Payout
-	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		if p, err = getPayout(r.Context(), tx, id); err != nil {
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (p Payout, err error) {
+		err = m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+			if p, err = getPayout(ctx, tx, id); err != nil {
+				return err
+			}
+			p.Lines, err = payoutLines(ctx, tx, id)
 			return err
-		}
-		p.Lines, err = payoutLines(r.Context(), tx, id)
-		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, p)
+		})
+		return p, err
+	})
 }
 
 func (m *Module) clearing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	cid, err := optUUID(r, "connection_id")
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.Clearing(r.Context(), tid, cid)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": v})
+	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) ([]ClearingView, error) {
+		cid, err := optUUID(r, "connection_id")
+		if err != nil {
+			return nil, err
+		}
+		return m.svc.Clearing(ctx, tid, cid)
+	})
 }
 
 func (m *Module) settleClearing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var in SettleInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	res, err := m.svc.SettleClearing(r.Context(), tid, id, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, res)
+	return httpx.ApplyID(w, r, http.StatusOK, m.svc.SettleClearing)
 }
 
 func (m *Module) listAlerts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	status := r.URL.Query().Get("status")
-	if status != "" && status != "open" && status != "resolved" {
-		return apperr.Invalid("invalid filter", apperr.Field("status", "invalid", "open or resolved"))
-	}
-	var out []Alert
-	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		out, err = listAlerts(r.Context(), tx, status, 100)
-		return err
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": out})
+	return httpx.CallList(w, r, func(ctx context.Context, tid uuid.UUID) (out []Alert, err error) {
+		status := r.URL.Query().Get("status")
+		if status != "" && status != "open" && status != "resolved" {
+			return nil, apperr.Invalid("invalid filter", apperr.Field("status", "invalid", "open or resolved"))
+		}
+		err = m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) (err error) {
+			out, err = listAlerts(ctx, tx, status, 100)
+			return err
+		})
+		return out, err
+	})
 }
 
 func (m *Module) resolveAlert(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	var a Alert
-	if err := m.svc.d.DB.InTenantTx(r.Context(), tid, func(tx pgx.Tx) error {
-		var err error
-		if a, err = resolveAlert(r.Context(), tx, id, audit.ActorFrom(r.Context()).String(), m.svc.now()); err != nil {
-			return err
-		}
-		return m.svc.audit(r.Context(), tx, "connect.alert.resolved", "connect.oversell_alert", id.String(), nil, a)
-	}); err != nil {
-		return err
-	}
-	return httpx.OK(w, a)
+	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (a Alert, err error) {
+		err = m.svc.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+			if a, err = resolveAlert(ctx, tx, id, audit.ActorFrom(ctx).String(), m.svc.now()); err != nil {
+				return err
+			}
+			return m.svc.audit(ctx, tx, "connect.alert.resolved", "connect.oversell_alert", id.String(), nil, a)
+		})
+		return a, err
+	})
 }
 
 // simulate drives a simulated connection (simulator mode only): body {"action": "order" | "status" | "refund" |
@@ -619,11 +448,7 @@ func (m *Module) simulate(w http.ResponseWriter, r *http.Request) error {
 	if !s.d.Integr.Simulated() {
 		return apperr.NotFound("route", nil)
 	}
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -775,10 +600,7 @@ func (m *Module) searchOffers(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("query required", apperr.Field("q", "required", "what to search for"))
 	}
 	page, err := p.SearchOffers(r.Context(), commerce.OfferQuery{Text: q, Limit: 10})
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"data": page.Items})
+	return httpx.Reply(w, httpx.ListOf(page.Items), err)
 }
 
 // importOffer creates an owletly product from a supplier offer (body {"offer_id", "sku", "price_minor"}): the owner
@@ -825,10 +647,7 @@ func (m *Module) importOffer(w http.ResponseWriter, r *http.Request) error {
 		Description: cleanText(off.Description, 2000), Images: imgs, BasePrice: priceIn(in.PriceMinor, in.Currency),
 		Attributes: map[string]string{"supplier": cleanText(off.Supplier, 80), "supplier_offer": off.ExternalID,
 			"supplier_cost": off.Price.Format(), "source": c.Platform}})
-	if err != nil {
-		return err
-	}
-	return httpx.Created(w, map[string]any{"product": prod, "offer": off})
+	return httpx.ReplyStatus(w, http.StatusCreated, map[string]any{"product": prod, "offer": off}, err)
 }
 
 var _ = qty.Int

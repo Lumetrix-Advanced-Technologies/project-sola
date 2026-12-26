@@ -64,10 +64,7 @@ func (m *Module) getPreferences(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.preferencesView(r.Context(), p.TenantID, p.UserID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) putPreferences(w http.ResponseWriter, r *http.Request) error {
@@ -80,10 +77,7 @@ func (m *Module) putPreferences(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.updatePreferences(r.Context(), p.TenantID, p.UserID, in)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) startPhone(w http.ResponseWriter, r *http.Request) error {
@@ -99,10 +93,7 @@ func (m *Module) startPhone(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.startPhoneVerification(r.Context(), p.TenantID, p.UserID, in.Phone, in.Locale)
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusAccepted, out)
+	return httpx.ReplyStatus(w, http.StatusAccepted, out, err)
 }
 
 func (m *Module) verifyPhone(w http.ResponseWriter, r *http.Request) error {
@@ -117,10 +108,7 @@ func (m *Module) verifyPhone(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.verifyPhone(r.Context(), p.TenantID, p.UserID, strings.TrimSpace(in.Code))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 func (m *Module) removePhone(w http.ResponseWriter, r *http.Request) error {
@@ -129,10 +117,7 @@ func (m *Module) removePhone(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	v, err := m.svc.removePhone(r.Context(), p.TenantID, p.UserID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, v)
+	return httpx.Reply(w, v, err)
 }
 
 // listMessages is the workspace's delivery log (newest first).
@@ -189,10 +174,7 @@ func (m *Module) feedbackSeen(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	n, err := m.svc.markFeedbackSeen(r.Context(), tenantPtr(p.TenantID), p.UserID)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, map[string]any{"seen": n})
+	return httpx.Reply(w, map[string]any{"seen": n}, err)
 }
 
 func (m *Module) listMyFeedback(w http.ResponseWriter, r *http.Request) error {
@@ -205,10 +187,7 @@ func (m *Module) listMyFeedback(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	out, err := m.svc.myFeedback(r.Context(), p, limit, cursor)
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, out)
+	return httpx.Reply(w, out, err)
 }
 
 func (m *Module) putScreenshot(w http.ResponseWriter, r *http.Request) error {
@@ -226,10 +205,7 @@ func (m *Module) putScreenshot(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return apperr.BadRequest("invalid_body", "could not read the image")
 	}
-	if err := m.svc.attachScreenshot(r.Context(), p, id, data); err != nil {
-		return err
-	}
-	return httpx.NoContent(w)
+	return httpx.Done(w, m.svc.attachScreenshot(r.Context(), p, id, data))
 }
 
 func (m *Module) getScreenshot(w http.ResponseWriter, r *http.Request) error {

@@ -98,6 +98,7 @@ func typeCheckModule() ([]*sourcePkg, error) {
 		sp := &sourcePkg{path: p.ImportPath, info: &types.Info{
 			Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{},
 			Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+			Instances: map[*ast.Ident]types.Instance{}, // substFor binds a generic callee's type parameters from these
 		}}
 		for _, name := range p.GoFiles {
 			f, err := parser.ParseFile(fset, filepath.Join(p.Dir, name), nil, parser.SkipObjectResolution)
@@ -796,6 +797,33 @@ func enumValues(t types.Type) ([]string, bool) {
 	return uniqSorted(vals), len(vals) > 0
 }
 
+// boundTypeParam reports whether e, not a parameter of fc, has a type parameter's type that the call being followed
+// binds to a type that is not an interface: the result httpx.Call gets from its fn and the body httpx.Apply decodes
+// are shaped by the call's type argument (K2). A parameter is still followed into the caller's argument, so a map
+// literal handed to httpx.Reply keeps its keys.
+func (fc *funcCtx) boundTypeParam(e ast.Expr, t types.Type) bool {
+	tp, ok := types.Unalias(t).(*types.TypeParam)
+	if !ok {
+		return false
+	}
+	if id, isID := e.(*ast.Ident); isID && isParam(fc, fc.pkg.info.Uses[id]) {
+		return false
+	}
+	for env := fc.subst; env != nil; env = env.parent {
+		a, found := env.m[tp]
+		if !found {
+			continue
+		}
+		if next, isTP := types.Unalias(a).(*types.TypeParam); isTP { // the caller's own type parameter: its caller binds it
+			tp = next
+			continue
+		}
+		_, isIface := a.Underlying().(*types.Interface)
+		return !isIface
+	}
+	return false
+}
+
 // payload resolves a payload argument.
 func (fc *funcCtx) payload(e ast.Expr, depth int) resolved {
 	e = ast.Unparen(e)
@@ -810,7 +838,7 @@ func (fc *funcCtx) payload(e ast.Expr, depth int) resolved {
 	if b, ok := t.(*types.Basic); ok && b.Kind() == types.UntypedNil {
 		return resolved{vals: []string{"{}"}, param: -1, ok: true} // events.New writes {} for nil
 	}
-	if _, isIface := t.Underlying().(*types.Interface); !isIface {
+	if _, isIface := t.Underlying().(*types.Interface); !isIface || fc.boundTypeParam(e, t) {
 		return resolved{vals: []string{fc.exprShape(e)}, param: -1, ok: true}
 	}
 	if depth > 4 {

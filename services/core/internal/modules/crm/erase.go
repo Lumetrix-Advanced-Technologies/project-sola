@@ -181,23 +181,14 @@ func (s *service) eraseBlockers(ctx context.Context, tenantID, id uuid.UUID) ([]
 
 // eraseContact is POST /v1/crm/contacts/{id}/erase.
 func (m *Module) eraseContact(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := pathID(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
 	var in EraseContactInput
-	if r.ContentLength != 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	out, err := m.svc.EraseContact(r.Context(), tid, id, in)
-	if err != nil {
+	if err := httpx.DecodeOptional(r, &in); err != nil {
 		return err
 	}
-	return httpx.OK(w, out)
+	out, err := m.svc.EraseContact(r.Context(), tid, id, in)
+	return httpx.Reply(w, out, err)
 }
