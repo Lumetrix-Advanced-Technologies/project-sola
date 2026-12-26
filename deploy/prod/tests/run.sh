@@ -485,7 +485,8 @@ test_voice_compose_config() {
   "$gen" --env-file "$f" --domain owletly.com >/dev/null
   if out="$(OWLETLY_ENV_FILE="$f" "$prod/compose.sh" voice config 2>&1)"; then echo "the voice slot started without its secrets"; return 1; fi
   # gen-secrets makes the ARI password (BUG-1510); the gateway's platform credentials are the operator's to set
-  want_all "$out" 'OWLETLY_VOICE_GATEWAY_API_KEY' || return 1
+  # compose names only the first missing required variable, in no fixed order (a CI flake, 2026-12-26): either is it
+  grep -qE 'OWLETLY_VOICE_GATEWAY_(API_KEY|WEBHOOK_SECRET)' <<<"$out" || { echo "no missing gateway credential named: $out"; return 1; }
   [[ "$(get OWLETLY_VOICE_ARI_PASSWORD "$f")" =~ ^[0-9a-f]{64}$ ]] || { echo "gen-secrets made no ARI password"; return 1; }
   set_kv OWLETLY_VOICE_GATEWAY_URL http://voice-gateway:8070 "$f"
   set_kv OWLETLY_VOICE_GATEWAY_API_KEY "$(openssl rand -hex 32)" "$f"

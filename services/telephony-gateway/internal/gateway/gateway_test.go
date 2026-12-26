@@ -426,6 +426,16 @@ func TestRestartRecoveryAndRetention(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("record mode %v", info.Mode().Perm())
 	}
+	// the hook server has the cut call's result once final returns, but the gateway marks it delivered only after the
+	// answer comes back: wait for that mark, or the purge may run first and keep the record (a CI flake, 2026-12-26)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if r, _ := store.get("ovc-cut"); r.Webhook.DeliveredAt != nil || r.Webhook.GaveUp {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the cut call's result was never marked delivered")
+		}
+	}
 	h2.setNow(h2.clock().Add(8 * 24 * time.Hour))
 	if n := store.purge(); n != 2 {
 		t.Fatalf("purged %d", n)

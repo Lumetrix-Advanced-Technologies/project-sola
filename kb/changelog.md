@@ -11,6 +11,12 @@ move the entries under a dated version heading. Dates are Asia/Dhaka calendar da
 
 Changes after the Genesis v0.1 build milestone (2026-12-01):
 
+### Fixed (2026-12-26)
+
+* (brain, ci) `make lock-check` resolves at the cutoff `requirements.lock` records on its first line, so a dependency's
+  new release no longer fails every pull request; the weekly `brain-lock-refresh` workflow moves the cutoff and opens a
+  pull request ([BUG-1523](logbook/bugs.md#bug-1523), [deploy](runbooks/deploy.md) §8.1).
+
 ### Added
 
 * (adr) [ADR-0021](adr/0021-payment-providers.md) (market-based payment rails, `payments` and `billing`) was proposed and **accepted on 2026-12-01** and is built:
