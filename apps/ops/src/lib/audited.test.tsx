@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { createClient } from '@owletly/sdk'
 import { OwletlyProvider } from '@owletly/sdk/react'
 import { AccessReasonProvider } from './access'
-import type { OrderLinkFilter } from './connectReads'
+import type { OrderLinkFilter } from './connectRuns'
 import { useConnectionDetail, useOrderLinks, useTenantMeta } from '../pages/connect/data'
 
 /**

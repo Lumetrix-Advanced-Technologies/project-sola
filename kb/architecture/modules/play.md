@@ -72,7 +72,7 @@ terms are frozen (`prize_locked`); weight, stock, labels, colour and `active` st
 value% of max(`assumed_order_value_minor`, `min_order_minor`) capped by `max_discount_minor`; amount_off = value;
 free_delivery = `assumed_delivery_cost_minor`; gift_product = value; nothing = 0.
 
-**Selection** (`DrawPrize` in `domain.go`, one code path for plays and the simulation):
+**Selection** (`DrawPrize` in `draw.go`, one code path for plays and the simulation):
 
 1. Candidates = active prizes with weight > 0, stock left (`awarded_count < max_awards`) and expected cost ≤ the
    campaign budget remaining and ≤ the tenant's daily budget remaining (cost 0 always fits). Excluded prizes are

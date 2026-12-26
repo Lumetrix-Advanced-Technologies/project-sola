@@ -1,0 +1,49 @@
+# The code budgets (kb/architecture/compaction.md §10, ADR-0033, D-1695), checked by scripts/compaction/budget.sh in CI
+# (ci.yml, job compaction). Set at batch K6 (2026-12-26). Lower a budget when code is deleted; raising one is a
+# reviewed change of this file, with the reason in the commit.
+#
+# loc AREA... CODE    scc's Code column of the area as measure.sh prints it; it fails above CODE plus the margin
+# margin PERCENT      the room an area has above its budget before the check fails
+# file-lines MAX      no hand-written Go, TypeScript, JavaScript or Python file is longer than MAX lines
+# knip KIND MAX       knip's count of KIND (exports, types, files, unlisted, dependencies, devDependencies)
+# jscpd LANG MAX      jscpd's clones per language (ts: TypeScript and TSX; go; py), tests included
+
+margin 2
+
+loc go core 225862
+loc go core tests 141870
+loc go telephony-gateway 2859
+loc go telephony-gateway tests 2108
+loc ts apps/console 83242
+loc ts apps/console tests 17235
+loc ts apps/ops 27117
+loc ts apps/ops tests 6884
+loc ts packages/sdk 4727
+loc ts packages/sdk tests 3230
+loc ts apps/checkout 6302
+loc ts apps/checkout tests 2155
+loc ts packages/ui 6255
+loc ts packages/ui tests 2846
+loc ts apps/demo 4502
+loc ts apps/demo tests 1925
+loc ts apps/site 1568
+loc ts apps/site tests 827
+loc py brain 12873
+loc py brain tests 6218
+
+file-lines 800
+
+# knip at K6: no unused export or type. The 12 files are entry points knip does not know (deploy's k6 load scripts and
+# its eslint config, the status page's stylesheet, the n8n app's index.js, the site's entry.ts); the 23 unlisted
+# dependencies are lucide-react in 16 of checkout's files, @owletly/demo in the main.tsx of console, ops and checkout,
+# n8n-workflow in the n8n app's 3 files and zapier-platform-core in the Zapier app (compaction.md §6, §10)
+knip exports 0
+knip types 0
+knip files 12
+knip unlisted 23
+knip dependencies 0
+knip devDependencies 0
+
+jscpd ts 225
+jscpd go 916
+jscpd py 6

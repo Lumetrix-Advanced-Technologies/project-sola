@@ -1,6 +1,7 @@
 import { formatDateTime, formatMoney } from '@owletly/ui'
 import { canvasRasterizer, kickBytes, receiptBytes } from '../lib/escpos'
-import { usePosCopy, type PosCopy } from '../lib/i18n'
+import { usePosCopy } from '../lib/i18n'
+import { type PosCopy } from '../lib/copyEn'
 import { columnsFor, printerLink, printerSettings, sendToPrinter } from '../lib/printer'
 import type { LocalReceipt } from '../lib/receipt'
 import { rateLabel } from '../lib/pricing'

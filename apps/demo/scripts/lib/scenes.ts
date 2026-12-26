@@ -26,7 +26,7 @@
  */
 import { createHmac, randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { settled, timeboxed } from './crawl.ts'
+import { settled, timeboxed } from './capture'
 
 /** The simulated Meta app's webhook secret (channel.SimulatorAppSecret): public, accepted only in dev simulator mode. */
 const SIMULATOR_APP_SECRET = 'owletly-simulator-meta-app-secret'

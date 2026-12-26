@@ -37,6 +37,7 @@ const (
 	PermEduManage = "ops.edu.manage"
 )
 
+//nolint:dupl // a route table: alike to the other route tables in shape only
 func (m *Module) eduRoutes(r chi.Router) {
 	h, req := httpx.H, httpx.Require
 	r.With(req(PermEduRead)).Get("/edu/courses", h(m.eduListCourses))

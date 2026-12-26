@@ -29,24 +29,7 @@ func TestBUG1084PartialCODCollectionIsCountedOnce(t *testing.T) {
 	ctx := context.Background()
 	orders := ports.MustGet[contracts.Orders](h.env.Deps.Ports)
 	od := ports.MustGet[contracts.OrderDelivery](h.env.Deps.Ports)
-	dispatched := func(phone string) contracts.OrderSnapshot {
-		t.Helper()
-		o, err := orders.CreateOrder(ctx, h.env.Tenant, contracts.CreateOrderInput{Channel: contracts.ChannelMessenger,
-			Customer:        contracts.Customer{Name: "Nusrat Jahan", Phone: phone},
-			ShippingAddress: contracts.Address{Line1: "House 12, Road 7", District: "Dhaka"},
-			Lines:           []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1)}}, Submit: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "advance:" + uuid.NewString(),
-			Kind: contracts.OrderPaymentAdvance, Method: "bkash", Amount: money.BDT(12000), ReceivedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
-		if o, err = orders.Transition(ctx, h.env.Tenant, o.ID, contracts.StatusDispatched, "shield: parcel with steadfast"); err != nil {
-			t.Fatal(err)
-		}
-		return o
-	}
+	dispatched := func(phone string) contracts.OrderSnapshot { return dispatchedCODOrder(t, h, orders, phone) }
 	codEcho := func(o contracts.OrderSnapshot, paymentID uuid.UUID, amount int64) {
 		t.Helper()
 		h.publishAt(t, "books.payment.recorded", time.Now().UTC(), map[string]any{"payment_id": paymentID, "direction": "inbound",
@@ -105,24 +88,7 @@ func TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn(t *tes
 	ctx := context.Background()
 	orders := ports.MustGet[contracts.Orders](h.env.Deps.Ports)
 	od := ports.MustGet[contracts.OrderDelivery](h.env.Deps.Ports)
-	dispatched := func(phone string) contracts.OrderSnapshot {
-		t.Helper()
-		o, err := orders.CreateOrder(ctx, h.env.Tenant, contracts.CreateOrderInput{Channel: contracts.ChannelMessenger,
-			Customer:        contracts.Customer{Name: "Nusrat Jahan", Phone: phone},
-			ShippingAddress: contracts.Address{Line1: "House 12, Road 7", District: "Dhaka"},
-			Lines:           []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1)}}, Submit: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "advance:" + uuid.NewString(),
-			Kind: contracts.OrderPaymentAdvance, Method: "bkash", Amount: money.BDT(12000), ReceivedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
-		if o, err = orders.Transition(ctx, h.env.Tenant, o.ID, contracts.StatusDispatched, "shield: parcel with steadfast"); err != nil {
-			t.Fatal(err)
-		}
-		return o
-	}
+	dispatched := func(phone string) contracts.OrderSnapshot { return dispatchedCODOrder(t, h, orders, phone) }
 	booksEcho := func(o contracts.OrderSnapshot, direction string, amount int64) {
 		t.Helper()
 		h.publishAt(t, "books.payment.recorded", time.Now().UTC(), map[string]any{"payment_id": uuid.New(), "direction": direction,
@@ -194,4 +160,25 @@ func TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn(t *tes
 	if snap, err := orders.GetOrder(ctx, h.env.Tenant, partial.ID); err != nil || snap.Totals.Due.Minor != 45000 {
 		t.Fatalf("snapshot after 0010: %v, due %d", err, snap.Totals.Due.Minor)
 	}
+}
+
+// dispatchedCODOrder places a submitted Messenger order of one panjabi with a 120 advance (bKash) and dispatches it.
+func dispatchedCODOrder(t *testing.T, h *harness, orders contracts.Orders, phone string) contracts.OrderSnapshot {
+	t.Helper()
+	ctx := context.Background()
+	o, err := orders.CreateOrder(ctx, h.env.Tenant, contracts.CreateOrderInput{Channel: contracts.ChannelMessenger,
+		Customer:        contracts.Customer{Name: "Nusrat Jahan", Phone: phone},
+		ShippingAddress: contracts.Address{Line1: "House 12, Road 7", District: "Dhaka"},
+		Lines:           []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1)}}, Submit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "advance:" + uuid.NewString(),
+		Kind: contracts.OrderPaymentAdvance, Method: "bkash", Amount: money.BDT(12000), ReceivedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if o, err = orders.Transition(ctx, h.env.Tenant, o.ID, contracts.StatusDispatched, "shield: parcel with steadfast"); err != nil {
+		t.Fatal(err)
+	}
+	return o
 }

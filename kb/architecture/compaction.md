@@ -1,14 +1,19 @@
 # Compaction — the line-of-code reduction without a change in behaviour
 
-> Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline) · Decision: D-1695
-> (the founder, 2026-12-22) · Branch: `feat/compaction`, stacked on `feat/beta-ai` (every beta feature, phases 1-5) ·
-> Proof: `services/core/internal/modules/all/apishape_test.go`, `apishape_source_test.go`, `apishape_events_test.go`,
-> `apishape_http_test.go`, `apishape_errors_test.go`, `apishape_config_test.go`, `apishape_answers_integration_test.go`
-> and `testdata/apishape/`; `packages/sdk/scripts/api-surface.ts`, `packages/sdk/api-surface.txt`,
-> `packages/ui/api-surface.txt` and the two `src/api-surface.test.ts`; `packages/sdk/scripts/api-requests.ts`,
-> `packages/sdk/api-requests.txt` and `src/api-requests.test.ts`; `services/brain/tests/test_api_shape.py` and
-> `tests/data/api_shape.json`; `services/telephony-gateway/internal/gateway/apishape_test.go` and `testdata/apishape.txt`
-> · Measuring: `scripts/compaction/measure.sh`, `scripts/compaction/finders.sh`, `knip.json`, `.jscpd.json`
+> Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline); K6 (the splits, the
+> guards and the result, §10 and §11) 2026-12-26 · Decision: D-1695 (the founder, 2026-12-22),
+> [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on `feat/beta-ai` (every
+> beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`, `apishape_source_test.go`
+> (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6), `apishape_events_test.go`,
+> `apishape_http_test.go` (with `apishape_handlers_test.go`), `apishape_errors_test.go`, `apishape_config_test.go`,
+> `apishape_answers_integration_test.go` and `testdata/apishape/`; `packages/sdk/scripts/api-surface.ts`,
+> `packages/sdk/api-surface.txt`, `packages/ui/api-surface.txt` and the two `src/api-surface.test.ts`;
+> `packages/sdk/scripts/api-requests.ts`, `packages/sdk/api-requests.txt` and `src/api-requests.test.ts`;
+> `services/brain/tests/test_api_shape.py` and `tests/data/api_shape.json`;
+> `services/telephony-gateway/internal/gateway/apishape_test.go` and `testdata/apishape.txt` · Measuring:
+> `scripts/compaction/measure.sh`, `scripts/compaction/finders.sh`, `knip.json`, `.jscpd.json` · Guards (K6):
+> `scripts/compaction/budget.sh`, `scripts/compaction/budget.txt`, `.golangci.yml`, `.github/workflows/ci.yml` (job
+> `compaction`, the Go jobs' lint steps)
 
 ## 1. The goal
 
@@ -307,7 +312,8 @@ count), per area:
 | Excluded everywhere | generated files (`*.generated.ts`, and every future generated path, §1), `testdata/`, the snapshots (`api-surface.txt`, `api-requests.txt`) |
 
 `scripts/compaction/measure.sh` prints every area (files, lines, code) in this way; every batch runs it before and
-after. For one area by hand, for example the Go code outside the tests:
+after. Since K6, `scripts/compaction/budget.sh` checks the same figures against the budgets of
+`scripts/compaction/budget.txt` in CI (§10.5). For one area by hand, for example the Go code outside the tests:
 
 ```bash
 git ls-files -co --exclude-standard -- services/core | grep '\.go$' | grep -v '_test\.go$' \
@@ -371,6 +377,8 @@ For comparison, the figures of 2026-12-22 at `dev` `5ceae12` (the founder's brie
 | jscpd, Python | 6 clones, 65 lines | |
 | ruff | 0 | `ruff check .` passes |
 | vulture | 47 at the default 60 % confidence (`src tests`), 0 at 80 % | |
+
+The counts after K6 are in §11; §10.5 says what jscpd's limit of 1,000 lines per file left out of these.
 
 ## 7. The repeated shapes
 
@@ -661,3 +669,161 @@ Every web workspace typechecks and its tests pass; five fixtures in three consol
 member `PayProvider` never had. Code lines (`measure.sh`): `packages/sdk` 12,966 → 4,727; Go core outside the tests
 223,137 → 224,518 (`cmd/gen-sdk` 1,199, the aliases and their comments the rest); its tests 141,334 → 141,540
 (`cmd/gen-sdk/gen_test.go`); every API-shape snapshot of §3 unchanged.
+
+## 10. The splits and the guards (K6)
+
+### 10.1 No hand-written file over 800 lines
+
+At the start of K6, 122 hand-written files were longer than 800 lines: 99 Go, 17 TypeScript, 6 Python, 29 of them
+tests; the longest `integrations/payment/simulator.go` (2,302), `modules/stock/service_inventory.go` (2,254) and
+`integrations/commerce/shopify.go` (2,018). Each is split along its own seams, nearly always the section comments it
+already had, into 192 new files (158 Go, 24 TypeScript, 10 Python). The longest hand-written file is now 800 lines
+(`e2e/card_contingency_test.go`: one 789-line scenario); the data and generated files have no exemption to use. Shell
+is not in the rule (`deploy/prod/tests/run.sh` is 3,219 lines).
+
+| Kind | How it was split | For example |
+|---|---|---|
+| Go | Top-level declarations moved as text, comments and all, by line ranges at the file's section comments; the imports each file no longer uses dropped; `gofmt`. One package, so nothing outside it sees a difference; no declaration renamed or changed | `shopify.go` → `shopify_auth.go`, `shopify_catalog.go`, `shopify_orders.go`, `shopify_webhooks.go`; stock's `service_inventory.go` → `service_operations.go`, `service_moves.go`, `service_reservations.go`, `service_commit.go`; checkout's `public.go` → `public_types.go`, `public_view.go`, `public_quote.go`, `public_submit.go`; a test file into the scenarios it holds (`tokens_integration_test.go` → `tokens_api_integration_test.go`, `tokens_plans_integration_test.go`) |
+| TypeScript | The same, with `export` added only to what the rest or another file uses; every importer of a moved export imports it from its new file (no re-export facades); a page's sections into a folder beside it | ops `RevenuePage.tsx` → `pages/revenue/TotalBand.tsx`, `Holders.tsx`; `lib/connectReads.ts` → `connectJson.ts`, `connectConnections.ts`, `connectRuns.ts`; `SchemaForm.tsx` → `SchemaNodes.tsx`; the POS copy into `copyEn.ts` and `copyBn.ts` |
+| Python | Sibling modules; each importer imports a name from the module that defines it; a name a test monkeypatches stays in the module the test patches (`scorecard.vet_model_text`), a lazy import inside a function follows the name (`speech_set` reads `synth_world`) | `reply.py` → `reply_facts.py`, `reply_templates.py`, `guardrail.py`, `prompting.py` (`reply.py` keeps the LLM path and the quality checks); `synth.py` → `synth_world.py`; `scorecard.py` → `scorecard_understand.py`, `scorecard_markdown.py`; `speech_eval.py` → `speech_set.py`; `tests/test_reply.py` → `test_reply_quality.py` |
+
+`kb/product/tools/prd_docx.py` (the Word edition of PRD v2) keeps the Markdown parsing and the build, and
+`prd_docx_word.py` the Word side. python-docx is not installed here, so the split is proven by running both versions
+against a recording stand-in for python-docx over `prd-v2.md`: the 34,555 calls into it are the same, argument for
+argument.
+
+The tests moved with the code they test, their helpers beside them; no test was deleted or weakened. The test fixtures
+the split test files share live in a test directory (`apps/ops/src/test/connectFixtures.tsx`,
+`apps/console/src/modules/connect/test/pagesFixtures.ts`), so they count with the tests (§4). One test changed what it
+reads, not what it asserts: the demo's recorder check (`apps/demo/scripts/lib/quotes.test.ts`) reads the checkout form's
+source as `CheckoutForm.tsx` and the `CheckoutParts.tsx` its line rows and payment choices moved to.
+
+### 10.2 The proof
+
+Every snapshot of §3 is the same after K6: `TestAPIShape` (the nine files), `TestAPIShapeAnswers`, `TestSeedData`, the
+SDK's surface and requests, the UI kit's surface, the brain's `api_shape.json` and the gateway's `apishape.txt`. The
+snapshot finds every handler by name wherever its file now is, and the source tests that read a file by name
+(`ops/privacy_retention_test.go`'s retention constants, the demo's recorder check) still find what they look for. Every
+suite passes: `golock.sh test -p 2 -count=1 ./...` (with the test database), console 978 tests, ops 410, checkout 185,
+UI 184, SDK 177, demo 162, site 54, the brain's 949 (`pytest`), `ruff check` and `ruff format --check`, `npm run lint`,
+every workspace's `typecheck`, the KB consistency tests.
+
+### 10.3 Clones merged on the way
+
+golangci-lint's `dupl` (§10.5) found four clones of 150 tokens or more. Three are merged: shield's lists of calls and of
+advance payments build the same filtered, keyset-paged query (`filteredList` in `shield/store.go`; the SQL text is the
+same), two bKash test harnesses of payments (`newBkashTestHarness` in `bkash_refund_lost_test.go`) and sales' dispatched
+COD order of two tests (`dispatchedCODOrder`). The fourth, two of ops' route tables, is alike in shape only and carries
+a `//nolint:dupl` that says so. In ops, `lib/connect.ts` held a private copy of the nine defensive JSON readers of
+`lib/connectReads.ts`: both read them from `lib/connectJson.ts` now.
+
+### 10.4 The KB
+
+Where a document named the file a moved declaration lived in, it names the new one: the codebase tour's pointers and
+its check script (`onboarding/codebase-tour.md` §5: checkout's `Submit` and `place` in `public_submit.go`, sales'
+`confirmTx`, `reserve` and `autoApprove` in `confirm.go`), the retention schedule (shield's `eraseContact` and the history
+cache in `store_reports.go`, the jobs' `Prune` in `jobs_ops.go`), the event catalogue (`TokenBucketEvent` and
+`TokenBalanceEvent` in `tokens_grants.go`), Meta's window rule (`OutboundRule` in closer's `window.go`), play's draw
+(`DrawPrize` in `draw.go`), ADR-0021's Stripe webhook test (`stripe_webhook_test.go`), the e2e runbook's helpers, the
+demo runbook and README (`capture.ts`, `records.ts`), connect's test list, the AI-models runbook and the brain's README
+(`guardrail.py`).
+
+### 10.5 The guards
+
+[ADR-0033](../adr/0033-compaction-and-code-budgets.md) decides them; CI runs them on every pull request and push.
+
+| Guard | Where | Set at K6 |
+|---|---|---|
+| Code budget per area | `scripts/compaction/budget.sh loc` against `budget.txt`: scc's code lines of every area `measure.sh` prints (§4), each with and without its tests | the figures of §11; an area fails above its budget plus 2 %, and an area without a budget fails |
+| File length | `budget.sh files`: every Go, TypeScript, JavaScript and Python file git tracks or would track, generated files, `testdata` and `tests/data` aside | 800 lines |
+| knip | `budget.sh knip` (`knip.json`) | exports 0, types 0, files 12, unlisted 23, dependencies 0, devDependencies 0 (the files and unlisted imports are entry points and imports knip does not see; `budget.txt` lists them) |
+| jscpd | `budget.sh jscpd` (`.jscpd.json`, per language as `finders.sh` counts) | TypeScript and TSX 225 clones, Go 916, Python 6 |
+| golangci-lint | `/.golangci.yml`, the Go and voice jobs | `dupl` 150 tokens (its default); `gocyclo` over 128 outside the tests (the most complex function, billing's `PricingSettings.validate`, is 128; 154 functions outside the tests are over the default of 30) |
+| unused | `staticcheck -checks U1000` in the Go and voice jobs | 0 in both Go modules |
+| The generated SDK | `go run ./cmd/gen-sdk -check` and `TestGeneratedSDKIsCurrent` (K4, §9) | current |
+
+```bash
+scripts/compaction/budget.sh                     # all four checks (loc, files, knip, jscpd); any of them by name
+BUDGETS=/tmp/budget.txt scripts/compaction/budget.sh loc   # try a changed budget file
+cd services/core && go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run ./...
+cd services/core && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000 ./...
+```
+
+A budget goes down with the code: the batch that deletes lines lowers its area's budget in the same change. Raising a
+budget, the file limit or a threshold is a reviewed change of `budget.txt` or `.golangci.yml` with its reason.
+
+Two findings about the tools themselves:
+
+* `unused` is not run through golangci-lint: version 1.64.8 (the one installed here, and the last of v1) reads the
+  export data of packages built by Go 1.27 as missing, so every linter that needs types fails on every import
+  (`undefined: pgx`). `dupl` and `gocyclo` read syntax only and run; `unused` runs as staticcheck's U1000, the analyser
+  golangci-lint wraps.
+* jscpd leaves out files of more than 1,000 lines (its `maxLines`). Before K6 that was 57 files (47 Go): the counts of
+  §6 and §8.6 did not see their clones. Counted without the limit, the tree before K6 had 914 Go clones and 227 in
+  TypeScript; after K6, with every file under 800 lines, 916 and 225. The budget is the second pair: from now on the
+  limit leaves nothing out.
+
+### 10.6 The numbers of K6
+
+Code lines (`measure.sh`) before and after K6. Each split repeats the package clause and the imports in every new
+file; that is all of the growth:
+
+| Area | Before K6 | After K6 | Tests before | Tests after |
+|---|---|---|---|---|
+| Go `services/core` | 224,518 | 225,862 | 141,540 | 141,870 |
+| Go `services/telephony-gateway` | 2,859 | 2,859 | 2,108 | 2,108 |
+| TS `apps/console` | 83,149 | 83,242 | 17,217 | 17,235 |
+| TS `apps/ops` | 26,971 | 27,117 | 6,824 | 6,884 |
+| TS `packages/sdk` | 4,727 | 4,727 | 3,230 | 3,230 |
+| TS `apps/checkout` | 6,284 | 6,302 | 2,155 | 2,155 |
+| TS `packages/ui` | 6,241 | 6,255 | 2,845 | 2,846 |
+| TS `apps/demo` | 4,465 | 4,502 | 1,923 | 1,925 |
+| TS `apps/site` | 1,568 | 1,568 | 827 | 827 |
+| Python `services/brain` | 12,886 | 12,873 | 6,230 | 6,218 |
+
+## 11. The result (K0 to K6)
+
+Hand-written code lines (scc's Code column, §4; generated files, `testdata` and the snapshots excluded) at the K0
+baseline (§5) and after K6:
+
+| Area | K0 | After K6 | Change | Tests at K0 | Tests after K6 |
+|---|---|---|---|---|---|
+| Go `services/core` | 230,643 | 225,862 | −4,781 (−2.1 %) | 137,044 | 141,870 |
+| Go `services/telephony-gateway` | 2,861 | 2,859 | −2 (−0.1 %) | 1,734 | 2,108 |
+| TS `apps/console` | 85,231 | 83,242 | −1,989 (−2.3 %) | 17,268 | 17,235 |
+| TS `apps/ops` | 27,035 | 27,117 | +82 (+0.3 %) | 6,841 | 6,884 |
+| TS `packages/sdk` | 12,966 | 4,727 | −8,239 (−63.5 %) | 2,620 | 3,230 |
+| TS `apps/checkout` | 6,293 | 6,302 | +9 (+0.1 %) | 2,162 | 2,155 |
+| TS `packages/ui` | 6,088 | 6,255 | +167 (+2.7 %) | 2,691 | 2,846 |
+| TS `apps/demo` | 4,466 | 4,502 | +36 (+0.8 %) | 1,922 | 1,925 |
+| TS `apps/site` | 1,569 | 1,568 | −1 (−0.1 %) | 827 | 827 |
+| Python `services/brain` | 12,894 | 12,873 | −21 (−0.2 %) | 6,121 | 6,218 |
+
+By language, outside the tests: Go 233,504 → 228,721 (−2.0 %), TypeScript 143,648 → 133,713 (−6.9 %), Python 12,894 →
+12,873 (−0.2 %). **In total 390,046 → 375,307 code lines outside the tests (−14,739, −3.8 %)**; the tests grew from
+179,230 to 185,298 (+6,068: the snapshots of K0, the kits' and the generator's own tests, `TestSeedData`, the split
+test files' headers), so with them 569,276 → 560,605 (−8,671, −1.5 %). Of the reduction outside the tests, 8,239 lines
+are the SDK's types, now generated (`packages/sdk/src/generated/`, 23 files and 8,239 code lines, outside every count
+under the four conditions of §1).
+
+**Against the target.** 3.8 % is far from the 25-35 % of §1 (97,500 to 136,500 lines outside the tests). K0 to K6 took
+the shapes that could be proven route by route with little risk: the dead code, the handlers, the settings, the seeders,
+the SDK's types, the console's problem, query and frame kits, and the splits. What is left is where a reduction of that
+size has to come from, under the same snapshots and now against the budgets of §10.5: the modules' `service.go`,
+`store.go` and `domain.go` (§7: about 37,700 code lines at K0), the integration tests (74,816 lines in 283 files at K0)
+that repeat their harnesses, and jscpd's 916 Go and 225 TypeScript clones.
+
+What the finders report after K6, against K0 (§6):
+
+| Finder | K0 | After K6 |
+|---|---|---|
+| `deadcode ./...` (core) | 127 | 75: 47 in `platform/testkit` (reached by tests only), the rest small platform helpers (`pdf` 5, `ports` 3, `vault` 2, `integrations/channel` 2 …) |
+| `deadcode -test ./...` (core) | 44 | 0 |
+| `staticcheck ./...` | 58 (core), 1 (gateway) | 20 (core), 0 (gateway); U1000 0 |
+| knip | 176 unused exports, 221 unused types, 13 files, 22 unlisted, 3 unused dependencies | 0, 0, 12 files, 23 unlisted (the extra one is `CheckoutParts.tsx`'s `lucide-react`, moved from `CheckoutForm.tsx`), 0 |
+| jscpd, TypeScript + TSX | 317 clones, 3,327 duplicated lines (files over 1,000 lines unread, §10.5) | 225 clones, 1,952 lines |
+| jscpd, Go | 819 clones, 7,361 lines (the same limit) | 916 clones, 7,824 lines (every file read) |
+| jscpd, Python | 6 clones, 65 lines | 6, 65 |
+| ruff | 0 | 0 |
+| vulture (60 %) | 47 | 45 |
+| golangci-lint `dupl` (150 tokens), `gocyclo` (over 30, outside the tests) | not run | 0 (§10.3); 154 |

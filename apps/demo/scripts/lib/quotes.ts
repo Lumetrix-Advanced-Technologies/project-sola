@@ -18,7 +18,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from 'playwright'
-import type { Capture } from './crawl.ts'
+import type { Capture } from './capture'
 
 /** checkout's per-link, per-shopper quote budget (services/core/internal/modules/checkout/settings.go). */
 export const QUOTE_BUDGET_SETTING = 'quote_requests_per_hour'

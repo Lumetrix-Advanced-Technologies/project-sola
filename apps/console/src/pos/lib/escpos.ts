@@ -12,7 +12,7 @@
  * Pure: the bytes are built here, sent by printer.ts (WebUSB or Web Bluetooth), and checked by escpos.test.ts.
  */
 import { formatDateTime, formatMoney } from '@owletly/ui'
-import type { PosCopy } from './i18n'
+import type { PosCopy } from './copyEn'
 import { rateLabel } from './pricing'
 import type { LocalReceipt } from './receipt'
 

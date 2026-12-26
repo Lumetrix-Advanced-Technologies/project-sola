@@ -320,9 +320,9 @@ sequenceDiagram
    the signed token is the credential.
 6. `modules/checkout/http.go` routes `/links/{token}/submit` to `publicSubmit`, which decodes the body and calls the
    service.
-7. `modules/checkout/public.go`, `Submit`: resolves and verifies the signed token (`resolve`, which also calls
-   `CheckModuleFor`), applies the per-link rate limit, normalises the customer's details and finds or creates the
-   contact through crm's port (`resolveContact`, which calls `UpsertByPhone` in its own transaction).
+7. `modules/checkout/public_submit.go`, `Submit`: resolves and verifies the signed token (`resolve` in `public.go`,
+   which also calls `CheckModuleFor`), applies the per-link rate limit, normalises the customer's details and finds or
+   creates the contact through crm's port (`resolveContact`, which calls `UpsertByPhone` in its own transaction).
 8. `Submit` then opens **one** `InTenantTx` and puts it in the context with `db.WithTx` (the comment "sales joins this
    transaction"), so that sales and stock join it: the order exists if and only if the link is marked used.
 9. `place` (same file) calls the `contracts.Orders` port: `orders.CreateOrderWith`.
@@ -334,7 +334,7 @@ sequenceDiagram
     the checkout transaction) allocates the order number, inserts the order and its lines, writes
     **`sales.order.created`** to the outbox (`EventOrderCreated`) with its audit row, enqueues the stale-order sweep
     job (`scheduleSweep`) and, because the shopper submitted, confirms the draft (`confirmTx`).
-12. `confirmTx` (same file) reserves the stock through stock's `contracts.Inventory` port (`reserve`; stock writes
+12. `confirmTx` (`modules/sales/confirm.go`) reserves the stock through stock's `contracts.Inventory` port (`reserve`; stock writes
     **`stock.reservation.created`**, unless the link already holds a stock lock) and moves the order to
     `pending_verification` (`applyTransition`).
 13. `modules/sales/transitions.go`, `applyTransition`: checks the state machine and writes
@@ -358,7 +358,7 @@ sequenceDiagram
     scores the order and, depending on the decision, moves it on through the `Orders` port, for example to
     `ready_for_dispatch`, `voice_confirming` or `advance_required`. When shield is not there or is switched off for the
     workspace, or the sales setting `verification_mode` is `auto_approve`, sales approves the order itself in step 12
-    (`autoApprove` in `modules/sales/service.go`).
+    (`autoApprove` in `modules/sales/confirm.go`).
 18. **crm** consumes every `sales.order.*` as `crm__order_stats` (the `order_stats` subscription and `onOrderEvent` in
     `modules/crm/events.go`): contact statistics, lifecycle and the timeline. live, play, closer and pulse consume the
     same event; the full list is the `sales.order.pending_verification` row in the
@@ -513,20 +513,20 @@ check packages/sdk/src/modules/checkout.ts '  submit: ('
 check $c/platform/httpx/router.go 'r.Route("/public/v1/"+id'
 check $c/platform/httpx/idempotency.go 'func Idempotency('
 check $c/modules/checkout/http.go 'r.Post("/links/{token}/submit", httpx.H(m.publicSubmit))'
-check $c/modules/checkout/public.go 'func (s *service) Submit('
+check $c/modules/checkout/public_submit.go 'func (s *service) Submit('
 check $c/modules/checkout/public.go 'func (s *service) resolve('
 check $c/modules/checkout/public.go 'httpx.CheckModuleFor('
-check $c/modules/checkout/public.go 'func (s *service) resolveContact('
-check $c/modules/checkout/public.go 'sales joins this transaction'
-check $c/modules/checkout/public.go 'func (s *service) place('
-check $c/modules/checkout/public.go 'EventSubmissionReceived'
+check $c/modules/checkout/public_submit.go 'func (s *service) resolveContact('
+check $c/modules/checkout/public_submit.go 'sales joins this transaction'
+check $c/modules/checkout/public_submit.go 'func (s *service) place('
+check $c/modules/checkout/public_submit.go 'EventSubmissionReceived'
 check $c/modules/checkout/online.go 'func (s *service) placeOnline('
 check $c/modules/checkout/service.go 'func (s *service) issueTx('
 check $c/modules/sales/port.go 'func (p ordersPort) CreateOrderWith('
 check $c/modules/sales/service.go 'func (s *service) create('
-check $c/modules/sales/service.go 'func (s *service) confirmTx('
-check $c/modules/sales/service.go 'func (s *service) reserve('
-check $c/modules/sales/service.go 'func (s *service) autoApprove('
+check $c/modules/sales/confirm.go 'func (s *service) confirmTx('
+check $c/modules/sales/confirm.go 'func (s *service) reserve('
+check $c/modules/sales/confirm.go 'func (s *service) autoApprove('
 check $c/modules/sales/service.go 'func (s *service) list('
 check $c/modules/sales/transitions.go 'func (s *service) applyTransition('
 check $c/modules/sales/events.go 'func (s *service) publishOrderEvent('

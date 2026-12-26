@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readOnlyWrite } from './crawl.ts'
+import { readOnlyWrite } from './capture'
 import { CONSOLE_CHOICES, QUOTE_BUDGET_MAX, QUOTE_BUDGET_SETTING, setQuoteBudget } from './quotes.ts'
 
 const ROOT = join(import.meta.dirname, '../../../..')
@@ -34,7 +34,8 @@ describe('the console screens the recorder asks quotes on', () => {
 })
 
 describe('the checkout form the recorder asks quotes on', () => {
-  const form = read('apps/checkout/src/checkout/CheckoutForm.tsx')
+  // the form and its pieces (the line rows with the quantity buttons, the payment choices)
+  const form = read('apps/checkout/src/checkout/CheckoutForm.tsx') + read('apps/checkout/src/checkout/CheckoutParts.tsx')
 
   it('still has the district picker, the payment choices and the quantity buttons', () => {
     expect(form).toContain('name="district"')

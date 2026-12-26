@@ -1,26 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditEntry, Job } from '@owletly/sdk/modules/ops'
 import {
-  channelSummary,
   connectionVerdict,
   PLATFORM_EXTRAS,
   extrasInput,
   filterConnections,
   gateCodes,
-  healthRead,
-  healthReadFor,
-  healthUnreadReason,
-  healthUnreadReasonFor,
   jobLabel,
   jobTrigger,
   lagLimitSeconds,
   mcpCallsFromAudit,
-  metaRowProblems,
-  metaWorkspaceProblems,
-  metaWorkspaceRows,
-  parseChannelHealth,
   parseConnectHealth,
-  parseMetaHealth,
   parsePlatformFlag,
   parseReplay,
   parseRewrap,
@@ -32,6 +22,18 @@ import {
   type ConnectionRow,
   type ExtrasForm,
 } from './connect'
+import {
+  channelSummary,
+  healthRead,
+  healthReadFor,
+  healthUnreadReason,
+  healthUnreadReasonFor,
+  metaRowProblems,
+  metaWorkspaceProblems,
+  metaWorkspaceRows,
+  parseChannelHealth,
+  parseMetaHealth,
+} from './metaHealth'
 import { OPS_NAV, documentTitle, isActivePath } from '../shell/nav'
 
 const NOW = Date.parse('2026-12-04T12:00:00Z')

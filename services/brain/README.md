@@ -261,7 +261,7 @@ from owlKEEPER (with PII scrubbed), and grow `tests/data/*.jsonl` as the regress
 **Different LLM for replies.** Any OpenAI-compatible endpoint needs no code: add a preset to
 `config.BACKEND_PRESETS` (or point `OWLETLY_BRAIN_SELFHOSTED_BASE_URL` at it). Anything else implements the
 `LLMProvider` protocol in `providers/llm.py` (`name`, `model`, `available`, `async generate(system=, user=) ->
-LLMResult`) and is wired in `providers/chain.build_provider_for`. The guardrail in `reply.py` applies to every
+LLMResult`) and is wired in `providers/chain.build_provider_for`. The guardrail (`guardrail.py`, run by `reply.py`) applies to every
 provider — do not bypass it. Run the scorecard before and after.
 
 **Bangla speech (STT and TTS).** `selfhosted` speaks the OpenAI audio dialect to a server Owletly runs

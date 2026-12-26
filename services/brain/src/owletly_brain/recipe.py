@@ -17,7 +17,7 @@ anywhere, without a GPU or a model, so it is tested with the brain:
   evaluation text (the scorecard never measures the model on what it trained on). An export message holding a
   placeholder the brain never shows a model (``<email>``, ``<url>``, ``<code>``) is left out of the examples.
 * :func:`examples` — the chat examples of the two tasks in one adapter: (a) phrasing, the production draft prompt
-  (:func:`owletly_brain.reply.build_user_prompt`, ``prompt="draft"``) answered by the distilled or team-written reply
+  (:func:`owletly_brain.prompting.build_user_prompt`, ``prompt="draft"``) answered by the distilled or team-written reply
   (else the template's own draft); (b) understanding, the scorecard's labelling prompt answered with the intent and
   entities as JSON. The export's inbound customer messages give understanding examples only: its replies have no
   facts to check them against, so they never become phrasing targets.
@@ -35,8 +35,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .reply import build_user_prompt, system_prompt
-from .scorecard import UNDERSTAND_SYSTEM_PROMPT, understand_prompt
+from .prompting import build_user_prompt, system_prompt
+from .scorecard_understand import UNDERSTAND_SYSTEM_PROMPT, understand_prompt
 from .synth import (
     GENERATOR,
     TEACHER_LICENCES,

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from owletly_brain import speech_eval as se
+from owletly_brain import speech_set
 from owletly_brain.audio import decode_wav
 from owletly_brain.providers.stt import SimulatedSTT
 from owletly_brain.providers.tts import SimulatedTTS, SpeechError, spoken_text
@@ -19,45 +20,47 @@ RECORDED = Path(__file__).resolve().parents[2] / "telephony-gateway" / "e2e" / "
 
 
 def test_speech_words_normalise_both_sides_alike() -> None:
-    assert se.speech_words("সর্বমোট ১,৩১০ টাকা।") == ["সর্বমোট", "এক", "হাজার", "তিনশো", "দশ", "টাকা"]
-    assert se.speech_words("সর্বমোট এক হাজার তিনশো দশ টাকা") == se.speech_words("সর্বমোট 1310 টাকা!")
-    assert se.speech_words("রহিম-এর  সাথে?‌") == ["রহিম", "এর", "সাথে"]
-    assert se.speech_words("Hello, WORLD") == ["hello", "world"]
+    assert speech_set.speech_words("সর্বমোট ১,৩১০ টাকা।") == ["সর্বমোট", "এক", "হাজার", "তিনশো", "দশ", "টাকা"]
+    assert speech_set.speech_words("সর্বমোট এক হাজার তিনশো দশ টাকা") == speech_set.speech_words("সর্বমোট 1310 টাকা!")
+    assert speech_set.speech_words("রহিম-এর  সাথে?‌") == ["রহিম", "এর", "সাথে"]
+    assert speech_set.speech_words("Hello, WORLD") == ["hello", "world"]
     # NFC: য় written as one code point or as য + nukta is one word
-    assert se.speech_words("ভাইয়া") == se.speech_words("ভাইয়া")
+    assert speech_set.speech_words("ভাইয়া") == speech_set.speech_words("ভাইয়া")
 
 
 def test_score_counts_substitutions_deletions_and_insertions() -> None:
-    s = se.score("আমি অর্ডার কনফার্ম করছি", "আমি অর্ডার বাতিল করছি ভাই")
+    s = speech_set.score("আমি অর্ডার কনফার্ম করছি", "আমি অর্ডার বাতিল করছি ভাই")
     assert (s.words, s.substitutions, s.deletions, s.insertions) == (4, 1, 0, 1)
     assert s.wer == 0.5 and s.word_accuracy == 0.5
-    d = se.score("এক দুই তিন", "দুই")
+    d = speech_set.score("এক দুই তিন", "দুই")
     assert (d.deletions, d.word_accuracy) == (2, pytest.approx(1 / 3))
-    assert se.score("এক", "দুই তিন চার পাঁচ").word_accuracy == 0.0  # never below zero
-    assert se.score("ধন্যবাদ", "ধন্যবাদ।").word_errors == 0
-    assert 0 < se.score("ধন্যবাদ", "ধন্নবাদ").cer < 0.3
+    assert speech_set.score("এক", "দুই তিন চার পাঁচ").word_accuracy == 0.0  # never below zero
+    assert speech_set.score("ধন্যবাদ", "ধন্যবাদ।").word_errors == 0
+    assert 0 < speech_set.score("ধন্যবাদ", "ধন্নবাদ").cer < 0.3
 
 
 def test_the_set_is_deterministic_and_speakable() -> None:
-    one = se.generate_set(seed=11, per_category=4)
-    assert one == se.generate_set(seed=11, per_category=4)
+    one = speech_set.generate_set(seed=11, per_category=4)
+    assert one == speech_set.generate_set(seed=11, per_category=4)
     assert [r["category"] for r in one] == ["message"] * 4 + ["reply"] * 4 + ["script"] * 4
-    assert not se.check_set(one)
+    assert not speech_set.check_set(one)
     assert all(r["id"].startswith("sp-11-") for r in one)
-    assert not se.speakable("[PHONE_A] নম্বরে কল দিন") and not se.speakable("Jamdani Saree কত?")
-    assert not se.speakable("ধন্যবাদ") and se.speakable("ধন্যবাদ আপু, ১,৫০০ টাকা।")
+    assert not speech_set.speakable("[PHONE_A] নম্বরে কল দিন") and not speech_set.speakable(
+        "Jamdani Saree কত?"
+    )
+    assert not speech_set.speakable("ধন্যবাদ") and speech_set.speakable("ধন্যবাদ আপু, ১,৫০০ টাকা।")
 
 
 def test_the_committed_set_is_what_its_manifest_says() -> None:
-    rows = se.read_set(SET)
-    assert not se.check_set(rows)
-    assert not se.manifest_problems(SET)
-    manifest = json.loads(se.manifest_path(SET).read_text(encoding="utf-8"))
+    rows = speech_set.read_set(SET)
+    assert not speech_set.check_set(rows)
+    assert not speech_set.manifest_problems(SET)
+    manifest = json.loads(speech_set.manifest_path(SET).read_text(encoding="utf-8"))
     assert manifest["by_category"] == {"message": 60, "reply": 60, "script": 60}
     assert manifest["words"] >= 2000
     for row in rows:
         if row["category"] == "script":
-            assert se._key(spoken_text(ssml=row["ssml"])) == se._key(row["text"])
+            assert speech_set._key(spoken_text(ssml=row["ssml"])) == speech_set._key(row["text"])
 
 
 def test_check_set_finds_bad_rows(tmp_path: Path) -> None:
@@ -69,14 +72,14 @@ def test_check_set_finds_bad_rows(tmp_path: Path) -> None:
         {"id": "d", "category": "reply", "text": "ধন্যবাদ আপু।"},
         {"id": "e", "category": "script", "text": "ভালো থাকবেন সবাই", "ssml": "<speak>অন্য কথা</speak>"},
     ]
-    problems = " | ".join(se.check_set(rows))
+    problems = " | ".join(speech_set.check_set(rows))
     for needle in ("duplicate id", "category must be", "c: text must be", "d: duplicate text", "e: its SSML"):
         assert needle in problems
     path = tmp_path / "s.jsonl"
-    se.write_set(rows[:1], path, seed=1, per_category=1)
-    assert not se.manifest_problems(path)
+    speech_set.write_set(rows[:1], path, seed=1, per_category=1)
+    assert not speech_set.manifest_problems(path)
     path.write_text(path.read_text(encoding="utf-8") + json.dumps(rows[4], ensure_ascii=False) + "\n")
-    assert len(se.manifest_problems(path)) == 2
+    assert len(speech_set.manifest_problems(path)) == 2
 
 
 def run(coro):
@@ -84,7 +87,7 @@ def run(coro):
 
 
 def test_simulators_score_one_and_pass_through_the_phone_line() -> None:
-    rows = se.read_set(SET)
+    rows = speech_set.read_set(SET)
     report = run(se.run_eval(rows, SimulatedTTS(), SimulatedSTT(), channel="clean", label="sim"))
     card = report.as_dict()
     assert card["totals"]["word_accuracy"] == 1.0 and card["gates"]["passed"]
@@ -96,7 +99,7 @@ def test_simulators_score_one_and_pass_through_the_phone_line() -> None:
 
 
 def test_the_gates_fail_a_recogniser_that_errs() -> None:
-    rows = se.read_set(SET)
+    rows = speech_set.read_set(SET)
     report = run(se.run_eval(rows, SimulatedTTS(), SimulatedSTT(0.25), channel="clean"))
     assert 0.6 < report.total.word_accuracy < 0.85
     gates = report.gates()
@@ -109,16 +112,21 @@ def test_a_failing_provider_fails_the_run() -> None:
         async def synthesize(self, **kw):
             raise SpeechError("timeout")
 
-    report = run(se.run_eval(se.read_set(SET)[:3], Broken(), SimulatedSTT()))
+    report = run(se.run_eval(speech_set.read_set(SET)[:3], Broken(), SimulatedSTT()))
     assert report.errors == {"timeout": 3} and not report.gates()["passed"]
     assert report.rows[0] == {"id": report.rows[0]["id"], "category": "message", "error": "timeout"}
 
 
 def good_card() -> dict:
-    sha = json.loads(se.manifest_path(SET).read_text(encoding="utf-8"))["sha256"]
+    sha = json.loads(speech_set.manifest_path(SET).read_text(encoding="utf-8"))["sha256"]
     report = run(
         se.run_eval(
-            se.read_set(SET), SimulatedTTS(), SimulatedSTT(), channel="phone", label="x", set_sha256=sha
+            speech_set.read_set(SET),
+            SimulatedTTS(),
+            SimulatedSTT(),
+            channel="phone",
+            label="x",
+            set_sha256=sha,
         )
     )
     card = report.as_dict()
@@ -155,7 +163,7 @@ def test_committed_reports_are_checked(tmp_path: Path) -> None:
 
 
 def test_the_committed_set_is_a_listed_set() -> None:
-    manifest = json.loads(se.manifest_path(SET).read_text(encoding="utf-8"))
+    manifest = json.loads(speech_set.manifest_path(SET).read_text(encoding="utf-8"))
     assert se.SETS.get(manifest["sha256"]) == manifest["rows"], (
         "tests/data/speech_bn.jsonl changed: add its manifest's sha256 and row count to speech_eval.SETS"
     )
@@ -274,7 +282,7 @@ def test_the_recorded_call_has_a_transcript_to_score_a_recogniser_against() -> N
     recogniser on the server is scored against what Owletly said (`speech_eval transcribe`, voice.md §9)."""
     transcript = json.loads((RECORDED / "transcript.json").read_text(encoding="utf-8"))
     reference = se.reference_of(transcript)
-    assert len(se.speech_words(reference)) >= 20
+    assert len(speech_set.speech_words(reference)) >= 20
     audio = decode_wav((RECORDED / transcript["recording"]["file"]).read_bytes())
     assert audio.rate == 8000
     assert abs(audio.seconds - transcript["recording"]["seconds"]) < 0.05
@@ -284,4 +292,4 @@ def test_the_recorded_call_has_a_transcript_to_score_a_recogniser_against() -> N
             (RECORDED / "call.wav").read_bytes(), content_type="audio/wav", language="bn"
         )
     )
-    assert heard.text == "" and se.score(reference, heard.text).word_accuracy == 0.0
+    assert heard.text == "" and speech_set.score(reference, heard.text).word_accuracy == 0.0

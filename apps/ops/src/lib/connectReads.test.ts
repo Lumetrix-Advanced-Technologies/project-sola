@@ -4,34 +4,38 @@ import type { FlagState } from '@owletly/sdk/modules/ops'
 import type { JSONSchema } from '@owletly/ui'
 import { connectionVerdict } from './connect'
 import {
-  actorName,
   appCredentialTone,
   connectReads,
-  connectionAsRow,
-  globalAsRow,
   metaAssetProblems,
-  orderLabel,
-  owedSentence,
   parseAppCredentials,
-  parseConnectionDetail,
-  parseConnections,
   parseDataDeletions,
-  parseDeadLetters,
-  parseGlobalConnections,
-  parseInbox,
-  parseOrderLinks,
   parsePlatforms,
   parsePrivacyReviews,
-  parseSyncRuns,
   parseTenantMeta,
   parseApiKeys,
   platformInfos,
-  replayBlockedText,
   secretState,
-  skipSentence,
   type SecretView,
-  privacyReviewOverdue,
 } from './connectReads'
+import { actorName } from './connectJson'
+import {
+  connectionAsRow,
+  globalAsRow,
+  parseConnectionDetail,
+  parseConnections,
+  parseGlobalConnections,
+  privacyReviewOverdue,
+} from './connectConnections'
+import {
+  orderLabel,
+  owedSentence,
+  parseDeadLetters,
+  parseInbox,
+  parseOrderLinks,
+  parseSyncRuns,
+  replayBlockedText,
+  skipSentence,
+} from './connectRuns'
 import { globalOnlyPaths, markGlobalOnly } from './schema'
 
 const T1 = '01a23fac-20e0-75a0-95ff-467ed45a9cf0'

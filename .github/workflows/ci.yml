@@ -1,7 +1,9 @@
 # Owletly CI (kb/runbooks/deploy.md §8): Go with Postgres + pgvector, Redis and NATS JetStream; the voice gateway and
 # its end-to-end calls against a softphone (beta A13); the brain (with its hashed requirements lock); the web
 # workspace; the deploy configs (with every third-party image's digest checked
-# against its tag). Every job runs on pull requests and pushes; release.yml calls this workflow first.
+# against its tag); the compaction's guards (ADR-0033: the code budgets per area, no hand-written file over 800 lines,
+# knip and jscpd at their budgets; golangci-lint's dupl and gocyclo and staticcheck's unused in the Go jobs). Every job
+# runs on pull requests and pushes; release.yml calls this workflow first.
 # Run by hand from the Actions tab (workflow_dispatch), it also runs the OWASP ZAP baseline against a rehearsal stack
 # (job zap, non-blocking; kb/runbooks/security-testing.md §2).
 name: ci
@@ -50,6 +52,12 @@ jobs:
         run: go vet ./...
       - name: the SDK's generated types are current (packages/sdk/src/generated; regenerate with go run ./cmd/gen-sdk)
         run: go run ./cmd/gen-sdk -check
+      # ADR-0033 (kb/architecture/compaction.md §10): thresholds in /.golangci.yml, set at the K6 tree; `unused` is
+      # staticcheck's U1000, since golangci-lint 1.64.8 cannot read Go 1.27's export data
+      - name: golangci-lint (dupl, gocyclo; /.golangci.yml)
+        run: go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run ./...
+      - name: unused code (staticcheck U1000)
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000 ./...
       - name: go test (unit and integration)
         run: go test -p 2 -timeout 30m ./...
       - name: govulncheck
@@ -79,6 +87,10 @@ jobs:
           if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
       - name: go vet and go test (standard library only; the e2e package skips here)
         run: go vet ./... && go test -race ./...
+      - name: golangci-lint (dupl, gocyclo; /.golangci.yml) and unused code (staticcheck U1000), ADR-0033
+        run: |
+          go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run ./...
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000 ./...
       # beta A13 (kb/runbooks/voice.md §6): Asterisk, the gateway and a softphone on a private network; real SIP calls
       # with the Bangla script, DTMF answers and signed webhooks, then owletly-core's adapter and shield against them
       - name: Postgres, Redis and NATS for core's shield suite (docker-compose.yml)
@@ -144,6 +156,34 @@ jobs:
         run: |
           OWLETLY_WEB_META=off VITE_OWLETLY_API_URL=https://api.owletly.com npm run build -w @owletly/console
           if grep -q facebook apps/console/dist/index.html; then echo "Meta origins in the alpha console policy"; exit 1; fi
+
+  # The compaction's guards (ADR-0033, D-1695; kb/architecture/compaction.md §10): scripts/compaction/budget.sh against
+  # scripts/compaction/budget.txt. It fails when an area's code lines (scc, generated files excluded) grow past their
+  # budget plus 2 %, when a hand-written Go, TypeScript or Python file is longer than 800 lines, or when knip or jscpd
+  # count more than their budget. The generated SDK's own check (cmd/gen-sdk -check) is in the Go job.
+  compaction:
+    name: Compaction guards (code budgets, file length, knip, jscpd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/core/go.mod
+          cache-dependency-path: services/core/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: scc 3.7.0 (the counter of the K0 baseline)
+        run: go install github.com/boyter/scc/v3@v3.7.0
+      - name: the code budgets, file length, knip and jscpd (scripts/compaction/budget.sh)
+        run: scripts/compaction/budget.sh
+        env:
+          SCC: /home/runner/go/bin/scc
+          KNIP: npx --yes knip@5.88.1
+          JSCPD: npx --yes jscpd@4.3.0
 
   deploy:
     name: Deploy configs (compose, Caddy, gate, monitoring, scripts)

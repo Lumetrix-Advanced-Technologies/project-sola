@@ -107,6 +107,14 @@ func (f *fakeBkashAPI) counts() (posts, executed int) {
 func newBkashLiveHarness(t *testing.T) (*harness, *fakeBkashAPI, uuid.UUID) {
 	t.Helper()
 	fake := &fakeBkashAPI{status: "Initiated"}
+	h, bd := newBkashTestHarness(t, fake, "app-key-refund-lost")
+	return h, fake, bd
+}
+
+// newBkashTestHarness wires payments in live mode against fake, a stand-in for bKash's API, for a BD workspace whose
+// bKash credentials carry appKey and point at it.
+func newBkashTestHarness(t *testing.T, fake http.Handler, appKey string) (*harness, uuid.UUID) {
+	t.Helper()
 	srv := httptest.NewTLSServer(fake) // the endpoint override must be https (operator-only base_url)
 	t.Cleanup(srv.Close)
 	mod := payments.New().(*payments.Module)
@@ -120,12 +128,12 @@ func newBkashLiveHarness(t *testing.T) (*harness, *fakeBkashAPI, uuid.UUID) {
 	h := wire(t, env, mod)
 	bd := h.tenant(t, "BD")
 	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
-		"app_key": "app-key-refund-lost", "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL,
+		"app_key": appKey, "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL,
 		"mode": "test"}}}, "ops"); err != nil {
 		t.Fatal(err)
 	}
 	h.enable(t, bd, "bkash")
-	return h, fake, bd
+	return h, bd
 }
 
 // BUG-1002: bKash's refund call takes no idempotency key and allows up to 10 partial refunds per payment. A refund bKash

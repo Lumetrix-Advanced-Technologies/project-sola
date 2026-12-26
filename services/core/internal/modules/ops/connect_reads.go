@@ -44,6 +44,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
+//nolint:dupl // a route table: alike to the other route tables in shape only
 func (m *Module) connectRoutes(r chi.Router) {
 	h, req := httpx.H, httpx.Require
 	r.With(req(PermIntegrationRead)).Get("/connect/platforms", h(m.connectPlatforms))
