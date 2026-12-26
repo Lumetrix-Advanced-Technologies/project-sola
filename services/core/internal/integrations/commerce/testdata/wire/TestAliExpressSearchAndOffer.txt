@@ -1,0 +1,65 @@
+# TestAliExpressSearchAndOffer: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 287
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [287 bytes] access_token=50000000528VP2cq&app_key=34567890&countryCode=BD&currency=USD&keyWord=tote+bag&local=en_US&method=aliexpress.ds.text.search&pageIndex=1&pageSize=20&sign=0918B4E99D5AA2677CB2717C18C89C0995495FB72B449C1F9EE5814093820A92&sign_method=sha256&simplify=true&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 292
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [292 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.ds.product.get&product_id=1005001234567890&ship_to_country=BD&sign=96F12B109662CB779C784CE28E02FEFCCBB83E7BBAC3CAD7C6200A8EBD2E13B8&sign_method=sha256&simplify=true&target_currency=USD&target_language=en&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 292
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [292 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.ds.product.get&product_id=1005001234567890&ship_to_country=BD&sign=96F12B109662CB779C784CE28E02FEFCCBB83E7BBAC3CAD7C6200A8EBD2E13B8&sign_method=sha256&simplify=true&target_currency=USD&target_language=en&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 292
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [292 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.ds.product.get&product_id=1005001234567890&ship_to_country=BD&sign=96F12B109662CB779C784CE28E02FEFCCBB83E7BBAC3CAD7C6200A8EBD2E13B8&sign_method=sha256&simplify=true&target_currency=USD&target_language=en&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 292
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [292 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.ds.product.get&product_id=1005001234567890&ship_to_country=BD&sign=96F12B109662CB779C784CE28E02FEFCCBB83E7BBAC3CAD7C6200A8EBD2E13B8&sign_method=sha256&simplify=true&target_currency=USD&target_language=en&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 292
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [292 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.ds.product.get&product_id=1005001234567890&ship_to_country=BD&sign=96F12B109662CB779C784CE28E02FEFCCBB83E7BBAC3CAD7C6200A8EBD2E13B8&sign_method=sha256&simplify=true&target_currency=USD&target_language=en&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 292
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [292 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.ds.product.get&product_id=1005001234567890&ship_to_country=BD&sign=96F12B109662CB779C784CE28E02FEFCCBB83E7BBAC3CAD7C6200A8EBD2E13B8&sign_method=sha256&simplify=true&target_currency=USD&target_language=en&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 463
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [463 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.ds.freight.query&queryDeliveryReq=%7B%22currency%22%3A%22USD%22%2C%22language%22%3A%22en_US%22%2C%22locale%22%3A%22en_US%22%2C%22productId%22%3A%221005001234567890%22%2C%22quantity%22%3A1%2C%22selectedSkuId%22%3A%2212000012345678901%22%2C%22shipToCountry%22%3A%22BD%22%7D&sign=769E5E61E6EB717816707C4E49A217ECF779A13EDAA4B523486FAE70C5644BB9&sign_method=sha256&simplify=true&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 463
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [463 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.ds.freight.query&queryDeliveryReq=%7B%22currency%22%3A%22USD%22%2C%22language%22%3A%22en_US%22%2C%22locale%22%3A%22en_US%22%2C%22productId%22%3A%221005001234567890%22%2C%22quantity%22%3A1%2C%22selectedSkuId%22%3A%2212000012345678901%22%2C%22shipToCountry%22%3A%22BD%22%7D&sign=769E5E61E6EB717816707C4E49A217ECF779A13EDAA4B523486FAE70C5644BB9&sign_method=sha256&simplify=true&timestamp=1796364000000

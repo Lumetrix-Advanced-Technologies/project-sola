@@ -1,7 +1,6 @@
 package commerce
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/hmac"
@@ -198,14 +197,8 @@ func (a *shopifyAuth) grant(tr shopifyTokenResponse, shop string) Grant {
 
 // token posts to /admin/oauth/access_token (code exchange and refresh share the endpoint).
 func (a *shopifyAuth) token(ctx context.Context, shop string, body map[string]any) (shopifyTokenResponse, error) {
-	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, shopifyOrigin(a.cfg, shop)+"/admin/oauth/access_token", bytes.NewReader(b))
-	if err != nil {
-		return shopifyTokenResponse{}, apperr.Internal(fmt.Errorf("shopify: token request"))
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	res, err := liveDo(a.http, req, PlatformShopify, a.now())
+	res, err := liveSend(ctx, a.http, PlatformShopify, a.now(), ikit.Request{Method: http.MethodPost,
+		URL: shopifyOrigin(a.cfg, shop) + "/admin/oauth/access_token", JSON: body, Accept: ikit.JSONType})
 	if err != nil {
 		return shopifyTokenResponse{}, err
 	}

@@ -1,0 +1,283 @@
+# payment-stripe: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## CreatePayment
+> POST https://api.stripe.com/v1/checkout/sessions
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:order_prepayment:SO-42:1
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [919 bytes, length 919] cancel_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Fcancel&client_reference_id=att_42&customer_email=rahim%40example.test&line_items%5B0%5D%5Bprice_data%5D%5Bcurrency%5D=usd&line_items%5B0%5D%5Bprice_data%5D%5Bproduct_data%5D%5Bname%5D=Panjabi&line_items%5B0%5D%5Bprice_data%5D%5Bunit_amount%5D=1250&line_items%5B0%5D%5Bquantity%5D=2&metadata%5Bowletly_owner%5D=payments&metadata%5Bowletly_purpose%5D=order_prepayment&metadata%5Bowletly_ref%5D=att_42&metadata%5Bowletly_tenant%5D=0193f4a0-0000-7000-8000-000000000042&mode=payment&payment_intent_data%5Bdescription%5D=Order+SO-42&payment_intent_data%5Bmetadata%5D%5Bowletly_owner%5D=payments&payment_intent_data%5Bmetadata%5D%5Bowletly_purpose%5D=order_prepayment&payment_intent_data%5Bmetadata%5D%5Bowletly_ref%5D=att_42&payment_intent_data%5Bmetadata%5D%5Bowletly_tenant%5D=0193f4a0-0000-7000-8000-000000000042&success_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn
+< 200 {"id":"cs_test_1","object":"checkout.session","url":"https://checkout.stripe.com/c/pay/cs_test_1","status":"open","payment_status":"unpaid","amount_total":2500,"currency":"usd","client_reference_id":"att_42","payment_intent":"pi_1","metadata":{"owletly_ref":"att_42"},"expires_at":1798290000,"created":1798200000}
+= {"provider":"stripe","mode":"test","id":"cs_test_1","payment_id":"pi_1","reference":"att_42","status":"requires_action","amount":{"minor":2500,"currency":"USD"},"amount_captured":{"minor":0,"currency":"USD"},"amount_refunded":{"minor":0,"currency":"USD"},"next_action":{"type":"redirect","url":"https://checkout.stripe.com/c/pay/cs_test_1"},"metadata":{"owletly_ref":"att_42"},"created_at":"2026-12-25T12:00:00Z","expires_at":"2026-12-26T13:00:00Z"}
+
+## CreatePayment manual capture
+> POST https://api.stripe.com/v1/checkout/sessions
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:order_prepayment:SO-42:1
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [970 bytes, length 970] cancel_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Fcancel&client_reference_id=att_42&customer_email=rahim%40example.test&line_items%5B0%5D%5Bprice_data%5D%5Bcurrency%5D=usd&line_items%5B0%5D%5Bprice_data%5D%5Bproduct_data%5D%5Bname%5D=Order+SO-42&line_items%5B0%5D%5Bprice_data%5D%5Bunit_amount%5D=2500&line_items%5B0%5D%5Bquantity%5D=1&metadata%5Bowletly_owner%5D=payments&metadata%5Bowletly_purpose%5D=order_prepayment&metadata%5Bowletly_ref%5D=att_42&metadata%5Bowletly_tenant%5D=0193f4a0-0000-7000-8000-000000000042&mode=payment&payment_intent_data%5Bcapture_method%5D=manual&payment_intent_data%5Bdescription%5D=Order+SO-42&payment_intent_data%5Bmetadata%5D%5Bowletly_owner%5D=payments&payment_intent_data%5Bmetadata%5D%5Bowletly_purpose%5D=order_prepayment&payment_intent_data%5Bmetadata%5D%5Bowletly_ref%5D=att_42&payment_intent_data%5Bmetadata%5D%5Bowletly_tenant%5D=0193f4a0-0000-7000-8000-000000000042&success_url=https%3A%2F%2Fshop.owletly.test%2Fpay%2Freturn
+< 200 {"id":"cs_test_1","object":"checkout.session","url":"https://checkout.stripe.com/c/pay/cs_test_1","status":"open","payment_status":"unpaid","amount_total":2500,"currency":"usd","client_reference_id":"att_42","payment_intent":"pi_1","metadata":{"owletly_ref":"att_42"},"expires_at":1798290000,"created":1798200000}
+= {"provider":"stripe","mode":"test","id":"cs_test_1","payment_id":"pi_1","reference":"att_42","status":"requires_action","amount":{"minor":2500,"currency":"USD"},"amount_captured":{"minor":0,"currency":"USD"},"amount_refunded":{"minor":0,"currency":"USD"},"next_action":{"type":"redirect","url":"https://checkout.stripe.com/c/pay/cs_test_1"},"metadata":{"owletly_ref":"att_42"},"created_at":"2026-12-25T12:00:00Z","expires_at":"2026-12-26T13:00:00Z"}
+
+## Retrieve a session
+> GET https://api.stripe.com/v1/checkout/sessions/cs_test_1?expand%5B%5D=payment_intent.latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"id":"cs_test_1","status":"complete","payment_status":"paid","amount_total":2500,"currency":"usd","payment_intent":{"id":"pi_1","status":"succeeded","amount":2500,"amount_received":2500,"currency":"usd","latest_charge":{"id":"ch_1","amount_refunded":0,"payment_method_details":{"type":"card","card":{"brand":"visa","last4":"4242","exp_month":12,"exp_year":2030}},"balance_transaction":{"amount":2500,"fee":103,"net":2397,"currency":"usd"}}}}
+= {"provider":"stripe","mode":"test","id":"cs_test_1","payment_id":"pi_1","charge_id":"ch_1","status":"captured","amount":{"minor":2500,"currency":"USD"},"amount_captured":{"minor":2500,"currency":"USD"},"amount_refunded":{"minor":0,"currency":"BDT"},"next_action":{"type":"none"},"payment_method":{"type":"card","brand":"visa","last4":"4242","exp_month":12,"exp_year":2030},"created_at":"1970-01-01T00:00:00Z"}
+
+## Retrieve a payment intent
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"id":"pi_1","status":"requires_capture","amount":2500,"amount_capturable":2500,"currency":"usd","metadata":{"owletly_ref":"att_42"}}
+= {"provider":"stripe","mode":"test","id":"pi_1","payment_id":"pi_1","reference":"att_42","status":"authorised","amount":{"minor":2500,"currency":"USD"},"amount_captured":{"minor":0,"currency":"USD"},"amount_refunded":{"minor":0,"currency":"USD"},"next_action":{"type":"none"},"metadata":{"owletly_ref":"att_42"},"created_at":"1970-01-01T00:00:00Z"}
+
+## Capture part
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"id":"pi_1","status":"requires_capture","amount":2500,"amount_capturable":2500,"currency":"usd","metadata":{"owletly_ref":"att_42"}}
+> POST https://api.stripe.com/v1/payment_intents/pi_1/capture
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:order_prepayment:SO-42:1:capture
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [69 bytes, length 69] amount_to_capture=2000&expand%5B%5D=latest_charge.balance_transaction
+< 200 {"id":"pi_1","status":"succeeded","amount":2500,"amount_received":2000,"currency":"usd"}
+= {"provider":"stripe","mode":"test","id":"pi_1","payment_id":"pi_1","reference":"att_42","status":"captured","amount":{"minor":2500,"currency":"USD"},"amount_captured":{"minor":2000,"currency":"USD"},"amount_refunded":{"minor":0,"currency":"USD"},"next_action":{"type":"none"},"metadata":{"owletly_ref":"att_42"},"created_at":"1970-01-01T00:00:00Z"}
+
+## Void
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"id":"pi_1","status":"requires_capture","amount":2500,"amount_capturable":2500,"currency":"usd","metadata":{"owletly_ref":"att_42"}}
+> POST https://api.stripe.com/v1/payment_intents/pi_1/cancel
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:order_prepayment:SO-42:1:void
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [41 bytes, length 41] cancellation_reason=requested_by_customer
+< 200 {"id":"pi_1","status":"canceled","amount":2500,"currency":"usd"}
+= {"provider":"stripe","mode":"test","id":"pi_1","payment_id":"pi_1","reference":"att_42","status":"voided","amount":{"minor":2500,"currency":"USD"},"amount_captured":{"minor":0,"currency":"USD"},"amount_refunded":{"minor":0,"currency":"USD"},"next_action":{"type":"none"},"metadata":{"owletly_ref":"att_42"},"created_at":"1970-01-01T00:00:00Z"}
+
+## Refund
+> POST https://api.stripe.com/v1/refunds
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:order_prepayment:SO-42:1:refund-1
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [83 bytes, length 83] amount=500&metadata%5Bnote%5D=size&payment_intent=pi_1&reason=requested_by_customer
+< 200 {"id":"re_1","object":"refund","amount":500,"currency":"usd","status":"succeeded","payment_intent":"pi_1","created":1798200000}
+= {"id":"re_1","payment_id":"pi_1","amount":{"minor":500,"currency":"USD"},"status":"succeeded","reason":"requested_by_customer","created_at":"2026-12-25T12:00:00Z"}
+
+## ListSettlements
+> GET https://api.stripe.com/v1/payouts?created%5Bgte%5D=1797154200&created%5Blte%5D=1797759000&limit=10
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"data":[{"id":"po_1","status":"paid","amount":2397,"currency":"usd","arrival_date":1798300000,"created":1798250000}],"has_more":false}
+> GET https://api.stripe.com/v1/balance_transactions?expand%5B%5D=data.source&limit=100&payout=po_1
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"data":[{"id":"txn_1","type":"charge","amount":2500,"fee":103,"net":2397,"currency":"usd","source":{"id":"ch_1","payment_intent":"pi_1"}}],"has_more":false}
+= [{"id":"po_1","status":"paid","gross":{"minor":2500,"currency":"USD"},"fees":{"minor":103,"currency":"USD"},"net":{"minor":2397,"currency":"USD"},"arrival_date":"2026-12-26T15:46:40Z","created_at":"2026-12-26T01:53:20Z","lines":[{"type":"charge","payment_id":"pi_1","source_id":"ch_1","gross":{"minor":2500,"currency":"USD"},"fee":{"minor":103,"currency":"USD"},"net":{"minor":2397,"currency":"USD"}}]}]
+
+## CreateCustomer
+> POST https://api.stripe.com/v1/customers
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:customer:ws-1:1
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [259 bytes, length 259] email=owner%40dhakathreads.test&invoice_settings%5Bfooter%5D=BIN+000&metadata%5Bowletly_owner%5D=billing&metadata%5Bowletly_purpose%5D=customer&metadata%5Bowletly_ref%5D=ws-1&metadata%5Bowletly_tenant%5D=0193f4a0-0000-7000-8000-000000000042&name=Dhaka+Threads
+< 200 {"id":"cus_1","name":"Dhaka Threads","email":"owner@dhakathreads.test","created":1798200000,"invoice_settings":{"footer":"BIN 000"}}
+= {"id":"cus_1","name":"Dhaka Threads","email":"owner@dhakathreads.test","created_at":"2026-12-25T12:00:00Z","invoice_footer":"BIN 000"}
+
+## UpdateCustomer
+> POST https://api.stripe.com/v1/customers/cus_1
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [36 bytes, length 36] invoice_settings%5Bfooter%5D=BIN+111
+< 200 {"id":"cus_1","created":1798200000,"invoice_settings":{"footer":"BIN 111"}}
+= {"id":"cus_1","created_at":"2026-12-25T12:00:00Z","invoice_footer":"BIN 111"}
+
+## CreateSubscriptionCheckout
+> POST https://api.stripe.com/v1/checkout/sessions
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:subscription:ws-1:1
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [1246 bytes, length 1246] cancel_url=https%3A%2F%2Fapp.owletly.test%2Fbilling&client_reference_id=sub-ws-1&customer=cus_1&line_items%5B0%5D%5Bprice_data%5D%5Bcurrency%5D=usd&line_items%5B0%5D%5Bprice_data%5D%5Bproduct_data%5D%5Bmetadata%5D%5Bowletly_plan%5D=growth&line_items%5B0%5D%5Bprice_data%5D%5Bproduct_data%5D%5Bname%5D=Growth&line_items%5B0%5D%5Bprice_data%5D%5Brecurring%5D%5Binterval%5D=month&line_items%5B0%5D%5Bprice_data%5D%5Brecurring%5D%5Binterval_count%5D=1&line_items%5B0%5D%5Bprice_data%5D%5Bunit_amount%5D=2900&line_items%5B0%5D%5Bquantity%5D=1&line_items%5B0%5D%5Btax_rates%5D%5B0%5D=txr_1&metadata%5Bowletly_owner%5D=billing&metadata%5Bowletly_plan%5D=growth&metadata%5Bowletly_purpose%5D=subscription&metadata%5Bowletly_ref%5D=sub-ws-1&metadata%5Bowletly_tenant%5D=0193f4a0-0000-7000-8000-000000000042&mode=subscription&subscription_data%5Bmetadata%5D%5Bowletly_owner%5D=billing&subscription_data%5Bmetadata%5D%5Bowletly_plan%5D=growth&subscription_data%5Bmetadata%5D%5Bowletly_purpose%5D=subscription&subscription_data%5Bmetadata%5D%5Bowletly_ref%5D=sub-ws-1&subscription_data%5Bmetadata%5D%5Bowletly_tenant%5D=0193f4a0-0000-7000-8000-000000000042&subscription_data%5Btrial_period_days%5D=14&success_url=https%3A%2F%2Fapp.owletly.test%2Fbilling%2Fok
+< 200 {"id":"cs_test_1","object":"checkout.session","url":"https://checkout.stripe.com/c/pay/cs_test_1","status":"open","payment_status":"unpaid","amount_total":2500,"currency":"usd","client_reference_id":"att_42","payment_intent":"pi_1","metadata":{"owletly_ref":"att_42"},"expires_at":1798290000,"created":1798200000}
+= {"provider":"stripe","mode":"test","id":"cs_test_1","payment_id":"pi_1","reference":"att_42","status":"requires_action","amount":{"minor":2500,"currency":"USD"},"amount_captured":{"minor":0,"currency":"USD"},"amount_refunded":{"minor":0,"currency":"USD"},"next_action":{"type":"redirect","url":"https://checkout.stripe.com/c/pay/cs_test_1"},"metadata":{"owletly_ref":"att_42"},"created_at":"2026-12-25T12:00:00Z","expires_at":"2026-12-26T13:00:00Z"}
+
+## RetrieveSubscription
+> GET https://api.stripe.com/v1/subscriptions/sub_1
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"id":"sub_1","customer":"cus_1","status":"active","current_period_start":1798200000,"current_period_end":1800800000,"items":{"data":[{"price":{"id":"price_1","unit_amount":2900,"currency":"usd","recurring":{"interval":"month","interval_count":1}}}]},"metadata":{"owletly_plan":"growth"}}
+= {"id":"sub_1","customer_id":"cus_1","status":"active","price":{"code":"","name":"","amount":{"minor":2900,"currency":"USD"},"interval":"month","interval_count":1,"provider_price_id":"price_1"},"current_period_start":"2026-12-25T12:00:00Z","current_period_end":"2027-01-24T14:13:20Z","cancel_at_period_end":false,"metadata":{"owletly_plan":"growth"}}
+
+## CancelSubscription at period end
+> POST https://api.stripe.com/v1/subscriptions/sub_1
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:subscription:ws-1:1:cancel
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [25 bytes, length 25] cancel_at_period_end=true
+< 200 {"id":"sub_1","customer":"cus_1","status":"active","cancel_at_period_end":true}
+= {"id":"sub_1","customer_id":"cus_1","status":"active","cancel_at_period_end":true}
+
+## CancelSubscription now
+> DELETE https://api.stripe.com/v1/subscriptions/sub_1
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"id":"sub_1","customer":"cus_1","status":"canceled","canceled_at":1798290000}
+= {"id":"sub_1","customer_id":"cus_1","status":"canceled","cancel_at_period_end":false,"canceled_at":"2026-12-26T13:00:00Z"}
+
+## CustomerPortal
+> POST https://api.stripe.com/v1/billing_portal/sessions
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [66 bytes, length 66] customer=cus_1&return_url=https%3A%2F%2Fapp.owletly.test%2Fbilling
+< 200 {"id":"bps_1","url":"https://billing.stripe.com/p/session/bps_1"}
+= {"url":"https://billing.stripe.com/p/session/bps_1"}
+
+## Retrieve answered {"error":{"type":"invalid_request_error","code":"parameter_invalid_integer","message":"Invalid integer: abc","param":"amount"}}
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 400 {"error":{"type":"invalid_request_error","code":"parameter_invalid_integer","message":"Invalid integer: abc","param":"amount"}}
+! payment_rejected: stripe: Invalid integer: abc
+!   problem 422 payment_rejected "stripe: Invalid integer: abc" meta {"provider_code":"parameter_invalid_integer"}
+
+## Retrieve answered {"error":{"type":"invalid_request_error","message":"Invalid API Key provided"}}
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 401 {"error":{"type":"invalid_request_error","message":"Invalid API Key provided"}}
+! integration_not_configured: integration payment.stripe is not configured: credentials rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration payment.stripe is not configured: credentials rejected (HTTP 401)" meta {"http_status":401}
+
+## Retrieve answered {"error":{"type":"card_error","code":"card_declined","decline_code":"insufficient_funds","message":"Your card has insufficient funds."}}
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 402 {"error":{"type":"card_error","code":"card_declined","decline_code":"insufficient_funds","message":"Your card has insufficient funds."}}
+! payment_declined: stripe: Your card has insufficient funds.
+!   problem 422 payment_declined "stripe: Your card has insufficient funds." meta {"decline_code":"insufficient_funds","provider_code":"card_declined"}
+
+## Retrieve answered {"error":{"code":"account_invalid","message":"no access"}}
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 403 {"error":{"code":"account_invalid","message":"no access"}}
+! integration_not_configured: integration payment.stripe is not configured: credentials rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration payment.stripe is not configured: credentials rejected (HTTP 403)" meta {"http_status":403,"provider_code":"account_invalid"}
+
+## Retrieve answered {"error":{"type":"invalid_request_error","code":"resource_missing","message":"No such payment_intent"}}
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 404 {"error":{"type":"invalid_request_error","code":"resource_missing","message":"No such payment_intent"}}
+! not_found: stripe: No such payment_intent
+!   problem 404 not_found "stripe: No such payment_intent" meta {"provider_code":"resource_missing"}
+
+## Retrieve answered {"error":{"type":"idempotency_error","message":"Keys for idempotent requests can only be used with the same parameters"}}
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 409 {"error":{"type":"idempotency_error","message":"Keys for idempotent requests can only be used with the same parameters"}}
+! stripe: integration unavailable: HTTP 409 
+!   unavailable (retryable)
+
+## Retrieve answered {"error":{"code":"rate_limit"}}
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 429 {"error":{"code":"rate_limit"}}
+! stripe: integration unavailable: HTTP 429 rate_limit
+!   unavailable (retryable)
+
+## Retrieve answered 
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 500 
+! stripe: integration unavailable: HTTP 500 
+!   unavailable (retryable)
+
+## Retrieve answered not json
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 not json
+! stripe: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+
+## Retrieve transport error
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+<   transport error: connection reset by peer
+! stripe: integration unavailable: Get "https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction": connection reset by peer
+!   unavailable (retryable)

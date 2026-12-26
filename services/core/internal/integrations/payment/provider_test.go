@@ -193,3 +193,39 @@ func TestCapabilitiesOf(t *testing.T) {
 		}
 	}
 }
+
+func TestRailModeAndBase(t *testing.T) {
+	for _, tc := range []struct {
+		c        Credentials
+		want     string
+		wantCode string
+	}{
+		{Credentials{}, ModeTest, ""},
+		{Credentials{Mode: "sandbox"}, ModeTest, ""},
+		{Credentials{Mode: ModeTest}, ModeTest, ""},
+		{Credentials{Mode: ModeLive, LiveEnabled: true}, ModeLive, ""},
+		{Credentials{Mode: ModeLive}, "", "payment_live_gated"}, // ADR-0021
+		{Credentials{Mode: "production"}, "", "integration_not_configured"},
+	} {
+		mode, err := railMode("payment.bkash", tc.c)
+		if mode != tc.want || (tc.wantCode == "") != (err == nil) || (tc.wantCode != "" && !apperr.HasCode(err, tc.wantCode)) {
+			t.Errorf("railMode(%+v) = %q, %v; want %q, %s", tc.c, mode, err, tc.want, tc.wantCode)
+		}
+	}
+	if _, err := railMode("payment.nagad", Credentials{Mode: "x"}); err == nil || !strings.Contains(err.Error(), "integration payment.nagad is not configured: mode must be test or live") {
+		t.Errorf("invalid mode: %v", err)
+	}
+	const sandbox, production = "https://sandbox.test", "https://pay.test"
+	for _, tc := range []struct {
+		cred, override, mode, want string
+	}{
+		{"", "", ModeTest, sandbox},
+		{"", "", ModeLive, production},
+		{"", "http://127.0.0.1:9/", ModeLive, "http://127.0.0.1:9"},                        // the Config's override, either mode
+		{"https://operator.test", "http://127.0.0.1:9", ModeTest, "https://operator.test"}, // base_url wins
+	} {
+		if got := railBase(Credentials{BaseURL: tc.cred}, ikit.Config{BaseURL: tc.override}, tc.mode, sandbox, production); got != tc.want {
+			t.Errorf("railBase(%q, %q, %s) = %q, want %q", tc.cred, tc.override, tc.mode, got, tc.want)
+		}
+	}
+}

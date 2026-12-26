@@ -1,6 +1,9 @@
 package metaapi
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -8,7 +11,42 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
+
+// DefaultBase is the Graph API host.
+const DefaultBase = "https://graph.facebook.com"
+
+// Proof is a call's appsecret_proof: hex HMAC-SHA256(app secret, access token).
+func Proof(secret, token string) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte(token))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// Endpoint resolves an adapter's Graph API base and version: override (Config.BaseURL: a sandbox, tests) wins over the
+// configured base, which defaults to DefaultBase; the version defaults to def. A base or version that does not pass
+// ValidGraphBase / ValidGraphVersion is integration_not_configured for provider (example: what a version looks like).
+func Endpoint(provider, base, override, version, def, example string) (string, string, error) {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if override != "" {
+		base = strings.TrimRight(override, "/")
+	}
+	if base == "" {
+		base = DefaultBase
+	}
+	if version = strings.TrimSpace(version); version == "" {
+		version = def
+	}
+	if !ValidGraphBase(base) {
+		return "", "", ikit.NotConfigured(provider, "graph_api_base must be an https URL")
+	}
+	if !ValidGraphVersion(version) {
+		return "", "", ikit.NotConfigured(provider, "graph_api_version must look like "+example)
+	}
+	return base, version, nil
+}
 
 // GraphError is the error member of a Graph API error envelope ({"error": {...}}).
 type GraphError struct {

@@ -54,7 +54,7 @@ func init() {
 			}
 		}
 		clk := cfg.ClockOrReal()
-		return &bkash{cfg: cfg, base: baseURL(cfg.BaseURL, cfg.Credentials["base_url"], "https://tokenized.pay.bka.sh/v1.2.0-beta"), clk: clk}, nil
+		return &bkash{cfg: cfg, base: cfg.BaseOr("https://tokenized.pay.bka.sh/v1.2.0-beta"), clk: clk}, nil
 	})
 }
 
@@ -133,7 +133,7 @@ func bkashStatus(s string) string {
 
 func (b *bkash) toPayment(p bkashPayment) Payment {
 	out := Payment{Provider: "bkash", ID: p.PaymentID, MerchantRef: p.MerchantInvoiceNumber, Status: bkashStatus(p.TransactionStatus),
-		AmountMinor: parseMinor(p.Amount), Currency: orDefault(p.Currency, "BDT"), PayerPhone: p.PayerReference, TrxID: p.TrxID,
+		AmountMinor: ikit.TakaMinor(p.Amount), Currency: orDefault(p.Currency, "BDT"), PayerPhone: p.PayerReference, TrxID: p.TrxID,
 		RedirectURL: p.BkashURL, CreatedAt: b.clk.Now()}
 	if out.Status == StatusFailed {
 		out.FailureCode = orDefault(p.StatusCode, "failed")
@@ -289,7 +289,7 @@ func (b *bkash) ParseWebhook(body []byte, _ http.Header) (WebhookEvent, error) {
 		return WebhookEvent{}, apperr.BadRequest("invalid_payload", "paymentID is required")
 	}
 	return WebhookEvent{PaymentID: id, MerchantRef: in.Invoice, Status: bkashStatus(in.TransactionStatus), TrxID: in.TrxID,
-		AmountMinor: parseMinor(in.Amount), Currency: orDefault(in.Currency, "BDT")}, nil
+		AmountMinor: ikit.TakaMinor(in.Amount), Currency: orDefault(in.Currency, "BDT")}, nil
 }
 
 func orDefault(s, d string) string {

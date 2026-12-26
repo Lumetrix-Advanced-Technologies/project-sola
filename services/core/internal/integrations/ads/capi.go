@@ -3,14 +3,12 @@
 package ads
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -356,10 +354,6 @@ func (m *meta) SendEvents(ctx context.Context, datasetID string, events []Server
 	if tc := strings.TrimSpace(testEventCode); tc != "" {
 		body["test_event_code"] = tc
 	}
-	b, err := json.Marshal(body)
-	if err != nil {
-		return EventsResult{}, err
-	}
 	q := url.Values{}
 	if p := m.proof(); p != "" {
 		q.Set("appsecret_proof", p)
@@ -368,28 +362,9 @@ func (m *meta) SendEvents(ctx context.Context, datasetID string, events []Server
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(b))
-	if err != nil {
-		return EventsResult{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+m.token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	resp, err := m.http.Do(req)
-	if err != nil {
-		return EventsResult{}, ikit.Unavailable(MetaName, redactURLError(err))
-	}
-	defer resp.Body.Close()
-	rb, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return EventsResult{}, ikit.Unavailable(MetaName, err)
-	}
-	if resp.StatusCode >= 300 {
-		return EventsResult{}, mapGraphError(resp.StatusCode, rb)
-	}
 	var out EventsResult
-	if err := json.Unmarshal(rb, &out); err != nil {
-		return EventsResult{}, ikit.Unavailable(MetaName, fmt.Errorf("unexpected response: %w", err))
+	if err := m.send(ctx, ikit.Request{Method: http.MethodPost, URL: u, JSON: body}, 1<<20, &out); err != nil {
+		return EventsResult{}, err
 	}
 	return out, nil
 }

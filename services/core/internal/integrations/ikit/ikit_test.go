@@ -1,9 +1,7 @@
 package ikit
 
 import (
-	"context"
 	"errors"
-	"io"
 	"testing"
 	"time"
 
@@ -36,24 +34,6 @@ func TestFailuresSet(t *testing.T) {
 	f.Set("create", nil)
 	if _, ok := f["create"]; ok || len(f) != 0 {
 		t.Fatalf("cleared: %v", f)
-	}
-}
-
-func TestNewJSONRequest(t *testing.T) {
-	req, err := NewJSONRequest(context.Background(), "POST", "https://example.test/x", map[string]int{"a": 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(req.Body)
-	if string(b) != `{"a":1}` || req.Header.Get("Content-Type") != "application/json" || req.Method != "POST" {
-		t.Fatalf("with a body: %s %q %s", b, req.Header.Get("Content-Type"), req.Method)
-	}
-	req, err = NewJSONRequest(context.Background(), "GET", "https://example.test/x", nil)
-	if err != nil || req.Body != nil || req.Header.Get("Content-Type") != "" {
-		t.Fatalf("without: %v %v %q", err, req.Body, req.Header.Get("Content-Type"))
-	}
-	if _, err := NewJSONRequest(context.Background(), "POST", "https://example.test/x", func() {}); err == nil {
-		t.Fatal("a value JSON cannot encode was sent")
 	}
 }
 

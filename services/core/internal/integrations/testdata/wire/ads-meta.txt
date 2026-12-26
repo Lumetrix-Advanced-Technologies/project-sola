@@ -1,0 +1,297 @@
+# ads-meta: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## Campaigns (two pages)
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 200 {"data":[{"id":"120200","name":"Winter","status":"ACTIVE","effective_status":"CAMPAIGN_PAUSED","objective":"OUTCOME_ENGAGEMENT"}],"paging":{"cursors":{"after":"QVFI"},"next":"https://graph.facebook.com/v24.0/act_1/campaigns?after=QVFI&access_token=EAAB"}}
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?after=QVFI&appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 200 {"data":[{"id":"120201","name":"Eid","status":"ACTIVE","objective":"OUTCOME_SALES"}],"paging":{"cursors":{"after":"QVFJ"}}}
+= [{"id":"120200","name":"Winter","status":"paused","objective":"OUTCOME_ENGAGEMENT"},{"id":"120201","name":"Eid","status":"active","objective":"OUTCOME_SALES"}]
+
+## Campaigns invalid account
+! validation_failed: invalid ad account
+!   problem 400 validation_failed "invalid ad account" meta null
+
+## Spend
+> GET https://graph.facebook.com/v26.0/act_123456789/insights?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=date_start%2Ccampaign_id%2Ccampaign_name%2Cadset_id%2Cadset_name%2Cad_id%2Cad_name%2Cspend%2Cimpressions%2Cclicks%2Cactions%2Caccount_currency&level=ad&limit=500&time_increment=1&time_range=%7B%22since%22%3A%222026-12-19%22%2C%22until%22%3A%222026-12-19%22%7D
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 200 {"data":[{"date_start":"2026-12-19","campaign_id":"120200","campaign_name":"Winter","adset_id":"1","adset_name":"S","ad_id":"9","ad_name":"A","spend":"123.456","impressions":"1000","clicks":"12","account_currency":"BDT","actions":[{"action_type":"onsite_conversion.messaging_conversation_started_7d","value":"4"},{"action_type":"onsite_conversion.messaging_conversation_started_1d","value":"3"}]}]}
+= [{"date":"2026-12-19","campaign_id":"120200","campaign_name":"Winter","adset_id":"1","adset_name":"S","ad_id":"9","ad_name":"A","spend_minor":12346,"currency":"BDT","impressions":1000,"clicks":12,"messages":4}]
+
+## Spend unreadable amount
+> GET https://graph.facebook.com/v26.0/act_123456789/insights?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=date_start%2Ccampaign_id%2Ccampaign_name%2Cadset_id%2Cadset_name%2Cad_id%2Cad_name%2Cspend%2Cimpressions%2Cclicks%2Cactions%2Caccount_currency&level=ad&limit=500&time_increment=1&time_range=%7B%22since%22%3A%222026-12-19%22%2C%22until%22%3A%222026-12-19%22%7D
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 200 {"data":[{"date_start":"2026-12-19","spend":"12x"}]}
+! meta: integration unavailable: spend "12x": not a decimal number
+!   unavailable (retryable)
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 400 {"error":{"message":"Invalid OAuth access token.","type":"OAuthException","code":190,"error_subcode":463,"fbtrace_id":"AbC"}}
+! ads_auth_failed: meta ads: Invalid OAuth access token. (code 190/463, trace AbC)
+!   problem 422 ads_auth_failed "meta ads: Invalid OAuth access token. (code 190/463, trace AbC)" meta {"graph_code":190}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 400 {"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"fbtrace_id":"AbD"}}
+! ads_rejected: meta ads: (#100) Invalid parameter (code 100, trace AbD)
+!   problem 422 ads_rejected "meta ads: (#100) Invalid parameter (code 100, trace AbD)" meta {"graph_code":100}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 400 {"error":{"message":"(#10) Permission denied","code":10,"error_subcode":2018278}}
+! ads_auth_failed: meta ads: (#10) Permission denied (code 10/2018278)
+!   problem 422 ads_auth_failed "meta ads: (#10) Permission denied (code 10/2018278)" meta {"graph_code":10}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 400 {"error":{"message":"(#131047) Re-engagement message","code":131047}}
+! ads_rejected: meta ads: (#131047) Re-engagement message (code 131047)
+!   problem 422 ads_rejected "meta ads: (#131047) Re-engagement message (code 131047)" meta {"graph_code":131047}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 400 {"error":{"message":"User request limit reached","code":17}}
+! meta: integration unavailable: meta ads: User request limit reached (code 17)
+!   unavailable (retryable)
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 400 {"error":{"message":"(#200) Requires ads_read","code":200}}
+! ads_auth_failed: meta ads: (#200) Requires ads_read (code 200)
+!   problem 422 ads_auth_failed "meta ads: (#200) Requires ads_read (code 200)" meta {"graph_code":200}
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 400 {"error":{"code":80004}}
+! meta: integration unavailable: meta ads: Bad Request (code 80004)
+!   unavailable (retryable)
+
+## GET answered a Graph error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 400 {"error":{"message":"Unknown","code":999}}
+! ads_rejected: meta ads: Unknown (code 999)
+!   problem 422 ads_rejected "meta ads: Unknown (code 999)" meta {"graph_code":999}
+
+## GET answered HTTP 401
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 401 
+! ads_auth_failed: meta ads: Unauthorized (code 0)
+!   problem 422 ads_auth_failed "meta ads: Unauthorized (code 0)" meta {"graph_code":0}
+
+## GET answered HTTP 403
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 403 
+! ads_auth_failed: meta ads: Forbidden (code 0)
+!   problem 422 ads_auth_failed "meta ads: Forbidden (code 0)" meta {"graph_code":0}
+
+## GET answered HTTP 429
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 429 
+! meta: integration unavailable: meta ads: Too Many Requests (code 0)
+!   unavailable (retryable)
+
+## GET answered HTTP 500
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 500 
+! meta: integration unavailable: meta ads: Internal Server Error (code 0)
+!   unavailable (retryable)
+
+## GET answered unreadable JSON
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+< 200 not json
+! meta: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+
+## GET transport error
+> GET https://graph.facebook.com/v26.0/act_123456789/campaigns?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427&fields=id%2Cname%2Cstatus%2Ceffective_status%2Cobjective&limit=500
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+<   transport error: connection reset by peer
+! meta: integration unavailable: Get request failed: connection reset by peer
+!   unavailable (retryable)
+
+## SendEvents
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [410 bytes, length 410] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly","test_event_code":"TEST123"}
+< 200 {"events_received":1,"messages":[],"fbtrace_id":"A1B2"}
+= {"events_received":1,"fbtrace_id":"A1B2"}
+
+## SendEvents invalid
+! validation_failed: invalid dataset
+!   problem 400 validation_failed "invalid dataset" meta null
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 400 {"error":{"message":"Invalid OAuth access token.","type":"OAuthException","code":190,"error_subcode":463,"fbtrace_id":"AbC"}}
+! ads_auth_failed: meta ads: Invalid OAuth access token. (code 190/463, trace AbC)
+!   problem 422 ads_auth_failed "meta ads: Invalid OAuth access token. (code 190/463, trace AbC)" meta {"graph_code":190}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 400 {"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"fbtrace_id":"AbD"}}
+! ads_rejected: meta ads: (#100) Invalid parameter (code 100, trace AbD)
+!   problem 422 ads_rejected "meta ads: (#100) Invalid parameter (code 100, trace AbD)" meta {"graph_code":100}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 400 {"error":{"message":"(#10) Permission denied","code":10,"error_subcode":2018278}}
+! ads_auth_failed: meta ads: (#10) Permission denied (code 10/2018278)
+!   problem 422 ads_auth_failed "meta ads: (#10) Permission denied (code 10/2018278)" meta {"graph_code":10}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 400 {"error":{"message":"(#131047) Re-engagement message","code":131047}}
+! ads_rejected: meta ads: (#131047) Re-engagement message (code 131047)
+!   problem 422 ads_rejected "meta ads: (#131047) Re-engagement message (code 131047)" meta {"graph_code":131047}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 400 {"error":{"message":"User request limit reached","code":17}}
+! meta: integration unavailable: meta ads: User request limit reached (code 17)
+!   unavailable (retryable)
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 400 {"error":{"message":"(#200) Requires ads_read","code":200}}
+! ads_auth_failed: meta ads: (#200) Requires ads_read (code 200)
+!   problem 422 ads_auth_failed "meta ads: (#200) Requires ads_read (code 200)" meta {"graph_code":200}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 400 {"error":{"code":80004}}
+! meta: integration unavailable: meta ads: Bad Request (code 80004)
+!   unavailable (retryable)
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 400 {"error":{"message":"Unknown","code":999}}
+! ads_rejected: meta ads: Unknown (code 999)
+!   problem 422 ads_rejected "meta ads: Unknown (code 999)" meta {"graph_code":999}
+
+## POST answered HTTP 401
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 401 
+! ads_auth_failed: meta ads: Unauthorized (code 0)
+!   problem 422 ads_auth_failed "meta ads: Unauthorized (code 0)" meta {"graph_code":0}
+
+## POST answered HTTP 403
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 403 
+! ads_auth_failed: meta ads: Forbidden (code 0)
+!   problem 422 ads_auth_failed "meta ads: Forbidden (code 0)" meta {"graph_code":0}
+
+## POST answered HTTP 429
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 429 
+! meta: integration unavailable: meta ads: Too Many Requests (code 0)
+!   unavailable (retryable)
+
+## POST answered HTTP 500
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 500 
+! meta: integration unavailable: meta ads: Internal Server Error (code 0)
+!   unavailable (retryable)
+
+## POST answered unreadable JSON
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+< 200 not json
+! meta: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+
+## POST transport error
+> POST https://graph.facebook.com/v26.0/1234567890/events?appsecret_proof=af7353475ca4fa80a6cc8e7764491ab1add268d31e2c21741abcc39bb5762427
+>   Accept: application/json
+>   Authorization: Bearer EAAB-ads-token
+>   Content-Type: application/json
+>   [382 bytes, length 382] {"data":[{"event_name":"Purchase","event_time":1797755400,"event_id":"order:SO-42","action_source":"business_messaging","messaging_channel":"messenger","user_data":{"ph":["c327520f85b0c6058fed05dfc0a63d8755f325b6ea1b550824f4a8e380d75de1"],"page_id":"1001","page_scoped_user_id":"2002"},"custom_data":{"currency":"BDT","value":1380.50,"order_id":"SO-42"}}],"partner_agent":"owletly"}
+<   transport error: connection reset by peer
+! meta: integration unavailable: Post request failed: connection reset by peer
+!   unavailable (retryable)

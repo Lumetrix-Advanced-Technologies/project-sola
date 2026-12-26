@@ -1,7 +1,6 @@
 package payment
 
 import (
-	"context"
 	"crypto/md5" //nolint:gosec // SSLCommerz's IPN verify_sign scheme is MD5; it is a cheap filter, never proof (D-057)
 	"crypto/subtle"
 	"encoding/hex"
@@ -98,39 +97,4 @@ func sslcommerzHint(mode string, form url.Values, now time.Time) (Event, error) 
 		ev.Type, ev.Status = EventPaymentAuthorised, StatusRequiresAction
 	}
 	return ev, nil
-}
-
-// ListSettlements implements Provider: no settlement API (merchant panel "Accounting"; books reconciles the bank).
-func (p *sslcommerzProvider) ListSettlements(context.Context, SettlementQuery) ([]Settlement, error) {
-	return nil, notSupported(NameSSLCommerz, "settlement reports")
-}
-
-// CreateCustomer implements Provider (not supported: Flow B only).
-func (p *sslcommerzProvider) CreateCustomer(context.Context, CustomerRequest) (Customer, error) {
-	return Customer{}, notSupported(NameSSLCommerz, "customers")
-}
-
-// UpdateCustomer implements Provider (not supported).
-func (p *sslcommerzProvider) UpdateCustomer(context.Context, UpdateCustomerRequest) (Customer, error) {
-	return Customer{}, notSupported(NameSSLCommerz, "customers")
-}
-
-// CreateSubscriptionCheckout implements Provider (not supported: Owletly's subscriptions never use a merchant's store).
-func (p *sslcommerzProvider) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
-	return Attempt{}, notSupported(NameSSLCommerz, "subscriptions")
-}
-
-// RetrieveSubscription implements Provider (not supported).
-func (p *sslcommerzProvider) RetrieveSubscription(context.Context, string) (Subscription, error) {
-	return Subscription{}, notSupported(NameSSLCommerz, "subscriptions")
-}
-
-// CancelSubscription implements Provider (not supported).
-func (p *sslcommerzProvider) CancelSubscription(context.Context, CancelSubscriptionRequest) (Subscription, error) {
-	return Subscription{}, notSupported(NameSSLCommerz, "subscriptions")
-}
-
-// CustomerPortal implements Provider (not supported).
-func (p *sslcommerzProvider) CustomerPortal(context.Context, PortalRequest) (PortalSession, error) {
-	return PortalSession{}, notSupported(NameSSLCommerz, "customer portal")
 }

@@ -1,0 +1,79 @@
+# TestDarazCatalogInventoryAndStatus: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&item_id=5001&sign=621380747368B583104AEE145263B3FC7F5A7BBDABE7304EE055A9A45B7ADC70&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&item_id=5001&sign=621380747368B583104AEE145263B3FC7F5A7BBDABE7304EE055A9A45B7ADC70&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&item_id=5001&sign=621380747368B583104AEE145263B3FC7F5A7BBDABE7304EE055A9A45B7ADC70&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&item_id=5001&sign=621380747368B583104AEE145263B3FC7F5A7BBDABE7304EE055A9A45B7ADC70&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&seller_sku=NEW-1&sign=A77C23CC014AA6E864322ECCF1D7B91515A64227B6E670F2535D9B4BE6B8A539&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&seller_sku=PJ-01&sign=194DF0D648C6F632D3BC1AD995D97EFFD91CCB5778F2029F85C49787BB81E758&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/products/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&filter=all&limit=1&offset=0&sign=DE9D366A202FFE88B1F49E0BDEC69871DF462858B3D716CBD4779C7E04EBCD4F&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> POST /rest/product/deactivate?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=00596108FD9B659BDC4BCF349086F6CEF9AF508F68415F8CB0563C9B21297650&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 104
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [104 bytes] apiRequestBody=%3CRequest%3E%3CProduct%3E%3CItemId%3E5001%3C%2FItemId%3E%3C%2FProduct%3E%3C%2FRequest%3E
+> POST /rest/product/price_quantity/update?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=19EC8591DF0EE897444878CB5654BC1D0386ED5F3648F00D44015375AC25D7CD&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 202
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [202 bytes] payload=%3CRequest%3E%3CProduct%3E%3CSkus%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E1001%3C%2FSkuId%3E%3CQuantity%3E7%3C%2FQuantity%3E%3C%2FSku%3E%3C%2FSkus%3E%3C%2FProduct%3E%3C%2FRequest%3E
+> POST /rest/product/price_quantity/update?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=3FADB5ADC9B0BB70DF6F8D051B8184EB002FCEA25C04E4BF71450FDCE8E3DAE7&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 654
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [654 bytes] payload=%3CRequest%3E%3CProduct%3E%3CSkus%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2000%3C%2FSkuId%3E%3CQuantity%3E0%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2001%3C%2FSkuId%3E%3CQuantity%3E1%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2002%3C%2FSkuId%3E%3CQuantity%3E2%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2003%3C%2FSkuId%3E%3CQuantity%3E3%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2004%3C%2FSkuId%3E%3CQuantity%3E4%3C%2FQuantity%3E%3C%2FSku%3E%3C%2FSkus%3E%3C%2FProduct%3E%3C%2FRequest%3E
+> POST /rest/product/price_quantity/update?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=9AED2A87385A29BC7D8E19F22D46FF8144557ED32822C3D574A4A44C2890E75F&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 2359
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [2359 bytes] payload=%3CRequest%3E%3CProduct%3E%3CSkus%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2000%3C%2FSkuId%3E%3CQuantity%3E0%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2001%3C%2FSkuId%3E%3CQuantity%3E1%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2002%3C%2FSkuId%3E%3CQuantity%3E2%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2003%3C%2FSkuId%3E%3CQuantity%3E3%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2004%3C%2FSkuId%3E%3CQuantity%3E4%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2005%3C%2FSkuId%3E%3CQuantity%3E5%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2006%3C%2FSkuId%3E%3CQuantity%3E6%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2007%3C%2FSkuId%3E%3CQuantity%3E7%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2008%3C%2FSkuId%3E%3CQuantity%3E8%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2009%3C%2FSkuId%3E%3CQuantity%3E9%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2010%3C%2FSkuId%3E%3CQuantity%3E10%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2011%3C%2FSkuId%3E%3CQuantity%3E11%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2012%3C%2FSkuId%3E%3CQuantity%3E12%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2013%3C%2FSkuId%3E%3CQuantity%3E13%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2014%3C%2FSkuId%3E%3CQuantity%3E14%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2015%3C%2FSkuId%3E%3CQuantity%3E15%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2016%3C%2FSkuId%3E%3CQuantity%3E16%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2017%3C%2FSkuId%3E%3CQuantity%3E17%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2018%3C%2FSkuId%3E%3CQuantity%3E18%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2019%3C%2FSkuId%3E%3CQuantity%3E19%3C%2FQuantity%3E%3C%2FSku%3E%3C%2FSkus%3E%3C%2FProduct%3E%3C%2FRequest%3E
+> POST /rest/product/price_quantity/update?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=DD48888E1B437F7FB8BEEE0EE8DB897552D839B3EC68F96C87C11F701CF0A17F&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 833
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [833 bytes] payload=%3CRequest%3E%3CProduct%3E%3CSkus%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2020%3C%2FSkuId%3E%3CQuantity%3E20%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2021%3C%2FSkuId%3E%3CQuantity%3E21%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2022%3C%2FSkuId%3E%3CQuantity%3E22%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E2023%3C%2FSkuId%3E%3CQuantity%3E23%3C%2FQuantity%3E%3C%2FSku%3E%3CSku%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkuId%3E1001%3C%2FSkuId%3E%3CMultiWarehouseInventories%3E%3CMultiWarehouseInventory%3E%3CWarehouseCode%3Edhaka-wh%3C%2FWarehouseCode%3E%3CQuantity%3E0%3C%2FQuantity%3E%3C%2FMultiWarehouseInventory%3E%3C%2FMultiWarehouseInventories%3E%3C%2FSku%3E%3C%2FSkus%3E%3C%2FProduct%3E%3C%2FRequest%3E
+> POST /rest/product/update?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=480E019A6C1AB91825EC58462BD80BA58413D3451C32DE0061813F59C1992D43&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 422
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [422 bytes] payload=%3C%3Fxml+version%3D%221.0%22+encoding%3D%22UTF-8%22%3F%3E%3CRequest%3E%3CProduct%3E%3CItemId%3E5001%3C%2FItemId%3E%3CSkus%3E%3CSku%3E%3CSkuId%3E1001%3C%2FSkuId%3E%3CSellerSku%3EPJ-01%3C%2FSellerSku%3E%3CStatus%3Eactive%3C%2FStatus%3E%3C%2FSku%3E%3CSku%3E%3CSkuId%3E1004%3C%2FSkuId%3E%3CSellerSku%3EPJ-01-L%3C%2FSellerSku%3E%3CStatus%3Eactive%3C%2FStatus%3E%3C%2FSku%3E%3C%2FSkus%3E%3C%2FProduct%3E%3C%2FRequest%3E
+> POST /rest/product/update?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=E3361BD7835DF7E2FB810871E46D494B96C7D05E72EE9DE9A2FCA9C44C74DBF6&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 641
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [641 bytes] payload=%3C%3Fxml+version%3D%221.0%22+encoding%3D%22UTF-8%22%3F%3E%3CRequest%3E%3CProduct%3E%3CItemId%3E5001%3C%2FItemId%3E%3CAttributes%3E%3Cname%3ECotton+panjabi+%26amp%3B+co%3C%2Fname%3E%3Cdescription%3EEid+%26lt%3Bb%26gt%3Bcollection%26lt%3B%2Fb%26gt%3B%3C%2Fdescription%3E%3C%2FAttributes%3E%3CSkus%3E%3CSku%3E%3CSkuId%3E1001%3C%2FSkuId%3E%3CSellerSku%3EPJ-01%3C%2FSellerSku%3E%3Cprice%3E1250.00%3C%2Fprice%3E%3C%2FSku%3E%3CSku%3E%3CSkuId%3E1004%3C%2FSkuId%3E%3CSellerSku%3EPJ-01-L%3C%2FSellerSku%3E%3Cprice%3E1300.00%3C%2Fprice%3E%3Cspecial_price%3E1100.00%3C%2Fspecial_price%3E%3C%2FSku%3E%3C%2FSkus%3E%3C%2FProduct%3E%3C%2FRequest%3E

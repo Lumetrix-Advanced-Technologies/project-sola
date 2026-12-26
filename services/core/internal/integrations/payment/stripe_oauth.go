@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -109,19 +108,15 @@ func (s *stripeProvider) CompleteOAuth(ctx context.Context, code string) (OAuthL
 		return OAuthLink{}, apperr.Invalid("invalid code", apperr.Field("code", "invalid", "the authorisation code"))
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.connectBase()+"/oauth/token", strings.NewReader(form.Encode()))
+	req, err := ikit.NewRequest(ctx, ikit.Request{Method: http.MethodPost, URL: s.connectBase() + "/oauth/token", Form: form, Accept: ikit.JSONType})
 	if err != nil {
 		return OAuthLink{}, err
 	}
 	req.SetBasicAuth(s.creds.SecretKey, "")
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	resp, err := s.http.Do(req)
+	resp, err := ikit.Do(s.http, req, 1<<20)
 	if err != nil {
 		return OAuthLink{}, ikit.Unavailable("stripe", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var out struct {
 		StripeUserID     string `json:"stripe_user_id"`
 		Livemode         bool   `json:"livemode"`
@@ -129,9 +124,9 @@ func (s *stripeProvider) CompleteOAuth(ctx context.Context, code string) (OAuthL
 		Error            string `json:"error"`
 		ErrorDescription string `json:"error_description"`
 	}
-	_ = json.Unmarshal(raw, &out)
-	if resp.StatusCode >= 300 || out.Error != "" || !strings.HasPrefix(out.StripeUserID, "acct_") {
-		return OAuthLink{}, ErrRejected.WithMessage("stripe: the account could not be linked (%s)", orStr(out.Error, fmt.Sprint(resp.StatusCode))).
+	_ = json.Unmarshal(resp.Body, &out)
+	if resp.Status >= 300 || out.Error != "" || !strings.HasPrefix(out.StripeUserID, "acct_") {
+		return OAuthLink{}, ErrRejected.WithMessage("stripe: the account could not be linked (%s)", orStr(out.Error, fmt.Sprint(resp.Status))).
 			WithMeta("provider_code", out.Error)
 	}
 	if out.Livemode != (s.mode == ModeLive) {

@@ -69,7 +69,7 @@ var shopifyOpRe = regexp.MustCompile(`(?:query|mutation)\s+(\w+)`)
 
 func newShopifyGQL(t *testing.T) *shopifyGQL {
 	g := &shopifyGQL{t: t, handlers: map[string]func(c shopifyCall) string{}}
-	g.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	g.srv = wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Query     string         `json:"query"`
 			Variables map[string]any `json:"variables"`
@@ -194,7 +194,7 @@ func TestShopifyAuthorizeCallbackHMACAndTokens(t *testing.T) {
 	var tokenCalls []map[string]any
 	var mu sync.Mutex
 	refreshStatus := http.StatusOK
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/admin/oauth/access_token" || r.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("token request %s %s %s", r.Method, r.URL.Path, r.Header.Get("Content-Type"))
 		}
@@ -357,7 +357,7 @@ func TestShopifyGraphQLHeadersThrottleAndErrors(t *testing.T) {
 		{200, `{"errors":[{"message":"Field 'x' doesn't exist","extensions":{"code":"undefinedField"}}]}`, func(e error) bool { return apperr.HasCode(e, "shopify_graphql_error") }},
 	}
 	for i, tc := range cases {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(tc.status)
 			_, _ = io.WriteString(w, tc.body)
 		}))

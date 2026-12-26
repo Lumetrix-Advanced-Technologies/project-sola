@@ -33,7 +33,7 @@ func init() {
 			return nil, err
 		}
 		clk := cfg.ClockOrReal()
-		return &redx{cfg: cfg, base: baseURL(cfg, "https://openapi.redx.com.bd/v1.0.0-beta"), tok: tok, clk: clk}, nil
+		return &redx{cfg: cfg, base: cfg.BaseOr("https://openapi.redx.com.bd/v1.0.0-beta"), tok: tok, clk: clk}, nil
 	})
 }
 
@@ -122,12 +122,12 @@ func (r *redx) Track(ctx context.Context, trackingID string) (Tracking, error) {
 	}
 	st := redxStatus(out.Parcel.Status)
 	at := parseTime(out.Parcel.UpdatedAt, r.clk.Now())
-	tr := Tracking{TrackingID: trackingID, Status: st, UpdatedAt: at, DeliveryFeeMinor: minorOf(out.Parcel.DeliveryCharge)}
+	tr := Tracking{TrackingID: trackingID, Status: st, UpdatedAt: at, DeliveryFeeMinor: ikit.TakaMinor(out.Parcel.DeliveryCharge)}
 	if st != "" {
 		tr.Events = []TrackEvent{{Status: st, At: at, Note: out.Parcel.Status}}
 	}
 	if st == StatusDelivered {
-		tr.CODCollectedMinor = minorOf(out.Parcel.CashCollection)
+		tr.CODCollectedMinor = ikit.TakaMinor(out.Parcel.CashCollection)
 	}
 	return tr, nil
 }

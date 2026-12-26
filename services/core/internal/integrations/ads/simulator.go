@@ -4,7 +4,6 @@ package ads
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"hash/fnv"
 	"sync"
@@ -184,10 +183,4 @@ func (s *Simulator) Events() []SentEvent {
 var _ EventSender = (*Simulator)(nil)
 
 // AsSimulator returns p as *Simulator (tests).
-func AsSimulator(p Provider) (*Simulator, error) {
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("ads: provider is not a simulator")
-	}
-	return s, nil
-}
+func AsSimulator(p Provider) (*Simulator, error) { return ikit.AsSimulator[*Simulator]("ads", p) }

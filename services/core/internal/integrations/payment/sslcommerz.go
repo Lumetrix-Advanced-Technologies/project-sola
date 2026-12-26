@@ -68,6 +68,7 @@ import (
 // multi_card_name (set by payments from the merchant's channel choice: "" = every channel the store has), ipn_url
 // (set by payments from its operator-only return_base_url).
 type sslcommerzProvider struct {
+	oneOff
 	base        *url.URL
 	storeID     string
 	storePasswd string
@@ -137,30 +138,17 @@ func init() { Adapters.Register(NameSSLCommerz, newSSLCommerz) }
 func newSSLCommerz(cfg ikit.Config) (Provider, error) {
 	get := func(k string) string { return strings.TrimSpace(cfg.Credentials[k]) }
 	c := ParseCredentials(cfg.Credentials)
-	mode := ModeTest
-	switch c.Mode {
-	case "", ModeTest, "sandbox":
-	case ModeLive:
-		mode = ModeLive
-	default:
-		return nil, ikit.NotConfigured("payment.sslcommerz", "mode must be test or live")
+	mode, err := railMode("payment.sslcommerz", c)
+	if err != nil {
+		return nil, err
 	}
-	if mode == ModeLive && !c.LiveEnabled {
-		return nil, ErrLiveGated
-	}
+	raw := railBase(c, cfg, mode, SSLCommerzSandboxURL, SSLCommerzLiveURL)
 	storeID, passwd := get(CredStoreID), get(CredStorePasswd)
 	if storeID == "" || passwd == "" {
 		return nil, ikit.NotConfigured("payment.sslcommerz", "store_id and store_passwd are required")
 	}
 	if len(storeID) > 30 || len(passwd) > 30 {
 		return nil, ikit.NotConfigured("payment.sslcommerz", "store_id and store_passwd are at most 30 characters")
-	}
-	raw := orStr(c.BaseURL, strings.TrimRight(cfg.BaseURL, "/"))
-	if raw == "" {
-		raw = SSLCommerzSandboxURL
-		if mode == ModeLive {
-			raw = SSLCommerzLiveURL
-		}
 	}
 	base, err := url.Parse(raw)
 	if err != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") || base.RawQuery != "" {
@@ -193,7 +181,7 @@ func newSSLCommerz(cfg ikit.Config) (Provider, error) {
 	if hc == nil {
 		hc = ikit.DefaultHTTPClient()
 	}
-	return &sslcommerzProvider{base: base, storeID: storeID, storePasswd: passwd, mode: mode, multiCard: get(CredMultiCardName),
+	return &sslcommerzProvider{oneOff: NameSSLCommerz, base: base, storeID: storeID, storePasswd: passwd, mode: mode, multiCard: get(CredMultiCardName),
 		ipnURL: ipn, clk: clk, http: hc}, nil
 }
 

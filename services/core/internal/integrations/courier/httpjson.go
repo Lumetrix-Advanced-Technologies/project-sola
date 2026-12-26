@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,37 +23,27 @@ const HookTokenHeader = "X-Owletly-Hook-Token"
 // call performs a JSON request. 5xx / transport errors are ikit.ErrUnavailable (retryable);
 // 4xx are returned as apperr with the provider message (never the credentials).
 func call(ctx context.Context, client *http.Client, provider, method, url string, hdr map[string]string, in, out any) error {
-	req, err := ikit.NewJSONRequest(ctx, method, url, in)
+	req, err := ikit.NewRequest(ctx, ikit.Request{Method: method, URL: url, JSON: in, Accept: ikit.JSONType, Header: hdr})
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
-	for k, v := range hdr {
-		req.Header.Set(k, v)
-	}
-	if client == nil {
-		client = ikit.DefaultHTTPClient()
-	}
-	resp, err := client.Do(req)
+	resp, err := ikit.Do(client, req, 1<<20)
 	if err != nil {
 		return ikit.Unavailable(provider, err)
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	switch {
-	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests:
-		return ikit.Unavailable(provider, fmt.Errorf("HTTP %d", resp.StatusCode))
-	case resp.StatusCode == http.StatusNotFound:
-		return apperr.NotFound(provider+" resource", nil)
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ikit.NotConfigured(provider, fmt.Sprintf("credentials rejected (HTTP %d)", resp.StatusCode))
-	case resp.StatusCode >= 400:
-		return apperr.Unprocessable("courier_rejected", fmt.Sprintf("%s rejected the request (HTTP %d): %s", provider, resp.StatusCode, providerMessage(raw)))
+	if err := ikit.Outage(provider, provider, resp.Status); err != nil {
+		return err
 	}
-	if out == nil || len(raw) == 0 {
+	switch {
+	case resp.Status == http.StatusNotFound:
+		return apperr.NotFound(provider+" resource", nil)
+	case resp.Status >= 400:
+		return apperr.Unprocessable("courier_rejected", fmt.Sprintf("%s rejected the request (HTTP %d): %s", provider, resp.Status, providerMessage(resp.Body)))
+	}
+	if out == nil || len(resp.Body) == 0 {
 		return nil
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable(provider, fmt.Errorf("unexpected response: %w", err))
 	}
 	return nil
@@ -85,39 +74,12 @@ func tokenEqual(got, want string) bool {
 // taka renders minor units as a decimal amount ("1380.00" → 1380.0) for APIs that take taka.
 func taka(minor int64) float64 { return float64(minor) / 100 }
 
-// minorOf parses a provider amount (number or string, in taka) into minor units.
-func minorOf(v any) int64 {
-	switch x := v.(type) {
-	case float64:
-		return int64(x*100 + 0.5)
-	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
-		if err == nil {
-			return int64(f*100 + 0.5)
-		}
-	case json.Number:
-		f, _ := x.Float64()
-		return int64(f*100 + 0.5)
-	}
-	return 0
-}
-
 // parseTime accepts the timestamp formats Bangladeshi courier APIs use.
 func parseTime(s string, def time.Time) time.Time {
 	for _, f := range []string{time.RFC3339Nano, "2006-01-02 15:04:05", "2006-01-02T15:04:05.000000Z", "2006-01-02T15:04:05"} {
 		if t, err := time.Parse(f, strings.TrimSpace(s)); err == nil {
 			return t.UTC()
 		}
-	}
-	return def
-}
-
-func baseURL(cfg ikit.Config, def string) string {
-	if b := strings.TrimSpace(cfg.Credentials["base_url"]); b != "" {
-		return strings.TrimRight(b, "/")
-	}
-	if cfg.BaseURL != "" {
-		return strings.TrimRight(cfg.BaseURL, "/")
 	}
 	return def
 }

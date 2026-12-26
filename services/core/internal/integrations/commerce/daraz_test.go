@@ -88,7 +88,7 @@ type darazServer struct {
 // newDarazServer verifies the signature and system parameters of every request before routing it.
 func newDarazServer(t *testing.T, route func(c darazCall) string) *darazServer {
 	d := &darazServer{t: t, route: route}
-	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	d.srv = wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		all := url.Values{}
 		for k, v := range r.URL.Query() {
@@ -382,7 +382,7 @@ func TestDarazErrorsAndRateLimits(t *testing.T) {
 			func(e error) bool { return apperr.HasCode(e, "daraz_error") }},
 		{200, `<html>maintenance</html>`, func(e error) bool { return apperr.HasCode(e, "daraz_bad_response") }},
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(tc.status)
 			_, _ = io.WriteString(w, tc.body)
 		}))
@@ -533,10 +533,37 @@ func TestDarazCountrySetting(t *testing.T) {
 	}
 }
 
+// TestDarazMalformedBaseDoesNotLeakToken: a base URL override that does not parse is an internal error whose text
+// is generic; http.NewRequest's *url.Error names the signed URL with access_token=… (compaction R2 review).
+func TestDarazMalformedBaseDoesNotLeakToken(t *testing.T) {
+	cfg := Config{Config: ikit.Config{BaseURL: "http://bad host"},
+		App: AppCredentials{ClientID: darazTestKey, ClientSecret: darazTestSecret}, Grant: Grant{AccessToken: darazTestToken, AccountID: "bd:1001"}}
+	p, err := newDarazProvider(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	au, err := newDarazAuth(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, listErr := p.ListOrders(context.Background(), OrderQuery{Limit: 50})     // GET: the token and the signature in the query
+	_, refreshErr := au.Refresh(context.Background(), Grant{RefreshToken: "r"}) // POST: the signature in the query
+	for _, err := range []error{listErr, refreshErr} {
+		if !apperr.HasCode(err, "internal") {
+			t.Fatalf("want an internal error, got %v", err)
+		}
+		if got := err.Error(); strings.Contains(got, darazTestToken) || strings.Contains(got, "access_token") || strings.Contains(got, "sign=") ||
+			!strings.Contains(got, "daraz: build request") {
+			t.Fatalf("error text %q", got)
+		}
+	}
+}
+
 // TestDarazCancelledCallDoesNotLeakToken: a cancelled call returns the context error, never the transport's
 // *url.Error whose text holds the request URL and with it access_token=… (2026-12-05 review).
 func TestDarazCancelledCallDoesNotLeakToken(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	wireMask(t, `(timestamp=[0-9]{13}|sign=[0-9A-F]{64})`) // the real clock
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 		case <-time.After(2 * time.Second):
@@ -568,4 +595,39 @@ func TestDarazCancelledCallDoesNotLeakToken(t *testing.T) {
 			t.Fatalf("error leaks the signed request: %v", err)
 		}
 	}
+}
+
+// TestLiveSendEncodeErrorText: a JSON body that cannot be encoded answers "<platform>: encode request: <json's
+// error>" as WooCommerce and Shopify did before liveSend, and nothing is sent; a malformed URL stays "build request".
+func TestLiveSendEncodeErrorText(t *testing.T) {
+	ctx := context.Background()
+	sent := 0
+	client := &http.Client{Transport: sendCounter{&sent}}
+	woo := &wooProvider{base: "https://shop.test", ck: "ck_secret", cs: "cs_secret", http: client, now: time.Now}
+	_, wooErr := woo.call(ctx, http.MethodPost, "/wp-json/wc/v3/orders", nil, map[string]any{"c": make(chan int)}, nil)
+	shop := &shopifyProvider{endpoint: "https://x.myshopify.com/admin/api/graphql.json", token: "shpat_secret", http: client, now: time.Now}
+	shopErr := shop.gql(ctx, "query { shop { name } }", map[string]any{"c": make(chan int)}, nil)
+	for _, c := range []struct {
+		err  error
+		want string
+	}{{wooErr, "woocommerce: encode request: json: unsupported type: chan int"}, {shopErr, "shopify: encode request: json: unsupported type: chan int"}} {
+		if !apperr.HasCode(c.err, "internal") || !strings.Contains(c.err.Error(), c.want) || strings.Contains(c.err.Error(), "secret") {
+			t.Fatalf("error %v, want internal %q", c.err, c.want)
+		}
+	}
+	_, badErr := liveSend(ctx, client, PlatformWooCommerce, time.Now(), ikit.Request{Method: http.MethodPost, URL: "http://bad host/?k=v", JSON: map[string]string{}})
+	if !apperr.HasCode(badErr, "internal") || !strings.Contains(badErr.Error(), "woocommerce: build request") || strings.Contains(badErr.Error(), "encode") {
+		t.Fatalf("malformed URL: %v", badErr)
+	}
+	if sent != 0 {
+		t.Fatalf("%d requests sent", sent)
+	}
+}
+
+// sendCounter is a transport that counts the requests it is given and fails them.
+type sendCounter struct{ n *int }
+
+func (c sendCounter) RoundTrip(*http.Request) (*http.Response, error) {
+	*c.n++
+	return nil, errors.New("sent")
 }

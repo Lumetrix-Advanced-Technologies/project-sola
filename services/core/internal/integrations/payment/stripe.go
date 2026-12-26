@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -113,44 +112,38 @@ type stripeErrBody struct {
 // call performs one Stripe request. account "" = the key's own account (platform / Flow A); otherwise it is
 // sent as Stripe-Account (Connect). GET requests carry form as the query string.
 func (s *stripeProvider) call(ctx context.Context, method, path string, form url.Values, idemKey, account string, out any) error {
-	u := s.base + path
-	var body io.Reader
+	r := ikit.Request{Method: method, URL: s.base + path, Accept: ikit.JSONType,
+		Header: map[string]string{"Authorization": "Bearer " + s.creds.SecretKey, "Stripe-Version": s.version}}
 	if method == http.MethodGet || method == http.MethodDelete {
 		if len(form) > 0 {
-			u += "?" + form.Encode()
+			r.URL += "?" + form.Encode()
 		}
 	} else {
-		body = strings.NewReader(form.Encode())
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+s.creds.SecretKey)
-	req.Header.Set("Stripe-Version", s.version)
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if r.Form = form; form == nil {
+			r.Form = url.Values{} // the body is always form-encoded, empty or not
+		}
 		if idemKey != "" {
-			req.Header.Set("Idempotency-Key", idemKey)
+			r.Header["Idempotency-Key"] = idemKey
 		}
 	}
 	if account != "" {
-		req.Header.Set("Stripe-Account", account)
+		r.Header["Stripe-Account"] = account
 	}
-	resp, err := s.http.Do(req)
+	req, err := ikit.NewRequest(ctx, r)
+	if err != nil {
+		return err
+	}
+	resp, err := ikit.Do(s.http, req, 4<<20)
 	if err != nil {
 		return ikit.Unavailable("stripe", err)
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode >= 300 {
-		return s.mapError(resp.StatusCode, raw)
+	if resp.Status >= 300 {
+		return s.mapError(resp.Status, resp.Body)
 	}
 	if out == nil {
 		return nil
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable("stripe", fmt.Errorf("unexpected response: %w", err))
 	}
 	return nil

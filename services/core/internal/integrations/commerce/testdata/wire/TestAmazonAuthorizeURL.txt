@@ -1,0 +1,2 @@
+# TestAmazonAuthorizeURL: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)

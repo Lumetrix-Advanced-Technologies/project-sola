@@ -1,0 +1,60 @@
+# TestAmazonExchangeDiscoversRegionAndRefreshes: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /eu/sellers/v1/marketplaceParticipations
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|IwEBIA-test-access-1
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/sellers/v1/marketplaceParticipations
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|IwEBIA-test-access-1
+>   X-Amz-Date: 20261204T060000Z
+> GET /fe/sellers/v1/marketplaceParticipations
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|IwEBIA-test-access-1
+>   X-Amz-Date: 20261204T060000Z
+> GET /na/sellers/v1/marketplaceParticipations
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|IwEBIA-test-access-1
+>   X-Amz-Date: 20261204T060000Z
+> GET /na/sellers/v1/marketplaceParticipations
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|IwEBIA-test-access-1
+>   X-Amz-Date: 20261204T060000Z
+> POST /auth/o2/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 136
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [136 bytes] client_id=amzn1.application-oa2-client.test&client_secret=lwa-secret&grant_type=refresh_token&refresh_token=Atzr%7CIwEBIF-test-refresh-1
+> POST /auth/o2/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 136
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [136 bytes] client_id=amzn1.application-oa2-client.test&client_secret=lwa-secret&grant_type=refresh_token&refresh_token=Atzr%7CIwEBIF-test-refresh-1
+> POST /auth/o2/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 138
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [138 bytes] client_id=amzn1.application-oa2-client.test&client_secret=lwa-secret&code=ANDCxqpCLIfjHSRMYfQx&grant_type=authorization_code&redirect_uri=
+> POST /auth/o2/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 172
+>   Content-Type: application/x-www-form-urlencoded
+>   User-Agent: Go-http-client/1.1
+>   [172 bytes] client_id=amzn1.application-oa2-client.test&client_secret=lwa-secret&code=ANDCxqpCLIfjHSRMYfQx&grant_type=authorization_code&redirect_uri=https%3A%2F%2Fapp.owletly.com%2Fcb

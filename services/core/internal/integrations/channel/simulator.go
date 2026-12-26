@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -253,10 +252,4 @@ func (s *Simulator) InboundWebhook(in Inbound, appSecret string) ([]byte, http.H
 }
 
 // AsSimulator returns p as *Simulator (tests).
-func AsSimulator(p Provider) (*Simulator, error) {
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("channel: provider is not a simulator")
-	}
-	return s, nil
-}
+func AsSimulator(p Provider) (*Simulator, error) { return ikit.AsSimulator[*Simulator]("channel", p) }

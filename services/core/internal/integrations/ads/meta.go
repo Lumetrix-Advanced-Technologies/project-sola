@@ -4,13 +4,9 @@ package ads
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -106,33 +102,17 @@ func newMeta(cfg ikit.Config) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &meta{token: token, http: cfg.HTTP, log: cfg.Log, clk: cfg.Clock,
-		base:      strings.TrimRight(strings.TrimSpace(cfg.Credentials[CredGraphBase]), "/"),
-		version:   strings.TrimSpace(cfg.Credentials[CredGraphVersion]),
+	base, version, err := metaapi.Endpoint(MetaName, cfg.Credentials[CredGraphBase], cfg.BaseURL, cfg.Credentials[CredGraphVersion], DefaultGraphVersion, "v21.0")
+	if err != nil {
+		return nil, err
+	}
+	m := &meta{token: token, http: cfg.HTTP, log: cfg.Log, clk: cfg.ClockOrReal(), base: base, version: version,
 		appSecret: strings.TrimSpace(cfg.Credentials[CredAppSecret])}
-	if cfg.BaseURL != "" {
-		m.base = strings.TrimRight(cfg.BaseURL, "/")
-	}
-	if m.base == "" {
-		m.base = DefaultGraphBase
-	}
-	if m.version == "" {
-		m.version = DefaultGraphVersion
-	}
-	if !metaapi.ValidGraphBase(m.base) {
-		return nil, ikit.NotConfigured(MetaName, "graph_api_base must be an https URL")
-	}
-	if !metaapi.ValidGraphVersion(m.version) {
-		return nil, ikit.NotConfigured(MetaName, "graph_api_version must look like v21.0")
-	}
 	if m.http == nil {
 		m.http = ikit.DefaultHTTPClient()
 	}
 	if m.log == nil {
 		m.log = slog.Default()
-	}
-	if m.clk == nil {
-		m.clk = clock.Real{}
 	}
 	return m, nil
 }
@@ -144,9 +124,7 @@ func (m *meta) proof() string {
 	if m.appSecret == "" {
 		return ""
 	}
-	h := hmac.New(sha256.New, []byte(m.appSecret))
-	h.Write([]byte(m.token))
-	return hex.EncodeToString(h.Sum(nil))
+	return metaapi.Proof(m.appSecret, m.token)
 }
 
 func (m *meta) get(ctx context.Context, path string, q url.Values, out any) error {
@@ -154,37 +132,30 @@ func (m *meta) get(ctx context.Context, path string, q url.Values, out any) erro
 		q.Set("appsecret_proof", p)
 	}
 	u := m.base + "/" + m.version + "/" + strings.TrimLeft(path, "/") + "?" + q.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	return m.send(ctx, ikit.Request{Method: http.MethodGet, URL: u}, 8<<20, out)
+}
+
+// send sends one Graph call with the token in the Authorization header and decodes its answer into out.
+func (m *meta) send(ctx context.Context, r ikit.Request, limit int64, out any) error {
+	r.Accept, r.Header = ikit.JSONType, map[string]string{"Authorization": "Bearer " + m.token}
+	req, err := ikit.NewRequest(ctx, r)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+m.token)
-	req.Header.Set("Accept", "application/json")
-	resp, err := m.http.Do(req)
+	resp, err := ikit.Do(m.http, req, limit)
 	if err != nil {
-		return ikit.Unavailable(MetaName, redactURLError(err))
+		return ikit.Unavailable(MetaName, ikit.RedactURL(err))
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return ikit.Unavailable(MetaName, err)
+	if resp.ReadErr != nil {
+		return ikit.Unavailable(MetaName, resp.ReadErr)
 	}
-	if resp.StatusCode >= 300 {
-		return mapGraphError(resp.StatusCode, body)
+	if resp.Status >= 300 {
+		return mapGraphError(resp.Status, resp.Body)
 	}
-	if err := json.Unmarshal(body, out); err != nil {
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable(MetaName, fmt.Errorf("unexpected response: %w", err))
 	}
 	return nil
-}
-
-// redactURLError drops the URL (it may carry appsecret_proof) from transport errors.
-func redactURLError(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return fmt.Errorf("%s request failed: %w", ue.Op, ue.Err)
-	}
-	return err
 }
 
 // mapGraphError turns a Graph error envelope into an apperr, or a retryable ikit.Unavailable for

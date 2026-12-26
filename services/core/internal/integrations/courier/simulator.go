@@ -6,8 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -383,16 +381,10 @@ func (s *Simulator) StatusWebhook(trackingID, status string) ([]byte, http.Heade
 
 // ParseStatusWebhook implements Provider (verifies X-Owletly-Signature when a secret is configured).
 func (s *Simulator) ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate, error) {
-	signed := false
-	if s.secret != "" {
-		if !ikit.VerifyHex(s.secret, body, h.Get(ikit.SignatureHeader)) {
-			return StatusUpdate{}, apperr.Unauthorized("invalid webhook signature")
-		}
-		signed = true
-	}
 	var wb webhookBody
-	if err := json.Unmarshal(body, &wb); err != nil {
-		return StatusUpdate{}, apperr.BadRequest("invalid_payload", err.Error())
+	signed, err := ikit.ParseSigned(s.secret, body, h, &wb)
+	if err != nil {
+		return StatusUpdate{}, err
 	}
 	if wb.TrackingID == "" || wb.Status == "" {
 		return StatusUpdate{}, apperr.BadRequest("invalid_payload", "tracking_id and status are required")
@@ -402,10 +394,4 @@ func (s *Simulator) ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate
 }
 
 // AsSimulator returns p as *Simulator (tests).
-func AsSimulator(p Provider) (*Simulator, error) {
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("courier: provider is not a simulator")
-	}
-	return s, nil
-}
+func AsSimulator(p Provider) (*Simulator, error) { return ikit.AsSimulator[*Simulator]("courier", p) }

@@ -7,8 +7,8 @@ import (
 	"syscall"
 )
 
-// LockFile takes a simulator state file's cross-process lock (blocking).
-func LockFile(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX) }
+// lockFile takes a simulator state file's cross-process lock (blocking).
+func lockFile(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX) }
 
-// UnlockFile releases it.
-func UnlockFile(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }
+// unlockFile releases it.
+func unlockFile(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }

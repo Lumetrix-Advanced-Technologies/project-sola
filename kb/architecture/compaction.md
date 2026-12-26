@@ -884,3 +884,118 @@ moved out of a handler (`< decode`), so pulse's, shield's and payments' settings
 
 jscpd's Go report went from 916 clones (7,824 duplicated lines) to 536 (3,881); scc's code lines of `go core` from
 225,907 to 223,819 and of `go core tests` from 141,920 to 139,757.
+
+## 14. Round 2: the integrations (R2)
+
+R2 took `internal/integrations` (the hub, the eleven kind packages, `ikit` and `metaapi`): the adapters' and the
+simulators' shared scaffolding went into an adapter kit and a simulator kit, and every live adapter and simulator that
+repeated it now uses them. No route, code, JSON key, setting, event, migration, permission, SDK type or console screen
+changed: every snapshot of §3 is as it was.
+
+### 14.1 The proof: the wire golden files
+
+Before an adapter's transport changed, its wire behaviour was recorded, and every later step had to reproduce it byte
+for byte:
+
+| Golden files | What they pin | Regenerate |
+|---|---|---|
+| `internal/integrations/testdata/wire/*.txt` (21), written by `wire_test.go` and its scenarios `wire_courier_test.go`, `wire_wallet_test.go` (with the telephony gateway), `wire_meta_test.go`, `wire_payment_test.go`, `wire_messaging_test.go` | each live adapter driven through its operations on a recording transport with scripted answers: every request as the adapter built it (method, URL, every header, the body and its length) and what the operation returned (its value as JSON, or its error with the problem a caller answers, its meta and whether it is retryable or rate-limited); every error class (400 to 503, a transport error, an unreadable answer) on a representative call; for the channel adapters' `FetchMedia` also answers whose connection drops part way (`cutOff`) and bodies at and past the read limits, each on the download the adapter actually makes (WhatsApp's is the lookaside URL its media metadata names, with the Bearer token; Messenger's and Instagram's the attachment's URL); a body over 1 KiB is written as its length and its first 64 bytes; for Steadfast, bKash v1 and v2 and Nagad a 2xx whose body never arrives, as it reads today (§14.2). Steadfast, Pathao, RedX, bKash v1.2.0-beta and v2 (with the token refresh), Nagad, the telephony gateway, Meta ads (insights and the Conversions API), Messenger, Instagram, WhatsApp, closer's onboarding graph, Stripe (with Connect OAuth), SSLCommerz, the four SMS routes and the two chat forwarders | `go test ./internal/integrations -run TestWire -update-wire` |
+| `internal/integrations/commerce/testdata/wire/*.txt` (61), written by `commerce/wire_record_test.go` | every request the commerce contract tests' fake platforms receive, as received (sorted: some tests send concurrently): the eight platforms, their OAuth and webhook flows. The contract tests assert what the adapters do with the answers | `go test ./internal/integrations/commerce -update-wire` |
+
+Random values are masked (PKCE verifiers, Shopify idempotency keys, WooCommerce webhook secrets, Nagad's RSA-sealed
+fields, a test on the real clock); process-wide token caches (bKash, Pathao) are keyed by a base URL unique to each run.
+The last matching answer wins, so a one-shot answer (`once`, `broken`, `cutOff`) added before a standing one (`on`)
+for the same path is never given; `golden` fails on a one-shot answer no request took (`TestWireOneShotOrder`). That
+check found three scenarios that tested something other than their name, each now recorded again on the code before
+R2 and reproduced by the code after it: WhatsApp's media scenarios answered on the attachment's URL, which WhatsApp
+never fetches, and the Meta ads campaigns and the onboarding graph's pages read one page where they meant two.
+
+### 14.2 The adapter kit
+
+| Where | What |
+|---|---|
+| `ikit/http.go` | `Request` (JSON, form or raw body, `Accept`, headers set after the body's content type), `NewRequest`, `BasicAuth` (the HTTP Basic `Authorization` value, as `SetBasicAuth` sets it), `Do` (sends through the Config's client and reads at most a limit; the transport error is the client's own, the read error is `Response.ReadErr`), `RedactURL` (the transport error without the URL that carries a token or a signed query), `Outage` (5xx and 429 → retryable, 401 and 403 → integration_not_configured, where a kind treats them alike) |
+| `ikit.Config` | `BaseOr` (the credential base_url, else the Config's override, else the default: couriers and wallets), `TakaMinor` (a taka amount as a number or a string, in poisha) |
+| `metaapi` | `Endpoint` (a Graph adapter's base and version: override, configured, default, both checked), `Proof` (appsecret_proof) for ads, the channel adapters, closer's onboarding graph and the Meta catalog |
+
+On the kit: the couriers' and the wallets' `call` (the wallets' with `send`, which keeps the not-sent / maybe-sent
+distinction of BUG-1002 for bKash v2's `post` too), the telephony gateway, Meta ads (one `send` for insights and the
+Conversions API), the channel adapters and the onboarding graph (the debug_token call keeps its own headers), Stripe's
+`call` and Connect OAuth, SSLCommerz's `call`, the commerce transports (`liveDo` and the new `liveSend` for Shopify,
+WooCommerce and Daraz; the WooCommerce refund; `OAuth2.token`; `lvHTTP` for Amazon, Whop, Google, AliExpress and the
+Meta catalog, whose `lvRequest` is now `ikit.Request` and whose `lvResponse` is `liveResponse`), the messaging routes'
+calls (`messaging/sms.go`'s `do` and `doOK`: build, send, read 64 KiB, and the 300-or-more check where a route
+does no more; each route keeps its own transport error text, the chat forwarders' without the URL that is their
+secret), the channel adapters' `FetchMedia` (the error envelope still read to 64 KiB, the media to 16 MB and one byte)
+and the hub's simulator deliverer. `ikit.NewJSONRequest` (R1) went: `NewRequest` replaces it. SSLCommerz keeps its own
+`redactTransport`: its texts differ from `RedactURL`'s (a timeout reads "timeout", a URL inside the inner error is
+replaced), and the Graph adapters' text reaches clients (closer stores a failed send's error text on the message), so
+neither can take the other's.
+
+Merged on the way: in commerce, `minorDecimal` is `lvDecimal`, `decimalMinor` rounds with `money.RatMinor` (the
+same half-to-even rounding), `lvAbs` is `abs64`, `closedOrder` is `Closed`, `proofOf` is `metaapi.Proof`, and
+`FromResponse` (used by `liveDo` only) is the unexported `rateLimited`; in payment, the one-off rails' seven Flow A and
+settlement refusals are one embedded `oneOff`, the mode and endpoint choice of bKash, Nagad and SSLCommerz is
+`railMode` / `railBase`, and bKash and Nagad map a wallet payment with one `fromWallet`.
+
+Paths changed only where nothing can reach them or nobody sees them. A request body that cannot be encoded (every
+adapter encodes maps and structs of strings and numbers) is reported as the request that could not be built, except
+on `liveSend` and the WooCommerce refund, which keep their texts (`<platform>: encode request: <json's error>`,
+`woocommerce: encode refund: …`; `TestLiveSendEncodeErrorText`); Shopify's token call, which used to ignore that error
+and send an empty body, now answers `shopify: encode request` too. The text of an internal error's cause (logged,
+never answered: `apperr.Internal`) is `<platform>: build request` for every commerce transport on `liveSend`: Daraz's
+token call said "build token request" and Shopify's "token request". The build error itself is never wrapped: on a malformed URL it is a `*url.Error` that prints the URL, and Daraz's carries
+`access_token` and `sign` (`TestDarazMalformedBaseDoesNotLeakToken`). `FetchMedia` with no client set uses the kit's
+default client instead of failing, and reads an error answer's body past 64 KiB before cutting it there.
+
+Kept as it was, and reported for its own fix: the couriers' `call` and the wallets' `call` (bKash v1.2.0-beta and
+Nagad; bKash v2's `post` decodes every 2xx and already answers a sent outage) read a 2xx whose body never arrived as an
+empty answer: Steadfast refuses the parcel with "no detail" and tracks an empty status, and a bKash v1 refund or a
+Nagad verify reads as failed although the wallet may have acted. The wire golden files pin it, so the fix changes them
+on purpose.
+
+### 14.3 The simulator kit
+
+| Where | What |
+|---|---|
+| `ikit/sim.go` | `AsSimulator[S]` (every kind's `AsSimulator` is one line), `ParseSigned` (a simulator webhook's signature check and decode: courier, wallet, telephony) |
+| `ikit/statefile.go` | `StateLock`: the cross-process lock of a simulator's state files with the purge handling of BUG-0997 (the lock file at the path replaced after the directory was emptied), which the payment and the commerce simulators each implemented; `OpenLockFile`, `ReopenLockFile`, `SameFile`, `LockFile` and `UnlockFile` are inside it now |
+
+The kits' own tests are `ikit/kit_test.go`.
+
+### 14.4 The numbers
+
+scc's code lines (§4) of `internal/integrations` outside the tests, before and after R2:
+
+| Package | Before | After |
+|---|---|---|
+| `commerce` | 13,756 | 13,565 |
+| `payment` | 7,305 | 7,165 |
+| `channel` | 2,218 | 2,132 |
+| `brain` | 1,678 | 1,678 |
+| `messaging` | 1,656 | 1,608 |
+| `wallet` | 1,502 | 1,439 |
+| `courier` | 1,067 | 1,018 |
+| `ads` | 883 | 822 |
+| `telephony` | 406 | 387 |
+| `hub.go` | 379 | 375 |
+| `metaapi` | 309 | 338 |
+| `ikit` | 294 | 468 |
+| **total** | **31,453** | **30,995 (−458, −1.5 %)** |
+
+The tests grew from 17,350 to 18,821 code lines (the wire scenarios and the kits' tests; the golden files are
+`testdata`, outside every count). `measure.sh`: `go core` 223,819 → 223,361, `go core tests` 139,757 → 141,228.
+
+**Against the target.** The batch asked for at least 20 % (about 6,300 lines); R2 reached 1.5 %. What R1 had not
+already shared (`ikit`'s registry, failures, signatures, state-file helpers and `metaapi`'s Graph errors, §13) was
+small: jscpd finds 47 clones (381 lines) in the whole of `integrations`, tests included, and at 25 tokens and 3 lines
+1,455 duplicated lines outside the tests, mostly pairs of three to ten lines that differ in one field or one error.
+The rest is each provider's own wire mapping (request bodies, decode structs, status and error tables that differ per
+provider and are pinned by the golden files), the contract types (`commerce/types.go`, `payment/provider.go`), the
+profiles and marketplace tables, and the simulators' domain behaviour (the payment simulator's sessions, renewals,
+disputes and retention; the commerce simulator's accounts, orders, payouts and persistence), which modules' tests and
+the TEST pages rely on. A cut of 20 % there means removing or rewriting behaviour, not scaffolding. Left for a later
+round, each with its own proof: the payment simulator's lock-and-flush sequences (77 explicit unlocks; a deferred
+form changes which error paths deliver queued webhooks, so each needs its own golden first), the process-wide token
+caches of bKash v1, bKash v2 and Pathao, the brain client's transport (its `http.Client` is built inside `brain.New`,
+so it needs an injectable transport before a wire golden can pin it), and SNS's certificate and confirmation fetches.

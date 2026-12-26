@@ -1,0 +1,223 @@
+# channel-messenger: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## Send text with quick replies
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 200 {"recipient_id":"24680","message_id":"m_1","messaging_product":"whatsapp","messages":[{"id":"wamid.HBgM"}]}
+= {"message_id":"m_1","recipient_id":"24680","sent_at":"2026-12-20T09:30:00Z"}
+
+## Send template
+! unsupported: messenger: templates are a WhatsApp feature; send text with a message tag
+!   problem 422 unsupported "messenger: templates are a WhatsApp feature; send text with a message tag" meta null
+
+## Send attachment
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [167 bytes, length 167] {"message":{"attachment":{"payload":{"is_reusable":true,"url":"https://cdn.owletly.test/i.pdf"},"type":"file"}},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 200 {"recipient_id":"24680","message_id":"m_1","messaging_product":"whatsapp","messages":[{"id":"wamid.HBgM"}]}
+= {"message_id":"m_1","recipient_id":"24680","sent_at":"2026-12-20T09:30:00Z"}
+
+## Send nothing
+! validation_failed: invalid message
+!   problem 400 validation_failed "invalid message" meta null
+
+## Send without an id back
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 200 {"messages":[]}
+= {"message_id":"","recipient_id":"24680","sent_at":"2026-12-20T09:30:00Z"}
+
+## PrivateReply
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [78 bytes, length 78] {"message":{"text":"inbox e janalam"},"recipient":{"comment_id":"10101_2020"}}
+< 200 {"recipient_id":"24680","message_id":"m_1","messaging_product":"whatsapp","messages":[{"id":"wamid.HBgM"}]}
+= {"message_id":"m_1","recipient_id":"24680","sent_at":"2026-12-20T09:30:00Z"}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 400 {"error":{"message":"Invalid OAuth access token.","type":"OAuthException","code":190,"error_subcode":463,"fbtrace_id":"AbC"}}
+! channel_auth_failed: messenger: Invalid OAuth access token. (code 190/463, trace AbC)
+!   problem 422 channel_auth_failed "messenger: Invalid OAuth access token. (code 190/463, trace AbC)" meta {"graph_code":190}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 400 {"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"fbtrace_id":"AbD"}}
+! channel_rejected: messenger: (#100) Invalid parameter (code 100, trace AbD)
+!   problem 422 channel_rejected "messenger: (#100) Invalid parameter (code 100, trace AbD)" meta {"graph_code":100}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 400 {"error":{"message":"(#10) Permission denied","code":10,"error_subcode":2018278}}
+! outside_messaging_window: messenger: (#10) Permission denied (code 10/2018278)
+!   problem 422 outside_messaging_window "messenger: (#10) Permission denied (code 10/2018278)" meta {"graph_code":10}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 400 {"error":{"message":"(#131047) Re-engagement message","code":131047}}
+! outside_messaging_window: messenger: (#131047) Re-engagement message (code 131047)
+!   problem 422 outside_messaging_window "messenger: (#131047) Re-engagement message (code 131047)" meta {"graph_code":131047}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 400 {"error":{"message":"User request limit reached","code":17}}
+! messenger: integration unavailable: messenger: User request limit reached (code 17)
+!   unavailable (retryable)
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 400 {"error":{"message":"(#200) Requires ads_read","code":200}}
+! channel_auth_failed: messenger: (#200) Requires ads_read (code 200)
+!   problem 422 channel_auth_failed "messenger: (#200) Requires ads_read (code 200)" meta {"graph_code":200}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 400 {"error":{"code":80004}}
+! channel_rejected: messenger: Bad Request (code 80004)
+!   problem 422 channel_rejected "messenger: Bad Request (code 80004)" meta {"graph_code":80004}
+
+## POST answered a Graph error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 400 {"error":{"message":"Unknown","code":999}}
+! channel_rejected: messenger: Unknown (code 999)
+!   problem 422 channel_rejected "messenger: Unknown (code 999)" meta {"graph_code":999}
+
+## POST answered HTTP 401
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 401 
+! channel_auth_failed: messenger: Unauthorized (code 0)
+!   problem 422 channel_auth_failed "messenger: Unauthorized (code 0)" meta {"graph_code":0}
+
+## POST answered HTTP 403
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 403 
+! channel_send_failed: messenger: Forbidden (code 0)
+!   problem 422 channel_send_failed "messenger: Forbidden (code 0)" meta {"graph_code":0}
+
+## POST answered HTTP 429
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 429 
+! messenger: integration unavailable: messenger: Too Many Requests (code 0)
+!   unavailable (retryable)
+
+## POST answered HTTP 500
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 500 
+! messenger: integration unavailable: messenger: Internal Server Error (code 0)
+!   unavailable (retryable)
+
+## POST answered unreadable JSON
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+< 200 not json
+! messenger: decode response: invalid character 'o' in literal null (expecting 'u')
+
+## POST transport error
+> POST https://graph.facebook.com/v26.0/me/messages?appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+>   Content-Type: application/json
+>   [320 bytes, length 320] {"message":{"quick_replies":[{"content_type":"text","payload":"YES","title":"হ্যাঁ"},{"content_type":"text","payload":"NO","title":"না"}],"text":"আপনার অর্ডার নিশ্চিত হয়েছে: https://owletly.test/o/42"},"messaging_type":"RESPONSE","recipient":{"id":"24680"}}
+<   transport error: connection reset by peer
+! messenger: integration unavailable: Post request failed: connection reset by peer
+!   unavailable (retryable)
+
+## FetchMedia
+> GET https://scontent.xx.fbcdn.net/cdn/v/1.jpg
+< 200 JPEG-bytes
+= {"content_type":"image/jpeg"}
+
+## FetchMedia gone
+> GET https://scontent.xx.fbcdn.net/cdn/v/1.jpg
+< 404 {"error":{"message":"gone","code":100}}
+! channel_rejected: messenger: gone (code 100)
+!   problem 422 channel_rejected "messenger: gone (code 100)" meta {"graph_code":100}
+
+## FetchMedia insecure URL
+! channel_rejected: messenger: media url must be https
+!   problem 422 channel_rejected "messenger: media url must be https" meta null
+
+## FetchMedia transport error
+> GET https://scontent.xx.fbcdn.net/cdn/v/1.jpg
+<   transport error: connection reset by peer
+! messenger: integration unavailable: Get request failed: connection reset by peer
+!   unavailable (retryable)
+
+## FetchMedia cut off
+> GET https://scontent.xx.fbcdn.net/cdn/v/1.jpg
+< 200 JPEG-by …(the connection drops)
+! messenger: integration unavailable: unexpected EOF
+!   unavailable (retryable)
+
+## FetchMedia error cut off
+> GET https://scontent.xx.fbcdn.net/cdn/v/1.jpg
+< 500 {"error":{"message":"busy","code":2}} …(the connection drops)
+! messenger: integration unavailable: messenger: busy (code 2)
+!   unavailable (retryable)
+
+## FetchMedia error past 64 KiB
+> GET https://scontent.xx.fbcdn.net/cdn/v/1.jpg
+< 403 [71714 bytes] {"error":{"message":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…
+! channel_send_failed: messenger: Forbidden (code 0)
+!   problem 422 channel_send_failed "messenger: Forbidden (code 0)" meta {"graph_code":0}
+
+## FetchMedia too large
+> GET https://scontent.xx.fbcdn.net/cdn/v/1.jpg
+< 200 [16777217 bytes] JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ…
+! media_too_large: messenger: media exceeds 16 MB
+!   problem 422 media_too_large "messenger: media exceeds 16 MB" meta null
+
+## FetchMedia at the limit
+> GET https://scontent.xx.fbcdn.net/cdn/v/1.jpg
+< 200 [16777216 bytes] JJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ…
+= 16777216
+
+## Check
+> GET https://graph.facebook.com/v26.0/me?fields=id,name&appsecret_proof=2041874cf677f28474003d490c1294b18ddd048bffddbb9ccb7a200a19faf6f4
+>   Authorization: Bearer EAAB-page-token
+< 200 {"id":"1001","name":"Dhaka Threads"}
+= {"adapter":"messenger","graph_version":"v26.0","id":"1001",<masked>,"name":"Dhaka Threads"}

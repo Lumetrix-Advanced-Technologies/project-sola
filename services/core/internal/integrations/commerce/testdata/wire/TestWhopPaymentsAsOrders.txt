@@ -1,0 +1,56 @@
+# TestWhopPaymentsAsOrders: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /api/v1/payments/pay_Digital01
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/payments/pay_Other
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/payments/pay_X
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/payments/pay_Y
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/payments?account_id=biz_DhakaThreads01&after=cursor_pay_2&created_after=2026-11-04T06%3A00%3A00Z&direction=asc&first=50&order=created_at&statuses=paid
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/payments?account_id=biz_DhakaThreads01&created_after=2026-11-04T06%3A00%3A00Z&direction=asc&first=50&order=created_at&statuses=paid
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/payments?account_id=biz_DhakaThreads01&direction=asc&first=50&order=created_at&refunded_after=2026-11-04T06%3A00%3A00Z
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/payments?account_id=biz_DhakaThreads01&direction=desc&first=1&membership_id=mem_Buyer01&order=created_at
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/refunds/rf_Refund01
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1

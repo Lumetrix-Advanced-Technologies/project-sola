@@ -1,0 +1,38 @@
+# TestWooFulfillmentAndRevoke: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> DELETE /wp-json/wc/v3/webhooks/3?force=true
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/727
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/727
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/webhooks?per_page=100&search=owletly
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> POST /wp-json/wc/v3/orders/727/notes
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 114
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [114 bytes] {"customer_note":true,"note":"Shipped with Steadfast. Tracking number: SF123 (https://steadfast.com.bd/t/SF123)."}
+> PUT /wp-json/wc/v3/orders/727
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 396
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [396 bytes] {"meta_data":[{"key":"_owletly_fulfillment","value":"{\"external_id\":\"owletly:o-727\",\"external_order_id\":\"727\",\"status\":\"shipped\",\"carrier\":\"Steadfast\",\"tracking_number\":\"SF123\",\"tracking_url\":\"https://steadfast.com.bd/t/SF123\",\"by_channel\":false,\"created_at\":\"2026-12-04T06:00:00Z\"}"},{"key":"_owletly_fulfillment_ref","value":"owletly:o-727"}],"status":"completed"}

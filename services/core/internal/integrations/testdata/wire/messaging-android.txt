@@ -1,0 +1,95 @@
+# messaging-android: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## Send
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 202 {"id":"0193f4a0-1111-7000-8000-00000000abcd","state":"Pending"}
+= {"Provider":"android","ProviderRef":"0193f4a0-1111-7000-8000-00000000abcd","Status":"accepted","Segments":1}
+
+## Send (sent at once)
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 200 {"id":"gw-1","state":"Sent"}
+= {"Provider":"android","ProviderRef":"gw-1","Status":"sent","Segments":1}
+
+## Send failed on the phone
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 200 {"state":"Failed"}
+! permanent: failed android: the phone could not send
+
+## Send again (queued already)
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 409 
+= {"Provider":"android","ProviderRef":"0193f4a0-1111-7000-8000-00000000abcd","Status":"accepted","Segments":1}
+
+## Send to an older app
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 404 
+> POST http://10.66.0.2:8080/message
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 202 {"state":"Delivered"}
+= {"Provider":"android","ProviderRef":"0193f4a0-1111-7000-8000-00000000abcd","Status":"delivered","Segments":1}
+
+## POST answered HTTP 400
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 400 {"error":"no"}
+! permanent: http_400 android: {"error":"no"}
+
+## POST answered HTTP 401
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 401 {"error":"no"}
+! permanent: http_401 android: {"error":"no"}
+
+## POST answered HTTP 408
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 408 {"error":"no"}
+! android: http 408: {"error":"no"}
+
+## POST answered HTTP 429
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 429 {"error":"no"}
+! android: http 429: {"error":"no"}
+
+## POST answered HTTP 500
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 500 {"error":"no"}
+! android: http 500: {"error":"no"}
+
+## POST transport error
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+<   transport error: connection reset by peer
+! android: Post "http://10.66.0.2:8080/messages": connection reset by peer (is the phone online and the tunnel up?)

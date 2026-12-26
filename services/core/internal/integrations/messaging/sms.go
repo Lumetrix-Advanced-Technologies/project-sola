@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // SMS is one text message to one number.
@@ -126,11 +128,32 @@ type httpDoer interface {
 
 func defaultHTTP() *http.Client { return &http.Client{Timeout: 20 * time.Second} }
 
-// readBody reads at most 64 KiB of a provider's answer.
-func readBody(resp *http.Response) []byte {
+// do builds r, sends it through client and reads at most 64 KiB of the answer. A transport error is failed(err), or
+// with failed nil the client's error after provider's name.
+func do(ctx context.Context, client httpDoer, provider string, r ikit.Request, failed func(error) error) (int, []byte, error) {
+	req, err := ikit.NewRequest(ctx, r)
+	if err != nil {
+		return 0, nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if failed == nil {
+			return 0, nil, fmt.Errorf("%s: %w", provider, err)
+		}
+		return 0, nil, failed(err)
+	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	_ = resp.Body.Close()
-	return b
+	return resp.StatusCode, b, nil
+}
+
+// doOK is do for a call whose every status of 300 or more is httpStatusError's.
+func doOK(ctx context.Context, client httpDoer, provider string, r ikit.Request, failed func(error) error) ([]byte, error) {
+	status, raw, err := do(ctx, client, provider, r, failed)
+	if err == nil && status >= 300 {
+		err = httpStatusError(provider, status, raw)
+	}
+	return raw, err
 }
 
 // httpStatusError classifies an unexpected HTTP status: 4xx (except 408, 429) is permanent, everything else temporary.

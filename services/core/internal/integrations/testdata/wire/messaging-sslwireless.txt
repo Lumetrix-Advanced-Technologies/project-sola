@@ -1,0 +1,98 @@
+# messaging-sslwireless: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## Send
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 200 {"status":"SUCCESS","status_code":200,"error_message":"","smsinfo":[{"sms_status":"SUCCESS","status_message":"Success","msisdn":"8801712345678","sms_type":"EN","sms_body":"x","csms_id":"00000000abcd","reference_id":"5f1b"}]}
+= {"Provider":"sslwireless","ProviderRef":"5f1b","Status":"accepted","Segments":1}
+
+## Send answered {"status":"SUCCESS","smsinfo":[{"sms_status":"DUPLICATE","reference_id":7}]}
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 200 {"status":"SUCCESS","smsinfo":[{"sms_status":"DUPLICATE","reference_id":7}]}
+= {"Provider":"sslwireless","ProviderRef":"7","Status":"accepted","Segments":1}
+
+## Send answered {"status":"FAILED","smsinfo":[{"sms_status":"INVALID","status_message":"Invalid MSISDN"}]}
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 200 {"status":"FAILED","smsinfo":[{"sms_status":"INVALID","status_message":"Invalid MSISDN"}]}
+! permanent: INVALID sslwireless: Invalid MSISDN
+
+## Send answered {"status":"FAILED","status_code":4003,"error_message":"Insufficient balance"}
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 200 {"status":"FAILED","status_code":4003,"error_message":"Insufficient balance"}
+! sslwireless: 4003 Insufficient balance
+
+## Send answered {"status":"SUCCESS"}
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 200 {"status":"SUCCESS"}
+= {"Provider":"sslwireless","ProviderRef":"7000800000000000abcd","Status":"accepted","Segments":1}
+
+## Send answered oops
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 200 oops
+! sslwireless: unreadable answer: invalid character 'o' looking for beginning of value
+
+## POST answered HTTP 400
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 400 {"error":"no"}
+! permanent: http_400 sslwireless: {"error":"no"}
+
+## POST answered HTTP 401
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 401 {"error":"no"}
+! permanent: http_401 sslwireless: {"error":"no"}
+
+## POST answered HTTP 408
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 408 {"error":"no"}
+! sslwireless: http 408: {"error":"no"}
+
+## POST answered HTTP 429
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 429 {"error":"no"}
+! sslwireless: http 429: {"error":"no"}
+
+## POST answered HTTP 500
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 500 {"error":"no"}
+! sslwireless: http 500: {"error":"no"}
+
+## POST transport error
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+<   transport error: connection reset by peer
+! sslwireless: Post "https://smsplus.sslwireless.com/api/v3/send-sms": connection reset by peer

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
@@ -186,8 +187,8 @@ func (c gmcClient) call(ctx context.Context, method, path string, q url.Values, 
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req := lvRequest{Method: method, URL: u, Header: http.Header{"Authorization": {"Bearer " + c.token}}}
-	return c.http.doJSON(ctx, req, body, out, func(r lvResponse) error {
+	req := ikit.Request{Method: method, URL: u, Header: map[string]string{"Authorization": "Bearer " + c.token}}
+	return c.http.doJSON(ctx, req, body, out, func(r liveResponse) error {
 		var e struct {
 			Error struct {
 				Code    int    `json:"code"`
@@ -304,7 +305,7 @@ func (p *gmcProvider) Revoke(ctx context.Context) error {
 	if p.refresh == "" {
 		return ErrUnsupported
 	}
-	r, err := p.c.http.do(ctx, lvRequest{Method: http.MethodPost, URL: p.revokeURL, Body: []byte(url.Values{"token": {p.refresh}}.Encode()),
+	r, err := p.c.http.do(ctx, ikit.Request{Method: http.MethodPost, URL: p.revokeURL, Body: []byte(url.Values{"token": {p.refresh}}.Encode()),
 		ContentType: "application/x-www-form-urlencoded"})
 	if err != nil {
 		return err

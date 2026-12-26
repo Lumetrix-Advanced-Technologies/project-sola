@@ -1,0 +1,42 @@
+# TestWooHTTPErrors: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /wp-json/wc/v3/orders/1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfcmV2b2tlZDpjc194
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/1
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1

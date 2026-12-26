@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -220,39 +219,31 @@ func (o OAuth2) token(ctx context.Context, form url.Values) (Grant, error) {
 	case AuthStyleNone:
 		form.Set("client_id", o.ClientID)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.TokenURL, strings.NewReader(form.Encode()))
+	req, err := ikit.NewRequest(ctx, ikit.Request{Method: http.MethodPost, URL: o.TokenURL, Form: form, Accept: ikit.JSONType})
 	if err != nil {
 		return Grant{}, fmt.Errorf("oauth: token request: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
 	if style == AuthStyleBasic {
 		req.SetBasicAuth(url.QueryEscape(o.ClientID), url.QueryEscape(o.ClientSecret))
 	}
-	client := o.HTTP
-	if client == nil {
-		client = ikit.DefaultHTTPClient()
-	}
-	resp, err := client.Do(req)
+	resp, err := ikit.Do(o.HTTP, req, 1<<20)
 	if err != nil {
 		return Grant{}, ikit.Unavailable("oauth token endpoint", errors.New("request failed"))
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode == http.StatusTooManyRequests {
+	if resp.Status == http.StatusTooManyRequests {
 		return Grant{}, &RateLimitError{RetryAfter: ParseRetryAfter(resp.Header.Get("Retry-After"), o.now())}
 	}
-	if resp.StatusCode >= 500 {
-		return Grant{}, ikit.Unavailable("oauth token endpoint", fmt.Errorf("HTTP %d", resp.StatusCode))
+	if resp.Status >= 500 {
+		return Grant{}, ikit.Unavailable("oauth token endpoint", fmt.Errorf("HTTP %d", resp.Status))
 	}
 	var tr TokenResponse
-	if err := json.Unmarshal(body, &tr); err != nil {
-		return Grant{}, apperr.Unprocessable("oauth_bad_response", fmt.Sprintf("token endpoint answered HTTP %d with an unreadable body", resp.StatusCode))
+	if err := json.Unmarshal(resp.Body, &tr); err != nil {
+		return Grant{}, apperr.Unprocessable("oauth_bad_response", fmt.Sprintf("token endpoint answered HTTP %d with an unreadable body", resp.Status))
 	}
-	if resp.StatusCode >= 400 || tr.Error != "" {
+	if resp.Status >= 400 || tr.Error != "" {
 		code := tr.Error
 		if code == "" {
-			code = "http_" + strconv.Itoa(resp.StatusCode)
+			code = "http_" + strconv.Itoa(resp.Status)
 		}
 		if code == "invalid_grant" || code == "invalid_client" || code == "unauthorized_client" {
 			return Grant{}, ErrUnauthorized.WithMessage("the platform refused the authorization (%s)", code)

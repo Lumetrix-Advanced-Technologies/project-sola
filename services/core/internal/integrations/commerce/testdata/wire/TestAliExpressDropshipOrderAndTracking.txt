@@ -1,0 +1,51 @@
+# TestAliExpressDropshipOrderAndTracking: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 257
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [257 bytes] access_token=50000000528VP2cq&ae_order_id=3045678901234567&app_key=34567890&language=en_US&method=aliexpress.ds.order.tracking.get&sign=0ADC00099EB5CB91160CD880CA1E78BDFC2AAE19BB6D43FEC3C061BE9B568EFD&sign_method=sha256&simplify=true&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 257
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [257 bytes] access_token=50000000528VP2cq&ae_order_id=3045678901234567&app_key=34567890&language=en_US&method=aliexpress.ds.order.tracking.get&sign=0ADC00099EB5CB91160CD880CA1E78BDFC2AAE19BB6D43FEC3C061BE9B568EFD&sign_method=sha256&simplify=true&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 269
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [269 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.trade.ds.order.get&sign=EB12AA90D1E3339AB0975D53F5392649136990DFB95DDE0ACB93D1AC2D0E40B5&sign_method=sha256&simplify=true&single_order_query=%7B%22order_id%22%3A3045678901234567%7D&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 269
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [269 bytes] access_token=50000000528VP2cq&app_key=34567890&method=aliexpress.trade.ds.order.get&sign=EB12AA90D1E3339AB0975D53F5392649136990DFB95DDE0ACB93D1AC2D0E40B5&sign_method=sha256&simplify=true&single_order_query=%7B%22order_id%22%3A3045678901234567%7D&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 953
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [953 bytes] access_token=50000000528VP2cq&app_key=34567890&ds_extend_request=%7B%22payment%22%3A%7B%22pay_currency%22%3A%22USD%22%7D%7D&method=aliexpress.ds.order.create&param_place_order_request4_open_api_d_t_o=%7B%22logistics_address%22%3A%7B%22address%22%3A%22House+12%2C+Road+5%22%2C%22address2%22%3A%22Dhanmondi%22%2C%22city%22%3A%22Dhaka%22%2C%22contact_person%22%3A%22Rina+Akter%22%2C%22country%22%3A%22BD%22%2C%22full_name%22%3A%22Rina+Akter%22%2C%22locale%22%3A%22en_US%22%2C%22mobile_no%22%3A%221711000000%22%2C%22phone_country%22%3A%22%2B880%22%2C%22province%22%3A%22Dhaka%22%2C%22zip%22%3A%221205%22%7D%2C%22out_order_id%22%3A%22so-7f3a%22%2C%22product_items%22%3A%5B%7B%22order_memo%22%3A%22no+invoice%22%2C%22product_count%22%3A2%2C%22product_id%22%3A1005001234567890%2C%22sku_attr%22%3A%2214%3A200003699%23Beige%22%7D%5D%7D&sign=8A0A4AE3D3A138CD6FCF50B82F8A189099906AE20898FF4EB96D9E5E185AF8F4&sign_method=sha256&simplify=true&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 953
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [953 bytes] access_token=50000000528VP2cq&app_key=34567890&ds_extend_request=%7B%22payment%22%3A%7B%22pay_currency%22%3A%22USD%22%7D%7D&method=aliexpress.ds.order.create&param_place_order_request4_open_api_d_t_o=%7B%22logistics_address%22%3A%7B%22address%22%3A%22House+12%2C+Road+5%22%2C%22address2%22%3A%22Dhanmondi%22%2C%22city%22%3A%22Dhaka%22%2C%22contact_person%22%3A%22Rina+Akter%22%2C%22country%22%3A%22BD%22%2C%22full_name%22%3A%22Rina+Akter%22%2C%22locale%22%3A%22en_US%22%2C%22mobile_no%22%3A%221711000000%22%2C%22phone_country%22%3A%22%2B880%22%2C%22province%22%3A%22Dhaka%22%2C%22zip%22%3A%221205%22%7D%2C%22out_order_id%22%3A%22so-7f3a%22%2C%22product_items%22%3A%5B%7B%22order_memo%22%3A%22no+invoice%22%2C%22product_count%22%3A2%2C%22product_id%22%3A1005001234567890%2C%22sku_attr%22%3A%2214%3A200003699%23Beige%22%7D%5D%7D&sign=8A0A4AE3D3A138CD6FCF50B82F8A189099906AE20898FF4EB96D9E5E185AF8F4&sign_method=sha256&simplify=true&timestamp=1796364000000
+> POST /sync
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 953
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [953 bytes] access_token=50000000528VP2cq&app_key=34567890&ds_extend_request=%7B%22payment%22%3A%7B%22pay_currency%22%3A%22USD%22%7D%7D&method=aliexpress.ds.order.create&param_place_order_request4_open_api_d_t_o=%7B%22logistics_address%22%3A%7B%22address%22%3A%22House+12%2C+Road+5%22%2C%22address2%22%3A%22Dhanmondi%22%2C%22city%22%3A%22Dhaka%22%2C%22contact_person%22%3A%22Rina+Akter%22%2C%22country%22%3A%22BD%22%2C%22full_name%22%3A%22Rina+Akter%22%2C%22locale%22%3A%22en_US%22%2C%22mobile_no%22%3A%221711000000%22%2C%22phone_country%22%3A%22%2B880%22%2C%22province%22%3A%22Dhaka%22%2C%22zip%22%3A%221205%22%7D%2C%22out_order_id%22%3A%22so-7f3a%22%2C%22product_items%22%3A%5B%7B%22order_memo%22%3A%22no+invoice%22%2C%22product_count%22%3A2%2C%22product_id%22%3A1005001234567890%2C%22sku_attr%22%3A%2214%3A200003699%23Beige%22%7D%5D%7D&sign=8A0A4AE3D3A138CD6FCF50B82F8A189099906AE20898FF4EB96D9E5E185AF8F4&sign_method=sha256&simplify=true&timestamp=1796364000000

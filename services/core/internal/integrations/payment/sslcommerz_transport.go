@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -115,36 +114,29 @@ func (p *sslcommerzProvider) endpoint(path string) string {
 func (p *sslcommerzProvider) call(ctx context.Context, method, path string, q url.Values, out any) error {
 	q.Set("store_id", p.storeID)
 	q.Set("store_passwd", p.storePasswd)
-	u := p.endpoint(path)
-	var body io.Reader
+	r := ikit.Request{Method: method, URL: p.endpoint(path), Accept: ikit.JSONType}
 	if method == http.MethodGet {
-		u += "?" + q.Encode()
+		r.URL += "?" + q.Encode()
 	} else {
-		body = strings.NewReader(q.Encode())
+		r.Form = q
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	req, err := ikit.NewRequest(ctx, r)
 	if err != nil {
 		return ikit.Unavailable("sslcommerz", errors.New("cannot build the request"))
 	}
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-	resp, err := p.http.Do(req)
+	resp, err := ikit.Do(p.http, req, 1<<20)
 	if err != nil {
 		return ikit.Unavailable("sslcommerz", redactTransport(err))
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	switch {
-	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
-		return ikit.Unavailable("sslcommerz", fmt.Errorf("HTTP %d", resp.StatusCode))
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ikit.NotConfigured("payment.sslcommerz", fmt.Sprintf("credentials or IP rejected (HTTP %d)", resp.StatusCode))
-	case resp.StatusCode != http.StatusOK:
-		return ErrRejected.WithMessage("sslcommerz: HTTP %d", resp.StatusCode)
+	case resp.Status == http.StatusTooManyRequests || resp.Status >= 500:
+		return ikit.Unavailable("sslcommerz", fmt.Errorf("HTTP %d", resp.Status))
+	case resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden:
+		return ikit.NotConfigured("payment.sslcommerz", fmt.Sprintf("credentials or IP rejected (HTTP %d)", resp.Status))
+	case resp.Status != http.StatusOK:
+		return ErrRejected.WithMessage("sslcommerz: HTTP %d", resp.Status)
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable("sslcommerz", errors.New("unexpected response (not JSON)"))
 	}
 	return nil

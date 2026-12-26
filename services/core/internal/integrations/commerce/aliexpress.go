@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
@@ -154,7 +155,7 @@ func (c aliClient) aliMapError(code, msg string) error {
 		strings.HasPrefix(code, "27") || strings.Contains(lc, "missingaccesstoken") || strings.Contains(lc, "session expired"):
 		return ErrUnauthorized
 	case strings.Contains(lc, "/isp.") || strings.Contains(lc, "serviceunavailable") || strings.Contains(lc, "system error"):
-		return lvStatusError(PlatformAliExpress, lvResponse{Status: http.StatusServiceUnavailable}, c.http.now(), 0, "")
+		return lvStatusError(PlatformAliExpress, liveResponse{Status: http.StatusServiceUnavailable}, c.http.now(), 0, "")
 	}
 	return apperr.Unprocessable("channel_rejected", "AliExpress: "+lvClean(strings.TrimSpace(code+" "+msg), 200))
 }
@@ -185,7 +186,7 @@ func (c aliClient) call(ctx context.Context, method, apiPath string, params url.
 		p.Set("method", method)
 	}
 	p.Set("sign", aliSign(c.secret, apiPath, p))
-	r, err := c.http.do(ctx, lvRequest{Method: http.MethodPost, URL: endpoint, Body: []byte(p.Encode()),
+	r, err := c.http.do(ctx, ikit.Request{Method: http.MethodPost, URL: endpoint, Body: []byte(p.Encode()),
 		ContentType: "application/x-www-form-urlencoded;charset=utf-8"})
 	if err != nil {
 		return err

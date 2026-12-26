@@ -1,7 +1,6 @@
 package commerce
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/hmac"
@@ -254,36 +253,17 @@ type wooError struct {
 	Message string `json:"message"`
 }
 
+// basicAuth is the Authorization of every call: the consumer key and secret (HTTP Basic, as WooCommerce takes them).
+func (p *wooProvider) basicAuth() string { return ikit.BasicAuth(p.ck, p.cs) }
+
 // call sends one REST call (Basic auth; JSON). out may be nil.
 func (p *wooProvider) call(ctx context.Context, method, path string, q url.Values, body, out any) (liveResponse, error) {
-	var rd *bytes.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return liveResponse{}, apperr.Internal(fmt.Errorf("woocommerce: encode request: %w", err))
-		}
-		rd = bytes.NewReader(b)
-	}
 	u := p.base + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	var req *http.Request
-	var err error
-	if rd != nil {
-		req, err = http.NewRequestWithContext(ctx, method, u, rd)
-	} else {
-		req, err = http.NewRequestWithContext(ctx, method, u, nil)
-	}
-	if err != nil {
-		return liveResponse{}, apperr.Internal(fmt.Errorf("woocommerce: build request"))
-	}
-	req.SetBasicAuth(p.ck, p.cs)
-	req.Header.Set("Accept", "application/json")
-	if rd != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := liveDo(p.http, req, PlatformWooCommerce, p.now())
+	res, err := liveSend(ctx, p.http, PlatformWooCommerce, p.now(), ikit.Request{Method: method, URL: u, JSON: body, Accept: ikit.JSONType,
+		Header: map[string]string{"Authorization": p.basicAuth()}})
 	if err != nil {
 		return liveResponse{}, err
 	}

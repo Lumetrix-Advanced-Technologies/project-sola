@@ -1,0 +1,85 @@
+# TestWooCatalogInventoryAndStatus: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /wp-json/wc/v3/products/22/variations?page=1&per_page=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/products/22/variations?page=1&per_page=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/products/22/variations?page=1&per_page=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/products?order=asc&orderby=id&page=1&per_page=10
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/products?per_page=20&search=Tea+sampler
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/products?sku=PJ-01
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/settings/general/woocommerce_currency
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> POST /wp-json/wc/v3/products
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 207
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [207 bytes] {"attributes":[{"name":"Size","options":["Small","Medium"],"variation":true,"visible":true}],"meta_data":[{"key":"_owletly_ref","value":"prod-tea"}],"name":"Tea sampler","status":"publish","type":"variable"}
+> POST /wp-json/wc/v3/products
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 270
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [270 bytes] {"images":[{"alt":"","src":"https://cdn.example.com/pj.jpg"}],"manage_stock":true,"meta_data":[{"key":"_owletly_ref","value":"prod-pj"}],"name":"Cotton panjabi","regular_price":"450.00","sale_price":"","sku":"PJ-01","status":"publish","stock_quantity":5,"type":"simple"}
+> POST /wp-json/wc/v3/products/22/variations/batch
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 114
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [114 bytes] {"update":[{"id":"23","manage_stock":true,"stock_quantity":7},{"id":"24","manage_stock":true,"stock_quantity":0}]}
+> POST /wp-json/wc/v3/products/22/variations/batch
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 284
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [284 bytes] {"create":[{"attributes":[{"name":"Size","option":"Medium"}],"manage_stock":true,"meta_data":[{"key":"_owletly_ref","value":"v-m"}],"regular_price":"45.00","sale_price":"","sku":"TEA-M","stock_quantity":5}],"update":[{"id":"23","regular_price":"33.34","sale_price":"","sku":"TEA-S"}]}
+> POST /wp-json/wc/v3/products/batch
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 114
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [114 bytes] {"update":[{"id":"93","manage_stock":true,"stock_quantity":4},{"id":"94","manage_stock":true,"stock_quantity":1}]}
+> PUT /wp-json/wc/v3/products/93
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 20
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [20 bytes] {"status":"private"}

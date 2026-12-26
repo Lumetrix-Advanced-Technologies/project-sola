@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -317,12 +316,9 @@ func (s *Simulator) Webhook(paymentID string) ([]byte, http.Header, error) {
 
 // ParseWebhook implements Provider.
 func (s *Simulator) ParseWebhook(body []byte, h http.Header) (WebhookEvent, error) {
-	if s.secret != "" && !ikit.VerifyHex(s.secret, body, h.Get(ikit.SignatureHeader)) {
-		return WebhookEvent{}, apperr.Unauthorized("invalid webhook signature")
-	}
 	var ev WebhookEvent
-	if err := json.Unmarshal(body, &ev); err != nil {
-		return WebhookEvent{}, apperr.BadRequest("invalid_payload", err.Error())
+	if _, err := ikit.ParseSigned(s.secret, body, h, &ev); err != nil {
+		return WebhookEvent{}, err
 	}
 	if ev.PaymentID == "" {
 		return WebhookEvent{}, apperr.BadRequest("invalid_payload", "payment_id is required")
@@ -331,10 +327,4 @@ func (s *Simulator) ParseWebhook(body []byte, h http.Header) (WebhookEvent, erro
 }
 
 // AsSimulator returns p as *Simulator (tests).
-func AsSimulator(p Provider) (*Simulator, error) {
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("wallet: provider is not a simulator")
-	}
-	return s, nil
-}
+func AsSimulator(p Provider) (*Simulator, error) { return ikit.AsSimulator[*Simulator]("wallet", p) }

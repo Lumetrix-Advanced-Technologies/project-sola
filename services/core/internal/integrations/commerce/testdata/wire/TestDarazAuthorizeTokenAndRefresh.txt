@@ -1,0 +1,37 @@
+# TestDarazAuthorizeTokenAndRefresh: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /rest/auth/token/create?app_key=501234&sign=3541B154B707278AA2F61B21291009F9E17F0588DCED5CEA09019B95A173D634&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 32
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [32 bytes] code=0_TryzT8Vd9T1pwS7VWZ2qlMOS5
+> POST /rest/auth/token/create?app_key=501234&sign=3541B154B707278AA2F61B21291009F9E17F0588DCED5CEA09019B95A173D634&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 32
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [32 bytes] code=0_TryzT8Vd9T1pwS7VWZ2qlMOS5
+> POST /rest/auth/token/create?app_key=501234&sign=3541B154B707278AA2F61B21291009F9E17F0588DCED5CEA09019B95A173D634&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 32
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [32 bytes] code=0_TryzT8Vd9T1pwS7VWZ2qlMOS5
+> POST /rest/auth/token/create?app_key=501234&sign=3541B154B707278AA2F61B21291009F9E17F0588DCED5CEA09019B95A173D634&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 32
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [32 bytes] code=0_TryzT8Vd9T1pwS7VWZ2qlMOS5
+> POST /rest/auth/token/refresh?app_key=501234&sign=CE841ED3A485BDC878DA8371E5F8C2529B99541DE4BE75FF38750C4291A3F165&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 74
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [74 bytes] refresh_token=500016000300bwa2WteaQyfwBMnPxurcA0mXGhQdTt18356663CfcDTYpWoi

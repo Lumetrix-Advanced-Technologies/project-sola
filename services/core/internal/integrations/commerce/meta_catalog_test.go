@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/metaapi"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -99,7 +100,7 @@ func TestMetaCatalogLoginSelectsOrCreatesCatalog(t *testing.T) {
 	if c := f.last("GET", "/v26.0/me"); c.Query.Get("fields") != "id" {
 		t.Fatalf("me call %+v", c)
 	}
-	if c := f.last("GET", "/v26.0/me/businesses"); c.Header.Get("Authorization") != "Bearer EAAG-long" || c.Query.Get("appsecret_proof") != proofOf("meta-app-secret", "EAAG-long") {
+	if c := f.last("GET", "/v26.0/me/businesses"); c.Header.Get("Authorization") != "Bearer EAAG-long" || c.Query.Get("appsecret_proof") != metaapi.Proof("meta-app-secret", "EAAG-long") {
 		t.Fatalf("businesses call %+v", c)
 	}
 	// a business without a commerce catalog gets one named "Owletly" (D-1081: what Commerce Manager shows)

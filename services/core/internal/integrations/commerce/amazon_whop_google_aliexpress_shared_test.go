@@ -42,7 +42,7 @@ type lvFake struct {
 func newLVFake(t *testing.T) *lvFake {
 	t.Helper()
 	f := &lvFake{t: t, routes: map[string]func(http.ResponseWriter, *http.Request, []byte){}}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.srv = wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.calls = append(f.calls, lvFakeCall{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone(), Body: body})
@@ -225,12 +225,12 @@ func TestLVCursorAndHelpers(t *testing.T) {
 
 func TestLVStatusErrors(t *testing.T) {
 	now := time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC)
-	r := func(code int, hdr ...string) lvResponse {
+	r := func(code int, hdr ...string) liveResponse {
 		h := http.Header{}
 		for i := 0; i+1 < len(hdr); i += 2 {
 			h.Set(hdr[i], hdr[i+1])
 		}
-		return lvResponse{Status: code, Header: h}
+		return liveResponse{Status: code, Header: h}
 	}
 	if err := lvStatusError("x", r(200), now, 0, ""); err != nil {
 		t.Fatal(err)

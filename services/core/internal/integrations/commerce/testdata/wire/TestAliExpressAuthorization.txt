@@ -1,0 +1,23 @@
+# TestAliExpressAuthorization: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /rest/auth/token/create
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 150
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [150 bytes] app_key=34567890&code=x&sign=DF0CE6F4F86728F04482DF9E13FAD393CFA4E101B31662A9617282B688EB3C47&sign_method=sha256&simplify=true&timestamp=1796364000000
+> POST /rest/auth/token/create
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 183
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [183 bytes] app_key=34567890&code=3_500102_JxZ05Ux3cnnSSUm6dCxYg6Q26&sign=109FE0ED910A0EFC0ABA256DCAD7AC348A2C17D09FB525C37D2954163E5A5FCE&sign_method=sha256&simplify=true&timestamp=1796364000000
+> POST /rest/auth/token/refresh
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 218
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [218 bytes] app_key=34567890&refresh_token=50001001928fJIbsqf6eaUuYiFkuhxlrsHiaCr116e71adsfJuZpon3oieGw&sign=6F1F234DE452842942F344C14F58217F910927C045F5BEAD1B4C332E7B44F8F5&sign_method=sha256&simplify=true&timestamp=1796364000000

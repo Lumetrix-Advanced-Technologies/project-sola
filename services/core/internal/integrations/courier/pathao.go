@@ -48,7 +48,7 @@ func init() {
 			}
 		}
 		clk := cfg.ClockOrReal()
-		return &pathao{cfg: cfg, base: baseURL(cfg, "https://api-hermes.pathao.com"), clk: clk}, nil
+		return &pathao{cfg: cfg, base: cfg.BaseOr("https://api-hermes.pathao.com"), clk: clk}, nil
 	})
 }
 
@@ -143,7 +143,7 @@ func (p *pathao) CreateParcel(ctx context.Context, req ParcelRequest) (Parcel, e
 		return Parcel{}, apperr.Unprocessable("courier_rejected", "pathao: "+orDash(out.Message))
 	}
 	return Parcel{Provider: "pathao", MerchantRef: req.MerchantRef, TrackingID: out.Data.ConsignmentID, ConsignmentID: out.Data.ConsignmentID,
-		Status: orStatus(pathaoStatus(out.Data.OrderStatus), StatusPending), FeeMinor: minorOf(out.Data.DeliveryFee), Currency: "BDT", CreatedAt: p.clk.Now()}, nil
+		Status: orStatus(pathaoStatus(out.Data.OrderStatus), StatusPending), FeeMinor: ikit.TakaMinor(out.Data.DeliveryFee), Currency: "BDT", CreatedAt: p.clk.Now()}, nil
 }
 
 func (p *pathao) Track(ctx context.Context, trackingID string) (Tracking, error) {
@@ -166,12 +166,12 @@ func (p *pathao) Track(ctx context.Context, trackingID string) (Tracking, error)
 	}
 	st := pathaoStatus(orStatus(out.Data.Slug, out.Data.OrderStatus))
 	at := parseTime(out.Data.UpdatedAt, p.clk.Now())
-	tr := Tracking{TrackingID: trackingID, Status: st, UpdatedAt: at, DeliveryFeeMinor: minorOf(out.Data.DeliveryFee)}
+	tr := Tracking{TrackingID: trackingID, Status: st, UpdatedAt: at, DeliveryFeeMinor: ikit.TakaMinor(out.Data.DeliveryFee)}
 	if st != "" {
 		tr.Events = []TrackEvent{{Status: st, At: at, Note: out.Data.OrderStatus}}
 	}
 	if st == StatusDelivered {
-		tr.CODCollectedMinor = minorOf(out.Data.Collected)
+		tr.CODCollectedMinor = ikit.TakaMinor(out.Data.Collected)
 	}
 	return tr, nil
 }
@@ -229,5 +229,5 @@ func (p *pathao) ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate, e
 		return StatusUpdate{}, apperr.BadRequest("invalid_payload", fmt.Sprintf("consignment_id missing (event %q)", in.Event))
 	}
 	return StatusUpdate{TrackingID: in.ConsignmentID, MerchantRef: in.MerchantOrderID, Status: pathaoStatus(st),
-		At: parseTime(in.UpdatedAt, p.clk.Now()), CODCollectedMinor: minorOf(in.Collected)}, nil
+		At: parseTime(in.UpdatedAt, p.clk.Now()), CODCollectedMinor: ikit.TakaMinor(in.Collected)}, nil
 }

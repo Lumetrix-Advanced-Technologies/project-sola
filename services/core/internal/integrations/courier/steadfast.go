@@ -38,7 +38,7 @@ func init() {
 			return nil, err
 		}
 		clk := cfg.ClockOrReal()
-		return &steadfast{cfg: cfg, base: baseURL(cfg, "https://portal.packzy.com/api/v1"), key: key, secret: secret, clk: clk}, nil
+		return &steadfast{cfg: cfg, base: cfg.BaseOr("https://portal.packzy.com/api/v1"), key: key, secret: secret, clk: clk}, nil
 	})
 }
 
@@ -163,7 +163,7 @@ func (s *steadfast) ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate
 		ref = idString(in.ConsignmentID)
 	}
 	return StatusUpdate{TrackingID: ref, MerchantRef: in.Invoice, Status: steadfastStatus(in.Status),
-		At: parseTime(in.UpdatedAt, s.clk.Now()), CODCollectedMinor: minorOf(in.CODAmount)}, nil
+		At: parseTime(in.UpdatedAt, s.clk.Now()), CODCollectedMinor: ikit.TakaMinor(in.CODAmount)}, nil
 }
 
 func orDash(s string) string {

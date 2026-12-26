@@ -300,11 +300,7 @@ func AsSimulator(p Provider) (*Simulator, error) {
 	if v, ok := p.(simBkashV2); ok {
 		return v.Simulator, nil
 	}
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("payment: provider is not a simulator")
-	}
-	return s, nil
+	return ikit.AsSimulator[*Simulator]("payment", p)
 }
 
 // APIVersion is the bKash API the instance mimics (BkashAPIV1 for "bkash", "" for the others; its BkashV2 view:

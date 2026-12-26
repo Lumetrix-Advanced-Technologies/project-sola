@@ -6,8 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -193,12 +191,9 @@ func (s *Simulator) ResultWebhook(callID string) ([]byte, http.Header, error) {
 
 // ParseResultWebhook implements Provider.
 func (s *Simulator) ParseResultWebhook(body []byte, h http.Header) (Call, error) {
-	if s.secret != "" && !ikit.VerifyHex(s.secret, body, h.Get(ikit.SignatureHeader)) {
-		return Call{}, apperr.Unauthorized("invalid webhook signature")
-	}
 	var c Call
-	if err := json.Unmarshal(body, &c); err != nil {
-		return Call{}, apperr.BadRequest("invalid_payload", err.Error())
+	if _, err := ikit.ParseSigned(s.secret, body, h, &c); err != nil {
+		return Call{}, err
 	}
 	if c.ID == "" || c.Status == "" {
 		return Call{}, apperr.BadRequest("invalid_payload", "id and status are required")
@@ -207,10 +202,4 @@ func (s *Simulator) ParseResultWebhook(body []byte, h http.Header) (Call, error)
 }
 
 // AsSimulator returns p as *Simulator (tests).
-func AsSimulator(p Provider) (*Simulator, error) {
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("telephony: provider is not a simulator")
-	}
-	return s, nil
-}
+func AsSimulator(p Provider) (*Simulator, error) { return ikit.AsSimulator[*Simulator]("telephony", p) }

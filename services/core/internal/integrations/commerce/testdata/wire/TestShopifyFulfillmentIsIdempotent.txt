@@ -1,0 +1,42 @@
+# TestShopifyFulfillmentIsIdempotent: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 362
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [362 bytes] {"query":"query owletlyFulfillmentOrders($id: ID!) { order(id: $id) {\n\tfulfillments(first: 20) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } }\n\tfulfillmentOrders(first: 10) { nodes { id status lineItems(first: 100) { nodes { id remainingQuantity lineItem { id } } } } }\n} }","variables":{"id":"gid://shopify/Order/1001"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 362
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [362 bytes] {"query":"query owletlyFulfillmentOrders($id: ID!) { order(id: $id) {\n\tfulfillments(first: 20) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } }\n\tfulfillmentOrders(first: 10) { nodes { id status lineItems(first: 100) { nodes { id remainingQuantity lineItem { id } } } } }\n} }","variables":{"id":"gid://shopify/Order/1001"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 362
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [362 bytes] {"query":"query owletlyFulfillmentOrders($id: ID!) { order(id: $id) {\n\tfulfillments(first: 20) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } }\n\tfulfillmentOrders(first: 10) { nodes { id status lineItems(first: 100) { nodes { id remainingQuantity lineItem { id } } } } }\n} }","variables":{"id":"gid://shopify/Order/1001"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 525
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [525 bytes] {"query":"mutation owletlyFulfil($fulfillment: FulfillmentInput!) {\n\tfulfillmentCreate(fulfillment: $fulfillment) {\n\t\tfulfillment { id status displayStatus createdAt trackingInfo(first: 1) { company number url } }\n\t\tuserErrors { field message }\n\t}\n}","variables":{"fulfillment":{"lineItemsByFulfillmentOrder":[{"fulfillmentOrderId":"gid://shopify/FulfillmentOrder/1"}],"notifyCustomer":true,"trackingInfo":{"company":"Pathao","number":"PTH123","url":"https://merchant.pathao.com/tracking?consignment_id=PTH123"}}}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 619
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [619 bytes] {"query":"mutation owletlyFulfil($fulfillment: FulfillmentInput!) {\n\tfulfillmentCreate(fulfillment: $fulfillment) {\n\t\tfulfillment { id status displayStatus createdAt trackingInfo(first: 1) { company number url } }\n\t\tuserErrors { field message }\n\t}\n}","variables":{"fulfillment":{"lineItemsByFulfillmentOrder":[{"fulfillmentOrderId":"gid://shopify/FulfillmentOrder/1","fulfillmentOrderLineItems":[{"id":"gid://shopify/FulfillmentOrderLineItem/12","quantity":1}]}],"notifyCustomer":true,"trackingInfo":{"company":"Pathao","number":"PTH124","url":"https://merchant.pathao.com/tracking?consignment_id=PTH123"}}}}

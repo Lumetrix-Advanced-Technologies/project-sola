@@ -1,0 +1,168 @@
+# wallet-nagad: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## CreatePayment
+> POST https://nagad.wire/api/dfs/check-out/initialize/683002007104225/<masked>?locale=EN
+>   Accept: application/json
+>   Content-Type: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+>   [781 bytes, length 781] {"accountNumber":"01711111111","dateTime":"20261220153000",<masked>,<masked>}
+< 200 {<masked>,<masked>}
+> POST https://nagad.wire/api/dfs/check-out/complete/MDEyMjAxNTMwNDU0OS42ODMwMDIwMDcxMDQyMjUuT1dM
+>   Accept: application/json
+>   Content-Type: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+>   [781 bytes, length 781] {"merchantCallbackURL":"https://pay.owletly.test/cb/bkash",<masked>,<masked>}
+< 200 {"status":"Success","callBackUrl":"https://sandbox-ssl.mynagad.com/check-out/MDEy"}
+= {"provider":"nagad","id":"MDEyMjAxNTMwNDU0OS42ODMwMDIwMDcxMDQyMjUuT1dM","merchant_ref":"SO-42:advance:1","status":"initiated","amount_minor":12000,"currency":"BDT","payer_phone":"+8801712345678","redirect_url":"https://sandbox-ssl.mynagad.com/check-out/MDEy","created_at":"2026-12-20T09:30:00Z"}
+
+## CreatePayment again (remembered)
+= {"provider":"nagad","id":"MDEyMjAxNTMwNDU0OS42ODMwMDIwMDcxMDQyMjUuT1dM","merchant_ref":"SO-42:advance:1","status":"initiated","amount_minor":12000,"currency":"BDT","payer_phone":"+8801712345678","redirect_url":"https://sandbox-ssl.mynagad.com/check-out/MDEy","created_at":"2026-12-20T09:30:00Z"}
+
+## Verify
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 200 {"merchantId":"683002007104225","orderId":"<masked>","paymentRefId":"MDEy","amount":"120","clientMobileNo":"017****5678","issuerPaymentRefNo":"7AB3XYZ","status":"Success","statusCode":"000"}
+= {"provider":"nagad","id":"MDEy","merchant_ref":"<masked>","status":"completed","amount_minor":12000,"currency":"BDT","payer_phone":"017****5678","trx_id":"7AB3XYZ","created_at":"2026-12-20T09:30:00Z","completed_at":"2026-12-20T09:30:00Z"}
+
+## ExecutePayment
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 200 {"merchantId":"683002007104225","orderId":"<masked>","paymentRefId":"MDEy","amount":"120","clientMobileNo":"017****5678","issuerPaymentRefNo":"7AB3XYZ","status":"Success","statusCode":"000"}
+= {"provider":"nagad","id":"MDEy","merchant_ref":"<masked>","status":"completed","amount_minor":12000,"currency":"BDT","payer_phone":"017****5678","trx_id":"7AB3XYZ","created_at":"2026-12-20T09:30:00Z","completed_at":"2026-12-20T09:30:00Z"}
+
+## Refund
+! refund_unsupported: Nagad refunds are made from the Nagad merchant panel; record it there
+!   problem 422 refund_unsupported "Nagad refunds are made from the Nagad merchant panel; record it there" meta null
+
+## GET answered Bad Request
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 400 {"message":"invalid recipient phone","errors":{"phone":["bad"]}}
+! wallet_rejected: nagad rejected the request (HTTP 400)
+!   problem 422 wallet_rejected "nagad rejected the request (HTTP 400)" meta null
+
+## GET answered Unauthorized
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 401 {"message":"Unauthenticated."}
+! integration_not_configured: integration nagad is not configured: credentials rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration nagad is not configured: credentials rejected (HTTP 401)" meta null
+
+## GET answered Forbidden
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 403 {"message":"forbidden"}
+! integration_not_configured: integration nagad is not configured: credentials rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration nagad is not configured: credentials rejected (HTTP 403)" meta null
+
+## GET answered Not Found
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 404 {"message":"not found"}
+! not_found: nagad payment not found
+!   problem 404 not_found "nagad payment not found" meta null
+
+## GET answered Conflict
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 409 {"error":"duplicate"}
+! wallet_rejected: nagad rejected the request (HTTP 409)
+!   problem 422 wallet_rejected "nagad rejected the request (HTTP 409)" meta null
+
+## GET answered Unprocessable Entity
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 422 {"code":"quiet_hours","retry_at":"2026-12-20T15:00:00Z"}
+! wallet_rejected: nagad rejected the request (HTTP 422)
+!   problem 422 wallet_rejected "nagad rejected the request (HTTP 422)" meta null
+
+## GET answered Too Many Requests
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 429 {"message":"slow down"}
+! nagad: integration unavailable: HTTP 429
+!   unavailable (retryable)
+
+## GET answered Internal Server Error
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 500 {"message":"boom"}
+! nagad: integration unavailable: HTTP 500
+!   unavailable (retryable)
+
+## GET answered Service Unavailable
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 503 
+! nagad: integration unavailable: HTTP 503
+!   unavailable (retryable)
+
+## GET answered OK
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 200 not json
+! nagad: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+
+## GET transport error
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+<   transport error: connection reset by peer
+! nagad: integration unavailable: Get "https://nagad.wire/api/dfs/verify/payment/MDEy": connection reset by peer
+!   unavailable (retryable)
+
+## Verify answer cut off before its body
+> GET https://nagad.wire/api/dfs/verify/payment/MDEy
+>   Accept: application/json
+>   X-Km-Api-Version: v-0.2.0
+>   X-Km-Client-Type: PC_WEB
+>   X-Km-Ip-V4: 10.0.0.7
+< 200  …(the connection drops)
+= {"provider":"nagad","id":"MDEy","merchant_ref":"","status":"failed","amount_minor":0,"currency":"BDT","failure_code":"failed","created_at":"2026-12-20T09:30:00Z"}
+
+## ParseWebhook (query form)
+= {"payment_id":"MDEy","merchant_ref":"OWL1","status":"completed","amount_minor":0,"currency":"BDT"}

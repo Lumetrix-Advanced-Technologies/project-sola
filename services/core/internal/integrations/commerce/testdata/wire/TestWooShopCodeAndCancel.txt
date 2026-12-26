@@ -1,0 +1,36 @@
+# TestWooShopCodeAndCancel: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> DELETE /wp-json/wc/v3/webhooks/91?force=true
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/727
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> POST /wp-json/wc/v3/orders/727/notes
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 73
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [73 bytes] {"customer_note":false,"note":"Cancelled by Owletly: lost the last unit"}
+> POST /wp-json/wc/v3/webhooks
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 156
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [156 bytes] {"delivery_url":"https://api.example.com/hooks/connect/woocommerce","name":"Owletly verification code 12345678","status":"disabled","topic":"order.created"}
+> PUT /wp-json/wc/v3/orders/727
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 22
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [22 bytes] {"status":"cancelled"}

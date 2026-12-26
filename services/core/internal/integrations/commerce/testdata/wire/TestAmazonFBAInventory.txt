@@ -1,0 +1,26 @@
+# TestAmazonFBAInventory: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /eu/fba/inventory/v1/summaries?details=true&granularityId=A1F83G8C2ARO7P&granularityType=Marketplace&marketplaceIds=A1F83G8C2ARO7P&sellerSkus=DT-CUSHION
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/fba/inventory/v1/summaries?details=true&granularityId=A1F83G8C2ARO7P&granularityType=Marketplace&marketplaceIds=A1F83G8C2ARO7P&sellerSkus=S%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/fba/inventory/v1/summaries?details=true&granularityId=A1F83G8C2ARO7P&granularityType=Marketplace&marketplaceIds=A1F83G8C2ARO7P&sellerSkus=Sx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/fba/inventory/v1/summaries?details=true&granularityId=A1F83G8C2ARO7P&granularityType=Marketplace&marketplaceIds=A1F83G8C2ARO7P&sellerSkus=Sxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS%2CSx%2CSxx%2CS
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z

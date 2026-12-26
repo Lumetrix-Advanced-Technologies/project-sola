@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
@@ -304,19 +305,12 @@ func (e amzErrors) first() (code, msg string) {
 }
 
 // amzDo sends one SP-API call with the LWA access token and maps the answer to the commerce error contract.
-func amzDo(ctx context.Context, h lvHTTP, token, method, rawURL string, q url.Values, body any) (lvResponse, error) {
+func amzDo(ctx context.Context, h lvHTTP, token, method, rawURL string, q url.Values, body any) (liveResponse, error) {
 	if len(q) > 0 {
 		rawURL += "?" + q.Encode()
 	}
-	req := lvRequest{Method: method, URL: rawURL, Header: http.Header{
-		"X-Amz-Access-Token": {token},
-		"X-Amz-Date":         {h.now().Format("20060102T150405Z")},
-		"User-Agent":         {amzUserAgent},
-	}}
-	if err := req.jsonBody(body); err != nil {
-		return lvResponse{}, err
-	}
-	r, err := h.do(ctx, req)
+	r, err := h.do(ctx, ikit.Request{Method: method, URL: rawURL, JSON: body, Header: map[string]string{
+		"X-Amz-Access-Token": token, "X-Amz-Date": h.now().Format("20060102T150405Z"), "User-Agent": amzUserAgent}})
 	if err != nil {
 		return r, err
 	}

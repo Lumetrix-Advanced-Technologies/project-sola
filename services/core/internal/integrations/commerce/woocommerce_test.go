@@ -56,7 +56,7 @@ type wooShopServer struct {
 
 func newWooShop(t *testing.T, route func(r wooReq) (int, string, http.Header)) *wooShopServer {
 	s := &wooShopServer{route: route}
-	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.srv = wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		u, p, _ := r.BasicAuth()
 		rq := wooReq{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Body: b, User: u, Pass: p}
@@ -150,7 +150,7 @@ func TestWooRegisteredAndSSRFGuard(t *testing.T) {
 	}
 	// even when an address passes the URL check, the dialer refuses non-public targets (DNS rebinding)
 	hits := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
 	defer srv.Close()
 	wooNet.Lock()
 	prevP := wooNet.policy

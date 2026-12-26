@@ -69,7 +69,7 @@ func init() {
 			return nil, ikit.NotConfigured("nagad", "pg_public_key: "+err.Error())
 		}
 		clk := cfg.ClockOrReal()
-		return &nagad{cfg: cfg, base: baseURL(cfg.BaseURL, cfg.Credentials["base_url"], "https://api.mynagad.com"), clk: clk,
+		return &nagad{cfg: cfg, base: cfg.BaseOr("https://api.mynagad.com"), clk: clk,
 			merchantID: mid, priv: priv, pub: pub}, nil
 	})
 }
@@ -270,7 +270,7 @@ func (n *nagad) Verify(ctx context.Context, paymentID string) (Payment, error) {
 	if out.MerchantID != "" && out.MerchantID != n.merchantID {
 		return Payment{}, apperr.Unprocessable("wallet_rejected", "nagad: payment belongs to another merchant")
 	}
-	p := Payment{Provider: "nagad", ID: paymentID, MerchantRef: out.OrderID, Status: nagadStatus(out.Status), AmountMinor: parseMinor(out.Amount),
+	p := Payment{Provider: "nagad", ID: paymentID, MerchantRef: out.OrderID, Status: nagadStatus(out.Status), AmountMinor: ikit.TakaMinor(out.Amount),
 		Currency: "BDT", PayerPhone: out.ClientMobileNo, TrxID: out.IssuerPaymentRefNo, CreatedAt: n.clk.Now()}
 	if p.Status == StatusFailed {
 		p.FailureCode = orDefault(out.StatusCode, "failed")

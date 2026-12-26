@@ -1,0 +1,65 @@
+# TestWooCancelRefundsAPaidOrder: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /wp-json/wc/v3/orders/815
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/815
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/orders/815
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> POST /wp-json/wc/v3/orders/815/notes
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 73
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [73 bytes] {"customer_note":false,"note":"Cancelled by Owletly: lost the last unit"}
+> POST /wp-json/wc/v3/orders/815/notes
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 73
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [73 bytes] {"customer_note":false,"note":"Cancelled by Owletly: lost the last unit"}
+> POST /wp-json/wc/v3/orders/815/refunds
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 97
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [97 bytes] {"amount":"1400.00","api_refund":true,"api_restock":false,"reason":"Owletly: lost the last unit"}
+> POST /wp-json/wc/v3/orders/815/refunds
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 97
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [97 bytes] {"amount":"1400.00","api_refund":true,"api_restock":false,"reason":"Owletly: lost the last unit"}
+> PUT /wp-json/wc/v3/orders/815
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 22
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [22 bytes] {"status":"cancelled"}
+> PUT /wp-json/wc/v3/orders/815
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 22
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [22 bytes] {"status":"cancelled"}

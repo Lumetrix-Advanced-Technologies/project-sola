@@ -232,29 +232,7 @@ func (s *Simulator) touch(k string) {
 // after a purge), the old one excludes nobody, so the file at the path is opened and locked instead, and the epoch is
 // followed (BUG-0997).
 func (s *Simulator) acquire() {
-	if s.stateDir == "" || s.lockFile == nil || s.locked {
-		return
-	}
-	path, replaced := filepath.Join(s.stateDir, ".lock"), false
-	for try := 0; ; try++ {
-		if err := ikit.LockFile(s.lockFile); err != nil {
-			s.log().Warn("commerce simulator: state directory lock unavailable", "err", err)
-			return
-		}
-		if try == 3 || ikit.SameFile(s.lockFile, path) {
-			break // (three replacements in a row: a directory being emptied again and again; go on with this one)
-		}
-		lf, err := ikit.ReopenLockFile(path)
-		if err != nil {
-			s.log().Warn("commerce simulator: state directory lock path unusable; keeping the old lock", "err", err)
-			break
-		}
-		_ = ikit.UnlockFile(s.lockFile)
-		_ = s.lockFile.Close()
-		s.lockFile, replaced = lf, true
-	}
-	s.locked = true
-	if replaced {
+	if s.stateDir != "" && s.lock.Acquire() {
 		s.followEpoch()
 	}
 }
@@ -278,16 +256,6 @@ func (s *Simulator) followEpoch() {
 	s.epoch = hex.EncodeToString(e)
 	if err := ikit.WriteAtomic(p, []byte(s.epoch)); err != nil {
 		s.log().Warn("commerce simulator: epoch not saved", "err", err)
-	}
-}
-
-func (s *Simulator) release() {
-	if !s.locked {
-		return
-	}
-	s.locked = false
-	if err := ikit.UnlockFile(s.lockFile); err != nil {
-		s.log().Warn("commerce simulator: state directory unlock failed", "err", err)
 	}
 }
 
@@ -354,7 +322,7 @@ func (s *Simulator) commitLocked() error {
 	if s.stateDir == "" {
 		return nil
 	}
-	defer s.release()
+	defer s.lock.Release()
 	if len(s.touched) == 0 {
 		return nil
 	}
@@ -402,11 +370,13 @@ func (s *Simulator) initState() error {
 	if err := os.MkdirAll(s.stateDir, 0o700); err != nil {
 		return err
 	}
-	lf, err := os.OpenFile(filepath.Join(s.stateDir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := ikit.OpenStateLock(filepath.Join(s.stateDir, ".lock"), func(what string, err error) {
+		s.log().Warn("commerce simulator: state directory "+what, "err", err)
+	})
 	if err != nil {
 		return err
 	}
-	s.lockFile = lf
+	s.lock = lock
 	p := filepath.Join(s.stateDir, "epoch")
 	if b, err := os.ReadFile(p); err == nil && validEpoch(b) {
 		s.epoch = string(b)
@@ -458,10 +428,10 @@ func (s *Simulator) Close() error {
 		}
 	})
 	err := s.Flush()
-	if first && s.lockFile != nil {
+	if first && s.lock != nil {
 		s.mu.mu.Lock()
-		_ = s.lockFile.Close()
-		s.lockFile = nil
+		s.lock.Close()
+		s.lock = nil
 		s.mu.mu.Unlock()
 	}
 	return err

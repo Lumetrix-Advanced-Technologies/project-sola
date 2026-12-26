@@ -3,9 +3,6 @@ package commerce
 import (
 	"cmp"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -122,7 +119,7 @@ func mcThrottle(h http.Header) time.Duration {
 }
 
 // mcError maps a Graph error to the commerce error contract.
-func mcError(r lvResponse, now time.Time) error {
+func mcError(r liveResponse, now time.Time) error {
 	e := metaapi.DecodeGraphError(r.Body)
 	switch {
 	case r.Status == http.StatusTooManyRequests, e.Code == 4, e.Code == 17, e.Code == 32, e.Code == 613, e.Code >= 80000 && e.Code <= 80014:
@@ -154,19 +151,18 @@ func (c mcClient) call(ctx context.Context, method, path string, q url.Values, b
 	if q == nil {
 		q = url.Values{}
 	}
-	h := http.Header{}
+	h := map[string]string{}
 	if c.token != "" {
-		h.Set("Authorization", "Bearer "+c.token)
+		h["Authorization"] = "Bearer " + c.token
 		if c.secret != "" {
-			q.Set("appsecret_proof", proofOf(c.secret, c.token))
+			q.Set("appsecret_proof", metaapi.Proof(c.secret, c.token))
 		}
 	}
 	u := c.graph + "/" + c.ver + "/" + strings.TrimLeft(path, "/")
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req := lvRequest{Method: method, URL: u, Header: h}
-	return c.http.doJSON(ctx, req, body, out, func(r lvResponse) error { return mcError(r, c.http.now()) })
+	return c.http.doJSON(ctx, ikit.Request{Method: method, URL: u, Header: h}, body, out, func(r liveResponse) error { return mcError(r, c.http.now()) })
 }
 
 // --- authorization -----------------------------------------------------------------------------------------------
@@ -356,13 +352,6 @@ func newMetaCatalog(cfg Config) (Provider, error) {
 }
 
 var metaIDRe = regexp.MustCompile(`^[0-9]{3,32}$`)
-
-// proofOf is appsecret_proof: HMAC-SHA256(app secret, access token), hex.
-func proofOf(secret, token string) string {
-	m := hmac.New(sha256.New, []byte(secret))
-	m.Write([]byte(token))
-	return hex.EncodeToString(m.Sum(nil))
-}
 
 func (p *mcProvider) Platform() string           { return PlatformMetaCatalog }
 func (p *mcProvider) Capabilities() Capabilities { return p.caps }

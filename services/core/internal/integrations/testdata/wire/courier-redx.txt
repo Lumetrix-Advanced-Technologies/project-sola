@@ -1,0 +1,201 @@
+# courier-redx: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## CreateParcel
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 200 {"tracking_id":"21A427TU4BN3R"}
+= {"provider":"redx","merchant_ref":"SO-2026-000042","tracking_id":"21A427TU4BN3R","consignment_id":"21A427TU4BN3R","status":"pending","fee_minor":0,"return_fee_minor":0,"currency":"BDT","created_at":"2026-12-20T09:30:00Z"}
+
+## Track
+> GET https://redx.wire/<masked>/parcel/info/21A427TU4BN3R
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"parcel":{"tracking_id":"21A427TU4BN3R","status":"delivered","charge":60,"cash_collection_amount":"1380.50","updated_at":"2026-12-21T10:00:00.000Z"}}
+= {"tracking_id":"21A427TU4BN3R","status":"delivered","updated_at":"2026-12-21T10:00:00Z","events":[{"status":"delivered","at":"2026-12-21T10:00:00Z","note":"delivered"}],"cod_collected_minor":138050,"delivery_fee_minor":6000}
+
+## CancelParcel
+> PATCH https://redx.wire/<masked>/parcels
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [165 bytes, length 165] {"entity_id":"21A427TU4BN3R","entity_type":"parcel-tracking-id","update_details":{"new_value":"cancelled","property_name":"status","reason":"cancelled by merchant"}}
+< 200 {"success":true,"message":"Parcel status updated"}
+= {"tracking_id":"21A427TU4BN3R","status":"cancelled","updated_at":"2026-12-20T09:30:00Z","events":[{"status":"cancelled","at":"2026-12-20T09:30:00Z"}]}
+
+## CancelParcel after pickup
+> PATCH https://redx.wire/<masked>/parcels
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [165 bytes, length 165] {"entity_id":"21A427TU4BN3R","entity_type":"parcel-tracking-id","update_details":{"new_value":"cancelled","property_name":"status","reason":"cancelled by merchant"}}
+< 400 {"message":"parcel already picked"}
+! parcel_not_cancellable: redx refused to cancel the parcel (probably picked up)
+!   problem 422 parcel_not_cancellable "redx refused to cancel the parcel (probably picked up)" meta null
+
+## CustomerHistory
+! courier: operation not supported by this provider
+
+## POST answered Bad Request
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 400 {"message":"invalid recipient phone","errors":{"phone":["bad"]}}
+! courier_rejected: redx rejected the request (HTTP 400): invalid recipient phone
+!   problem 422 courier_rejected "redx rejected the request (HTTP 400): invalid recipient phone" meta null
+
+## POST answered Unauthorized
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 401 {"message":"Unauthenticated."}
+! integration_not_configured: integration redx is not configured: credentials rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration redx is not configured: credentials rejected (HTTP 401)" meta null
+
+## POST answered Forbidden
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 403 {"message":"forbidden"}
+! integration_not_configured: integration redx is not configured: credentials rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration redx is not configured: credentials rejected (HTTP 403)" meta null
+
+## POST answered Not Found
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 404 {"message":"not found"}
+! not_found: redx resource not found
+!   problem 404 not_found "redx resource not found" meta null
+
+## POST answered Conflict
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 409 {"error":"duplicate"}
+! courier_rejected: redx rejected the request (HTTP 409): duplicate
+!   problem 422 courier_rejected "redx rejected the request (HTTP 409): duplicate" meta null
+
+## POST answered Unprocessable Entity
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 422 {"code":"quiet_hours","retry_at":"2026-12-20T15:00:00Z"}
+! courier_rejected: redx rejected the request (HTTP 422): no detail
+!   problem 422 courier_rejected "redx rejected the request (HTTP 422): no detail" meta null
+
+## POST answered Too Many Requests
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 429 {"message":"slow down"}
+! redx: integration unavailable: HTTP 429
+!   unavailable (retryable)
+
+## POST answered Internal Server Error
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 500 {"message":"boom"}
+! redx: integration unavailable: HTTP 500
+!   unavailable (retryable)
+
+## POST answered Service Unavailable
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 503 
+! redx: integration unavailable: HTTP 503
+!   unavailable (retryable)
+
+## POST answered OK
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+< 200 not json
+! redx: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+
+## POST transport error
+> GET https://redx.wire/<masked>/areas?district_name=Dhaka
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+< 200 {"areas":[{"id":1,"name":"Dhanmondi","post_code":1209,"division_name":"Dhaka","zone_id":1}]}
+> POST https://redx.wire/<masked>/parcel
+>   Accept: application/json
+>   Api-Access-Token: Bearer rx-token
+>   Content-Type: application/json
+>   [331 bytes, length 331] {"cash_collection_amount":"1380.50","customer_address":"House 12, Road 5, Dhanmondi","customer_name":"Rahim Uddin","customer_phone":"01712345678","delivery_area":"Dhanmondi","delivery_area_id":1,"instruction":"call before delivery","merchant_invoice_id":"SO-2026-000042","parcel_weight":750,"pickup_store_id":"9","value":"1380.50"}
+<   transport error: connection reset by peer
+! redx: integration unavailable: Post "https://redx.wire/<masked>/parcel": connection reset by peer
+!   unavailable (retryable)
+
+## ParseStatusWebhook
+= {"tracking_id":"21A427TU4BN3R","merchant_ref":"SO-2026-000042","status":"delivered","at":"2026-12-21T10:00:00Z"}

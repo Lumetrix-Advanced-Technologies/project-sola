@@ -470,7 +470,7 @@ func TestSimulatorStateFileRecovery(t *testing.T) {
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a read or a refused change wrote the purged state again: %v", err)
 	}
-	if !ikit.SameFile(s1.store.lock, filepath.Join(dir, "payment", NameStripe+".lock")) {
+	if !s1.store.lock.Is(filepath.Join(dir, "payment", NameStripe+".lock")) {
 		t.Fatal("the process still locks the deleted lock file")
 	}
 	if _, err := s1.CreatePayment(ctx, payReq(t, "r1b", 1000, "USD")); err != nil {

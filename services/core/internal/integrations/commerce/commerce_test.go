@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -418,7 +417,7 @@ func TestWebhookVerification(t *testing.T) {
 func TestOAuth2Helper(t *testing.T) {
 	var lastForm url.Values
 	var lastAuth string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		lastForm, lastAuth = r.PostForm, r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
@@ -521,11 +520,10 @@ func TestRateLimitHints(t *testing.T) {
 	if d, ok := RetryAfterOf(c.Throttled("shopify")); !ok || d != 1200*time.Millisecond {
 		t.Fatal("throttled")
 	}
-	resp := &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"4"}}}
-	if rl := FromResponse("x", resp, now); rl == nil || rl.RetryAfter != 4*time.Second {
+	if rl := rateLimited("x", 429, http.Header{"Retry-After": {"4"}}, now); rl == nil || rl.RetryAfter != 4*time.Second {
 		t.Fatal("from response")
 	}
-	if FromResponse("x", &http.Response{StatusCode: 500, Header: http.Header{}}, now) != nil {
+	if rateLimited("x", 500, http.Header{}, now) != nil {
 		t.Fatal("500 is not a rate limit")
 	}
 }
@@ -596,7 +594,7 @@ func TestSSRFGuard(t *testing.T) {
 	if SafeDialer(true).Control != nil {
 		t.Fatal("dev dialer has no guard")
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	defer srv.Close()
 	if _, err := SafeHTTPClient(time.Second, false).Get(srv.URL); err == nil {
 		t.Fatal("the safe client reached a loopback server")

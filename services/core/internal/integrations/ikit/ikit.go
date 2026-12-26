@@ -5,18 +5,16 @@
 package ikit
 
 import (
-	"bytes"
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -69,23 +67,6 @@ func (f Failures) Set(op string, err error) {
 	f[op] = err
 }
 
-// NewJSONRequest builds a request whose body is in as JSON, with its Content-Type (no body when in is nil).
-func NewJSONRequest(ctx context.Context, method, url string, in any) (*http.Request, error) {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return nil, err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
-	if err == nil && in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return req, err
-}
-
 // SignedJSON is v as a simulator's webhook: its JSON body, and the headers with the body's signature
 // (SignatureHeader, SignHex) when secret is set.
 func SignedJSON(secret string, v any) ([]byte, http.Header) {
@@ -96,6 +77,35 @@ func SignedJSON(secret string, v any) ([]byte, http.Header) {
 		h.Set(SignatureHeader, "sha256="+SignHex(secret, body))
 	}
 	return body, h
+}
+
+// BaseOr is the provider endpoint: the credential base_url (an operator's override), else BaseURL (sandbox,
+// tests), else def; without a trailing slash.
+func (c Config) BaseOr(def string) string {
+	if b := strings.TrimSpace(c.Credentials["base_url"]); b != "" {
+		return strings.TrimRight(b, "/")
+	}
+	if c.BaseURL != "" {
+		return strings.TrimRight(c.BaseURL, "/")
+	}
+	return def
+}
+
+// TakaMinor parses an amount a Bangladeshi provider sends in taka (a JSON number or a decimal string) into poisha (0
+// when it is neither).
+func TakaMinor(v any) int64 {
+	switch x := v.(type) {
+	case float64:
+		return int64(x*100 + 0.5)
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
+			return int64(f*100 + 0.5)
+		}
+	case json.Number:
+		f, _ := x.Float64()
+		return int64(f*100 + 0.5)
+	}
+	return 0
 }
 
 // Cred returns a credential or an integration_not_configured error.

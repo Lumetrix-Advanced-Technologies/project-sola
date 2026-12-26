@@ -33,11 +33,9 @@
 package integrations
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -365,19 +363,17 @@ func httpDeliverer(client *http.Client, base string) payment.Deliverer {
 		if !hookOwnerRe.MatchString(owner) {
 			return fmt.Errorf("payment simulator: invalid webhook owner %q", owner)
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/hooks/"+owner+"/simulator", bytes.NewReader(body))
+		req, err := ikit.NewRequest(ctx, ikit.Request{Method: http.MethodPost, URL: base + "/hooks/" + owner + "/simulator", Body: body})
 		if err != nil {
 			return err
 		}
 		req.Header = hdr.Clone()
-		resp, err := client.Do(req)
+		resp, err := ikit.Do(client, req, 64<<10)
 		if err != nil {
 			return ikit.Unavailable("payment simulator delivery", err)
 		}
-		defer resp.Body.Close()
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		if resp.StatusCode >= 300 {
-			return fmt.Errorf("payment simulator delivery: POST /hooks/%s/simulator: HTTP %d", owner, resp.StatusCode)
+		if resp.Status >= 300 {
+			return fmt.Errorf("payment simulator delivery: POST /hooks/%s/simulator: HTTP %d", owner, resp.Status)
 		}
 		return nil
 	}
