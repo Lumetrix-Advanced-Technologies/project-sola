@@ -23,6 +23,7 @@ export const PROVIDER_LABEL: Record<string, string> = {
   sms_alphasms: 'SMS — Alpha SMS',
   sms_twilio: 'SMS — Twilio',
   sip: 'SIP trunk (voice calls)',
+  voice_gateway: 'Voice gateway (automated confirmation calls)',
 }
 
 /** One provider's state in a word: configured, half set (refused by owletly-core at start), or not set. */

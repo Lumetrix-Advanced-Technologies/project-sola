@@ -84,3 +84,17 @@ func TestCredentialEnvNamesMatchTheDeployTemplate(t *testing.T) {
 		}
 	}
 }
+
+// The ops System page names every provider in plain words (apps/ops PlatformCredentialsPanel PROVIDER_LABEL): a
+// provider added here without a label would show its bare id there (the voice gateway joined with beta A13).
+func TestEveryCredentialProviderHasAnOpsLabel(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "apps", "ops", "src", "pages", "system", "PlatformCredentialsPanel.tsx"))
+	if err != nil {
+		t.Skipf("ops app not available: %v", err)
+	}
+	for _, p := range CredentialProviders() {
+		if !strings.Contains(string(b), "\n  "+p+": '") {
+			t.Errorf("provider %s has no PROVIDER_LABEL in apps/ops PlatformCredentialsPanel.tsx", p)
+		}
+	}
+}

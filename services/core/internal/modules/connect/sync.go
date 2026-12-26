@@ -546,7 +546,8 @@ func (s *service) importOrder(ctx context.Context, tid uuid.UUID, c Connection, 
 	// PaymentMethod: how the buyer pays the channel (a Daraz COD order: "cod" — Daraz collects it; sales then owes the
 	// merchant nothing from the buyer and shows what the channel owes, 2026-12-05)
 	ref := contracts.MarketplaceRef{ConnectionID: c.ID, Platform: c.Platform, ExternalOrderID: o.ExternalID, ExternalNumber: o.Number,
-		PlatformCollected: o.PlatformCollected, FulfilledByChannel: o.FulfilledByChannel, PaymentMethod: buyerMethod(o)}
+		PlatformCollected: o.PlatformCollected, FulfilledByChannel: o.FulfilledByChannel, PaymentMethod: buyerMethod(o),
+		NoticeVersion: cleanText(o.NoticeVersion, 32)} // what the buyer was shown of Owletly's fraud-check notice (D-1686)
 	in := contracts.ImportOrderInput{Source: ref, Customer: contracts.Customer{Name: o.Customer.Name, Phone: o.Customer.Phone, Email: o.Customer.Email},
 		ShippingAddress: toAddress(o.ShippingAddress), Lines: lines, Currency: o.Currency, DeliveryFee: money.New(o.Shipping.Minor, o.Currency),
 		Discount: money.New(o.Discount.Minor, o.Currency), Notes: cleanText(o.Note, 500), PlacedAt: o.PlacedAt}

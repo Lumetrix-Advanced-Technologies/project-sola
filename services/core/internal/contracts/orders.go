@@ -73,6 +73,10 @@ type MarketplaceRef struct {
 	// ChannelRemittedTaxMinor is tax the channel charged the buyer and remits itself (Amazon marketplace facilitator,
 	// ImportOrderInput.TaxRemittedByChannel; added 2026-12-05): recorded for reference, outside the order's amounts.
 	ChannelRemittedTaxMinor int64 `json:"channel_remitted_tax_minor,omitempty"`
+	// NoticeVersion is the Owletly shopper fraud-check notice version the channel's checkout showed the buyer (added
+	// 2026-12-25, beta D1 / D-1686): the merchant's own WooCommerce shop with Owletly's snippet writes it on the order
+	// (meta _owletly_network_notice_version). "" = no record; shield then keeps the order merchant-local.
+	NoticeVersion string `json:"notice_version,omitempty"`
 }
 
 // CreateOrderInput creates an order. IdempotencyKey makes creation

@@ -977,6 +977,9 @@ type SimOrderSpec struct {
 	// ExternalID sets the order's channel id (unique per simulated account; default generated). Platforms whose ids
 	// are per-shop counters (WooCommerce post ids) repeat across shops: tests use it to reproduce that.
 	ExternalID string `json:"external_id,omitempty"`
+	// NoticeVersion is the Owletly shopper notice version the shop's checkout recorded on the order (WooCommerce only:
+	// the snippet's order meta, ExternalOrder.NoticeVersion; D-1686).
+	NoticeVersion string `json:"notice_version,omitempty"`
 }
 
 // SimOrderLine is one line of a simulated order.
@@ -1178,6 +1181,9 @@ func (s *Simulator) newOrder(a *simAccount, spec SimOrderSpec) (*simOrder, error
 		FulfilledByChannel: byChannel, PlacedAt: placed, UpdatedAt: placed, Test: spec.Test}
 	if spec.TaxRemittedByChannel {
 		o.RemitTax()
+	}
+	if a.platform == PlatformWooCommerce { // only the merchant's own shop runs Owletly's notice snippet
+		o.NoticeVersion = strings.TrimSpace(spec.NoticeVersion)
 	}
 	a.rev++
 	so := &simOrder{o: o, rev: a.rev}

@@ -14,9 +14,15 @@
 #                                         to now, and pins an unpinned reference; then change the tags you mean to
 #                                         move, run it again, read the release notes, rehearse, commit
 #
-# Files: compose.yml, the slot files (mail/, sms/), rehearse.compose.yml, backup/Dockerfile and services/brain/Dockerfile
-# (OWLETLY_IMAGES_FILES overrides the list; the tests do). The owletly images (${OWLETLY_IMAGE_PREFIX}/…, signed and
-# verified by digest at deploy time, deploy.sh) and the locally built SMS tunnel are not references to pin here.
+# Files: compose.yml, the slot files (mail/, sms/, deploy/ai/compose.ai.yml: the llama.cpp server, beta D4;
+# deploy/voice/compose.voice.yml: the voice gateway, beta A13), rehearse.compose.yml, backup/Dockerfile, web.Dockerfile
+# (the web host's Caddy and Node bases),
+# services/core/Dockerfile (owletly-core's golang build image and Alpine base, BUG-1507), services/brain/Dockerfile and
+# the voice gateway's two Dockerfiles (services/telephony-gateway/Dockerfile: the official
+# golang build image, the one image A13 added; asterisk/Dockerfile: the stack's Alpine) (OWLETLY_IMAGES_FILES overrides
+# the list; the tests do). The owletly images (${OWLETLY_IMAGE_PREFIX}/…, signed and verified by digest at deploy time,
+# deploy.sh) and the locally built SMS tunnel, voice gateway and brain (the AI slot's llm-fake) are not references to
+# pin here.
 # Registries: Docker Hub, ghcr.io and quay.io anonymously over HTTPS (curl + jq); OWLETLY_IMAGES_RESOLVER=<command>
 # replaces the lookup (`<command> <repository> <tag>` prints the digest; the tests use a fake).
 set -euo pipefail
@@ -24,15 +30,16 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; }
 
 files=()
 if [ -n "${OWLETLY_IMAGES_FILES:-}" ]; then
   # shellcheck disable=SC2206 # the override is a whitespace-separated list of paths without spaces
   files=($OWLETLY_IMAGES_FILES)
 else
-  files=("$here/compose.yml" "$here/mail/compose.yml" "$here/sms/compose.yml" "$here/rehearse.compose.yml"
-    "$here/backup/Dockerfile" "$repo/services/brain/Dockerfile")
+  files=("$here/compose.yml" "$here/mail/compose.yml" "$here/sms/compose.yml" "$repo/deploy/ai/compose.ai.yml"
+    "$repo/deploy/voice/compose.voice.yml" "$here/rehearse.compose.yml" "$here/backup/Dockerfile" "$here/web.Dockerfile"
+    "$repo/services/core/Dockerfile" "$repo/services/brain/Dockerfile" "$repo/services/telephony-gateway/Dockerfile" "$repo/services/telephony-gateway/asterisk/Dockerfile")
 fi
 for f in "${files[@]}"; do [ -f "$f" ] || { echo "images.sh: no such file: $f" >&2; exit 2; }; done
 
@@ -71,7 +78,7 @@ refs() { # file
     while [[ "$ref" =~ \$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\} ]]; do ref="${ref/"${BASH_REMATCH[0]}"/${BASH_REMATCH[1]}}"; done
     # shellcheck disable=SC2016 # a literal "${": a reference still holding a variable
     case "$ref" in
-      ''|*'${'*|owletly-local/*|*/owletly-*) continue ;; # own images: signed releases, verified by deploy.sh
+      ''|*'${'*|owletly-local/*|*/owletly-*|owletly-*) continue ;; # own images: signed releases, verified by deploy.sh; owletly-brain:latest (llm-fake) is built here
     esac
     [[ "$ref" =~ ^([A-Za-z0-9][A-Za-z0-9._/-]*):([A-Za-z0-9][A-Za-z0-9._-]*)(@sha256:([0-9a-f]{64}))?$ ]] || {
       case "$f" in *Dockerfile*) [[ "$ref" =~ ^[a-z0-9] ]] || continue ;; esac # ARG lines that are not images (versions)

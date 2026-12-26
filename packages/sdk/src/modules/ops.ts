@@ -15,6 +15,7 @@
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, List, Page, Timestamp } from '../types'
 import type { PosDay } from './pos'
+import type { CalibrationReport, CalibrationView } from './shield'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
@@ -836,6 +837,111 @@ export interface SystemStatus {
   consumers?: ConsumerInfo[]
   maintenance?: MaintenanceView
   kb_available?: boolean
+  env?: string
+  alpha?: boolean
+  disposable?: boolean
+  /** What owletly-brain reports it runs (beta D4): the AI profile and the committed model review behind it. */
+  ai?: AIDeployment
+}
+
+/** One committed model review (services/brain/scorecards/<run>/REVIEW.md); never the rater's name. */
+export interface ModelReview {
+  /** The run folder, `<YYYY-MM-DD>-<label>`. */
+  run: string
+  status: 'pending' | 'accepted' | 'rejected' | string
+  /** The folder passes the scorecards checker (CI). */
+  valid: boolean
+  date?: string
+  profile?: string
+  model_file?: string
+  accepted_replies: number
+  rejected_replies: number
+}
+
+/**
+ * One training-data export's manifest (beta D5; POST/GET /ops/v1/training/exports). Owletly keeps this, never the data:
+ * the consented first-party records of the workspaces opted in when it ran, under keyed pseudonyms.
+ */
+export interface TrainingManifest {
+  id: ID
+  /**
+   * The attempt's outcome. Every attempt counts toward the three a day, refused and failed ones too; only an exported
+   * one holds data (its sha256 is set).
+   */
+  outcome: 'running' | 'exported' | 'too_large' | 'failed'
+  format: string
+  format_version: number
+  created_at: Timestamp
+  created_by: string
+  reason: string
+  since: Timestamp
+  until: Timestamp
+  rule: string
+  /** Identifies OWLETLY_TRAINING_EXPORT_PEPPER without revealing it (the same pepper, the same pseudonyms). */
+  pepper_fingerprint: string
+  versions: Record<string, unknown>
+  sources: string[]
+  workspaces: number
+  workspaces_not_opted_in: number
+  /** Records per kind: message, order, listing_draft. */
+  counts: Record<string, number>
+  records: number
+  /** Records a module offered that were not eligible: left out; anything but 0 is a defect to report. */
+  rejected: number
+  bytes: number
+  /** SHA-256 (hex) of data_jsonl. */
+  sha256: string
+}
+
+/** POST /ops/v1/training/exports: the manifest and the data, handed over once (JSON Lines). */
+export interface TrainingExport {
+  manifest: TrainingManifest
+  data_jsonl: string
+}
+
+/**
+ * GET /ops/v1/shield/calibration (beta D6): the network's calibration and the workspaces counted by verdict. It names no
+ * workspace: one workspace's figures are `tenantShieldCalibration`, which needs an access reason and is audited. Below
+ * `min_workspaces` (3) workspaces with labelled orders it is `suppressed`: the sums would be one workspace's own figures
+ * (or one audited read away from them), so `combined` is null and `spread` carries only `workspaces`.
+ */
+export interface NetworkCalibration {
+  /** Every workspace's latest snapshot added up (sums added, metrics recomputed); null before any snapshot or while suppressed. */
+  combined: CalibrationReport | null
+  /** The workspaces with a snapshot, by what their latest one says (the verdicts of `calibrationVerdict`); only `workspaces` while suppressed. */
+  spread: CalibrationSpread
+  /** Fewer than `min_workspaces` workspaces have labelled orders. */
+  suppressed: boolean
+  /** Workspaces whose latest snapshot has labelled orders. */
+  contributing: number
+  /** The view's threshold (contracts.CalibrationMinWorkspaces). */
+  min_workspaces: number
+}
+
+/** How many workspaces stand where (beta D6, the network calibration view). */
+export interface CalibrationSpread {
+  workspaces: number
+  /** No labelled order in the window. */
+  none: number
+  /** Labelled orders, fewer than `min_labels`. */
+  gathering: number
+  /** Ready, Brier skill above 0. */
+  skilled: number
+  /** Ready, Brier skill 0 or below. */
+  unskilled: number
+}
+
+/** GET /ops/v1/system → ai: owletly-brain's deployment report (GET /v1/info → deployment), or why there is none. */
+export interface AIDeployment {
+  brain_configured: boolean
+  /** deploy/ai/profiles name (vps-16gb, …); "" = no local model (the 8 GB default: rules and templates). */
+  ai_profile?: string
+  /** The self-hosted model is a backend of the brain's chain. */
+  selfhosted?: boolean
+  model_review?: ModelReview | null
+  /** A valid accepted review exists for the profile: llm_enabled may be switched on for a consenting workspace. */
+  model_review_accepted?: boolean
+  error?: string
 }
 
 export interface MetricsSummary {
@@ -1537,6 +1643,17 @@ export const ops = {
     return c.get<PosDay>(`/ops/v1/tenants/${enc(id)}/pos/day`, { ...rest, query: { ...params, reason } })
   },
   /**
+   * shield's calibration across the network (beta D6, fraud-scoring §9): every workspace's latest snapshot added up and
+   * the workspaces counted by verdict, from three workspaces with labelled orders (suppressed below; aggregates only,
+   * no workspace named). 503 `shield_unavailable` without shield.
+   */
+  shieldCalibration: (c: OwletlyClient, opts?: Opts) => c.get<NetworkCalibration>('/ops/v1/shield/calibration', opts),
+  /** One workspace's calibration (its latest snapshot and 30 days). Audited read; the reason is required. */
+  tenantShieldCalibration: (c: OwletlyClient, id: ID, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<CalibrationView>(`/ops/v1/tenants/${enc(id)}/shield/calibration`, { ...rest, query: { reason } })
+  },
+  /**
    * Owletly's own revenue per settlement account and holder entity, currency, plan and month, with a reporting-currency
    * total and a reconciliation of the levels (ops.billing.read).
    */
@@ -1644,6 +1761,17 @@ export const ops = {
   integrations: (c: OwletlyClient, params?: Paged & { tenant_id?: ID } & ReadReason, opts?: Opts) =>
     c.get<IntegrationsView>('/ops/v1/integrations', { ...opts, query: params }),
   platformCredentials: (c: OwletlyClient, opts?: Opts) => c.get<PlatformCredentialsView>('/ops/v1/credentials', opts),
+
+  // the training-data export (beta D5; ops.training_export.run, never a read-only operator)
+  /**
+   * Runs the de-identified export (reason required; default the last 30 days). 429 `rate_limited` after three attempts
+   * in 24 hours (refused ones count), 422 `export_too_large` above 50 000 records, 503 `training_export_unconfigured`
+   * without the pepper.
+   */
+  exportTraining: (c: OwletlyClient, input: { reason: string; since?: Timestamp; until?: Timestamp }, opts?: Opts) =>
+    c.post<TrainingExport>('/ops/v1/training/exports', input, opts),
+  /** The ledger: the manifests of earlier export attempts, newest first, with their outcome (ops.audit.read). */
+  trainingExports: (c: OwletlyClient, opts?: Opts) => c.get<{ data: TrainingManifest[] }>('/ops/v1/training/exports', opts),
 }
 
 export type OpsApi = typeof ops
@@ -1679,8 +1807,11 @@ export const opsKeys = {
   metrics: (prefixes?: string[]) => ['ops', 'metrics', prefixes ?? []] as const,
   integrations: (tenantId?: ID | null) => ['ops', 'integrations', tenantId ?? 'all'] as const,
   platformCredentials: () => ['ops', 'platform-credentials'] as const,
+  trainingExports: () => ['ops', 'training-exports'] as const,
   billingRevenue: (params?: object) => ['ops', 'billing', 'revenue', params ?? {}] as const,
   billingTaxSummary: (params?: object) => ['ops', 'billing', 'tax-summary', params ?? {}] as const,
   paymentsContingency: (tenantId?: ID | null) => ['ops', 'payments', 'contingency', tenantId ?? 'all'] as const,
   tenantPOSDay: (tenantId: ID, date?: string) => ['ops', 'tenants', 'detail', tenantId, 'pos-day', date ?? 'today'] as const,
+  shieldCalibration: () => ['ops', 'shield', 'calibration'] as const,
+  tenantShieldCalibration: (tenantId: ID) => ['ops', 'tenants', 'detail', tenantId, 'shield-calibration'] as const,
 }

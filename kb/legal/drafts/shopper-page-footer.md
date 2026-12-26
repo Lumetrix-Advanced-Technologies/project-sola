@@ -35,7 +35,12 @@ which policy versions the shopper accepted and when (`checkout.consents`, next t
 record), refuses an online payment without the box ticked while a policy is published, and re-asks when a policy
 changed between page load and submit. A page whose shop has not filled its details shows the checklist to the owner in
 the console (not on the shopper page). The shield fraud-check notice of §3 is D-1686 (beta): the EN and BN text rendered
-on every shopper page, and network sharing only for workspaces whose shoppers have seen a recorded notice version. -->
+on every shopper page, and network sharing only for workspaces whose shoppers have seen a recorded notice version.
+Built 2026-12-25 (beta D1) as notice version 2026-12-07 (this draft's §3, without the shop-privacy link, which the
+footer's own policy links carry): apps/checkout lib/networkNotice.ts, shield notice.go and the WooCommerce snippet; a
+test compares them with §3, so an edit of §3 here is a new version to ship and record (shield.md §10.2). Version
+2026-12-25 (beta D6) adds the checkout page's device code to §3; it is the version the pages show now and the one to
+record. -->
 
 ## 2. Footer on every shopper page
 
@@ -70,23 +75,34 @@ cannot both hold. This draft reads it as option 2. As built, any plan can switch
 
 > **{shop_name}** uses Owletly to manage its orders. Your name, phone number and address are used to deliver your order
 > and to contact you about it, and are shared with the courier that delivers it. To prevent fake orders, your order is
-> checked for risk using your phone number in a protected (pseudonymised) form and past delivery results from shops that
-> use Owletly; no other shop sees your number, name or address. Questions about your information: ask {shop_name}, or
-> write to privacy@owletly.com. [Owletly privacy policy](https://owletly.com/legal/privacy) [TODO: final URL]
+> checked for risk using your phone number in a protected (pseudonymised) form, past delivery results from shops that
+> use Owletly and, if {shop_name} has turned on the device check of its Owletly checkout page, a random code that page
+> keeps in your browser to recognise the device (also in a protected form, kept for 30 days); no other shop sees your
+> number, name, address or this code. Questions about your information: ask {shop_name}, or write to
+> privacy@owletly.com.
+> [Owletly privacy policy](https://owletly.com/legal/privacy) [TODO: final URL]
 > {if shop_privacy_url}· [{shop_name}'s privacy notice]({shop_privacy_url}){/if}
 
 **Bangla**
 
-> **{shop_name}** অর্ডার পরিচালনার জন্য Owletly ব্যবহার করে। আপনার নাম, ফোন নম্বর ও ঠিকানা আপনার অর্ডার পৌঁছে দিতে
-> এবং এ বিষয়ে আপনার সঙ্গে যোগাযোগ করতে ব্যবহার করা হয়, আর যে কুরিয়ার অর্ডারটি পৌঁছে দেবে তাকে দেওয়া হয়। ভুয়া অর্ডার
-> ঠেকাতে আপনার অর্ডারটির ঝুঁকি যাচাই করা হয়; এতে আপনার ফোন নম্বর সুরক্ষিত (ছদ্মনাম) আকারে এবং Owletly ব্যবহারকারী
-> দোকানগুলোর আগের ডেলিভারির ফলাফল ব্যবহার করা হয়। অন্য কোনো দোকান আপনার নম্বর, নাম বা ঠিকানা দেখতে পায় না। আপনার তথ্য
-> নিয়ে প্রশ্ন থাকলে {shop_name}-কে জিজ্ঞেস করুন, অথবা privacy@owletly.com-এ লিখুন।
+> **{shop_name}** অর্ডার পরিচালনার জন্য Owletly ব্যবহার করে। আপনার নাম, ফোন নম্বর ও ঠিকানা আপনার অর্ডার পৌঁছে দিতে এবং এ
+> বিষয়ে আপনার সঙ্গে যোগাযোগ করতে ব্যবহার করা হয়, আর যে কুরিয়ার অর্ডারটি পৌঁছে দেবে তাকে দেওয়া হয়। ভুয়া অর্ডার
+> ঠেকাতে আপনার অর্ডারটির ঝুঁকি যাচাই করা হয়; এতে আপনার ফোন নম্বর সুরক্ষিত (ছদ্মনাম) আকারে, Owletly ব্যবহারকারী
+> দোকানগুলোর আগের ডেলিভারির ফলাফল এবং {shop_name} তার Owletly চেকআউট পেজে ডিভাইস যাচাই চালু রাখলে ডিভাইসটি চেনার জন্য
+> সেই পেজ আপনার ব্রাউজারে যে এলোমেলো কোড রাখে তা (এটিও সুরক্ষিত আকারে, ৩০ দিন রাখা হয়) ব্যবহার করা হয়। অন্য কোনো দোকান আপনার নম্বর, নাম, ঠিকানা
+> বা এই কোড দেখতে পায় না। আপনার তথ্য নিয়ে প্রশ্ন থাকলে {shop_name}-কে জিজ্ঞেস করুন, অথবা privacy@owletly.com-এ লিখুন।
 > [Owletly গোপনীয়তা নীতি](https://owletly.com/legal/privacy)
 
 <!-- NOTE (Q-9, F-3): this notice covers the Owletly network as built. If written data agreements with couriers are
 signed later (Q-9), add "and, where couriers have agreed, their delivery records" to both languages before any courier
 data is used. No other source of shopper data may be added without changing this notice first. -->
+
+<!-- NOTE (engineering, beta D6, 2026-12-25): version 2026-12-25 adds the device code (fraud-scoring.md §3.8, shield's
+DEVICE_REUSE): a random code Owletly's checkout page keeps in the shopper's browser (no fingerprint of the device itself),
+kept only as a pseudonym and only for 30 days, never shown to another shop. The sentence is conditional because the
+check is: only a shop that turned shield.device_reuse on has its pages make and send the code (2026-12-26, review of
+D6); every other shop's shoppers carry none. The Bangla sentence is a first draft for the
+founders to approve (B-07). Orders taken under 2026-12-07 never carry a device code. -->
 
 ## 4. Checkout page only (`/o/<token>`), above the submit button
 

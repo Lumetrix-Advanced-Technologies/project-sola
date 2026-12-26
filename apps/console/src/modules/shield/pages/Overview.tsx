@@ -7,6 +7,8 @@ import { sales, salesKeys } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type Stats } from '@owletly/sdk/modules/shield'
 import { Card, CardBody, CardHeader, Money, Skeleton, StatTile, buttonClass, cn } from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
+import { NetworkNoticeCard } from '../components/NetworkNoticeCard'
+import { WorkspaceFiguresNotice, useWorkspaceFigures } from '../components/WorkspaceFigures'
 import { DecisionBands, RefusalTrend, type TrendPoint } from '../components/Charts'
 import { ProblemNotice } from '../lib/problem'
 import { BASIS, CALL_STATUS, SHIPMENT_STATUS } from '../lib/labels'
@@ -21,8 +23,8 @@ const PERIODS = [
 
 const WEEKS = 12
 
-function useStats(from: string, to: string) {
-  return useOwletlyQuery(shieldKeys.stats({ from, to }), (c, { signal }) => shield.stats(c, { from, to }, { signal }))
+function useStats(from: string, to: string, enabled: boolean) {
+  return useOwletlyQuery(shieldKeys.stats({ from, to }), (c, { signal }) => shield.stats(c, { from, to }, { signal }), { enabled })
 }
 
 export function Component() {
@@ -32,8 +34,10 @@ export function Component() {
   // the same number of days just before the period, for the deltas
   const prevWindow = useMemo(() => periodWindow(days, addDays(period.from, -1)), [days, period.from])
 
-  const stats = useStats(period.from, period.to)
-  const prev = useStats(prevWindow.from, prevWindow.to)
+  // the figures are the whole workspace's: a branch-scoped member is refused them (BUG-1502) and is not asked
+  const figures = useWorkspaceFigures()
+  const stats = useStats(period.from, period.to, figures.allowed)
+  const prev = useStats(prevWindow.from, prevWindow.to, figures.allowed)
   const settings = useShieldSettings()
 
   const client = useOwletlyClient()
@@ -43,6 +47,7 @@ export function Component() {
       queryKey: shieldKeys.stats({ from: w.from, to: w.to }),
       queryFn: ({ signal }: { signal: AbortSignal }) => shield.stats(client, { from: w.from, to: w.to }, { signal }),
       staleTime: 5 * 60_000,
+      enabled: figures.allowed,
     })),
     combine: (results) => ({
       pending: results.some((r) => r.isPending),
@@ -62,6 +67,17 @@ export function Component() {
   // a rate moves in percentage points, not percent of itself
   const rateDelta = s && p && finished && prevFinished ? s.refusal_rate - p.refusal_rate : undefined
   const assessedDelta = s && p && p.assessed > 0 ? (s.assessed - p.assessed) / p.assessed : undefined
+
+  if (figures.ready && !figures.allowed) {
+    return (
+      <ShieldPage title="Order risk" description="The cash-on-delivery orders of your branches waiting on a call, a review or an advance payment.">
+        <div className="grid grid-cols-1 items-start gap-6 min-[85rem]:grid-cols-[minmax(0,1fr)_320px]">
+          <WorkspaceFiguresNotice what="The risk numbers" />
+          <NeedsYou />
+        </div>
+      </ShieldPage>
+    )
+  }
 
   return (
     <ShieldPage
@@ -226,6 +242,7 @@ export function Component() {
           This workspace does not share outcomes with the Owletly network, so scores use only courier history and your own orders.
         </p>
       ) : null}
+      <NetworkNoticeCard />
     </ShieldPage>
   )
 }

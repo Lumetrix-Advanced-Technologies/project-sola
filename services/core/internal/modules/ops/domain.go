@@ -72,6 +72,7 @@ var permissions = []module.Permission{
 	{Key: PermSystemRead, Description: "View system status and metrics"},
 	{Key: PermIntegrationRead, Description: "View integration modes and credential presence (masked)"},
 	{Key: PermEduRead, Description: "View the owlEDU academy content (drafts included) and learning statistics"},
+	{Key: PermTrainingExport, Description: "Run the de-identified training-data export (consented first-party records of opted-in workspaces only; audited, at most 3 a day)"},
 	{Key: PermEduManage, Description: "Author the owlEDU academy: create, edit, publish, reorder and delete courses and lessons; install the starter academy"},
 }
 

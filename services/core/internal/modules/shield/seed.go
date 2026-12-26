@@ -281,7 +281,7 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, cfg Setting
 	a := Assessment{ID: seedID(tenantID, "assessment", o.ID), OrderID: o.ID, ContactID: o.ContactID, Trigger: "seed", ModelVersion: ModelVersion,
 		Score: res.Score, Decision: res.Decision, DecisionBasis: res.DecisionBasis, Probability: res.Probability, Confidence: res.Confidence,
 		Reasons: res.Reasons, AmountMinor: in.AmountMinor, Currency: in.Currency, SettingsHash: cfg.Hash(), CreatedAt: placed.Add(2 * time.Minute),
-		phoneHMAC: phone, placedAt: placed}
+		phoneHMAC: phone, placedAt: placed, branchID: orderBranch(o)}
 	if res.Decision == contracts.DecisionAdvanceFee {
 		// a past order's paid may include the very advance this assessment asked for: its 0 is not known (DueUnknown)
 		fee := AdvanceFeeMinor(cfg, o.Totals.Delivery.Minor, o.Totals.Total.Minor, dueOrUnknown(in.AmountMinor))
@@ -388,7 +388,7 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 	now := s.now()
 	t0 := a.CreatedAt
 	v := Verification{ID: seedID(tenantID, "verification", o.ID), OrderID: o.ID, ContactID: o.ContactID, AssessmentID: a.ID, Decision: path,
-		State: StApproved, CreatedAt: t0, UpdatedAt: t0}
+		State: StApproved, CreatedAt: t0, UpdatedAt: t0, branchID: orderBranch(o)}
 	script := seedCallScript(cfg, o)
 	call := func(attempt int, status, outcome string, at time.Time) VoiceCall {
 		pid := fmt.Sprintf("SEEDCALL-%s-%d", o.ID, attempt)
@@ -608,7 +608,8 @@ func (s *service) seedParcel(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 			return err
 		}
 		origin := networkOrigin(o)
-		share, err := s.st.putOrigin(ctx, tx, tenantID, o.ID, origin, networkEligible(origin, cfg), "seed", s.now())
+		// a seeded order's shopper saw no fraud-check notice: it stays merchant-local (D-1686)
+		share, err := s.st.putOrigin(ctx, tx, tenantID, o.ID, origin, "", networkEligible(origin, "", cfg), "seed", s.now())
 		if err != nil {
 			return err
 		}

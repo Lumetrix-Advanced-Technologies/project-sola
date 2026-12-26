@@ -1,0 +1,8 @@
+# Training data and weights never enter Git (kb/runbooks/ai-models.md §8): the synthetic set is regenerated from its
+# seed, the export lives only in the private training storage, the adapter goes to the private Hugging Face repository.
+/data/
+/out/
+*.safetensors
+*.gguf
+*.bin
+*.pt

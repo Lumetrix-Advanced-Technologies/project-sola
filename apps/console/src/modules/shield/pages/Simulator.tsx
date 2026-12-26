@@ -43,7 +43,7 @@ interface Form {
   policy: '' | 'auto' | 'voice' | 'advance'
 }
 
-const NO_EVIDENCE: Form['ev'] = { dnet_w: '', rnet_w: '', dc: '', rc: '', dl: '', rl: '', b: '', v: '', q: '' }
+const NO_EVIDENCE: Form['ev'] = { dnet_w: '', rnet_w: '', dc: '', rc: '', dl: '', rl: '', b: '', v: '', q: '', device_phones: '' }
 
 const START: Form = {
   phone: '01711000004',
@@ -306,6 +306,13 @@ export function Component() {
                       </Field>
                       <Field label="Address 0–1" error={err('evidence.q')}>
                         <Input size="sm" inputMode="decimal" value={form.ev.q} onChange={(e) => setEv('q', e.target.value)} placeholder="auto" />
+                      </Field>
+                      <Field
+                        label="Device's other numbers"
+                        help="Other phone numbers this customer's device ordered with (DEVICE_REUSE, srs-2.1)."
+                        error={err('evidence.device_phones')}
+                      >
+                        <Input size="sm" inputMode="numeric" value={form.ev.device_phones} onChange={(e) => setEv('device_phones', e.target.value)} placeholder="auto" />
                       </Field>
                     </div>
                     <p className="pt-1 text-xs font-medium text-fg">Try other settings</p>

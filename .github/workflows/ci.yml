@@ -1,5 +1,6 @@
-# Owletly CI (kb/runbooks/deploy.md §8): Go with Postgres + pgvector, Redis and NATS JetStream; the brain (with its
-# hashed requirements lock); the web workspace; the deploy configs (with every third-party image's digest checked
+# Owletly CI (kb/runbooks/deploy.md §8): Go with Postgres + pgvector, Redis and NATS JetStream; the voice gateway and
+# its end-to-end calls against a softphone (beta A13); the brain (with its hashed requirements lock); the web
+# workspace; the deploy configs (with every third-party image's digest checked
 # against its tag). Every job runs on pull requests and pushes; release.yml calls this workflow first.
 # Run by hand from the Actions tab (workflow_dispatch), it also runs the OWASP ZAP baseline against a rehearsal stack
 # (job zap, non-blocking; kb/runbooks/security-testing.md §2).
@@ -51,6 +52,51 @@ jobs:
         run: go test -p 2 -timeout 30m ./...
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  voice:
+    name: Go (voice gateway) and its end-to-end calls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OWLETLY_TEST_DATABASE_URL: postgres://owletly:owletly@localhost:55432/postgres?sslmode=disable
+      OWLETLY_TEST_NATS_URL: nats://localhost:54222
+    defaults:
+      run:
+        working-directory: services/telephony-gateway
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/telephony-gateway/go.mod
+          cache-dependency-path: |
+            services/telephony-gateway/go.mod
+            services/core/go.sum
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+      - name: go vet and go test (standard library only; the e2e package skips here)
+        run: go vet ./... && go test -race ./...
+      # beta A13 (kb/runbooks/voice.md §6): Asterisk, the gateway and a softphone on a private network; real SIP calls
+      # with the Bangla script, DTMF answers and signed webhooks, then owletly-core's adapter and shield against them
+      - name: Postgres, Redis and NATS for core's shield suite (docker-compose.yml)
+        working-directory: .
+        run: docker compose up -d --wait
+      # beta A13 part 2: the suite's second phase runs owletly-brain on the host with its TTS simulator and the gateway
+      # speaking through it (OWLETLY_VOICE_TTS=brain,espeak); `required` fails the job instead of skipping that phase
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/brain/pyproject.toml
+      - name: owletly-brain's venv (services/brain, make venv)
+        working-directory: services/brain
+        run: make venv PY=python
+      - name: end-to-end calls through the softphone (deploy/voice/tests/e2e.sh)
+        working-directory: .
+        env:
+          OWLETLY_VOICE_E2E_BRAIN: required
+        run: deploy/voice/tests/e2e.sh
 
   brain:
     name: Python (brain)

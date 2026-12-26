@@ -1,7 +1,10 @@
 package shield
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -39,4 +42,53 @@ func RotateLinkSecretForTest(m module.Module, current string, previous ...string
 // a pay click with the request or reminder job recapping the same advance (BUG-1011).
 func PayStaleAdvanceForTest(m module.Module, tenantID uuid.UUID, adv AdvancePayment, provider string) (PayStart, error) {
 	return m.(*Module).svc.startPayment(context.Background(), tenantID, adv, provider, "")
+}
+
+// MarkCalledForTest marks a manual call as the caller in ctx (its principal and branch scope): no built-in role is
+// both branch-scoped and holds shield.verification.manage, so a branch-scoped mark is reachable only this way.
+func MarkCalledForTest(m module.Module, ctx context.Context, tenantID, orderID uuid.UUID, in ManualCallInput) (Verification, error) {
+	return m.(*Module).svc.markCalled(ctx, tenantID, orderID, in)
+}
+
+// LabelBranchesForTest runs the labelling of rows without a branch (BUG-1460), as the hourly provenance pass does
+// (one run; it queues no follow-up), and returns the orders labelled and the workspaces it left unfinished.
+func LabelBranchesForTest(m module.Module, ctx context.Context) (int, int, error) {
+	n, left, err := m.(*Module).svc.labelBranches(ctx, nil)
+	return n, len(left), err
+}
+
+// ContinueLabellingForTest queues the labelling follow-up for left, as a run that leaves workspaces does.
+func ContinueLabellingForTest(m module.Module, ctx context.Context, left map[uuid.UUID]uuid.UUID) error {
+	return m.(*Module).svc.continueLabelling(ctx, left)
+}
+
+// SetLabelBranchLimitsForTest shrinks one labelling run (orders per page, pages per workspace) until the test ends.
+func SetLabelBranchLimitsForTest(t testing.TB, batch, pages int) {
+	t.Helper()
+	b, p := labelBranchBatch, labelBranchPages
+	labelBranchBatch, labelBranchPages = batch, pages
+	t.Cleanup(func() { labelBranchBatch, labelBranchPages = b, p })
+}
+
+// CaptureLogForTest sends shield's log to the returned function's text until the test ends.
+func CaptureLogForTest(t testing.TB, m module.Module) func() string {
+	t.Helper()
+	d := m.(*Module).deps
+	prev := d.Log
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	d.Log = slog.New(slog.NewTextHandler(lockedWriter{&mu, &buf}, nil))
+	t.Cleanup(func() { d.Log = prev })
+	return func() string { mu.Lock(); defer mu.Unlock(); return buf.String() }
+}
+
+type lockedWriter struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (w lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
 }

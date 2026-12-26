@@ -28,6 +28,7 @@ import {
   type ProductId,
 } from '@owletly/ui'
 import { usePalette } from '../shell/palette'
+import { useBranchScope } from '../shell/branch'
 import { LearningCard } from '../modules/edu/components/LearningCard'
 import { hasPermission } from '../modules/pulse/lib/permissions'
 import { InlineBar } from '../modules/pulse/components/charts'
@@ -316,7 +317,10 @@ export function HomePage() {
 
   const salesQ = useOwletlyQuery(salesKeys.stats(), (c, { signal }) => sales.stats(c, undefined, { signal }), { enabled: can('sales'), refetchInterval: 120_000 })
   const closerQ = useOwletlyQuery(closerKeys.overview(), (c, { signal }) => closer.overview(c, { signal }), { enabled: can('closer'), refetchInterval: 60_000 })
-  const shieldQ = useOwletlyQuery(shieldKeys.stats(), (c, { signal }) => shield.stats(c, undefined, { signal }), { enabled: can('shield') })
+  // shield's figures are the whole workspace's: a branch-scoped member is refused them (403 branch_forbidden, BUG-1502)
+  const scope = useBranchScope()
+  const shieldOn = can('shield') && !scope.loading && !scope.scoped
+  const shieldQ = useOwletlyQuery(shieldKeys.stats(), (c, { signal }) => shield.stats(c, undefined, { signal }), { enabled: shieldOn })
   const pulseQ = useOwletlyQuery(pulseKeys.overview(week), (c, { signal }) => pulse.overview(c, week, { signal }), { enabled: can('pulse') })
   const alertsQ = useOwletlyQuery(pulseKeys.alerts(), (c, { signal }) => pulse.alerts(c, { limit: 20 }, { signal }), { enabled: can('pulse') })
   const stockQ = useLowStock(can('stock'))
@@ -325,7 +329,7 @@ export function HomePage() {
   const sources = [
     { id: 'closer' as const, name: 'owlKEEPER inbox', q: closerQ, on: can('closer') },
     { id: 'sales' as const, name: 'sales', q: salesQ, on: can('sales') },
-    { id: 'shield' as const, name: 'Order risk', q: shieldQ, on: can('shield') },
+    { id: 'shield' as const, name: 'Order risk', q: shieldQ, on: shieldOn },
     { id: 'stock' as const, name: 'Stock', q: stockQ, on: can('stock') },
     { id: 'pulse' as const, name: 'Profit', q: pulseQ, on: can('pulse') },
   ]
@@ -382,7 +386,7 @@ export function HomePage() {
       <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         {can('sales') ? <TodayCard q={salesQ} /> : null}
         {can('closer') ? <InboxCard q={closerQ} /> : null}
-        {can('shield') ? <ShieldCard q={shieldQ} /> : null}
+        {shieldOn ? <ShieldCard q={shieldQ} /> : null}
         {can('stock') ? <StockCard q={stockQ} /> : null}
         {/* owlEDU: the learning streak and the next lesson (every role learns; hidden if the academy is unavailable) */}
         <LearningCard />
@@ -403,7 +407,7 @@ export function HomePage() {
                 [
                   ...salesCurrenciesShown(salesQ.data, weekView(pulseQ, can('pulse'), can('sales'))),
                   pulseQ.data?.currency,
-                  can('shield') && shieldQ.data && shieldShowsSavings(shieldQ.data) ? shieldQ.data.currency : undefined,
+                  shieldOn && shieldQ.data && shieldShowsSavings(shieldQ.data) ? shieldQ.data.currency : undefined,
                 ],
                 tenant.currency,
               )}`

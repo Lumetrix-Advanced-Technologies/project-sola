@@ -9,6 +9,7 @@ import { ModuleName } from '../../components/ModuleName'
 import { ProblemNotice } from '../../components/QueryState'
 import { count, plural } from '../../lib/format'
 import { HealthPanel } from '../../panels/HealthPanel'
+import { ShieldCalibrationCard } from './ShieldCalibrationCard'
 import type { ModuleTabProps } from './ModuleDetailPage'
 
 function chips(values: string[] | undefined, mono = true) {
@@ -138,6 +139,8 @@ export function OverviewTab({ module: m }: ModuleTabProps) {
           </Link>
         </CardBody>
       </Card>
+
+      {man.id === 'shield' ? <ShieldCalibrationCard /> : null}
 
       <Card className="xl:col-span-2">
         <CardHeader

@@ -256,7 +256,21 @@ func resolve[P any](h *Hub, kind, name string, creds Credentials, lookup func(st
 	if !ok {
 		return zero, ikit.NotConfigured(kind+"."+name, "no live adapter registered")
 	}
-	return f(h.cfg(name, ikit.WithDefaults(creds, h.platformDefaults(kind, name))))
+	return f(h.cfg(name, ikit.WithDefaults(h.platformCredentialsFor(kind, name, creds), h.platformDefaults(kind, name))))
+}
+
+// platformCredentialsFor: a workspace without a telephony gateway of its own (no base_url) places its calls through
+// Owletly's voice gateway (OWLETLY_VOICE_GATEWAY_*, services/telephony-gateway; beta A13). The platform's fields
+// replace the workspace's entirely, never field by field: a workspace's own base_url beside Owletly's key would send
+// that key to the workspace's server, and a workspace's caller_id beside Owletly's trunk would show a number Owletly
+// does not hold. Without the platform credentials the workspace's map is used as it is (integration_not_configured).
+func (h *Hub) platformCredentialsFor(kind, name string, creds Credentials) Credentials {
+	if kind == KindTelephony && name == telephony.NameGateway && strings.TrimSpace(creds[telephony.CredBaseURL]) == "" {
+		if m := h.Platform().Map(config.ProviderVoiceGateway); m != nil {
+			return m
+		}
+	}
+	return creds
 }
 
 // Courier resolves a courier adapter (steadfast, pathao, redx, ...).

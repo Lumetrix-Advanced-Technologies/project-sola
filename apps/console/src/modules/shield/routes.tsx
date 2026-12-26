@@ -1,10 +1,10 @@
-import { FlaskConical, ListChecks, PhoneCall, ShieldAlert, ShieldCheck, Truck } from 'lucide-react'
+import { FlaskConical, ListChecks, PhoneCall, ShieldAlert, ShieldCheck, Target, Truck } from 'lucide-react'
 import { defineModule } from '../types'
 
 /**
  * shield — COD order risk: the risk dashboard, every assessment with its explainable score and the audited
  * override, the what-if simulator, the verification queue (voice calls, advance fees, manual review),
- * dispatch (book parcels, track them) and customer reports. The sidebar shows one entry; the rest are
+ * dispatch (book parcels, track them), customer reports and the score's calibration. The sidebar shows one entry; the rest are
  * tabs inside the area and reachable from the command palette.
  */
 export default defineModule({
@@ -40,6 +40,13 @@ export default defineModule({
       keywords: ['simulate', 'simulator', 'demo', 'try score', 'what if'],
       paletteOnly: true,
     },
+    {
+      to: '/shield/calibration',
+      label: 'Risk calibration',
+      icon: Target,
+      keywords: ['calibration', 'brier', 'accuracy', 'how good is the score', 'reliability'],
+      paletteOnly: true,
+    },
   ],
   routes: [
     { path: 'shield', lazy: () => import('./pages/Overview') },
@@ -50,5 +57,6 @@ export default defineModule({
     { path: 'shield/dispatch', lazy: () => import('./pages/Dispatch') },
     { path: 'shield/reports', lazy: () => import('./pages/Reports') },
     { path: 'shield/simulate', lazy: () => import('./pages/Simulator') },
+    { path: 'shield/calibration', lazy: () => import('./pages/Calibration') },
   ],
 })

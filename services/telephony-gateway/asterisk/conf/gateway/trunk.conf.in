@@ -1,0 +1,36 @@
+; the trunk (OWLETLY_SIP_HOST, OWLETLY_SIP_USERNAME, OWLETLY_SIP_PASSWORD; kb/runbooks/voice.md §2)
+[trunk]
+type = endpoint
+transport = transport-udp
+context = from-trunk
+disallow = all
+allow = alaw,ulaw
+outbound_auth = trunk-auth
+aors = trunk
+from_user = @SIP_USERNAME@
+from_domain = @SIP_DOMAIN@
+direct_media = no
+rtp_symmetric = yes
+force_rport = yes
+rewrite_contact = yes
+dtmf_mode = rfc4733
+send_rpid = yes
+trust_id_outbound = yes
+
+[trunk-auth]
+type = auth
+auth_type = userpass
+username = @SIP_USERNAME@
+password = @SIP_PASSWORD@
+
+[trunk]
+type = aor
+contact = sip:@SIP_HOST@
+; OPTIONS pings (OWLETLY_SIP_QUALIFY seconds, 0 = off, the default): only for a trunk that answers them without a
+; challenge; an unanswered or challenged ping marks the trunk unavailable and no call leaves
+qualify_frequency = @SIP_QUALIFY@
+
+[trunk-identify]
+type = identify
+endpoint = trunk
+match = @SIP_DOMAIN@

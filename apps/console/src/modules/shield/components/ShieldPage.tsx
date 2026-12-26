@@ -1,8 +1,9 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { FlaskConical, Gauge, ListChecks, PhoneCall, ShieldAlert, Truck, type LucideIcon } from 'lucide-react'
+import { FlaskConical, Gauge, ListChecks, PhoneCall, ShieldAlert, Target, Truck, type LucideIcon } from 'lucide-react'
 import { PageContainer, PageHeader, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
+import { useWorkspaceFigures } from './WorkspaceFigures'
 
 /**
  * Product colour for every shield screen. `--color-product` is re-declared here as well as `--product`: the
@@ -22,6 +23,8 @@ interface NavItem {
   label: string
   icon: LucideIcon
   match: (path: string) => boolean
+  /** Only for members who reach every branch: the tab shows workspace-wide figures (BUG-1502). */
+  workspace?: boolean
 }
 
 const ITEMS: NavItem[] = [
@@ -31,11 +34,14 @@ const ITEMS: NavItem[] = [
   { to: '/shield/dispatch', label: 'Dispatch', icon: Truck, match: (p) => p.startsWith('/shield/dispatch') },
   { to: '/shield/reports', label: 'Reports', icon: ShieldAlert, match: (p) => p.startsWith('/shield/reports') },
   { to: '/shield/simulate', label: 'What-if', icon: FlaskConical, match: (p) => p.startsWith('/shield/simulate') },
+  { to: '/shield/calibration', label: 'Calibration', icon: Target, match: (p) => p.startsWith('/shield/calibration'), workspace: true },
 ]
 
 /** The shield area's own tabs (the sidebar lists one "Order risk" entry, like the other product areas). */
 export function ShieldNav({ className }: { className?: string }) {
   const { pathname } = useLocation()
+  const figures = useWorkspaceFigures()
+  const items = ITEMS.filter((it) => !it.workspace || figures.allowed || !figures.ready)
   const ref = useRef<HTMLElement>(null)
   // phones show three or four tabs at a time: keep the current one in view
   useEffect(() => {
@@ -51,7 +57,7 @@ export function ShieldNav({ className }: { className?: string }) {
       aria-label="Order risk"
       className={cn('-mb-px flex min-w-0 gap-3 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}
     >
-      {ITEMS.map((it) => {
+      {items.map((it) => {
         const Icon = it.icon
         const active = it.match(pathname)
         return (

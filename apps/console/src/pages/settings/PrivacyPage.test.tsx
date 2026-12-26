@@ -126,4 +126,61 @@ describe('Settings → Privacy (beta E7)', () => {
     expect(await screen.findByText('Only a workspace owner can export or close the workspace.')).toBeInTheDocument()
     expect(staff.calls.some((c) => c.path === '/v1/identity/privacy')).toBe(false)
   })
+
+  // beta D5: the training-data opt-in appears only while the programme is open, off by default; the owner's switch PUTs it
+  it('shows the training opt-in only when the programme is open and switches it', async () => {
+    let view = { available: true, opted_in: false, effective: false }
+    const api = fakeApi([
+      ownerMe,
+      ({ method, path, body }) => {
+        if (path !== '/v1/closer/training-consent') return undefined
+        if (method === 'PUT') view = { ...view, opted_in: (body as { opted_in: boolean }).opted_in, effective: (body as { opted_in: boolean }).opted_in }
+        return { body: view }
+      },
+      ({ path }) => (path === '/v1/identity/privacy' ? { body: { export: null, closure: null, kept: [] } } : undefined),
+    ])
+    renderAt(<PrivacyPage />, { path: '/settings/privacy', client: api.client, roles: ['owner'] })
+    const sw = await screen.findByRole('switch', { name: /improve Owletly's AI/ })
+    expect(sw).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByText(/never anything from Shopify, Facebook, Instagram, WhatsApp/)).toBeInTheDocument()
+    await userEvent.click(sw)
+    await waitFor(() => expect(api.calls.find((c) => c.method === 'PUT' && c.path === '/v1/closer/training-consent')?.body).toEqual({ opted_in: true }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: /improve Owletly's AI/ })).toHaveAttribute('aria-checked', 'true'))
+  })
+
+  it('hides the training opt-in while the programme is closed', async () => {
+    const closed = fakeApi([
+      ownerMe,
+      ({ path }) => (path === '/v1/closer/training-consent' ? { body: { available: false, opted_in: false, effective: false } } : undefined),
+      ({ path }) => (path === '/v1/identity/privacy' ? { body: { export: null, closure: null, kept: [] } } : undefined),
+    ])
+    renderAt(<PrivacyPage />, { path: '/settings/privacy', client: closed.client, roles: ['owner'] })
+    expect(await screen.findByText('No export yet. You can ask for one a day.')).toBeInTheDocument()
+    await waitFor(() => expect(closed.calls.some((c) => c.path === '/v1/closer/training-consent')).toBe(true))
+    await new Promise((r) => setTimeout(r, 50)) // the consent read has answered
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.queryByText("Improve Owletly's AI")).not.toBeInTheDocument()
+  })
+
+  // review of D5a: a programme switched off never hides a consent the owner gave, so they can withdraw it, and its
+  // reopening never opts the workspace in unseen
+  it('keeps a given consent visible and withdrawable while the programme is paused', async () => {
+    let view = { available: false, opted_in: true, effective: false }
+    const api = fakeApi([
+      ownerMe,
+      ({ method, path, body }) => {
+        if (path !== '/v1/closer/training-consent') return undefined
+        if (method === 'PUT') view = { ...view, opted_in: (body as { opted_in: boolean }).opted_in }
+        return { body: view }
+      },
+      ({ path }) => (path === '/v1/identity/privacy' ? { body: { export: null, closure: null, kept: [] } } : undefined),
+    ])
+    renderAt(<PrivacyPage />, { path: '/settings/privacy', client: api.client, roles: ['owner'] })
+    const sw = await screen.findByRole('switch', { name: /improve Owletly's AI/ })
+    expect(sw).toHaveAttribute('aria-checked', 'true')
+    expect(sw).not.toBeDisabled()
+    expect(screen.getByText(/The programme is paused for this workspace/)).toBeInTheDocument()
+    await userEvent.click(sw)
+    await waitFor(() => expect(api.calls.find((c) => c.method === 'PUT' && c.path === '/v1/closer/training-consent')?.body).toEqual({ opted_in: false }))
+  })
 })

@@ -84,6 +84,7 @@ func newPayHarness(t *testing.T, extra ...module.Module) *payHarness {
 	ports.Replace[contracts.Contacts](env.Deps.Ports, h.contacts)
 	ports.Replace[contracts.Workspace](env.Deps.Ports, ws)
 	h.setSettings(t, env.Tenant, map[string]any{"courier_history_providers": []any{"steadfast"}})
+	harnessDefaults(t, h)
 	if err := env.Deps.Jobs.EnsureSchedules(h.ctx); err != nil { // payments' periodic expiry / reconcile jobs
 		t.Fatal(err)
 	}

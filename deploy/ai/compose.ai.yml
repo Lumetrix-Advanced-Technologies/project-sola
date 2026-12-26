@@ -35,12 +35,14 @@ x-hardening: &hardening
 services:
   llm:
     <<: *hardening
-    # Pinned release (2026-12-04). Bump deliberately, re-run the scorecard, and pin the digest for production:
-    # ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd90110965ee3c3bf519894745d139eb537c2ea045225c86a9fec8601a21c
-    image: ${OWLETLY_LLM_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-v1.1.1}
+    # Pinned release (2026-12-04) and its digest (beta D4: deploy/prod/images.sh lists and checks this file, CI's
+    # "every third-party image is pinned by digest"). Written literally, never through a variable, so an env file cannot
+    # un-pin the server that answers shoppers. A bump: change the tag, `deploy/prod/images.sh bump
+    # ghcr.io/ggml-org/llama.cpp`, re-run the scorecard on the server and commit it (kb/runbooks/ai-models.md §4.6).
+    image: ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd90110965ee3c3bf519894745d139eb537c2ea045225c86a9fec8601a21c
     restart: unless-stopped
     user: "10002:10002" # model files must be world-readable (fetch-model.sh sets 0644)
-    environment:
+    environment: &llama-env
       LLAMA_ARG_MODEL: /models/${OWLETLY_LLM_MODEL_FILE:?set OWLETLY_LLM_MODEL_FILE (deploy/ai/profiles/*.env)}
       LLAMA_ARG_ALIAS: owletly-local # what the brain sends as "model"
       LLAMA_ARG_HOST: 0.0.0.0
@@ -86,6 +88,43 @@ services:
       timeout: 5s
       retries: 3
       start_period: 180s # loading 1-5 GB from disk on a VPS takes a while
+
+  # Owletly's own model (beta D5 M4, D-1693; profile `own`): the merged adapter (training/release.sh, fetched with
+  # fetch-model.sh from deploy/ai/own-models.catalog) on a second server, for owletly-brain's `selfhosted_own` backend
+  # (OWLETLY_BRAIN_SELFHOSTED_OWN_BASE_URL=http://llm-own:8080/v1). It answers only workspaces whose closer flag
+  # closer.llm_variant is on, and only while the committed scorecards show it beats the current path (the adapter
+  # gate, ai.md §7.5). Run it only on the 24 GB tier and only for the comparison or the A/B: it doubles the model's RAM.
+  #   deploy/prod/compose.sh ai --profile own up -d llm-own       (OWLETLY_LLM_OWN_MODEL_FILE in the profile env)
+  llm-own:
+    <<: *hardening
+    profiles: [own]
+    # the same pinned llama.cpp release as `llm`, written literally (deploy/prod/images.sh checks every image line)
+    image: ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd90110965ee3c3bf519894745d139eb537c2ea045225c86a9fec8601a21c
+    restart: unless-stopped
+    user: "10002:10002"
+    environment:
+      <<: *llama-env
+      # no model file named: the server exits with "failed to load model" and the base answers every workspace
+      LLAMA_ARG_MODEL: /models/${OWLETLY_LLM_OWN_MODEL_FILE:-own-model-not-configured.gguf}
+      LLAMA_ARG_ALIAS: owletly-own # OWLETLY_BRAIN_SELFHOSTED_OWN_MODEL
+    volumes:
+      - ${OWLETLY_MODELS_DIR:-/srv/owletly/models}:/models:ro
+    expose: ["8080"]
+    networks: [owletly]
+    deploy:
+      resources:
+        limits:
+          cpus: "${OWLETLY_LLM_OWN_CPUS:-${OWLETLY_LLM_CPUS:-3}}"
+          memory: ${OWLETLY_LLM_OWN_MEMORY:-${OWLETLY_LLM_MEMORY:-2560m}}
+          pids: 256
+        reservations:
+          memory: ${OWLETLY_LLM_OWN_MEMORY_RESERVED:-${OWLETLY_LLM_MEMORY_RESERVED:-1536m}}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
 
   llm-fake:
     <<: *hardening

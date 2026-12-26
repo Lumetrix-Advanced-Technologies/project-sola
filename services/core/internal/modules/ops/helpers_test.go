@@ -246,11 +246,22 @@ type harness struct {
 // newHarness registers identity (fake), ops and the probes, plus extra (manifest-only stand-ins of other modules).
 func newHarness(t *testing.T, extra ...module.Module) *harness {
 	t.Helper()
+	return newHarnessWith(t, nil, extra...)
+}
+
+// newHarnessWith is newHarness with a change to the platform configuration (cfg may be nil).
+func newHarnessWith(t *testing.T, cfg func(*config.Config), extra ...module.Module) *harness {
+	t.Helper()
 	kbDir := writeKBTree(t)
 	h := &harness{mod: ops.New().(*ops.Module), probe: &probe{id: "probe"}, dep: &probe{id: "probedep", deps: []string{"probe"}},
 		identity: &fakeIdentity{}, kbDir: kbDir}
 	h.Env = testkit.NewWith(t, append([]module.Module{h.identity, h.mod, h.probe, h.dep}, extra...),
-		[]testkit.Option{testkit.WithConfig(func(c *config.Config) { c.KBDir = kbDir })})
+		[]testkit.Option{testkit.WithConfig(func(c *config.Config) {
+			c.KBDir = kbDir
+			if cfg != nil {
+				cfg(c)
+			}
+		})})
 	h.adminID = ids.New()
 	h.admin = h.adminToken(t, h.adminID, "ops@owletly.local")
 	// The router as Platform will wire it: Guard = the ops guard hook.

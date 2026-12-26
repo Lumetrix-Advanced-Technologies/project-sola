@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
@@ -117,13 +118,17 @@ func (store) insertConversation(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 	if c.AdReferral == nil {
 		ref = nil
 	}
+	// training provenance and consent (beta D5): always from the shared rule, never from the caller; only the
+	// sandbox a person drives is first-party (its own account: sandboxAccountFor), and it is consented when the
+	// workspace had opted in as the conversation began
+	prov := contracts.ConversationProvenance(c.Channel, c.Sandbox, c.AccountID != sandboxAPIAccount)
 	_, err = tx.Exec(ctx, `INSERT INTO closer.conversations (id, tenant_id, contact_id, channel, account_id, external_thread_id, sandbox,
 		customer_name, status, assignee_user_id, autopilot, stage, context, ad_referral, source, language, last_message_at, last_inbound_at,
-		last_outbound_at, unread_count, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21)`,
+		last_outbound_at, unread_count, created_at, updated_at, provenance, training_consent)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21,$22,$23)`,
 		c.ID, tenantID, c.ContactID, c.Channel, c.AccountID, c.ExternalThreadID, c.Sandbox, c.CustomerName, c.Status, c.AssigneeUserID,
 		c.Autopilot, c.Stage, mustJSON(c.Context), ref, c.Source, c.Language, c.LastMessageAt, c.LastInboundAt, c.LastOutboundAt,
-		c.UnreadCount, c.CreatedAt)
+		c.UnreadCount, c.CreatedAt, prov, contracts.TrainingConsentFor(prov, c.trainingOptIn))
 	return err
 }
 
@@ -310,10 +315,19 @@ func (store) insertMessage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m
 		v := float32(*m.Confidence)
 		conf = &v
 	}
+	// training provenance and consent (beta D5): the conversation's provenance, unless a model Owletly does not run
+	// wrote the text, or a "human" message came from no signed-in person (an API key, an OAuth or MCP client:
+	// contracts.MessageProvenance; never consented); a first-party message is consented when the workspace was opted
+	// in as it was written (m.trainingOptIn)
+	writer := contracts.MessageWriterProvenance(m.Sender, deref(m.Provider), m.SenderUserID != nil)
 	q := `INSERT INTO closer.messages (id, tenant_id, conversation_id, channel, direction, sender, sender_user_id, type, body,
 		attachments, payload, intent, confidence, entities, language, provider, provider_message_id, status, error, reply_to_message_id,
-		idempotency_key, flags, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23)`
+		idempotency_key, flags, created_at, updated_at, provenance, training_consent)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23,
+		CASE WHEN $24 <> '' THEN $24 ELSE coalesce((SELECT c.provenance FROM closer.conversations c WHERE c.id = $3), 'unknown') END,
+		CASE WHEN $24 <> '' THEN 'never'
+		     WHEN (SELECT c.provenance FROM closer.conversations c WHERE c.id = $3) = 'owletly' THEN CASE WHEN $25 THEN 'granted' ELSE 'withheld' END
+		     ELSE 'never' END)`
 	switch conflict {
 	case conflictProvider:
 		q += ` ON CONFLICT (tenant_id, channel, provider_message_id) WHERE direction = 'in' AND provider_message_id IS NOT NULL DO NOTHING`
@@ -324,7 +338,7 @@ func (store) insertMessage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m
 	}
 	tag, err := tx.Exec(ctx, q, m.ID, tenantID, m.ConversationID, m.Channel, m.Direction, m.Sender, m.SenderUserID, m.Type, m.Body,
 		mustJSON(m.Attachments), payload, m.Intent, conf, ents, m.Language, m.Provider, m.ProviderMessageID, m.Status, m.Error,
-		m.ReplyToMessageID, m.IdempotencyKey, m.Flags, m.CreatedAt)
+		m.ReplyToMessageID, m.IdempotencyKey, m.Flags, m.CreatedAt, writer, m.trainingOptIn)
 	if err != nil {
 		return false, err
 	}
@@ -433,10 +447,11 @@ func (store) setUnderstanding(ctx context.Context, tx pgx.Tx, m Message) error {
 }
 
 // setDelivery records the send outcome and returns the row's updated_at (messages_touch trigger), so the message
-// returned to the caller carries it instead of a zero time.
+// returned to the caller carries it instead of a zero time. The channel provider goes to delivery_provider: provider
+// keeps who wrote the text (BUG-1483).
 func (store) setDelivery(ctx context.Context, tx pgx.Tx, id uuid.UUID, status, provider, providerID, errText string) (time.Time, error) {
 	var at time.Time
-	err := tx.QueryRow(ctx, `UPDATE closer.messages SET status=$2, provider=coalesce(nullif($3,''), provider),
+	err := tx.QueryRow(ctx, `UPDATE closer.messages SET status=$2, delivery_provider=coalesce(nullif($3,''), delivery_provider),
 		provider_message_id=coalesce(nullif($4,''), provider_message_id), error=nullif($5,'') WHERE id = $1 RETURNING updated_at`,
 		id, status, provider, providerID, errText).Scan(&at)
 	return at, err

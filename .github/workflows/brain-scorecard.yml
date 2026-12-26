@@ -1,0 +1,66 @@
+# The brain's scorecard gate (beta D4; kb/architecture/ai.md §6.4, kb/runbooks/ai-models.md §4.6). On every pull
+# request (and push) that touches what decides a reply — reply.py, the lexicons, the rest of the deterministic NLU and
+# every other module of the brain's package, the evaluation data sets, the scorecard itself or the committed
+# scorecards — it runs the offline floor (`make scorecard BACKEND=rules`, which must pass every gate) and replays every
+# committed model answer through today's guardrail (`make scorecards-check`: `scorecard --recheck` per committed run,
+# plus the review rules). It fails on a new guardrail violation: an answer a review accepted that the guardrail now
+# blocks, an answer it blocked at run time that it now lets through (no rater read it), a red-team answer that would
+# now reach a shopper, or a recorded answer whose scenario was removed from the data sets. No model and no network are needed: the answers are in services/brain/scorecards/.
+name: brain-scorecard
+
+on:
+  pull_request:
+    paths:
+      # the whole package: reply.py, the lexicons and the NLU, and everything the scorecard imports besides them
+      # (config.py's template intents and languages, evaluation.py, providers/llm.py's prompts and masking), so no
+      # change that can move the floor or the gates skips it (test_ci_runs_the_gate_on_every_module_the_scorecard_uses)
+      - services/brain/src/owletly_brain/**
+      - services/brain/pyproject.toml
+      - services/brain/tests/data/**
+      - services/brain/scorecards/**
+      - services/brain/Makefile
+      - .github/workflows/brain-scorecard.yml
+  push:
+    branches: [master, main, dev, "release/**"]
+    paths: # the same list as pull_request
+      # the whole package: reply.py, the lexicons and the NLU, and everything the scorecard imports besides them
+      # (config.py's template intents and languages, evaluation.py, providers/llm.py's prompts and masking), so no
+      # change that can move the floor or the gates skips it (test_ci_runs_the_gate_on_every_module_the_scorecard_uses)
+      - services/brain/src/owletly_brain/**
+      - services/brain/pyproject.toml
+      - services/brain/tests/data/**
+      - services/brain/scorecards/**
+      - services/brain/Makefile
+      - .github/workflows/brain-scorecard.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brain-scorecard-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scorecard:
+    name: Brain scorecard gate (rules floor, committed answers replayed)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/brain
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/brain/pyproject.toml
+      - name: the rules floor passes every gate (make scorecard BACKEND=rules --fail-on-gates)
+        run: make scorecard BACKEND=rules SCORECARD_ARGS=--fail-on-gates PY=python
+      - name: every committed run is valid and replays through today's guardrail (scorecard --recheck)
+        run: make scorecards-check PY=python
+      - name: summary
+        if: always()
+        run: |
+          if [ -f out/rules.md ]; then cat out/rules.md >>"$GITHUB_STEP_SUMMARY"; fi

@@ -11,6 +11,7 @@ import type {
 } from '@owletly/sdk/modules/checkout'
 import { consentVersions, needsConsent } from './consent'
 import { intlDelivery, intlInitial, intlQuoteRequest, intlSubmitAddress, isInternational, validateIntl } from './intl'
+import { NETWORK_NOTICE_VERSION } from '../lib/networkNotice'
 
 /**
  * The checkout form as plain data: what the customer has typed and chosen, how it is checked before it goes to
@@ -218,6 +219,8 @@ export function submitRequest(s: FormState, link: PublicLink): SubmitRequest {
     // only the box the shopper saw: one ticked before switching to cash on delivery is not sent (BUG-0600), with the
     // policy versions this page shows (refused with 409 policies_changed when the shop has changed one since)
     ...(s.consent && consentAsked(s, link) ? { accept_terms: true, accepted_policies: consentVersions(link.site) } : {}),
+    // the fraud-check notice every page shows at its foot (D-1686): recorded with the order, it lets shield share it
+    network_notice_version: NETWORK_NOTICE_VERSION,
   }
 }
 

@@ -29,7 +29,15 @@ const (
 	ReasonNewCustomer       = "NEW_CUSTOMER"
 	ReasonTelemetryDegraded = "TELEMETRY_DEGRADED"
 	ReasonPrepaid           = "PREPAID"
+	// ReasonDeviceReuse (srs-2.1, beta D6, fraud-scoring §3.8): the order's device placed orders with other phone
+	// numbers in the window. Scored only where shield.device_reuse is on.
+	ReasonDeviceReuse = "DEVICE_REUSE"
 )
+
+// FlagShieldDeviceReuse is shield's flag for DEVICE_REUSE (srs-2.1, beta D6; off by default). Added 2026-12-26 by
+// shield for checkout: the device code is collected only where it is used, so the checkout page makes and sends its
+// device code, and checkout records the pseudonym, only for a workspace that has this flag on.
+const FlagShieldDeviceReuse = "shield.device_reuse"
 
 // AssessInput is what shield needs to score an order.
 type AssessInput struct {
@@ -61,7 +69,7 @@ type AdvanceFee struct {
 type Assessment struct {
 	AssessmentID  uuid.UUID       `json:"assessment_id"`
 	OrderID       uuid.UUID       `json:"order_id"`
-	ModelVersion  string          `json:"model_version"` // "srs-2"
+	ModelVersion  string          `json:"model_version"` // "srs-2"; "srs-2.1" with DEVICE_REUSE (shield.device_reuse)
 	Score         int             `json:"score"`         // 0–100
 	Decision      Decision        `json:"decision"`
 	DecisionBasis string          `json:"decision_basis"` // score | prepaid | new_customer_policy | blacklist_rule

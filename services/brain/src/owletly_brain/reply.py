@@ -1496,6 +1496,10 @@ class ReplyResult:
     model: str | None = None
     fallback_reason: str | None = None
     guardrail_violations: list[str] = field(default_factory=list)
+    # set when the brain's routing answered with the template and no model was asked: "mode" (template mode),
+    # "intent" (a fast-path intent, llm_template_intents) or "language" (not in llm_languages). None when a model was
+    # asked, or when none is available (that is a failure of the backend, not the route)
+    template_route: str | None = None
 
 
 def vet_model_text(
@@ -1618,12 +1622,15 @@ async def generate_reply(
     ``language`` is not in ``model_languages`` (``None`` = all) gets the template."""
     lang = reply_language(language)
     draft = template_reply(intent, language, facts, persona, message)
-    if mode == "template" or not llm.available or intent in template_intents:
-        return ReplyResult(draft, "template", lang)
+    if mode == "template":
+        return ReplyResult(draft, "template", lang, template_route="mode")
+    if intent in template_intents:
+        return ReplyResult(draft, "template", lang, template_route="intent")
     if model_languages is not None and language not in model_languages:
-        return ReplyResult(
-            draft, "template", lang
-        )  # this register is phrased by the template (scorecard 2026-12-11)
+        # this register is phrased by the template (scorecard 2026-12-11)
+        return ReplyResult(draft, "template", lang, template_route="language")
+    if not llm.available:
+        return ReplyResult(draft, "template", lang)
     # no name, phone number or exact address leaves owletly-brain, whichever backend answers (security.md §8.3)
     masked_facts, masked_message, masked_draft, pii = mask_personal_data(facts, message, draft)
     try:

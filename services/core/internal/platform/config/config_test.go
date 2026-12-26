@@ -547,3 +547,22 @@ func FromLookupMust(t *testing.T, env map[string]string) Config {
 	}
 	return c
 }
+
+// OWLETLY_TRAINING_EXPORT_PEPPER (beta D5): optional (unset = no training export); when set, 32 characters or more and
+// in prod its own secret, so an export's pseudonyms can never be joined with the phone hashes of OWLETLY_PII_PEPPER.
+func TestTrainingExportPepper(t *testing.T) {
+	if c, err := FromLookup(lookup(prodEnv())); err != nil || c.TrainingExportPepper != "" {
+		t.Fatalf("unset: %q %v", c.TrainingExportPepper, err)
+	}
+	own := strings.Repeat("t", 48)
+	if c, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_TRAINING_EXPORT_PEPPER", own))); err != nil || c.TrainingExportPepper != own {
+		t.Fatalf("own pepper: %v", err)
+	}
+	pii := prodEnv()["OWLETLY_PII_PEPPER"]
+	for name, v := range map[string]string{"short": "too-short", "the PII pepper": pii, "dev": "dev-only-training-pepper-0123456789abcdef"} {
+		if _, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_TRAINING_EXPORT_PEPPER", v))); err == nil ||
+			!strings.Contains(err.Error(), "OWLETLY_TRAINING_EXPORT_PEPPER") || strings.Contains(err.Error(), v) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

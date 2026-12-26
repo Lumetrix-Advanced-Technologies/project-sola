@@ -55,6 +55,10 @@ func (m *Module) routes(r chi.Router) {
 	r.With(req(PermFlagWrite)).Put("/flags/{key}", h(m.putFlag))
 	r.With(req(PermFlagWrite)).Delete("/flags/{key}", h(m.clearFlag))
 
+	// the de-identified training-data export (beta D5, training_export.go): run it, and its ledger (manifests only)
+	r.With(req(PermTrainingExport)).Post("/training/exports", h(m.postTrainingExport))
+	r.With(req(PermAuditRead)).Get("/training/exports", h(m.listTrainingExports))
+
 	r.With(req(PermTenantRead)).Get("/tenants", h(m.listTenants))
 	r.With(req(PermTenantManage)).Post("/tenants", h(m.createTenant))
 	r.With(req(PermTenantRead)).Get("/tenants/{tid}", h(m.getTenant))
@@ -102,6 +106,7 @@ func (m *Module) routes(r chi.Router) {
 	m.feedbackRoutes(r) // the in-app feedback desk (feedback.go)
 	m.privacyRoutes(r)  // the merchants' privacy requests: closures and exports (privacy.go)
 	m.posRoutes(r)      // the POS day of a workspace (pos_reads.go, B5)
+	m.shieldRoutes(r)   // shield's fraud-score calibration (shield_reads.go, D6)
 }
 
 // opsPrincipal scopes the (already platform-admin) principal to ops

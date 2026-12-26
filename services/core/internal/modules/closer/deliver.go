@@ -74,6 +74,7 @@ func (s *service) deliver(ctx context.Context, tenantID uuid.UUID, cfg Settings,
 		tag      string
 		mode     string
 	)
+	optIn := s.trainingOptIn(ctx, tenantID) // read before the transaction (beta D5; only sandbox messages use it)
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		c, err := s.st.getConversation(ctx, tx, ob.ConvID, true)
 		if err != nil {
@@ -152,7 +153,8 @@ func (s *service) deliver(ctx context.Context, tenantID uuid.UUID, cfg Settings,
 		m := Message{ID: ids.New(), ConversationID: c.ID, Channel: c.Channel, Direction: DirOut, Sender: ob.Sender,
 			SenderUserID: ob.SenderUserID, Type: typ, Body: ob.Body, Attachments: ob.Attachments, Payload: payload,
 			Intent: strPtr(ob.Intent), Language: strPtr(ob.Language), Provider: strPtr(ob.TextProvider), Status: MsgQueued,
-			ReplyToMessageID: ob.ReplyTo, IdempotencyKey: strPtr(ob.IdempotencyKey), Flags: ob.Flags, CreatedAt: now, UpdatedAt: now}
+			ReplyToMessageID: ob.ReplyTo, IdempotencyKey: strPtr(ob.IdempotencyKey), Flags: ob.Flags, CreatedAt: now, UpdatedAt: now,
+			trainingOptIn: optIn && c.Sandbox}
 		conflict := conflictNone
 		switch {
 		case ob.IdempotencyKey != "":

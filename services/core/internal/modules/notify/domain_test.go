@@ -392,7 +392,15 @@ func TestUnsubscribeTokens(t *testing.T) {
 	if _, err := s.parseUnsubscribe("x" + tok); err == nil {
 		t.Fatal("tampered payload accepted")
 	}
-	if _, err := s.parseUnsubscribe(tok[:len(tok)-2] + "AA"); err == nil {
+	// a different character in the signature's last full symbol (writing "AA" over the end left about one token in a
+	// thousand unchanged: a flaky test)
+	sig := []byte(tok)
+	if sig[len(sig)-2] == 'A' {
+		sig[len(sig)-2] = 'B'
+	} else {
+		sig[len(sig)-2] = 'A'
+	}
+	if _, err := s.parseUnsubscribe(string(sig)); err == nil {
 		t.Fatal("tampered signature accepted")
 	}
 	// another server's secret

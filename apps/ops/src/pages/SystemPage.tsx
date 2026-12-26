@@ -13,9 +13,11 @@ import { NO_PERMISSION, useCan } from '../lib/access'
 import { paymentCell } from '../lib/billing'
 import { count, seconds } from '../lib/format'
 import { COMPONENT_LABEL, ComponentPill } from '../lib/status'
+import { AIDeploymentCard } from './system/AIDeploymentCard'
 import { PlatformCredentialsPanel } from './system/PlatformCredentialsPanel'
+import { TrainingExportCard } from './system/TrainingExportCard'
 
-/** Versions, uptime, dependencies, maintenance mode, ports, metrics, platform credential presence and integration modes. */
+/** Versions, uptime, dependencies, the AI deployment, maintenance mode, ports, metrics, platform credential presence and integration modes. */
 export function SystemPage() {
   const q = useOwletlyQuery(opsKeys.system(), (c, { signal }) => ops.system(c, { signal }), { refetchInterval: 15_000 })
   const { hash } = useLocation()
@@ -80,6 +82,10 @@ export function SystemPage() {
             </Card>
           </div>
 
+          <div className="grid gap-4 lg:grid-cols-2">
+            <AIDeploymentCard ai={s.ai} />
+          </div>
+
           <Maintenance initial={s.maintenance} />
 
           <div className="grid gap-8 lg:grid-cols-2">
@@ -118,6 +124,8 @@ export function SystemPage() {
           </div>
 
           <PlatformCredentialsPanel />
+
+          <TrainingExportCard />
 
           <IntegrationModes />
         </div>

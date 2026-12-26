@@ -1,0 +1,58 @@
+# TESTS ONLY (deploy/voice/tests/e2e.sh): the voice slot against a softphone instead of a trunk. Merged onto
+# deploy/voice/compose.voice.yml:
+#
+#   softphone      the same Asterisk image in its softphone role: it demands the trunk login, answers, records what it
+#                  hears and presses the keys its dialled number names (services/telephony-gateway/asterisk/conf/softphone)
+#   voice_sip      made internal: the gateway's Asterisk and the softphone only, no route anywhere (a private network)
+#   voice-gateway  published on 127.0.0.1 only, for the test driver; the result webhook goes to the driver on the host
+#                  (host.docker.internal); quiet hours off and a short ring so every case runs at any hour, quickly.
+#                  It speaks with espeak-ng; the suite's second phase recreates it with OWLETLY_VOICE_E2E_TTS=brain,espeak
+#                  and the brain e2e.sh runs on the host with its TTS simulator (OWLETLY_VOICE_BRAIN_URL in the env file)
+services:
+  softphone:
+    image: owletly-local/owletly-voice-asterisk:1
+    pull_policy: never
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      OWLETLY_VOICE_ROLE: softphone
+      OWLETLY_SIP_USERNAME: ${OWLETLY_SIP_USERNAME}
+      OWLETLY_SIP_PASSWORD: ${OWLETLY_SIP_PASSWORD}
+      OWLETLY_VOICE_ASTERISK_VERBOSE: "1"
+    tmpfs:
+      - /run/asterisk:uid=100,gid=101,mode=0700,size=16m
+      - /run/softphone:uid=100,gid=101,mode=0700,size=64m
+      - /tmp:uid=100,gid=101,mode=0700,size=16m
+      - /var/lib/asterisk:uid=100,gid=101,mode=0700,size=16m
+      - /var/spool/asterisk:uid=100,gid=101,mode=0700,size=16m
+      - /var/log/asterisk:uid=100,gid=101,mode=0700,size=8m
+      - /var/cache/asterisk:uid=100,gid=101,mode=0700,size=16m
+    networks: [voice_sip]
+
+  voice-asterisk:
+    depends_on: [softphone]
+    environment:
+      # with a port: an A lookup only. Without one Asterisk first asks for NAPTR and SRV records (RFC 3263), which
+      # Docker's DNS cannot answer on an internal network: each try would hang for its 10 s timeout.
+      OWLETLY_SIP_HOST: softphone:5060
+      OWLETLY_VOICE_ASTERISK_VERBOSE: "1"
+
+  voice-gateway:
+    ports:
+      - "127.0.0.1:${OWLETLY_VOICE_E2E_PORT:-18070}:8070"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      OWLETLY_VOICE_QUIET_HOURS: "off"
+      OWLETLY_VOICE_RING_SECONDS: "8"
+      OWLETLY_VOICE_INPUT_SECONDS: "6"
+      OWLETLY_VOICE_TTS: ${OWLETLY_VOICE_E2E_TTS:-espeak}
+      OWLETLY_VOICE_CALLBACK_HOSTS: host.docker.internal
+      OWLETLY_VOICE_MAX_CALLS_PER_NUMBER: "50"
+      OWLETLY_VOICE_LOG_DEBUG: "1"
+
+networks:
+  voice_sip:
+    internal: true

@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/patihash/owletly/core/internal/platform/alpha"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/db"
@@ -22,7 +24,8 @@ import (
 // The first run on a database also writes its epoch marker (ADR-0026 §1, alpha.WriteEpoch): simulator or live, from
 // cfg.IntegrationsMode. A later run in prod with the other mode is refused before anything is applied
 // (alpha.CheckEpoch), so core-migrate stops a deploy that would run live on the alpha's data or the simulators on live
-// data; dev and test only record the epoch.
+// data; dev and test only record the epoch. A database born live also runs every module.LiveEpochStarter in the
+// transaction that writes its marker (alpha.StartLiveEpoch).
 func Migrate(ctx context.Context, cfg config.Config, mods []module.Module, log *slog.Logger) (migrate.Result, error) {
 	reg, err := module.NewRegistry(mods...)
 	if err != nil {
@@ -53,10 +56,26 @@ func Migrate(ctx context.Context, cfg config.Config, mods []module.Module, log *
 			return res, fmt.Errorf("migrate: this database predates the epoch marker: migrate it once in the mode it ran in " +
 				"(OWLETLY_INTEGRATIONS_MODE=simulator), or graduate to a fresh data plane (kb/runbooks/deploy.md §9)")
 		}
-		if epoch, err = alpha.WriteEpoch(ctx, owner.Pool(), cfg, time.Now()); err != nil {
+		// a database born live brings the modules' platform-wide state into the live epoch in the same transaction
+		// (module.LiveEpochStarter; shield: network sharing off until the shopper notice is recorded, D-1686)
+		var live map[string]map[string]int64
+		err = pgx.BeginFunc(ctx, owner.Pool(), func(tx pgx.Tx) error {
+			var err error
+			if epoch, err = alpha.WriteEpoch(ctx, tx, cfg, time.Now()); err != nil {
+				return err
+			}
+			if epoch.Mode == alpha.EpochLive && epoch.LiveAt == nil {
+				live, err = alpha.StartLiveEpoch(ctx, reg.Modules(), tx)
+			}
+			return err
+		})
+		if err != nil {
 			return res, err
 		}
 		log.Info("database epoch written (ADR-0026)", "epoch", epoch.Mode, "version", cfg.Version)
+		for id, counts := range live {
+			log.Info("live epoch: module state changed", "module", id, "changes", counts)
+		}
 	}
 	return res, nil
 }

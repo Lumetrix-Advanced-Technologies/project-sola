@@ -37,10 +37,15 @@ const PUB = '/public/v1/shield'
 export type Decision = 'auto_approve' | 'voice_confirm' | 'advance_fee'
 export type OverrideDecision = Decision | 'cancel'
 export type DecisionBasis = 'score' | 'prepaid' | 'new_customer_policy' | 'blacklist_rule'
-/** Binding reason codes (fraud-scoring §5). Localise the UI by `code`; `detail` is an English template. */
+/**
+ * Binding reason codes (fraud-scoring §5). Localise the UI by `code`; `detail` is an English template. `DEVICE_REUSE`
+ * is srs-2.1's (ADR-0031): only in a workspace with `shield.device_reuse` on, whose assessments say `model_version`
+ * "srs-2.1".
+ */
 export type ReasonCode =
   | 'BLACKLISTED'
   | 'VELOCITY'
+  | 'DEVICE_REUSE'
   | 'HIGH_VALUE_NEW'
   | 'POOR_ADDRESS'
   | 'LOYAL_CUSTOMER'
@@ -150,6 +155,19 @@ export interface AssessmentInputs {
   pepper_version?: number
   advance_fee?: { amount_minor: number; currency: string; mode: AdvanceMode }
   what_if?: Evidence
+  /**
+   * srs-2.1's device signal (fraud-scoring §3.8, owletly-core ≥ beta D6): counts only, never the device pseudonym.
+   * `enabled` false where `shield.device_reuse` is off.
+   */
+  device?: {
+    enabled: boolean
+    recorded: boolean
+    other_phones: number
+    own_phones: number
+    k_other_merchants: number
+    suppressed: boolean
+    window_hours: number
+  }
   [key: string]: unknown
 }
 
@@ -192,6 +210,8 @@ export type Evidence = {
   b?: number
   v?: number
   q?: number
+  /** srs-2.1: the order's device placed orders with this many other phone numbers (scores DEVICE_REUSE in the what-if). */
+  device_phones?: number
 }
 
 export interface Address {
@@ -300,6 +320,50 @@ export interface VoiceCall {
   ended_at: Timestamp | null
   created_at: Timestamp
   updated_at: Timestamp
+}
+
+/** A call staff placed themselves, marked from the manual queue (`markCalled`; D-1683: automated voice is off by default). */
+export type ManualCallResult = 'confirmed' | 'declined' | 'no_answer'
+
+/** A customer's number ready to dial, normalised on the server (the rule shield uses everywhere). */
+export interface CallNumber {
+  /** E.164 (`+8801711000000`); empty when the order has no callable number. */
+  phone: string
+  /** As dialled in the country (Bangladesh `01711000000`). */
+  phone_local: string
+  /** `tel:+880…`; empty without a callable number. */
+  tel_url: string
+}
+
+/** A row of `listVerifications` with `include: 'call'`: a verification in manual review carries the number to call. */
+export interface VerificationWithCall extends Verification {
+  /** Absent when the order has no callable number, its personal data was erased, or it is outside your branches. */
+  call?: CallNumber
+}
+
+/** `GET /v1/shield/orders/{id}/call-script`: what staff need to call the customer themselves. */
+export interface CallScript extends CallNumber {
+  order_id: ID
+  language: 'bn' | 'en'
+  /** owletly-brain's call script (`/v1/voice/script`, the automated call's), read aloud in order. */
+  turns: Array<{ id?: string; text: string }>
+}
+
+/** `GET /v1/shield/network-notice`: the shopper fraud-check notice (D-1686) and the WooCommerce snippet. */
+export interface NetworkNotice {
+  /** The version the shopper pages show. */
+  shown_version: string
+  /** The version Owletly's team recorded as current ('' none): only orders taken under it are shared. */
+  recorded_version: string
+  current: boolean
+  /** This workspace contributes to the network now (participation and a current notice). */
+  sharing: boolean
+  share_woocommerce: boolean
+  heading: { en: string; bn: string }
+  text: { en: string; bn: string }
+  privacy_url: string
+  /** PHP for the merchant's WooCommerce checkout; install it before turning on `network_share_woocommerce`. */
+  woocommerce_snippet: string
 }
 
 export interface AdvancePayment {
@@ -556,6 +620,68 @@ export interface Stats {
   network_participation: boolean
 }
 
+/**
+ * A calibration snapshot (fraud-scoring §9, beta D6): how well the refusal probabilities matched what happened, over
+ * the orders that finished in the trailing window (prepaid and seeded ones left out). A metric is null when undefined
+ * (no labelled order; Brier skill and AUC need both outcomes). Aggregates only.
+ */
+export interface CalibrationReport {
+  /** YYYY-MM-DD (UTC); '' for the network's combined report. */
+  day: string
+  window_start: Timestamp
+  window_end: Timestamp
+  computed_at: Timestamp
+  /** A combined report: the workspaces it adds up. */
+  workspaces?: number
+  labelled: number
+  refused: number
+  base_rate: number | null
+  mean_p: number | null
+  brier: number | null
+  /** μ(1 − μ): the Brier score of always predicting the observed rate. */
+  reference: number | null
+  /** 1 − brier / reference: above 0 beats the constant predictor. */
+  brier_skill: number | null
+  log_loss: number | null
+  ece: number | null
+  auc: number | null
+  min_labels: number
+  /** At least `min_labels` labelled orders: the evidence a change of the scoring weights needs. */
+  ready: boolean
+  /** Ten equal-width bins of p (the reliability diagram) with Wilson 95 % intervals. */
+  bins: CalibrationBin[]
+  /** Per decision (auto_approve, voice_confirm, advance_fee). */
+  bands: CalibrationGroup[]
+  /** Per model version (srs-2, srs-2.1). */
+  models: CalibrationGroup[]
+}
+
+export interface CalibrationBin {
+  lower: number
+  upper: number
+  labelled: number
+  refused: number
+  mean_p: number | null
+  observed: number | null
+  low: number | null
+  high: number | null
+}
+
+export interface CalibrationGroup {
+  key: string
+  labelled: number
+  refused: number
+  mean_p: number | null
+  observed: number | null
+  brier: number | null
+}
+
+/** GET /v1/shield/calibration: the latest snapshot (null before the first) and the earlier days, newest first. */
+export interface CalibrationView {
+  latest: CalibrationReport | null
+  history: Array<{ day: string; labelled: number; brier: number | null; brier_skill: number | null; ece: number | null }>
+}
+
 /** Shield settings (fraud-scoring §4 + operational keys). All keys optional in a PUT (partial update). */
 export interface ShieldSettings {
   prior_refusal_rate: number
@@ -565,6 +691,10 @@ export interface ShieldSettings {
   network_max_age_days: number
   min_merchants: number
   network_participation: boolean
+  /** Your own WooCommerce shop shows the fraud-check notice snippet (`networkNotice`), so its orders may be shared. */
+  network_share_woocommerce?: boolean
+  /** Platform-wide (read-only here): the shopper notice version recorded as current; '' = nothing is shared (D-1686). */
+  network_notice_version?: string
   blacklist_points_per_report: number
   blacklist_points_cap: number
   blacklist_hard_rule_reports: number
@@ -574,6 +704,14 @@ export interface ShieldSettings {
   velocity_free_orders: number
   velocity_points_per_order: number
   velocity_points_cap: number
+  /** srs-2.1 DEVICE_REUSE (scored only with `shield.device_reuse` on): window ≤ 720 h, k ≥ 2, points, cap. */
+  device_reuse_window_hours?: number
+  device_reuse_min_phones?: number
+  device_reuse_points_per_phone?: number
+  device_reuse_points_cap?: number
+  /** Calibration snapshots (fraud-scoring §9): trailing window, labels before a snapshot is ready. */
+  calibration_window_days?: number
+  calibration_min_labels?: number
   high_value_threshold_minor: number
   high_value_new_points: number
   poor_address_threshold: number
@@ -655,7 +793,8 @@ export interface SettingsView {
   overridden_keys: string[]
 }
 
-export type SettingsPatch = Partial<ShieldSettings> & { credentials?: ShieldCredentials }
+/** A workspace cannot set the platform-wide `network_notice_version` (400 `global_only`). */
+export type SettingsPatch = Partial<Omit<ShieldSettings, 'network_notice_version'>> & { credentials?: ShieldCredentials }
 
 // ── public payment page ──────────────────────────────────────────────────────────────────────
 
@@ -795,11 +934,18 @@ export const shield = {
     c.post<Verification>(`${API}/orders/${enc(orderId)}/override`, input, { idempotencyKey: true, ...opts }),
 
   // verification
-  /** A page of verifications plus `total`: the exact count of the state filter (e.g. the manual-review queue). */
-  listVerifications: (c: OwletlyClient, params?: ListParams & { state?: VerificationState | VerificationState[] }, opts?: Opts) => {
+  /**
+   * A page of verifications plus `total`: the exact count of the state filter (e.g. the manual-review queue). With
+   * `include: 'call'` each row in manual review carries the customer's number to call, normalised on the server.
+   */
+  listVerifications: (
+    c: OwletlyClient,
+    params?: ListParams & { state?: VerificationState | VerificationState[]; include?: 'call' },
+    opts?: Opts,
+  ) => {
     const { state, ...rest } = params ?? {}
-    return c.page<Verification>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts) as Promise<
-      Page<Verification> & { total: number }
+    return c.page<VerificationWithCall>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts) as Promise<
+      Page<VerificationWithCall> & { total: number }
     >
   },
   listVoiceCalls: (c: OwletlyClient, params?: ListParams & { order_id?: ID; status?: CallStatus }, opts?: Opts) =>
@@ -807,6 +953,20 @@ export const shield = {
   getVoiceCall: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<VoiceCall>(`${API}/voice-calls/${enc(id)}`, opts),
   retryVoiceCall: (c: OwletlyClient, callId: ID, opts?: Opts) => c.post<Verification>(`${API}/voice-calls/${enc(callId)}/retry`, undefined, opts),
   retryOrderCall: (c: OwletlyClient, orderId: ID, opts?: Opts) => c.post<Verification>(`${API}/orders/${enc(orderId)}/retry-call`, undefined, opts),
+  /**
+   * Records a call staff made themselves (provider `manual`) and applies its result as an automated call's: confirmed
+   * approves, declined cancels, no answer keeps the order in the queue until `voice_max_attempts`. Needs
+   * `shield.verification.manage`. `attempt` is the attempt being marked (the verification's `voice_attempts + 1`), so a
+   * repeat of the same mark is refused with 409 `attempt_already_marked` instead of counting another unanswered call;
+   * the request also carries an Idempotency-Key. 409 `not_voice_confirming` / `call_in_progress` / `not_callable`.
+   */
+  markCalled: (c: OwletlyClient, orderId: ID, input: { result: ManualCallResult; attempt: number; note?: string }, opts?: Opts) =>
+    c.post<Verification>(`${API}/orders/${enc(orderId)}/manual-call`, input, { idempotencyKey: true, ...opts }),
+  /** The customer's normalised number and the Bangla call script (`language` default `bn`). */
+  callScript: (c: OwletlyClient, orderId: ID, params?: { language?: 'bn' | 'en' }, opts?: Opts) =>
+    c.get<CallScript>(`${API}/orders/${enc(orderId)}/call-script`, { ...opts, query: params }),
+  /** The shopper fraud-check notice, whether it is current, and the WooCommerce snippet (D-1686). */
+  networkNotice: (c: OwletlyClient, opts?: Opts) => c.get<NetworkNotice>(`${API}/network-notice`, opts),
   listAdvancePayments: (c: OwletlyClient, params?: ListParams & { order_id?: ID; status?: AdvanceStatus }, opts?: Opts) =>
     c.page<AdvancePayment>(`${API}/advance-payments`, params, opts),
   getAdvancePayment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<AdvancePayment>(`${API}/advance-payments/${enc(id)}`, opts),
@@ -832,6 +992,8 @@ export const shield = {
 
   // stats & settings
   stats: (c: OwletlyClient, params?: { from?: string; to?: string }, opts?: Opts) => c.get<Stats>(`${API}/stats`, { ...opts, query: params }),
+  /** The workspace's calibration (beta D6): the latest daily snapshot and up to `history` (0–366, default 30) earlier days. */
+  calibration: (c: OwletlyClient, params?: { history?: number }, opts?: Opts) => c.get<CalibrationView>(`${API}/calibration`, { ...opts, query: params }),
   getSettings: (c: OwletlyClient, opts?: Opts) => c.get<SettingsView>(`${API}/settings`, opts),
   /** Partial update; send masked secrets back unchanged to keep them, null to remove a tenant override. */
   updateSettings: (c: OwletlyClient, patch: SettingsPatch, opts?: Opts) => c.put<SettingsView>(`${API}/settings`, patch, opts),
@@ -868,12 +1030,28 @@ export const shieldKeys = {
   shipments: (params?: ShipmentListParams) => ['shield', 'shipments', params ?? {}] as const,
   reports: (status?: ReportStatus) => ['shield', 'blacklist', status ?? 'all'] as const,
   stats: (params?: { from?: string; to?: string }) => ['shield', 'stats', params ?? {}] as const,
+  calibration: () => ['shield', 'calibration'] as const,
   settings: () => ['shield', 'settings'] as const,
   compliance: () => ['shield', 'compliance'] as const,
+  callScript: (orderId: ID, language = 'bn') => ['shield', 'call-script', orderId, language] as const,
+  networkNotice: () => ['shield', 'network-notice'] as const,
   advance: (token: string) => ['shield', 'advance', token] as const,
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * What a calibration snapshot says, in one word for the screens (beta D6, fraud-scoring §9): `none` before any labelled
+ * order, `gathering` below `min_labels` (the figures are shown but no weight may change on them), then `skilled` when
+ * the Brier skill is above 0 (the probabilities beat always predicting the observed rate) or `unskilled` otherwise.
+ */
+export type CalibrationVerdict = 'none' | 'gathering' | 'skilled' | 'unskilled'
+
+export function calibrationVerdict(r: Pick<CalibrationReport, 'labelled' | 'ready' | 'brier_skill'> | null | undefined): CalibrationVerdict {
+  if (!r || r.labelled === 0) return 'none'
+  if (!r.ready) return 'gathering'
+  return r.brier_skill !== null && r.brier_skill > 0 ? 'skilled' : 'unskilled'
+}
 
 /** Score band for colouring (thresholds default 30 / 70; pass the tenant's when known). */
 export function riskBand(score: number, low = 30, high = 70): 'low' | 'medium' | 'high' {

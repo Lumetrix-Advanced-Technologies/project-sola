@@ -1516,6 +1516,10 @@ func (t *turn) compose(ctx context.Context) (text, provider string) {
 	}
 	req := brain.ReplyRequest{Intent: t.intent, Language: t.lang, Facts: t.facts, Persona: t.persona(ctx), Message: t.text,
 		Mode: mode, WorkspaceID: t.tid.String()}
+	// Owletly's own model (beta D5 M4, D-1693): an operator's per-workspace A/B; the brain's adapter gate decides
+	if mode != "template" && t.s.d.Flags.Enabled(ctx, t.tid, FlagLLMVariant) {
+		req.Variant = VariantOwn
+	}
 	var r brain.Reply
 	var err error
 	if t.s.d.Integr != nil {
@@ -1526,6 +1530,10 @@ func (t *turn) compose(ctx context.Context) (text, provider string) {
 	}
 	if r.Provider == brain.ProviderHeuristic {
 		inc(t.s.m.brainFalls, "reply")
+	}
+	var outcome variantOutcome
+	if req.Variant == VariantOwn {
+		outcome = variantOf(r)
 	}
 	if v := CheckReply(r.Text, t.facts); len(v) > 0 {
 		t.s.d.Log.Warn("closer: guardrail replaced a reply", "conversation_id", t.conv.ID, "violations", v)
@@ -1539,12 +1547,57 @@ func (t *turn) compose(ctx context.Context) (text, provider string) {
 		t.outFlags = append(t.outFlags, FlagGuardrailFallback)
 		t.conv.Context.GuardrailRejections++
 		r, _ = brain.NewHeuristic().Reply(ctx, req)
+		if outcome.variant == VariantOwn { // the own model's text did not reach the customer
+			outcome = variantOutcome{VariantBase, "core_guardrail"}
+		}
+	}
+	if req.Variant == VariantOwn {
+		t.recordVariant(outcome)
 	}
 	text = strings.TrimSpace(r.Text)
 	if t.closerText != "" {
 		text = strings.TrimSpace(t.closerText + " " + text)
 	}
 	return text, r.Provider
+}
+
+// variantOutcome is which variant phrased a reply that asked for Owletly's own model (closer.llm_variant), and why
+// not the own model when it did not.
+type variantOutcome struct{ variant, reason string }
+
+// variantTemplatePath is the brain's reason for a reply its routing sent to the template before any model was asked
+// (template mode, a fast-path intent, a register the model does not phrase): the same text under either variant.
+const variantTemplatePath = "template_path"
+
+// variantOf reads owletly-brain's reply. Own only when the brain says the own model wrote the text; otherwise base,
+// with the brain's reason (own_model_not_served, own_model_gate_closed, own_model_failed, template_path),
+// brain_unavailable when core's local heuristic answered, or unreported for a brain that predates variants. compose
+// turns an own outcome into core_guardrail when core's guardrail replaces the text.
+func variantOf(r brain.Reply) variantOutcome {
+	switch {
+	case r.Provider == brain.ProviderHeuristic && r.VariantFallbackReason == "":
+		return variantOutcome{VariantBase, "brain_unavailable"}
+	case r.VariantFallbackReason != "":
+		return variantOutcome{VariantBase, r.VariantFallbackReason}
+	case r.Variant != VariantOwn:
+		return variantOutcome{VariantBase, "unreported"}
+	}
+	return variantOutcome{VariantOwn, "none"}
+}
+
+// recordVariant puts the outcome on the message, so the A/B reads per message next to its provider, and counts it in
+// closer_llm_variant_replies_total{variant,reason}. A template-path reply is left out of both (review 2026-12-25): no
+// model was asked, so it says nothing about the own model and counting it as a fallback inflated the adapter's failures.
+func (t *turn) recordVariant(o variantOutcome) {
+	if o.reason == variantTemplatePath {
+		return
+	}
+	if o.variant == VariantOwn {
+		t.outFlags = append(t.outFlags, FlagVariantOwn)
+	} else {
+		t.outFlags = append(t.outFlags, FlagVariantFallback)
+	}
+	inc(t.s.m.variants, o.variant, o.reason)
 }
 
 func (t *turn) send(ctx context.Context) (Message, error) {

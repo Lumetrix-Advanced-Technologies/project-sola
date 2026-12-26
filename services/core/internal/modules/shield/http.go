@@ -35,8 +35,11 @@ func (m *Module) routes(r chi.Router) {
 	read.Get("/shipments/{id}", httpx.H(m.getShipment))
 	read.Get("/blacklist", httpx.H(m.listReports))
 	read.Get("/stats", httpx.H(m.getStats))
+	read.Get("/calibration", httpx.H(m.getCalibration))
 	read.Get("/settings", httpx.H(m.getSettings))
 	read.Get("/compliance", httpx.H(m.getCompliance))
+	read.Get("/network-notice", httpx.H(m.getNetworkNotice))
+	read.Get("/orders/{order_id}/call-script", httpx.H(m.getCallScript))
 
 	r.With(httpx.Require(PermOverride)).Post("/orders/{order_id}/override", httpx.H(m.overrideOrder))
 	r.With(httpx.Require(PermOverride)).Post("/advance-payments/{id}/refund", httpx.H(m.refund))
@@ -44,6 +47,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(httpx.Require(PermVerification)).Post("/orders/{order_id}/reassess", httpx.H(m.reassessOrder))
 	r.With(httpx.Require(PermVerification)).Post("/orders/{order_id}/retry-call", httpx.H(m.retryOrderCall))
 	r.With(httpx.Require(PermVerification)).Post("/voice-calls/{id}/retry", httpx.H(m.retryCall))
+	r.With(httpx.Require(PermVerification)).Post("/orders/{order_id}/manual-call", httpx.H(m.markCalled))
 
 	disp := r.With(httpx.Require(PermDispatch))
 	disp.Post("/shipments", httpx.H(m.bookShipment))
@@ -118,6 +122,56 @@ func (m *Module) tenantLocation(r *http.Request) *time.Location {
 	return Settings{Timezone: orDefault(strings.TrimSpace(cfg.Timezone), "Asia/Dhaka")}.Location()
 }
 
+// branches is the caller's branch narrowing for shield's lists (BUG-1460): nil for an unscoped caller (every row),
+// else the scope's branches; a row without a branch is never in a narrowed list.
+func branches(r *http.Request) []uuid.UUID {
+	s := httpx.BranchScopeFrom(r.Context())
+	if s.Unscoped() {
+		return nil
+	}
+	return append([]uuid.UUID{}, s.IDs()...)
+}
+
+// checkOrderBranch refuses a branch-scoped caller one order's shield rows unless the order is of one of their
+// branches (403 branch_forbidden, as sales answers; BUG-1460). The branch is the one shield's rows carry; when none
+// carries one (an order shield never assessed, such as a prepaid order booked through dispatch, or rows from before
+// 0047 not yet labelled) it is asked of sales as the caller (contracts.Orders, which applies the caller's scope), so a
+// branch manager still opens their own branch's order (BUG-1460 review). An order sales does not hold either is
+// refused. It runs in its own read transaction and reads sales outside it, like the labelling pass (branch.go).
+func (m *Module) checkOrderBranch(r *http.Request, orderID uuid.UUID) error {
+	ctx := r.Context()
+	scope := httpx.BranchScopeFrom(ctx)
+	if scope.Unscoped() {
+		return nil
+	}
+	tid, err := tenantOf(r)
+	if err != nil {
+		return err
+	}
+	var b *uuid.UUID
+	if err := m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+		var err error
+		b, err = m.svc.st.orderBranch(ctx, tx, orderID)
+		return err
+	}); err != nil {
+		return err
+	}
+	if b != nil {
+		return scope.Check(*b)
+	}
+	if orderID == uuid.Nil {
+		return scope.Check(uuid.Nil)
+	}
+	o, err := m.svc.orderOf(ctx, tid, orderID)
+	switch {
+	case apperr.IsNotFound(err):
+		return scope.Check(uuid.Nil) // fails closed: no branch is known for it
+	case err != nil:
+		return err // branch_forbidden from sales, or sales unavailable
+	}
+	return scope.Check(*rowBranch(tid, &o.BranchID))
+}
+
 func (m *Module) read(r *http.Request, fn func(ctx context.Context, tx pgx.Tx) error) error {
 	tid, err := tenantOf(r)
 	if err != nil {
@@ -175,6 +229,7 @@ func (m *Module) listAssessments(w http.ResponseWriter, r *http.Request) error {
 	if f.To, err = queryTime(r, "to", loc, true); err != nil {
 		return err
 	}
+	f.Branches = branches(r)
 	var rows []Assessment
 	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
@@ -199,6 +254,9 @@ func (m *Module) getAssessment(w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return err
 	}
+	if err := m.checkOrderBranch(r, a.OrderID); err != nil {
+		return err
+	}
 	return httpx.OK(w, a)
 }
 
@@ -218,6 +276,9 @@ func (m *Module) getOrderView(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := m.checkOrderBranch(r, oid); err != nil {
+		return err
+	}
 	out := OrderView{OrderID: oid}
 	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
@@ -232,10 +293,10 @@ func (m *Module) getOrderView(w http.ResponseWriter, r *http.Request) error {
 		} else if !apperr.IsNotFound(err) {
 			return err
 		}
-		if out.Calls, err = m.svc.st.listCalls(ctx, tx, &oid, "", nil, uuid.Nil, 50); err != nil {
+		if out.Calls, err = m.svc.st.listCalls(ctx, tx, &oid, "", nil, nil, uuid.Nil, 50); err != nil {
 			return err
 		}
-		if out.Advances, err = m.svc.st.listAdvances(ctx, tx, &oid, "", nil, uuid.Nil, 50); err != nil {
+		if out.Advances, err = m.svc.st.listAdvances(ctx, tx, &oid, "", nil, nil, uuid.Nil, 50); err != nil {
 			return err
 		}
 		out.Shipments, err = m.svc.st.listShipments(ctx, tx, shipmentFilter{OrderID: &oid, Limit: 20})
@@ -301,17 +362,18 @@ func (m *Module) listVerifications(w http.ResponseWriter, r *http.Request) error
 	}
 	var rows []Verification
 	var total int64
+	scope := branches(r) // BUG-1460: a branch-scoped caller's rows only, and their count
 	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		if rows, err = m.svc.st.listVerifications(ctx, tx, states, at, id, limit+1); err != nil {
+		if rows, err = m.svc.st.listVerifications(ctx, tx, states, scope, at, id, limit+1); err != nil {
 			return err
 		}
 		// the exact count of the filter (e.g. ?state=manual_review for the review queue badge), whatever the page
 		if states == nil {
 			states = []string{}
 		}
-		return tx.QueryRow(ctx, `SELECT count(*) FROM shield.verifications WHERE cardinality($1::text[]) = 0 OR state = ANY($1)`,
-			states).Scan(&total)
+		return tx.QueryRow(ctx, `SELECT count(*) FROM shield.verifications WHERE (cardinality($1::text[]) = 0 OR state = ANY($1))
+			AND ($2::uuid[] IS NULL OR branch_id = ANY($2))`, states, scope).Scan(&total)
 	}); err != nil {
 		return err
 	}
@@ -323,6 +385,13 @@ func (m *Module) listVerifications(w http.ResponseWriter, r *http.Request) error
 	var next *string
 	if pg.NextCursor != "" {
 		next = &pg.NextCursor
+	}
+	if r.URL.Query().Get("include") == "call" { // the manual call queue: each waiting row's number, normalised here
+		tid, err := tenantOf(r)
+		if err != nil {
+			return err
+		}
+		return httpx.OK(w, map[string]any{"data": m.svc.withCallNumbers(r.Context(), tid, data), "next_cursor": next, "total": total})
 	}
 	return httpx.OK(w, map[string]any{"data": data, "next_cursor": next, "total": total})
 }
@@ -339,7 +408,7 @@ func (m *Module) listCalls(w http.ResponseWriter, r *http.Request) error {
 	var rows []VoiceCall
 	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		rows, err = m.svc.st.listCalls(ctx, tx, oid, r.URL.Query().Get("status"), at, id, limit+1)
+		rows, err = m.svc.st.listCalls(ctx, tx, oid, r.URL.Query().Get("status"), branches(r), at, id, limit+1)
 		return err
 	}); err != nil {
 		return err
@@ -358,6 +427,9 @@ func (m *Module) getCall(w http.ResponseWriter, r *http.Request) error {
 		c, err = m.svc.st.call(ctx, tx, id, false)
 		return err
 	}); err != nil {
+		return err
+	}
+	if err := m.checkOrderBranch(r, c.OrderID); err != nil {
 		return err
 	}
 	return httpx.OK(w, c)
@@ -417,7 +489,7 @@ func (m *Module) listAdvances(w http.ResponseWriter, r *http.Request) error {
 	var rows []AdvancePayment
 	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		rows, err = m.svc.st.listAdvances(ctx, tx, oid, r.URL.Query().Get("status"), at, id, limit+1)
+		rows, err = m.svc.st.listAdvances(ctx, tx, oid, r.URL.Query().Get("status"), branches(r), at, id, limit+1)
 		return err
 	}); err != nil {
 		return err
@@ -439,6 +511,9 @@ func (m *Module) getAdvance(w http.ResponseWriter, r *http.Request) error {
 		p, err = m.svc.st.advance(ctx, tx, id, false)
 		return err
 	}); err != nil {
+		return err
+	}
+	if err := m.checkOrderBranch(r, p.OrderID); err != nil {
 		return err
 	}
 	if tid, err := tenantOf(r); err == nil {
@@ -670,6 +745,11 @@ func (m *Module) withdrawReport(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) getStats(w http.ResponseWriter, r *http.Request) error {
 	tid, err := tenantOf(r)
 	if err != nil {
+		return err
+	}
+	// workspace-wide counts (refusal rates, calls, parcels, advance fees, the network's figures): no branch form
+	// (BUG-1502; security.md §3.3)
+	if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the shield dashboard"); err != nil {
 		return err
 	}
 	to := m.svc.now().Add(time.Second) // half-open window [from, to) that includes "now"

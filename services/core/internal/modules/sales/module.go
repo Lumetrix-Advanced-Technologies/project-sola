@@ -140,6 +140,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.Shipping](d.Ports, ModuleID, shippingPort{s: m.svc})                          // checkout: the delivery policy (BUG-0490)
 	ports.ProvideAs[contracts.OrderReturns](d.Ports, ModuleID, returnsPort{s: m.svc})                       // pos: returns at the counter (B3)
 	ports.ProvideAs[contracts.CounterPricing](d.Ports, ModuleID, ordersPort{s: m.svc})                      // pos: a till prices offline (B4)
+	ports.ProvideAs[contracts.OrderTrainingSource](d.Ports, ModuleID, trainingPort{s: m.svc})               // ops: the training export (D5)
 	d.Jobs.Register(JobStaleSweep, m.svc.runSweepJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobRefundOnline, m.svc.runRefundOnlineJob, jobs.WithMaxAttempts(refundOnlineAttempts), jobs.WithTimeout(2*time.Minute))
 	return nil

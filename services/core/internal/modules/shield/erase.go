@@ -29,7 +29,7 @@ var hmacHexShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // networkEraseSpec is the action as the manifest declares it.
 var networkEraseSpec = module.ActionSpec{Key: ActNetworkErasePhone, Title: "Erase a phone from the network ledger",
-	Description: "Verified data-subject request (privacy@): deletes every network row of one phone — outcomes, placements and blacklist reports of every merchant. Give the phone number, or the pseudonym (phone_hmac) when that is all the request carries. The request reference is audited; the number never is.",
+	Description: "Verified data-subject request (privacy@): deletes every network row of one phone — outcomes, placements, blacklist reports and device sightings of every merchant. Give the phone number, or the pseudonym (phone_hmac) when that is all the request carries. The request reference is audited; the number never is.",
 	Dangerous:   true, Scope: module.ScopeGlobal,
 	InputSchema: obj(map[string]any{
 		"phone":      phoneProp,

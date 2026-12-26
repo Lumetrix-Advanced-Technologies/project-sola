@@ -105,6 +105,9 @@ func TestRetentionScheduleMatchesTheCode(t *testing.T) {
 		{"R28", "7 days from the first wrong code", "services/core/internal/modules/identity/mfa.go", `mfaFailWindow\s*=\s*7 \* 24 \* time\.Hour`},
 		{"R29", "15 minutes", "services/core/internal/modules/closer/meta_connect.go", `metaSessionTTL\s*=\s*15 \* time\.Minute`},
 		{"R33", "24 hours", "services/core/internal/modules/shield/settings.go", `"courier_history_cache_ttl_hours":\s*24,`},
+		{"R34", "30 days", "services/core/internal/contracts/shopper_notice.go", `DeviceKeyRetention = 30 \* 24 \* time\.Hour`},
+		{"R34", "30 days", "services/core/internal/modules/checkout/module.go", `d\.Jobs\.Every\(JobForgetDeviceKeys, 24\*time\.Hour\)`},
+		{"R34", "30 days", "services/core/internal/modules/shield/device.go", `device_recorded_at < \$1`},
 	}
 	for _, c := range checks {
 		row, ok := rows[c.row]

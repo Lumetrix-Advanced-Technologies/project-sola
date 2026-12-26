@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/connect"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -222,5 +223,34 @@ func TestRun5TestOrdersSkipped(t *testing.T) {
 	}
 	if got := w.balance(w.conn(shop).ClearingAccountCode); got != 0 {
 		t.Fatalf("clearing %d", got)
+	}
+}
+
+// The shopper notice the merchant's WooCommerce checkout recorded on an order (the snippet's order meta, D-1686)
+// reaches the sales order (source.marketplace.notice_version), where shield reads it per order; an order without it,
+// or with a value that is not a version the pages have shown, carries none.
+func TestWooOrderCarriesItsShopperNotice(t *testing.T) {
+	w := newWorld(t)
+	tee := w.product("R5-NOTICE", 120000, 10)
+	woo := w.connectPlatform(commerce.PlatformWooCommerce)
+	w.settle()
+	l := linkFor(t, w.publishTo(woo, tee), tee)
+	w.simulate(woo, map[string]any{"action": "order", "order": map[string]any{"lines": orderLine(l.ExternalVariantID, 1), "external_id": "1601",
+		"notice_version": contracts.ShopperNoticeVersion}})
+	w.simulate(woo, map[string]any{"action": "order", "order": map[string]any{"lines": orderLine(l.ExternalVariantID, 1), "external_id": "1602"}})
+	// the meta is the merchant's shop's text: anything but a version the shopper pages have shown is no record
+	w.simulate(woo, map[string]any{"action": "order", "order": map[string]any{"lines": orderLine(l.ExternalVariantID, 1), "external_id": "1603",
+		"notice_version": "V2 edited"}})
+	w.settle()
+	orders := ports.MustGet[contracts.Orders](w.env.Deps.Ports)
+	for ext, want := range map[string]string{"1601": contracts.ShopperNoticeVersion, "1602": "", "1603": ""} {
+		link := w.orderLinks(woo)[ext]
+		if link.OrderID == nil {
+			t.Fatalf("order %s was not imported: %+v", ext, link)
+		}
+		so, err := orders.GetOrder(w.ctx, w.tid, *link.OrderID)
+		if err != nil || so.Source.Marketplace == nil || so.Source.Marketplace.NoticeVersion != want {
+			t.Fatalf("order %s: %+v %v, want notice %q", ext, so.Source.Marketplace, err, want)
+		}
 	}
 }

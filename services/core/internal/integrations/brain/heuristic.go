@@ -930,7 +930,9 @@ func (h *Heuristic) Embed(_ context.Context, texts []string) (Embeddings, error)
 	return out, nil
 }
 
-// VoiceScript implements Client with a fixed Bengali (or English) template.
+// VoiceScript implements Client with a fixed Bengali (or English) template. Its keys mean what owletly-brain's
+// structured script's keys mean (owletly_brain.voice DTMF: 1 yes, 2 no, 3 a person; BUG-1508), so a customer hears the
+// same choice whether or not the brain answered; key 3 puts the order in the shop's manual call queue.
 func (h *Heuristic) VoiceScript(_ context.Context, req VoiceScriptRequest) (VoiceScript, error) {
 	o := req.Order
 	name := factString(o, "customer_name", "name")
@@ -945,13 +947,13 @@ func (h *Heuristic) VoiceScript(_ context.Context, req VoiceScriptRequest) (Voic
 		turns = []string{
 			strings.TrimSpace(fmt.Sprintf("Hello %s, this is an automated call from %s.", name, merchant)),
 			strings.TrimSpace(fmt.Sprintf("We received your order of %s, to be delivered to %s.", total, addr)),
-			"Press 1 to confirm, 2 to cancel, or 3 to change the address.",
+			"Press 1 to confirm, press 2 to cancel, or press 3 to speak to a representative.",
 		}
 	} else {
 		turns = []string{
 			strings.TrimSpace(fmt.Sprintf("আসসালামু আলাইকুম %s, %s থেকে একটি স্বয়ংক্রিয় কল।", name, merchant)),
 			strings.TrimSpace(fmt.Sprintf("আপনার %s টাকার অর্ডারটি %s ঠিকানায় পাঠানো হবে।", strings.TrimPrefix(total, "৳"), addr)),
-			"অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, ঠিকানা পরিবর্তন করতে ৩ চাপুন।",
+			"অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।",
 		}
 	}
 	var ssml strings.Builder

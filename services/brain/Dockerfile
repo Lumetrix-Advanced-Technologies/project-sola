@@ -40,7 +40,14 @@ RUN groupadd --system --gid 10001 owletly \
     && useradd --system --uid 10001 --gid owletly --no-create-home --shell /usr/sbin/nologin owletly \
     && install -d -o 10001 -g 10001 /var/lib/owletly-brain
 COPY --from=build /opt/brain /opt/brain
+# the committed scorecards and model reviews of this release (beta D4): GET /v1/info reports the newest review for the
+# server's AI profile (deployment.model_review; synthetic data only, a few hundred kB)
+COPY scorecards /opt/brain/scorecards
+# the committed speech evaluations (beta A13): in prod a self-hosted TTS or STT starts only on a passing run of it
+COPY speech-evals /opt/brain/speech-evals
 ENV PATH=/opt/brain/bin:$PATH \
+    OWLETLY_BRAIN_SCORECARDS_DIR=/opt/brain/scorecards \
+    OWLETLY_BRAIN_SPEECH_EVALS_DIR=/opt/brain/speech-evals \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     OWLETLY_ENV=prod \

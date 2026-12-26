@@ -11,6 +11,18 @@ import (
 // ModelVersion is the binding SRS-2 model version string (fraud-scoring.md).
 const ModelVersion = "srs-2"
 
+// ModelVersionDevice is SRS-2 with the DEVICE_REUSE adjustment (beta D6, ADR-0031, fraud-scoring §3.8): the version
+// of every assessment of a workspace with shield.device_reuse on. Every srs-2 vector scores the same under it.
+const ModelVersionDevice = "srs-2.1"
+
+// modelVersion is the model an assessment was scored with.
+func modelVersion(deviceReuse bool) string {
+	if deviceReuse {
+		return ModelVersionDevice
+	}
+	return ModelVersion
+}
+
 // Decision bases (fraud-scoring §5).
 const (
 	BasisScore             = "score"
@@ -39,6 +51,11 @@ type ScoreInputs struct {
 	Prepaid      bool
 	Q            float64 // address quality [0, 1]
 	Degraded     []DegradedProvider
+	// DeviceReuse scores DEVICE_REUSE (srs-2.1, shield.device_reuse on); DevicePhones is the number of distinct other
+	// phone numbers the order's device placed orders with in the window (own orders, and other merchants' under the
+	// k-threshold; fraud-scoring §3.8).
+	DeviceReuse  bool
+	DevicePhones int
 }
 
 // ScoreResult is the pure scoring output (no ids, no I/O).
@@ -113,6 +130,12 @@ func Score(in ScoreInputs, cfg Settings) ScoreResult {
 		pts := min(cfg.VelocityPointsCap, cfg.VelocityPointsPerOrder*(in.V-cfg.VelocityFreeOrders))
 		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonVelocity, Points: pts,
 			Detail: fmt.Sprintf("%d orders across the network in %d h (%d free)", in.V, cfg.VelocityWindowHours, cfg.VelocityFreeOrders)})
+	}
+	if in.DeviceReuse && in.DevicePhones >= cfg.DeviceReuseMinPhones {
+		pts := min(cfg.DeviceReusePointsCap, cfg.DeviceReusePointsPerPhone*(in.DevicePhones-cfg.DeviceReuseMinPhones+1))
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonDeviceReuse, Points: pts,
+			Detail: fmt.Sprintf("this device placed orders with %d other phone number%s in %s", in.DevicePhones, plural(in.DevicePhones),
+				windowWords(cfg.DeviceReuseWindowHours))})
 	}
 	if isNew && in.AmountMinor > cfg.HighValueThresholdMinor {
 		cur := in.Currency
@@ -230,6 +253,14 @@ func ceilDiv(a, b int64) int64 {
 		return 0
 	}
 	return (a + b - 1) / b
+}
+
+// windowWords names a window of hours in plain words ("7 days", "36 h").
+func windowWords(hours int) string {
+	if hours >= 48 && hours%24 == 0 {
+		return fmt.Sprintf("%d days", hours/24)
+	}
+	return fmt.Sprintf("%d h", hours)
 }
 
 func plural(n int) string {

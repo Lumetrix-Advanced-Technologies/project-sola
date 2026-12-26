@@ -30,7 +30,7 @@ import (
 // shield.net_withdraw_orders). An order sales no longer has is "unknown" and withdrawn too (fail closed).
 
 // OriginOwletly is the provenance of an order taken on one of Owletly's own surfaces.
-const OriginOwletly = "owletly"
+const OriginOwletly = contracts.ProvenanceOwletly
 
 // originUnknown: sales no longer has the order (or never did); never shared.
 const originUnknown = "unknown"
@@ -45,17 +45,9 @@ const ActWithdrawPlatform = "shield.withdraw_platform_contributions"
 const provenanceBatch = 500
 
 // networkOrigin is where an order was taken: OriginOwletly or the platform id of the channel it was imported from.
+// The rule is contracts.OrderOrigin, which the training-data programme derives its provenance from too (beta D5).
 func networkOrigin(o contracts.OrderSnapshot) string {
-	if m := o.Source.Marketplace; m != nil {
-		if m.Platform == "" {
-			return string(contracts.ChannelMarketplace)
-		}
-		return m.Platform
-	}
-	if o.Channel == contracts.ChannelMarketplace { // a marketplace order without its reference: never shared
-		return string(contracts.ChannelMarketplace)
-	}
-	return OriginOwletly
+	return contracts.OrderOrigin(o.Channel, o.Source)
 }
 
 // originOfInput is the provenance of a port assessment (no order snapshot): a marketplace channel is never shared.
@@ -66,16 +58,24 @@ func originOfInput(ch contracts.Channel) string {
 	return OriginOwletly
 }
 
-// networkEligible reports whether an order of that provenance may reach the network.
-func networkEligible(origin string, cfg Settings) bool {
+// networkEligible reports whether an order of that provenance, taken under that shopper notice version, may reach
+// the network: an Owletly-native order (or one from the merchant's own WooCommerce shop showing the notice) whose
+// shopper was shown the fraud-check notice in the version recorded as current (D-1686, notice.go).
+func networkEligible(origin, notice string, cfg Settings) bool {
+	if !noticeCurrent(notice, cfg) {
+		return false
+	}
 	switch origin {
 	case OriginOwletly:
 		return true
-	case "woocommerce": // the merchant's own shop, with the network notice shown on it
+	case originWooCommerce: // the merchant's own shop, with the network notice shown on it
 		return cfg.NetworkShareWooCommerce
 	}
 	return false
 }
+
+// originWooCommerce is the provenance of an order imported from the merchant's own WooCommerce shop.
+const originWooCommerce = "woocommerce"
 
 // originOf resolves an order's provenance from the event snapshot, or from sales when the event has none.
 // An order sales cannot find is originUnknown (never shared).
@@ -97,19 +97,21 @@ func (s *service) originOf(ctx context.Context, tenantID uuid.UUID, p salesOrder
 	return networkOrigin(o), o, nil
 }
 
-// putOrigin records an order's provenance (first writer wins; returns the stored row's network flag).
-func (store) putOrigin(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid.UUID, origin string, network bool, by string, now time.Time) (bool, error) {
+// putOrigin records an order's provenance and the shopper notice it was taken under (first writer wins; returns the
+// stored row's network flag).
+func (store) putOrigin(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid.UUID, origin, notice string, network bool, by string, now time.Time) (bool, error) {
 	var stored bool
-	err := tx.QueryRow(ctx, `INSERT INTO shield.order_origins (tenant_id, order_id, origin, network, classified_by, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6)
+	err := tx.QueryRow(ctx, `INSERT INTO shield.order_origins (tenant_id, order_id, origin, notice_version, network, classified_by, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)
 		ON CONFLICT (tenant_id, order_id) DO UPDATE SET origin = shield.order_origins.origin
-		RETURNING network`, tenantID, orderID, origin, network, by, now).Scan(&stored)
+		RETURNING network`, tenantID, orderID, origin, notice, network, by, now).Scan(&stored)
 	return stored, err
 }
 
 // originRow is one classified order.
 type originRow struct {
 	Origin  string
+	Notice  string // the shopper notice version it was taken under ("" none)
 	Network bool
 }
 
@@ -118,7 +120,7 @@ func (store) origins(ctx context.Context, tx pgx.Tx, orderIDs []uuid.UUID) (map[
 	if len(orderIDs) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT order_id, origin, network FROM shield.order_origins WHERE order_id = ANY($1)`, orderIDs)
+	rows, err := tx.Query(ctx, `SELECT order_id, origin, notice_version, network FROM shield.order_origins WHERE order_id = ANY($1)`, orderIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +128,7 @@ func (store) origins(ctx context.Context, tx pgx.Tx, orderIDs []uuid.UUID) (map[
 	for rows.Next() {
 		var id uuid.UUID
 		var r originRow
-		if err := rows.Scan(&id, &r.Origin, &r.Network); err != nil {
+		if err := rows.Scan(&id, &r.Origin, &r.Notice, &r.Network); err != nil {
 			return nil, err
 		}
 		out[id] = r
@@ -201,13 +203,25 @@ type ProvenanceResult struct {
 }
 
 // runNetworkProvenance is the job: every workspace with unclassified orders, one batch each; re-queued while work is left.
+// The same pass labels shield's rows written before migration 0047 with their order's branch (labelBranches,
+// BUG-1460) and queues shield.label_branches for what one run could not finish.
 func (s *service) runNetworkProvenance(ctx context.Context, _ jobs.Job) error {
 	r, err := s.provenancePass(ctx, nil, false)
 	if err == nil && (r.Withdrawn > 0 || r.Classified > 0) {
 		s.d.Log.Info("shield: network provenance", "workspaces", r.Workspaces, "classified", r.Classified,
 			"platform_orders", r.Platform, "withdrawn", r.Withdrawn, "pending", r.Pending)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	n, left, err := s.labelBranches(ctx, nil)
+	if n > 0 {
+		s.d.Log.Info("shield: rows labelled with their order's branch", "orders", n, "workspaces_left", len(left))
+	}
+	if err != nil {
+		return err
+	}
+	return s.continueLabelling(ctx, left) // a backlog is finished by shield.label_branches, not by the next hour
 }
 
 // provenancePass classifies up to provenanceBatch orders per workspace (one workspace when tenantID is set).
@@ -261,7 +275,8 @@ func (s *service) classifyTenant(ctx context.Context, tenantID uuid.UUID) (class
 		return 0, 0, 0, err
 	}
 	origins := make(map[uuid.UUID]string, len(orderIDs))
-	for _, id := range orderIDs { // sales reads outside shield's transaction
+	notices := make(map[uuid.UUID]string, len(orderIDs))
+	for _, id := range orderIDs { // sales and checkout read outside shield's transaction
 		o, gerr := op.GetOrder(ctx, tenantID, id)
 		switch {
 		case apperr.IsNotFound(gerr):
@@ -271,12 +286,15 @@ func (s *service) classifyTenant(ctx context.Context, tenantID uuid.UUID) (class
 		default:
 			origins[id] = networkOrigin(o)
 		}
+		if notices[id], err = s.noticeOf(ctx, tenantID, id, origins[id], cfg); err != nil {
+			return 0, 0, 0, err
+		}
 	}
 	contributor := contributorKey(s.d.Config.PIIPepper, tenantID)
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		for _, id := range orderIDs {
-			origin := origins[id]
-			ok := networkEligible(origin, cfg)
+			origin, notice := origins[id], notices[id]
+			ok := networkEligible(origin, notice, cfg)
 			var n int64
 			if !ok {
 				platform++
@@ -286,8 +304,8 @@ func (s *service) classifyTenant(ctx context.Context, tenantID uuid.UUID) (class
 				}
 				withdrawn += n
 			}
-			if _, e := tx.Exec(ctx, `INSERT INTO shield.order_origins (tenant_id, order_id, origin, network, classified_by, withdrawn, created_at)
-				VALUES ($1,$2,$3,$4,'provenance',$5,$6) ON CONFLICT (tenant_id, order_id) DO NOTHING`, tenantID, id, origin, ok, n, s.now()); e != nil {
+			if _, e := tx.Exec(ctx, `INSERT INTO shield.order_origins (tenant_id, order_id, origin, notice_version, network, classified_by, withdrawn, created_at)
+				VALUES ($1,$2,$3,$4,$5,'provenance',$6,$7) ON CONFLICT (tenant_id, order_id) DO NOTHING`, tenantID, id, origin, notice, ok, n, s.now()); e != nil {
 				return e
 			}
 			classified++

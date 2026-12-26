@@ -30,6 +30,7 @@ type metrics struct {
 	webhooks   *prometheus.CounterVec   // channel, result
 	brainFalls *prometheus.CounterVec   // op
 	guardrail  *prometheus.CounterVec   // reason
+	variants   *prometheus.CounterVec   // variant, reason (replies that asked for Owletly's own model)
 	broadcasts *prometheus.CounterVec   // result
 	orders     *prometheus.CounterVec   // via
 	turnTime   *prometheus.HistogramVec // outcome
@@ -55,6 +56,8 @@ func newService(d *module.Deps) *service {
 			webhooks:   d.Metrics.Counter(ModuleID, "webhooks_total", "Provider webhook requests", "channel", "result"),
 			brainFalls: d.Metrics.Counter(ModuleID, "brain_fallback_total", "Brain calls answered by the local heuristic", "op"),
 			guardrail:  d.Metrics.Counter(ModuleID, "guardrail_rejections_total", "AI replies replaced by templates (core guardrail)", "reason"),
+			variants: d.Metrics.Counter(ModuleID, "llm_variant_replies_total",
+				"Replies that asked for Owletly's own model, by the variant that phrased them and why own did not", "variant", "reason"),
 			broadcasts: d.Metrics.Counter(ModuleID, "broadcast_messages_total", "Broadcast recipients by result", "result"),
 			orders:     d.Metrics.Counter(ModuleID, "orders_total", "Orders and checkout links produced by the agent", "via"),
 			turnTime: d.Metrics.Histogram(ModuleID, "agent_turn_seconds", "Agent turn latency", []float64{.05, .1, .25, .5, 1, 2, 4, 8, 16},
@@ -615,7 +618,7 @@ func (s *service) ConnectAccount(ctx context.Context, tenantID uuid.UUID, in Con
 	if !ValidChannel(in.Channel) {
 		fes = append(fes, apperr.Field("channel", "invalid", "use messenger, instagram or whatsapp"))
 	}
-	if in.AccountID == "" || len(in.AccountID) > 128 || in.AccountID == sandboxAccount {
+	if in.AccountID == "" || len(in.AccountID) > 128 || in.AccountID == sandboxAccount || in.AccountID == sandboxAPIAccount {
 		fes = append(fes, apperr.Field("account_id", "invalid", "the page id, Instagram account id or WhatsApp phone number id"))
 	}
 	if len(in.Name) > 120 {

@@ -11,7 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 )
 
 // Settings are the shield module settings. The SRS-2 keys and defaults are
@@ -31,6 +33,9 @@ type Settings struct {
 	// NetworkShareWooCommerce: the merchant shows the Owletly network notice on its own WooCommerce shop, so that
 	// shop's orders may reach the network (P2v; every other platform channel stays merchant-local, D-746).
 	NetworkShareWooCommerce bool `json:"network_share_woocommerce"`
+	// NetworkNoticeVersion is the shopper fraud-check notice version recorded as current (D-1686; global only): an
+	// order reaches the network only when its shopper was shown this version ("" = none recorded: nothing is shared).
+	NetworkNoticeVersion string `json:"network_notice_version"`
 	// --- adjustments
 	BlacklistPointsPerReport    int     `json:"blacklist_points_per_report"`
 	BlacklistPointsCap          int     `json:"blacklist_points_cap"`
@@ -48,6 +53,14 @@ type Settings struct {
 	LoyalMinDelivered           int     `json:"loyal_min_delivered"`
 	LoyalPoints                 int     `json:"loyal_points"`
 	NewCustomerEvidence         float64 `json:"new_customer_evidence"`
+	// --- DEVICE_REUSE (srs-2.1, beta D6, fraud-scoring §3.8; scored only where shield.device_reuse is on)
+	DeviceReuseWindowHours    int `json:"device_reuse_window_hours"`
+	DeviceReuseMinPhones      int `json:"device_reuse_min_phones"`
+	DeviceReusePointsPerPhone int `json:"device_reuse_points_per_phone"`
+	DeviceReusePointsCap      int `json:"device_reuse_points_cap"`
+	// --- calibration (fraud-scoring §9)
+	CalibrationWindowDays int `json:"calibration_window_days"`
+	CalibrationMinLabels  int `json:"calibration_min_labels"`
 	// --- decision
 	LowThreshold      int    `json:"low_threshold"`
 	HighThreshold     int    `json:"high_threshold"`
@@ -182,6 +195,7 @@ func settingsDefaults() map[string]any {
 		"min_merchants":                  2,
 		"network_participation":          true,
 		"network_share_woocommerce":      false,
+		"network_notice_version":         "",
 		"blacklist_points_per_report":    20,
 		"blacklist_points_cap":           40,
 		"blacklist_hard_rule_reports":    2,
@@ -198,6 +212,12 @@ func settingsDefaults() map[string]any {
 		"loyal_min_delivered":            3,
 		"loyal_points":                   -10,
 		"new_customer_evidence":          1,
+		"device_reuse_window_hours":      168,
+		"device_reuse_min_phones":        2,
+		"device_reuse_points_per_phone":  5,
+		"device_reuse_points_cap":        15,
+		"calibration_window_days":        90,
+		"calibration_min_labels":         400,
 		"low_threshold":                  30,
 		"high_threshold":                 70,
 		"new_customer_policy":            PolicyAuto,
@@ -258,7 +278,7 @@ func settingsDefaults() map[string]any {
 
 		"savings_return_cost_minor": 15000,
 
-		"webhook_base_url": "http://localhost:8080",
+		"webhook_base_url": devWebhookBaseURL,
 		"credentials":      map[string]any{},
 	}
 }
@@ -294,7 +314,9 @@ var settingsSchema = map[string]any{
 		"network_max_age_days":      intP(30, 3650, "Network outcomes older than this are ignored and purged."),
 		"min_merchants":             intP(2, 100, "k-threshold: other merchants' data counts only from ≥ this many distinct other merchants (privacy)."),
 		"network_participation":     map[string]any{"type": "boolean", "description": "Give-to-get: contribute outcomes to and receive signals from the Owletly network."},
-		"network_share_woocommerce": map[string]any{"type": "boolean", "description": "Your own WooCommerce shop shows the Owletly network notice to buyers, so its cash-on-delivery outcomes may be shared with the network. Orders from Shopify, Daraz, Amazon, the Meta catalog, Whop, Google and other platforms are never shared (their terms); they count in your own history only."},
+		"network_share_woocommerce": map[string]any{"type": "boolean", "description": "Your own WooCommerce shop shows the Owletly fraud-check notice to buyers (the snippet of GET /v1/shield/network-notice, in its current version), so its cash-on-delivery outcomes may be shared with the network. Orders from Shopify, Daraz, Amazon, the Meta catalog, Whop, Google and other platforms are never shared (their terms); they count in your own history only."},
+		"network_notice_version": map[string]any{"type": "string", "maxLength": 32, "pattern": "^([0-9a-z][0-9a-z.-]{0,31})?$", "x-global-only": true,
+			"description": "The shopper fraud-check notice version recorded as current (kb/legal/drafts/shopper-page-footer.md §3, D-1686): an order reaches the network only when its shopper was shown this version on Owletly's pages (or on a WooCommerce shop with network_share_woocommerce). Empty = no notice recorded: nothing is shared. Set by Owletly's team to the version the shopper pages show (GET /v1/shield/network-notice: shown_version) once that text is approved."},
 
 		"blacklist_points_per_report":    intP(0, 100, "BLACKLISTED points per verified reporting merchant."),
 		"blacklist_points_cap":           intP(0, 100, "BLACKLISTED cap."),
@@ -313,8 +335,14 @@ var settingsSchema = map[string]any{
 		"loyal_points":                   intP(-100, 0, "LOYAL_CUSTOMER points (≤ 0)."),
 		"new_customer_evidence": map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 1000,
 			"description": "A customer is new while D + R is below this."},
-		"low_threshold":  intP(1, 99, "Scores below this are auto-approved."),
-		"high_threshold": intP(2, 100, "Scores at or above this require an advance fee (must be > low_threshold)."),
+		"device_reuse_window_hours":     intP(1, 720, "DEVICE_REUSE (shield.device_reuse on): the window, in hours, in which the order's device is looked up across other phone numbers. At most 720 (the device code is kept 30 days)."),
+		"device_reuse_min_phones":       intP(2, 100, "DEVICE_REUSE applies when the order's device placed orders with at least this many other phone numbers in the window (k-threshold; ≥ 2)."),
+		"device_reuse_points_per_phone": intP(0, 100, "DEVICE_REUSE points for the first qualifying phone number and each one beyond it."),
+		"device_reuse_points_cap":       intP(0, 100, "DEVICE_REUSE cap."),
+		"calibration_window_days":       intP(7, 730, "Calibration snapshots label the cash-on-delivery orders that finished in this many trailing days."),
+		"calibration_min_labels":        intP(1, 1_000_000, "Labelled orders a calibration snapshot needs before it is ready: the evidence a change of the scoring weights needs (fraud-scoring §9)."),
+		"low_threshold":                 intP(1, 99, "Scores below this are auto-approved."),
+		"high_threshold":                intP(2, 100, "Scores at or above this require an advance fee (must be > low_threshold)."),
 		"new_customer_policy": map[string]any{"type": "string", "enum": []any{PolicyAuto, PolicyVoice, PolicyAdvance},
 			"description": "Minimum treatment for new customers (a floor; never lowers a decision)."},
 
@@ -428,6 +456,12 @@ func (s Settings) Validate() error {
 	if s.MinMerchants < 2 {
 		fes = append(fes, apperr.Field("min_merchants", "invalid", "must be ≥ 2 (privacy)"))
 	}
+	if s.DeviceReuseMinPhones < 2 {
+		fes = append(fes, apperr.Field("device_reuse_min_phones", "invalid", "must be ≥ 2"))
+	}
+	if s.DeviceReuseWindowHours < 1 || time.Duration(s.DeviceReuseWindowHours)*time.Hour > contracts.DeviceKeyRetention {
+		fes = append(fes, apperr.Field("device_reuse_window_hours", "invalid", "must be between 1 and 720 (the device code is kept 30 days)"))
+	}
 	if _, err := time.LoadLocation(s.Timezone); err != nil {
 		fes = append(fes, apperr.Field("timezone", "invalid", "unknown time zone"))
 	}
@@ -490,7 +524,24 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 		return Settings{}, apperr.Unprocessable("invalid_settings", fmt.Sprintf("shield settings are invalid for this workspace: %v", apperr.From(err).Fields))
 	}
 	cfg.Timezone = strings.TrimSpace(cfg.Timezone)
+	cfg.WebhookBaseURL = webhookBase(cfg.WebhookBaseURL, s.d.Config)
 	return cfg, nil
+}
+
+// devWebhookBaseURL is webhook_base_url's default: owletly-core on a developer's machine.
+const devWebhookBaseURL = "http://localhost:8080"
+
+// webhookBase is the origin shield's callback and shopper URLs start with (the advance page, its payment callbacks,
+// the voice gateway's result webhook): the setting, except that a prod server left at the development default uses
+// owletly-core's public API origin (config.APIBaseURL, https://api.<domain>; BUG-1511). Otherwise every result
+// webhook and every advance link of a fresh install would point at localhost inside the caller's own container.
+func webhookBase(setting string, c config.Config) string {
+	if strings.TrimRight(strings.TrimSpace(setting), "/") == devWebhookBaseURL && c.Env == config.EnvProd {
+		if u := strings.TrimRight(c.APIBaseURL(), "/"); u != "" {
+			return u
+		}
+	}
+	return setting
 }
 
 // maskedCredentials renders configured credentials with secrets masked.

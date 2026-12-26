@@ -132,6 +132,28 @@ func TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd(t *testing.T) {
 	if e, err := alpha.ReadEpoch(ctx, fresh); err != nil || e == nil || e.Mode != alpha.EpochLive || e.Version != "v0.8.0" || e.LiveAt != nil {
 		t.Fatalf("a fresh live data plane: %+v %v", e, err)
 	}
+	// born live, nothing recorded yet: shield.network_sharing is off from the start (beta plan D1, D-1686: "otherwise
+	// the flag flips to false at graduation"), written with the marker by the first migrate; a second one keeps it
+	networkOff := func() bool {
+		t.Helper()
+		var on *bool
+		if err := fresh.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+			err := tx.QueryRow(ctx, `SELECT enabled FROM platform.feature_flags WHERE key = 'shield.network_sharing' AND tenant_id IS NULL`).Scan(&on)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return on != nil && !*on
+	}
+	if !networkOff() {
+		t.Fatal("a fresh live data plane left shield.network_sharing on without a recorded shopper notice")
+	}
+	if _, err := app.Migrate(ctx, live, all.Modules(), testkit.Logger()); err != nil || !networkOff() {
+		t.Fatalf("a second live migrate: %v", err)
+	}
 	live.IntegrationsMode, live.Alpha = config.ModeSimulator, true
 	if _, err := app.Migrate(ctx, live, all.Modules(), testkit.Logger()); !errors.Is(err, alpha.ErrEpochMismatch) {
 		t.Fatalf("the simulators on a live epoch in prod: %v", err)

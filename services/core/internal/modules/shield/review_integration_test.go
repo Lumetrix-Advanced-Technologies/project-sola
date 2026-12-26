@@ -325,7 +325,7 @@ func TestReviewNetSignalsEnforcesThePrivacyFloor(t *testing.T) {
 // RLS without policies, and a second tenant sees none of the first tenant's rows.
 func TestReviewRLSCoverageAndIsolation(t *testing.T) {
 	h := newHarness(t)
-	network := map[string]bool{"network_outcomes": true, "network_orders": true, "network_blacklist": true, "hook_routes": true}
+	network := map[string]bool{"network_outcomes": true, "network_orders": true, "network_blacklist": true, "network_devices": true, "hook_routes": true}
 	type tbl struct {
 		name                   string
 		rls, forced, hasTenant bool
@@ -386,6 +386,10 @@ func TestReviewRLSCoverageAndIsolation(t *testing.T) {
 	h.orderEvent(t, good, contracts.StatusRefused, map[string]any{"refused_at": h.env.Clock.Now()})
 	testkit.Status(t, h.do(t, "POST", "/v1/shield/blacklist", map[string]any{"order_id": good.ID, "reason_code": "refused_delivery"}), 201)
 	h.settle(t)
+	// the day's calibration snapshot (beta D6) labels the refused order
+	if _, err := findShield(t, h).RunAction(h.ctx, actionCall(shield.ActCalibrate, nil, map[string]any{})); err != nil {
+		t.Fatal(err)
+	}
 
 	other := testkit.NewTenant(t, h.env.DB)
 	for _, name := range tenantTables {

@@ -289,6 +289,7 @@ type Order struct {
 	seedHold            bool   // demo seed: open order, reserve stock on confirm (transitionOpts.SeedHold)
 	courierCOD          *int64 // → delivered: what the courier collected (transitionOpts.CODCollected, BUG-1010)
 	allowNegative       bool   // a counter sale of a register selling past its stock: reserved with AllowNegative (B3)
+	trainingOptIn       bool   // the workspace was opted in to the training-data programme as the order was taken (beta D5)
 }
 
 // counterSale reports an owlERP POS counter sale (channel pos rung up as a pos sale, contracts.OrderSource.POSSaleID):

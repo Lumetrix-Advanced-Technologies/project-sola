@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { createClient } from '@owletly/sdk'
 import { OwletlyProvider } from '@owletly/sdk/react'
 import type { PublicSite } from '@owletly/sdk/modules/checkout'
+import { NETWORK_NOTICE_VERSION } from '../lib/networkNotice'
 import { SITE } from '../lib/siteCopy'
 import { AdvancePay } from './AdvancePay'
 import { loadCheckoutCopy } from './copy'
@@ -89,6 +90,8 @@ describe('the advance page’s consent, clicked through', () => {
         { kind: 'terms', version: 3 },
         { kind: 'refund', version: 2 },
       ],
+      // the fraud-check notice the page shows goes with the consent (D-1686)
+      network_notice_version: NETWORK_NOTICE_VERSION,
     })
   })
 

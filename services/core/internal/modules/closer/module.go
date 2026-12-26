@@ -113,6 +113,14 @@ func (m *Module) Manifest() module.Manifest {
 				"accounts keep working. Meta catalog sync is connect's flag connect.meta_catalog.enabled.", Default: true},
 			{Key: FlagCAPI, Description: "Send Conversions API events (Purchase, InitiateCheckout, LeadSubmitted) for orders and chats that came " +
 				"from Meta, as each workspace's capi_mode allows. Off: events are recorded as skipped.", Default: true},
+			{Key: FlagTrainingOptIn, Default: false, Description: "The training-data programme (beta D5, D-1693): the workspace owner may opt " +
+				"in (Settings → Privacy; PUT /v1/closer/training-consent, audited) to let first-party content (sandbox chats a person typed, " +
+				"orders taken on Owletly's own pages, listing drafts of products kept in Owletly) improve Owletly's own models, de-identified, " +
+				"through the ops-only export. Off: nothing is consented or exported, whatever the owner chose. Platform data never is (D-746)."},
+			{Key: FlagLLMVariant, Default: false, Description: "Owletly's own model (beta D5, D-1693): the workspace's AI replies ask owletly-brain " +
+				"for the own adapter (variant own) instead of the base model. The brain uses it only while the committed scorecards show it beats " +
+				"the current path (GET /v1/info deployment.own_model.gate); otherwise, or when no adapter is served, the base model answers and " +
+				"the reply says why. Needs llm_enabled; off: the base model."},
 			{Key: FlagPastedTokenFallback, Default: false, Description: "Operator-only developer fallback (beta plan A6): in live mode, let a workspace " +
 				"send with a pasted page / WhatsApp token from closer's settings when the conversation's account has no one-click asset. " +
 				"Off (default): such sends are refused (pasted_token_refused) and the owner connects the account with one click. Health lists " +
@@ -123,8 +131,8 @@ func (m *Module) Manifest() module.Manifest {
 		Consumes:     consumedEvents(),
 		Integrations: []string{"channel.messenger", "channel.instagram", "channel.whatsapp", "channel.meta_connect", "ads.meta", "brain.owletly-brain"},
 		Metrics: []string{"closer_messages_total", "closer_agent_turns_total", "closer_handoffs_total", "closer_webhooks_total",
-			"closer_brain_fallback_total", "closer_guardrail_rejections_total", "closer_broadcast_messages_total", "closer_orders_total",
-			"closer_agent_turn_seconds"},
+			"closer_brain_fallback_total", "closer_guardrail_rejections_total", "closer_llm_variant_replies_total",
+			"closer_broadcast_messages_total", "closer_orders_total", "closer_agent_turn_seconds"},
 	}
 }
 
@@ -150,6 +158,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.MetaChannels](d.Ports, ModuleID, contracts.MetaChannels(m.svc))
 	ports.ProvideAs[contracts.MetaSealedSecrets](d.Ports, ModuleID, metaSealed{s: m.svc})
 	ports.ProvideAs[contracts.MetaPrivacy](d.Ports, ModuleID, metaPrivacy{s: m.svc})
+	ports.ProvideAs[contracts.TrainingPolicy](d.Ports, ModuleID, trainingPort{s: m.svc})
+	ports.ProvideAs[contracts.ConversationTrainingSource](d.Ports, ModuleID, trainingPort{s: m.svc})
 	return nil
 }
 

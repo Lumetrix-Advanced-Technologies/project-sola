@@ -179,6 +179,8 @@ def test_reply_grounded_llm_output_is_returned(make_client) -> None:
         "model": "fake-model-1",
         "fallback_reason": None,
         "guardrail_violations": [],
+        "variant": "base",
+        "variant_fallback_reason": None,
     }
 
 

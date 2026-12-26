@@ -20,6 +20,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/events"
@@ -180,6 +181,17 @@ type LiveGater interface {
 // any workspace would stay); dryRun counts only. It returns counts per kind of row.
 type AlphaPurger interface {
 	PurgeAlpha(ctx context.Context, dryRun bool) (map[string]int64, error)
+}
+
+// LiveEpochStarter brings a module's PLATFORM-WIDE state into the live epoch (optional capability; ADR-0026 §1): it
+// runs once, the moment a database becomes live — the first migrate of a fresh data plane born live (app.Migrate, in
+// the transaction that writes the epoch marker, on the owner connection, before any module is initialised) and a
+// completed in-place graduation (`owletly alpha graduate --confirm`, in the transaction of the run-once marker). It
+// must work from tx alone (no Deps) and be idempotent. It returns counts per kind of change, which graduation reports
+// and audits. Example: shield switches shield.network_sharing off unless the shopper notice the pages show is recorded
+// as current (D-1686).
+type LiveEpochStarter interface {
+	StartLiveEpoch(ctx context.Context, tx pgx.Tx) (map[string]int64, error)
 }
 
 // ActionCall is one invocation of a manifest action.
