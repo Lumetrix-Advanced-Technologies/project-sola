@@ -35,11 +35,14 @@ import (
 //
 //	golock.sh test ./internal/modules/all -run TestSeedData -update
 func TestSeedData(t *testing.T) {
+	// the window of masked timestamps opens before the database is built: the migrations stamp applied_at (and their
+	// own rows) while NewDB runs, which on a slow CI runner is more than the dump's one-second margin before the seed
+	// (the snapshot tool's own fix, 2026-12-27)
+	start := time.Now()
 	database := testkit.NewDB(t, Modules()...)
 	d := testkit.NewDeps(t, database)
 	testkit.InitModules(t, d)
 	ctx := context.Background()
-	start := time.Now()
 	_, err := d.Platform.Tenancy.CreateTenant(ctx, tenancy.NewTenant{ID: seedDataTenant, Slug: seed.DemoTenantSlug,
 		Name: seed.DemoTenantName, Country: "BD", Currency: "BDT", Timezone: "Asia/Dhaka", Locale: "bn-BD", Plan: "demo"})
 	must.NoErr(t, err)
