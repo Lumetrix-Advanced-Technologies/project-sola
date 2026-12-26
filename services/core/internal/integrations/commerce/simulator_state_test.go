@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // With a state directory, a restarted simulator (a new process) finds the orders, the published listings with their
@@ -27,30 +28,22 @@ func TestSimulatorStateSurvivesRestart(t *testing.T) {
 	q := int64(9)
 	l, err := p.UpsertListing(ctx, ListingInput{Ref: "tmpl-1", Title: "Eid Panjabi", Variants: []VariantInput{{Ref: "v-1", SKU: "PJ-M",
 		Price: money.BDT(245000), Quantity: &q}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	vid := l.Variants[0].ExternalID
 	ctl, _ := AsSimControl(p)
 	o, err := ctl.SimulateOrder(ctx, SimOrderSpec{Lines: []SimOrderLine{{ExternalVariantID: vid, Quantity: 2}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := ctl.SimulateOrderStatus(ctx, o.ExternalID, OrderDelivered); err != nil {
 		t.Fatal(err)
 	}
 	po, err := ctl.SimulatePayout(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	page, err := p.ListOrders(ctx, OrderQuery{})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("orders %d %v", len(page.Items), err)
 	}
 	cursor := page.Next
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Close())
 	if _, err := os.Stat(filepath.Join(dir, PlatformDaraz, g.AccountID+".json")); err != nil {
 		t.Fatalf("account not saved: %v", err)
 	}
@@ -59,17 +52,13 @@ func TestSimulatorStateSurvivesRestart(t *testing.T) {
 	s2 := NewSimulator(cfg, SimOptions{StateDir: dir})
 	defer s2.Close()
 	p2, err := s2.Provider(PlatformDaraz, Config{Grant: g})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := p2.GetOrder(ctx, o.ExternalID)
 	if err != nil || got.Status != OrderDelivered || got.Total != o.Total || len(got.Lines) != 1 || got.Lines[0].UnitPrice != money.BDT(245000) {
 		t.Fatalf("order after restart %+v %v", got, err)
 	}
 	ll, err := p2.ListListings(ctx, ListingQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	found := false
 	for _, x := range ll.Items {
 		for _, v := range x.Variants {
@@ -124,24 +113,18 @@ func TestSimulatorReconnectConsent(t *testing.T) {
 	for _, other := range []bool{false, true} {
 		state, _ := NewState()
 		u, err := auth.AuthorizeURL(AuthRequest{State: state, RedirectURI: redirect, ShopDomain: g.ShopDomain, Account: g.AccountID})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		pu, _ := url.Parse(u)
 		view, err := s.ConsentPage(pu.Query(), "")
 		if err != nil || view.Account != g.AccountID {
 			t.Fatalf("view %+v %v", view, err)
 		}
 		next, err := s.Approve(ConsentDecision{View: view, Allow: true, OtherAccount: other})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		nu, _ := url.Parse(next)
 		ng, err := auth.Exchange(context.Background(), Callback{Code: nu.Query().Get("code"), State: state, RedirectURI: redirect,
 			ShopDomain: nu.Query().Get("shop")})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if same := ng.AccountID == g.AccountID; same == other {
 			t.Fatalf("other=%v: account %s (was %s)", other, ng.AccountID, g.AccountID)
 		}
@@ -162,18 +145,12 @@ func TestSimulatorConsentPageWritesTheNameAsDecided(t *testing.T) {
 	redirect := "http://localhost:5173/public/v1/connect/oauth/callback"
 	state, _ := NewState()
 	u, err := auth.AuthorizeURL(AuthRequest{State: state, RedirectURI: redirect, ShopDomain: g.ShopDomain, Account: g.AccountID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pu, _ := url.Parse(u)
 	view, err := s.ConsentPage(pu.Query(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var page strings.Builder
-	if err := RenderConsent(&page, view, "/public/v1/connect/sim/consent"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, RenderConsent(&page, view, "/public/v1/connect/sim/consent"))
 	html := page.String()
 	for _, want := range []string{"<title>TEST · Connect Shopify to Owletly</title>", "<h1>Connect Shopify to Owletly</h1>",
 		"Owletly connect is asking", "(Owletly refuses it)"} {
@@ -200,9 +177,7 @@ func TestSimulatorProcessesShareState(t *testing.T) {
 	g, cp := connectSim(t, cli, PlatformShopify)
 	ctx := context.Background()
 	sp, err := server.Provider(PlatformShopify, Config{Grant: g})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	before, err := sp.ListListings(ctx, ListingQuery{}) // the server touches the account first (seeded catalog)
 	if err != nil || len(before.Items) != 4 {
 		t.Fatalf("seeded listings %d %v", len(before.Items), err)
@@ -210,14 +185,10 @@ func TestSimulatorProcessesShareState(t *testing.T) {
 	q := int64(5)
 	l, err := cp.UpsertListing(ctx, ListingInput{Ref: "seed-1", Title: "Seeded Panjabi", Variants: []VariantInput{{Ref: "sv-1", SKU: "SD-1",
 		Price: money.BDT(245000), Quantity: &q}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	vid := l.Variants[0].ExternalID
 	o, err := AsSimControlMust(t, cp).SimulateOrder(ctx, SimOrderSpec{Lines: []SimOrderLine{{ExternalVariantID: vid, Quantity: 1}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// no Flush, no Close in the CLI: the server finds the order and the published variant with its price
 	got, err := sp.GetOrder(ctx, o.ExternalID)
 	if err != nil || got.Lines[0].UnitPrice != money.BDT(245000) {
@@ -237,9 +208,8 @@ func TestSimulatorProcessesShareState(t *testing.T) {
 	third := NewSimulator(cfg, SimOptions{StateDir: dir})
 	defer third.Close()
 	tp, _ := third.Provider(PlatformShopify, Config{Grant: g})
-	if _, err := tp.GetOrder(ctx, o.ExternalID); err != nil {
-		t.Fatalf("restart lost the CLI's order: %v", err)
-	}
+	_, err = tp.GetOrder(ctx, o.ExternalID)
+	must.NoErr(t, err, "restart lost the CLI's order")
 }
 
 // BUG-0997: alpha graduation empties the state directory (platform/alpha clearDir) while owletly-core runs. A process
@@ -262,9 +232,7 @@ func TestSimulatorProcessesAfterAPurge(t *testing.T) {
 	vid := ll.Items[0].Variants[0].ExternalID
 	line := SimOrderSpec{Lines: []SimOrderLine{{ExternalVariantID: vid, Quantity: 1}}}
 	old, err := AsSimControlMust(t, sp).SimulateOrder(ctx, line)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	page, err := sp.ListOrders(ctx, OrderQuery{})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("orders before the purge %d %v", len(page.Items), err)
@@ -272,13 +240,9 @@ func TestSimulatorProcessesAfterAPurge(t *testing.T) {
 	cursor := page.Next
 
 	entries, err := os.ReadDir(dir) // the purge: everything inside the directory, the lock file and the epoch too
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, e := range entries {
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.RemoveAll(filepath.Join(dir, e.Name())))
 	}
 	clk.Advance(time.Minute)
 	// the running process takes it as a purge: the account starts afresh from its seeded catalog, and its old copy (the
@@ -292,9 +256,7 @@ func TestSimulatorProcessesAfterAPurge(t *testing.T) {
 	cli := NewSimulator(cfg, SimOptions{StateDir: dir}) // started after the purge
 	defer cli.Close()
 	cp, err := cli.Provider(PlatformShopify, Config{Grant: g})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	const each = 15
 	var wg sync.WaitGroup
 	for range each {

@@ -95,6 +95,15 @@ func MustNew(tenantID uuid.UUID, typ, subject string, data any) Event {
 	return e
 }
 
+// Publish writes a new event (New) to the outbox in the caller's transaction: a module's own publish.
+func Publish(ctx context.Context, bus Bus, tx pgx.Tx, tenantID uuid.UUID, typ, subject string, data any) error {
+	e, err := New(tenantID, typ, subject, data)
+	if err != nil {
+		return err
+	}
+	return bus.PublishTx(ctx, tx, e)
+}
+
 // Subscription binds a handler to event types. Types may end with ".*"
 // (one token) or ".>" (any suffix), NATS-style: "sales.order.*".
 type Subscription struct {

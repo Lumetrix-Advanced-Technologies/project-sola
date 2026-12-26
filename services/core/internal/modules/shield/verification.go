@@ -674,7 +674,13 @@ func (s *service) abortOnCancel(ctx context.Context, tenantID, orderID uuid.UUID
 	if err != nil || cancelParcel == nil {
 		return err
 	}
-	if _, cerr := s.cancelShipment(ctx, tenantID, cancelParcel.ID, "order cancelled"); cerr != nil {
+	var cerr error
+	if bookingUnknown(*cancelParcel) { // its parcel may exist: the courier's lookup tells (BUG-1565)
+		cerr = s.closeUnknownBooking(ctx, tenantID, cfg, *cancelParcel, "order cancelled")
+	} else {
+		_, cerr = s.cancelShipment(ctx, tenantID, cancelParcel.ID, "order cancelled")
+	}
+	if cerr != nil {
 		s.d.Log.Warn("shield: could not cancel the parcel of a cancelled order", "order", orderID, "err", cerr)
 	}
 	return nil

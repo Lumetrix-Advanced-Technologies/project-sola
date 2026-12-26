@@ -1,6 +1,7 @@
 import { parseMoneyInput } from '@owletly/ui'
 import type { CampaignDetail, CampaignInput, CampaignKind, CampaignPatch, Eligibility, PlaySettings, Prize, PrizeInput, PrizePatch, PrizeType, Theme } from '@owletly/sdk/modules/play'
-import { fromDhakaLocalInput, minorToInput, toDhakaLocalInput } from './format'
+import { minorToInput } from './format'
+import { fromDhakaLocalInput, toDhakaLocalInput } from '../../../lib/zone'
 import type { OddsPrize } from './odds'
 
 /**

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ChevronDown, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Send, Trash2 } from 'lucide-react'
+import { useNavigate, useParams } from 'react-router'
+import { ChevronDown, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Send, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { developer, developerKeys, type DeliveryStatus, type EndpointWithSecret, type WebhookDelivery, type WebhookEndpoint } from '@owletly/sdk/modules/developer'
@@ -19,6 +19,7 @@ import {
   JsonViewer,
   KeyValue,
   Menu,
+  SectionCard,
   SkeletonText,
   StatusPill,
   Switch,
@@ -34,6 +35,7 @@ import { NO_PERMISSION, useDeveloperAccess } from '../lib/access'
 import { problemMessage, ProblemNotice } from '../lib/problem'
 import { useDeliveries, useEndpoint, useEventTypes, useIntegrationsMode } from '../lib/queries'
 import { TRIGGER_LABEL, deliveryLabel, endpointState, responseText, splitUrl } from '../lib/webhooks'
+import { BackLink } from '../../../shell/AreaFrame'
 
 const FILTERS: [DeliveryStatus | '', string][] = [
   ['', 'All'],
@@ -48,10 +50,7 @@ export function Component() {
   const { endpointId = '' } = useParams()
   const q = useEndpoint(endpointId)
   const back = (
-    <Link to="/developer/webhooks" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-4" aria-hidden="true" />
-      Webhooks
-    </Link>
+    <BackLink to="/developer/webhooks" look="record">Webhooks</BackLink>
   )
   if (q.isError)
     return (
@@ -181,39 +180,37 @@ function EndpointView({ endpoint: e, back }: { endpoint: WebhookEndpoint; back: 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <DeliveryLog endpoint={e} canManage={can} />
         <aside className="flex min-w-0 flex-col gap-4" aria-label="Endpoint details">
-          <Card>
-            <CardBody className="flex flex-col gap-3 pt-5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p id="ep-on" className="text-sm font-medium text-fg">
-                    Sending
-                  </p>
-                  <p id="ep-on-help" className="text-xs text-fg-subtle">
-                    {e.status === 'active' ? 'New events go to this endpoint.' : 'Off: nothing is sent.'}
-                  </p>
-                </div>
-                <Switch
-                  checked={e.status === 'active'}
-                  onCheckedChange={(v) => toggle.mutate(v)}
-                  disabled={!can || toggle.isPending || e.disabled_reason === 'ops'}
-                  aria-label="Send events to this endpoint"
-                  aria-describedby="ep-on-help"
-                  tone="product"
-                />
+          <SectionCard bodyClassName="flex flex-col gap-3 pt-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p id="ep-on" className="text-sm font-medium text-fg">
+                  Sending
+                </p>
+                <p id="ep-on-help" className="text-xs text-fg-subtle">
+                  {e.status === 'active' ? 'New events go to this endpoint.' : 'Off: nothing is sent.'}
+                </p>
               </div>
-              <KeyValue
-                items={[
-                  { label: 'Address', value: <span className="break-all">{host}{rest}</span>, mono: true, copy: e.url },
-                  { label: 'Signing secret', value: e.secret_hint, mono: true },
-                  { label: 'Last delivered', value: e.last_success_at ? <DateTime value={e.last_success_at} format="relative" /> : 'Never' },
-                  { label: 'Last failure', value: e.last_failure_at ? <DateTime value={e.last_failure_at} format="relative" /> : 'None' },
-                  ...(e.consecutive_failures ? [{ label: 'Failures in a row', value: e.consecutive_failures }] : []),
-                  { label: 'Created', value: <DateTime value={e.created_at} format="date" /> },
-                ]}
+              <Switch
+                checked={e.status === 'active'}
+                onCheckedChange={(v) => toggle.mutate(v)}
+                disabled={!can || toggle.isPending || e.disabled_reason === 'ops'}
+                aria-label="Send events to this endpoint"
+                aria-describedby="ep-on-help"
+                tone="product"
               />
-              {e.last_error ? <p className="rounded-md bg-surface-2 px-3 py-2 font-mono text-xs text-fg-muted">{e.last_error}</p> : null}
-            </CardBody>
-          </Card>
+            </div>
+            <KeyValue
+              items={[
+                { label: 'Address', value: <span className="break-all">{host}{rest}</span>, mono: true, copy: e.url },
+                { label: 'Signing secret', value: e.secret_hint, mono: true },
+                { label: 'Last delivered', value: e.last_success_at ? <DateTime value={e.last_success_at} format="relative" /> : 'Never' },
+                { label: 'Last failure', value: e.last_failure_at ? <DateTime value={e.last_failure_at} format="relative" /> : 'None' },
+                ...(e.consecutive_failures ? [{ label: 'Failures in a row', value: e.consecutive_failures }] : []),
+                { label: 'Created', value: <DateTime value={e.created_at} format="date" /> },
+              ]}
+            />
+            {e.last_error ? <p className="rounded-md bg-surface-2 px-3 py-2 font-mono text-xs text-fg-muted">{e.last_error}</p> : null}
+          </SectionCard>
           <Card>
             <CardHeader title="Events" description={`${e.event_types.length} chosen`} actions={can ? <Button size="sm" variant="ghost" icon={<Pencil />} onClick={() => setDialog('edit')}>Change</Button> : undefined} />
             <CardBody className="pt-0">

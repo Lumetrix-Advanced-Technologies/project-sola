@@ -15,6 +15,34 @@ import (
 
 func i64(v int64) *int64 { return &v }
 func iv(v int) *int      { return &v }
+
+// randomPolicy draws a policy of code in one of modes, with a maximum and a daily amount each set half the time, and
+// a daily count half the time.
+func randomPolicy(r *rand.Rand, code string, modes []string) pilot.Policy {
+	opt := func(v int64) *int64 {
+		if r.IntN(2) == 0 {
+			return nil
+		}
+		return &v
+	}
+	p := pilot.Policy{Action: code, Mode: modes[r.IntN(len(modes))], Currency: "BDT",
+		MaxAmountMinor: opt(r.Int64N(1_000_000) + 1), DailyAmountMinor: opt(r.Int64N(5_000_000) + 1)}
+	if r.IntN(2) == 0 {
+		n := r.IntN(20) + 1
+		p.DailyCount = &n
+	}
+	return p
+}
+
+// randomUse draws a proposal's amount (up to Tk 12,000; none one time in ten) and the workspace's usage of the day.
+func randomUse(r *rand.Rand) (*money.Amount, pilot.Usage) {
+	amount := bdt(r.Int64N(1_200_000) + 1)
+	if r.IntN(10) == 0 {
+		amount = nil
+	}
+	return amount, pilot.Usage{Count: r.IntN(25), AmountMinor: r.Int64N(5_000_000)}
+}
+
 func bdt(v int64) *money.Amount {
 	a := money.New(v, "BDT")
 	return &a
@@ -380,30 +408,12 @@ func TestBranchNeverLooserThanTheWorkspace(t *testing.T) {
 	rank := map[string]int{pilot.OutcomeOff: 0, pilot.OutcomeRefused: 0, pilot.OutcomeSuggest: 0, pilot.OutcomeApprove: 1, pilot.OutcomeAct: 2}
 	modes := map[string]int{pilot.ModeOff: 0, pilot.ModeDryRun: 1, pilot.ModeSuggest: 2, pilot.ModeApprove: 3, pilot.ModeAct: 4}
 	executes := map[string]bool{pilot.OutcomeApprove: true, pilot.OutcomeAct: true} // past a workspace limit: never asked, never done
-	opt := func(v int64) *int64 {
-		if r.IntN(2) == 0 {
-			return nil
-		}
-		return &v
-	}
-	random := func() pilot.Policy {
-		p := pilot.Policy{Action: confirm.Code, Mode: pilot.Modes[r.IntN(len(pilot.Modes))], Currency: "BDT",
-			MaxAmountMinor: opt(r.Int64N(1_000_000) + 1), DailyAmountMinor: opt(r.Int64N(5_000_000) + 1)}
-		if r.IntN(2) == 0 {
-			n := r.IntN(20) + 1
-			p.DailyCount = &n
-		}
-		return p
-	}
+	random := func() pilot.Policy { return randomPolicy(r, confirm.Code, pilot.Modes) }
 	for i := 0; i < 20000; i++ {
 		ws, own := random(), random()
 		own.BranchID = &ctg
 		pol := pilot.ResolvePolicy([]pilot.Policy{own, ws}, confirm.Code, &ctg, "BDT")
-		amount := bdt(r.Int64N(1_200_000) + 1)
-		if r.IntN(10) == 0 {
-			amount = nil
-		}
-		u := pilot.Usage{Count: r.IntN(25), AmountMinor: r.Int64N(5_000_000)}
+		amount, u := randomUse(r)
 		env := pilot.Env{Loc: clock.Dhaka, ActEntitled: true, Usage: u, BranchUsage: pilot.Usage{Count: r.IntN(u.Count + 1)}}
 		now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
 		got, alone := pol.Decide(confirm, amount, now, env), ws.Decide(confirm, amount, now, env)
@@ -425,19 +435,8 @@ func TestDryRunRehearsesWhatItWillDo(t *testing.T) {
 	ctg := uuid.New()
 	codes := []string{"sales.order.confirm", "shield.advance.record_refund"}
 	modes := []string{pilot.ModeOff, pilot.ModeDryRun, pilot.ModeDryRun, pilot.ModeSuggest, pilot.ModeApprove, pilot.ModeAct}
-	opt := func(v int64) *int64 {
-		if r.IntN(2) == 0 {
-			return nil
-		}
-		return &v
-	}
 	random := func(code string) pilot.Policy {
-		p := pilot.Policy{Action: code, Mode: modes[r.IntN(len(modes))], Currency: "BDT",
-			MaxAmountMinor: opt(r.Int64N(1_000_000) + 1), DailyAmountMinor: opt(r.Int64N(5_000_000) + 1)}
-		if r.IntN(2) == 0 {
-			n := r.IntN(20) + 1
-			p.DailyCount = &n
-		}
+		p := randomPolicy(r, code, modes)
 		if r.IntN(3) == 0 {
 			p.QuietHours = &pilot.QuietHours{Start: "22:00", End: "08:00"}
 		}
@@ -468,11 +467,7 @@ func TestDryRunRehearsesWhatItWillDo(t *testing.T) {
 		for j, row := range rows {
 			after[j] = graduate(row)
 		}
-		amount := bdt(r.Int64N(1_200_000) + 1)
-		if r.IntN(10) == 0 {
-			amount = nil
-		}
-		u := pilot.Usage{Count: r.IntN(25), AmountMinor: r.Int64N(5_000_000)}
+		amount, u := randomUse(r)
 		env := pilot.Env{Loc: clock.Dhaka, ActEntitled: r.IntN(4) > 0, Usage: u, BranchUsage: pilot.Usage{Count: r.IntN(u.Count + 1)}}
 		now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC).Add(time.Duration(r.Int64N(int64(48 * time.Hour))))
 		got := pol.Decide(a, amount, now, env)

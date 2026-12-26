@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Unit tests of the founders' answers of 2026-12-11 (Q-T1 to Q-T7, D-1130 to D-1136): the approved catalogue with its
@@ -177,9 +178,7 @@ func TestTierItemsPriceEntitleAndSeat(t *testing.T) {
 	codes := []string{tierItemCode("keeper_pro"), tierItemCode("erp_pro"), tierItemCode("extra_seat")}
 	qty := map[string]int{tierItemCode("extra_seat"): 2}
 	q, det, err := cfg.tierQuoteFor(sub, codes, qty, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q.PriceMinor != 299_000+249_000+2*19_000 || det.Seats != 12 {
 		t.Fatalf("price %d seats %d", q.PriceMinor, det.Seats)
 	}
@@ -272,9 +271,7 @@ func TestCatalogueViewsCarryTokenRules(t *testing.T) {
 		var v CatalogView
 		v.withTokens(tc)
 		raw, err := json.Marshal(v.Token)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if s := string(raw); !strings.Contains(s, `"plan_rollover":{"enabled":true,"cap_months":1}`) || !strings.Contains(s, `"pack_refund_business_days":3`) {
 			t.Fatalf("%s: the public token object %s", cur, s)
 		}
@@ -339,9 +336,7 @@ func TestTierEntitlementsCountPOSOutlets(t *testing.T) {
 func TestTierQuoteLimitsMatchEntitlements(t *testing.T) {
 	p, cat := defaultPricing(t), defaultCatalog(t)
 	q, _, err := p.quoteTiers(cat, TierQuoteInput{Tiers: []string{"erp_pro"}, Currency: "BDT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, has := q.Limits[limitPOSOutletsIncluded]; has || q.Limits[LimitPOSOutlets] != 1 || q.Limits[LimitLocations] != 3 {
 		t.Fatalf("ERP Pro's quote limits %v, want pos_outlets 1 and locations 3", q.Limits)
 	}
@@ -356,9 +351,7 @@ func TestTierQuoteLimitsMatchEntitlements(t *testing.T) {
 		want    int64
 	}{{[]string{"erp_pro", "pos_outlet"}, 3, 4}, {[]string{"erp", "pos_outlet"}, 2, 2}, {[]string{"erp", "pos_outlet"}, 0, 1}} {
 		q, _, err := p.quoteTiers(cat, TierQuoteInput{Tiers: c.tiers, Currency: "BDT", Outlets: c.outlets})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		codes := []string{}
 		for _, l := range q.Lines {
 			codes = append(codes, tierItemCode(l.Code))

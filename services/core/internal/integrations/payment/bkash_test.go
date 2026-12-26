@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The bKash payment adapter wraps the wallet kind's tokenized-checkout client (no HTTP code of its own). These
@@ -153,16 +154,14 @@ func newBkashEnv(t *testing.T) (*fakeBkash, Provider) {
 	f := &fakeBkash{status: "Initiated", refund: "Completed"}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	factory, ok := Lookup(NameBkash)
+	factory, ok := Adapters.Lookup(NameBkash)
 	if !ok {
 		t.Fatal("bkash adapter not registered")
 	}
 	p, err := factory(ikit.Config{Name: NameBkash, HTTP: srv.Client(), Clock: clock.NewFixed(time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)),
 		Credentials: map[string]string{CredAppKey: "app-key-1", CredAppSecret: "app-secret-1", CredUsername: "sandboxTokenizedUser02",
 			CredPassword: "pw-1", CredBaseURL: srv.URL}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return f, p
 }
 
@@ -173,7 +172,7 @@ func bkashPayReq(t *testing.T, ref string) PaymentRequest {
 }
 
 func TestBkashConstruction(t *testing.T) {
-	f, _ := Lookup(NameBkash)
+	f, _ := Adapters.Lookup(NameBkash)
 	full := map[string]string{CredAppKey: "k", CredAppSecret: "s", CredUsername: "u", CredPassword: "p"}
 	with := func(extra map[string]string) map[string]string {
 		m := map[string]string{}
@@ -215,9 +214,7 @@ func TestBkashPaymentFlow(t *testing.T) {
 	f, p := newBkashEnv(t)
 	req := bkashPayReq(t, "order-1")
 	a, err := p.CreatePayment(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.ID != "TR0011abc" || a.Status != StatusRequiresAction || a.NextAction.Type != NextActionRedirect ||
 		a.NextAction.URL != "https://sandbox.payment.bkash.com/?paymentId=TR0011abc" || a.Amount != money.New(49900, "BDT") ||
 		a.Mode != ModeTest || a.Reference != "order-1" || a.Metadata[MetaTenant] != tenantA.String() {
@@ -315,9 +312,7 @@ func TestBkashForgedCallbackIsPulledNotTrusted(t *testing.T) {
 		return 200, map[string]any{"statusCode": "2056", "statusMessage": "Invalid Payment State"}
 	}
 	got, err := p.Capture(ctx, CaptureRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, "order-9", 1, "execute")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.Status == StatusCaptured || got.AmountCaptured.Minor != 0 || got.Status != StatusRequiresAction {
 		t.Fatalf("forged callback captured money: %+v", got)
 	}
@@ -494,13 +489,11 @@ func TestBkashRefundAnswerLostIsHandedOver(t *testing.T) {
 			}
 			return http.DefaultTransport.RoundTrip(r)
 		})
-		factory, _ := Lookup(NameBkash)
+		factory, _ := Adapters.Lookup(NameBkash)
 		p, err := factory(ikit.Config{Name: NameBkash, HTTP: &http.Client{Transport: rt}, Clock: clock.NewFixed(time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)),
 			Credentials: map[string]string{CredAppKey: "app-key-refused", CredAppSecret: "app-secret-1", CredUsername: "sandboxTokenizedUser02",
 				CredPassword: "pw-1", CredBaseURL: srv.URL}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if _, err := p.Refund(context.Background(), req); !IsRetryable(err) || f.refundsExecuted() != 0 {
 			t.Fatalf("a refund call that was refused: %v (executed %d)", err, f.refundsExecuted())
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/checkout"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // zoneWorkspace is identity's contracts.Workspace for a workspace in a time zone (a Bangladesh pack otherwise).
@@ -40,7 +41,7 @@ func TestStatsCountWorkspaceDays(t *testing.T) {
 		{"", "Asia/Dhaka", "2026-11-18", "2026-11-17"},
 	} {
 		ports.Replace[contracts.Workspace](h.env.Deps.Ports, zoneWorkspace{tz: c.tz})
-		st := mustJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7", nil), 200)
+		st := testkit.StatusJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7", nil), 200)
 		last, before := st.Daily[len(st.Daily)-1], st.Daily[len(st.Daily)-2]
 		if st.Timezone != c.zone || st.To != c.today || last.Key != c.today || last.Issued != 1 || before.Key != c.yesterday || before.Issued != 0 {
 			t.Fatalf("%q: zone %q to %s, last %+v, before %+v", c.tz, st.Timezone, st.To, last, before)

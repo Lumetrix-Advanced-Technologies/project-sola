@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeTrainingPolicy is closer's TrainingPolicy (the workspace's opt-in).
@@ -38,9 +39,7 @@ func TestOrderTrainingProvenanceAndConsent(t *testing.T) {
 			Customer:        contracts.Customer{Name: "Nusrat Jahan", Phone: "+8801552000104"},
 			ShippingAddress: contracts.Address{Line1: "House 12, Road 7", District: "Dhaka"},
 			Lines:           []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1)}}, Submit: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return o.ID
 	}
 	imported := func(platform, ext string) uuid.UUID {
@@ -48,9 +47,7 @@ func TestOrderTrainingProvenanceAndConsent(t *testing.T) {
 		in := importInput(uuid.New(), ext, contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(240000)})
 		in.Source.Platform = platform
 		res, err := orders.ImportOrder(ctx, h.env.Tenant, in)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return res.Order.ID
 	}
 	webBefore := create(contracts.ChannelWeb)
@@ -61,7 +58,7 @@ func TestOrderTrainingProvenanceAndConsent(t *testing.T) {
 
 	want := map[uuid.UUID]string{webBefore: "owletly/withheld", web: "owletly/granted", pos: "owletly/granted",
 		messenger: "meta/never", daraz: "daraz/never", shopify: "shopify/never"}
-	if err := h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
 		for id, w := range want {
 			var got string
 			if err := tx.QueryRow(ctx, `SELECT provenance || '/' || training_consent FROM sales.orders WHERE id = $1`, id).Scan(&got); err != nil {
@@ -72,9 +69,7 @@ func TestOrderTrainingProvenanceAndConsent(t *testing.T) {
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	// the database refuses consent on a platform order
 	err := h.env.DB.InTenantTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE sales.orders SET training_consent = 'granted' WHERE id = $1`, shopify)
@@ -88,9 +83,7 @@ func TestOrderTrainingProvenanceAndConsent(t *testing.T) {
 	now := h.env.Clock.Now()
 	q := contracts.TrainingQuery{Since: now.Add(-24 * time.Hour), Until: now.Add(24 * time.Hour), Limit: 1000}
 	recs, err := src.TrainingRecords(ctx, h.env.Tenant, q)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got := map[uuid.UUID]bool{}
 	for _, r := range recs {
 		got[r.ID] = true

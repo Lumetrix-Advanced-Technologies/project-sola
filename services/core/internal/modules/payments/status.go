@@ -26,6 +26,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
@@ -176,12 +177,7 @@ func putLiveRailsTx(ctx context.Context, tx pgx.Tx, rails map[string]LiveRail, a
 func (m *Module) LiveRails(ctx context.Context) ([]LiveRail, error) { return m.svc.LiveRails(ctx) }
 
 func (s *service) LiveRails(ctx context.Context) ([]LiveRail, error) {
-	var rails map[string]LiveRail
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		rails, err = liveRailsTx(ctx, tx, false)
-		return err
-	})
+	rails, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) (map[string]LiveRail, error) { return liveRailsTx(ctx, tx, false) })
 	if err != nil {
 		return nil, err
 	}

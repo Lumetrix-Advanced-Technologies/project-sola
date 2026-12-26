@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { Eye, EyeOff, Info, MailCheck, TriangleAlert } from 'lucide-react'
 import { ProblemError, describeError, identity, identityKeys, needsEmailVerification, signupWaitlisted, type SignupInfo } from '@owletly/sdk'
 import { useAuthStore, useOwletlyMutation, useOwletlyQuery, useSession } from '@owletly/sdk/react'
-import { AuthLayout, Button, Checkbox, Field, IconButton, Input, OwlLoader, Select, buttonClass } from '@owletly/ui'
+import { AuthLayout, Button, Checkbox, Field, IconButton, Input, OwlLoader, Select, TextField, buttonClass } from '@owletly/ui'
 import { SUPPORT_EMAIL, siteOrigin } from '../app/alpha'
 import { RecoveryAlert, recoveryMessage } from './ForgotPage'
 
@@ -12,7 +12,7 @@ export const termsUrl = (hostname?: string) => `${siteOrigin(hostname)}/legal/te
 export const privacyUrl = (hostname?: string) => `${siteOrigin(hostname)}/legal/privacy`
 
 /** The option that is not a country: the person's country is not open yet, so the waiting list takes over. */
-export const OTHER_COUNTRY = 'OTHER'
+const OTHER_COUNTRY = 'OTHER'
 
 /** A workspace slug suggested from the business name: lowercase letters, digits and dashes, 2-63 characters. */
 export function slugify(name: string): string {
@@ -30,8 +30,8 @@ export function slugInput(raw: string): string {
     .slice(0, 63)
 }
 
-/** What a refused sign-up means for the person (exported for the tests). */
-export interface SignupProblem {
+/** What a refused sign-up means for the person. */
+interface SignupProblem {
   /** The line above the button (null when every refusal is said under a field). */
   message: ReactNode
   /** Refusals that belong under a field, by field name. */
@@ -164,9 +164,7 @@ function Waitlist({ email: initial, tenantName, name, country, reason }: { email
         Leave your email and we will tell you the moment you can sign up.
       </p>
       <p lang="bn" className="font-bengali text-sm text-fg-muted">আপনার ইমেইল রেখে যান; দরজা খুললেই আমরা জানাব।</p>
-      <Field label="Work email" required>
-        <Input type="email" size="lg" autoComplete="username" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-      </Field>
+      <TextField label="Work email" required type="email" size="lg" autoComplete="username" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
       {message ? <RecoveryAlert>{message}</RecoveryAlert> : null}
       <Button type="submit" variant="primary" size="lg" fullWidth loading={join.isPending} disabled={!email.trim()}>
         Tell me when I can sign up
@@ -351,9 +349,7 @@ export function SignupPage() {
           <Waitlist email={email.trim()} tenantName={business.trim()} name={name.trim()} reason="country" />
         ) : (
           <>
-            <Field label="Your name" required error={problem.fields.name}>
-              <Input size="lg" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nasrin Akter" />
-            </Field>
+            <TextField label="Your name" required error={problem.fields.name} size="lg" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nasrin Akter" />
             <Field label="Work email" required help="We will send a link to confirm it before your workspace opens." error={problem.fields.email}>
               <Input type="email" size="lg" autoComplete="username" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
             </Field>

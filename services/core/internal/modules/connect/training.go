@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/deid"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -31,11 +32,7 @@ func signedInPerson(ctx context.Context) bool {
 
 // trainingOptIn asks closer whether the workspace is opted in now; false when closer is not installed.
 func (s *service) trainingOptIn(ctx context.Context, tenantID uuid.UUID) bool {
-	p, err := ports.Get[contracts.TrainingPolicy](s.d.Ports)
-	if err != nil {
-		return false
-	}
-	return p.TrainingOptIn(ctx, tenantID)
+	return contracts.TrainingOptedIn(ctx, s.d.Ports, tenantID)
 }
 
 // productAndVariantIDs is the product and its variants (the listing links name either).
@@ -85,57 +82,46 @@ type trainingPort struct{ s *service }
 
 var _ contracts.ListingTrainingSource = trainingPort{}
 
-// maxTrainingPage bounds one TrainingRecords call.
-const maxTrainingPage = 1000
-
 // TrainingRecords returns the workspace's consented first-party listing drafts (rejected and superseded ones left out):
 // the target channel, language, status, whether the owner edited it, and the copy (catalog text; e-mails, links, phone
 // numbers and codes removed should any appear).
 func (p trainingPort) TrainingRecords(ctx context.Context, tenantID uuid.UUID, q contracts.TrainingQuery) ([]contracts.TrainingRecord, error) {
-	if q.Limit <= 0 || q.Limit > maxTrainingPage {
-		q.Limit = maxTrainingPage
-	}
 	if !p.s.trainingOptIn(ctx, tenantID) {
 		return nil, nil
 	}
-	var out []contracts.TrainingRecord
-	err := p.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, created_at, provenance, training_consent, platform, language, status, edited, provider,
+	return db.TenantRead(ctx, p.s.d.DB, tenantID, func(tx pgx.Tx) ([]contracts.TrainingRecord, error) {
+		return db.All(ctx, tx, scanTrainingDraft, `SELECT id, created_at, provenance, training_consent, platform, language, status, edited, provider,
 				title, bullets, description, category_hint
 			  FROM connect.listing_drafts
 			 WHERE training_consent = 'granted' AND provenance = 'owletly' AND status IN ('draft', 'approved', 'published')
 			   AND created_at >= $1 AND created_at < $2 AND (created_at, id) > ($3, $4)
-			 ORDER BY created_at, id LIMIT $5`, q.Since, q.Until, q.AfterAt, q.AfterID, q.Limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var (
-				r                              contracts.TrainingRecord
-				platform, lang, status, writer string
-				title, description, category   string
-				edited                         bool
-				rawBullets                     []byte
-			)
-			if err := rows.Scan(&r.ID, &r.CreatedAt, &r.Provenance, &r.Consent, &platform, &lang, &status, &edited, &writer,
-				&title, &rawBullets, &description, &category); err != nil {
-				return err
-			}
-			var bullets []string
-			_ = json.Unmarshal(rawBullets, &bullets)
-			for i := range bullets {
-				bullets[i] = deid.Text(bullets[i])
-			}
-			if bullets == nil {
-				bullets = []string{}
-			}
-			r.Kind = contracts.TrainingKindListingDraft
-			r.Fields = map[string]any{"channel": platform, "language": lang, "status": status, "edited": edited, "writer": writer,
-				"title": deid.Text(title), "bullets": bullets, "description": deid.Text(description), "category_hint": deid.Text(category)}
-			out = append(out, r)
-		}
-		return rows.Err()
+			 ORDER BY created_at, id LIMIT $5`, q.Args()...)
 	})
-	return out, err
+}
+
+// scanTrainingDraft scans a training record of a listing draft (TrainingRecords).
+func scanTrainingDraft(row pgx.Row) (contracts.TrainingRecord, error) {
+	var (
+		r                              contracts.TrainingRecord
+		platform, lang, status, writer string
+		title, description, category   string
+		edited                         bool
+		rawBullets                     []byte
+	)
+	if err := row.Scan(&r.ID, &r.CreatedAt, &r.Provenance, &r.Consent, &platform, &lang, &status, &edited, &writer,
+		&title, &rawBullets, &description, &category); err != nil {
+		return r, err
+	}
+	var bullets []string
+	_ = json.Unmarshal(rawBullets, &bullets)
+	for i := range bullets {
+		bullets[i] = deid.Text(bullets[i])
+	}
+	if bullets == nil {
+		bullets = []string{}
+	}
+	r.Kind = contracts.TrainingKindListingDraft
+	r.Fields = map[string]any{"channel": platform, "language": lang, "status": status, "edited": edited, "writer": writer,
+		"title": deid.Text(title), "bullets": bullets, "description": deid.Text(description), "category_hint": deid.Text(category)}
+	return r, nil
 }

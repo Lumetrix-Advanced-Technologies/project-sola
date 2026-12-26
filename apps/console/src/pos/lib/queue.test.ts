@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SaleInput } from '@owletly/sdk/modules/pos'
-import { fakeApi, type Handler } from '../../modules/connect/test/harness'
+import { fakeApi, type Handler } from '../../test/harness'
 import { memoryStore } from './db'
 import { deviceTag, discardHeld, enqueue, provisionalNumber, queued, recentSales, reringHeld, replay, retryHeld } from './queue'
 import type { LocalReceipt } from './receipt'

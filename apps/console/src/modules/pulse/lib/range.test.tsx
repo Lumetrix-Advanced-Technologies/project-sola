@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { fakeApi, me, renderAt } from '../../../test/harness'
 import { useRange } from './range'
 
 function Probe() {

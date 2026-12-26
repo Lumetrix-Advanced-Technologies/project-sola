@@ -331,19 +331,25 @@ func (s *service) untaxedLineTax(ctx context.Context, tx pgx.Tx, c Company, ct c
 		if !ok || rate.RateBps != 0 {
 			return Tax{}, false, nil
 		}
-		t, err := taxByCode(ctx, tx, c.ID, rate.Code)
-		if apperr.HasCode(err, "tax_missing") {
-			if _, err := s.insertRegimeTax(ctx, tx, db.CurrentTenant(tx), c, rate); err != nil {
-				return Tax{}, false, err
-			}
-			t, err = taxByCode(ctx, tx, c.ID, rate.Code)
-		}
+		t, err := s.regimeTax(ctx, tx, c, rate)
 		if err != nil {
 			return Tax{}, false, err
 		}
 		return t, t.ArchivedAt == nil && taxUsable(c, t) == nil, nil
 	}
 	return s.zeroRateTax(ctx, tx, c, ct.Regime, scope)
+}
+
+// regimeTax is the company's tax of a regime rate, provisioned from the regime when the company lacks it.
+func (s *service) regimeTax(ctx context.Context, tx pgx.Tx, c Company, rate taxpack.Rate) (Tax, error) {
+	t, err := taxByCode(ctx, tx, c.ID, rate.Code)
+	if !apperr.HasCode(err, "tax_missing") {
+		return t, err
+	}
+	if _, err := s.insertRegimeTax(ctx, tx, db.CurrentTenant(tx), c, rate); err != nil {
+		return Tax{}, err
+	}
+	return taxByCode(ctx, tx, c.ID, rate.Code)
 }
 
 // zeroRateTax returns the regime's 0 % code of a scope for untaxed order lines (BD VATEX / VATEXP, AU GST_FREE /
@@ -353,13 +359,7 @@ func (s *service) zeroRateTax(ctx context.Context, tx pgx.Tx, c Company, r taxpa
 	if !ok {
 		return Tax{}, false, nil
 	}
-	t, err := taxByCode(ctx, tx, c.ID, rate.Code)
-	if apperr.HasCode(err, "tax_missing") {
-		if _, err := s.insertRegimeTax(ctx, tx, db.CurrentTenant(tx), c, rate); err != nil {
-			return Tax{}, false, err
-		}
-		t, err = taxByCode(ctx, tx, c.ID, rate.Code)
-	}
+	t, err := s.regimeTax(ctx, tx, c, rate)
 	if err != nil {
 		return Tax{}, false, err
 	}
@@ -424,13 +424,7 @@ func (s *service) ensureTaxForRate(ctx context.Context, tx pgx.Tx, c Company, r 
 		return &t, nil
 	}
 	if rate, ok := r.CodeForRate(scope, rateBps); ok {
-		t, err := taxByCode(ctx, tx, c.ID, rate.Code)
-		if apperr.HasCode(err, "tax_missing") {
-			if _, err := s.insertRegimeTax(ctx, tx, db.CurrentTenant(tx), c, rate); err != nil {
-				return nil, err
-			}
-			t, err = taxByCode(ctx, tx, c.ID, rate.Code)
-		}
+		t, err := s.regimeTax(ctx, tx, c, rate)
 		if err != nil {
 			return nil, err
 		}

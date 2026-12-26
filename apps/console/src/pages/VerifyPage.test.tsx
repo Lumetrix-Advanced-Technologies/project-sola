@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { createAuthStore } from '@owletly/sdk'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
-import { fakeApi, type Handler } from '../modules/payments/test/harness'
+import { fakeApi, type Handler } from '../test/harness'
 import { VerifyPage } from './VerifyPage'
 
 const problem = (status: number, code: string) => ({ status, body: { type: `urn:owletly:problem:${code}`, title: 'x', status, code, detail: code } })

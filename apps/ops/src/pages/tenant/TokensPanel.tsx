@@ -4,7 +4,7 @@ import { Check, Gift, SlidersHorizontal, X } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { opsKeys, type TenantDetail } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, ConfirmDialog, DateTime, Field, Input, Select, Skeleton, StatTile, Textarea, Tooltip, cn, useToast } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, DateTime, Field, SelectField, Skeleton, StatTile, TextField, Textarea, TextareaField, Tooltip, cn, useToast } from '@owletly/ui'
 import { ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { RefreshRead } from '../../components/RefreshRead'
 import { runAction } from '../../lib/actions'
@@ -302,19 +302,17 @@ function GrantDialog({ open, tenant, onClose }: { open: boolean; tenant: TenantD
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field
+        <TextField
           label="Tokens"
           required
           help={Number.isFinite(n) && n > SECOND_APPROVER_ABOVE ? `Above ${count(SECOND_APPROVER_ABOVE)}: a second operator approves it.` : 'An AI chat is 15 tokens per customer conversation, an auto-reply 3.'}
-        >
-          <Input inputMode="numeric" value={d.tokens} onChange={(e) => setD({ ...d, tokens: e.target.value })} placeholder="10000" />
-        </Field>
-        <Field label="Why" required>
-          <Select value={d.kind} onChange={(e) => setD({ ...d, kind: e.target.value as GrantDraft['kind'] })} placeholder="Choose…" options={GRANT_KINDS.map((k) => ({ value: k, label: GRANT_KIND_LABEL[k] }))} />
-        </Field>
-        <Field label="Expires on" help="Optional; default 90 days.">
-          <Input type="date" value={d.expires} onChange={(e) => setD({ ...d, expires: e.target.value })} />
-        </Field>
+          inputMode="numeric"
+          value={d.tokens}
+          onChange={(e) => setD({ ...d, tokens: e.target.value })}
+          placeholder="10000"
+        />
+        <SelectField label="Why" required value={d.kind} onChange={(e) => setD({ ...d, kind: e.target.value as GrantDraft['kind'] })} placeholder="Choose…" options={GRANT_KINDS.map((k) => ({ value: k, label: GRANT_KIND_LABEL[k] }))} />
+        <TextField label="Expires on" help="Optional; default 90 days." type="date" value={d.expires} onChange={(e) => setD({ ...d, expires: e.target.value })} />
         <Field label="Reason" required className="sm:col-span-2" help="Kept with the grant, shown to the workspace on its statement, and in the audit log.">
           <Textarea rows={2} maxLength={300} value={d.reason} onChange={(e) => setD({ ...d, reason: e.target.value })} />
         </Field>
@@ -351,12 +349,8 @@ function AdjustDialog({ bucket, tenant, onClose }: { bucket: TokenStatementResul
       }}
     >
       <div className="grid gap-3">
-        <Field label="Tokens" required help="Negative to remove, e.g. -500.">
-          <Input inputMode="numeric" value={tokens} onChange={(e) => setTokens(e.target.value)} />
-        </Field>
-        <Field label="Reason" required>
-          <Textarea rows={2} maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} />
-        </Field>
+        <TextField label="Tokens" required help="Negative to remove, e.g. -500." inputMode="numeric" value={tokens} onChange={(e) => setTokens(e.target.value)} />
+        <TextareaField label="Reason" required rows={2} maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} />
       </div>
     </ConfirmDialog>
   )
@@ -386,9 +380,7 @@ function DecideDialog({ decision, tenant, onClose }: { decision: { request: Gran
         onClose()
       }}
     >
-      <Field label="Note" help="Optional, kept with the decision.">
-        <Textarea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-      </Field>
+      <TextareaField label="Note" help="Optional, kept with the decision." rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
     </ConfirmDialog>
   )
 }

@@ -83,7 +83,7 @@ type Simulator struct {
 	invoices   map[string]*simInvoice  // provider-managed subscription invoices (Renew)
 	payouts    []simPayout
 	deliveries []Delivery
-	failures   map[string]error
+	failures   ikit.Failures
 	taxRates   map[string]*simTaxRate
 }
 
@@ -259,14 +259,8 @@ type simKeyed struct {
 
 // NewSimulator builds a simulator (the Hub does this; tests may too).
 func NewSimulator(cfg ikit.Config, opts SimOptions) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	name := cfg.Name
-	if name == "" {
-		name = ikit.SimulatorName
-	}
+	clk := cfg.ClockOrReal()
+	name := cfg.NameOr(ikit.SimulatorName)
 	base := strings.TrimRight(opts.PublicBaseURL, "/")
 	if base == "" {
 		base = config.Default().PublicBaseURL
@@ -306,11 +300,7 @@ func AsSimulator(p Provider) (*Simulator, error) {
 	if v, ok := p.(simBkashV2); ok {
 		return v.Simulator, nil
 	}
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("payment: provider is not a simulator")
-	}
-	return s, nil
+	return ikit.AsSimulator[*Simulator]("payment", p)
 }
 
 // APIVersion is the bKash API the instance mimics (BkashAPIV1 for "bkash", "" for the others; its BkashV2 view:
@@ -389,11 +379,7 @@ func (s *Simulator) SetDeliverer(d Deliverer) {
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.memLock()
 	defer s.mu.memUnlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
-	}
-	s.failures[op] = err
+	s.failures.Set(op, err)
 }
 
 func (s *Simulator) failure(op string) error { return s.failures[op] } // caller holds s.mu
@@ -468,7 +454,7 @@ func parseToken(key, token string) (simClaims, error) {
 	if !ok {
 		return simClaims{}, notFound
 	}
-	got, err := base64.RawURLEncoding.DecodeString(sig)
+	got, err := base64.RawURLEncoding.Strict().DecodeString(sig)
 	if err != nil {
 		return simClaims{}, notFound
 	}
@@ -477,7 +463,7 @@ func parseToken(key, token string) (simClaims, error) {
 	if !hmac.Equal(got, m.Sum(nil)[:16]) {
 		return simClaims{}, notFound
 	}
-	b, err := base64.RawURLEncoding.DecodeString(payload)
+	b, err := base64.RawURLEncoding.Strict().DecodeString(payload)
 	var c simClaims
 	if err != nil || json.Unmarshal(b, &c) != nil || c.V != 1 || c.I == "" {
 		return simClaims{}, notFound

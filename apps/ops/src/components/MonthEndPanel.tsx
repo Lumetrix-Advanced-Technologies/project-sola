@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CalendarCheck, CheckCheck, DownloadCloud, Lock, XCircle } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, ConfirmDialog, DataTable, DateTime, Field, Select, Textarea, Tooltip, formatMoney, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, DataTable, DateTime, Field, SelectField, Textarea, Tooltip, formatMoney, useToast, type Column } from '@owletly/ui'
 import { NO_PERMISSION, useCan } from '../lib/access'
 import { deskKeys, runAction, useReadAction } from '../lib/actions'
 import { MONTH_STATE, closedTotal, latestPerPair, listOf, monthName, monthState, pairLine, previousMonth, recentMonths, type FXProposal, type FetchResult, type RevenueMonth } from '../lib/monthEnd'
@@ -101,9 +101,7 @@ export function MonthEndPanel({ now = new Date() }: { now?: Date }) {
       <div className="rounded-lg border border-line bg-surface">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line px-4 py-3">
           <div className="flex flex-wrap items-end gap-3">
-            <Field label="Month" className="w-44">
-              <Select size="sm" value={month} onChange={(e) => setMonth(e.target.value)} options={recentMonths(13, now).map((m) => ({ value: m, label: monthName(m) }))} />
-            </Field>
+            <SelectField label="Month" fieldClassName="w-44" size="sm" value={month} onChange={(e) => setMonth(e.target.value)} options={recentMonths(13, now).map((m) => ({ value: m, label: monthName(m) }))} />
             <div className="flex flex-col gap-1 pb-0.5">
               <Badge tone={look.tone}>{look.label}</Badge>
             </div>

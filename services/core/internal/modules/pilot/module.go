@@ -121,7 +121,7 @@ func (m *Module) RootRoutes(_ chi.Router, self func() http.Handler) {
 func (m *Module) Health(ctx context.Context) module.Health {
 	d := m.deps
 	if d == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	details := map[string]any{
 		"agent_principals": ports.Has[contracts.AgentPrincipals](d.Ports),
@@ -130,13 +130,9 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		"rules":            len(rules),
 		"note":             "the autopilot acts only through its catalogue, as its agent principal (D-1681)",
 	}
-	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if err := d.DB.Ping(pctx); err != nil {
-		details["db"] = err.Error()
+	if !module.PingDB(ctx, d.DB, details) {
 		return module.Health{Status: module.HealthDown, Details: details}
 	}
-	details["db"] = "ok"
 	if !details["agent_principals"].(bool) || !details["router"].(bool) {
 		return module.Health{Status: module.HealthDegraded, Details: details}
 	}

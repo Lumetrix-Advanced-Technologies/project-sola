@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // apiKeyAuthn answers an API-key principal for the test key and defers everything else to the JWT fallback.
@@ -77,8 +78,7 @@ func TestMessagingPolicyOutsideTheWindow(t *testing.T) {
 
 	// inside 24 hours an API key may answer (standard messaging, no tag)
 	rec := h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/messages", testAPIKey, map[string]any{"text": "Ji ache"})
-	testkit.Status(t, rec, 201)
-	if m := testkit.JSON[closer.Message](t, rec); m.Payload["tag"] != nil {
+	if m := testkit.StatusJSON[closer.Message](t, rec, 201); m.Payload["tag"] != nil {
 		t.Fatalf("a reply inside the window carries a tag: %+v", m.Payload)
 	}
 
@@ -91,8 +91,7 @@ func TestMessagingPolicyOutsideTheWindow(t *testing.T) {
 		t.Fatalf("API key outside 24 h: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/messages", sales, map[string]any{"text": "Sorry for the delay!"})
-	testkit.Status(t, rec, 201)
-	if m := testkit.JSON[closer.Message](t, rec); m.Payload["tag"] != closer.TagHumanAgent {
+	if m := testkit.StatusJSON[closer.Message](t, rec, 201); m.Payload["tag"] != closer.TagHumanAgent {
 		t.Fatalf("person within 7 days: %+v", m.Payload)
 	}
 	if sent := h.hubSim(t, "messenger").Sent(); sent[len(sent)-1].Tag != closer.TagHumanAgent {
@@ -113,9 +112,7 @@ func TestMessagingPolicyOutsideTheWindow(t *testing.T) {
 	}
 	// another module's notice through the Messenger port: automated, refused
 	port, err := ports.Get[contracts.Messenger](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := port.SendToContact(h.ctx, tid, *ms.ContactID, "", contracts.Message{Text: "Your parcel is near", IdempotencyKey: "shield:x"}); !apperr.HasCode(err, "outside_messaging_window") {
 		t.Fatalf("automated port notice outside 24 h: %v", err)
 	}
@@ -132,9 +129,7 @@ func TestMessagingPolicyOutsideTheWindow(t *testing.T) {
 	if rec.Code != 422 || !strings.Contains(rec.Body.String(), "template") {
 		t.Fatalf("whatsapp free text outside 24 h: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/messages", sales,
-		map[string]any{"template_name": "order_followup", "template_params": []string{"Karim"}})
-	testkit.Status(t, rec, 201)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+wa.ID.String()+"/messages", sales, map[string]any{"template_name": "order_followup", "template_params": []string{"Karim"}}, 201)
 	if got := len(h.hubSim(t, "messenger").Sent()) - sentBefore; got != 2 { // the API key's in-window reply + HUMAN_AGENT
 		t.Fatalf("messenger sends: %d", got)
 	}

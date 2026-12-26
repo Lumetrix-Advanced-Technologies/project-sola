@@ -2,7 +2,6 @@ package play
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -87,13 +86,7 @@ func (c Settings) dayStart(now time.Time) time.Time {
 }
 
 // baseURL is the public origin of play links: the tenant setting, else the platform default.
-func (s *service) baseURL(cfg Settings) string {
-	b := strings.TrimRight(strings.TrimSpace(cfg.PublicBaseURL), "/")
-	if b == "" {
-		b = strings.TrimRight(strings.TrimSpace(s.d.Config.PublicBaseURL), "/")
-	}
-	return b
-}
+func (s *service) baseURL(cfg Settings) string { return s.d.Config.PublicBase(cfg.PublicBaseURL) }
 
 // linkURL renders the public URL of a token.
 func (s *service) linkURL(cfg Settings, token string) string {

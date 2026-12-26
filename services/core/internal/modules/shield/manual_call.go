@@ -269,11 +269,7 @@ func (s *service) callScript(ctx context.Context, tenantID, orderID uuid.UUID, l
 }
 
 func (m *Module) markCalled(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	oid, err := httpx.URLParamUUID(r, "order_id")
+	tid, oid, err := httpx.TenantAndParam(r, "order_id")
 	if err != nil {
 		return err
 	}
@@ -286,11 +282,7 @@ func (m *Module) markCalled(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) getCallScript(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	oid, err := httpx.URLParamUUID(r, "order_id")
+	tid, oid, err := httpx.TenantAndParam(r, "order_id")
 	if err != nil {
 		return err
 	}

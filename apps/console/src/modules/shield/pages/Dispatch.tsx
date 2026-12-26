@@ -15,7 +15,6 @@ import {
   Drawer,
   EmptyState,
   Field,
-  Input,
   KeyValue,
   Money,
   Select,
@@ -23,6 +22,7 @@ import {
   Switch,
   TabList,
   Tabs,
+  TextField,
   buttonClass,
   useToast,
   type Column,
@@ -418,9 +418,7 @@ function ParcelDrawer({ id, fromList, onClose }: { id: string | null; fromList?:
           }
         }}
       >
-        <Field label="Reason" help="Optional. Saved with the parcel.">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: customer asked to wait" />
-        </Field>
+        <TextField label="Reason" help="Optional. Saved with the parcel." value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: customer asked to wait" />
       </ConfirmDialog>
       {rebook && order ? <BookDialog orders={[order]} onClose={() => setRebook(false)} /> : null}
     </Drawer>

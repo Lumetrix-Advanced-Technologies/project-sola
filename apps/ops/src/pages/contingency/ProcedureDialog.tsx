@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, CircleDashed, Lock, Minus, X } from 'lucide-react'
 import type { ContingencyPanel } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, Checkbox, Dialog, Field, Input, Textarea, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Checkbox, Dialog, Field, TextField, Textarea, cn, useToast } from '@owletly/ui'
 import {
   WALLETS,
   WALLET_NAME,
@@ -220,9 +220,7 @@ export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: Proced
                       placeholder={kind === 'rejection' ? 'bKash declined Owletly’s merchant application, letter of 3 Dec (INC-0012)' : 'bKash approved Owletly again (INC-0012 closed)'}
                     />
                   </Field>
-                  <Field label={<>Type <span className="font-mono">{word}</span> to confirm the scope</>} required>
-                    <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
-                  </Field>
+                  <TextField label={<>Type <span className="font-mono">{word}</span> to confirm the scope</>} required value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
                 </>
               ) : (
                 <p className="text-sm text-fg-muted">{endSentence(`Every switch is already where this procedure puts it for ${scope}`)}</p>

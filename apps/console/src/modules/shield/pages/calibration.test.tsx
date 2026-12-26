@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import type { CalibrationReport, CalibrationView } from '@owletly/sdk/modules/shield'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { fakeApi, me, renderAt } from '../../../test/harness'
 import { Component as Calibration, binRange, metric } from './Calibration'
 
 // Beta D6 (fraud-scoring §9): the merchant reads the score's calibration — the verdict, the headline figures, the

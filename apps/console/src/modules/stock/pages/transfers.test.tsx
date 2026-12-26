@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { BranchPrice, PriceEvent, ProductDetail, Transfer, TransferLine } from '@owletly/sdk/modules/stock'
-import { fakeApi, me, renderAt } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt } from '../../../test/harness'
 import { CTG, MAIN, stockApi } from '../test/branches'
 import { applyScan, countSummary, countsAsSent, differenceText, lineForCode, receiveBody } from '../lib/transfers'
 import { BranchPricesCard } from '../components/BranchPricesCard'
@@ -12,8 +12,6 @@ import { Component as PriceEvents } from './PriceEvents'
 import { Component as Products } from './Products'
 import { ProductForm } from '../components/ProductForm'
 import { emptyDraft } from '../lib/productDraft'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 const line = (id: string, sku: string, barcode: string | null, sent: string | null): TransferLine => ({
   id,

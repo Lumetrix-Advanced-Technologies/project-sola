@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/stock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // B7 end to end through the API and the Catalog port: with the flag off branch prices and branch promotions are
@@ -113,9 +114,7 @@ func TestBranchPricesAndPromotions(t *testing.T) {
 	// the till's feed prices the register's branch, and a branch price change asks for a full sync
 	feed := cat.(contracts.CatalogFeed)
 	page, err := feed.CatalogChanges(ctx, h.env.Tenant, contracts.CatalogChangesRequest{WarehouseID: *ctg.DefaultWarehouseID, BranchID: &ctg.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var item *contracts.CatalogItem
 	for i := range page.Items {
 		if page.Items[i].Product.ID == p.ID {
@@ -131,9 +130,7 @@ func TestBranchPricesAndPromotions(t *testing.T) {
 		t.Helper()
 		page, err := feed.CatalogChanges(ctx, h.env.Tenant, contracts.CatalogChangesRequest{WarehouseID: *ctg.DefaultWarehouseID, BranchID: branch,
 			Since: &since})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return page.PricingChanged
 	}
 	if delta(&ctg.ID) {

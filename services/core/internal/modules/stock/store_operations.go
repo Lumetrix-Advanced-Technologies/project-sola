@@ -356,24 +356,8 @@ func (store) listReservations(ctx context.Context, tx pgx.Tx, f ReservationFilte
 	if after != nil {
 		where = append(where, "(created_at, id) < ("+arg(after.At)+", "+arg(after.ID)+")")
 	}
-	rows, err := tx.Query(ctx, `SELECT `+reservationCols+` FROM stock.reservations WHERE `+strings.Join(where, " AND ")+
+	return db.AllOrEmpty(ctx, tx, scanReservation, `SELECT `+reservationCols+` FROM stock.reservations WHERE `+strings.Join(where, " AND ")+
 		` ORDER BY created_at DESC, id DESC LIMIT $1`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Reservation{}
-	for rows.Next() {
-		r, err := scanReservation(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // linesFor loads lines of many reservations at once (list endpoint).

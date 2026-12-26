@@ -23,13 +23,13 @@ import { productStyle } from '../../../shell/productStyle'
  * festival = chart teal, flash = chart violet, season = stock olive; in dark they step up in OKLCH lightness.
  * Validated with the dataviz palette checker in both themes (CVD ΔE ≥ 16, contrast ≥ 3:1).
  */
-export const STOCK_STYLE = {
+const STOCK_STYLE = {
   // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
   ...productStyle('erp'),
   '--stock-ink': 'var(--color-p-erp-text)',
 } as CSSProperties
 
-export const STOCK_SERIES_CLASS =
+const STOCK_SERIES_CLASS =
   '[--stock-festival:var(--color-chart-2)] [--stock-flash:var(--color-chart-4)] [--stock-season:var(--color-p-stock)] ' +
   'dark:[--stock-festival:oklch(from_var(--color-chart-2)_calc(l_+_0.08)_c_h)] ' +
   'dark:[--stock-flash:oklch(from_var(--color-chart-4)_calc(l_+_0.1)_c_h)] ' +

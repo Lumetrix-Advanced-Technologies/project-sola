@@ -13,7 +13,7 @@ import (
 // The legal footer line (alpha plan CF-02; D-1675: Lumetrix is the sole owner and issuer; beta E15): "Owletly is a
 // business name of <legal name>, ABN …" under everything published as Owletly — the owletly.com footer (apps/site) and
 // the invoices Stripe issues on the international rail, through the customer's invoice_settings.footer set when the
-// workspace's Stripe customer is created (lifecycle.go ensureCustomer; a Stripe invoice has Stripe's own PDF, mushak.go)
+// workspace's Stripe customer is created (lifecycle_stripe.go ensureCustomer; a Stripe invoice has Stripe's own PDF, mushak.go)
 // and refreshed when the issuer setting changes (refreshLegalFooter: the line last sent is kept on the subscription,
 // provider_invoice_footer; the sweep and every checkout compare it with the current line and update the customer whose
 // line differs, so a customer created before the ABN was recorded prints it on its next invoice).

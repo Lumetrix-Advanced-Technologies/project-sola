@@ -101,7 +101,7 @@ func TestShareLinkValidation(t *testing.T) {
 		})
 	}
 	// a known contact is accepted, and a custom ttl within the cap is honoured
-	l := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID, "ttl_hours": 24}), 201)
+	l := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID, "ttl_hours": 24}), 201)
 	if l.ContactID == nil || *l.ContactID != c.ID || !l.ExpiresAt.Equal(h.env.Clock.Now().Add(24*time.Hour)) {
 		t.Fatalf("link = %+v", l)
 	}
@@ -129,10 +129,10 @@ func TestShareLinkReuseForSameContact(t *testing.T) {
 	c := h.crm.add("Rahim", "+8801812345678")
 	body := map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID}
 
-	first := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", body), 201)
+	first := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", body), 201)
 	// pressing "send the viewer" twice must not mint a duplicate: 200 with the same link and the same url
 	rec := h.api(t, "admin", "POST", "/share-links", body)
-	second := jsonOf[try.ShareLink](t, rec, 200)
+	second := testkit.StatusJSON[try.ShareLink](t, rec, 200)
 	if second.ID != first.ID || second.URL != first.URL || second.Token != first.Token {
 		t.Fatalf("second = %+v, want the first link again", second)
 	}
@@ -151,19 +151,19 @@ func TestShareLinkReuseForSameContact(t *testing.T) {
 		t.Fatal("anonymous links must not be merged")
 	}
 	// another product for the same contact is a new link
-	other := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.jacket.ID, "contact_id": c.ID}), 201)
+	other := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.jacket.ID, "contact_id": c.ID}), 201)
 	if other.ID == first.ID {
 		t.Fatal("different product, same link")
 	}
 	// when less than half of its life is left a fresh link is minted
 	h.advance(100 * time.Hour) // 168h link: 68h left, under half
-	third := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", body), 201)
+	third := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", body), 201)
 	if third.ID == first.ID {
 		t.Fatal("a link that is more than half spent must be replaced")
 	}
 	// a revoked link is never reused
 	testkit.Status(t, h.api(t, "admin", "POST", "/share-links/"+third.ID.String()+"/revoke", nil), 200)
-	fourth := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", body), 201)
+	fourth := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", body), 201)
 	if fourth.ID == third.ID {
 		t.Fatal("a revoked link was handed out again")
 	}
@@ -173,10 +173,10 @@ func TestShareLinkContactMergedResolvesToSurvivor(t *testing.T) {
 	h := setup(t)
 	winner := h.crm.add("Nusrat", "+8801712345678")
 	loser := uuid.New()
-	h.crm.mu.Lock()
-	h.crm.merged[loser] = winner.ID
-	h.crm.mu.Unlock()
-	l := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": loser}), 201)
+	h.crm.Mu.Lock()
+	h.crm.Merged[loser] = winner.ID
+	h.crm.Mu.Unlock()
+	l := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": loser}), 201)
 	if l.ContactID == nil || *l.ContactID != winner.ID {
 		t.Fatalf("contact = %v, want the surviving contact %s", l.ContactID, winner.ID)
 	}
@@ -187,30 +187,30 @@ func TestShareLinkRevoke(t *testing.T) {
 	l := h.shareLink(t, h.hoodie.ID, nil)
 	testkit.Status(t, h.experience(t, l.Token), 200)
 
-	r := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links/"+l.ID.String()+"/revoke", map[string]any{"reason": "posted in a public group"}), 200)
+	r := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links/"+l.ID.String()+"/revoke", map[string]any{"reason": "posted in a public group"}), 200)
 	if r.State != try.LinkRevoked || r.RevokedAt == nil || r.RevokedReason != "posted in a public group" {
 		t.Fatalf("revoked = %+v", r)
 	}
 	if r.Token != "" || r.URL != "" {
 		t.Fatal("a dead link must not hand out its url")
 	}
-	wantProblem(t, h.experience(t, l.Token), 404, "link_revoked")
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}), 404, "link_revoked")
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil), 404, "link_revoked")
+	testkit.Problem(t, h.experience(t, l.Token), 404, "link_revoked")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}), 404, "link_revoked")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil), 404, "link_revoked")
 
 	// idempotent: revoking again keeps the first reason and time
-	again := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links/"+l.ID.String()+"/revoke", map[string]any{"reason": "second"}), 200)
+	again := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links/"+l.ID.String()+"/revoke", map[string]any{"reason": "second"}), 200)
 	if again.RevokedReason != "posted in a public group" || !again.RevokedAt.Equal(*r.RevokedAt) {
 		t.Fatalf("second revoke changed the record: %+v", again)
 	}
 	// no body at all is fine; a default reason is recorded
 	l2 := h.shareLink(t, h.jacket.ID, nil)
-	r2 := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links/"+l2.ID.String()+"/revoke", nil), 200)
+	r2 := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links/"+l2.ID.String()+"/revoke", nil), 200)
 	if r2.RevokedReason == "" {
 		t.Fatal("no default revoke reason")
 	}
 	testkit.Status(t, h.api(t, "admin", "POST", "/share-links/"+l2.ID.String()+"/revoke", map[string]any{"reason": strings.Repeat("x", 201)}), 400)
-	wantProblem(t, h.api(t, "admin", "POST", "/share-links/"+uuid.NewString()+"/revoke", nil), 404, "not_found")
+	testkit.Problem(t, h.api(t, "admin", "POST", "/share-links/"+uuid.NewString()+"/revoke", nil), 404, "not_found")
 }
 
 func TestShareLinkListAndSecretVisibility(t *testing.T) {
@@ -224,7 +224,7 @@ func TestShareLinkListAndSecretVisibility(t *testing.T) {
 	h.advance(2 * time.Hour) // b expires
 
 	list := func(role, q string) httpx.Page[try.ShareLink] {
-		return jsonOf[httpx.Page[try.ShareLink]](t, h.api(t, role, "GET", "/share-links"+q, nil), 200)
+		return testkit.StatusJSON[httpx.Page[try.ShareLink]](t, h.api(t, role, "GET", "/share-links"+q, nil), 200)
 	}
 	all := list("admin", "")
 	if len(all.Data) != 3 || all.Data[0].ID != c.ID || all.Data[2].ID != a.ID {
@@ -264,12 +264,12 @@ func TestShareLinkListAndSecretVisibility(t *testing.T) {
 				t.Errorf("%s sees the secret of link %s", role, l.ID)
 			}
 		}
-		g := jsonOf[try.ShareLink](t, h.api(t, role, "GET", "/share-links/"+a.ID.String(), nil), 200)
+		g := testkit.StatusJSON[try.ShareLink](t, h.api(t, role, "GET", "/share-links/"+a.ID.String(), nil), 200)
 		if g.URL != "" || g.Token != "" {
 			t.Errorf("%s sees the secret of a single link", role)
 		}
 	}
-	g := jsonOf[try.ShareLink](t, h.api(t, "marketer", "GET", "/share-links/"+a.ID.String(), nil), 200)
+	g := testkit.StatusJSON[try.ShareLink](t, h.api(t, "marketer", "GET", "/share-links/"+a.ID.String(), nil), 200)
 	if g.URL != a.URL || g.Token != a.Token {
 		t.Errorf("the url must re-derive to the same value: %q vs %q", g.URL, a.URL)
 	}
@@ -296,9 +296,9 @@ func TestShareLinkListAndSecretVisibility(t *testing.T) {
 func TestShareLinkListByContact(t *testing.T) {
 	h := setup(t)
 	c := h.crm.add("Rahim", "+8801812345678")
-	jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID}), 201)
+	testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID}), 201)
 	h.shareLink(t, h.hoodie.ID, nil)
-	got := jsonOf[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links?contact_id="+c.ID.String(), nil), 200)
+	got := testkit.StatusJSON[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links?contact_id="+c.ID.String(), nil), 200)
 	if len(got.Data) != 1 || got.Data[0].ContactID == nil || *got.Data[0].ContactID != c.ID {
 		t.Fatalf("contact filter -> %+v", got.Data)
 	}

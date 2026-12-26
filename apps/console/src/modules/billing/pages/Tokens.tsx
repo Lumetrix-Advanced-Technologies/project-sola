@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft, ArrowRight, Bot, Coins, Download, Lock, MessageSquareReply, Sparkles } from 'lucide-react'
+import { ArrowRight, Bot, Coins, Download, Lock, MessageSquareReply, Sparkles } from 'lucide-react'
 import { type Catalog, type Subscription, type TokenLedgerRow, type TokensView } from '@owletly/sdk/modules/billing'
-import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Select, Skeleton, TabList, TabPanel, Tabs, buttonClass, cn } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, EmptyState, SectionCard, Select, Skeleton, TabList, TabPanel, Tabs, buttonClass, cn } from '@owletly/ui'
 import { BillingPage } from '../components/bits'
 import { TokenUsageChart } from '../components/TokenUsageChart'
 import { useModuleCatalog, useSubscription, useTokenStatement, useTokenUsage, useTokens } from '../lib/queries'
@@ -36,6 +36,7 @@ import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/l
 import { ProblemNotice } from '../../payments/lib/problem'
 import { When } from '../../payments/lib/time'
 import { BucketsSection, PacksSection, ZeroSection } from './../components/TokenPacks'
+import { BackLink } from '../../../shell/AreaFrame'
 
 const PERIODS = [
   { value: '7', label: 'Last 7 days' },
@@ -60,10 +61,7 @@ export function Component() {
   return (
     <BillingPage
       crumbs={
-        <Link to="/billing" className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Plan &amp; billing
-        </Link>
+        <BackLink to="/billing">Plan &amp; billing</BackLink>
       }
       title="Action tokens"
       description="One prepaid balance pays for the customer conversations, calls and messages Owletly runs for your shop. Taking orders never uses tokens."
@@ -301,90 +299,88 @@ function UsageSection({
   const all = totals.reduce((n, t) => n + t.tokens, 0)
   const refused = totals.some((t) => t.would_refuse > 0)
   return (
-    <Card>
-      <CardHeader
-        title="What used tokens"
-        description={view.mode === 'off' ? 'Nothing is counted yet: actions appear here once Owletly counts tokens for your workspace.' : `${tokensText(all)} in the period.`}
-        actions={<Select size="sm" aria-label="Period" value={period} onChange={(e) => onPeriod(e.target.value)} options={PERIODS} />}
-      />
-      <CardBody className="flex flex-col gap-4">
-        {usage.error ? (
-          <ProblemNotice error={usage.error} compact onRetry={() => void usage.refetch()} />
-        ) : usage.isPending ? (
-          <Skeleton className="h-48 w-full" />
-        ) : (
-          <Tabs value={tab} onValueChange={setTab}>
-            <TabList
-              aria-label="Usage view"
-              items={[
-                { value: 'day', label: 'By day' },
-                { value: 'action', label: 'By action', count: totals.length },
-              ]}
-            />
-            <TabPanel value="day" className="pt-4">
-              <TokenUsageChart days={days} order={order} nameOf={nameOf} />
-            </TabPanel>
-            <TabPanel value="action" className="pt-4">
-              {totals.length ? (
-                <div className="overflow-x-auto rounded-md border border-line">
-                  <table className="w-full min-w-[28rem] text-sm">
-                    <caption className="sr-only">Tokens used per action</caption>
-                    <thead className="bg-surface-2 text-xs text-fg-subtle">
-                      <tr>
-                        <th scope="col" className="px-3 py-2 text-left font-medium">
-                          Action
-                        </th>
+    <SectionCard
+      title="What used tokens"
+      description={view.mode === 'off' ? 'Nothing is counted yet: actions appear here once Owletly counts tokens for your workspace.' : `${tokensText(all)} in the period.`}
+      actions={<Select size="sm" aria-label="Period" value={period} onChange={(e) => onPeriod(e.target.value)} options={PERIODS} />}
+      bodyClassName="flex flex-col gap-4"
+    >
+      {usage.error ? (
+        <ProblemNotice error={usage.error} compact onRetry={() => void usage.refetch()} />
+      ) : usage.isPending ? (
+        <Skeleton className="h-48 w-full" />
+      ) : (
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabList
+            aria-label="Usage view"
+            items={[
+              { value: 'day', label: 'By day' },
+              { value: 'action', label: 'By action', count: totals.length },
+            ]}
+          />
+          <TabPanel value="day" className="pt-4">
+            <TokenUsageChart days={days} order={order} nameOf={nameOf} />
+          </TabPanel>
+          <TabPanel value="action" className="pt-4">
+            {totals.length ? (
+              <div className="overflow-x-auto rounded-md border border-line">
+                <table className="w-full min-w-[28rem] text-sm">
+                  <caption className="sr-only">Tokens used per action</caption>
+                  <thead className="bg-surface-2 text-xs text-fg-subtle">
+                    <tr>
+                      <th scope="col" className="px-3 py-2 text-left font-medium">
+                        Action
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium">
+                        Times
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium">
+                        Tokens
+                      </th>
+                      <th scope="col" className="px-3 py-2 text-right font-medium">
+                        Share
+                      </th>
+                      {refused ? (
                         <th scope="col" className="px-3 py-2 text-right font-medium">
-                          Times
+                          Would have paused
                         </th>
-                        <th scope="col" className="px-3 py-2 text-right font-medium">
-                          Tokens
-                        </th>
-                        <th scope="col" className="px-3 py-2 text-right font-medium">
-                          Share
-                        </th>
-                        {refused ? (
-                          <th scope="col" className="px-3 py-2 text-right font-medium">
-                            Would have paused
+                      ) : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...totals]
+                      .sort((a, b) => b.tokens - a.tokens)
+                      .map((t) => (
+                        <tr key={t.action} className="border-t border-line">
+                          <th scope="row" className="px-3 py-2 text-left font-normal text-fg">
+                            {t.name || nameOf(t.action)}
                           </th>
-                        ) : null}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...totals]
-                        .sort((a, b) => b.tokens - a.tokens)
-                        .map((t) => (
-                          <tr key={t.action} className="border-t border-line">
-                            <th scope="row" className="px-3 py-2 text-left font-normal text-fg">
-                              {t.name || nameOf(t.action)}
-                            </th>
-                            <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{formatTokens(t.count)}</td>
-                            <td className="px-3 py-2 text-right font-medium tabular-nums text-fg">{formatTokens(t.tokens)}</td>
-                            <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{all ? `${Math.round((t.tokens / all) * 100)} %` : '—'}</td>
-                            {refused ? <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{formatTokens(t.would_refuse)}</td> : null}
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="rounded-md border border-dashed border-line px-4 py-8 text-center text-sm text-fg-muted">No tokens used in this period.</p>
-              )}
-              {totals.some((t) => isConversationAction(t.action)) ? (
-                <p className="mt-2 text-xs text-fg-subtle">
-                  A customer conversation counts once, under what it was charged as: an auto-reply conversation the AI later replied in is one AI chat, all its tokens included.
-                </p>
-              ) : null}
-              {refused ? (
-                <p className="mt-2 text-xs text-fg-subtle">
-                  “Would have paused”: actions that ran while your balance was at zero. Nothing paused, because Owletly only counts for now.
-                </p>
-              ) : null}
-            </TabPanel>
-          </Tabs>
-        )}
-      </CardBody>
-    </Card>
+                          <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{formatTokens(t.count)}</td>
+                          <td className="px-3 py-2 text-right font-medium tabular-nums text-fg">{formatTokens(t.tokens)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{all ? `${Math.round((t.tokens / all) * 100)} %` : '—'}</td>
+                          {refused ? <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{formatTokens(t.would_refuse)}</td> : null}
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="rounded-md border border-dashed border-line px-4 py-8 text-center text-sm text-fg-muted">No tokens used in this period.</p>
+            )}
+            {totals.some((t) => isConversationAction(t.action)) ? (
+              <p className="mt-2 text-xs text-fg-subtle">
+                A customer conversation counts once, under what it was charged as: an auto-reply conversation the AI later replied in is one AI chat, all its tokens included.
+              </p>
+            ) : null}
+            {refused ? (
+              <p className="mt-2 text-xs text-fg-subtle">
+                “Would have paused”: actions that ran while your balance was at zero. Nothing paused, because Owletly only counts for now.
+              </p>
+            ) : null}
+          </TabPanel>
+        </Tabs>
+      )}
+    </SectionCard>
   )
 }
 

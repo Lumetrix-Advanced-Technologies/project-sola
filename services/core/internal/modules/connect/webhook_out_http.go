@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
@@ -18,6 +20,15 @@ func (m *Module) opReady() error {
 		return apperr.Unavailable("open_platform_unavailable", "the open platform is not initialised")
 	}
 	return nil
+}
+
+// opTarget reads the caller's tenant and the {id}, then refuses when the open platform is not initialised: the head of
+// every endpoint and delivery handler below.
+func (m *Module) opTarget(r *http.Request) (tid, id uuid.UUID, err error) {
+	if tid, id, err = httpx.TenantAndID(r); err == nil {
+		err = m.opReady()
+	}
+	return tid, id, err
 }
 
 func (m *Module) listWebhookEventTypes(w http.ResponseWriter, r *http.Request) error {
@@ -62,15 +73,8 @@ func (m *Module) createWebhookEndpoint(w http.ResponseWriter, r *http.Request) e
 }
 
 func (m *Module) getWebhookEndpoint(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
+	tid, id, err := m.opTarget(r)
 	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.opReady(); err != nil {
 		return err
 	}
 	v, err := m.op.GetEndpoint(r.Context(), tid, id)
@@ -78,15 +82,8 @@ func (m *Module) getWebhookEndpoint(w http.ResponseWriter, r *http.Request) erro
 }
 
 func (m *Module) patchWebhookEndpoint(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
+	tid, id, err := m.opTarget(r)
 	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.opReady(); err != nil {
 		return err
 	}
 	var in EndpointInput
@@ -98,30 +95,16 @@ func (m *Module) patchWebhookEndpoint(w http.ResponseWriter, r *http.Request) er
 }
 
 func (m *Module) deleteWebhookEndpoint(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
+	tid, id, err := m.opTarget(r)
 	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.opReady(); err != nil {
 		return err
 	}
 	return httpx.Done(w, m.op.DeleteEndpoint(r.Context(), tid, id))
 }
 
 func (m *Module) rotateWebhookSecret(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
+	tid, id, err := m.opTarget(r)
 	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.opReady(); err != nil {
 		return err
 	}
 	out, err := m.op.RotateSecret(r.Context(), tid, id)
@@ -133,15 +116,8 @@ func (m *Module) rotateWebhookSecret(w http.ResponseWriter, r *http.Request) err
 }
 
 func (m *Module) testWebhookEndpoint(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
+	tid, id, err := m.opTarget(r)
 	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.opReady(); err != nil {
 		return err
 	}
 	d, err := m.op.SendTest(r.Context(), tid, id, audit.ActorFrom(r.Context()).String())
@@ -152,15 +128,8 @@ func (m *Module) testWebhookEndpoint(w http.ResponseWriter, r *http.Request) err
 }
 
 func (m *Module) listWebhookDeliveries(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
+	tid, id, err := m.opTarget(r)
 	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.opReady(); err != nil {
 		return err
 	}
 	limit, cursor, err := httpx.PageParams(r)
@@ -173,29 +142,17 @@ func (m *Module) listWebhookDeliveries(w http.ResponseWriter, r *http.Request) e
 	default:
 		return apperr.Invalid("invalid filter", apperr.Field("status", "invalid", "pending, succeeded, failed or cancelled"))
 	}
-	var after deliveryCursor
-	has, err := httpx.DecodeCursor(cursor, &after)
+	after, err := httpx.After[deliveryCursor](cursor)
 	if err != nil {
 		return err
 	}
-	var ap *deliveryCursor
-	if has {
-		ap = &after
-	}
-	rows, err := m.op.ListDeliveries(r.Context(), tid, id, status, limit+1, ap)
+	rows, err := m.op.ListDeliveries(r.Context(), tid, id, status, limit+1, after)
 	return httpx.ReplyPage(w, rows, limit, err, func(d WebhookDelivery) any { return deliveryCursor{At: d.CreatedAt, ID: d.ID} })
 }
 
 func (m *Module) getWebhookDelivery(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
+	tid, id, err := m.opTarget(r)
 	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.opReady(); err != nil {
 		return err
 	}
 	d, err := m.op.GetDelivery(r.Context(), tid, id)
@@ -203,15 +160,8 @@ func (m *Module) getWebhookDelivery(w http.ResponseWriter, r *http.Request) erro
 }
 
 func (m *Module) replayWebhookDelivery(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
+	tid, id, err := m.opTarget(r)
 	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
-	if err := m.opReady(); err != nil {
 		return err
 	}
 	d, err := m.op.Replay(r.Context(), tid, id, audit.ActorFrom(r.Context()).String())

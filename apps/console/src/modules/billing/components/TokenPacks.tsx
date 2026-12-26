@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CircleCheck, Hourglass, PauseCircle, RotateCcw, Undo2 } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { packRefundable, type BillingProvider, type Catalog, type Subscription, type TokenBucket, type TokenPack, type TokensView } from '@owletly/sdk/modules/billing'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Money, Textarea, cn, formatMoney, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, Money, SectionCard, TextareaField, cn, formatMoney, useToast } from '@owletly/ui'
 import { OwnerGate } from './PayButton'
 import { billedBy } from '../lib/labels'
 import { payChoice } from '../lib/pay'
@@ -287,9 +287,7 @@ function RefundPackDialog({
       <p className="text-sm text-fg-muted">
         {bucket.refundable_until ? `You can ask until the end of ${lastDayText(bucket.refundable_until, timeZone)}, as long as none of its tokens is used.` : null}
       </p>
-      <Field label="Why (optional)" help="Helps Owletly improve; it does not change the refund.">
-        <Textarea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
-      </Field>
+      <TextareaField label="Why (optional)" help="Helps Owletly improve; it does not change the refund." rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
     </ConfirmDialog>
   )
 }
@@ -304,35 +302,32 @@ export function ZeroSection({ view, catalog }: { view: TokensView; catalog?: Cat
         ? 'Right now nothing pauses: Owletly only counts. Once metering is live, at zero these paid extras pause until tokens are added.'
         : 'Once Owletly counts tokens for your workspace, at zero these paid extras pause until tokens are added.'
   return (
-    <Card>
-      <CardHeader title="When tokens run out" description={lead} />
-      <CardBody className="flex flex-col gap-5">
-        {rows.length ? (
-          <ul className="flex flex-col gap-2.5" aria-label="What pauses at zero">
-            {rows.map((r) => (
-              <li key={r.code} className="flex items-start gap-2.5 text-sm">
-                <PauseCircle className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />
-                <span className="min-w-0">
-                  <span className="font-medium text-fg">{r.name}</span>
-                  {r.soon ? <span className="text-fg-subtle"> (coming soon)</span> : null}
-                  <span className="block text-fg-muted">{r.atZero}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <div className="rounded-lg bg-ok/8 px-4 py-3">
-          <p className="text-sm font-medium text-fg">Never uses tokens, never stops</p>
-          <ul className="mt-2 flex flex-col gap-1.5" aria-label="Never uses tokens">
-            {(never.length ? never : view.notes.slice(1)).map((n) => (
-              <li key={n} className="flex items-start gap-2 text-sm text-fg-muted">
-                <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
-                <span>{n.charAt(0).toUpperCase() + toReader(n.slice(1))}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </CardBody>
-    </Card>
+    <SectionCard title="When tokens run out" description={lead} bodyClassName="flex flex-col gap-5">
+      {rows.length ? (
+        <ul className="flex flex-col gap-2.5" aria-label="What pauses at zero">
+          {rows.map((r) => (
+            <li key={r.code} className="flex items-start gap-2.5 text-sm">
+              <PauseCircle className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="font-medium text-fg">{r.name}</span>
+                {r.soon ? <span className="text-fg-subtle"> (coming soon)</span> : null}
+                <span className="block text-fg-muted">{r.atZero}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="rounded-lg bg-ok/8 px-4 py-3">
+        <p className="text-sm font-medium text-fg">Never uses tokens, never stops</p>
+        <ul className="mt-2 flex flex-col gap-1.5" aria-label="Never uses tokens">
+          {(never.length ? never : view.notes.slice(1)).map((n) => (
+            <li key={n} className="flex items-start gap-2 text-sm text-fg-muted">
+              <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
+              <span>{n.charAt(0).toUpperCase() + toReader(n.slice(1))}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </SectionCard>
   )
 }

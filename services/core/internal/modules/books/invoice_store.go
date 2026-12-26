@@ -146,16 +146,7 @@ type InvoiceFilter struct {
 }
 
 func listInvoices(ctx context.Context, tx pgx.Tx, f InvoiceFilter) ([]Invoice, error) {
-	var from, to, after *Date
-	if !f.From.IsZero() {
-		from = &f.From
-	}
-	if !f.To.IsZero() {
-		to = &f.To
-	}
-	if !f.AfterDate.IsZero() {
-		after = &f.AfterDate
-	}
+	from, to, after := f.From.orNil(), f.To.orNil(), f.AfterDate.orNil()
 	rows, err := tx.Query(ctx, `SELECT `+invoiceCols+invoiceFrom+`
 		WHERE i.company_id = $1
 		  AND ($2 = '' OR i.kind = $2)

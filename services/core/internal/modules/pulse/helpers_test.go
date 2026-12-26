@@ -14,9 +14,9 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/platform/clock"
-	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // harness wraps a testkit environment with event publishing helpers: tests speak the language of the other
@@ -56,15 +56,9 @@ func (h *harness) emit(typ, subject string, data any, at time.Time) {
 
 func (h *harness) emitFor(tenant uuid.UUID, typ, subject string, data any, at time.Time) {
 	h.t.Helper()
-	e, err := events.New(tenant, typ, subject, data)
-	if err != nil {
-		h.t.Fatalf("event %s: %v", typ, err)
-	}
+	e := testkit.Event(h.t, tenant, typ, subject, data)
 	e.OccurredAt = at.UTC()
-	ctx := context.Background()
-	if err := h.env.Deps.DB.InTenantTx(ctx, tenant, func(tx pgx.Tx) error { return h.env.Deps.Bus.PublishTx(ctx, tx, e) }); err != nil {
-		h.t.Fatalf("publish %s: %v", typ, err)
-	}
+	h.env.Publish(h.t, e)
 	h.env.Drain(h.t)
 }
 
@@ -185,18 +179,6 @@ func (h *harness) call(method, path string, body any) *httptest.ResponseRecorder
 	return h.env.Do(h.t, method, "/v1/pulse"+path, h.tok, body)
 }
 
-func decode[T any](t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) T {
-	t.Helper()
-	if rec.Code != wantStatus {
-		t.Fatalf("status %d (want %d): %s", rec.Code, wantStatus, rec.Body.String())
-	}
-	var v T
-	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
-		t.Fatalf("decode: %v\n%s", err, rec.Body.String())
-	}
-	return v
-}
-
 // econ fetches the economics of an order.
 type econ struct {
 	Status               string `json:"status"`
@@ -223,7 +205,7 @@ type econ struct {
 
 func (h *harness) econ(o *order) econ {
 	h.t.Helper()
-	return decode[econ](h.t, h.get("/orders/"+o.ID.String()+"/economics"), 200)
+	return testkit.StatusJSON[econ](h.t, h.get("/orders/"+o.ID.String()+"/economics"), 200)
 }
 
 // overview is GET /overview reduced to what tests assert.
@@ -262,36 +244,23 @@ type overview struct {
 
 func (h *harness) overview(from, to string) overview {
 	h.t.Helper()
-	return decode[overview](h.t, h.get(fmt.Sprintf("/overview?from=%s&to=%s", from, to)), 200)
+	return testkit.StatusJSON[overview](h.t, h.get(fmt.Sprintf("/overview?from=%s&to=%s", from, to)), 200)
 }
 
 // simulator returns the shared ads simulator of the environment.
 func (h *harness) simulator() *ads.Simulator {
 	h.t.Helper()
 	p, err := h.env.Deps.Integr.Ads(ads.MetaName, nil)
-	if err != nil {
-		h.t.Fatalf("ads provider: %v", err)
-	}
+	must.NoErr(h.t, err, "ads provider")
 	s, err := ads.AsSimulator(p)
-	if err != nil {
-		h.t.Fatalf("ads simulator: %v", err)
-	}
+	must.NoErr(h.t, err, "ads simulator")
 	return s
 }
 
 // setSettings merges settings into the tenant layer.
 func (h *harness) setSettings(vals map[string]any) {
 	h.t.Helper()
-	layer, err := h.env.Deps.Settings.Get(context.Background(), &h.tid, "pulse")
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	for k, v := range vals {
-		layer[k] = v
-	}
-	if _, err := h.env.Deps.Settings.Set(context.Background(), &h.tid, "pulse", layer, "test"); err != nil {
-		h.t.Fatalf("settings: %v", err)
-	}
+	h.env.MergeSettings(h.t, h.tid, "pulse", vals)
 }
 
 // sqlInt runs a count/sum query inside the tenant's transaction.

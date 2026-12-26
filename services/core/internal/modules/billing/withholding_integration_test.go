@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeNotifier records notices (contracts.Notifier).
@@ -59,8 +60,7 @@ func TestWithholdingNeedsBINReviewAndCertificates(t *testing.T) {
 	}
 	rec := h.do("PUT", "/v1/billing/tax-profile", owner, map[string]any{"legal_name": "Dhaka Threads Ltd", "address": "Banani, Dhaka",
 		"tax_id": "000123456-0101", "withholding_entity": true})
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[TaxProfileView](t, rec); v.WithholdingReview != "" || !strings.Contains(strings.Join(v.Notes, " "), "waits for Owletly's check") {
+	if v := testkit.StatusJSON[TaxProfileView](t, rec, 200); v.WithholdingReview != "" || !strings.Contains(strings.Join(v.Notes, " "), "waits for Owletly's check") {
 		t.Fatalf("declared %+v", v)
 	}
 	// not reviewed: the invoice carries the full VAT, with a warning
@@ -83,23 +83,19 @@ func TestWithholdingNeedsBINReviewAndCertificates(t *testing.T) {
 	bo := h.token(b)
 	testkit.Status(t, h.do("PUT", "/v1/billing/tax-profile", bo, map[string]any{"legal_name": "Chittagong Ltd", "address": "Agrabad",
 		"tax_id": "0001234567890", "withholding_entity": true}), 200)
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionReviewWithholding, &b, `{"approve":true,"note":"BIN checked"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionReviewWithholding, &b, `{"approve":true,"note":"BIN checked"}`))
+	must.NoErr(t, err)
 	res, inv := h.checkoutInvoice(b, "growth", nil)
 	if inv.VDSWithheldMinor == 0 || inv.VDSStatus != VDSPending {
 		t.Fatalf("reviewed declaration %+v", inv)
 	}
 	h.complete(payment.NameBkash, res.NextAction.URL, payment.OutcomeApprove)
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, map[string]any{"withholding": map[string]any{"require_review": true,
-		"certificate_days": 30, "reminder_days_before": 7, "chaser_name": "Rahim (finance)", "chaser_email": "rahim@lumetrix.example"}}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, map[string]any{"withholding": map[string]any{"require_review": true,
+		"certificate_days": 30, "reminder_days_before": 7, "chaser_name": "Rahim (finance)", "chaser_email": "rahim@lumetrix.example"}}, "test")
+	must.NoErr(t, err)
 	run := func() {
 		t.Helper()
-		if err := h.s.runVDSAlerts(h.ctx, jobs.Job{}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.s.runVDSAlerts(h.ctx, jobs.Job{}))
 	}
 	run()
 	if len(notes.sent) != 0 {
@@ -155,8 +151,7 @@ func TestTaxProfileNoteNamesOnlyUsableWallets(t *testing.T) {
 	owner := h.token(tid)
 	note := func(rec *httptest.ResponseRecorder) string {
 		t.Helper()
-		testkit.Status(t, rec, 200)
-		return strings.Join(testkit.JSON[TaxProfileView](t, rec).Notes, " ")
+		return strings.Join(testkit.StatusJSON[TaxProfileView](t, rec, 200).Notes, " ")
 	}
 	if n := note(h.do("GET", "/v1/billing/tax-profile", owner, nil)); !strings.Contains(n, "net of VAT by bKash or Nagad and record") {
 		t.Fatalf("both wallets: %s", n)

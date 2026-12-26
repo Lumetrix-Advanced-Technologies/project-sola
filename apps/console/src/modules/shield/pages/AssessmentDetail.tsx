@@ -17,6 +17,7 @@ import {
   KeyValue,
   Money,
   OrderStatusPill,
+  SectionCard,
   Skeleton,
   SkeletonText,
   buttonClass,
@@ -364,199 +365,173 @@ export function Component() {
               </CardBody>
             </Card>
 
-            <Card>
-              <CardHeader
-                title="Where the probability came from"
-                description="Delivery history for this phone number. Other shops stay anonymous; the network only shares totals."
-              />
-              <CardBody>{selected ? <EvidenceTable inputs={selected.inputs} probability={selected.probability} /> : <SkeletonText lines={5} />}</CardBody>
-            </Card>
+            <SectionCard title="Where the probability came from" description="Delivery history for this phone number. Other shops stay anonymous; the network only shares totals.">
+              {selected ? <EvidenceTable inputs={selected.inputs} probability={selected.probability} /> : <SkeletonText lines={5} />}
+            </SectionCard>
 
-            <Card>
-              <CardHeader title="What the model saw" description="The order as it was when scored. Raw phone numbers are never stored with an assessment." />
-              <CardBody className="flex flex-col gap-5">
-                {selected ? (
-                  <>
-                    <OrderInputs inputs={selected.inputs} currency={selected.currency} />
-                    <KeyValue
-                      columns={2}
-                      items={[
-                        { label: 'Model version', value: selected.model_version, mono: true },
-                        { label: 'Settings fingerprint', value: selected.settings_hash, mono: true },
-                        { label: 'Evidence as of', value: <DateTime value={selected.inputs?.as_of} /> },
-                        { label: 'Phone key', value: `${(selected.inputs?.phone_hmac ?? '').slice(0, 12)}…`, mono: true },
-                        { label: 'Assessment id', value: selected.id, mono: true, copy: selected.id },
-                      ]}
-                    />
-                    <details className="group rounded-md border border-line">
-                      <summary className="cursor-pointer select-none rounded-md px-3 py-2 text-sm text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]">
-                        Full input snapshot (JSON)
-                      </summary>
-                      <div className="border-t border-line p-2">
-                        <JsonViewer value={selected.inputs} expandDepth={1} maxHeight={420} />
-                      </div>
-                    </details>
-                  </>
-                ) : (
-                  <SkeletonText lines={4} />
-                )}
-              </CardBody>
-            </Card>
+            <SectionCard title="What the model saw" description="The order as it was when scored. Raw phone numbers are never stored with an assessment." bodyClassName="flex flex-col gap-5">
+              {selected ? (
+                <>
+                  <OrderInputs inputs={selected.inputs} currency={selected.currency} />
+                  <KeyValue
+                    columns={2}
+                    items={[
+                      { label: 'Model version', value: selected.model_version, mono: true },
+                      { label: 'Settings fingerprint', value: selected.settings_hash, mono: true },
+                      { label: 'Evidence as of', value: <DateTime value={selected.inputs?.as_of} /> },
+                      { label: 'Phone key', value: `${(selected.inputs?.phone_hmac ?? '').slice(0, 12)}…`, mono: true },
+                      { label: 'Assessment id', value: selected.id, mono: true, copy: selected.id },
+                    ]}
+                  />
+                  <details className="group rounded-md border border-line">
+                    <summary className="cursor-pointer select-none rounded-md px-3 py-2 text-sm text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]">
+                      Full input snapshot (JSON)
+                    </summary>
+                    <div className="border-t border-line p-2">
+                      <JsonViewer value={selected.inputs} expandDepth={1} maxHeight={420} />
+                    </div>
+                  </details>
+                </>
+              ) : (
+                <SkeletonText lines={4} />
+              )}
+            </SectionCard>
           </div>
 
           <aside className="flex min-w-0 flex-col gap-6" aria-label="Order and verification">
-            <Card>
-              <CardHeader title="Customer and order" />
-              <CardBody>
-                {order.isPending && orderId ? (
-                  <SkeletonText lines={4} />
-                ) : order.error ? (
-                  <ProblemNotice error={order.error} compact />
-                ) : o ? (
+            <SectionCard title="Customer and order">
+              {order.isPending && orderId ? (
+                <SkeletonText lines={4} />
+              ) : order.error ? (
+                <ProblemNotice error={order.error} compact />
+              ) : o ? (
+                <KeyValue
+                  items={[
+                    { label: 'Customer', value: o.pii_erased_at ? 'Erased on request' : <Bn>{o.customer.name}</Bn> },
+                    { label: 'Phone', value: o.pii_erased_at ? '—' : <Phone value={o.customer.phone} /> },
+                    {
+                      label: 'Deliver to',
+                      value: <Bn>{[o.shipping_address.area, o.shipping_address.district].filter(Boolean).join(', ') || o.shipping_address.line1}</Bn>,
+                    },
+                    { label: 'Total', value: <Money minor={o.total_minor} currency={o.currency} fraction="auto" /> },
+                    { label: 'Due at the door', value: <Money minor={o.due_minor} currency={o.currency} fraction="auto" /> },
+                    { label: 'Payment', value: o.payment_method === 'cod' ? 'Cash on delivery' : o.payment_method },
+                    { label: 'Channel', value: channelLabel(o.channel) },
+                  ]}
+                />
+              ) : null}
+            </SectionCard>
+
+            <SectionCard
+              title="Verification"
+              actions={
+                o?.status === 'voice_confirming' &&
+                verification &&
+                ['retry_wait', 'exhausted', 'manual_review', 'voice_pending', 'calling'].includes(verification.state) ? (
+                  <Gate allowed={canVerify} reason={NO_PERMISSION}>
+                    <Button size="sm" variant="secondary" icon={<PhoneCall />} disabled={!canVerify} loading={retry.isPending} onClick={() => retry.mutate()}>
+                      Call again now
+                    </Button>
+                  </Gate>
+                ) : null
+              }
+              bodyClassName="flex flex-col gap-4"
+            >
+              {view.isPending && orderId ? (
+                <SkeletonText lines={3} />
+              ) : verification ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <LabelPill label={VERIFICATION_STATE[verification.state]} />
+                    <DecisionBadge decision={verification.decision} />
+                  </div>
                   <KeyValue
                     items={[
-                      { label: 'Customer', value: o.pii_erased_at ? 'Erased on request' : <Bn>{o.customer.name}</Bn> },
-                      { label: 'Phone', value: o.pii_erased_at ? '—' : <Phone value={o.customer.phone} /> },
-                      {
-                        label: 'Deliver to',
-                        value: <Bn>{[o.shipping_address.area, o.shipping_address.district].filter(Boolean).join(', ') || o.shipping_address.line1}</Bn>,
-                      },
-                      { label: 'Total', value: <Money minor={o.total_minor} currency={o.currency} fraction="auto" /> },
-                      { label: 'Due at the door', value: <Money minor={o.due_minor} currency={o.currency} fraction="auto" /> },
-                      { label: 'Payment', value: o.payment_method === 'cod' ? 'Cash on delivery' : o.payment_method },
-                      { label: 'Channel', value: channelLabel(o.channel) },
+                      { label: 'Calls placed', value: String(verification.voice_attempts) },
+                      ...(verification.next_attempt_at ? [{ label: 'Next call', value: <DateTime value={verification.next_attempt_at} /> }] : []),
+                      ...(verification.advance_due_at && ['advance_pending', 'awaiting_payment'].includes(verification.state)
+                        ? [{ label: 'Advance due by', value: <DateTime value={verification.advance_due_at} /> }]
+                        : []),
+                      ...(verification.advance_paid_at ? [{ label: 'Advance paid', value: <DateTime value={verification.advance_paid_at} /> }] : []),
+                      ...(verification.review_reason ? [{ label: 'Review because', value: verification.review_reason }] : []),
+                      ...(verification.outcome_reason
+                        ? [{ label: 'Outcome', value: <Bn>{verification.outcome_reason.replace(/^(shield|override): /, '')}</Bn> }]
+                        : []),
+                      { label: 'Last change', value: <DateTime value={verification.updated_at} /> },
                     ]}
                   />
-                ) : null}
-              </CardBody>
-            </Card>
-
-            <Card>
-              <CardHeader
-                title="Verification"
-                actions={
-                  o?.status === 'voice_confirming' &&
-                  verification &&
-                  ['retry_wait', 'exhausted', 'manual_review', 'voice_pending', 'calling'].includes(verification.state) ? (
-                    <Gate allowed={canVerify} reason={NO_PERMISSION}>
-                      <Button size="sm" variant="secondary" icon={<PhoneCall />} disabled={!canVerify} loading={retry.isPending} onClick={() => retry.mutate()}>
-                        Call again now
-                      </Button>
-                    </Gate>
-                  ) : null
-                }
-              />
-              <CardBody className="flex flex-col gap-4">
-                {view.isPending && orderId ? (
-                  <SkeletonText lines={3} />
-                ) : verification ? (
-                  <>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <LabelPill label={VERIFICATION_STATE[verification.state]} />
-                      <DecisionBadge decision={verification.decision} />
-                    </div>
-                    <KeyValue
-                      items={[
-                        { label: 'Calls placed', value: String(verification.voice_attempts) },
-                        ...(verification.next_attempt_at ? [{ label: 'Next call', value: <DateTime value={verification.next_attempt_at} /> }] : []),
-                        ...(verification.advance_due_at && ['advance_pending', 'awaiting_payment'].includes(verification.state)
-                          ? [{ label: 'Advance due by', value: <DateTime value={verification.advance_due_at} /> }]
-                          : []),
-                        ...(verification.advance_paid_at ? [{ label: 'Advance paid', value: <DateTime value={verification.advance_paid_at} /> }] : []),
-                        ...(verification.review_reason ? [{ label: 'Review because', value: verification.review_reason }] : []),
-                        ...(verification.outcome_reason
-                          ? [{ label: 'Outcome', value: <Bn>{verification.outcome_reason.replace(/^(shield|override): /, '')}</Bn> }]
-                          : []),
-                        { label: 'Last change', value: <DateTime value={verification.updated_at} /> },
-                      ]}
-                    />
-                  </>
-                ) : (
-                  <p className="text-sm text-fg-subtle">No verification step for this order.</p>
-                )}
-                <OverrideTrail assessments={v?.assessments ?? []} names={names} />
-              </CardBody>
-            </Card>
+                </>
+              ) : (
+                <p className="text-sm text-fg-subtle">No verification step for this order.</p>
+              )}
+              <OverrideTrail assessments={v?.assessments ?? []} names={names} />
+            </SectionCard>
 
             {v && v.voice_calls.length ? (
-              <Card>
-                <CardHeader
-                  title="Confirmation calls"
-                  description={`${v.voice_calls.length} ${v.voice_calls.length === 1 ? 'attempt' : 'attempts'}, newest first.`}
-                />
-                <CardBody>
-                  <ul className="flex flex-col gap-2">
-                    {[...v.voice_calls]
-                      .sort((a, b) => b.attempt - a.attempt)
-                      .map((c) => (
-                        <CallAttempt key={c.id} call={c} max={settings.data?.settings.voice_max_attempts} />
-                      ))}
-                  </ul>
-                </CardBody>
-              </Card>
+              <SectionCard title="Confirmation calls" description={`${v.voice_calls.length} ${v.voice_calls.length === 1 ? 'attempt' : 'attempts'}, newest first.`}>
+                <ul className="flex flex-col gap-2">
+                  {[...v.voice_calls]
+                    .sort((a, b) => b.attempt - a.attempt)
+                    .map((c) => (
+                      <CallAttempt key={c.id} call={c} max={settings.data?.settings.voice_max_attempts} />
+                    ))}
+                </ul>
+              </SectionCard>
             ) : null}
 
             {v && v.advance_payments.length ? (
-              <Card>
-                <CardHeader title="Advance delivery charge" />
-                <CardBody className="flex flex-col gap-2">
-                  {v.advance_payments.map((p) => (
-                    <AdvanceCard key={p.id} payment={p} canRefund={canOverride} />
-                  ))}
-                </CardBody>
-              </Card>
+              <SectionCard title="Advance delivery charge" bodyClassName="flex flex-col gap-2">
+                {v.advance_payments.map((p) => (
+                  <AdvanceCard key={p.id} payment={p} canRefund={canOverride} />
+                ))}
+              </SectionCard>
             ) : null}
 
             {v && v.shipments.length ? (
-              <Card>
-                <CardHeader
-                  title="Parcel"
-                  actions={
-                    <Link to={`/shield/dispatch?tab=parcels&parcel=${v.shipments[0]!.id}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
-                      <Truck className="size-3.5" aria-hidden="true" />
-                      Tracking
-                    </Link>
-                  }
-                />
-                <CardBody className="flex flex-col gap-3">
-                  {v.shipments.map((s) => (
-                    <ShipmentSummary key={s.id} shipment={s} />
-                  ))}
-                </CardBody>
-              </Card>
+              <SectionCard
+                title="Parcel"
+                actions={
+                  <Link to={`/shield/dispatch?tab=parcels&parcel=${v.shipments[0]!.id}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+                    <Truck className="size-3.5" aria-hidden="true" />
+                    Tracking
+                  </Link>
+                }
+                bodyClassName="flex flex-col gap-3"
+              >
+                {v.shipments.map((s) => (
+                  <ShipmentSummary key={s.id} shipment={s} />
+                ))}
+              </SectionCard>
             ) : null}
 
             {v && v.assessments.length > 1 ? (
-              <Card>
-                <CardHeader title="Score history" description="Every assessment of this order, newest first." />
-                <CardBody className="px-2 pb-2">
-                  <ul className="flex flex-col">
-                    {v.assessments.map((a) => {
-                      const current = a.id === selected?.id
-                      return (
-                        <li key={a.id}>
-                          <Link
-                            to={`/shield/assessments/${a.id}`}
-                            aria-current={current ? 'true' : undefined}
-                            className={cn(
-                              'flex items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]',
-                              current && 'bg-product-soft',
-                            )}
-                          >
-                            <span className="w-8 text-right font-semibold tabular-nums">{a.score}</span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-fg">{DECISION[a.decision].label}</span>
-                              <span className="block text-xs text-fg-subtle">
-                                {TRIGGER[a.trigger] ?? a.trigger}, <DateTime value={a.created_at} />
-                              </span>
+              <SectionCard title="Score history" description="Every assessment of this order, newest first." bodyClassName="px-2 pb-2">
+                <ul className="flex flex-col">
+                  {v.assessments.map((a) => {
+                    const current = a.id === selected?.id
+                    return (
+                      <li key={a.id}>
+                        <Link
+                          to={`/shield/assessments/${a.id}`}
+                          aria-current={current ? 'true' : undefined}
+                          className={cn(
+                            'flex items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors hover:bg-surface-2/70 focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]',
+                            current && 'bg-product-soft',
+                          )}
+                        >
+                          <span className="w-8 text-right font-semibold tabular-nums">{a.score}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-fg">{DECISION[a.decision].label}</span>
+                            <span className="block text-xs text-fg-subtle">
+                              {TRIGGER[a.trigger] ?? a.trigger}, <DateTime value={a.created_at} />
                             </span>
-                          </Link>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </CardBody>
-              </Card>
+                          </span>
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </SectionCard>
             ) : null}
           </aside>
         </div>

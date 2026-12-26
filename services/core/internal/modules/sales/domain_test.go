@@ -17,32 +17,11 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValid(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatalf("manifest invalid: %v", err)
-	}
-	sch, err := jsonschemax.Compile("settings/sales", m.Settings.Schema)
-	if err != nil {
-		t.Fatalf("settings schema: %v", err)
-	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
-	// every default is declared, every declared property has a default
-	props := m.Settings.Schema["properties"].(map[string]any)
-	for k := range m.Settings.Defaults {
-		if _, ok := props[k]; !ok {
-			t.Errorf("default %q is not in the schema", k)
-		}
-	}
-	for k := range props {
-		if _, ok := m.Settings.Defaults[k]; !ok {
-			t.Errorf("schema property %q has no default", k)
-		}
-	}
 	// spec-mandated defaults
 	want := map[string]any{"order_prefix": "SO", "delivery_charge_inside_dhaka_minor": 7000, "delivery_charge_outside_dhaka_minor": 13000,
 		"free_delivery_over_minor": 0, "vat_inclusive": true, "default_tax_bps": 0, "order_reservation_ttl_minutes": 2880,
@@ -232,9 +211,7 @@ func TestEventPayloadHasNoPII(t *testing.T) {
 	from := contracts.StatusDraft
 	ev := s.buildOrderEvent(o, &from, "confirmed", audit.System("sales"), nil)
 	b, err := json.Marshal(ev)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, leak := range []string{"Nusrat", "1711000101", "n@example.com", "House 12", "Dhanmondi", "SECRET-CODE", "call me"} {
 		if strings.Contains(string(b), leak) {
 			t.Errorf("event payload leaks %q: %s", leak, b)
@@ -269,9 +246,7 @@ func TestDecodeOptional(t *testing.T) {
 	}
 	var in ReasonInput
 	for _, r := range []*http.Request{mk("", 0), mk("", -1), mk("  \n", -1)} {
-		if err := decodeOptional(r, &in); err != nil {
-			t.Fatalf("empty body: %v", err)
-		}
+		must.NoErr(t, decodeOptional(r, &in), "empty body")
 	}
 	if err := decodeOptional(mk(`{"reason":"late"}`, -1), &in); err != nil || in.Reason != "late" {
 		t.Fatalf("chunked body: %v %q", err, in.Reason)

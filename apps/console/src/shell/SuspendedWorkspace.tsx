@@ -15,7 +15,7 @@ const PAY_LABEL: Record<string, string> = { pay_link: 'Pay the invoice', confirm
  * what the suspension notice links; without a link (the Owletly team suspended it, or billing could not say how to pay)
  * it points to support. `then` ends the sentence after paying ("then sign in again.").
  */
-export function SuspendedPayment({ s, then }: { s: SuspendedSignIn; then: string }) {
+function SuspendedPayment({ s, then }: { s: SuspendedSignIn; then: string }) {
   if (!s.pay_url) {
     return (
       <p className="text-sm text-fg-muted">

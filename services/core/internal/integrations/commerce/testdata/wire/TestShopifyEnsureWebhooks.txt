@@ -1,0 +1,98 @@
+# TestShopifyEnsureWebhooks: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 111
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [111 bytes] {"query":"query owletlyHooks { webhookSubscriptions(first: 100) { nodes { id topic uri } } }","variables":null}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 111
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [111 bytes] {"query":"query owletlyHooks { webhookSubscriptions(first: 100) { nodes { id topic uri } } }","variables":null}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 206
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [206 bytes] {"query":"mutation owletlyHookDelete($id: ID!) { webhookSubscriptionDelete(id: $id) { deletedWebhookSubscriptionId userErrors { field message } } }","variables":{"id":"gid://shopify/WebhookSubscription/1"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 206
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [206 bytes] {"query":"mutation owletlyHookDelete($id: ID!) { webhookSubscriptionDelete(id: $id) { deletedWebhookSubscriptionId userErrors { field message } } }","variables":{"id":"gid://shopify/WebhookSubscription/2"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 206
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [206 bytes] {"query":"mutation owletlyHookDelete($id: ID!) { webhookSubscriptionDelete(id: $id) { deletedWebhookSubscriptionId userErrors { field message } } }","variables":{"id":"gid://shopify/WebhookSubscription/2"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 351
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [351 bytes] {"query":"mutation owletlyHookCreate($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {\n  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id topic uri } userErrors { field message } } }","variables":{"sub":{"uri":"https://new.owletly.com/hooks/connect/shopify"},"topic":"ORDERS_CREATE"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 352
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [352 bytes] {"query":"mutation owletlyHookCreate($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {\n  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id topic uri } userErrors { field message } } }","variables":{"sub":{"uri":"https://app.owletly.com/hooks/connect/shopify"},"topic":"ORDERS_UPDATED"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 353
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [353 bytes] {"query":"mutation owletlyHookCreate($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {\n  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id topic uri } userErrors { field message } } }","variables":{"sub":{"uri":"https://app.owletly.com/hooks/connect/shopify"},"topic":"APP_UNINSTALLED"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 353
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [353 bytes] {"query":"mutation owletlyHookCreate($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {\n  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id topic uri } userErrors { field message } } }","variables":{"sub":{"uri":"https://app.owletly.com/hooks/connect/shopify"},"topic":"PRODUCTS_DELETE"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 353
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [353 bytes] {"query":"mutation owletlyHookCreate($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {\n  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id topic uri } userErrors { field message } } }","variables":{"sub":{"uri":"https://app.owletly.com/hooks/connect/shopify"},"topic":"PRODUCTS_UPDATE"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 354
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [354 bytes] {"query":"mutation owletlyHookCreate($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {\n  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id topic uri } userErrors { field message } } }","variables":{"sub":{"uri":"https://app.owletly.com/hooks/connect/shopify"},"topic":"ORDERS_CANCELLED"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 361
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [361 bytes] {"query":"mutation owletlyHookCreate($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {\n  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id topic uri } userErrors { field message } } }","variables":{"sub":{"uri":"https://app.owletly.com/hooks/connect/shopify"},"topic":"INVENTORY_LEVELS_UPDATE"}}

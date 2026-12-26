@@ -100,8 +100,8 @@ func (s *service) parseSigned(purpose, tok string, now time.Time) (tid, linkID u
 	if !found || len(tok) > 200 {
 		return uuid.Nil, uuid.Nil, false
 	}
-	payload, err1 := base64.RawURLEncoding.DecodeString(p64)
-	sig, err2 := base64.RawURLEncoding.DecodeString(s64)
+	payload, err1 := base64.RawURLEncoding.Strict().DecodeString(p64)
+	sig, err2 := base64.RawURLEncoding.Strict().DecodeString(s64)
 	if err1 != nil || err2 != nil || len(payload) != 41 || payload[0] != tokenVersion {
 		return uuid.Nil, uuid.Nil, false
 	}

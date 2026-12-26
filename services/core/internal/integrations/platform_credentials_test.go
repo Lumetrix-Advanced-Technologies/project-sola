@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/telephony"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The hub carries the platform credentials config loaded from OWLETLY_<PROVIDER>_<FIELD> (D-1676): typed, by field
@@ -114,9 +115,7 @@ func TestSMSCredentialNamesAgreeWithMessaging(t *testing.T) {
 		return v, ok
 	}
 	cfg, err := config.FromLookup(lookup)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	mc := messaging.FromLookup(func(k string) string { v, _ := lookup(k); return v })
 	h := FromConfig(cfg, nil, nil)
 	if !h.Configured(config.ProviderSMSSSLWireless) || h.Configured(config.ProviderSMSAlphaSMS) || mc.SSLWireless.APIToken != cfg.Credentials.SMS.SSLWireless.APIToken {

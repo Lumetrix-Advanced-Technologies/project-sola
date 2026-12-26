@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -239,23 +240,9 @@ func (s *service) RequestAssist(ctx context.Context, tid uuid.UUID, in AssistInp
 
 // ListAssist lists the workspace's requests (newest first).
 func (s *service) ListAssist(ctx context.Context, tid uuid.UUID) ([]AssistRequest, error) {
-	out := []AssistRequest{}
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+assistCols+` FROM connect.assist_requests ORDER BY created_at DESC, id DESC LIMIT 100`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			a, err := scanAssist(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, a)
-		}
-		return rows.Err()
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]AssistRequest, error) {
+		return db.AllOrEmpty(ctx, tx, scanAssist, `SELECT `+assistCols+` FROM connect.assist_requests ORDER BY created_at DESC, id DESC LIMIT 100`)
 	})
-	return out, err
 }
 
 // UpdateAssist changes a request's status: the merchant cancels its own; an operator works it (note shown to the
@@ -340,12 +327,9 @@ func (m *Module) assistRoutes(r chi.Router) {
 }
 
 func (m *Module) requestAssist(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in AssistInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	v, err := m.svc.RequestAssist(r.Context(), tid, in)
@@ -362,11 +346,7 @@ func (m *Module) listAssist(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) cancelAssist(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}

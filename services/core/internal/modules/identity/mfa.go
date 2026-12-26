@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -389,13 +390,7 @@ func (s *service) selfUser(ctx context.Context, p httpx.Principal) (userRow, err
 	if p.IsAPIKey() || p.UserID == uuid.Nil {
 		return userRow{}, apperr.Forbidden("api_key_not_allowed", "two-step login belongs to a person: sign in with your account")
 	}
-	var u userRow
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		u, err = s.st.userByID(ctx, tx, p.UserID)
-		return err
-	})
-	return u, err
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) (userRow, error) { return s.st.userByID(ctx, tx, p.UserID) })
 }
 
 // reauth checks the current password again (rate limited like sign-in).

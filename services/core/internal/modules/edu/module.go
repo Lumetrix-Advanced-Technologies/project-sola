@@ -139,7 +139,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 // Health implements module.HealthChecker: database reachability and the size of the published academy.
 func (m *Module) Health(ctx context.Context) module.Health {
 	if m.deps == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	hctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

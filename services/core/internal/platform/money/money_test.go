@@ -2,9 +2,11 @@ package money
 
 import (
 	"errors"
+	"math/big"
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestFormatIndianGrouping(t *testing.T) {
@@ -74,9 +76,7 @@ func TestBankersRounding(t *testing.T) {
 
 func TestAllocateSumsExactly(t *testing.T) {
 	parts, err := BDT(1000).Allocate(1, 1, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var sum int64
 	for _, p := range parts {
 		sum += p.Minor
@@ -98,5 +98,30 @@ func TestParse(t *testing.T) {
 		if _, err := Parse(bad, "BDT"); err == nil {
 			t.Errorf("Parse(%q) accepted", bad)
 		}
+	}
+}
+
+func TestRatMinorRoundsHalfToEven(t *testing.T) {
+	for _, tc := range []struct {
+		in, cur string
+		want    int64
+	}{
+		{"1234.56", "BDT", 123456}, {"0.005", "BDT", 0}, {"0.015", "BDT", 2}, {"-0.015", "BDT", -2}, {"0.0151", "BDT", 2},
+		{"12.5", "JPY", 12}, {"13.5", "JPY", 14}, {"1.2345", "KWD", 1234}, {"1e2", "USD", 10000},
+	} {
+		r, _ := new(big.Rat).SetString(tc.in)
+		if got, ok := RatMinor(r, tc.cur); !ok || got != tc.want {
+			t.Errorf("RatMinor(%s %s) = %d %v, want %d", tc.in, tc.cur, got, ok, tc.want)
+		}
+	}
+	huge, _ := new(big.Rat).SetString("1e30")
+	if _, ok := RatMinor(huge, "BDT"); ok {
+		t.Error("an amount past int64 fitted")
+	}
+}
+
+func TestASCIIDigits(t *testing.T) {
+	if got := ASCIIDigits("৳১,৪৫০.৫০ Tk 12"); got != "৳1,450.50 Tk 12" {
+		t.Fatalf("got %q", got)
 	}
 }

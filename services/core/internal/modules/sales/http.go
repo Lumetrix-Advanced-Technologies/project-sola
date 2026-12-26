@@ -217,11 +217,7 @@ func parseDateParam(r *http.Request, name string, endOfDay bool, loc *time.Locat
 var platformParamRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,40}$`)
 
 func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -369,11 +365,7 @@ func (m *Module) createReturn(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listReturns(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -490,11 +482,7 @@ type MetaSettings struct {
 }
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context(), tid)
+	tid, cfg, err := httpx.TenantAnd(r, m.svc.settings)
 	if err != nil {
 		return err
 	}
@@ -531,11 +519,7 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 // the merchant charges (BUG-0490). 503 workspace_unavailable while the model cannot be read: Bangladesh's guessed
 // answer (bd_zones, not editable) would hide an Australian merchant's shipping form.
 func (m *Module) getShipping(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context(), tid)
+	_, cfg, err := httpx.TenantAnd(r, m.svc.settings)
 	if err != nil {
 		return err
 	}
@@ -549,12 +533,9 @@ func (m *Module) getShipping(w http.ResponseWriter, r *http.Request) error {
 // (shipping_flat_rate_minor, free_delivery_over_minor, pickup_enabled, pickup_instructions, ship_to_countries). 422
 // shipping_operator_set for a Bangladeshi workspace; any other key is 403 setting_operator_only.
 func (m *Module) putShipping(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var patch map[string]any
-	if err := httpx.Decode(r, &patch); err != nil {
+	tid, err := httpx.TenantAndBody(r, &patch)
+	if err != nil {
 		return err
 	}
 	if err := m.deps.RefuseIfKilled(r.Context(), tid); err != nil {

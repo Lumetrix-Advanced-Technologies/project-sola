@@ -1,0 +1,52 @@
+# TestWooEnsureWebhooksMovesStaleURL: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> DELETE /wp-json/wc/v3/webhooks/3?force=true
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> GET /wp-json/wc/v3/webhooks?per_page=100&search=owletly
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   User-Agent: Go-http-client/1.1
+> POST /wp-json/wc/v3/webhooks
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 222
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [222 bytes] {"delivery_url":"https://new.owletly.com/hooks/connect/woocommerce?account=<server 1 host>","name":"Owletly order.created",<masked>,"status":"active","topic":"order.created"}
+> POST /wp-json/wc/v3/webhooks
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 222
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [222 bytes] {"delivery_url":"https://new.owletly.com/hooks/connect/woocommerce?account=<server 1 host>","name":"Owletly order.deleted",<masked>,"status":"active","topic":"order.deleted"}
+> POST /wp-json/wc/v3/webhooks
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 222
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [222 bytes] {"delivery_url":"https://new.owletly.com/hooks/connect/woocommerce?account=<server 1 host>","name":"Owletly order.updated",<masked>,"status":"active","topic":"order.updated"}
+> POST /wp-json/wc/v3/webhooks
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 226
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [226 bytes] {"delivery_url":"https://new.owletly.com/hooks/connect/woocommerce?account=<server 1 host>","name":"Owletly product.deleted",<masked>,"status":"active","topic":"product.deleted"}
+> POST /wp-json/wc/v3/webhooks
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Basic Y2tfdGVzdF9rZXk6Y3NfdGVzdF9zZWNyZXQ=
+>   Content-Length: 226
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [226 bytes] {"delivery_url":"https://new.owletly.com/hooks/connect/woocommerce?account=<server 1 host>","name":"Owletly product.updated",<masked>,"status":"active","topic":"product.updated"}

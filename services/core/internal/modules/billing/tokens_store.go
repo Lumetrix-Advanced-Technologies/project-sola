@@ -523,21 +523,11 @@ func (store) tiers(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, lock bool
 	if lock {
 		q += ` FOR UPDATE`
 	}
-	rows, err := tx.Query(ctx, q, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []WorkspaceTier{}
-	for rows.Next() {
-		var t WorkspaceTier
-		if err := rows.Scan(&t.ID, &t.TenantID, &t.Product, &t.Tier, &t.Kind, &t.Quantity, &t.Source, &t.StartedAt, &t.PeriodStart,
-			&t.PeriodEnd, &t.CreatedAt, &t.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (t WorkspaceTier, err error) {
+		err = row.Scan(&t.ID, &t.TenantID, &t.Product, &t.Tier, &t.Kind, &t.Quantity, &t.Source, &t.StartedAt, &t.PeriodStart, &t.PeriodEnd,
+			&t.CreatedAt, &t.UpdatedAt)
+		return t, err
+	}, q, tenantID)
 }
 
 // upsertTier writes the workspace's tier of a product (one per product).

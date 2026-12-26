@@ -23,6 +23,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Beta A13: owletly-brain's script on Owletly's gateway ends some answered calls in results no automated retry or
@@ -98,9 +99,7 @@ func TestVoiceGatewayEndToEnd(t *testing.T) {
 		t.Skip("OWLETLY_VOICE_E2E_URL is not set: run deploy/voice/tests/e2e.sh")
 	}
 	fixture, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "telephony-gateway", "e2e", "testdata", "brain_script.json"))
-	if err != nil {
-		t.Fatalf("owletly-brain's script fixture: %v", err)
-	}
+	must.NoErr(t, err, "owletly-brain's script fixture")
 	brainSrv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/voice/script" {
 			http.NotFound(w, r)
@@ -110,9 +109,7 @@ func TestVoiceGatewayEndToEnd(t *testing.T) {
 		_, _ = w.Write([]byte(`{"language":"bn","xml_lang":"bn-BD","ssml":"","turns":` + string(fixture) + `}`))
 	}), ReadHeaderTimeout: 5 * time.Second}
 	bl, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	go func() { _ = brainSrv.Serve(bl) }()
 	t.Cleanup(func() { _ = brainSrv.Close() })
 
@@ -124,9 +121,7 @@ func TestVoiceGatewayEndToEnd(t *testing.T) {
 
 	// this core's webhook endpoint, where the gateway's container reaches it (host.docker.internal)
 	hl, err := net.Listen("tcp", os.Getenv("OWLETLY_VOICE_E2E_CORE_HOOK_LISTEN"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	hookSrv := &http.Server{Handler: env.Handler, ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = hookSrv.Serve(hl) }()
 	t.Cleanup(func() { _ = hookSrv.Close() })
@@ -207,16 +202,8 @@ func TestGatewayQuietHoursIsNoAttempt(t *testing.T) {
 		}
 		return n
 	}
-	sf := h.courierSim(t, "steadfast")
 	tel := h.phoneSim(t)
-	waiting := func(phone string) contracts.OrderSnapshot {
-		t.Helper()
-		sf.SetHistory(phone, courier.History{Delivered: 6, Returned: 4}) // score 32: voice
-		o := h.newOrder(t, phone, 150000, 12000)
-		h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
-		h.settle(t)
-		return o
-	}
+	waiting := func(phone string) contracts.OrderSnapshot { return h.voiceOrder(t, phone, uuid.Nil) }
 	retryAt := h.env.Clock.Now().Add(3 * time.Hour)
 	tel.FailWith("place", &telephony.QuietHoursError{RetryAt: retryAt})
 	o := waiting("+8801711000671")

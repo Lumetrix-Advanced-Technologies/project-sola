@@ -7,11 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/patihash/owletly/core/internal/modules/all"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The alpha's CLI (founders' answers of 2026-12-07): the first operator (A-13), the access list (A-14), a tester
@@ -19,19 +18,7 @@ import (
 // reach the audit log.
 func TestAlphaCLI(t *testing.T) {
 	database := testkit.NewDB(t, all.Modules()...)
-	t.Setenv("OWLETLY_DATABASE_URL", testkit.URL(database))
-	t.Setenv("OWLETLY_ENV", "dev")
-	t.Setenv("OWLETLY_NATS_URL", "")
-	t.Setenv("OWLETLY_REDIS_URL", "")
-	t.Setenv("OWLETLY_BRAIN_URL", "")
-	t.Setenv("OWLETLY_KB_DIR", "")
-	t.Setenv("OWLETLY_LOG_LEVEL", "error")
-	t.Setenv("OWLETLY_SIM_STATE_DIR", "")
-	cli := func(args ...string) (string, error) {
-		var out bytes.Buffer
-		err := run(args, &out)
-		return out.String(), err
-	}
+	cli := devCLI(t, database, "OWLETLY_SIM_STATE_DIR", "")
 	pwRe := regexp.MustCompile(`one-time password \(shown once[^)]*\): (\S+)`)
 
 	out, err := cli("admin", "create", "--email", "Ops-Lead@Owletly.test", "--name", "Ops Lead")
@@ -91,17 +78,11 @@ func TestAlphaCLI(t *testing.T) {
 
 	// the audit log has the CLI as actor and never a one-time password
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, testkit.URL(database))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(ctx)
+	conn := testkit.OwnerConn(t, database)
 	var n, leaks int
-	if err := conn.QueryRow(ctx, `SELECT count(*) FILTER (WHERE actor_id = 'owletly-cli'),
+	must.NoErr(t, conn.QueryRow(ctx, `SELECT count(*) FILTER (WHERE actor_id = 'owletly-cli'),
 		count(*) FILTER (WHERE coalesce(after::text, '') LIKE '%' || $1 || '%' OR coalesce(after::text, '') LIKE '%' || $2 || '%')
-		FROM platform.audit_log`, opsPassword, ownerPassword).Scan(&n, &leaks); err != nil {
-		t.Fatal(err)
-	}
+		FROM platform.audit_log`, opsPassword, ownerPassword).Scan(&n, &leaks))
 	if n < 4 || leaks != 0 {
 		t.Fatalf("audit: %d CLI entries, %d with a one-time password", n, leaks)
 	}

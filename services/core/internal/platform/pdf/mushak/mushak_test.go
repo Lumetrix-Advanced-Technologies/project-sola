@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/platform/pdf"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -42,12 +43,8 @@ func golden(t *testing.T, name, got string) {
 	t.Helper()
 	path := filepath.Join("testdata", name)
 	if *update {
-		if err := os.MkdirAll("testdata", 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll("testdata", 0o755))
+		must.NoErr(t, os.WriteFile(path, []byte(got), 0o644))
 	}
 	want, err := os.ReadFile(path)
 	if err != nil {
@@ -65,9 +62,7 @@ func TestGoldenLayoutBengaliAndEnglish(t *testing.T) {
 	for _, lang := range Langs {
 		t.Run(lang, func(t *testing.T) {
 			b, err := Render(sample(lang))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !bytes.HasPrefix(b, []byte("%PDF-1.4")) || !bytes.HasSuffix(bytes.TrimSpace(b), []byte("%%EOF")) {
 				t.Fatalf("not a PDF: %q…", b[:16])
 			}
@@ -75,9 +70,7 @@ func TestGoldenLayoutBengaliAndEnglish(t *testing.T) {
 				_ = os.WriteFile(filepath.Join(dir, "mushak63_"+lang+".pdf"), b, 0o644)
 			}
 			text, err := pdf.ExtractText(b)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			must := []string{"OWL-BD-2026-000007", "001234567-0101", "S099.10", "15%", "4,339.13", "7,990.00", "ঢাকা থ্রেডস লিমিটেড", "23/12/2026", "10:30"}
 			if lang == LangBengali {
 				must = append(must, "কর চালানপত্র", "মূসক-৬.৩", "নিবন্ধিত ব্যক্তির বিআইএন", "ক্রেতার নাম", "উৎসে কর্তিত মূসক", "সর্বমোট")
@@ -102,9 +95,7 @@ func TestPlainInvoiceHasNoFormReference(t *testing.T) {
 	d.Notes = nil // the sample's notes name the Mushak-6.6 certificate
 	d.Lines[0].VATRateBps, d.Lines[0].VATMinor, d.VATMinor, d.WithheldMinor = 0, 0, 0, 0
 	b, err := Render(d)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text, _ := pdf.ExtractText(b)
 	for _, no := range []string{"Mushak", "National Board of Revenue", "deducted at source"} {
 		if strings.Contains(text, no) {
@@ -120,9 +111,7 @@ func TestPlainInvoiceHasNoFormReference(t *testing.T) {
 // lines over several pages, every column wrapped) stays far under the 2 MiB the billing store accepts.
 func TestSizeStaysUnderTheStorageCap(t *testing.T) {
 	b, err := Render(sample(LangBengali))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(b) > 160<<10 {
 		t.Fatalf("a two-line Bengali invoice is %d bytes; the fonts are not being subset", len(b))
 	}
@@ -134,13 +123,9 @@ func TestSizeStaysUnderTheStorageCap(t *testing.T) {
 		long.Lines = append(long.Lines, ln)
 	}
 	b, err = Render(long)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	text, err := pdf.ExtractText(b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pages := strings.Count(text, "\f") + 1
 	if pages < 3 || !strings.Contains(text, "1/"+itoa(pages)) || !strings.Contains(text, itoa(pages)+"/"+itoa(pages)) {
 		t.Fatalf("%d pages, footers:\n%s", pages, text[len(text)-200:])

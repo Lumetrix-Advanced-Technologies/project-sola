@@ -19,15 +19,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/devprune"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // ownerPool opens the owner connection (no SET ROLE) to database: what OWLETLY_MIGRATE_DATABASE_URL gives the CLI.
 func ownerPool(t *testing.T, database *db.DB) *db.DB {
 	t.Helper()
 	owner, err := db.Open(context.Background(), testkit.URL(database), db.Options{Admin: true, MaxConns: 2, AppName: "devprune-test-owner"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(owner.Close)
 	return owner
 }
@@ -118,9 +117,8 @@ func TestPruneDeletesThePostedLedger(t *testing.T) {
 		"issue_date": "2026-11-10", "post": true,
 		"lines": []map[string]any{{"description": "Panjabi", "qty": "2", "unit_price_minor": 150000, "tax_code": "VAT15"}}})
 	testkit.Status(t, rec, http.StatusCreated)
-	rec = env.Do(t, "POST", "/v1/books/entries", tok, map[string]any{"journal_code": "MISC", "date": "2026-11-12", "memo": "petty cash top-up",
-		"lines": []map[string]any{{"account_code": "1102", "debit_minor": 50000}, {"account_code": "1101", "credit_minor": 50000}}})
-	testkit.Status(t, rec, http.StatusCreated)
+	env.Expect(t, "POST", "/v1/books/entries", tok, map[string]any{"journal_code": "MISC", "date": "2026-11-12", "memo": "petty cash top-up",
+		"lines": []map[string]any{{"account_code": "1102", "debit_minor": 50000}, {"account_code": "1101", "credit_minor": 50000}}}, http.StatusCreated)
 	count := func(q string) (n int) {
 		if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q, env.Tenant).Scan(&n) }); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -132,13 +130,11 @@ func TestPruneDeletesThePostedLedger(t *testing.T) {
 		t.Fatalf("fixture: %d journal lines, %d issued invoices", lines, posted)
 	}
 	// make it an old E2E workspace
-	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE platform.tenants SET slug = 'e2e-bd-ledger1-abc', name = 'E2E Ledger ledger1', created_at = now() - interval '10 days'
 			WHERE id = $1`, env.Tenant)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	// the runtime role cannot delete the posted ledger, even with the purge setting set by hand
 	err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
@@ -188,7 +184,7 @@ func TestDeleteWorkspaceKeepsTheStatutoryBillingRecords(t *testing.T) {
 	now := time.Now()
 	mk := func(slug string) uuid.UUID {
 		id := uuid.New()
-		if err := database.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, database.InPlatformTx(ctx, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `INSERT INTO platform.tenants (id, slug, name, created_at) VALUES ($1,$2,$3,$4)`, id, slug, slug, now); err != nil {
 				return err
 			}
@@ -212,9 +208,7 @@ func TestDeleteWorkspaceKeepsTheStatutoryBillingRecords(t *testing.T) {
 				VALUES ($1, $2, $3, $4, 'simulator', 'subscribe', 'starter', $5, $5, 1000, 'BDT', 'paid', $5, $5, $5, '{}', 'simulator', $5, $5)`,
 				uuid.New(), id, sub, "OWL-2026-"+strings.ToUpper(slug[len(slug)-6:]), now)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return id
 	}
 	closing := mk("closing-shop-100001")
@@ -222,9 +216,7 @@ func TestDeleteWorkspaceKeepsTheStatutoryBillingRecords(t *testing.T) {
 	owner := ownerPool(t, database)
 
 	keep, err := devprune.KeepClosure(ctx, owner, []string{"billing.invoices", "billing.invoices", "billing.no_such_table", "identity.users"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// deduplicated, sorted, the unknown and the tenant-less table dropped, the referenced subscriptions added
 	if strings.Join(keep, ",") != "billing.invoices,billing.subscriptions" {
 		t.Fatalf("keep closure %v", keep)
@@ -238,9 +230,7 @@ func TestDeleteWorkspaceKeepsTheStatutoryBillingRecords(t *testing.T) {
 		t.Fatalf("purge %d %v", n, err)
 	}
 	count := func(q string, args ...any) (n int) {
-		if err := database.InPlatformReadTx(ctx, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q, args...).Scan(&n) }); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, database.InPlatformReadTx(ctx, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q, args...).Scan(&n) }))
 		return n
 	}
 	if count(`SELECT count(*) FROM identity.memberships WHERE tenant_id=$1`, closing) != 0 {
@@ -257,9 +247,8 @@ func TestDeleteWorkspaceKeepsTheStatutoryBillingRecords(t *testing.T) {
 		t.Fatal("another workspace lost rows")
 	}
 	// the full purge (DeleteWorkspace) still removes everything, tenant included
-	if _, err := devprune.DeleteWorkspace(ctx, owner, staying); err != nil {
-		t.Fatal(err)
-	}
+	_, err = devprune.DeleteWorkspace(ctx, owner, staying)
+	must.NoErr(t, err)
 	if count(`SELECT count(*) FROM platform.tenants WHERE id=$1`, staying) != 0 || count(`SELECT count(*) FROM billing.invoices WHERE tenant_id=$1`, staying) != 0 {
 		t.Fatal("full purge left rows")
 	}

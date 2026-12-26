@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -22,9 +23,7 @@ func TestReadTxIsOneSnapshot(t *testing.T) {
 	ctx := context.Background()
 	database := testkit.NewDB(t, testmod.New())
 	a := testkit.NewTenant(t, database)
-	if err := database.InTenantTx(ctx, a, func(tx pgx.Tx) error { return insertItem(ctx, tx, a, "a1") }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, database.InTenantTx(ctx, a, func(tx pgx.Tx) error { return insertItem(ctx, tx, a, "a1") }))
 
 	for _, rd := range []struct {
 		name string
@@ -45,9 +44,7 @@ func TestReadTxIsOneSnapshot(t *testing.T) {
 				after = names(t, ctx, tx)
 				return nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if !slices.Equal(before, after) {
 				t.Fatalf("one read transaction saw two states: %v, then %v", before, after)
 			}
@@ -72,7 +69,5 @@ func TestReadTxIsOneSnapshot(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }

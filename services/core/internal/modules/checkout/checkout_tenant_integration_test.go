@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestTenantAPI(t *testing.T) {
@@ -42,13 +43,13 @@ func TestTenantAPI(t *testing.T) {
 	// create
 	body := map[string]any{"cart": []any{map[string]any{"product_id": h.hoodie.ID, "qty": "2", "variant": "M / black"}, map[string]any{"product_id": h.hoodie.ID, "qty": "1", "variant": "m / black"}},
 		"channel": "instagram", "ttl_minutes": 90, "campaign_id": "dt-winter", "note": "from the story"}
-	created := mustJSON[checkout.CreatedLink](t, h.api(t, "sales", "POST", "/links", body), 201)
+	created := testkit.StatusJSON[checkout.CreatedLink](t, h.api(t, "sales", "POST", "/links", body), 201)
 	if created.Link.State != "open" || created.Link.Channel != contracts.ChannelInstagram || len(created.Link.Cart) != 1 || created.Link.Cart[0].Qty != qty.Int(3) ||
 		created.Link.Source.CampaignID != "dt-winter" || created.Link.Source.Note != "from the story" || created.Link.URL != created.URL ||
 		!strings.HasPrefix(created.Link.CreatedBy, "user:") || created.Link.ExpiresAt.Sub(h.env.Clock.Now()) != 90*time.Minute {
 		t.Errorf("created = %+v", created)
 	}
-	if view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+created.URL[strings.LastIndex(created.URL, "/")+1:], nil), 200); len(view.Lines) != 1 || view.Lines[0].Variant != "M / black" {
+	if view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+created.URL[strings.LastIndex(created.URL, "/")+1:], nil), 200); len(view.Lines) != 1 || view.Lines[0].Variant != "M / black" {
 		t.Errorf("created link view = %+v", view.Lines)
 	}
 	if auditCount(t, h, "checkout.link.issued") != 1 {
@@ -91,7 +92,7 @@ func TestTenantAPI(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		h.issue(t, h.cart(cl(h.saree, 1)))
 	}
-	all := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?limit=200", nil), 200)
+	all := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?limit=200", nil), 200)
 	if len(all.Data) != 5 { // 1 staff cart + 3 carts + 1 tracking link
 		t.Fatalf("links = %d", len(all.Data))
 	}
@@ -100,15 +101,15 @@ func TestTenantAPI(t *testing.T) {
 			t.Error("list is not newest first")
 		}
 	}
-	page1 := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?limit=2", nil), 200)
+	page1 := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?limit=2", nil), 200)
 	if len(page1.Data) != 2 || page1.NextCursor == "" {
 		t.Fatalf("page 1 = %d, cursor %v", len(page1.Data), page1.NextCursor)
 	}
-	page2 := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?limit=2&cursor="+page1.NextCursor, nil), 200)
+	page2 := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?limit=2&cursor="+page1.NextCursor, nil), 200)
 	if len(page2.Data) != 2 || page2.Data[0].ID == page1.Data[0].ID || page2.Data[0].ID == page1.Data[1].ID {
 		t.Errorf("page 2 = %+v", page2.Data)
 	}
-	status := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?purpose=order_status", nil), 200)
+	status := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?purpose=order_status", nil), 200)
 	if len(status.Data) != 1 || status.Data[0].Purpose != "order_status" {
 		t.Errorf("purpose filter = %+v", status.Data)
 	}
@@ -121,7 +122,7 @@ func TestTenantAPI(t *testing.T) {
 	if rec := h.api(t, "owner", "GET", "/links?cursor=not-a-cursor", nil); rec.Code != 400 {
 		t.Errorf("bad cursor: %d", rec.Code)
 	}
-	viewer := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "viewer", "GET", "/links", nil), 200)
+	viewer := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "viewer", "GET", "/links", nil), 200)
 	for _, l := range viewer.Data {
 		if l.URL != "" {
 			t.Fatal("a viewer must not receive link URLs (they are bearer secrets)")
@@ -133,7 +134,7 @@ func TestTenantAPI(t *testing.T) {
 
 	// revoke: idempotent, audited, blocks the public link; a used link cannot be revoked
 	id := created.Link.ID
-	rv := mustJSON[checkout.LinkView](t, h.api(t, "sales", "POST", "/links/"+id.String()+"/revoke", map[string]any{"reason": "posted by mistake"}), 200)
+	rv := testkit.StatusJSON[checkout.LinkView](t, h.api(t, "sales", "POST", "/links/"+id.String()+"/revoke", map[string]any{"reason": "posted by mistake"}), 200)
 	if rv.State != "revoked" || rv.RevokeReason != "posted by mistake" || rv.RevokedAt == nil {
 		t.Errorf("revoked = %+v", rv)
 	}
@@ -157,15 +158,15 @@ func TestTenantAPI(t *testing.T) {
 	if rec := h.api(t, "sales", "POST", "/links/"+h.linkID(t, used).String()+"/revoke", nil); rec.Code != 409 || code(rec) != "link_used" {
 		t.Errorf("revoking a used link: %d %s", rec.Code, rec.Body.String())
 	}
-	if st := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?state=revoked", nil), 200); len(st.Data) != 1 {
+	if st := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?state=revoked", nil), 200); len(st.Data) != 1 {
 		t.Errorf("revoked filter = %d", len(st.Data))
 	}
-	if st := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?state=submitted&purpose=checkout", nil), 200); len(st.Data) != 1 {
+	if st := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?state=submitted&purpose=checkout", nil), 200); len(st.Data) != 1 {
 		t.Errorf("submitted filter = %d", len(st.Data))
 	}
 
 	// meta
-	meta := mustJSON[checkout.Meta](t, h.api(t, "viewer", "GET", "/meta", nil), 200)
+	meta := testkit.StatusJSON[checkout.Meta](t, h.api(t, "viewer", "GET", "/meta", nil), 200)
 	if len(meta.Districts) != 64 || meta.Settings.LinkTTLHours != 72 || !meta.VouchersEnabled || meta.BaseURL != "http://localhost:5175" || len(meta.Creatable) != 2 {
 		t.Errorf("meta = %+v", meta)
 	}
@@ -179,7 +180,7 @@ func TestTenantIsolation(t *testing.T) {
 	tok := h.env.TokenFor(t, other, uuid.New(), "owner")
 
 	rec := h.env.Do(t, "GET", apiBase+"/links", tok, nil)
-	if page := mustJSON[httpx.Page[checkout.LinkView]](t, rec, 200); len(page.Data) != 0 {
+	if page := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, rec, 200); len(page.Data) != 0 {
 		t.Fatal("tenant leak in the list")
 	}
 	if rec := h.env.Do(t, "GET", apiBase+"/links/"+id.String(), tok, nil); rec.Code != 404 {
@@ -194,7 +195,7 @@ func TestTenantIsolation(t *testing.T) {
 	if err := h.links.RevokeLink(context.Background(), other, id, "attack"); err != nil {
 		t.Errorf("foreign RevokeLink should be a silent no-op, got %v", err)
 	}
-	if st := mustJSON[checkout.Stats](t, h.env.Do(t, "GET", apiBase+"/stats", tok, nil), 200); st.Funnel.Issued != 0 || st.ActiveLinks != 0 {
+	if st := testkit.StatusJSON[checkout.Stats](t, h.env.Do(t, "GET", apiBase+"/stats", tok, nil), 200); st.Funnel.Issued != 0 || st.ActiveLinks != 0 {
 		t.Errorf("foreign stats = %+v", st)
 	}
 	// the link is untouched
@@ -216,9 +217,7 @@ func TestExpirySweep(t *testing.T) {
 	_, tOpened := h.issue(t, short)
 	h.pub(t, "GET", "/links/"+tOpened, nil)
 	_, tRevoked := h.issue(t, short)
-	if err := h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, tRevoked), "x"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, tRevoked), "x"))
 
 	if n := h.env.RunJobs(t, checkout.JobExpire); n != 0 {
 		t.Fatalf("sweep ran before anything expired: %d", n)
@@ -244,7 +243,7 @@ func TestExpirySweep(t *testing.T) {
 	if opened != 1 {
 		t.Errorf("exactly one expired link had been opened, got %d", opened)
 	}
-	if st := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?state=expired", nil), 200); len(st.Data) != 2 { // the unopened and the opened one; revoked and submitted are their own states
+	if st := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?state=expired", nil), 200); len(st.Data) != 2 { // the unopened and the opened one; revoked and submitted are their own states
 		t.Errorf("expired links = %d", len(st.Data))
 	}
 
@@ -331,7 +330,7 @@ func TestActions(t *testing.T) {
 // linkID2 reads a link id from the tenant list when the token itself has expired (ResolveLink refuses dead links).
 func (h *harness) linkID2(t *testing.T, token string) uuid.UUID {
 	t.Helper()
-	st := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?state=submitted&purpose=checkout", nil), 200)
+	st := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?state=submitted&purpose=checkout", nil), 200)
 	for _, l := range st.Data {
 		if strings.HasSuffix(l.URL, "/"+token) {
 			return l.ID
@@ -371,9 +370,7 @@ func TestModuleGuardsApplyToPublicLinks(t *testing.T) {
 	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
 	tn := h.env.Deps.Platform.Tenancy
 
-	if err := tn.SetModuleEnabled(context.Background(), h.tenant, checkout.ModuleID, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tn.SetModuleEnabled(context.Background(), h.tenant, checkout.ModuleID, false, "test"))
 	rec := h.pub(t, "GET", "/links/"+token, nil)
 	if rec.Code != 403 || code(rec) != "module_disabled" {
 		t.Errorf("disabled module: %d %s", rec.Code, rec.Body.String())
@@ -381,18 +378,14 @@ func TestModuleGuardsApplyToPublicLinks(t *testing.T) {
 	if rec := h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit()); rec.Code != 403 {
 		t.Errorf("submit while disabled: %d", rec.Code)
 	}
-	if err := tn.SetModuleEnabled(context.Background(), h.tenant, checkout.ModuleID, true, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tn.Kill(context.Background(), checkout.ModuleID, &h.tenant, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tn.SetModuleEnabled(context.Background(), h.tenant, checkout.ModuleID, true, "test"))
+	_, err := tn.Kill(context.Background(), checkout.ModuleID, &h.tenant, "incident", "test")
+	must.NoErr(t, err)
 	if rec := h.pub(t, "GET", "/links/"+token, nil); rec.Code != 503 || code(rec) != "module_killed" {
 		t.Errorf("killed module: %d %s", rec.Code, rec.Body.String())
 	}
-	if _, err := tn.Revive(context.Background(), checkout.ModuleID, &h.tenant); err != nil {
-		t.Fatal(err)
-	}
+	_, err = tn.Revive(context.Background(), checkout.ModuleID, &h.tenant)
+	must.NoErr(t, err)
 	testkit.Status(t, h.pub(t, "GET", "/links/"+token, nil), 200)
 }
 
@@ -403,9 +396,7 @@ func TestPortResolveAndRevoke(t *testing.T) {
 	fee := money.BDT(9000)
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkAdvanceFee, OrderID: &oid, ContactID: &contact, Amount: &fee, Channel: contracts.ChannelWhatsApp, ConversationID: "c-7"})
 	info, err := h.links.ResolveLink(context.Background(), tok)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if info.TenantID != h.tenant || info.Purpose != contracts.LinkAdvanceFee || info.OrderID == nil || *info.OrderID != oid || info.ContactID == nil || *info.ContactID != contact ||
 		info.Amount == nil || info.Amount.Minor != 9000 || info.Amount.Currency != "BDT" || info.Channel != contracts.ChannelWhatsApp || info.ConversationID != "c-7" || info.SubmittedAt != nil {
 		t.Errorf("info = %+v", info)
@@ -490,12 +481,10 @@ func TestStats(t *testing.T) {
 	}
 	testkit.Status(t, h.pub(t, "POST", "/links/"+toks[0]+"/submit", goodSubmit()), 201)
 	testkit.Status(t, h.pub(t, "POST", "/links/"+toks[1]+"/submit", with(goodSubmit(), map[string]any{"phone": "01811111111"})), 201)
-	if err := h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, toks[3]), "x"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, toks[3]), "x"))
 	h.env.Clock.Advance(10 * time.Minute)
 
-	st := mustJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7", nil), 200)
+	st := testkit.StatusJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7", nil), 200)
 	if st.Days != 7 || len(st.Daily) != 7 {
 		t.Fatalf("window = %d days, %d rows", st.Days, len(st.Daily))
 	}
@@ -539,7 +528,7 @@ func TestStats(t *testing.T) {
 		t.Errorf("days=abc: %d", rec.Code)
 	}
 	// an empty tenant has nil rates, not NaN
-	empty := mustJSON[checkout.Stats](t, h.env.Do(t, "GET", apiBase+"/stats", h.env.TokenFor(t, testkit.NewTenant(t, h.env.DB), uuid.New(), "owner"), nil), 200)
+	empty := testkit.StatusJSON[checkout.Stats](t, h.env.Do(t, "GET", apiBase+"/stats", h.env.TokenFor(t, testkit.NewTenant(t, h.env.DB), uuid.New(), "owner"), nil), 200)
 	if empty.Rates.Open != nil || empty.Rates.Conversion != nil || len(empty.Daily) != 30 {
 		t.Errorf("empty stats = %+v", empty.Rates)
 	}
@@ -572,19 +561,14 @@ func TestWithoutContacts(t *testing.T) {
 	p := cat.add("X-1", "Thing", 10000)
 	links := ports.MustGet[contracts.Links](env.Deps.Ports)
 	_, tok, err := links.IssueOrderLink(context.Background(), env.Tenant, contracts.LinkInput{Cart: []contracts.CartLine{cl(p, 1)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := env.Do(t, "POST", pubBase+"/links/"+tok+"/submit", "", goodSubmit())
-	testkit.Status(t, rec, 201) // crm is optional: the order keeps the customer snapshot
+	must.NoErr(t, err)
+	env.Expect(t, "POST", pubBase+"/links/"+tok+"/submit", "", goodSubmit(), 201) // crm is optional: the order keeps the customer snapshot
 	if ord.created[0].In.ContactID != nil || ord.created[0].In.Customer.Phone != "+8801712345678" {
 		t.Errorf("order without crm = %+v", ord.created[0].In)
 	}
 	_, tok2, err := links.IssueOrderLink(context.Background(), env.Tenant, contracts.LinkInput{Cart: []contracts.CartLine{cl(p, 1)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	view := mustJSON[checkout.PublicLink](t, env.Do(t, "GET", pubBase+"/links/"+tok2, "", nil), 200)
+	must.NoErr(t, err)
+	view := testkit.StatusJSON[checkout.PublicLink](t, env.Do(t, "GET", pubBase+"/links/"+tok2, "", nil), 200)
 	if view.Prefill == nil || view.Prefill.HasPhone || view.Prefill.HasAddress {
 		t.Errorf("prefill without crm = %+v", view.Prefill)
 	}
@@ -597,7 +581,7 @@ func TestContactLinking(t *testing.T) {
 	in := h.cart(cl(h.hoodie, 1))
 	in.ContactID = &chat.ID
 	_, token := h.issue(t, in)
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
 	if view.Prefill.HasPhone || view.Prefill.Name != "Messenger User" {
 		t.Errorf("prefill = %+v", view.Prefill)
 	}
@@ -614,7 +598,7 @@ func TestContactLinking(t *testing.T) {
 	in2 := h.cart(cl(h.saree, 1))
 	in2.ContactID = &known.ID
 	_, tok2 := h.issue(t, in2)
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok2+"/submit", map[string]any{}), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok2+"/submit", map[string]any{}), 201)
 	c := h.ord.created[1].In
 	if c.Customer.Phone != "+8801911000001" || c.Customer.Name != "Farhana Akter" || c.ShippingAddress.Line1 != "Flat 4B, Green Road" || c.ContactID == nil || *c.ContactID != known.ID || res.OrderNumber == "" {
 		t.Errorf("confirm with saved details = %+v", c)
@@ -641,7 +625,7 @@ func TestRejectedSubmissionKeepsOrderTxClean(t *testing.T) {
 	if d.State != "open" || d.Uses != 0 || d.OrderID != nil || len(d.Submissions) != 1 || d.Submissions[0].Outcome != "rejected" || d.Submissions[0].RejectCode != "insufficient_stock" {
 		t.Fatalf("detail after rejection = %+v / %+v", d.LinkView, d.Submissions)
 	}
-	if st := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?purpose=order_status", nil), 200); len(st.Data) != 0 {
+	if st := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?purpose=order_status", nil), 200); len(st.Data) != 0 {
 		t.Error("a status link was issued for a rejected submission (the transaction must roll back as a whole)")
 	}
 	h.env.Drain(t)
@@ -667,7 +651,7 @@ func TestUIReviewCheckoutRegressions(t *testing.T) {
 	in := h.cart(cl(h.saree, 1))
 	in.ContactID = &contact
 	_, token := h.issue(t, in)
-	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+token+"/quote", map[string]any{"payment_method": "cod"}), 200)
+	q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+token+"/quote", map[string]any{"payment_method": "cod"}), 200)
 	h.ord.mu.Lock()
 	last := h.ord.quoted[len(h.ord.quoted)-1]
 	h.ord.mu.Unlock()
@@ -677,20 +661,20 @@ func TestUIReviewCheckoutRegressions(t *testing.T) {
 	if q.DeliveryKnown || q.Totals.DeliveryMinor != 0 || q.Totals.TotalMinor != q.Totals.ItemsMinor-q.Totals.DiscountMinor || q.Totals.DueMinor != q.Totals.TotalMinor {
 		t.Fatalf("no-district quote totals = %+v", q.Totals)
 	}
-	q = mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+token+"/quote", map[string]any{"address": map[string]any{"district": "Sylhet"}}), 200)
+	q = testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+token+"/quote", map[string]any{"address": map[string]any{"district": "Sylhet"}}), 200)
 	if !q.DeliveryKnown || q.Totals.DeliveryMinor != 13000 {
 		t.Fatalf("district quote = %+v", q.Totals)
 	}
 
 	// advance request lapsed: nothing to pay, the shop takes over
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit()), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit()), 201)
 	var oid uuid.UUID
 	for id := range h.ord.orders {
 		oid = id
 	}
 	h.ord.setStatus(oid, contracts.StatusAdvanceRequired)
 	get := func() checkout.PublicStatus {
-		return mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		return testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 	}
 	if st := get(); st.NextAction.Type != "pay_advance" || st.NextAction.PaymentURL != "" {
 		t.Fatalf("before the request is issued: %+v", st.NextAction)
@@ -715,11 +699,11 @@ func TestSandboxLinksAreFlaggedAndLeftOutOfStats(t *testing.T) {
 	in.ConversationID, in.Sandbox = "sandbox-conv", true
 	_, tok := h.issue(t, in)
 	h.pub(t, "GET", "/links/"+tok, nil)
-	st := mustJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7", nil), 200)
+	st := testkit.StatusJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7", nil), 200)
 	if st.Funnel.Issued != 1 || st.Funnel.Opened != 0 {
 		t.Fatalf("default stats count the sandbox link: %+v", st.Funnel)
 	}
-	st = mustJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7&include_sandbox=true", nil), 200)
+	st = testkit.StatusJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7&include_sandbox=true", nil), 200)
 	if st.Funnel.Issued != 2 || st.Funnel.Opened != 1 {
 		t.Fatalf("include_sandbox stats: %+v", st.Funnel)
 	}
@@ -727,7 +711,7 @@ func TestSandboxLinksAreFlaggedAndLeftOutOfStats(t *testing.T) {
 	if !d.Sandbox || !d.Source.Sandbox {
 		t.Fatalf("sandbox link view: %+v", d.LinkView)
 	}
-	page := mustJSON[struct {
+	page := testkit.StatusJSON[struct {
 		Data []checkout.LinkView `json:"data"`
 	}](t, h.api(t, "owner", "GET", "/links?sandbox=true", nil), 200)
 	if len(page.Data) != 1 || !page.Data[0].Sandbox {

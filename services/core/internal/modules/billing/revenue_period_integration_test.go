@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0548: the token figures follow each rail's days too. With a period of calendar dates, a Bangladesh-rail pack bought at
@@ -30,14 +31,10 @@ func TestTokenRevenueFollowsEachHoldersDays(t *testing.T) {
 		t.Helper()
 		h.env.Clock.Set(when)
 		op, err := h.s.tokenOpFor(h.ctx, tid)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		b := Bucket{ID: uuid.New(), TenantID: tid, Source: SourcePack, Pack: "pack_1k", TokensGranted: 1_000, ValueMinor: value, Currency: cur,
 			Holder: holder, Account: account, ExpiresAt: when.AddDate(1, 0, 0)}
-		if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { _, err := h.s.grantBucket(h.ctx, tx, op, b); return err }); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { _, err := h.s.grantBucket(h.ctx, tx, op, b); return err }))
 	}
 	grant := func(tid uuid.UUID, when time.Time, tokens int64) {
 		t.Helper()
@@ -55,16 +52,12 @@ func TestTokenRevenueFollowsEachHoldersDays(t *testing.T) {
 	h.env.Clock.Set(time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))
 
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	type figures struct{ deferred, liability map[string]int64 }
 	report := func(q contracts.RevenueQuery) (figures, int64) {
 		t.Helper()
 		rep, err := b.Revenue(h.ctx, q)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		f := figures{map[string]int64{}, map[string]int64{}}
 		for _, r := range rep.Tokens.Rows {
 			if r.Holder != contracts.HolderLumetrix {

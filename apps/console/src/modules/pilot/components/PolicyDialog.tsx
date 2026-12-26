@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { pilot, pilotKeys, type PilotMode, type PilotPolicies, type PilotPolicyView } from '@owletly/sdk/modules/pilot'
-import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, useToast } from '@owletly/ui'
+import { Button, Checkbox, Dialog, Field, Select, SelectField, TextField, TextareaField, useToast } from '@owletly/ui'
 import { ACTION_TITLE_BN, COPY, MODE_HELP, MODE_LABEL, PROBLEM_TEXT, digits, formatMoney, fromMinor, toMinor, type PilotLang } from '../lib/copy'
 
 const MODES: PilotMode[] = ['off', 'dry_run', 'suggest', 'approve', 'act']
@@ -109,9 +109,7 @@ export function PolicyDialog({ target, meta, lang, onClose }: { target: PolicyTa
     >
       <div className="flex flex-col gap-4" lang={lang}>
         {target.branchId === undefined && target.branches ? (
-          <Field label={t.branchPick}>
-            <Select value={branch} onChange={(e) => setBranch(e.target.value)} options={target.branches.map((b) => ({ value: b.id, label: b.name }))} />
-          </Field>
+          <SelectField label={t.branchPick} value={branch} onChange={(e) => setBranch(e.target.value)} options={target.branches.map((b) => ({ value: b.id, label: b.name }))} />
         ) : null}
         <Field label={t.mode} help={MODE_HELP[lang][mode]}>
           <Select
@@ -134,9 +132,7 @@ export function PolicyDialog({ target, meta, lang, onClose }: { target: PolicyTa
               <div className="mt-3 flex flex-col gap-3">
                 <Checkbox label={t.override} checked={override} onChange={(e) => setOverride(e.target.checked)} />
                 {override ? (
-                  <Field label={t.overrideReason} required>
-                    <Textarea rows={2} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
-                  </Field>
+                  <TextareaField label={t.overrideReason} required rows={2} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
                 ) : null}
               </div>
             ) : (
@@ -146,24 +142,14 @@ export function PolicyDialog({ target, meta, lang, onClose }: { target: PolicyTa
         ) : null}
         <fieldset className="grid gap-3 sm:grid-cols-3">
           <legend className="mb-2 text-sm font-medium text-fg">{t.limits}</legend>
-          <Field label={`${t.maxAmount} (${meta.currency})`} error={Number.isNaN(max) ? ' ' : undefined}>
-            <Input inputMode="decimal" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} />
-          </Field>
-          <Field label={t.dailyCount}>
-            <Input inputMode="numeric" value={dailyCount} onChange={(e) => setDailyCount(e.target.value)} />
-          </Field>
-          <Field label={`${t.dailyAmount} (${meta.currency})`} error={Number.isNaN(dayAmount) ? ' ' : undefined}>
-            <Input inputMode="decimal" value={dailyAmount} onChange={(e) => setDailyAmount(e.target.value)} />
-          </Field>
+          <TextField label={`${t.maxAmount} (${meta.currency})`} error={Number.isNaN(max) ? ' ' : undefined} inputMode="decimal" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} />
+          <TextField label={t.dailyCount} inputMode="numeric" value={dailyCount} onChange={(e) => setDailyCount(e.target.value)} />
+          <TextField label={`${t.dailyAmount} (${meta.currency})`} error={Number.isNaN(dayAmount) ? ' ' : undefined} inputMode="decimal" value={dailyAmount} onChange={(e) => setDailyAmount(e.target.value)} />
           <p className="text-xs text-fg-subtle sm:col-span-3">{t.amountHelp}</p>
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t.quietStart}>
-            <Input type="time" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} />
-          </Field>
-          <Field label={t.quietEnd}>
-            <Input type="time" value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} />
-          </Field>
+          <TextField label={t.quietStart} type="time" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} />
+          <TextField label={t.quietEnd} type="time" value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} />
           <p className="text-xs text-fg-subtle sm:col-span-2">
             {t.quietHelp} ({meta.zone})
           </p>

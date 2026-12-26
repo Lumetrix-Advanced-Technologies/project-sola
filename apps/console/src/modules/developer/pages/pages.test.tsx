@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { McpTool, ScopedApiKey, WebhookDelivery, WebhookEndpoint, WebhookEventType } from '@owletly/sdk/modules/developer'
-import { fakeApi, me, renderAt, type Handler } from '../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { Component as Keys } from './Keys'
 import { Component as Webhooks } from './Webhooks'
 import { Component as EndpointDetail } from './EndpointDetail'
 import { Component as Mcp } from './Mcp'
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
-const SALES = { roles: ['sales'], permissions: ['*.read', 'connect.read'] }
+// a role without identity.api_key.read: `*.read` would grant it, as rbac.Match does on the server (BUG-1545)
+const SALES = { roles: ['sales'], permissions: ['connect.read', 'crm.read', 'sales.read'] }
 
 const key = (over: Partial<ScopedApiKey> = {}): ScopedApiKey => ({
   id: 'k1',

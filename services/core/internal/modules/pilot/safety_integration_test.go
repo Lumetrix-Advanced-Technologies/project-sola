@@ -15,8 +15,11 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 // history writes n past proposals of action, as the runtime would have recorded them, daysAgo workspace days before
@@ -31,7 +34,7 @@ func (w *world) history(action, status, outcome string, dryRun bool, daysAgo, n 
 	if dryRun {
 		mode = pilot.ModeDryRun
 	}
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(w.t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		for i := 0; i < n; i++ {
 			var amount *int64
 			var cur *string
@@ -47,9 +50,7 @@ func (w *world) history(action, status, outcome string, dryRun bool, daysAgo, n 
 			}
 		}
 		return nil
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	}))
 }
 
 type policyRow struct {
@@ -79,24 +80,15 @@ type sentMessage struct{ to, channel, subject, body string }
 func (w *world) sent(template string) []sentMessage {
 	w.t.Helper()
 	var out []sentMessage
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(w.ctx, `SELECT recipient, channel, subject, body_text || coalesce(' ' || (links->>'stop_url'), '') FROM notify.messages
+	must.NoErr(w.t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+		var err error
+		out, err = db.All(w.ctx, tx, func(row pgx.Row) (m sentMessage, err error) {
+			err = row.Scan(&m.to, &m.channel, &m.subject, &m.body)
+			return m, err
+		}, `SELECT recipient, channel, subject, body_text || coalesce(' ' || (links->>'stop_url'), '') FROM notify.messages
 			WHERE tenant_id=$1 AND template=$2 ORDER BY created_at, id`, w.tid, template)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var m sentMessage
-			if err := rows.Scan(&m.to, &m.channel, &m.subject, &m.body); err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+		return err
+	}))
 	return out
 }
 
@@ -104,21 +96,17 @@ func (w *world) sent(template string) []sentMessage {
 func (w *world) twoStepSessionOf(token, password string) string {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "POST", "/v1/identity/mfa/totp/setup", token, map[string]string{"password": password})
-	testkit.Status(w.t, rec, 200)
-	secret := testkit.JSON[struct {
+	secret := testkit.StatusJSON[struct {
 		Secret string `json:"secret"`
-	}](w.t, rec).Secret
+	}](w.t, rec, 200).Secret
 	code, err := auth.TOTPCode(secret, w.env.Clock.Now())
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	rec = w.env.Do(w.t, "POST", "/v1/identity/mfa/totp/enable", token, map[string]string{"code": code})
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[struct {
+	return testkit.StatusJSON[struct {
 		Session struct {
 			AccessToken string `json:"access_token"`
 		} `json:"session"`
-	}](w.t, rec).Session.AccessToken
+	}](w.t, rec, 200).Session.AccessToken
 }
 
 // The one-tap stop: every policy (the workspace's and a branch's) off and the flag off in one call by an admin, each
@@ -148,8 +136,7 @@ func TestStopSwitchesEverythingOff(t *testing.T) {
 	}
 	before := w.auditCount(pilot.AuditPolicyChanged)
 	rec := w.env.Do(t, "POST", "/v1/pilot/stop", adminToken, map[string]any{"reason": "it confirmed the wrong orders"})
-	testkit.Status(t, rec, 200)
-	v := testkit.JSON[pilot.StopView](t, rec)
+	v := testkit.StatusJSON[pilot.StopView](t, rec, 200)
 	if v.Enabled || v.Stop == nil || v.Stop.PoliciesOff != 3 || v.Stop.Via != pilot.StopViaConsole || v.Stop.FlagBefore != "on" {
 		t.Fatalf("stop %+v %+v", v, v.Stop)
 	}
@@ -183,8 +170,7 @@ func TestStopSwitchesEverythingOff(t *testing.T) {
 		t.Fatalf("an admin released it: %d %s", rec.Code, rec.Body)
 	}
 	rec = w.env.Do(t, "POST", "/v1/pilot/release", w.owner, nil)
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[pilot.StopView](t, rec); !v.Enabled || v.Stop == nil || v.Stop.ReleasedAt == nil {
+	if v := testkit.StatusJSON[pilot.StopView](t, rec, 200); !v.Enabled || v.Stop == nil || v.Stop.ReleasedAt == nil {
 		t.Fatalf("release %+v", v)
 	}
 	if pol := w.workspacePolicy(confirm); pol.Mode != pilot.ModeOff {
@@ -198,13 +184,10 @@ func TestStopSwitchesEverythingOff(t *testing.T) {
 	}
 
 	// a workspace the platform had not switched on stays off after a stop and its release
-	if err := w.env.Deps.Flags.Clear(w.ctx, &w.tid, pilot.FlagEnabled); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.env.Deps.Flags.Clear(w.ctx, &w.tid, pilot.FlagEnabled))
 	testkit.Status(t, w.env.Do(t, "POST", "/v1/pilot/stop", w.owner, nil), 200)
 	rec = w.env.Do(t, "POST", "/v1/pilot/release", w.owner, nil)
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[pilot.StopView](t, rec); v.Enabled || v.Stop.FlagBefore != "unset" {
+	if v := testkit.StatusJSON[pilot.StopView](t, rec, 200); v.Enabled || v.Stop.FlagBefore != "unset" {
 		t.Fatalf("release of a workspace with the platform's flag %+v", v)
 	}
 }
@@ -226,8 +209,7 @@ func TestStopClearsTheDryRun(t *testing.T) {
 	}
 
 	rec := w.env.Do(t, "POST", "/v1/pilot/stop", w.owner, nil)
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[pilot.StopView](t, rec); v.Stop == nil || v.Stop.PoliciesOff != 2 {
+	if v := testkit.StatusJSON[pilot.StopView](t, rec, 200); v.Stop == nil || v.Stop.PoliciesOff != 2 {
 		t.Fatalf("stop %+v", v)
 	}
 	for _, code := range []string{confirm, publish} {
@@ -266,15 +248,13 @@ func TestDigestFansOutAndItsLinkStops(t *testing.T) {
 	w.env.Drain(t)
 	// a second workspace with activity, and its local digest hour
 	other := testkit.NewTenant(t, w.env.DB)
-	if err := w.env.DB.InTenantTx(w.ctx, other, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, other, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `INSERT INTO pilot.proposals (id, tenant_id, action, rule, dedupe_key, source_event_id, source_event_type, input,
 				status, mode, outcome, dry_run, two_step, reasons, policy_version, created_at, updated_at)
 			VALUES ($1,$2,'sales.order.confirm','history','k',$3,'test','{}','executed','act','act',false,false,'{}',1,$4,$4)`,
 			ids.New(), other, ids.New(), w.env.Clock.Now())
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	// 13:00 in Dhaka: past the digest's hours (09:00, or a late run until noon)
 	w.env.Clock.Set(clock.StartOfDayIn(w.env.Clock.Now(), clock.Dhaka).Add(13 * time.Hour))
@@ -312,9 +292,8 @@ func TestDigestFansOutAndItsLinkStops(t *testing.T) {
 		t.Fatalf("stop links %q %q", ownLink, adminLink)
 	}
 	// the same day again: nobody gets a second digest
-	if _, err := w.pilot.FanOutDigests(w.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.pilot.FanOutDigests(w.ctx)
+	must.NoErr(t, err)
 	w.env.RunJobs(t, pilot.JobDigestWorkspace)
 	if countTo(w.sent(pilot.DigestTemplate), "owner@pilot.test", "email") != 1 {
 		t.Fatalf("a second digest the same day: %+v", w.sent(pilot.DigestTemplate))
@@ -328,15 +307,14 @@ func TestDigestFansOutAndItsLinkStops(t *testing.T) {
 		t.Fatal("a GET stopped the autopilot")
 	}
 	exp := w.env.Clock.Now().Add(time.Hour)
-	for _, bad := range []string{adminLink[:len(adminLink)-2] + "zz", pilot.StopPath + url.PathEscape(w.pilot.DecideToken(w.tid, adminID, exp)),
+	for _, bad := range []string{tamper.Symbol(adminLink), pilot.StopPath + url.PathEscape(w.pilot.DecideToken(w.tid, adminID, exp)),
 		pilot.StopPath + url.PathEscape(w.pilot.StopToken(w.tid, adminID, w.env.Clock.Now().Add(-time.Minute)))} {
 		if rec := w.link("POST", bad, "", "application/json"); rec.Code != 404 {
 			t.Fatalf("POST %s = %d %s", bad, rec.Code, rec.Body)
 		}
 	}
 	rec := w.link("POST", adminLink, "", "application/json")
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[pilot.StopLinkView](t, rec); !v.Done || v.Enabled || !v.Stopped {
+	if v := testkit.StatusJSON[pilot.StopLinkView](t, rec, 200); !v.Done || v.Enabled || !v.Stopped {
 		t.Fatalf("stopped by link %+v", v)
 	}
 	if pol := w.workspacePolicy(confirm); pol.Mode != pilot.ModeOff {
@@ -367,9 +345,7 @@ func TestDigestCatchesUpAMissedHour(t *testing.T) {
 		t.Helper()
 		w.env.Clock.Set(day.AddDate(0, 0, 1).Add(d))
 		n, err := w.pilot.FanOutDigests(w.ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		w.env.RunJobs(t, pilot.JobDigestWorkspace)
 		return n
 	}
@@ -412,8 +388,7 @@ func TestAnomalyStopPausesOpensAnIncidentAndResumes(t *testing.T) {
 			"customer":         map[string]any{"name": "Rahima Khatun", "phone": "01712345678"},
 			"shipping_address": map[string]any{"line1": "House 12, Road 5", "area": "Dhanmondi", "district": "Dhaka"},
 			"lines":            []map[string]any{{"product_id": pid, "qty": qty}}, "payment_method": "cod", "submit": false})
-		testkit.Status(w.t, rec, 201)
-		o := testkit.JSON[idOnly](w.t, rec).ID
+		o := testkit.StatusJSON[idOnly](w.t, rec, 201).ID
 		w.env.Drain(w.t)
 		return o
 	}
@@ -477,21 +452,12 @@ func TestAnomalyStopPausesOpensAnIncidentAndResumes(t *testing.T) {
 			}
 			// a retry of the job after the incident was opened but before its code was kept opens no second one
 			code := *pol.PausedIncident
-			if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+			must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 				_, err := tx.Exec(w.ctx, `UPDATE pilot.policies SET paused_incident = NULL WHERE tenant_id = $1 AND id = $2`, w.tid, *pol.ID)
 				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if err := w.pilot.RunAnomaly(w.ctx, w.tid, *pol.ID, p.ID); err != nil {
-				t.Fatal(err)
-			}
-			var incidents int
-			if err := w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
-				return tx.QueryRow(w.ctx, `SELECT count(*) FROM platform.incidents WHERE tenant_id = $1 AND module_id = $2`, w.tid, pilot.ModuleID).Scan(&incidents)
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
+			must.NoErr(t, w.pilot.RunAnomaly(w.ctx, w.tid, *pol.ID, p.ID))
+			incidents := testkit.PlatformScalar[int](t, w.env.DB, `SELECT count(*) FROM platform.incidents WHERE tenant_id = $1 AND module_id = $2`, w.tid, pilot.ModuleID)
 			if pol = w.workspacePolicy(confirm); incidents != 1 || pol.PausedIncident == nil || *pol.PausedIncident != code {
 				t.Fatalf("after a retry: %d incidents, the pause's %v (was %s)", incidents, pol.PausedIncident, code)
 			}
@@ -507,8 +473,7 @@ func TestAnomalyStopPausesOpensAnIncidentAndResumes(t *testing.T) {
 			}
 			// resumed by the owner: it runs at its mode again, without its seven days anew
 			rec := w.env.Do(t, "POST", "/v1/pilot/policies/"+confirm+"/resume", w.owner, nil)
-			testkit.Status(t, rec, 200)
-			if v := testkit.JSON[policyRow](t, rec); v.PausedAt != nil || v.EffectiveMode != pilot.ModeAct {
+			if v := testkit.StatusJSON[policyRow](t, rec, 200); v.PausedAt != nil || v.EffectiveMode != pilot.ModeAct {
 				t.Fatalf("resumed %+v", v)
 			}
 			if rec := w.env.Do(t, "POST", "/v1/pilot/policies/"+confirm+"/resume", w.owner, nil); rec.Code != 409 {
@@ -530,10 +495,8 @@ func TestTwoStepMoneyOutNeedsAnotherApprover(t *testing.T) {
 	w.put(w.owner, send, map[string]any{"mode": "approve"}, 200, "")
 	newPO := func() pilot.Proposal {
 		po := idOnly{ID: w.reorderPOAs(w.owner, nil)}
-		if err := w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created",
-			map[string]any{"po_id": po.ID, "origin": "reorder"})); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created",
+			map[string]any{"po_id": po.ID, "origin": "reorder"})))
 		return w.theProposal(pilot.RuleSendReorderPO, po.ID)
 	}
 	p := newPO()
@@ -621,8 +584,7 @@ func TestShadowLogWithAmounts(t *testing.T) {
 		t.Fatalf("would have: %+v / %+v", ps, pb)
 	}
 	rec := w.env.Do(t, "GET", "/v1/pilot/shadow?days=7", w.owner, nil)
-	testkit.Status(t, rec, 200)
-	v := testkit.JSON[pilot.ShadowView](t, rec)
+	v := testkit.StatusJSON[pilot.ShadowView](t, rec, 200)
 	if v.Days != 7 || v.Currency != "BDT" || len(v.Actions) != 1 || len(v.Items) != 2 {
 		t.Fatalf("shadow %+v", v)
 	}

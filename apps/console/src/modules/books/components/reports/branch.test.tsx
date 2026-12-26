@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, me, renderAt } from '../../../connect/test/harness'
+import { OWNER, fakeApi, me, renderAt } from '../../../../test/harness'
 import { CTG, MAIN } from '../../../stock/test/branches'
 import { ProfitLossReport } from './ProfitLoss'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 const pl = (branch: string | null) => ({
   company_id: 'c1',

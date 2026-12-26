@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/edu"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // B-10 (D-1084): a quiz must be passed to complete its lesson; the workspace may relax it (setting require_quiz_pass) and
@@ -39,17 +40,12 @@ func TestQuizMustBePassedToComplete(t *testing.T) {
 	// lessons without a quiz complete as before
 	h.do(t, "POST", "/v1/edu/lessons/first-order/complete", tok, nil, 200)
 	// quizzes switched off: nothing to pass
-	if err := h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagQuizzes, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagQuizzes, false, "test"))
 	h.do(t, "POST", "/v1/edu/lessons/shop-profile/complete", tok, nil, 200)
-	if err := h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagQuizzes, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.Deps.Flags.Set(h.ctx, &h.Tenant, edu.FlagQuizzes, true, "test"))
 	// a workspace that relaxes the rule
-	if _, err := h.Deps.Settings.Set(h.ctx, &h.Tenant, edu.ModuleID, map[string]any{"require_quiz_pass": false}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.Deps.Settings.Set(h.ctx, &h.Tenant, edu.ModuleID, map[string]any{"require_quiz_pass": false}, "test")
+	must.NoErr(t, err)
 	h.do(t, "POST", "/v1/edu/lessons/invite-team/complete", tok, nil, 200)
 }
 

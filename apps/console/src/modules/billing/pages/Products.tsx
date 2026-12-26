@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { ArrowLeft, Check, Coins, ExternalLink, Gift, Info, Lock, Minus, Plus, Sparkles, Star, TriangleAlert, Users, Wallet } from 'lucide-react'
+import { Check, Coins, ExternalLink, Gift, Info, Lock, Minus, Plus, Sparkles, Star, TriangleAlert, Users, Wallet } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { identityKeys } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
@@ -17,6 +17,7 @@ import { KIND_LABEL, chatTokens, formatTokens, initialTiers, pickableProducts, p
 import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
 import { formatWhen } from '../../payments/lib/time'
+import { BackLink } from '../../../shell/AreaFrame'
 
 const WORDMARK: Record<string, string> = { keeper: 'keeper', erp: 'erp', live: 'live', xr: 'xr', edu: 'edu' }
 const MAX_EXTRA_SEATS = 999
@@ -39,10 +40,7 @@ export function Component() {
   return (
     <BillingPage
       crumbs={
-        <Link to="/billing" className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Plan &amp; billing
-        </Link>
+        <BackLink to="/billing">Plan &amp; billing</BackLink>
       }
       title="Plans"
       description="For each product: start free, pay as you go with no monthly fee, or take a monthly plan with tokens included. Prices include tax."

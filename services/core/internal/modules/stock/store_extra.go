@@ -73,7 +73,11 @@ type QuantDrift struct {
 
 // quantDrift compares quants with the replay of done moves (stock-holding locations) and active reservations.
 func (store) quantDrift(ctx context.Context, tx pgx.Tx) ([]QuantDrift, error) {
-	rows, err := tx.Query(ctx, `WITH mv AS (
+	out, err := db.AllOrEmpty(ctx, tx, func(row pgx.Row) (d QuantDrift, err error) {
+		err = row.Scan(&d.QuantID, &d.ProductID, &d.LocationID, &d.LotID, &d.StoredQty, &d.ExpectedQty,
+			&d.StoredReserved, &d.ExpectedReserved)
+		return d, err
+	}, `WITH mv AS (
 			SELECT product_id, to_location_id AS location_id, lot_id, qty FROM stock.moves WHERE state = 'done'
 			UNION ALL
 			SELECT product_id, from_location_id, lot_id, -qty FROM stock.moves WHERE state = 'done'
@@ -99,19 +103,6 @@ func (store) quantDrift(ctx context.Context, tx pgx.Tx) ([]QuantDrift, error) {
 		ORDER BY 2, 3
 		LIMIT 5000`)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []QuantDrift{}
-	for rows.Next() {
-		var d QuantDrift
-		if err := rows.Scan(&d.QuantID, &d.ProductID, &d.LocationID, &d.LotID, &d.StoredQty, &d.ExpectedQty,
-			&d.StoredReserved, &d.ExpectedReserved); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	// decorate with sku / location code

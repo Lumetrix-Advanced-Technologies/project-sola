@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Money review of the alpha's phases 1-2 (2026-12-08). Each test fails before its fix.
@@ -129,11 +130,9 @@ func TestLastUnitContestNeedsAnotherChannelsHolder(t *testing.T) {
 	sB, dB := linkFor(t, w.publishTo(shop, b), b), linkFor(t, w.publishTo(dz, b), b)
 	w.settle()
 	order(dz, dB, 1)
-	whID := testkit.JSON[struct {
-		Data []struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"data"`
-	}](t, w.call("GET", "/v1/stock/warehouses", nil, 200)).Data[0].ID
+	whID := testkit.Data[struct {
+		ID uuid.UUID `json:"id"`
+	}](t, w.call("GET", "/v1/stock/warehouses", nil, 200))[0].ID
 	w.call("POST", "/v1/stock/moves", map[string]any{"kind": "adjustment", "ref": "COUNT-MB",
 		"lines": []map[string]any{{"product_id": b, "counted_qty": 1, "warehouse_id": whID}}}, 201)
 	w.env.Clock.Advance(5 * time.Minute)
@@ -174,9 +173,7 @@ func TestAcceptedSettlementDoesNotBookTheFeeTwice(t *testing.T) {
 		{"external_order_id": ext, "type": "fee", "amount": map[string]any{"minor": -2000, "currency": "BDT"}},
 	}})
 	w.sync(shop, "orders")
-	items := testkit.JSON[struct {
-		Data []connect.ReconciliationItem `json:"data"`
-	}](t, w.call("GET", "/v1/connect/reconciliation?status=open", nil, 200)).Data
+	items := testkit.Data[connect.ReconciliationItem](t, w.call("GET", "/v1/connect/reconciliation?status=open", nil, 200))
 	if len(items) != 1 || items[0].Reason != "amount_mismatch" {
 		t.Fatalf("queue %+v", items)
 	}
@@ -211,9 +208,8 @@ func TestPrivacyReviewOverdueInTheConnectionView(t *testing.T) {
 	conn := w.connectPlatform(commerce.PlatformMetaCatalog)
 	c := w.conn(conn)
 	rv := ports.MustGet[contracts.MetaCatalogReview](w.env.Deps.Ports)
-	if _, err := rv.FlagMetaCatalogUser(w.ctx, fakeHash(commerce.SimMetaUserID(c.ExternalAccountID)), "DELREQ0000000000000B"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := rv.FlagMetaCatalogUser(w.ctx, fakeHash(commerce.SimMetaUserID(c.ExternalAccountID)), "DELREQ0000000000000B")
+	must.NoErr(t, err)
 	if got := w.conn(conn).PrivacyReview; got == nil || got.DueAt == nil || got.Overdue {
 		t.Fatalf("fresh review %+v", got)
 	}
@@ -222,9 +218,7 @@ func TestPrivacyReviewOverdueInTheConnectionView(t *testing.T) {
 	if got := w.conn(conn).PrivacyReview; got == nil || !got.Overdue {
 		t.Fatalf("a review past its deadline is not overdue: %+v", got)
 	}
-	list := testkit.JSON[struct {
-		Data []connect.Connection `json:"data"`
-	}](t, w.call("GET", "/v1/connect/connections?include_disconnected=true", nil, 200)).Data
+	list := testkit.Data[connect.Connection](t, w.call("GET", "/v1/connect/connections?include_disconnected=true", nil, 200))
 	for _, x := range list {
 		if x.ID == conn && (x.PrivacyReview == nil || !x.PrivacyReview.Overdue) {
 			t.Fatalf("list view %+v", x.PrivacyReview)
@@ -261,26 +255,21 @@ func TestOpsListsMoneyQueuesAcrossWorkspaces(t *testing.T) {
 	w.call("POST", "/v1/connect/connections/"+woo.String()+"/settlements/import", map[string]any{"csv": csv}, 201)
 
 	out, err := w.invoke(connect.ActionListReconciliation, false, `{}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	recon := out.(map[string]any)["data"].([]connect.OpsReconRow)
 	if len(recon) != 1 || recon[0].TenantID != w.tid || recon[0].Reason != "no_order" || recon[0].Platform != commerce.PlatformWooCommerce ||
 		recon[0].GrossMinor != 5000 || recon[0].Status != "open" {
 		t.Fatalf("ops reconciliation rows %+v", recon)
 	}
 	out, err = w.invoke(connect.ActionListDismissRequests, false, `{}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	reqs := out.(map[string]any)["data"].([]connect.OpsDismissRequest)
 	if len(reqs) != 1 || reqs[0].LinkID != failed.ID || reqs[0].TenantID != w.tid || reqs[0].Reason != "a duplicate of #1001" || !reqs[0].PlatformCollected {
 		t.Fatalf("ops dismissal requests %+v", reqs)
 	}
 	// decided by ops: the request leaves the list
-	if _, err := w.invoke(connect.ActionDismissImport, true, `{"order_link_id":"`+failed.ID.String()+`","reason":"checked: never paid out"}`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = w.invoke(connect.ActionDismissImport, true, `{"order_link_id":"`+failed.ID.String()+`","reason":"checked: never paid out"}`)
+	must.NoErr(t, err)
 	out, _ = w.invoke(connect.ActionListDismissRequests, false, `{}`)
 	if reqs := out.(map[string]any)["data"].([]connect.OpsDismissRequest); len(reqs) != 0 {
 		t.Fatalf("a decided request is still listed %+v", reqs)

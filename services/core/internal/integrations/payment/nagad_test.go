@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Nagad payment adapter (ADR-0021 step 4) wraps the wallet kind's Nagad client. The RSA round trip of that
@@ -65,17 +66,11 @@ func (f *fakeNagadWallet) ParseWebhook(body []byte, _ http.Header) (wallet.Webho
 func nagadKeys(t *testing.T) (priv, pub string) {
 	t.Helper()
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pk, err := x509.MarshalPKCS8PrivateKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pb, err := x509.MarshalPKIXPublicKey(&k.PublicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return base64.StdEncoding.EncodeToString(pk), base64.StdEncoding.EncodeToString(pb)
 }
 
@@ -89,7 +84,7 @@ func TestNagadAdapterGates(t *testing.T) {
 		}
 		return m
 	}
-	f, ok := Lookup(NameNagad)
+	f, ok := Adapters.Lookup(NameNagad)
 	if !ok {
 		t.Fatal("nagad payment adapter is not registered")
 	}
@@ -97,9 +92,7 @@ func TestNagadAdapterGates(t *testing.T) {
 		return f(ikit.Config{Name: NameNagad, Credentials: m, Clock: clock.NewFixed(time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC))})
 	}
 	p, err := build(creds(nil))
-	if err != nil {
-		t.Fatalf("test mode with complete credentials: %v", err)
-	}
+	must.NoErr(t, err, "test mode with complete credentials")
 	if p.Name() != NameNagad || p.Mode() != ModeTest {
 		t.Fatalf("name/mode = %s/%s", p.Name(), p.Mode())
 	}
@@ -139,9 +132,7 @@ func TestNagadAdapterMapsTheWalletClient(t *testing.T) {
 	req := PaymentRequest{IdempotencyKey: key, TenantID: tenant, Owner: OwnerPayments, Purpose: PurposeAdvanceFee, Reference: "att-1",
 		Amount: money.BDT(12000), Payer: Payer{Phone: "+8801711000003"}, ReturnURL: "https://core.example/public/v1/payments/return/x"}
 	a, err := n.CreatePayment(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.Status != StatusRequiresAction || a.NextAction.Type != NextActionRedirect || a.NextAction.URL == "" || a.Reference != "att-1" ||
 		len(fw.created) != 1 || fw.created[0].CallbackURL != req.ReturnURL || fw.created[0].AmountMinor != 12000 {
 		t.Fatalf("create %+v / %+v", a, fw.created)

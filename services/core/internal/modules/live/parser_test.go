@@ -1,6 +1,7 @@
 package live
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"regexp"
 	"slices"
 	"strings"
@@ -177,9 +178,7 @@ func TestParseMultipleCodesRanking(t *testing.T) {
 func TestParseCustomPattern(t *testing.T) {
 	// numeric-only codes ("102") with the merchant's own pattern
 	re, err := CompileCodePattern(`\b([0-9]{3})\b`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	p := Parse("102 2ta", ParseOptions{CodePattern: re})
 	if p.Code != "102" || p.Qty != 2 || p.Intent != IntentClaim {
 		t.Fatalf("custom numeric: %+v", p)
@@ -303,9 +302,7 @@ func TestParseSpacedWordsAreNotCodes(t *testing.T) {
 	}
 	// a merchant's own pattern keeps spaced three-letter prefixes
 	re, err := CompileCodePattern(`(?i)(pan)[ ]?([0-9]{1,3})`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if p := Parse("pan 12", ParseOptions{CodePattern: re}); p.Code != "PAN12" {
 		t.Fatalf("custom pattern: %+v", p)
 	}

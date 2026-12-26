@@ -130,14 +130,11 @@ func (m *Module) startSession(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) endSession(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		ReleaseLocked *bool `json:"release_locked"`
 	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	res, err := m.svc.EndSession(r.Context(), tid, id, in.ReleaseLocked)
@@ -154,14 +151,11 @@ func (m *Module) getFeatured(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) setFeatured(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Featured []FeaturedInput `json:"featured"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	s, err := m.svc.SetFeatured(r.Context(), tid, id, in.Featured)
@@ -219,14 +213,11 @@ func (m *Module) claimComment(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) replayComments(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Limit int `json:"limit"`
 	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	res, err := m.svc.replay(r.Context(), tid, id, in.Limit)
@@ -280,18 +271,9 @@ func (m *Module) getClaim(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) releaseClaim(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
-		return err
-	}
-	c, err := m.svc.ReleaseClaim(r.Context(), tid, id, in.Reason)
-	return httpx.Reply(w, c, err)
+	return httpx.ApplyIDOptional(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in httpx.Reason) (Claim, error) {
+		return m.svc.ReleaseClaim(ctx, tid, id, in.Reason)
+	})
 }
 
 // ---- stats, stream, parser --------------------------------------------------------------------
@@ -375,16 +357,13 @@ func (m *Module) feed(w http.ResponseWriter, r *http.Request) error {
 
 // parsePreview runs the comment parser on a text (console: "test your code pattern").
 func (m *Module) parsePreview(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Text        string     `json:"text"`
 		CodePattern string     `json:"code_pattern"`
 		SessionID   *uuid.UUID `json:"session_id"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	in.Text = cleanText(in.Text, 2000)

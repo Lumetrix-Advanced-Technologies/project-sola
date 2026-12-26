@@ -76,11 +76,7 @@ type TokensView struct {
 }
 
 func (m *Module) getTokens(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	v, err := m.svc.tokensView(r.Context(), tid)
+	_, v, err := httpx.TenantAnd(r, m.svc.tokensView)
 	if err != nil {
 		return err
 	}

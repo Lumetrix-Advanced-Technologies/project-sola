@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // "Close workspace" (E7): an owner's request, confirmed from an email, scheduled 30 days later, cancellable by the
@@ -45,9 +46,7 @@ func billingInvoice(t *testing.T, env *testkit.Env, tenant uuid.UUID, number str
 			inv, tenant, sub, number, now, now.Add(30*24*time.Hour))
 		return err
 	})
-	if err != nil {
-		t.Fatalf("billing fixture: %v", err)
-	}
+	must.NoErr(t, err, "billing fixture")
 	return inv
 }
 
@@ -87,20 +86,16 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 	billingInvoice(t, env, demo, "OWL-2026-000001")
 	billingInvoice(t, env, otherID, "OWL-2026-000002")
 	ownerDB, err := db.Open(ctx, testkit.URL(env.DB), db.Options{Admin: true, MaxConns: 2, AppName: "privacy-test-owner"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer ownerDB.Close()
 
 	// only an owner; the reason is bounded
 	rec := env.Do(t, "POST", "/v1/identity/privacy/closure", sales.AccessToken, map[string]string{"reason": "moving on"})
 	testkit.Status(t, rec, 403)
-	rec = env.Do(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, map[string]string{"reason": strings.Repeat("x", 501)})
-	testkit.Status(t, rec, 400)
+	env.Expect(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, map[string]string{"reason": strings.Repeat("x", 501)}, 400)
 
 	// the request: pending until the emailed link is used
-	rec = env.Do(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, map[string]string{"reason": "closing the shop"})
-	testkit.Status(t, rec, 202)
+	env.Expect(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, map[string]string{"reason": "closing the shop"}, 202)
 	v := privacyOf(t, env, owner.AccessToken)
 	if v.Closure == nil || v.Closure.Status != "pending_confirmation" || v.Closure.ConfirmExpiresAt == nil {
 		t.Fatalf("pending view %+v", v.Closure)
@@ -108,16 +103,13 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 	token := closureToken(t, notes)
 	// nothing public says whether a token exists: the wrong shape, a wrong token and a used token answer alike
 	for _, bad := range []string{"", "short", strings.Repeat("A", 43)} {
-		rec = env.Do(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": bad})
-		testkit.Status(t, rec, 401)
+		rec = env.Expect(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": bad}, 401)
 		if testkit.ProblemCode(rec) != "invalid_token" {
 			t.Fatalf("code %s", testkit.ProblemCode(rec))
 		}
 	}
-	rec = env.Do(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": token})
-	testkit.Status(t, rec, 200)
-	rec = env.Do(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": token})
-	testkit.Status(t, rec, 401)
+	env.Expect(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": token}, 200)
+	env.Expect(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": token}, 401)
 	v = privacyOf(t, env, owner.AccessToken)
 	if v.Closure == nil || v.Closure.Status != "scheduled" || v.Closure.ScheduledFor == nil || v.Closure.ConfirmedAt == nil {
 		t.Fatalf("scheduled view %+v", v.Closure)
@@ -133,8 +125,7 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 		t.Fatalf("owners not told of the schedule: %+v", notes.sent)
 	}
 	// a second request while one is scheduled is refused
-	rec = env.Do(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil)
-	testkit.Status(t, rec, 409)
+	rec = env.Expect(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil, 409)
 	if testkit.ProblemCode(rec) != "closure_exists" {
 		t.Fatalf("code %s", testkit.ProblemCode(rec))
 	}
@@ -146,9 +137,7 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 	// not due: the purge job does nothing and the workspace works
 	identity.SetPurgeDB(mod, ownerDB)
 	env.Clock.Advance(29 * 24 * time.Hour)
-	if err := identity.RunPurgeDue(ctx, mod); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, identity.RunPurgeDue(ctx, mod))
 	owner = login(t, env, "owner@dhakathreads.test", pw) // the 12-hour session ended with the clock
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/me", owner.AccessToken, nil), 200)
 	if v := privacyOf(t, env, owner.AccessToken); v.Closure.Status != "scheduled" {
@@ -156,17 +145,13 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 	}
 
 	// the owner cancels; everything stays
-	rec = env.Do(t, "DELETE", "/v1/identity/privacy/closure", owner.AccessToken, nil)
-	testkit.Status(t, rec, 200)
+	env.Expect(t, "DELETE", "/v1/identity/privacy/closure", owner.AccessToken, nil, 200)
 	if v := privacyOf(t, env, owner.AccessToken); v.Closure != nil {
 		t.Fatalf("cancelled closure still shown %+v", v.Closure)
 	}
-	rec = env.Do(t, "DELETE", "/v1/identity/privacy/closure", owner.AccessToken, nil)
-	testkit.Status(t, rec, 404)
+	env.Expect(t, "DELETE", "/v1/identity/privacy/closure", owner.AccessToken, nil, 404)
 	env.Clock.Advance(2 * 24 * time.Hour)
-	if err := identity.RunPurgeDue(ctx, mod); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, identity.RunPurgeDue(ctx, mod))
 	owner = login(t, env, "owner@dhakathreads.test", pw)
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/me", owner.AccessToken, nil), 200)
 
@@ -174,10 +159,8 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 	notes.mu.Lock()
 	notes.sent = nil
 	notes.mu.Unlock()
-	rec = env.Do(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil)
-	testkit.Status(t, rec, 202)
-	rec = env.Do(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": closureToken(t, notes)})
-	testkit.Status(t, rec, 200)
+	env.Expect(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil, 202)
+	env.Expect(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": closureToken(t, notes)}, 200)
 	identity.SetPurgeUnavailable(mod)
 	env.Clock.Advance(30*24*time.Hour + time.Minute)
 	owner = login(t, env, "owner@dhakathreads.test", pw) // signed in on the day: the purge must end this session
@@ -185,9 +168,7 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 		t.Fatalf("purge without the owner connection: %v", err)
 	}
 	privacy, err := ports.Get[contracts.PrivacyOps](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	list, err := privacy.ListWorkspaceClosures(ctx, contracts.ClosureQuery{Status: []string{"purging"}})
 	if err != nil || len(list) != 1 || list[0].WorkspaceID != demo || !strings.Contains(list[0].Error, "owner database connection") {
 		t.Fatalf("ops view while waiting: %+v %v", list, err)
@@ -210,19 +191,15 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 		t.Fatal("the owner is not recorded as one on the closure")
 	}
 	// ... so a worker that died between deleting the rows and deleting the people still finishes the job on the retry
-	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `DELETE FROM identity.memberships WHERE tenant_id = $1`, demo)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	// with the owner connection the purge resumes: every row gone but Owletly's invoices, the tenant anonymised
 	invoices := count(t, env, `SELECT count(*) FROM billing.invoices WHERE tenant_id = $1`, demo) // the seed's and the fixture's
 	identity.SetPurgeDB(mod, ownerDB)
-	if err := identity.RunPurgeDue(ctx, mod); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, identity.RunPurgeDue(ctx, mod))
 	list, err = privacy.ListWorkspaceClosures(ctx, contracts.ClosureQuery{})
 	if err != nil || len(list) != 1 || list[0].Status != "done" || list[0].RowsDeleted == 0 || list[0].Error != "" || list[0].ExecutedAt == nil {
 		t.Fatalf("ops view after the purge: %+v %v", list, err)
@@ -253,11 +230,9 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 		t.Fatalf("the closure row keeps the members after the purge: %d", n)
 	}
 	var name, slug, status string
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT name, slug::text, status FROM platform.tenants WHERE id = $1`, demo).Scan(&name, &slug, &status)
-	}); err != nil {
-		t.Fatalf("tenant row must stay (kept rows reference it): %v", err)
-	}
+	}), "tenant row must stay (kept rows reference it)")
 	if name != "Closed workspace" || slug == "dhaka-threads" || status != "archived" {
 		t.Fatalf("tenant after the purge: %q %q %q", name, slug, status)
 	}
@@ -280,9 +255,7 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 		t.Fatalf("owners told: %v", told)
 	}
 	// a second run changes nothing
-	if err := identity.RunPurgeDue(ctx, mod); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, identity.RunPurgeDue(ctx, mod))
 	if n := count(t, env, `SELECT count(*) FROM platform.audit_log WHERE tenant_id = $1 AND action = 'identity.workspace.closed'`, demo); n != 1 {
 		t.Fatalf("closed audit rows: %d", n)
 	}
@@ -297,11 +270,9 @@ func TestWorkspaceClosureCancelledByOperator(t *testing.T) {
 	// the emailed link stops working after 24 hours; the owner asks again and gets a fresh one
 	stale := closureToken(t, notes)
 	env.Clock.Advance(25 * time.Hour)
-	rec = env.Do(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": stale})
-	testkit.Status(t, rec, 401)
+	env.Expect(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": stale}, 401)
 	owner = login(t, env, "owner@dhakathreads.test", pw) // the 12-hour session ended with the clock
-	rec = env.Do(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil)
-	testkit.Status(t, rec, 202)
+	env.Expect(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil, 202)
 	tokens := 0
 	for _, n := range notes.of("identity_closure_confirm") {
 		if n.Audience == contracts.NoticeUser {
@@ -313,13 +284,10 @@ func TestWorkspaceClosureCancelledByOperator(t *testing.T) {
 	}
 	fresh := notes.of("identity_closure_confirm")[len(notes.of("identity_closure_confirm"))-1]
 	u, _ := url.Parse(fresh.Data["action_url"])
-	rec = env.Do(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": u.Query().Get("closure")})
-	testkit.Status(t, rec, 200)
+	env.Expect(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": u.Query().Get("closure")}, 200)
 
 	privacy, err := ports.Get[contracts.PrivacyOps](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := privacy.CancelWorkspaceClosure(ctx, owner.Tenant.ID, "", ""); err == nil {
 		t.Fatal("who and why are required")
 	}
@@ -334,16 +302,14 @@ func TestWorkspaceClosureCancelledByOperator(t *testing.T) {
 		t.Fatalf("cancel twice: %v", err)
 	}
 	// the owner may ask again afterwards
-	rec = env.Do(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil)
-	testkit.Status(t, rec, 202)
+	env.Expect(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil, 202)
 	exports, err := privacy.ListWorkspaceExports(ctx, 10)
 	if err != nil || len(exports) != 0 {
 		t.Fatalf("exports %+v %v", exports, err)
 	}
 	// the merchant is told who cancelled only as "operator"
 	rec = env.Do(t, "DELETE", "/v1/identity/privacy/closure", owner.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	if out := testkit.JSON[map[string]any](t, rec); out["cancelled_by"] != "owner" {
+	if out := testkit.StatusJSON[map[string]any](t, rec, 200); out["cancelled_by"] != "owner" {
 		t.Fatalf("cancelled_by %v", out["cancelled_by"])
 	}
 }

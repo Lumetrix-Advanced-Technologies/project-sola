@@ -1,15 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Ban } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { connect, isDismissalRequested, type OrderLink } from '@owletly/sdk/modules/connect'
-import { Button, Dialog, Field, Textarea, cn, useToast } from '@owletly/ui'
+import { FormDialog, TextareaField, cn, useToast } from '@owletly/ui'
 import { infoOf } from '../lib/platforms'
 import { fieldError, ProblemNotice } from '../lib/problem'
 import { useRefreshConnect } from '../lib/queries'
 
 /** The API keeps 3 to 300 characters of the reason (dismiss.go). */
-export const REASON_MIN = 3
-export const REASON_MAX = 300
+const REASON_MIN = 3
+const REASON_MAX = 300
 
 /** The reason as the API will take it, or what is wrong with it. Exported for tests. */
 export function dismissReasonError(raw: string): string | null {
@@ -64,66 +64,64 @@ function Body({ order: o, platform, onClose }: { order: OrderLink; platform: str
   const err = touched ? dismissReasonError(reason) : null
   const presets = reasonPresets(name)
 
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  function submit() {
     setTouched(true)
     if (dismissReasonError(reason) || dismiss.isPending) return
     dismiss.mutate(reason.trim())
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !dismiss.isPending && onClose()}
       size="md"
       title={`Stop importing ${number}?`}
       description={`Owletly stops retrying this ${name} order and never imports it later, even if ${name} sends it again.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={dismiss.isPending}>
-            Keep trying
-          </Button>
-          <Button type="submit" form="dismiss-import" variant="danger" icon={<Ban />} loading={dismiss.isPending}>
-            Dismiss import
-          </Button>
-        </>
-      }
+      tone="danger"
+      cancelLabel="Keep trying"
+      onCancel={onClose}
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel="Dismiss import"
+      submitIcon={<Ban />}
+      pending={dismiss.isPending}
+      onSubmit={submit}
     >
-      <form id="dismiss-import" onSubmit={submit} noValidate className="flex flex-col gap-4 pb-2">
-        {o.import_error ? (
-          <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-            <span className="text-fg-subtle">Why it failed: </span>
-            {o.import_error}
-          </p>
-        ) : null}
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg-muted">
-          <li>No sales order is created and no stock is reserved for it.</li>
-          <li>Nothing is booked or reversed. If {name} already paid it out, that money shows as unexplained on the Money tab: settle it in Books.</li>
-          <li>If the order should come in after all, fix the cause (for example link its listing) before dismissing.</li>
-        </ul>
-        <Field
-          label="Why"
-          required
-          help="Kept with your name and the time, so your team knows what happened."
-          error={err ?? fieldError(dismiss.error, 'reason')}
-          labelAside={<span className={cn('tabular-nums', [...reason.trim()].length > REASON_MAX ? 'text-down' : 'text-fg-subtle')}>{[...reason.trim()].length} / {REASON_MAX}</span>}
-        >
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} onBlur={() => setTouched(true)} rows={3} autoFocus />
-        </Field>
-        <div role="group" aria-label="Common reasons" className="-mt-2 flex flex-wrap gap-1.5">
-          {presets.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setReason(p)}
-              className="owl-press inline-flex h-7 items-center rounded-full border border-line px-2.5 text-xs text-fg-muted outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-        {dismiss.error && !fieldError(dismiss.error, 'reason') ? <ProblemNotice error={dismiss.error} title="Not dismissed" compact /> : null}
-      </form>
-    </Dialog>
+      {o.import_error ? (
+        <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
+          <span className="text-fg-subtle">Why it failed: </span>
+          {o.import_error}
+        </p>
+      ) : null}
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg-muted">
+        <li>No sales order is created and no stock is reserved for it.</li>
+        <li>Nothing is booked or reversed. If {name} already paid it out, that money shows as unexplained on the Money tab: settle it in Books.</li>
+        <li>If the order should come in after all, fix the cause (for example link its listing) before dismissing.</li>
+      </ul>
+      <TextareaField
+        label="Why"
+        required
+        help="Kept with your name and the time, so your team knows what happened."
+        error={err ?? fieldError(dismiss.error, 'reason')}
+        labelAside={<span className={cn('tabular-nums', [...reason.trim()].length > REASON_MAX ? 'text-down' : 'text-fg-subtle')}>{[...reason.trim()].length} / {REASON_MAX}</span>}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        onBlur={() => setTouched(true)}
+        rows={3}
+        autoFocus
+      />
+      <div role="group" aria-label="Common reasons" className="-mt-2 flex flex-wrap gap-1.5">
+        {presets.map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => setReason(p)}
+            className="owl-press inline-flex h-7 items-center rounded-full border border-line px-2.5 text-xs text-fg-muted outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+      {dismiss.error && !fieldError(dismiss.error, 'reason') ? <ProblemNotice error={dismiss.error} title="Not dismissed" compact /> : null}
+    </FormDialog>
   )
 }

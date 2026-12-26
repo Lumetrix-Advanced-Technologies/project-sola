@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Link2, Plus } from 'lucide-react'
 import { checkout, checkoutKeys, type CheckoutLink, type LinkChannel, type LinkPurpose, type LinkState, type ListLinksParams } from '@owletly/sdk/modules/checkout'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, CopyButton, DataTable, DateTime, EmptyState, Money, PageContainer, PageHeader, Select, Skeleton, StatTile, Tooltip, type Column } from '@owletly/ui'
+import { Badge, Button, CopyButton, DataTable, DateTime, EmptyState, Money, PageContainer, PageHeader, SectionCard, Select, Skeleton, StatTile, Tooltip, type Column } from '@owletly/ui'
 import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { validZone, zonePlace } from '../../../lib/zone'
@@ -58,68 +58,63 @@ function Overview({ days }: { days: number }) {
         />
       </div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <Card>
-          <CardHeader title="From link to order" description="Cart links sent from chats and by your team in this period." />
-          <CardBody className="flex flex-col gap-5">
-            {loading || !s ? (
-              <div className="flex flex-col gap-3">
-                <Skeleton className="h-5" />
-                <Skeleton className="h-5 w-3/4" />
-                <Skeleton className="h-5 w-1/2" />
+        <SectionCard title="From link to order" description="Cart links sent from chats and by your team in this period." bodyClassName="flex flex-col gap-5">
+          {loading || !s ? (
+            <div className="flex flex-col gap-3">
+              <Skeleton className="h-5" />
+              <Skeleton className="h-5 w-3/4" />
+              <Skeleton className="h-5 w-1/2" />
+            </div>
+          ) : s.funnel.issued === 0 ? (
+            <p className="text-sm text-fg-subtle">No order links were sent in this period.</p>
+          ) : (
+            <FunnelBars stats={s} />
+          )}
+          {s ? (
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line text-sm sm:grid-cols-4">
+              <div className="bg-surface px-3 py-2">
+                <dt className="text-xs text-fg-subtle">Live right now</dt>
+                <dd className="tabular-nums text-fg">{s.active_links}</dd>
               </div>
-            ) : s.funnel.issued === 0 ? (
-              <p className="text-sm text-fg-subtle">No order links were sent in this period.</p>
-            ) : (
-              <FunnelBars stats={s} />
-            )}
-            {s ? (
-              <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line text-sm sm:grid-cols-4">
-                <div className="bg-surface px-3 py-2">
-                  <dt className="text-xs text-fg-subtle">Live right now</dt>
-                  <dd className="tabular-nums text-fg">{s.active_links}</dd>
-                </div>
-                <div className="bg-surface px-3 py-2">
-                  <dt className="text-xs text-fg-subtle">Expired unused</dt>
-                  <dd className="tabular-nums text-fg">{s.funnel.expired}</dd>
-                </div>
-                <div className="bg-surface px-3 py-2">
-                  <dt className="text-xs text-fg-subtle">Revoked</dt>
-                  <dd className="tabular-nums text-fg">{s.funnel.revoked}</dd>
-                </div>
-                <div className="bg-surface px-3 py-2">
-                  <dt className="text-xs text-fg-subtle">Refused at submit</dt>
-                  <dd className="tabular-nums text-fg">
-                    {s.submissions.rejected}
-                    <span className="text-fg-subtle"> of {s.submissions.accepted + s.submissions.rejected}</span>
-                  </dd>
-                </div>
-              </dl>
-            ) : null}
-            {rejected.length ? (
-              <div>
-                <h3 className="mb-1 text-xs font-medium text-fg-subtle">Why submissions were refused</h3>
-                <ul className="flex flex-wrap gap-1.5">
-                  {rejected.map(([code, n]) => (
-                    <li key={code}>
-                      <Badge tone="degraded">
-                        {rejectLabel(code)} <span className="tabular-nums">{n}</span>
-                      </Badge>
-                    </li>
-                  ))}
-                </ul>
+              <div className="bg-surface px-3 py-2">
+                <dt className="text-xs text-fg-subtle">Expired unused</dt>
+                <dd className="tabular-nums text-fg">{s.funnel.expired}</dd>
               </div>
-            ) : null}
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader title="Day by day" description={`${s ? `${zonePlace(validZone(s.timezone))} days. ` : ''}Hover or focus a day for its numbers.`} />
-          <CardBody>{loading || !s ? <Skeleton className="h-48" /> : <DailyChart rows={daily} />}</CardBody>
-        </Card>
+              <div className="bg-surface px-3 py-2">
+                <dt className="text-xs text-fg-subtle">Revoked</dt>
+                <dd className="tabular-nums text-fg">{s.funnel.revoked}</dd>
+              </div>
+              <div className="bg-surface px-3 py-2">
+                <dt className="text-xs text-fg-subtle">Refused at submit</dt>
+                <dd className="tabular-nums text-fg">
+                  {s.submissions.rejected}
+                  <span className="text-fg-subtle"> of {s.submissions.accepted + s.submissions.rejected}</span>
+                </dd>
+              </div>
+            </dl>
+          ) : null}
+          {rejected.length ? (
+            <div>
+              <h3 className="mb-1 text-xs font-medium text-fg-subtle">Why submissions were refused</h3>
+              <ul className="flex flex-wrap gap-1.5">
+                {rejected.map(([code, n]) => (
+                  <li key={code}>
+                    <Badge tone="degraded">
+                      {rejectLabel(code)} <span className="tabular-nums">{n}</span>
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </SectionCard>
+        <SectionCard title="Day by day" description={`${s ? `${zonePlace(validZone(s.timezone))} days. ` : ''}Hover or focus a day for its numbers.`}>
+          {loading || !s ? <Skeleton className="h-48" /> : <DailyChart rows={daily} />}
+        </SectionCard>
       </div>
-      <Card>
-        <CardHeader title="By channel" description={s ? `Open rate ${pct(s.rates.open_rate)}, order rate once opened ${pct(s.rates.submit_rate)}.` : undefined} />
-        <CardBody>{loading || !s ? <Skeleton className="h-24" /> : <ChannelTable rows={s.by_channel} label={channelLabel} />}</CardBody>
-      </Card>
+      <SectionCard title="By channel" description={s ? `Open rate ${pct(s.rates.open_rate)}, order rate once opened ${pct(s.rates.submit_rate)}.` : undefined}>
+        {loading || !s ? <Skeleton className="h-24" /> : <ChannelTable rows={s.by_channel} label={channelLabel} />}
+      </SectionCard>
     </div>
   )
 }

@@ -5,7 +5,7 @@ import { ArrowRight, FlaskConical, Hourglass, PackageCheck, PhoneMissed, ShieldA
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { sales, salesKeys } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type Stats } from '@owletly/sdk/modules/shield'
-import { Card, CardBody, CardHeader, Money, Skeleton, StatTile, buttonClass, cn } from '@owletly/ui'
+import { Money, SectionCard, Skeleton, StatTile, buttonClass, cn } from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { NetworkNoticeCard } from '../components/NetworkNoticeCard'
 import { WorkspaceFiguresNotice, useWorkspaceFigures } from '../components/WorkspaceFigures'
@@ -151,42 +151,36 @@ export function Component() {
 
       <div className="grid grid-cols-1 items-start gap-6 min-[85rem]:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-6">
-          <Card>
-            <CardHeader
-              title="Decisions and outcomes"
-              description={
-                s ? `${count(s.assessed)} orders assessed ${period.label}. "Came back" counts parcels that finished in the period.` : 'Loading the period…'
-              }
-            />
-            <CardBody>
-              {stats.isPending ? (
-                <div className="flex flex-col gap-3">
-                  {[0, 1, 2].map((i) => (
-                    <Skeleton key={i} className="h-6 w-full" />
-                  ))}
-                </div>
-              ) : s ? (
-                <>
-                  <DecisionBands stats={s} />
-                  <BasisLine stats={s} />
-                </>
-              ) : null}
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader title="Refusal rate by week" description={`Refused and returned parcels as a share of those that finished, last ${WEEKS} weeks.`} />
-            <CardBody>
-              {trend.error ? (
-                <ProblemNotice error={trend.error} compact />
-              ) : trend.pending ? (
-                <Skeleton className="h-[200px] w-full" />
-              ) : trend.points.every((t) => t.finished === 0) ? (
-                <p className="py-10 text-center text-sm text-fg-subtle">No parcel has finished in the last {WEEKS} weeks yet.</p>
-              ) : (
-                <RefusalTrend points={trend.points} prior={settings.data?.settings.prior_refusal_rate} />
-              )}
-            </CardBody>
-          </Card>
+          <SectionCard
+            title="Decisions and outcomes"
+            description={
+              s ? `${count(s.assessed)} orders assessed ${period.label}. "Came back" counts parcels that finished in the period.` : 'Loading the period…'
+            }
+          >
+            {stats.isPending ? (
+              <div className="flex flex-col gap-3">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} className="h-6 w-full" />
+                ))}
+              </div>
+            ) : s ? (
+              <>
+                <DecisionBands stats={s} />
+                <BasisLine stats={s} />
+              </>
+            ) : null}
+          </SectionCard>
+          <SectionCard title="Refusal rate by week" description={`Refused and returned parcels as a share of those that finished, last ${WEEKS} weeks.`}>
+            {trend.error ? (
+              <ProblemNotice error={trend.error} compact />
+            ) : trend.pending ? (
+              <Skeleton className="h-[200px] w-full" />
+            ) : trend.points.every((t) => t.finished === 0) ? (
+              <p className="py-10 text-center text-sm text-fg-subtle">No parcel has finished in the last {WEEKS} weeks yet.</p>
+            ) : (
+              <RefusalTrend points={trend.points} prior={settings.data?.settings.prior_refusal_rate} />
+            )}
+          </SectionCard>
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           <NeedsYou />
@@ -257,44 +251,41 @@ function BasisLine({ stats }: { stats: Stats }) {
 
 function SavingsCard({ stats, loading }: { stats: Stats | undefined; loading: boolean }) {
   return (
-    <Card>
-      <CardHeader title="What refusals cost" description="The estimate counts orders cancelled during verification, before a parcel was booked." />
-      <CardBody className="flex flex-col gap-4">
-        {loading || !stats ? (
-          <Skeleton className="h-24 w-full" />
-        ) : (
-          <>
-            <dl className="grid grid-cols-2 gap-3">
-              <div className="rounded-md bg-surface-2/60 px-3 py-2.5">
-                <dt className="text-xs text-fg-subtle">Saved (estimate)</dt>
-                <dd className="mt-0.5 text-lg font-semibold text-fg">
-                  <Money minor={stats.savings_estimate_minor} currency={stats.currency} fraction="auto" tabular={false} />
-                </dd>
-              </div>
-              <div className="rounded-md bg-surface-2/60 px-3 py-2.5">
-                <dt className="text-xs text-fg-subtle">Return fees paid</dt>
-                <dd className="mt-0.5 text-lg font-semibold text-fg">
-                  <Money minor={stats.return_fees_minor} currency={stats.currency} fraction="auto" tabular={false} />
-                </dd>
-              </div>
-            </dl>
-            <p className="text-sm text-fg-muted">
-              {stats.prevented_rto > 0 ? (
-                <>
-                  Orders cancelled during verification (declined on the call, advance not paid, or cancelled by you) had {evidence(Math.round(stats.prevented_rto * 100) / 100)} expected returns. At{' '}
-                  <Money minor={stats.return_cost_minor} currency={stats.currency} fraction="auto" /> per returned parcel, that is the estimate above.
-                </>
-              ) : (
-                <>
-                  No order was cancelled during verification in this period, so there is nothing to count yet. Each parcel that comes back costs you about{' '}
-                  <Money minor={stats.return_cost_minor} currency={stats.currency} fraction="auto" /> in return fees.
-                </>
-              )}
-            </p>
-          </>
-        )}
-      </CardBody>
-    </Card>
+    <SectionCard title="What refusals cost" description="The estimate counts orders cancelled during verification, before a parcel was booked." bodyClassName="flex flex-col gap-4">
+      {loading || !stats ? (
+        <Skeleton className="h-24 w-full" />
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-3">
+            <div className="rounded-md bg-surface-2/60 px-3 py-2.5">
+              <dt className="text-xs text-fg-subtle">Saved (estimate)</dt>
+              <dd className="mt-0.5 text-lg font-semibold text-fg">
+                <Money minor={stats.savings_estimate_minor} currency={stats.currency} fraction="auto" tabular={false} />
+              </dd>
+            </div>
+            <div className="rounded-md bg-surface-2/60 px-3 py-2.5">
+              <dt className="text-xs text-fg-subtle">Return fees paid</dt>
+              <dd className="mt-0.5 text-lg font-semibold text-fg">
+                <Money minor={stats.return_fees_minor} currency={stats.currency} fraction="auto" tabular={false} />
+              </dd>
+            </div>
+          </dl>
+          <p className="text-sm text-fg-muted">
+            {stats.prevented_rto > 0 ? (
+              <>
+                Orders cancelled during verification (declined on the call, advance not paid, or cancelled by you) had {evidence(Math.round(stats.prevented_rto * 100) / 100)} expected returns. At{' '}
+                <Money minor={stats.return_cost_minor} currency={stats.currency} fraction="auto" /> per returned parcel, that is the estimate above.
+              </>
+            ) : (
+              <>
+                No order was cancelled during verification in this period, so there is nothing to count yet. Each parcel that comes back costs you about{' '}
+                <Money minor={stats.return_cost_minor} currency={stats.currency} fraction="auto" /> in return fees.
+              </>
+            )}
+          </p>
+        </>
+      )}
+    </SectionCard>
   )
 }
 
@@ -314,39 +305,38 @@ function FunnelCard({
   const max = Math.max(1, ...rows.map((r) => r.value))
   const total = rows.reduce((n, r) => n + r.value, 0)
   return (
-    <Card className="flex flex-col">
-      <CardHeader
-        title={title}
-        actions={
-          <Link to={link.to} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
-            {link.label}
-            <ArrowRight className="size-3.5" aria-hidden="true" />
-          </Link>
-        }
-      />
-      <CardBody className="flex-1">
-        {loading ? (
-          <Skeleton className="h-24 w-full" />
-        ) : total === 0 ? (
-          <p className="py-4 text-sm text-fg-subtle">{empty}</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {rows.map((r) => (
-              <li key={r.label} className="grid grid-cols-[116px_1fr_40px] items-center gap-2 text-sm">
-                <span className="truncate text-fg-muted">{r.label}</span>
-                <span className="h-2 min-w-0">
-                  <span
-                    className="block h-full rounded-r-[4px] bg-[var(--shield-mark)]"
-                    style={{ width: `${(r.value / max) * 100}%`, opacity: r.value ? 1 : 0 }}
-                  />
-                </span>
-                <span className="text-right font-medium tabular-nums text-fg">{count(r.value)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardBody>
-    </Card>
+    <SectionCard
+      className="flex flex-col"
+      title={title}
+      actions={
+        <Link to={link.to} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+          {link.label}
+          <ArrowRight className="size-3.5" aria-hidden="true" />
+        </Link>
+      }
+      bodyClassName="flex-1"
+    >
+      {loading ? (
+        <Skeleton className="h-24 w-full" />
+      ) : total === 0 ? (
+        <p className="py-4 text-sm text-fg-subtle">{empty}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {rows.map((r) => (
+            <li key={r.label} className="grid grid-cols-[116px_1fr_40px] items-center gap-2 text-sm">
+              <span className="truncate text-fg-muted">{r.label}</span>
+              <span className="h-2 min-w-0">
+                <span
+                  className="block h-full rounded-r-[4px] bg-[var(--shield-mark)]"
+                  style={{ width: `${(r.value / max) * 100}%`, opacity: r.value ? 1 : 0 }}
+                />
+              </span>
+              <span className="text-right font-medium tabular-nums text-fg">{count(r.value)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SectionCard>
   )
 }
 
@@ -405,26 +395,23 @@ function NeedsYou() {
     },
   ]
   return (
-    <Card>
-      <CardHeader title="Waiting on you" description="Right now, not limited to the period." />
-      <CardBody className="px-2 pb-2">
-        {queue.error ? <ProblemNotice error={queue.error} compact className="mx-3 mb-2" /> : null}
-        <ul className="flex flex-col">
-          {items.map((it) => (
-            <QueueLink key={it.label} {...it} />
-          ))}
-        </ul>
-        <div className="mx-3 mt-2 border-t border-line pt-3">
-          <Link
-            to="/shield/simulate"
-            className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]"
-          >
-            <FlaskConical className="size-4" aria-hidden="true" strokeWidth={1.75} />
-            Try a what-if score
-          </Link>
-        </div>
-      </CardBody>
-    </Card>
+    <SectionCard title="Waiting on you" description="Right now, not limited to the period." bodyClassName="px-2 pb-2">
+      {queue.error ? <ProblemNotice error={queue.error} compact className="mx-3 mb-2" /> : null}
+      <ul className="flex flex-col">
+        {items.map((it) => (
+          <QueueLink key={it.label} {...it} />
+        ))}
+      </ul>
+      <div className="mx-3 mt-2 border-t border-line pt-3">
+        <Link
+          to="/shield/simulate"
+          className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]"
+        >
+          <FlaskConical className="size-4" aria-hidden="true" strokeWidth={1.75} />
+          Try a what-if score
+        </Link>
+      </div>
+    </SectionCard>
   )
 }
 

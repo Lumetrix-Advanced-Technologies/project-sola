@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type SourcingOffer, type SourcingOrder } from '@owletly/sdk/modules/connect'
 import { sales } from '@owletly/sdk/modules/sales'
-import { Badge, Button, ConfirmDialog, DataTable, Dialog, Field, Input, Money, SkeletonText, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, DataTable, Field, FormDialog, Input, Money, SkeletonText, TextField, useToast, type Column } from '@owletly/ui'
 import { NO_PERMISSION, useConnectAccess } from '../../lib/access'
 import { fieldError, problemMessage, ProblemNotice } from '../../lib/problem'
 import { Notice } from '../../components/bits'
@@ -303,42 +303,27 @@ function ImportOfferDialog({ connectionId, offer, onClose }: { connectionId: str
   })
   const priceErr = touched && (!minor || minor <= 0) ? 'Enter your selling price, for example 1450.' : null
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !imp.isPending && onClose()}
       size="sm"
       title="Add to my products"
       description={offer.title}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={imp.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="import-offer" variant="primary" loading={imp.isPending}>
-            Add product
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      noValidate
+      bodyClassName="flex flex-col gap-3 pb-2"
+      submitLabel="Add product"
+      pending={imp.isPending}
+      onSubmit={() => {
+        setTouched(true)
+        if (!minor || minor <= 0 || !sku.trim()) return
+        imp.mutate(offerImport(offer.external_id, sku, minor))
+      }}
     >
-      <form
-        id="import-offer"
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault()
-          setTouched(true)
-          if (!minor || minor <= 0 || !sku.trim()) return
-          imp.mutate(offerImport(offer.external_id, sku, minor))
-        }}
-        className="flex flex-col gap-3 pb-2"
-      >
-        <Field label="SKU" required error={touched && !sku.trim() ? 'Give it a SKU.' : fieldError(imp.error, 'sku')}>
-          <Input value={sku} onChange={(e) => setSku(e.target.value)} spellCheck={false} />
-        </Field>
-        <Field label={`Your selling price (${currency})`} required help="What your buyers pay. The supplier’s price stays the supplier’s." error={priceErr ?? fieldError(imp.error, 'price_minor')}>
-          <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" />
-        </Field>
-        {imp.isError && !fieldError(imp.error, 'sku', 'price_minor') ? <ProblemNotice error={imp.error} compact /> : null}
-      </form>
-    </Dialog>
+      <TextField label="SKU" required error={touched && !sku.trim() ? 'Give it a SKU.' : fieldError(imp.error, 'sku')} value={sku} onChange={(e) => setSku(e.target.value)} spellCheck={false} />
+      <Field label={`Your selling price (${currency})`} required help="What your buyers pay. The supplier’s price stays the supplier’s." error={priceErr ?? fieldError(imp.error, 'price_minor')}>
+        <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" />
+      </Field>
+      {imp.isError && !fieldError(imp.error, 'sku', 'price_minor') ? <ProblemNotice error={imp.error} compact /> : null}
+    </FormDialog>
   )
 }

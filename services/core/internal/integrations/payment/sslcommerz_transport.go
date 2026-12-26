@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -115,40 +114,43 @@ func (p *sslcommerzProvider) endpoint(path string) string {
 func (p *sslcommerzProvider) call(ctx context.Context, method, path string, q url.Values, out any) error {
 	q.Set("store_id", p.storeID)
 	q.Set("store_passwd", p.storePasswd)
-	u := p.endpoint(path)
-	var body io.Reader
+	r := ikit.Request{Method: method, URL: p.endpoint(path), Accept: ikit.JSONType}
 	if method == http.MethodGet {
-		u += "?" + q.Encode()
+		r.URL += "?" + q.Encode()
 	} else {
-		body = strings.NewReader(q.Encode())
+		r.Form = q
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	req, err := ikit.NewRequest(ctx, r)
 	if err != nil {
 		return ikit.Unavailable("sslcommerz", errors.New("cannot build the request"))
 	}
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-	resp, err := p.http.Do(req)
+	resp, err := ikit.Do(p.http, req, 1<<20)
 	if err != nil {
 		return ikit.Unavailable("sslcommerz", redactTransport(err))
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	switch {
-	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
-		return ikit.Unavailable("sslcommerz", fmt.Errorf("HTTP %d", resp.StatusCode))
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ikit.NotConfigured("payment.sslcommerz", fmt.Sprintf("credentials or IP rejected (HTTP %d)", resp.StatusCode))
-	case resp.StatusCode != http.StatusOK:
-		return ErrRejected.WithMessage("sslcommerz: HTTP %d", resp.StatusCode)
+	case resp.Status == http.StatusTooManyRequests || resp.Status >= 500:
+		return ikit.Unavailable("sslcommerz", fmt.Errorf("HTTP %d", resp.Status))
+	case resp.Status == http.StatusUnauthorized || resp.Status == http.StatusForbidden:
+		return ikit.NotConfigured("payment.sslcommerz", fmt.Sprintf("credentials or IP rejected (HTTP %d)", resp.Status))
+	case resp.Status != http.StatusOK:
+		return ErrRejected.WithMessage("sslcommerz: HTTP %d", resp.Status)
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := resp.Unreadable(); err != nil {
+		return answerLost{ikit.Unavailable("sslcommerz", err)}
+	}
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable("sslcommerz", errors.New("unexpected response (not JSON)"))
 	}
 	return nil
 }
+
+// answerLost is the outage of a 2xx whose answer did not arrive whole (ikit.Response.Unreadable: cut off, even when
+// what arrived decodes, or empty): SSLCommerz may have acted on the call. A read is retried; a refund is
+// RefundOutcomeUnknown (BUG-1567).
+type answerLost struct{ error }
+
+func (e answerLost) Unwrap() error { return e.error }
 
 // apiConnect maps the APIConnect field of the query, refund and refund-status answers (§5.6): DONE is the only
 // success; FAILED / INACTIVE are configuration problems (credentials, inactive store), INVALID_REQUEST is ours.

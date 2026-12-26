@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { connect, connectKeys, type Connection, type Link } from '@owletly/sdk/modules/connect'
 import type { Product, ProductDetail } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Skeleton, buttonClass, cn, useToast } from '@owletly/ui'
+import { Badge, Button, EmptyState, SectionCard, Skeleton, buttonClass, cn, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useConnectAccess } from '../../../connect/lib/access'
 import { connectionName, infoOf } from '../../../connect/lib/platforms'
 import { problemMessage, ProblemNotice } from '../../../connect/lib/problem'
@@ -58,38 +58,36 @@ export function ProductChannels({ product }: { product: ProductDetail }) {
   const listed = catalog.filter((c) => (links.byConnection.get(c.id)?.links.length ?? 0) > 0)
   return (
     <div className="flex flex-col gap-6">
-      <Card>
-        <CardHeader
-          title="Where it is listed"
-          description={`${listed.length} of ${catalog.length} ${catalog.length === 1 ? 'channel' : 'channels'}. Owletly pushes one stock pool to every listing: available stock minus the buffer, never below 0.`}
-          actions={
-            <RouterLink to="/apps" className="inline-flex items-center gap-1 text-xs text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg">
-              Apps & channels
-              <ExternalLink className="size-3" aria-hidden="true" />
-            </RouterLink>
-          }
-        />
-        <CardBody className="pt-0">
-          <ul className="flex flex-col divide-y divide-line">
-            {catalog.map((c) => {
-              const entry = links.byConnection.get(c.id)
-              return (
-                <ChannelRow
-                  key={c.id}
-                  connection={c}
-                  links={entry?.links ?? []}
-                  pending={entry?.pending ?? true}
-                  error={entry?.error}
-                  templateId={templateId}
-                  variants={variants}
-                  canManage={access.canManage}
-                  onDetails={() => setDetails(c)}
-                />
-              )
-            })}
-          </ul>
-        </CardBody>
-      </Card>
+      <SectionCard
+        title="Where it is listed"
+        description={`${listed.length} of ${catalog.length} ${catalog.length === 1 ? 'channel' : 'channels'}. Owletly pushes one stock pool to every listing: available stock minus the buffer, never below 0.`}
+        actions={
+          <RouterLink to="/apps" className="inline-flex items-center gap-1 text-xs text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg">
+            Apps & channels
+            <ExternalLink className="size-3" aria-hidden="true" />
+          </RouterLink>
+        }
+        bodyClassName="pt-0"
+      >
+        <ul className="flex flex-col divide-y divide-line">
+          {catalog.map((c) => {
+            const entry = links.byConnection.get(c.id)
+            return (
+              <ChannelRow
+                key={c.id}
+                connection={c}
+                links={entry?.links ?? []}
+                pending={entry?.pending ?? true}
+                error={entry?.error}
+                templateId={templateId}
+                variants={variants}
+                canManage={access.canManage}
+                onDetails={() => setDetails(c)}
+              />
+            )
+          })}
+        </ul>
+      </SectionCard>
 
       <ListingWriter productIds={[templateId]} connections={all} canManage={access.canManage} onDetails={setDetails} />
 

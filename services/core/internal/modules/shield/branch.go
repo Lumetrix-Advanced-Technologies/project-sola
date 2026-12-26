@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
@@ -159,23 +160,13 @@ func (s *service) labelTenantBranches(ctx context.Context, tenantID uuid.UUID, o
 		var orderIDs []uuid.UUID
 		if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 			// every assessment of an order, a "port" one included (contracts.Risk.Assess requires its order_id)
-			rows, err := tx.Query(ctx, `SELECT order_id FROM (
+			var err error
+			orderIDs, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT order_id FROM (
 					SELECT order_id FROM shield.verifications WHERE branch_id IS NULL
 					UNION
 					SELECT order_id FROM shield.assessments WHERE branch_id IS NULL
 				) t WHERE order_id > $1 ORDER BY order_id LIMIT $2`, after, labelBranchBatch)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				if err := rows.Scan(&id); err != nil {
-					return err
-				}
-				orderIDs = append(orderIDs, id)
-			}
-			return rows.Err()
+			return err
 		}); err != nil {
 			return labelled, after, false, err
 		}

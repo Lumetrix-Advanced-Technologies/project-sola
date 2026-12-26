@@ -1,8 +1,7 @@
 import { identity, type ID } from '@owletly/sdk'
 import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
-import { usePermissions as useMePermissions, type Permissions } from '../../../lib/me'
 
-export { NO_PERMISSION } from '../../../lib/me'
+export { NO_PERMISSION, usePermissions } from '../../../lib/me'
 
 /** Permission keys used by the sales and CRM screens (owletly-core manifests). */
 export const PERM = {
@@ -16,9 +15,6 @@ export const PERM = {
   activityManage: 'crm.activity.manage',
   segmentManage: 'crm.segment.manage',
 } as const
-
-/** The signed-in user's permissions (the sales and crm screens never honoured `*.read`, lib/me.ts). */
-export const usePermissions = (): Permissions => useMePermissions({ anyRead: false })
 
 /**
  * Workspace users (owners of deals, assignees of tasks). owletly-core answers `user_id` where the SDK type

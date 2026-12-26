@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestCatalogCRUDVariantsCodesAndLookup(t *testing.T) {
@@ -323,9 +324,7 @@ func TestSearchHybridAndPortBrowse(t *testing.T) {
 		t.Fatalf("port search = %+v %v", hits, err)
 	}
 	browse, err := c.SearchProducts(ctx, h.env.Tenant, "", 50)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var skus []string
 	for _, p := range browse {
 		skus = append(skus, p.SKU)

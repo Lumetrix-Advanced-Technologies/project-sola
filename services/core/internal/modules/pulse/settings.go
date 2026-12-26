@@ -99,7 +99,7 @@ func (c Settings) Validate() error {
 	if c.AdsLookbackDays > c.AdsBackfillDays {
 		bad("ads_lookback_days", "must not exceed ads_backfill_days")
 	}
-	if c.MetaGraphAPIBase != "" && !ads.ValidGraphBase(c.MetaGraphAPIBase) {
+	if c.MetaGraphAPIBase != "" && !metaapi.ValidGraphBase(c.MetaGraphAPIBase) {
 		bad("meta_graph_api_base", "must be an https URL")
 	}
 	for i, id := range c.AdAccountIDs {

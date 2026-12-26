@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { BadgeCheck, CircleAlert, ExternalLink, Lock, Pencil, Plus } from 'lucide-react'
 import { books, type CompanyTaxPatch, type Tax, type TaxScope, type WorkspaceTaxView } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Select, Skeleton, Switch, Textarea, Tooltip, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Checkbox, Field, FormDialog, IconButton, Input, Select, Skeleton, Switch, TextField, TextareaField, Tooltip, cn, useToast } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BooksPage, Bn, Note, Panel, SectionTitle } from '../components/ui'
 import { PERM, usePermissions } from '../lib/permissions'
@@ -346,92 +346,83 @@ function AddCodeDialog({ view, existing, onClose }: { view: WorkspaceTaxView; ex
       onClose()
     },
   })
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (code && !save.isPending) save.mutate()
   }
   const taxName = view.regime.tax_name || 'Tax'
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title={`Add ${/^[AEIOU]/i.test(regimeTitle(view)) ? 'an' : 'a'} ${regimeTitle(view)} code`}
       description={`Only ${countryName(view.country)}’s codes can be added. Their rate and scope are the regime’s.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="add-tax-form" loading={save.isPending} disabled={!code}>
-            Add {code || 'code'}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel={`Add ${code || 'code'}`}
+      pending={save.isPending}
+      submitDisabled={!code}
+      onSubmit={submit}
     >
-      <form id="add-tax-form" onSubmit={submit} className="flex flex-col gap-4">
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-        {options.length === 0 ? (
-          <p className="text-sm text-fg-muted">Every {regimeTitle(view)} code is already in your books.</p>
-        ) : (
-          <>
-            <Field label="Code" error={fieldError(save.error, 'code')}>
-              <Select
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                options={options.map((r) => ({ value: r.code, label: `${r.code}  ${r.name} (${r.scope === 'sales' ? 'sales' : 'purchases'})` }))}
-              />
-            </Field>
-            {rate ? (
-              <div className="flex flex-col gap-2 rounded-lg border border-line bg-surface-2/50 px-4 py-3 text-sm">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-fg">
-                    {rate.name}
-                    {rate.name_local ? (
-                      <span className="block">
-                        <Bn className="text-fg-subtle">{rate.name_local}</Bn>
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="font-display text-xl font-semibold tabular-nums text-fg">{rateLabel(rate.rate_bps)}</span>
-                </div>
-                <p className="text-xs text-fg-muted">
-                  {TREATMENT_LABEL[rate.treatment] ?? rate.treatment}, {rate.scope === 'sales' ? 'sales' : 'purchases'}
-                  {rate.return_labels?.length ? `, ${returnLabelTitle(view.country)} ${rate.return_labels.map((l) => returnLabel(view.country, l)).join(', ')}` : ''}
-                </p>
-                {rate.applies_to?.length ? <p className="text-xs text-fg-muted">For {rate.applies_to.join('; ')}.</p> : null}
-                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-subtle">
-                  {rate.confidence ? <span>{CONFIDENCE_LABEL[rate.confidence] ?? rate.confidence}</span> : null}
-                  {rate.verified_at ? <span>checked {rate.verified_at}</span> : null}
-                  <span className="inline-flex items-center gap-1">
-                    {rate.verified_by_adviser ? <BadgeCheck className="size-3.5 text-ok" aria-hidden="true" /> : null}
-                    {rate.verified_by_adviser ? 'verified by an adviser' : 'not yet verified by an adviser'}
-                  </span>
-                  {rate.source_url ? (
-                    <a href={rate.source_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline decoration-line-strong underline-offset-4 hover:text-fg">
-                      source
-                      <ExternalLink className="size-3" aria-hidden="true" />
-                    </a>
-                  ) : null}
-                </p>
-              </div>
-            ) : null}
-            <Checkbox
-              checked={inclusive}
-              onChange={(e) => setInclusive(e.target.checked)}
-              label={`Prices include this ${taxName}`}
-              description="Used when a line does not say otherwise."
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+      {options.length === 0 ? (
+        <p className="text-sm text-fg-muted">Every {regimeTitle(view)} code is already in your books.</p>
+      ) : (
+        <>
+          <Field label="Code" error={fieldError(save.error, 'code')}>
+            <Select
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              options={options.map((r) => ({ value: r.code, label: `${r.code}  ${r.name} (${r.scope === 'sales' ? 'sales' : 'purchases'})` }))}
             />
-          </>
-        )}
-        <p className="flex items-start gap-2 text-xs leading-5 text-fg-subtle">
-          <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span>
-            Codes of other countries (for example {view.country === 'AU' ? 'VAT15 from Bangladesh' : 'GST10 from Australia'}) cannot be added: tax is locked to your
-            workspace’s country. If you sell abroad, use your own regime’s export or zero-rated code.
-          </span>
-        </p>
-      </form>
-    </Dialog>
+          </Field>
+          {rate ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-line bg-surface-2/50 px-4 py-3 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-fg">
+                  {rate.name}
+                  {rate.name_local ? (
+                    <span className="block">
+                      <Bn className="text-fg-subtle">{rate.name_local}</Bn>
+                    </span>
+                  ) : null}
+                </span>
+                <span className="font-display text-xl font-semibold tabular-nums text-fg">{rateLabel(rate.rate_bps)}</span>
+              </div>
+              <p className="text-xs text-fg-muted">
+                {TREATMENT_LABEL[rate.treatment] ?? rate.treatment}, {rate.scope === 'sales' ? 'sales' : 'purchases'}
+                {rate.return_labels?.length ? `, ${returnLabelTitle(view.country)} ${rate.return_labels.map((l) => returnLabel(view.country, l)).join(', ')}` : ''}
+              </p>
+              {rate.applies_to?.length ? <p className="text-xs text-fg-muted">For {rate.applies_to.join('; ')}.</p> : null}
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-subtle">
+                {rate.confidence ? <span>{CONFIDENCE_LABEL[rate.confidence] ?? rate.confidence}</span> : null}
+                {rate.verified_at ? <span>checked {rate.verified_at}</span> : null}
+                <span className="inline-flex items-center gap-1">
+                  {rate.verified_by_adviser ? <BadgeCheck className="size-3.5 text-ok" aria-hidden="true" /> : null}
+                  {rate.verified_by_adviser ? 'verified by an adviser' : 'not yet verified by an adviser'}
+                </span>
+                {rate.source_url ? (
+                  <a href={rate.source_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline decoration-line-strong underline-offset-4 hover:text-fg">
+                    source
+                    <ExternalLink className="size-3" aria-hidden="true" />
+                  </a>
+                ) : null}
+              </p>
+            </div>
+          ) : null}
+          <Checkbox
+            checked={inclusive}
+            onChange={(e) => setInclusive(e.target.checked)}
+            label={`Prices include this ${taxName}`}
+            description="Used when a line does not say otherwise."
+          />
+        </>
+      )}
+      <p className="flex items-start gap-2 text-xs leading-5 text-fg-subtle">
+        <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span>
+          Codes of other countries (for example {view.country === 'AU' ? 'VAT15 from Bangladesh' : 'GST10 from Australia'}) cannot be added: tax is locked to your
+          workspace’s country. If you sell abroad, use your own regime’s export or zero-rated code.
+        </span>
+      </p>
+    </FormDialog>
   )
 }
 
@@ -463,48 +454,28 @@ function RegistrationDialog({ view, onClose }: { view: WorkspaceTaxView; onClose
     },
   )
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title="Tax registration"
       description={`How your business is registered for ${view.regime.tax_name} in ${countryName(view.country)}. It decides your invoice title and default code.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="registration-form" loading={save.isPending}>
-            Save registration
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel="Save registration"
+      pending={save.isPending}
+      onSubmit={() => {
+        if (!save.isPending) save.mutate()
+      }}
     >
-      <form
-        id="registration-form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!save.isPending) save.mutate()
-        }}
-        className="flex flex-col gap-4"
-      >
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-        <Field label="Status" error={fieldError(save.error, 'tax_status')} help={chosen?.meaning}>
-          <Select value={status} onChange={(e) => setStatus(e.target.value)} placeholder="Not declared" options={options.map((o) => ({ value: o.value, label: o.label }))} />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Legal name" error={fieldError(save.error, 'legal_name')}>
-            <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} />
-          </Field>
-          <Field label={idLabel} help={view.regime.registration?.id_format} error={fieldError(save.error, 'tax_id')}>
-            <Input value={taxId} onChange={(e) => setTaxId(e.target.value)} className="font-mono" inputMode="numeric" />
-          </Field>
-        </div>
-        <Field label="Registered address" error={fieldError(save.error, 'address')}>
-          <Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} />
-        </Field>
-        <p className="text-xs leading-5 text-fg-subtle">Only {countryName(view.country)}’s statuses are offered. This is not tax advice: confirm your status with your adviser.</p>
-      </form>
-    </Dialog>
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+      <Field label="Status" error={fieldError(save.error, 'tax_status')} help={chosen?.meaning}>
+        <Select value={status} onChange={(e) => setStatus(e.target.value)} placeholder="Not declared" options={options.map((o) => ({ value: o.value, label: o.label }))} />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField label="Legal name" error={fieldError(save.error, 'legal_name')} value={legalName} onChange={(e) => setLegalName(e.target.value)} />
+        <TextField label={idLabel} help={view.regime.registration?.id_format} error={fieldError(save.error, 'tax_id')} value={taxId} onChange={(e) => setTaxId(e.target.value)} className="font-mono" inputMode="numeric" />
+      </div>
+      <TextareaField label="Registered address" error={fieldError(save.error, 'address')} rows={2} value={address} onChange={(e) => setAddress(e.target.value)} />
+      <p className="text-xs leading-5 text-fg-subtle">Only {countryName(view.country)}’s statuses are offered. This is not tax advice: confirm your status with your adviser.</p>
+    </FormDialog>
   )
 }
 
@@ -539,64 +510,45 @@ function TaxDialog({ tax, taxName, country, onClose }: { tax: Tax; taxName: stri
       },
     },
   )
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (!save.isPending && name.trim()) save.mutate()
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       title={`Edit ${tax.code}`}
       description="The code, rate and scope stay fixed: posted documents use them, and the rate is your regime’s."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="tax-form" loading={save.isPending} disabled={!name.trim()}>
-            Save tax
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel="Save tax"
+      pending={save.isPending}
+      submitDisabled={!name.trim()}
+      onSubmit={submit}
     >
-      <form id="tax-form" onSubmit={submit} className="flex flex-col gap-4">
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Code">
-            <Input value={tax.code} disabled className="font-mono" />
-          </Field>
-          <Field label="Rate">
-            <Input value={rateLabel(tax.rate_bps)} disabled className="text-right tabular-nums" />
-          </Field>
-          <Field label="Scope">
-            <Input value={tax.scope === 'sales' ? 'Sales' : 'Purchases'} disabled />
-          </Field>
-        </div>
-        <Field label="Name" required error={fieldError(save.error, 'name')}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} />
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <TextField label="Code" value={tax.code} disabled className="font-mono" />
+        <TextField label="Rate" value={rateLabel(tax.rate_bps)} disabled className="text-right tabular-nums" />
+        <TextField label="Scope" value={tax.scope === 'sales' ? 'Sales' : 'Purchases'} disabled />
+      </div>
+      <TextField label="Name" required error={fieldError(save.error, 'name')} value={name} onChange={(e) => setName(e.target.value)} />
+      <TextField label="Name in Bengali" error={fieldError(save.error, 'name_bn')} lang="bn" value={nameBn} onChange={(e) => setNameBn(e.target.value)} className="text-[14px]" />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={`${taxName} account`} help={tax.scope === 'sales' ? 'Usually 2210' : 'Usually 1170'} error={fieldError(save.error, 'account_code')}>
+          <AccountSelect
+            accounts={accounts.data}
+            by="code"
+            types={tax.scope === 'sales' ? ['liability'] : ['asset']}
+            value={account}
+            onValueChange={(v) => setAccount(v)}
+            placeholder="Default"
+          />
         </Field>
-        <Field label="Name in Bengali" error={fieldError(save.error, 'name_bn')}>
-          <Input lang="bn" value={nameBn} onChange={(e) => setNameBn(e.target.value)} className="text-[14px]" />
+        <Field label={returnLabelTitle(country)} help={country === 'BD' ? 'For example 9.1-note-4' : undefined} error={fieldError(save.error, 'mushak_code')}>
+          <Input value={mushak} onChange={(e) => setMushak(e.target.value)} className="font-mono text-xs" />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={`${taxName} account`} help={tax.scope === 'sales' ? 'Usually 2210' : 'Usually 1170'} error={fieldError(save.error, 'account_code')}>
-            <AccountSelect
-              accounts={accounts.data}
-              by="code"
-              types={tax.scope === 'sales' ? ['liability'] : ['asset']}
-              value={account}
-              onValueChange={(v) => setAccount(v)}
-              placeholder="Default"
-            />
-          </Field>
-          <Field label={returnLabelTitle(country)} help={country === 'BD' ? 'For example 9.1-note-4' : undefined} error={fieldError(save.error, 'mushak_code')}>
-            <Input value={mushak} onChange={(e) => setMushak(e.target.value)} className="font-mono text-xs" />
-          </Field>
-        </div>
-        <Checkbox checked={inclusive} onChange={(e) => setInclusive(e.target.checked)} label={`Prices include this ${taxName}`} description="Used when a line does not say otherwise." />
-        <Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)} label="Archived" description="Hidden from new invoices and bills; old documents keep it." />
-      </form>
-    </Dialog>
+      </div>
+      <Checkbox checked={inclusive} onChange={(e) => setInclusive(e.target.checked)} label={`Prices include this ${taxName}`} description="Used when a line does not say otherwise." />
+      <Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)} label="Archived" description="Hidden from new invoices and bills; old documents keep it." />
+    </FormDialog>
   )
 }

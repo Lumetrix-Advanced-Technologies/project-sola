@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
@@ -376,24 +377,10 @@ func (s *service) listGrantRequests(ctx context.Context, status string, limit in
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	out := []GrantRequest{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+grantReqCols+` FROM billing.token_grant_requests WHERE status = $1 ORDER BY requested_at DESC LIMIT $2`,
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]GrantRequest, error) {
+		return db.AllOrEmpty(ctx, tx, scanGrantRequest, `SELECT `+grantReqCols+` FROM billing.token_grant_requests WHERE status = $1 ORDER BY requested_at DESC LIMIT $2`,
 			status, limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			g, err := scanGrantRequest(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, g)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // AdjustResult answers billing.adjust_tokens.

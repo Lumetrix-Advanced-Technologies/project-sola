@@ -117,8 +117,7 @@ func (a *whopAuth) AuthorizeURL(req AuthRequest) (string, error) {
 
 // whopToken posts to /oauth/token with a JSON body (the documented shape) and maps the answer.
 func (a *whopAuth) whopToken(ctx context.Context, body map[string]string) (Grant, error) {
-	b, _ := json.Marshal(body)
-	r, err := a.http.do(ctx, lvRequest{Method: http.MethodPost, URL: a.base + "/oauth/token", Body: b, ContentType: "application/json"})
+	r, err := a.http.do(ctx, ikit.Request{Method: http.MethodPost, URL: a.base + "/oauth/token", JSON: body})
 	if err != nil {
 		return Grant{}, err
 	}
@@ -126,7 +125,7 @@ func (a *whopAuth) whopToken(ctx context.Context, body map[string]string) (Grant
 	_ = json.Unmarshal(r.Body, &tr)
 	switch {
 	case r.Status == http.StatusTooManyRequests || tr.Error == "rate_limit_exceeded":
-		return Grant{}, lvStatusError(PlatformWhop, lvResponse{Status: http.StatusTooManyRequests, Header: r.Header}, a.http.now(), 0, "")
+		return Grant{}, lvStatusError(PlatformWhop, liveResponse{Status: http.StatusTooManyRequests, Header: r.Header}, a.http.now(), 0, "")
 	case r.Status >= 500:
 		return Grant{}, ikit.Unavailable("whop oauth", errors.New("HTTP "+strconv.Itoa(r.Status)))
 	case tr.Error == "invalid_grant" || tr.Error == "invalid_client" || r.Status == http.StatusUnauthorized:
@@ -204,22 +203,11 @@ func (c whopClient) call(ctx context.Context, method, path string, q url.Values,
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req := lvRequest{Method: method, URL: u, Header: http.Header{"Authorization": {"Bearer " + c.token}, "Api-Version-Date": {c.version}}}
+	req := ikit.Request{Method: method, URL: u, Header: map[string]string{"Authorization": "Bearer " + c.token, "Api-Version-Date": c.version}}
 	if idem != "" {
-		req.Header.Set("Idempotency-Key", idem)
+		req.Header["Idempotency-Key"] = idem
 	}
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		req.Body, req.ContentType = b, "application/json"
-	}
-	r, err := c.http.do(ctx, req)
-	if err != nil {
-		return err
-	}
-	if r.Status < 200 || r.Status > 299 {
+	return c.http.doJSON(ctx, req, body, out, func(r liveResponse) error {
 		var e struct {
 			Error *struct {
 				Type    string `json:"type"`
@@ -233,11 +221,7 @@ func (c whopClient) call(ctx context.Context, method, path string, q url.Values,
 			msg = e.Error.Message
 		}
 		return lvStatusError(PlatformWhop, r, c.http.now(), 0, msg)
-	}
-	if out == nil || len(r.Body) == 0 {
-		return nil
-	}
-	return lvDecode(PlatformWhop, r.Body, out)
+	})
 }
 
 type whopAccount struct {
@@ -347,8 +331,8 @@ func (p *whopProvider) Revoke(ctx context.Context) error {
 	if p.apiKey || p.refresh == "" || p.clientID == "" {
 		return ErrUnsupported
 	}
-	b, _ := json.Marshal(map[string]string{"token": p.refresh, "client_id": p.clientID})
-	r, err := p.c.http.do(ctx, lvRequest{Method: http.MethodPost, URL: p.c.base + "/oauth/revoke", Body: b, ContentType: "application/json"})
+	r, err := p.c.http.do(ctx, ikit.Request{Method: http.MethodPost, URL: p.c.base + "/oauth/revoke",
+		JSON: map[string]string{"token": p.refresh, "client_id": p.clientID}})
 	if err != nil {
 		return err
 	}

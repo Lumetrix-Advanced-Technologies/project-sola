@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { createAuthStore } from '@owletly/sdk'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
-import { fakeApi, type Handler } from '../modules/payments/test/harness'
+import { fakeApi, type Handler } from '../test/harness'
 import { SignupPage, signupProblem, slugInput, slugify } from './SignupPage'
 
 const INFO = { open: true, invite_only: false, countries: [{ code: 'BD', name: 'Bangladesh' }, { code: 'AU', name: 'Australia' }], terms_version: '2026-12-23', password_min_length: 10 }

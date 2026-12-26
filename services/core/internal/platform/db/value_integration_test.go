@@ -86,3 +86,30 @@ func TestAllAndColumn(t *testing.T) {
 		t.Fatal("a failing scan must be the error")
 	}
 }
+
+// PlatformWrite commits across tenants and PlatformRead reads every tenant's rows (the platform role bypasses the
+// tenant scope); a failing fn rolls back and still hands back its value with its error.
+func TestPlatformReadAndWriteReturnFnsValue(t *testing.T) {
+	ctx := context.Background()
+	database := testkit.NewDB(t, testmod.New())
+	a := testkit.NewTenant(t, database)
+	b := testkit.NewTenant(t, database)
+	n, err := db.PlatformWrite(ctx, database, func(tx pgx.Tx) (int, error) {
+		return 2, errors.Join(insertItem(ctx, tx, a, "a1"), insertItem(ctx, tx, b, "b1"))
+	})
+	if err != nil || n != 2 {
+		t.Fatalf("PlatformWrite: %d %v", n, err)
+	}
+	boom := errors.New("boom")
+	if n, err := db.PlatformWrite(ctx, database, func(tx pgx.Tx) (int, error) {
+		return 5, errors.Join(insertItem(ctx, tx, a, "rolled-back"), boom)
+	}); !errors.Is(err, boom) || n != 5 {
+		t.Fatalf("failing PlatformWrite: %d %v", n, err)
+	}
+	got, err := db.PlatformRead(ctx, database, func(tx pgx.Tx) ([]string, error) {
+		return db.All(ctx, tx, db.Column[string], `SELECT name FROM testmod.items ORDER BY name`)
+	})
+	if err != nil || !slices.Equal(got, []string{"a1", "b1"}) {
+		t.Fatalf("PlatformRead: %v %v (want both tenants' committed rows)", got, err)
+	}
+}

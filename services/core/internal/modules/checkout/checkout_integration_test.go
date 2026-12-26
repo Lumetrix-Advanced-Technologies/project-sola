@@ -10,16 +10,16 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/checkout"
-	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 const (
@@ -59,16 +59,7 @@ func setup(t *testing.T) *harness {
 // set overrides tenant settings (merging into what is already overridden).
 func (h *harness) set(t *testing.T, kv map[string]any) {
 	t.Helper()
-	cur, err := h.env.Deps.Settings.Get(context.Background(), &h.tenant, checkout.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for k, v := range kv {
-		cur[k] = v
-	}
-	if _, err := h.env.Deps.Settings.Set(context.Background(), &h.tenant, checkout.ModuleID, cur, "test"); err != nil {
-		t.Fatalf("settings: %v", err)
-	}
+	h.env.MergeSettings(t, h.tenant, checkout.ModuleID, kv)
 }
 
 func (h *harness) cart(lines ...contracts.CartLine) contracts.LinkInput {
@@ -82,9 +73,7 @@ func cl(p contracts.Product, n int64) contracts.CartLine {
 func (h *harness) issue(t *testing.T, in contracts.LinkInput) (url, token string) {
 	t.Helper()
 	url, token, err := h.links.IssueOrderLink(context.Background(), h.tenant, in)
-	if err != nil {
-		t.Fatalf("issue: %v", err)
-	}
+	must.NoErr(t, err, "issue")
 	if !strings.HasSuffix(url, "/"+token) {
 		t.Fatalf("url %q does not end with the token", url)
 	}
@@ -119,88 +108,33 @@ func with(base map[string]any, kv map[string]any) map[string]any {
 	return out
 }
 
-type outboxRow struct {
-	Type    string
-	Subject string
-	Data    map[string]any
-}
-
 // events returns the tenant's outbox rows whose type starts with prefix, oldest first.
-func (h *harness) events(t *testing.T, prefix string) []outboxRow {
+func (h *harness) events(t *testing.T, prefix string) []testkit.OutboxEvent {
 	t.Helper()
-	var out []outboxRow
-	err := h.env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(context.Background(), `SELECT type, subject, data FROM platform.outbox
-			WHERE tenant_id=$1 AND type LIKE $2 ORDER BY created_at, id`, h.tenant, prefix+"%")
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r outboxRow
-			var b []byte
-			if err := rows.Scan(&r.Type, &r.Subject, &b); err != nil {
-				return err
-			}
-			if err := json.Unmarshal(b, &r.Data); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatalf("outbox: %v", err)
-	}
-	return out
+	return testkit.OutboxEvents(t, h.env.DB, h.tenant, prefix)
 }
 
-func count(rows []outboxRow, typ string) int {
-	n := 0
-	for _, r := range rows {
-		if r.Type == typ {
-			n++
-		}
-	}
-	return n
-}
+func count(rows []testkit.OutboxEvent, typ string) int { return testkit.CountType(rows, typ) }
 
 // publish puts a foreign event on the bus the way its producer would (inside a tenant transaction).
 func (h *harness) publish(t *testing.T, typ string, data map[string]any) {
 	t.Helper()
-	e, err := events.New(h.tenant, typ, uuid.NewString(), data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = h.env.DB.InTenantTx(context.Background(), h.tenant, func(tx pgx.Tx) error {
-		return h.env.Deps.Bus.PublishTx(context.Background(), tx, e)
-	})
-	if err != nil {
-		t.Fatalf("publish %s: %v", typ, err)
-	}
+	h.env.Publish(t, testkit.Event(t, h.tenant, typ, uuid.NewString(), data))
 	h.env.Drain(t)
 }
 
 func code(rec *httptest.ResponseRecorder) string { return testkit.ProblemCode(rec) }
 
-func mustJSON[T any](t *testing.T, rec *httptest.ResponseRecorder, want int) T {
-	t.Helper()
-	testkit.Status(t, rec, want)
-	return testkit.JSON[T](t, rec)
-}
-
 func (h *harness) detail(t *testing.T, id uuid.UUID) checkout.LinkDetail {
 	t.Helper()
-	return mustJSON[checkout.LinkDetail](t, h.api(t, "owner", "GET", "/links/"+id.String(), nil), 200)
+	return testkit.StatusJSON[checkout.LinkDetail](t, h.api(t, "owner", "GET", "/links/"+id.String(), nil), 200)
 }
 
 // linkID resolves the id behind a token through the port.
 func (h *harness) linkID(t *testing.T, token string) uuid.UUID {
 	t.Helper()
 	info, err := h.links.ResolveLink(context.Background(), token)
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
+	must.NoErr(t, err, "resolve")
 	return info.ID
 }
 
@@ -212,7 +146,7 @@ func TestIssueAndPublicView(t *testing.T) {
 	h.set(t, map[string]any{"legacy_wallet_methods": true, "payment_methods": []any{"cod", "bkash"}})
 	farhana := h.crm.add(contracts.Contact{Name: "Farhana Akter", Phone: "+8801712345678",
 		DefaultAddress: &contracts.Address{Line1: "Flat 4B, Green Road", Area: "Farmgate", District: "Dhaka"}})
-	h.cat.setQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(151200), ListPrice: money.BDT(189000), Rule: "event:winter_sale", Detail: "Winter Sale: 20% off",
+	h.cat.SetQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(151200), ListPrice: money.BDT(189000), Rule: "event:winter_sale", Detail: "Winter Sale: 20% off",
 		EventName: "Winter Sale", Available: true})
 	in := h.cart(cl(h.hoodie, 1), cl(h.saree, 2))
 	in.ContactID = &farhana.ID
@@ -222,7 +156,7 @@ func TestIssueAndPublicView(t *testing.T) {
 	}
 
 	rec := h.pub(t, "GET", "/links/"+token, nil, "User-Agent", "Mozilla/5.0 (Linux; Android 13) Mobile Safari/537.36")
-	v := mustJSON[checkout.PublicLink](t, rec, 200)
+	v := testkit.StatusJSON[checkout.PublicLink](t, rec, 200)
 	for header, want := range map[string]string{"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"} {
 		if got := rec.Header().Get(header); got != want {
 			t.Errorf("header %s = %q, want %q", header, got, want)
@@ -301,7 +235,7 @@ func TestSubmitCreatesOrderAndIsIdempotent(t *testing.T) {
 	id := h.linkID(t, token)
 
 	rec := h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit(), "User-Agent", "Mozilla/5.0 (iPhone) Instagram")
-	res := mustJSON[checkout.SubmitResult](t, rec, 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, rec, 201)
 	if res.OrderNumber != "SO-2026-000001" || res.Replayed || res.Outcome != "order_created" || res.Status != contracts.StatusPendingVerification ||
 		res.Stage != "verifying" || res.NextAction.Type != "none" || len(res.PublicStatusToken) != 71 || !strings.HasSuffix(res.StatusURL, "/"+res.PublicStatusToken) {
 		t.Fatalf("result = %+v", res)
@@ -366,7 +300,7 @@ func TestSubmitCreatesOrderAndIsIdempotent(t *testing.T) {
 
 	// a flaky phone retries: same customer → same answer, no second order
 	rec = h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit())
-	again := mustJSON[checkout.SubmitResult](t, rec, 200)
+	again := testkit.StatusJSON[checkout.SubmitResult](t, rec, 200)
 	if !again.Replayed || again.OrderNumber != res.OrderNumber || again.PublicStatusToken != res.PublicStatusToken || again.Status != contracts.StatusPendingVerification {
 		t.Errorf("replay = %+v", again)
 	}
@@ -380,7 +314,7 @@ func TestSubmitCreatesOrderAndIsIdempotent(t *testing.T) {
 	}
 
 	// the page now says "already ordered" and points at the status page
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
 	if view.Link.State != "submitted" || view.Submitted == nil || view.Submitted.OrderNumber != res.OrderNumber || view.Submitted.PublicStatusToken != res.PublicStatusToken ||
 		view.Status == nil || view.Lines != nil {
 		t.Errorf("submitted view = %+v", view)
@@ -388,7 +322,7 @@ func TestSubmitCreatesOrderAndIsIdempotent(t *testing.T) {
 
 	// status endpoint: the status token, and (as a convenience) the used checkout token
 	for _, tok := range []string{res.PublicStatusToken, token} {
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+tok+"/status", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+tok+"/status", nil), 200)
 		if st.OrderNumber != res.OrderNumber || st.Status != contracts.StatusPendingVerification || st.Stage != "verifying" || st.NextAction.Type != "none" ||
 			st.PollAfterSeconds != 5 || st.PaymentMethod == "" || len(st.Lines) != 2 || st.DeliveryDistrict != "Dhaka" {
 			t.Errorf("status = %+v", st)
@@ -398,14 +332,7 @@ func TestSubmitCreatesOrderAndIsIdempotent(t *testing.T) {
 
 func auditCount(t *testing.T, h *harness, action string) int {
 	t.Helper()
-	var n int
-	err := h.env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
-		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.audit_log WHERE tenant_id=$1 AND action=$2`, h.tenant, action).Scan(&n)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
+	return testkit.PlatformScalar[int](t, h.env.DB, `SELECT count(*) FROM platform.audit_log WHERE tenant_id=$1 AND action=$2`, h.tenant, action)
 }
 
 func TestSubmitConcurrentlyCreatesOneOrder(t *testing.T) {
@@ -513,7 +440,7 @@ func TestSubmitLineRules(t *testing.T) {
 
 	t.Run("change quantity and remove a line", func(t *testing.T) {
 		_, token := h.issue(t, h.cart(cl(h.hoodie, 1), cl(h.saree, 1)))
-		res := mustJSON[checkout.SubmitResult](t, post(token, with(goodSubmit(), map[string]any{"lines": []any{ln(h.saree, "3")}})), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, post(token, with(goodSubmit(), map[string]any{"lines": []any{ln(h.saree, "3")}})), 201)
 		c := h.ord.created[len(h.ord.created)-1]
 		if len(c.In.Lines) != 1 || c.In.Lines[0].ProductID != h.saree.ID || c.In.Lines[0].Qty != qty.Int(3) || res.Totals.ItemsMinor != 3*320000 {
 			t.Errorf("order lines = %+v, totals %+v", c.In.Lines, res.Totals)
@@ -523,7 +450,7 @@ func TestSubmitLineRules(t *testing.T) {
 		h.set(t, map[string]any{"allow_qty_edit": false})
 		defer h.set(t, map[string]any{"allow_qty_edit": true})
 		_, token := h.issue(t, h.cart(cl(h.hoodie, 2)))
-		view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
+		view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
 		if view.Lines[0].Editable || view.Lines[0].MaxQty != qty.Int(2) || view.Rules.AllowQtyEdit {
 			t.Errorf("locked line = %+v rules %+v", view.Lines[0], view.Rules)
 		}
@@ -544,7 +471,7 @@ func TestSubmitLineRules(t *testing.T) {
 	t.Run("pick a size for a template line", func(t *testing.T) {
 		tpl, vs := h.cat.addTemplate("DT-KURTI-020", "Cotton Kurti", 95000, "S", "M", "L")
 		_, token := h.issue(t, h.cart(cl(tpl, 1)))
-		view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
+		view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
 		l := view.Lines[0]
 		if !l.VariantRequired || l.Available || len(l.Variants) != 3 || l.Unavailable != "variant_required" || view.Delivery != nil {
 			t.Errorf("template line = %+v (delivery %+v)", l, view.Delivery)
@@ -559,7 +486,7 @@ func TestSubmitLineRules(t *testing.T) {
 		if rec := post(token, with(goodSubmit(), map[string]any{"lines": []any{ln(ovs[0], "1")}})); rec.Code != 400 {
 			t.Errorf("foreign variant: %d %s", rec.Code, rec.Body.String())
 		}
-		res := mustJSON[checkout.SubmitResult](t, post(token, with(goodSubmit(), map[string]any{"lines": []any{ln(vs[1], "2")}})), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, post(token, with(goodSubmit(), map[string]any{"lines": []any{ln(vs[1], "2")}})), 201)
 		c := h.ord.created[len(h.ord.created)-1]
 		if c.In.Lines[0].ProductID != vs[1].ID || c.In.Lines[0].Qty != qty.Int(2) || res.Totals.ItemsMinor != 190000 {
 			t.Errorf("order lines = %+v totals %+v", c.In.Lines, res.Totals)
@@ -577,9 +504,9 @@ func TestSubmitLineRules(t *testing.T) {
 	})
 	t.Run("a product that went off sale", func(t *testing.T) {
 		p := h.cat.add("DT-RAIN-001", "Raincoat", 150000)
-		h.cat.setQuote(p.ID, contracts.Quote{Price: money.BDT(150000), Rule: contracts.RuleOffSeason, Available: false})
+		h.cat.SetQuote(p.ID, contracts.Quote{Price: money.BDT(150000), Rule: contracts.RuleOffSeason, Available: false})
 		_, token := h.issue(t, h.cart(cl(p, 1), cl(h.hoodie, 1)))
-		view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
+		view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
 		if view.Lines[0].Available || view.Lines[0].Unavailable != "unavailable" || view.Delivery != nil || view.Totals == nil {
 			t.Errorf("view = %+v", view.Lines[0])
 		}
@@ -597,19 +524,19 @@ func TestVouchersAndQuote(t *testing.T) {
 		return h.pub(t, "POST", "/links/"+token+"/quote", body)
 	}
 
-	q := mustJSON[checkout.PublicQuote](t, quote(map[string]any{"address": map[string]any{"district": "Dhaka"}}), 200)
+	q := testkit.StatusJSON[checkout.PublicQuote](t, quote(map[string]any{"address": map[string]any{"district": "Dhaka"}}), 200)
 	if !q.DeliveryKnown || q.Totals.DeliveryMinor != 7000 || q.Totals.TotalMinor != 327000 || q.VoucherApplied || q.District != "Dhaka" {
 		t.Errorf("inside Dhaka = %+v", q)
 	}
-	q = mustJSON[checkout.PublicQuote](t, quote(map[string]any{"address": map[string]any{"district": "Sylhet"}, "payment_method": "bkash"}), 200)
+	q = testkit.StatusJSON[checkout.PublicQuote](t, quote(map[string]any{"address": map[string]any{"district": "Sylhet"}, "payment_method": "bkash"}), 200)
 	if q.Totals.DeliveryMinor != 13000 || q.Totals.TotalMinor != 333000 || q.PaymentMethod != "bkash" {
 		t.Errorf("outside Dhaka = %+v", q)
 	}
-	q = mustJSON[checkout.PublicQuote](t, quote(map[string]any{}), 200)
+	q = testkit.StatusJSON[checkout.PublicQuote](t, quote(map[string]any{}), 200)
 	if q.DeliveryKnown || q.District != "" {
 		t.Errorf("no district yet = %+v", q)
 	}
-	q = mustJSON[checkout.PublicQuote](t, quote(map[string]any{"address": map[string]any{"district": "ঢাকা"}, "voucher_code": "welcome10",
+	q = testkit.StatusJSON[checkout.PublicQuote](t, quote(map[string]any{"address": map[string]any{"district": "ঢাকা"}, "voucher_code": "welcome10",
 		"lines": []any{map[string]any{"product_id": h.saree.ID, "qty": "2"}}}), 200)
 	if !q.VoucherApplied || q.Totals.DiscountMinor != 64000 || q.Totals.TotalMinor != 640000-64000+7000 {
 		t.Errorf("voucher quote = %+v", q)
@@ -639,7 +566,7 @@ func TestVouchersAndQuote(t *testing.T) {
 	if d.Uses != 0 || h.ord.createCount() != 0 {
 		t.Fatal("a rejected attempt must not consume the link or create an order")
 	}
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", with(goodSubmit(), map[string]any{"voucher_code": "WELCOME10"})), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", with(goodSubmit(), map[string]any{"voucher_code": "WELCOME10"})), 201)
 	if res.Totals.DiscountMinor != 32000 || h.ord.created[0].Opts.VoucherCode != "WELCOME10" {
 		t.Errorf("order with voucher: %+v / %+v", res.Totals, h.ord.created[0].Opts)
 	}
@@ -650,9 +577,7 @@ func TestVouchersAndQuote(t *testing.T) {
 	}
 
 	// the flag switches vouchers off everywhere
-	if err := h.env.Deps.Flags.Set(context.Background(), &h.tenant, checkout.FlagVouchers, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(context.Background(), &h.tenant, checkout.FlagVouchers, false, "test"))
 	_, token2 := h.issue(t, h.cart(cl(h.saree, 1)))
 	if rec := h.pub(t, "POST", "/links/"+token2+"/submit", with(goodSubmit(), map[string]any{"voucher_code": "WELCOME10"})); rec.Code != 422 || code(rec) != "vouchers_disabled" {
 		t.Errorf("flag off: %d %s", rec.Code, rec.Body.String())
@@ -660,7 +585,7 @@ func TestVouchersAndQuote(t *testing.T) {
 	if rec := h.pub(t, "POST", "/links/"+token2+"/quote", map[string]any{"voucher_code": "WELCOME10"}); rec.Code != 422 || code(rec) != "vouchers_disabled" {
 		t.Errorf("flag off (quote): %d", rec.Code)
 	}
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token2, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token2, nil), 200)
 	if view.Rules.VouchersEnabled {
 		t.Error("the page still offers a voucher field")
 	}
@@ -671,13 +596,7 @@ func TestDeadLinks(t *testing.T) {
 	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
 
 	// tampered, truncated, random and foreign tokens are all the same 404
-	flip := []byte(token)
-	if flip[10] == 'A' {
-		flip[10] = 'B'
-	} else {
-		flip[10] = 'A'
-	}
-	for name, bad := range map[string]string{"flipped": string(flip), "short": token[:40], "random": strings.Repeat("Ab3_", 20)[:71], "garbage": "not-a-token!", "nul": "%00%00"} {
+	for name, bad := range map[string]string{"flipped": tamper.At(token, 10), "short": token[:40], "random": strings.Repeat("Ab3_", 20)[:71], "garbage": "not-a-token!", "nul": "%00%00"} {
 		for _, path := range []string{"/links/" + bad, "/orders/" + bad + "/status"} {
 			rec := h.pub(t, "GET", path, nil)
 			if rec.Code != 404 || code(rec) != "link_not_found" {
@@ -697,9 +616,7 @@ func TestDeadLinks(t *testing.T) {
 	}
 
 	// revoked
-	if err := h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, token), "customer asked"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.links.RevokeLink(context.Background(), h.tenant, h.linkID(t, token), "customer asked"))
 	for _, c := range []struct{ method, path string }{{"GET", "/links/" + token}, {"POST", "/links/" + token + "/quote"}, {"POST", "/links/" + token + "/submit"}} {
 		rec := h.pub(t, c.method, c.path, map[string]any{})
 		if rec.Code != 404 || code(rec) != "link_revoked" {

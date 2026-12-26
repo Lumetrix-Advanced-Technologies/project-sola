@@ -1,0 +1,74 @@
+# TestMetaCatalogLoginSelectsOrCreatesCatalog: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /v26.0/9000001/owned_product_catalogs?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167&fields=id%2Cname%2Cvertical&limit=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/9000001/owned_product_catalogs?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167&fields=id%2Cname%2Cvertical&limit=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/me/businesses?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167&fields=id%2Cname&limit=25
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/me/businesses?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167&fields=id%2Cname&limit=25
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/me/businesses?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167&fields=id%2Cname&limit=25
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/me?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167&fields=id
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/me?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167&fields=id
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/me?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167&fields=id
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&code=AQD-1&redirect_uri=https%3A%2F%2Fapp.owletly.com%2Fcb
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&code=AQD-1&redirect_uri=https%3A%2F%2Fapp.owletly.com%2Fcb
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&code=AQD-1&redirect_uri=https%3A%2F%2Fapp.owletly.com%2Fcb
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&fb_exchange_token=EAAG-short&grant_type=fb_exchange_token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&fb_exchange_token=EAAG-short&grant_type=fb_exchange_token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /v26.0/oauth/access_token?client_id=1234567890&client_secret=meta-app-secret&fb_exchange_token=EAAG-short&grant_type=fb_exchange_token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> POST /v26.0/9000001/owned_product_catalogs?appsecret_proof=69dd23f27cd3fa2bbf591effbb8ef7b742f17315c8f14ed7ff4e5388af68f167
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer EAAG-long
+>   Content-Length: 40
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [40 bytes] {"name":"Owletly","vertical":"commerce"}

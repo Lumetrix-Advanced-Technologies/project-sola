@@ -6,25 +6,23 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/modules/connect"
-	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // D-1676: Owletly's Meta app comes from the server environment (OWLETLY_META_*, loaded once into the integrations
@@ -37,11 +35,8 @@ func TestPlatformEnvMetaAppWinsEverywhere(t *testing.T) {
 	t.Run("live start, port and handshake", func(t *testing.T) {
 		mods := []module.Module{closer.New(), connect.New()}
 		database := testkit.NewDB(t, mods...)
-		d := testkit.NewDeps(t, database, testkit.WithConfig(func(c *config.Config) { c.IntegrationsMode = config.ModeLive }))
-		hub := integrations.NewHub(integrations.Options{Mode: config.ModeLive, Clock: d.Clock, Log: testkit.Logger()})
-		d.Integr = hub
-		testkit.InitModules(t, d)
-		env := &testkit.Env{DB: database, Deps: d, Clock: testkit.Clock(d), Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
+		env := testkit.Start(t, database, testkit.NewDeps(t, database, testkit.WithIntegrationsMode(config.ModeLive)))
+		d, hub := env.Deps, env.Deps.Integr
 		owner := env.Token(t, "owner")
 		ctx := context.Background()
 
@@ -52,9 +47,7 @@ func TestPlatformEnvMetaAppWinsEverywhere(t *testing.T) {
 		setMetaExtras(t, env, extras)
 		hub.SetPlatformCredentials(envApp)
 		p, err := ports.Get[contracts.MetaApp](d.Ports)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		// connect's port serves the environment's app with connect's public extras
 		app, ok, err := p.MetaAppConfig(ctx)
 		if err != nil || !ok {
@@ -77,30 +70,14 @@ func TestPlatformEnvMetaAppWinsEverywhere(t *testing.T) {
 			}
 		}
 		// the handshake takes the environment's verify token and nothing else
-		for tok, want := range map[string]int{"env-verify-0001": 200, "dev-verify": 403, "nope": 403} {
-			rec := env.Do(t, "GET", "/hooks/closer/meta?hub.mode=subscribe&hub.verify_token="+tok+"&hub.challenge=c123", "", nil)
-			if rec.Code != want || want == 200 && rec.Body.String() != "c123" {
-				t.Fatalf("handshake with %q: %d %s", tok, rec.Code, rec.Body.String())
-			}
-		}
+		verifyHandshake(t, env, "env-verify-0001")
 	})
 
 	t.Run("webhook signatures verify with the environment's app secret only", func(t *testing.T) {
 		env := testkit.New(t, closer.New(), connect.New())
 		owner := env.Token(t, "owner")
 		status := connectMetaSim(t, env, owner)
-		var pageID string
-		for _, a := range status.Assets {
-			if a.Channel == "messenger" {
-				pageID = a.AccountID
-			}
-		}
-		post := func(secret, mid string) int {
-			body := []byte(fmt.Sprintf(`{"object":"page","entry":[{"id":%q,"time":1764846000000,"messaging":[{"sender":{"id":"PSID-ENV"},`+
-				`"recipient":{"id":%q},"timestamp":1764846000000,"message":{"mid":%q,"text":"hoodie ache?"}}]}]}`, pageID, pageID, mid))
-			return env.Do(t, "POST", "/hooks/closer/meta", "", body, "X-Hub-Signature-256", channel.SignMeta(body, secret),
-				"Content-Type", "application/json").Code
-		}
+		post := metaHookPost(t, env, status, "PSID-ENV")
 		if code := post(channel.SimulatorAppSecret, "m.env.1"); code != 200 {
 			t.Fatalf("the simulator's secret before the env is set (simulator mode): %d", code)
 		}
@@ -137,9 +114,7 @@ func TestPlatformEnvConfiguresWithoutSealedRow(t *testing.T) {
 	if s := testkit.JSON[contracts.MetaConnectStatus](t, rec); s.AppSource != "platform_env" || !s.AppReady {
 		t.Fatalf("status %+v", s)
 	}
-	for _, p := range testkit.JSON[struct {
-		Data []connect.PlatformView `json:"data"`
-	}](t, env.Do(t, "GET", "/v1/connect/platforms", owner, nil)).Data {
+	for _, p := range testkit.Data[connect.PlatformView](t, env.Do(t, "GET", "/v1/connect/platforms", owner, nil)) {
 		if p.Platform == commerce.PlatformShopify && p.LiveAvailable != env.Deps.Integr.CommerceLive(p.Platform) {
 			t.Fatalf("shopify live availability must follow the registered adapter once the app is configured: %+v", p)
 		}
@@ -149,9 +124,7 @@ func TestPlatformEnvConfiguresWithoutSealedRow(t *testing.T) {
 	// their variables
 	ops := ports.MustGet[contracts.ConnectOps](env.Deps.Ports)
 	raw, err := ops.OpsAppCredentials(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, secret := range []string{"env-meta-app-secret", "shp-env-secret", "woo-master-0001", "env-verify-0001"} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("a secret reached the ops view: %s", secret)
@@ -160,9 +133,7 @@ func TestPlatformEnvConfiguresWithoutSealedRow(t *testing.T) {
 	var creds struct {
 		Data []connect.OpsAppCredentialView `json:"data"`
 	}
-	if err := json.Unmarshal(raw, &creds); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &creds))
 	by := map[string]connect.OpsAppCredentialView{}
 	for _, c := range creds.Data {
 		by[c.Platform] = c
@@ -185,15 +156,11 @@ func TestPlatformEnvConfiguresWithoutSealedRow(t *testing.T) {
 		t.Fatalf("daraz %+v env %+v", dz, dz.Env)
 	}
 	raw, err = ops.OpsPlatforms(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var plats struct {
 		Data []connect.OpsPlatformView `json:"data"`
 	}
-	if err := json.Unmarshal(raw, &plats); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &plats))
 	for _, p := range plats.Data {
 		if want := p.Platform == commerce.PlatformShopify || p.Platform == commerce.PlatformWooCommerce || p.Platform == contracts.MetaAppPlatform; p.AppConfigured != want {
 			t.Fatalf("%s app_configured=%v, want %v", p.Platform, p.AppConfigured, want)
@@ -213,20 +180,14 @@ func TestPlatformEnvConfiguresWithoutSealedRow(t *testing.T) {
 			t.Fatalf("%s: %v", in, err)
 		}
 	}
-	if err := invoke(`{"platform":"meta_catalog","extra":{"config_id":"3333333333"},"api_version":"v26.0"}`); err != nil {
-		t.Fatalf("public extras for an environment-held app: %v", err)
-	}
+	must.NoErr(t, invoke(`{"platform":"meta_catalog","extra":{"config_id":"3333333333"},"api_version":"v26.0"}`), "public extras for an environment-held app")
 	if app, ok, err := ports.MustGet[contracts.MetaApp](env.Deps.Ports).MetaAppConfig(ctx); err != nil || !ok || app.LoginConfigID != "3333333333" ||
 		app.AppID != "987654321012" || app.AppSecret != "env-meta-app-secret-0001" || app.GraphVersion != "v26.0" {
 		t.Fatalf("extras merged under the environment's app: %v %v %+v", ok, err, app)
 	}
-	if err := invoke(`{"platform":"daraz","extra":{"pii_role":"x"}}`); err != nil {
-		t.Fatalf("extras before the platform's variables: %v", err)
-	}
+	must.NoErr(t, invoke(`{"platform":"daraz","extra":{"pii_role":"x"}}`), "extras before the platform's variables")
 	raw, _ = ops.OpsAppCredentials(ctx)
-	if err := json.Unmarshal(raw, &creds); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &creds))
 	for _, c := range creds.Data {
 		if c.Platform == commerce.PlatformDaraz && (c.Configured || c.Source != "none" || !c.Extras["pii_role"].Set || c.Extras["pii_role"].Source != "db") {
 			t.Fatalf("daraz with extras but no app: %+v", c)
@@ -268,18 +229,14 @@ func TestPlatformEnvWhopWebhookSecret(t *testing.T) {
 	}
 	// the ops view names the variable and hints the secret, never shows it
 	raw, err := ports.MustGet[contracts.ConnectOps](env.Deps.Ports).OpsAppCredentials(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(raw), "env-whop-signing") || strings.Contains(string(raw), "whop-client-secret") {
 		t.Fatalf("a Whop secret reached the ops view: %s", raw)
 	}
 	var creds struct {
 		Data []connect.OpsAppCredentialView `json:"data"`
 	}
-	if err := json.Unmarshal(raw, &creds); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &creds))
 	for _, c := range creds.Data {
 		if c.Platform == commerce.PlatformWhop && (!c.Configured || c.WebhookSecret.Env != "OWLETLY_WHOP_WEBHOOK_SECRET" || c.WebhookSecret.Hint != "••••0001" || c.WebhookSecret.Source != "platform_env") {
 			t.Fatalf("whop ops view %+v", c)

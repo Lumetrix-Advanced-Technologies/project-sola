@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestCatalogFeed: the till's catalogue feed (contracts.CatalogFeed, B4) pages the sellable products in (updated_at, id)
@@ -32,9 +33,7 @@ func TestCatalogFeed(t *testing.T) {
 	req := contracts.CatalogChangesRequest{WarehouseID: h.main.ID, Limit: 1}
 	for {
 		page, err := feed.CatalogChanges(ctx, h.env.Tenant, req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		got = append(got, page.Items...)
 		if !page.More {
 			break
@@ -60,9 +59,7 @@ func TestCatalogFeed(t *testing.T) {
 	testkit.Status(t, h.env.Do(t, "DELETE", "/v1/stock/products/"+b.ID.String(), h.owner, nil), 200)
 	h.receive(t, a.ID, 2, 25000, nil)
 	page, err := feed.CatalogChanges(ctx, h.env.Tenant, contracts.CatalogChangesRequest{WarehouseID: h.main.ID, Since: &since})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(page.Items) != 1 || page.Items[0].Product.ID != b.ID || page.Items[0].Sellable || page.PricingChanged {
 		t.Fatalf("delta items = %+v (pricing changed %v)", page.Items, page.PricingChanged)
 	}
@@ -92,9 +89,7 @@ func TestCatalogFeed(t *testing.T) {
 		t.Fatal("an event that began since the last sync asks for a full sync")
 	}
 	full, err := feed.CatalogChanges(ctx, h.env.Tenant, contracts.CatalogChangesRequest{WarehouseID: h.main.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, it := range full.Items {
 		if it.Product.ID == a.ID && it.Quote.Price.Minor != 45000 {
 			t.Fatalf("A during the flash sale = %+v", it.Quote)

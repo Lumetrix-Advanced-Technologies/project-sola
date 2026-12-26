@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestNormalizeScopes(t *testing.T) {
@@ -48,8 +49,7 @@ func TestAPIKeyScopesAreEnforced(t *testing.T) {
 			body["scopes"] = scopes
 		}
 		rec := env.Do(t, "POST", "/v1/identity/api-keys", owner.AccessToken, body)
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[identity.CreatedKey](t, rec)
+		return testkit.StatusJSON[identity.CreatedKey](t, rec, 201)
 	}
 
 	// default: read + write, the REST API as the roles allow (owner keys keep the owner wildcard)
@@ -114,12 +114,10 @@ func TestAPIKeyScopesAreEnforced(t *testing.T) {
 
 	// keys created before scopes existed keep full scope (migration default); simulate one
 	legacy := mk("legacy", []string{"owner"}, []string{"read"})
-	if err := env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
 		_, err := tx.Exec(context.Background(), `UPDATE identity.api_keys SET scopes='{read,write,mcp:read,mcp:write,webhooks:manage}' WHERE id=$1`, legacy.APIKey.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	_ = env.Deps.Cache.Del(context.Background(), "identity:apikey:"+auth.HashAPIKey(legacy.Secret))
 	m = testkit.JSON[me](t, env.Do(t, "GET", "/v1/identity/me", legacy.Secret, nil))
 	if !slices.Equal(m.Permissions, []string{"*"}) {
@@ -128,9 +126,7 @@ func TestAPIKeyScopesAreEnforced(t *testing.T) {
 
 	// the MCP authenticator: scopes + role permissions narrowed to the creator's
 	authn, err := ports.Get[httpx.Authenticator](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sa, ok := authn.(scopedAuthn)
 	if !ok {
 		t.Fatal("identity's authenticator does not offer AuthenticateAPIKeyScopes")
@@ -161,8 +157,7 @@ func TestAPIKeyCreatorRBAC(t *testing.T) {
 	testkit.Status(t, env.Do(t, "PATCH", "/v1/identity/users/"+acct.String(), owner.AccessToken, map[string]any{"roles": []string{"admin"}}), 200)
 	admin := login(t, env, "accounts@dhakathreads.test", pw)
 	rec := env.Do(t, "POST", "/v1/identity/api-keys", admin.AccessToken, map[string]any{"name": "assistant", "roles": []string{"admin"}, "scopes": []string{"mcp:write"}})
-	testkit.Status(t, rec, 201)
-	key := testkit.JSON[identity.CreatedKey](t, rec)
+	key := testkit.StatusJSON[identity.CreatedKey](t, rec, 201)
 	sa := mustScoped(t, env)
 	_, _, perms, err := sa.AuthenticateAPIKeyScopes(context.Background(), key.Secret)
 	if err != nil || !perms.Allows(identity.PermAPIKeyManage) {
@@ -186,9 +181,7 @@ func TestAPIKeyCreatorRBAC(t *testing.T) {
 func mustScoped(t *testing.T, env *testkit.Env) scopedAuthn {
 	t.Helper()
 	authn, err := ports.Get[httpx.Authenticator](env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return authn.(scopedAuthn)
 }
 
@@ -198,8 +191,7 @@ func TestAPIKeyCannotMintBroaderKey(t *testing.T) {
 	env := seeded(t)
 	owner := login(t, env, "owner@dhakathreads.test", pw)
 	rec := env.Do(t, "POST", "/v1/identity/api-keys", owner.AccessToken, map[string]any{"name": "zapier", "roles": []string{"admin"}, "scopes": []string{"read", "write"}})
-	testkit.Status(t, rec, 201)
-	parent := testkit.JSON[identity.CreatedKey](t, rec)
+	parent := testkit.StatusJSON[identity.CreatedKey](t, rec, 201)
 	if parent.APIKey.CreatedBy == nil {
 		t.Fatal("a session-created key records its creator")
 	}
@@ -223,15 +215,13 @@ func TestAPIKeyCannotMintBroaderKey(t *testing.T) {
 	}
 	// within its own power: allowed, with the creator inherited and the parent recorded
 	rec = env.Do(t, "POST", "/v1/identity/api-keys", parent.Secret, map[string]any{"name": "child", "roles": []string{"viewer"}, "scopes": []string{"read"}})
-	testkit.Status(t, rec, 201)
-	child := testkit.JSON[identity.CreatedKey](t, rec)
+	child := testkit.StatusJSON[identity.CreatedKey](t, rec, 201)
 	if child.APIKey.CreatedBy == nil || *child.APIKey.CreatedBy != *parent.APIKey.CreatedBy || child.APIKey.CreatedByKey == nil ||
 		*child.APIKey.CreatedByKey != parent.APIKey.ID {
 		t.Fatalf("child key creator %+v (parent %+v)", child.APIKey, parent.APIKey)
 	}
 	rec = env.Do(t, "POST", "/v1/identity/api-keys", parent.Secret, map[string]any{"name": "child-rw", "roles": []string{"admin"}})
-	testkit.Status(t, rec, 201)
-	childRW := testkit.JSON[identity.CreatedKey](t, rec)
+	childRW := testkit.StatusJSON[identity.CreatedKey](t, rec, 201)
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/api-keys", child.Secret, nil), 200)
 
 	// revoking the parent revokes what it minted
@@ -250,8 +240,7 @@ func TestAPIKeySecretIsNotKeptForReplay(t *testing.T) {
 	owner := login(t, env, "owner@dhakathreads.test", pw)
 	body := map[string]any{"name": "once", "roles": []string{"viewer"}}
 	rec := env.Do(t, "POST", "/v1/identity/api-keys", owner.AccessToken, body, "Idempotency-Key", "create-once-1")
-	testkit.Status(t, rec, 201)
-	key := testkit.JSON[identity.CreatedKey](t, rec)
+	key := testkit.StatusJSON[identity.CreatedKey](t, rec, 201)
 	if !strings.HasPrefix(key.Secret, "owletly_sk_") {
 		t.Fatalf("secret %q", key.Secret)
 	}
@@ -259,13 +248,11 @@ func TestAPIKeySecretIsNotKeptForReplay(t *testing.T) {
 	testkit.Status(t, env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@dhakathreads.test", "password": pw},
 		"Idempotency-Key", "login-once-1"), 200)
 	var leaked int
-	if err := env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.idempotency_keys WHERE response_body IS NOT NULL AND
 			(position(convert_to($1, 'UTF8') IN response_body) > 0 OR position(convert_to('"access_token":"', 'UTF8') IN response_body) > 0)`,
 			key.Secret).Scan(&leaked)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if leaked != 0 {
 		t.Fatalf("%d idempotency rows hold a secret", leaked)
 	}

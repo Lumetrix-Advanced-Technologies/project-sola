@@ -4,7 +4,7 @@ import { Clock, FileText, Lock, MessageSquareText, SendHorizontal, Zap } from 'l
 import { ProblemError } from '@owletly/sdk'
 import { closer, closerKeys, type Conversation, type QuickReply, type SendMessageInput } from '@owletly/sdk/modules/closer'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, Checkbox, Field, Input, Kbd, Textarea, cn, formatDateTime, useToast } from '@owletly/ui'
+import { Button, Checkbox, Field, Input, Kbd, TextField, Textarea, cn, formatDateTime, useToast } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../components/ProblemNotice'
 import { languageLabel } from '../lib/labels'
 import { langOf } from '../lib/text'
@@ -71,7 +71,7 @@ function QuickReplyPicker({
   )
 }
 
-export interface ComposerProps {
+interface ComposerProps {
   conversation: Conversation
   canReply: boolean
   onReopen?: () => void
@@ -274,9 +274,7 @@ export function Composer({ conversation: c, canReply, onReopen, reopening, inser
             <Field label="Template name" error={fieldError(send.error, 'template_name')} required>
               <Input value={tpl.name} onChange={(e) => setTpl({ ...tpl, name: e.target.value })} placeholder="order_update" autoComplete="off" spellCheck={false} />
             </Field>
-            <Field label="Language">
-              <Input value={tpl.language} onChange={(e) => setTpl({ ...tpl, language: e.target.value })} placeholder="en" autoComplete="off" spellCheck={false} />
-            </Field>
+            <TextField label="Language" value={tpl.language} onChange={(e) => setTpl({ ...tpl, language: e.target.value })} placeholder="en" autoComplete="off" spellCheck={false} />
             <Field label="Parameters" help="Separate values with |, in template order." className="sm:col-span-2">
               <Input value={tpl.params} onChange={(e) => setTpl({ ...tpl, params: e.target.value })} placeholder="Nadia | SO-2026-000036" autoComplete="off" />
             </Field>

@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -167,25 +168,14 @@ type OpsReconRow struct {
 
 // opsReconRows lists reconciliation items across workspaces (oldest first, at most 500).
 func (s *service) opsReconRows(ctx context.Context, status string) ([]OpsReconRow, error) {
-	out := []OpsReconRow{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, tenant_id, connection_id, platform, import_id, external_order_id, reason, gross_minor,
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]OpsReconRow, error) {
+		return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (r OpsReconRow, err error) {
+			err = row.Scan(&r.ID, &r.TenantID, &r.ConnectionID, &r.Platform, &r.ImportID, &r.ExternalOrderID, &r.Reason, &r.GrossMinor, &r.FeeMinor,
+				&r.RefundMinor, &r.ExpectedMinor, &r.Currency, &r.Status, &r.Attempts, &r.CreatedAt, &r.UpdatedAt)
+			return r, err
+		}, `SELECT id, tenant_id, connection_id, platform, import_id, external_order_id, reason, gross_minor,
 			fee_minor, refund_minor, expected_minor, currency, status, attempts, created_at, updated_at FROM connect.recon_rows($1, 500)`, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r OpsReconRow
-			if err := rows.Scan(&r.ID, &r.TenantID, &r.ConnectionID, &r.Platform, &r.ImportID, &r.ExternalOrderID, &r.Reason, &r.GrossMinor,
-				&r.FeeMinor, &r.RefundMinor, &r.ExpectedMinor, &r.Currency, &r.Status, &r.Attempts, &r.CreatedAt, &r.UpdatedAt); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // OpsDismissRequest is an owner's open request to dismiss a failed import only ops may dismiss (NEW-33).
@@ -204,23 +194,12 @@ type OpsDismissRequest struct {
 
 // opsDismissRequests lists open dismissal requests across workspaces (oldest first, at most 500).
 func (s *service) opsDismissRequests(ctx context.Context) ([]OpsDismissRequest, error) {
-	out := []OpsDismissRequest{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT link_id, tenant_id, connection_id, platform, external_order_id, external_number,
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]OpsDismissRequest, error) {
+		return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (r OpsDismissRequest, err error) {
+			err = row.Scan(&r.LinkID, &r.TenantID, &r.ConnectionID, &r.Platform, &r.ExternalOrderID, &r.ExternalNumber, &r.PlatformCollected,
+				&r.RequestedAt, &r.RequestedBy, &r.Reason)
+			return r, err
+		}, `SELECT link_id, tenant_id, connection_id, platform, external_order_id, external_number,
 			platform_collected, requested_at, requested_by, request_reason FROM connect.dismiss_request_rows(500)`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r OpsDismissRequest
-			if err := rows.Scan(&r.LinkID, &r.TenantID, &r.ConnectionID, &r.Platform, &r.ExternalOrderID, &r.ExternalNumber,
-				&r.PlatformCollected, &r.RequestedAt, &r.RequestedBy, &r.Reason); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
 	})
-	return out, err
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
-import { fakeApi, me, renderAt } from '../modules/payments/test/harness'
+import { fakeApi, me, renderAt } from '../test/harness'
 import { HomePage } from './HomePage'
 
 /** The week's sales as GET /v1/sales/stats answers it, in the given currency (and day zone; none from older servers). */

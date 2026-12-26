@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/linktoken"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var t0 = time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC)
@@ -274,9 +275,7 @@ func TestDrawPrizeMatchesWeightsStatistically(t *testing.T) {
 	counts := make([]int, len(weights))
 	for i := 0; i < n; i++ {
 		d, err := DrawPrize(cands, CryptoIntn)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		counts[d.Index]++
 	}
 	for i, w := range weights {
@@ -467,9 +466,7 @@ func TestCampaignInputValidation(t *testing.T) {
 		return CampaignInput{Kind: KindSpinWheel, Name: "  Winter Spin ", Prizes: []PrizeInput{{Label: "x", Type: "nothing", Weight: 1}}}
 	}
 	in := good()
-	if err := in.Normalise(now); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.Normalise(now))
 	if in.Name != "Winter Spin" || in.Currency != "BDT" || *in.MaxPlaysPerContact != 1 || in.Eligibility == nil || in.Theme == nil {
 		t.Fatalf("defaults not applied: %+v", in)
 	}
@@ -508,9 +505,7 @@ func TestCampaignInputValidation(t *testing.T) {
 
 func TestOptDistinguishesAbsentNullAndValue(t *testing.T) {
 	var p CampaignPatch
-	if err := json.Unmarshal([]byte(`{"budget_minor": null, "ends_at": "2026-12-01T00:00:00Z", "name": "x"}`), &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(`{"budget_minor": null, "ends_at": "2026-12-01T00:00:00Z", "name": "x"}`), &p))
 	if !p.BudgetMinor.Set || !p.BudgetMinor.Null || p.BudgetMinor.Ptr() != nil {
 		t.Errorf("null budget: %+v", p.BudgetMinor)
 	}
@@ -598,21 +593,13 @@ func TestLinkTokens(t *testing.T) {
 
 func TestManifestIsValidAndSettingsDefaultsPassTheirSchema(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(m))
 	sch, err := jsonschemax.Compile("play/settings", m.Settings.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults violate the schema: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, sch.Validate(m.Settings.Defaults), "defaults violate the schema")
 	var cfg Settings
 	raw, _ := json.Marshal(m.Settings.Defaults)
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &cfg))
 	if cfg.DefaultVoucherValidityDays != 14 || cfg.VoucherCodeLength != 8 || cfg.AllowAnonymousPlay || cfg.MaxDailyBudgetMinor != 0 {
 		t.Errorf("spec defaults: %+v", cfg)
 	}
@@ -661,9 +648,7 @@ func TestSimulationMatchesConfiguredWeights(t *testing.T) {
 	c := Campaign{ID: ids.New(), Currency: "BDT"}
 	ps := simPrizes()
 	res, err := runSimulation(context.Background(), c, ps, CostModel{250000, 12000}, 0, 0, 100000, false, CryptoIntn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !res.Fair || res.NoPrize != 0 || len(res.Rows) != 4 || res.DegreesFree != 3 {
 		t.Fatalf("simulation: %+v", res)
 	}
@@ -695,9 +680,7 @@ func TestSimulationDetectsABiasedGenerator(t *testing.T) {
 		return v, nil
 	}
 	res, err := runSimulation(context.Background(), c, simPrizes(), CostModel{}, 0, 0, 50000, false, biased)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res.Fair {
 		t.Fatalf("a biased generator passed the fairness check: %+v", res)
 	}
@@ -709,9 +692,7 @@ func TestSimulationRespectsLimits(t *testing.T) {
 	budget := int64(1_000_000) // ৳10 000
 	c := Campaign{ID: ids.New(), Currency: "BDT", BudgetMinor: &budget}
 	res, err := runSimulation(context.Background(), c, ps, CostModel{250000, 12000}, 0, 0, 5000, true, seeded(7))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	wins := map[string]int{}
 	for _, r := range res.Rows {
 		wins[r.Label] = r.Wins

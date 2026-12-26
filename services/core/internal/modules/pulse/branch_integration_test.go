@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // The branch dimension (public beta, track B1): every order's economics carry the branch its events name — the
@@ -37,7 +38,7 @@ func TestOrderEconomicsCarryTheBranch(t *testing.T) {
 	type page struct {
 		Data []row `json:"data"`
 	}
-	all := decode[page](t, h.get(fmt.Sprintf("/orders?from=%s&to=%s", h.day(10), h.day(0))), 200)
+	all := testkit.StatusJSON[page](t, h.get(fmt.Sprintf("/orders?from=%s&to=%s", h.day(10), h.day(0))), 200)
 	if len(all.Data) != 2 {
 		t.Fatalf("orders = %+v", all.Data)
 	}
@@ -53,7 +54,7 @@ func TestOrderEconomicsCarryTheBranch(t *testing.T) {
 	if n := h.sqlInt(`SELECT count(*) FROM pulse.order_economics WHERE branch_id = $1`, ctg); n != 1 {
 		t.Fatalf("CTG rows = %d", n)
 	}
-	only := decode[page](t, h.get(fmt.Sprintf("/orders?from=%s&to=%s&branch_id=%s", h.day(10), h.day(0), ctg)), 200)
+	only := testkit.StatusJSON[page](t, h.get(fmt.Sprintf("/orders?from=%s&to=%s&branch_id=%s", h.day(10), h.day(0), ctg)), 200)
 	if len(only.Data) != 1 || only.Data[0].OrderID != a.ID {
 		t.Fatalf("CTG orders = %+v", only.Data)
 	}
@@ -70,7 +71,7 @@ func TestOrderEconomicsCarryTheBranch(t *testing.T) {
 		overview
 		BranchID *uuid.UUID `json:"branch_id"`
 	}
-	ov := decode[branchOverview](t, h.get(fmt.Sprintf("/overview?from=%s&to=%s&branch_id=%s", h.day(10), h.day(0), ctg)), 200)
+	ov := testkit.StatusJSON[branchOverview](t, h.get(fmt.Sprintf("/overview?from=%s&to=%s&branch_id=%s", h.day(10), h.day(0), ctg)), 200)
 	if ov.BranchID == nil || *ov.BranchID != ctg {
 		t.Fatalf("branch overview marker = %v", ov.BranchID)
 	}
@@ -98,7 +99,7 @@ func TestOrderEconomicsCarryTheBranch(t *testing.T) {
 	if len(ov.Series) != 11 || days != 1 {
 		t.Fatalf("CTG series: %d days, %d with orders", len(ov.Series), days)
 	}
-	main := decode[branchOverview](t, h.get(fmt.Sprintf("/overview?from=%s&to=%s&branch_id=%s", h.day(10), h.day(0), def)), 200)
+	main := testkit.StatusJSON[branchOverview](t, h.get(fmt.Sprintf("/overview?from=%s&to=%s&branch_id=%s", h.day(10), h.day(0), def)), 200)
 	if main.Totals.Orders != 1 || main.Totals.GMVMinor != 80000 {
 		t.Fatalf("default-branch overview totals = %+v", main.Totals)
 	}

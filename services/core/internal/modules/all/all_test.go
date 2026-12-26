@@ -5,6 +5,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/migrate"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestRegistryIsValid guards the shared registration file: every module's
@@ -12,9 +13,7 @@ import (
 // ships at least 0001_*.sql creating its own schema.
 func TestRegistryIsValid(t *testing.T) {
 	reg, err := module.NewRegistry(Modules()...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(reg.IDs()) != 20 || reg.IDs()[0] != "identity" {
 		t.Fatalf("modules = %v", reg.IDs())
 	}

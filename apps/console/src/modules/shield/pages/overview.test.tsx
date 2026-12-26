@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { fakeApi, me, renderAt } from '../../../test/harness'
 import { Component as Overview } from './Overview'
 
 // BUG-1502 review: shield's figures (GET /v1/shield/stats) are the whole workspace's and core refuses them to a
@@ -10,7 +10,7 @@ import { Component as Overview } from './Overview'
 
 const verifications = { data: [{ id: 'v1', order_id: 'o1', state: 'manual_review' }], next_cursor: null }
 
-function api(body: ReturnType<typeof me> & { branch_ids?: string[] }) {
+function api(body: ReturnType<typeof me>) {
   return fakeApi([
     ({ path }) => (path === '/v1/identity/me' ? { body } : undefined),
     ({ path }) => (path === '/v1/shield/verifications' ? { body: verifications } : undefined),

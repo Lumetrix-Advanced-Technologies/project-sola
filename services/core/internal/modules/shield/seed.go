@@ -316,7 +316,7 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, cfg Setting
 				return err
 			}
 		}
-		if err := s.publishSeedAssessment(ctx, tx, tenantID, a); err != nil {
+		if err := s.publishAssessment(ctx, tx, tenantID, a); err != nil {
 			return err
 		}
 		return s.seedVerification(ctx, tx, tenantID, cfg, o, a, path, e164, phone)
@@ -357,7 +357,8 @@ func seedOverrideReason(path contracts.Decision) string {
 	return "Known regular customer: approve without a call"
 }
 
-func (s *service) publishSeedAssessment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Assessment) error {
+// publishAssessment publishes shield.assessment.completed for a, as of its creation.
+func (s *service) publishAssessment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Assessment) error {
 	rc := make([]reasonCode, len(a.Reasons))
 	for i, r := range a.Reasons {
 		rc[i] = reasonCode{Code: r.Code, Points: r.Points}

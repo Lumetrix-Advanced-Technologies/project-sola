@@ -1,15 +1,17 @@
 # Compaction — the line-of-code reduction without a change in behaviour
 
 > Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline); K6 (the splits, the
-> guards and the result, §10 and §11) 2026-12-26 · Decision: D-1695 (the founder, 2026-12-22),
-> [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on `feat/beta-ai` (every
-> beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`, `apishape_source_test.go`
-> (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6), `apishape_events_test.go`,
-> `apishape_http_test.go` (with `apishape_handlers_test.go`), `apishape_errors_test.go`, `apishape_config_test.go`,
-> `apishape_answers_integration_test.go` and `testdata/apishape/`; `packages/sdk/scripts/api-surface.ts`,
-> `packages/sdk/api-surface.txt`, `packages/ui/api-surface.txt` and the two `src/api-surface.test.ts`;
-> `packages/sdk/scripts/api-requests.ts`, `packages/sdk/api-requests.txt` and `src/api-requests.test.ts`;
-> `services/brain/tests/test_api_shape.py` and `tests/data/api_shape.json`;
+> guards and the result, §10 and §11) 2026-12-26; F4 (the round-1 follow-ups, §12) 2026-12-26; F5 (the integration
+> defects R2's review found, §15) 2026-12-27; R3 (the console's pages, §16) 2026-12-27; R4 (the test harnesses, the
+> new budgets and round 2's result, §17) 2026-12-27; F6 (the defects round 2 found, §18) 2026-12-27 · Decision: D-1695 (the
+> founder, 2026-12-22), [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on
+> `feat/beta-ai` (every beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`,
+> `apishape_source_test.go` (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6),
+> `apishape_events_test.go`, `apishape_http_test.go` (with `apishape_handlers_test.go`), `apishape_errors_test.go`,
+> `apishape_config_test.go`, `apishape_answers_integration_test.go` and `testdata/apishape/`;
+> `packages/sdk/scripts/api-surface.ts`, `packages/sdk/api-surface.txt`, `packages/ui/api-surface.txt` and the two
+> `src/api-surface.test.ts`; `packages/sdk/scripts/api-requests.ts`, `packages/sdk/api-requests.txt` and
+> `src/api-requests.test.ts`; `services/brain/tests/test_api_shape.py` and `tests/data/api_shape.json`;
 > `services/telephony-gateway/internal/gateway/apishape_test.go` and `testdata/apishape.txt` · Measuring:
 > `scripts/compaction/measure.sh`, `scripts/compaction/finders.sh`, `knip.json`, `.jscpd.json` · Guards (K6):
 > `scripts/compaction/budget.sh`, `scripts/compaction/budget.txt`, `.golangci.yml`, `.github/workflows/ci.yml` (job
@@ -264,9 +266,10 @@ of the wall clock (the stores stamp `updated_at` with the real clock; the seeder
 password hashes, sealed credentials and their hints, link tokens and token hashes, keyed phone hashes, the clearing
 account code books derives from a connection's random id, and the rows naming the simulated sales channels, whose shop
 ids, buyers and order numbers the commerce simulator draws at random (counted, not compared: 21 of the rows written
-out). The seed then runs a second time and the tables that run changed are pinned after the first run's (at K3:
-`platform.audit_log` +2, `platform.outbox` +5, `stock.low_stock_flags` 1 → 6 and a reorder rule's `triggered`, so
-`owletly seed` is not quite idempotent; reported as a bug, pinned as it is). Regenerate with
+out). The seed then runs a second time and must change nothing: a table it changed fails the test (and is written
+after the first run's, to show what). At K3 it changed four (`platform.audit_log` +2, `platform.outbox` +5,
+`stock.low_stock_flags` 1 → 6 and a reorder rule's `triggered`), pinned as they were until F4 fixed them (BUG-1537,
+§12). Regenerate with
 `golock.sh test ./internal/modules/all -run TestSeedData -update` (from `services/core`).
 
 The module test suites (unit and integration, 640 Go test files at K0), the console, ops, checkout, site and demo
@@ -294,7 +297,7 @@ and adds a test where it merges code no test covers.
 | Headers read through `*http.Request`'s accessors (`BasicAuth`, `UserAgent`, `Referer`) | `handlers.txt` (`header Authorization`, `header User-Agent`, `header Referer`, §3.1) | the module suites: what the value is used for (`identity`'s OAuth client authentication, the consent and evidence records of `checkout`, `play` and `try`, `notify`'s feedback) |
 | Cookies (connect's consent cookie: name, `HttpOnly`, `SameSite`, `Path`) | `handlers.txt` (`cookie ?`: that the callback reads one, not its name) | `connect_integration_test.go`, `minors_integration_test.go` |
 | The environment | `config.txt` (`config`, `messaging`) | `cmd/owletly`'s and notify's own tests |
-| The demo data (`owletly seed`) | `seeddata.txt` (§3.4: every table's rows, counted and digested; the second run's changes) | the seeders' own tests (`*/seed*_test.go`): what the demo shows; the simulated channels' rows |
+| The demo data (`owletly seed`) | `seeddata.txt` (§3.4: every table's rows, counted and digested; a second run changes nothing) | the seeders' own tests (`*/seed*_test.go`): what the demo shows; the simulated channels' rows |
 | The SDK | `api-surface.txt` (types), `api-requests.txt` (requests, query keys) | the SDK's tests (pure helpers, the client itself) |
 | The console and the other apps | §3.5 | their own suites |
 
@@ -585,8 +588,9 @@ ApprovalParts.tsx`: the status card and the save dialog) and the academy's cours
   compared both forms);
 * stock's and shield's `handledFields` also cover the bracketed paths their APIs send (`lines[0].qty` under `lines`),
   so a line error already shown at its input is not listed twice;
-* the permission checks and the `/me` reads are the same function in every module: `*.read` still counts only where it
-  counted (`usePermissions({ anyRead: false })` in crm, sales, closer and books).
+* the permission checks and the `/me` reads are the same function in every module: `*.read` still counted only where it
+  counted (`usePermissions({ anyRead: false })` in crm, sales, closer and books) until F4 made every screen follow the
+  server's rule (BUG-1545, §12).
 
 The module permission tests (stock, shield, pulse, payments, connect, crm, books) are now one table test with all their
 cases (`src/lib/me.test.ts`); the kits have their own (`packages/ui/src/problem/problem.test.tsx`,
@@ -734,16 +738,17 @@ demo runbook and README (`capture.ts`, `records.ts`), connect's test list, the A
 
 | Guard | Where | Set at K6 |
 |---|---|---|
-| Code budget per area | `scripts/compaction/budget.sh loc` against `budget.txt`: scc's code lines of every area `measure.sh` prints (§4), each with and without its tests | the figures of §11; an area fails above its budget plus 2 %, and an area without a budget fails |
+| Code budget per area | `scripts/compaction/budget.sh loc` against `budget.txt`: scc's code lines of every area `measure.sh` prints (§4), each with and without its tests | the figures of §11; an area fails above its budget plus 2 %, and an area without a budget fails; lowered at R4 to round 2's figures (§17.4) |
 | File length | `budget.sh files`: every Go, TypeScript, JavaScript and Python file git tracks or would track, generated files, `testdata` and `tests/data` aside | 800 lines |
-| knip | `budget.sh knip` (`knip.json`) | exports 0, types 0, files 12, unlisted 23, dependencies 0, devDependencies 0 (the files and unlisted imports are entry points and imports knip does not see; `budget.txt` lists them) |
-| jscpd | `budget.sh jscpd` (`.jscpd.json`, per language as `finders.sh` counts) | TypeScript and TSX 225 clones, Go 916, Python 6 |
+| Line width | `budget.sh width`: the hand-written TypeScript and TSX lines of `apps` and `packages` wider than 240 columns (characters), generated files aside | added in R3 (§16.3): 318, the count at R3 (319 before it); it may only go down |
+| knip | `budget.sh knip` (`knip.json`) | exports 0, types 0, files 12, unlisted 23, dependencies 0, devDependencies 0 (the files and unlisted imports are entry points and imports knip does not see; `budget.txt` lists them); since F4 files 0 and unlisted 0 (§12) |
+| jscpd | `budget.sh jscpd` (`.jscpd.json`, per language as `finders.sh` counts) | TypeScript and TSX 225 clones, Go 916, Python 6; at R4 205, 491 and 6 (§17.4) |
 | golangci-lint | `/.golangci.yml`, the Go and voice jobs | `dupl` 150 tokens (its default); `gocyclo` over 128 outside the tests (the most complex function, billing's `PricingSettings.validate`, is 128; 154 functions outside the tests are over the default of 30) |
 | unused | `staticcheck -checks U1000` in the Go and voice jobs | 0 in both Go modules |
 | The generated SDK | `go run ./cmd/gen-sdk -check` and `TestGeneratedSDKIsCurrent` (K4, §9) | current |
 
 ```bash
-scripts/compaction/budget.sh                     # all four checks (loc, files, knip, jscpd); any of them by name
+scripts/compaction/budget.sh                     # all five checks (loc, files, width, knip, jscpd); any of them by name
 BUDGETS=/tmp/budget.txt scripts/compaction/budget.sh loc   # try a changed budget file
 cd services/core && go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8 run ./...
 cd services/core && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks U1000 ./...
@@ -827,3 +832,510 @@ What the finders report after K6, against K0 (§6):
 | ruff | 0 | 0 |
 | vulture (60 %) | 47 | 45 |
 | golangci-lint `dupl` (150 tokens), `gocyclo` (over 30, outside the tests) | not run | 0 (§10.3); 154 |
+
+## 12. Round-1 follow-ups (F4)
+
+The bugs round 1 logged as first reported, each fixed with a regression test or kept open as a tool limit written
+here. No route, JSON key, setting, event or migration changed; the snapshots that changed did so because a bug was
+fixed, and say so below.
+
+| Bug | What F4 did | The proof |
+|---|---|---|
+| BUG-1545 | The console's permission rule is the server's: `hasPermission` matches each held pattern as `rbac.Match` does (`*`, the key, a trailing `*` as a prefix, a leading `*.` as a suffix), on every screen. `*.read` now grants `books.reports.read` and the crm, sales, closer and books screens, which it did not; `usePermissions({ anyRead })` is gone | `platform/rbac/testdata/match.json`: one table of cases that `TestMatchCases` (Go) and `apps/console/src/lib/me.test.ts` both run; the console test also checks every role of `roles.txt` against every declared permission of `manifests.json` |
+| BUG-1535, BUG-1538 | The tamper tests changed a token's last two characters, which in unpadded base64 carry only part of a byte: about one token in a thousand stayed valid. `testkit/tamper.Symbol` changes the second-to-last character, which always carries six bits of its own, in billing's document token, the simulator's token (payments and `integrations/payment`), the Stripe link state, pilot's approval and stop links, notify's unsubscribe token and checkout's link token (`tamper.At`) | `tamper_test.go`: every MAC length from 1 to 33 bytes, every byte value |
+| BUG-1537 | `owletly seed` run twice changes nothing: the stock seeder evaluates reorder and season alerts only on a pass that wrote stock data (the other seeders had moved the stock since); books' seeder provisions without an audit row when nothing changed (`provisionBooks`, the action still audits every run); edu's seeder installs the starter academy only when its version is not installed | `TestSeedData` fails on any table the second run changes; `seeddata.txt` lost its second-run section (14 lines), the first run's tables are unchanged |
+| BUG-1539 | Settings → Workspace shows the plan from billing's subscription (`plan_name`), and only to the roles that see billing (owner, admin, accountant); `/me` has no plan | `SettingsPage.test.tsx` |
+| BUG-1541 | Flow B has its own provider constants (`contracts.PaymentProvider*`); the union gains `nagad`, which a payment row of a merchant's Nagad account still carries. SSLCommerz stays apart on purpose (the SDK's `SSLCommerzProviderName` and `AnyProviderName`). The SDK's surface changed by that one member (`api-surface.txt`, 5 lines) | `TestGeneratedSDKIsCurrent`, `api-surface.test.ts` |
+| BUG-1532, BUG-1548 | `lucide-react` is a dependency of checkout; `@owletly/demo` an optional peer dependency of console, ops and checkout (only the demo build resolves it, and the production web image installs without `apps/demo`: a dev dependency would pull the demo's tree into its build stage). The n8n and Zapier apps are knip workspaces of their own, so their listed dependencies count | knip `unlisted` 0 (budget 23 → 0) |
+| BUG-1533 | `knip.json` declares the entry points knip did not know: the k6 scenarios, `deploy/eslint.config.js`, the status page's stylesheet, the site's `src/entry.ts` (k6's own modules are not npm packages: `ignoreDependencies`) | knip `files` 0 (budget 12 → 0) |
+| BUG-1534 | knip read the console's `frames.test.ts` glob of every `.tsx` file (`import.meta.glob`, `?raw`) as an import of each module whole, so it checked the exports of none of the console's 353 `.tsx` files. The test reads the files from the disk now; the 115 exports and types knip then reported were used only in their own file and lost their `export` | knip `exports` and `types` 0 over the files it now reads |
+| BUG-1549 | `name_casing_scan.py` formatted; the brain's `make lint` (CI) checks `kb/product/tools` as well | `ruff format --check` |
+| BUG-1550 | The six comments name the files their symbols moved to | |
+| BUG-1526, BUG-1528 | Already fixed in the tool (BUG-1527, BUG-1529; §3.1) | `TestAPIShapeHandlerInputs` |
+
+Still open, as limits of the tools:
+
+* **knip and dynamic imports** (BUG-1534). A module loaded with `import()` (React's `lazy`, react-router's `lazy`, a
+  lazy helper) counts as used whole, and a package's entry points are its public API: 182 of the 805 source files
+  of the apps and packages, every lazily loaded page among them, have their exports unchecked. Planting an unused
+  export in each file and running knip is how the count was taken.
+* **golangci-lint 1.64.8 and Go 1.27** (BUG-1546, §10.5): `unused` runs as staticcheck's U1000 until golangci-lint v2
+  can be installed.
+
+## 13. Round 2: the Go clones (R1)
+
+R1 worked down jscpd's Go report from the largest clone family, folding each repeated shape into one typed helper
+next to the code that uses it, or into `platform` when three or more modules share it. No route, code, JSON key,
+setting, event, migration, permission, SDK type or console screen changed: every snapshot of §3 is as it was.
+
+| Where | What it holds now |
+|---|---|
+| `platform/httpx` | the handler heads `TenantPage`, `TenantAndParam`, `TenantAndBody`, `TenantIDAndBody`, `TenantIDAndOptionalBody`, `TenantAndQueryUUID` / `Bool` / `Int` and `TenantAnd` (the tenant, then a read of it: `tid, cfg, err := httpx.TenantAnd(r, m.svc.settings)`); `ApplyIDOptional`, `Reason`, `ReadBody`, `MemWriter`, `CallerUserID` |
+| `platform/db` | `PlatformRead` / `PlatformWrite` (§8.2's pair over platform transactions), `Savepoint`, `AmbientRead`; every transaction whose closure only set one variable from one call returns it (54 more) |
+| `platform/module`, `events`, `telemetry`, `config`, `settings`, `money`, `incidents` | `ObjectSchema`, `PingDB`, `NotInitialised`, `ActionCall.TenantScoped`; `events.Publish`; `telemetry.Inc`; `config.PublicBase` and `DeriveHost`; `settings.KeepMasked`; `money.DivRoundHalfEven`, `RatMinor`, `ASCIIDigits`; `incidents.Scan(row, extra…)`, which ops' incident list reads its two `incident_meta` columns through |
+| `contracts` | `TrainingOptedIn`, `TrainingQuery.Bounded` and `Args` (the `$1` to `$5` of the three training sources' pages), `MerchantOf`, `ContactArchived` |
+| `integrations/ikit`, `metaapi` | `NewRegistry` and `Factory[P]` (each kind's `Adapters`, which the hub resolves from directly), `Failures`, `NewJSONRequest`, `SignedJSON`, `SignTimestamped` / `CheckTimestamped`, the simulators' state-file helpers; `metaapi.GraphError` (`DecodeGraphError`, `Detail`), `ValidGraphVersion`, `ValidGraphBase` for ads, channel and the Meta catalog |
+| `platform/testkit` | `Start` (a test's own `Deps` with a live hub), `Env.Expect`, `ExpectProblem`, `SignUp`, `Login`, `Seed`, `Settle`, `Publish`, `DeliverPaymentHooks`, `MergeSettings`; `StatusJSON`, `Problem`; the outbox readers (`OutboxOf`, `OutboxData`, `OutboxWhere`, `OutboxEvents`, `DataOf`, `CountType`, `Event`); `OwnerDB`, `OwnerConn`, `PlatformScalar`, `TenantScalar`, `PlatformColumn`; `EmptyDB`, `MigrationsBefore`, `MigrateModule`; `ZoneWorkspace`; the `Catalog` and `Contacts` fakes that sales, checkout, try and play embed, each keeping its own oddities as methods of its own |
+
+Three tests became table tests in `internal/modules/all` (`TestMetaSecretsClearedByMigration` of closer, live and
+pulse; `TestTenantTablesReferenceTenants` of billing and payments; `TestSettingsSchemasCoverTheirDefaults` of the
+manifests' generic checks), and notify's `TestQuietUntil`, a copy of clock's, went.
+
+Kept as they were, because the snapshot reads them: a query parameter read through a slice of names (payments'
+`bkashRefs` and `nagadRefs` as one helper turned their `< query paymentRefId` into `< query ?`), and a JSON decode
+moved out of a handler (`< decode`), so pulse's, shield's and payments' settings previews each keep their merge.
+
+jscpd's Go report went from 916 clones (7,824 duplicated lines) to 536 (3,881); scc's code lines of `go core` from
+225,907 to 223,819 and of `go core tests` from 141,920 to 139,757.
+
+## 14. Round 2: the integrations (R2)
+
+R2 took `internal/integrations` (the hub, the eleven kind packages, `ikit` and `metaapi`): the adapters' and the
+simulators' shared scaffolding went into an adapter kit and a simulator kit, and every live adapter and simulator that
+repeated it now uses them. No route, code, JSON key, setting, event, migration, permission, SDK type or console screen
+changed: every snapshot of §3 is as it was.
+
+### 14.1 The proof: the wire golden files
+
+Before an adapter's transport changed, its wire behaviour was recorded, and every later step had to reproduce it byte
+for byte:
+
+| Golden files | What they pin | Regenerate |
+|---|---|---|
+| `internal/integrations/testdata/wire/*.txt` (21), written by `wire_test.go` and its scenarios `wire_courier_test.go`, `wire_wallet_test.go` (with the telephony gateway), `wire_meta_test.go`, `wire_payment_test.go`, `wire_messaging_test.go` | each live adapter driven through its operations on a recording transport with scripted answers: every request as the adapter built it (method, URL, every header, the body and its length) and what the operation returned (its value as JSON, or its error with the problem a caller answers, its meta and whether it is retryable or rate-limited); every error class (400 to 503, a transport error, an unreadable answer) on a representative call; for the channel adapters' `FetchMedia` also answers whose connection drops part way (`cutOff`) and bodies at and past the read limits, each on the download the adapter actually makes (WhatsApp's is the lookaside URL its media metadata names, with the Bearer token; Messenger's and Instagram's the attachment's URL); a body over 1 KiB is written as its length and its first 64 bytes; for Steadfast, bKash v1 and v2 and Nagad a 2xx whose body never arrives or is empty, an outcome nobody knows since F5 (§15). Steadfast, Pathao, RedX, bKash v1.2.0-beta and v2 (with the token refresh), Nagad, the telephony gateway, Meta ads (insights and the Conversions API), Messenger, Instagram, WhatsApp, closer's onboarding graph, Stripe (with Connect OAuth), SSLCommerz, the four SMS routes and the two chat forwarders | `go test ./internal/integrations -run TestWire -update-wire` |
+| `internal/integrations/commerce/testdata/wire/*.txt` (61), written by `commerce/wire_record_test.go` | every request the commerce contract tests' fake platforms receive, as received (sorted: some tests send concurrently): the eight platforms, their OAuth and webhook flows. The contract tests assert what the adapters do with the answers | `go test ./internal/integrations/commerce -update-wire` |
+
+Random values are masked (PKCE verifiers, Shopify idempotency keys, WooCommerce webhook secrets, Nagad's RSA-sealed
+fields, a test on the real clock); process-wide token caches (bKash, Pathao) are keyed by a base URL unique to each run.
+The last matching answer wins, so a one-shot answer (`once`, `broken`, `cutOff`) added before a standing one (`on`)
+for the same path is never given; `golden` fails on a one-shot answer no request took (`TestWireOneShotOrder`). That
+check found three scenarios that tested something other than their name, each now recorded again on the code before
+R2 and reproduced by the code after it: WhatsApp's media scenarios answered on the attachment's URL, which WhatsApp
+never fetches, and the Meta ads campaigns and the onboarding graph's pages read one page where they meant two.
+
+### 14.2 The adapter kit
+
+| Where | What |
+|---|---|
+| `ikit/http.go` | `Request` (JSON, form or raw body, `Accept`, headers set after the body's content type), `NewRequest`, `BasicAuth` (the HTTP Basic `Authorization` value, as `SetBasicAuth` sets it), `Do` (sends through the Config's client and reads at most a limit; the transport error is the client's own, the read error is `Response.ReadErr`), `RedactURL` (the transport error without the URL that carries a token or a signed query), since F5 (§15) `SafeURLError` and `SafeURL` (what `NewRequest` and `Do` quote of a URL: its query values and userinfo masked) and `Response.Unreadable` (a 2xx cut off or empty), `Outage` (5xx and 429 → retryable, 401 and 403 → integration_not_configured, where a kind treats them alike) |
+| `ikit.Config` | `BaseOr` (the credential base_url, else the Config's override, else the default: couriers and wallets), `TakaMinor` (a taka amount as a number or a string, in poisha) |
+| `metaapi` | `Endpoint` (a Graph adapter's base and version: override, configured, default, both checked), `Proof` (appsecret_proof) for ads, the channel adapters, closer's onboarding graph and the Meta catalog |
+
+On the kit: the couriers' and the wallets' `call` (the wallets' with `send`, which keeps the not-sent / maybe-sent
+distinction of BUG-1002 for bKash v2's `post` too), the telephony gateway, Meta ads (one `send` for insights and the
+Conversions API), the channel adapters and the onboarding graph (the debug_token call keeps its own headers), Stripe's
+`call` and Connect OAuth, SSLCommerz's `call`, the commerce transports (`liveDo` and the new `liveSend` for Shopify,
+WooCommerce and Daraz; the WooCommerce refund; `OAuth2.token`; `lvHTTP` for Amazon, Whop, Google, AliExpress and the
+Meta catalog, whose `lvRequest` is now `ikit.Request` and whose `lvResponse` is `liveResponse`), the messaging routes'
+calls (`messaging/sms.go`'s `do` and `doOK`: build, send, read 64 KiB, and the 300-or-more check where a route
+does no more; each route keeps its own transport error text, the chat forwarders' without the URL that is their
+secret), the channel adapters' `FetchMedia` (the error envelope still read to 64 KiB, the media to 16 MB and one byte)
+and the hub's simulator deliverer. `ikit.NewJSONRequest` (R1) went: `NewRequest` replaces it. SSLCommerz keeps its own
+`redactTransport`: its texts differ from `RedactURL`'s (a timeout reads "timeout", a URL inside the inner error is
+replaced), and the Graph adapters' text reaches clients (closer stores a failed send's error text on the message), so
+neither can take the other's.
+
+Merged on the way: in commerce, `minorDecimal` is `lvDecimal`, `decimalMinor` rounds with `money.RatMinor` (the
+same half-to-even rounding), `lvAbs` is `abs64`, `closedOrder` is `Closed`, `proofOf` is `metaapi.Proof`, and
+`FromResponse` (used by `liveDo` only) is the unexported `rateLimited`; in payment, the one-off rails' seven Flow A and
+settlement refusals are one embedded `oneOff`, the mode and endpoint choice of bKash, Nagad and SSLCommerz is
+`railMode` / `railBase`, and bKash and Nagad map a wallet payment with one `fromWallet`.
+
+Paths changed only where nothing can reach them or nobody sees them. A request body that cannot be encoded (every
+adapter encodes maps and structs of strings and numbers) is reported as the request that could not be built, except
+on `liveSend` and the WooCommerce refund, which keep their texts (`<platform>: encode request: <json's error>`,
+`woocommerce: encode refund: …`; `TestLiveSendEncodeErrorText`); Shopify's token call, which used to ignore that error
+and send an empty body, now answers `shopify: encode request` too. The text of an internal error's cause (logged,
+never answered: `apperr.Internal`) is `<platform>: build request` for every commerce transport on `liveSend`: Daraz's
+token call said "build token request" and Shopify's "token request". The build error itself is never wrapped: on a malformed URL it is a `*url.Error` that prints the URL, and Daraz's carries
+`access_token` and `sign` (`TestDarazMalformedBaseDoesNotLeakToken`). `FetchMedia` with no client set uses the kit's
+default client instead of failing, and reads an error answer's body past 64 KiB before cutting it there.
+
+Kept as it was, and reported for its own fix (F5, §15): the couriers' `call` and the wallets' `call` (bKash
+v1.2.0-beta and Nagad; bKash v2's `post` decodes every 2xx and already answers a sent outage) read a 2xx whose body
+never arrived as an empty answer: Steadfast refuses the parcel with "no detail" and tracks an empty status, and a bKash
+v1 refund or a Nagad verify reads as failed although the wallet may have acted. The wire golden files pinned it, so the
+fix changed them on purpose.
+
+### 14.3 The simulator kit
+
+| Where | What |
+|---|---|
+| `ikit/sim.go` | `AsSimulator[S]` (every kind's `AsSimulator` is one line), `ParseSigned` (a simulator webhook's signature check and decode: courier, wallet, telephony) |
+| `ikit/statefile.go` | `StateLock`: the cross-process lock of a simulator's state files with the purge handling of BUG-0997 (the lock file at the path replaced after the directory was emptied), which the payment and the commerce simulators each implemented; `OpenLockFile`, `ReopenLockFile`, `SameFile`, `LockFile` and `UnlockFile` are inside it now |
+
+The kits' own tests are `ikit/kit_test.go`.
+
+### 14.4 The numbers
+
+scc's code lines (§4) of `internal/integrations` outside the tests, before and after R2:
+
+| Package | Before | After |
+|---|---|---|
+| `commerce` | 13,756 | 13,565 |
+| `payment` | 7,305 | 7,165 |
+| `channel` | 2,218 | 2,132 |
+| `brain` | 1,678 | 1,678 |
+| `messaging` | 1,656 | 1,608 |
+| `wallet` | 1,502 | 1,439 |
+| `courier` | 1,067 | 1,018 |
+| `ads` | 883 | 822 |
+| `telephony` | 406 | 387 |
+| `hub.go` | 379 | 375 |
+| `metaapi` | 309 | 338 |
+| `ikit` | 294 | 468 |
+| **total** | **31,453** | **30,995 (−458, −1.5 %)** |
+
+The tests grew from 17,350 to 18,821 code lines (the wire scenarios and the kits' tests; the golden files are
+`testdata`, outside every count). `measure.sh`: `go core` 223,819 → 223,361, `go core tests` 139,757 → 141,228.
+
+**Against the target.** The batch asked for at least 20 % (about 6,300 lines); R2 reached 1.5 %. What R1 had not
+already shared (`ikit`'s registry, failures, signatures, state-file helpers and `metaapi`'s Graph errors, §13) was
+small: jscpd finds 47 clones (381 lines) in the whole of `integrations`, tests included, and at 25 tokens and 3 lines
+1,455 duplicated lines outside the tests, mostly pairs of three to ten lines that differ in one field or one error.
+The rest is each provider's own wire mapping (request bodies, decode structs, status and error tables that differ per
+provider and are pinned by the golden files), the contract types (`commerce/types.go`, `payment/provider.go`), the
+profiles and marketplace tables, and the simulators' domain behaviour (the payment simulator's sessions, renewals,
+disputes and retention; the commerce simulator's accounts, orders, payouts and persistence), which modules' tests and
+the TEST pages rely on. A cut of 20 % there means removing or rewriting behaviour, not scaffolding. Left for a later
+round, each with its own proof: the payment simulator's lock-and-flush sequences (77 explicit unlocks; a deferred
+form changes which error paths deliver queued webhooks, so each needs its own golden first), the process-wide token
+caches of bKash v1, bKash v2 and Pathao, the brain client's transport (its `http.Client` is built inside `brain.New`,
+so it needs an injectable transport before a wire golden can pin it), and SNS's certificate and confirmation fetches.
+
+## 15. Round 2: the integration defects (F5)
+
+R2's review confirmed three defects in `internal/integrations` that its wire golden files had pinned as they were
+(§14.2). F5 fixed them, re-recorded the golden files to the corrected outcome on purpose, and searched the package for
+any other error or log line that could carry a key, a token or a secret from a URL or a header. No route, code, JSON
+key, setting, event, migration, permission, SDK type or console screen changed: the API-shape snapshots of §3 are as
+they were.
+
+| Defect | The fix | Tests |
+|---|---|---|
+| **S3, money.** The wallets' `call` (bKash v1.2.0-beta, Nagad) and the couriers' `call` read a 2xx whose body did not arrive (cut off before it, `Response.ReadErr`) or was empty as an empty answer: a bKash v1 refund the wallet may have executed read as a failed refund, which invited a second refund; a Nagad verify as a failed payment; a Steadfast booking as refused ("no detail") and a track as no status | `ikit.Response.Unreadable` (the answer was cut off, or empty). On a 2xx that must carry an answer, the wallets' `call` and bKash v2's `post` answer it as a sent outage (`sentErr`, `maybeSent`), so a refund is `refund_outcome_unknown` (the payment kind's pending manual refund `provider_outcome_unknown`: never sent again, settled in the merchant's panel, or by Refund Status on v2) and a verify a retryable outage; a bKash v1 execute whose answer was lost is settled by the payment query at once, as v2's already was. The couriers' `call` answers it as a retryable outage (`ikit.ErrUnavailable`; a booking carries the merchant ref, which makes it idempotent at the courier) on every call that decodes its answer, which reaches beyond the booking and the track: an empty 2xx to a Steadfast or Pathao customer history (once zero deliveries, cached as fresh history) is an outage that shield shows as a degraded provider, an empty Pathao token grant (once `integration_not_configured`, "no access token issued") and an empty RedX area lookup (once `courier_rejected`, "no delivery area") are outages too. A RedX cancel never reads its answer and passes no `out`, so a 204 or an empty 200 is still a cancel | `wallet` `TestAnswerThatCannotBeReadIsNeverAnOutcome` and the cut-off and empty cases of `TestCallTellsWhetherTheRequestMayHaveBeenSent`; `courier` `TestAnswerThatCannotBeReadIsAnOutage` and `TestEmptyAnswerOnlyFailsCallsThatReadIt` (a RedX cancel answered 204 or an empty 200 is a cancel; a Steadfast and a Pathao history answered so are outages); payments `TestBkashRefundWhoseAnswerCannotBeReadIsNeverSentAgain` (live bKash v1 against a fake: the refund is handed to the merchant, sent once, never recorded as failed; the execute is captured by the query); `ikit` `TestUnreadable`; golden scenarios "… cut off before its body", "… cut off part way", "… answered with an empty body", "ExecutePayment answer cut off (the query answers)", "ExecutePayment unanswered (5xx, the query answers)" and "ExecutePayment transport error after sending (the query answers)" in `wallet-bkash`, `wallet-bkash-v2`, `wallet-nagad` and `courier-steadfast` |
+| **S3.** A request that could not be built (a malformed base URL) failed with `http.NewRequest`'s `*url.Error`, whose text is the whole URL: Daraz's carries the seller's `access_token` and `sign`. R2 had already stopped `liveSend` wrapping it; the kit itself still handed it to every other adapter | `ikit.NewRequest` and `ikit.Do` mask the URL a `*url.Error` quotes (`ikit.SafeURLError`, `ikit.SafeURL`: the userinfo, every query value and the fragment become `REDACTED`; the scheme, host, path and the query's keys stay, so the error still names the call). The userinfo runs to the last `@` after the scheme wherever it sits, so a password with an unescaped `/`, `?`, `#` or `@` cannot escape the mask (an `@` in a path or query costs the error the text before it); with no `://` before that `@` (a base URL missing its `//`, `user:pass@host/x`, which `http.NewRequest` accepts) it runs from the start, and the transport's detail, which quotes the user name as the scheme (`unsupported protocol scheme "user"`), becomes a fixed `malformed URL (no "//" after the scheme)`: such a URL is never sent. A URL that does not parse keeps only its scheme and loses the parser's detail: `url.Parse` quotes its input without the fragment, and the detail quotes the authority it choked on (`invalid port ":pa" after host`). A transport error keeps its type, its cause and `Timeout()` | `ikit` `TestSafeURL` (passwords with `/`, `?`, `#`, a space and a bad escape, through `url.Parse` and `NewRequest`; a URL without `//` through `Do`), `TestDo`; `commerce` `TestDarazMalformedBaseDoesNotLeakToken` now also writes each error to a log line and greps it |
+| **S4.** Alpha SMS's status poll takes `api_key` in the query, and its transport error quoted the URL, so notify's "sms status poll failed" warning wrote the key into the logs | messaging's `do` masks its client's error (`SafeURLError`), and a request it cannot build goes through the route's failure text too, so a chat forwarder whose URL is the secret (the Telegram bot token in the path, the Slack webhook) never quotes it | `messaging` `TestAlphaSMSPollErrorNeverCarriesTheAPIKey` (the error and the log line notify writes; SMTP and POP3 URLs that do not parse, with a `/`, `?` or `#` in the password, and ones that parse with the password's leading digits as the port, or with no `//`, through `Validate`; a Telegram and a Slack URL that do not parse); golden `messaging-alphasms` ("GET transport error") |
+
+Found by the search: `messaging.ParseServerURL` quoted an unparsable SMTP or POP3 URL with its password
+(`OWLETLY_SMTP_URL`, `OWLETLY_BOUNCE_URL`; `Validate` refuses the start with it, so it reached the startup log), and now
+quotes neither the URL nor the parser's detail ("not a URL (percent-encode any '/', '?', '#' or '@' in the user name or
+password)"). Its port error quoted the port, and a password that starts with digits before an unescaped `/`, `?` or `#`
+parses (`smtp://owletly:1234567/abc@mail.test` is host `owletly`, port `1234567`): above 65535 the error put the start of
+the password in the startup log, within 1–65535 the URL was silently read as the wrong server. `ParseServerURL` now
+refuses any URL with an `@` that `url.Parse` did not take as the end of the user name and password, and any URL with
+an `@` left in its path, query or fragment (a user name that is an e-mail address with a password holding an unescaped
+`/`, `?` or `#`: `smtp://a@b.test:1234/x@mail.test` parses as user `a`, host `b.test`, port 1234; third review),
+("the user name or password is not where a URL expects it", before anything quotes a part of the URL; an `@` elsewhere,
+in a `ca_file` path, is percent-encoded as `%40`), and its port error quotes nothing ("bad port (want 1-65535)").
+`SafeURL` starts its mask after a `://` only when it follows a scheme at the very start, so a password that itself
+holds `://` is masked too. Such a URL was
+already wrong; it now stops the start in `Validate` instead of pointing the mailer at the user name. Fixed the same way as the kit: SNS's subscription confirmation quoted its `Token` on a transport
+error (`TestSNSSubscriptionURL`), and the brain client returned its URL's build and transport errors unmasked (the brain
+key is a header, but `OWLETLY_BRAIN_URL` is not validated and its fallback logs the error). Already safe, and left so:
+the Graph adapters, Meta ads and the onboarding graph drop the URL (`RedactURL`), SSLCommerz its own way
+(`redactTransport`: `store_passwd`), the commerce transports never quote the request (`liveDo`, `lvHTTP`, the
+WooCommerce refund), the chat forwarders' transport errors, and every token carried in a header (the client never
+quotes a header). One golden line changed beyond the three defects: Stripe's retrieve transport error now reads
+`expand%5B%5D=REDACTED`, since every query value is masked whatever its name (a list of secret names would miss the
+next provider's).
+
+scc's code lines (§4), before and after F5: `internal/integrations` outside the tests 30,995 → 31,085 (+90: the kit's
+masking and `Unreadable`, the v1 execute's query, `ParseServerURL`'s misread userinfo), its tests 18,821 → 19,122;
+payments' tests 6,792 → 6,849. `measure.sh`: `go core` 223,361 → 223,451, `go core tests` 141,228 → 141,586.
+
+## 16. Round 2: the console's pages (R3)
+
+R3 took the pages of `apps/console` and `apps/ops`: every page shape that three or more screens wrote out for themselves
+is one typed component now, in `@owletly/ui` when both apps use it, else in the app's own kit, and every copy that could
+move without a change in what it does moved onto it. No test changed; every suite is green (console 1,032 tests and ops
+412 with the kits' own, UI 190, SDK 177, checkout 185, demo 162, site 54), as are `typecheck`, `npm run lint` and the
+four builds. The kits' tests: `packages/ui/src/components/kits.test.tsx`, the console's `src/lib/kits.test.tsx`,
+`src/lib/chart.test.tsx` and `src/lib/combobox.test.tsx`, ops' `src/components/kits.test.tsx`. The SDK's snapshots (`api-surface.txt`,
+`api-requests.txt`) are as they were; the UI kit's `api-surface.txt` only gains the new exports (regenerated, nothing
+else in it changed).
+
+### 16.1 The kits
+
+| Kit | Where | What it is | Call sites |
+|---|---|---|---|
+| `FormDialog` | `@owletly/ui` (`components/Dialog.tsx`) | the create, edit and confirm dialog: the body, Cancel and the submit button (`submitLabel`, `pending`, `submitDisabled`, `tone`, `submitIcon`, `cancelLabel`, `cancelTone`, `onCancel`, `lockCancel`). `form` keeps each dialog's Enter: `true` (default) the button is the form's own submit button (`form={id}`), so Enter submits exactly when the button would; `"detached"` the body is a form whose button is not its submit button (Enter submits only where the browser lets a form without one); `false` a plain body, only the button submits. `ConfirmDialog` is a `FormDialog` now (detached, as it was) | 67 (26 form, 19 detached, 22 plain) |
+| `TextField`, `TextareaField`, `SelectField`, `fieldOf` | `@owletly/ui` (`components/form.tsx`) | a control in its `Field` in one element. The field takes `label`, `help`, `error`, `required`, `id`, `inline`, `labelAside` and `fieldClassName`; everything else, `className` and `disabled` too, goes to the control (105 of the 107 disabled fields wrote `disabled` on the control, whose label is not dimmed; a field greyed out whole is still `<Field disabled>`) | 361 (one in the UI kit's own two-step set-up) |
+| `SectionCard` | `@owletly/ui` (`components/Card.tsx`) | a `Card` with its `CardHeader` (when it has a title, description or actions) and its `CardBody` (`headerClassName`, `bodyClassName`) | 153 |
+| `TitledSection` | ops `components/QueryState.tsx` | a page section labelled by its `SectionTitle` (`anchor` is the section's own id) | 34 |
+| `UnsavedBar` | ops `pages/pricing/ApprovalParts.tsx` | the bar under an edited price table (the v1 catalogue and pricing v2) | 2 |
+| `BackLink` | console `shell/AreaFrame.tsx` | "← Orders" in the console's three looks (`crumb`, `quiet`, `record`), and the local `Back` and `BackLink` copies of crm, sales and connect | 30 |
+| `useNow` | console `lib/hooks.ts` | the clock that ticks while a page shows it: six copies (closer, connect, live, shield, stock, settings); each caller names its interval | 15 |
+| `toDhakaLocalInput`, `fromDhakaLocalInput` | console `lib/zone.ts` | live's and play's identical datetime-local helpers | 10 |
+| `useCombobox` | console `lib/combobox.ts` | the search-as-you-type picker's state and ARIA (`bind(items, onPick)` gives the input's and each option's props): live's product search, stock's product picker and the supplier picker, which open on focus, stop at the list's ends and pick on mouse-down. Sales' and crm's pickers wrap round and pick on click, so they keep their own | 3 |
+| `FilterCell` | console books `components/controls.tsx` | a list filter's small label over its control | 16 |
+| `RequiredMark`, `FieldsetError` | `@owletly/ui` (`components/form.tsx`), not exported | the asterisk and the fieldset error that `Field` and the schema form wrote out three and four times | 6 |
+| `useChartWidth`, `ChartToggle`, `ChartTable` | console `lib/chart.tsx` | the charts' frame: the width a chart draws at (`min`; `initial`, `measure` on mount for pulse, `watch` to observe the new element after the table view for billing), the "Show as table" switch (`ring`: the area's focus ring) and the table view (`caption`, `head`: the first column left-aligned, the figures right-aligned, `maxHeight`). Checkout's, pulse's, shield's and billing's daily charts; ops' `MonthlyColumns` keeps its own (the kit would have to move into `@owletly/ui`) | 4 |
+| `CodeInput` | `@owletly/ui` (`twostep/TwoStep.tsx`), not exported | the six-digit code box of the sign-in step and the set-up | 2 |
+
+The call sites moved by codemods over the TypeScript syntax tree, not by hand: each moved a site only when the result
+did the same (a dialog whose Cancel or submit button carried anything else, whose body was not one form or one element,
+or whose form submitted something other than its button stayed a `Dialog`: 33 with a footer do), kept every attribute's
+text, and skipped any site whose new line would pass 240 columns or that came out no shorter. A check over every changed
+file compared its multi-line template literals before and after (re-indenting moves code, never a string).
+
+**What the console shows differently:** nothing. The forms of the converted dialogs have a generated id instead of their
+own (`account-form`), which nothing referred to but their own button; the five whose form only prevented its submit
+(ops' incident, tenant and app-credential dialogs) have a plain body, which behaves the same.
+
+### 16.2 The numbers
+
+| Area | Before R3 | After R3 | Tests before | Tests after |
+|---|---|---|---|---|
+| TS `apps/console` | 83,242 | 81,672 (−1,570, −1.9 %) | 17,266 | 17,463 |
+| TS `apps/ops` | 27,117 | 26,690 (−427, −1.6 %) | 6,884 | 6,914 |
+| TS `packages/ui` | 6,255 | 6,315 (+60: the kits) | 2,846 | 2,899 |
+
+The console and ops together: 110,359 → 108,362 code lines (−1,997, −1.8 %); with the UI kit, −1,937. The UI kit's code
+is above its budget of §10.5 (6,255) and inside its margin (6,381): the shared kits live there (§16.3), and its budget can
+only go down, so it stays at 6,255 until the kit loses as much elsewhere. jscpd's TypeScript clones (the budget's count,
+§10.5): 225 → 208.
+
+**Against the target.** The batch asked for at least 10 % (about 11,000 lines); R3 reached 1.8 %. The shapes with three
+or more copies were the dialogs, the fields, the cards, the titled sections, the back links, the clocks, three of the
+pickers and books' filter cells: K5 had already folded the problem, query, permission and frame shapes (§8.6), and what
+jscpd still finds in the two apps outside the tests is 119 clones of 1,343 lines, 97 of them pairs under 15 lines that
+differ in their words or one class (after the review's round, §16.3, 117 clones of 1,210 lines: all of them shared would
+take about 1 % more). The rest is each screen's own content: its columns, its copy, its layout and its logic. A
+formatter is no lever either: prettier at 200 columns makes the console longer (82,282 code lines where it then had
+81,852), so the apps are already about as dense as a formatter writes them. What the first round left, and what became
+of it (§16.3): the charts' frame is shared (four of its five copies). Not shared, and why: sales' and crm's pickers (two
+copies that differ from each other and from `useCombobox`: they wrap round, pick on click, name their options by
+position, close 150 and 120 ms after a blur, and sales' steps back from a product's variants on Esc and Backspace; one
+hook would need four switches for two call sites) and try's (always open); the charts' axis maxima (their steps differ);
+the form drawers (33 drawers, two of them forms, whose footers differ); the 33 dialogs whose footer differs (17 change
+it with a step, the rest carry a third button, a link or a body that is not one element); the fields whose one-element
+form would pass 240 columns; and 94 fields that moved in the first round with a layout no formatter writes, back in
+their `Field` (§16.3).
+
+### 16.3 The review's round
+
+The review of R3 found no change in behaviour and four problems; this round answers each.
+
+1. **The target.** Missed, as §16.2 says: 1.8 % against at least 10 %. The round shared what the first one left where a
+   kit makes each call site shorter and clearer and the code shorter in all: the charts' frame (`lib/chart.tsx`, four
+   copies; the fifth, ops' `MonthlyColumns`, would need the kit in `@owletly/ui`, which is the next point's problem).
+   Connect's and pilot's queue cards (two identical copies of 25 lines) were tried and put back: the shared card made
+   both call sites shorter and the console 9 lines longer. The rest of §16.2's list was surveyed and left, with the
+   reason given there. What jscpd still finds in the two apps outside their tests is 117 clones of 1,210 duplicated
+   lines (about 1 % of their 108,362 code lines), so no amount of sharing reaches 10 %; the lines left are each screen's
+   own. The other levers would change what the founder's rule protects: collapsing JSX text children onto one line saves
+   about 2,900 lines and shares nothing (layout only, which R3 does not do: point 4), and rewriting screens
+   as data (columns, forms from schemas) changes their markup. Whether the 25–35 % goal applies to the web apps is the
+   founder's to decide (§16.2).
+2. **The UI kit's budget.** `packages/ui` is 6,315 code lines against its budget of 6,255 (+60, +1.0 %), inside the 2 %
+   margin, and no budget was raised. The kits that both apps use (`FormDialog`, the field kit, `SectionCard`,
+   `RequiredMark`, `FieldsetError`: about 140 lines) have to live in the shared package: a copy in each app is the
+   duplication R3 removes, and they take about 2,000 lines out of the apps. This round took 23 lines out of the UI kit
+   itself (`FormDialog` lost `footerStart` and `submitIconEnd`, which no dialog used; the two-step forms share their code
+   box, `CodeInput`); jscpd finds one clone of five lines in the whole kit outside its tests, so sharing inside it has no
+   more to give. What could take
+   the rest is deleting the kit's public exports that nothing in the repository uses (`Divider`, `VisuallyHidden`,
+   `CardFooter`, `OWL_STATES`, `resolveProduct`: about 25 lines), which changes its `api-surface.txt` and is left for R4
+   to decide. R4 keeps the kit's budget at 6,255 and lowers the console's and ops'.
+3. **The 240-column ceiling.** Five of the lines the first round wrote were new lines over 240 columns: three
+   `SectionCard`s with their children on their opening line (checkout's "Day by day" and "By channel", shield's "Where
+   the probability came from"), whose children now sit on their own line, and two imports (closer's broadcast detail,
+   ops' system page), now one name per line as the repository writes a long import. The other lines the review counted
+   were over 240 columns before R3 and are two columns shorter now (their element lost a level of nesting). Counted over
+   the hand-written TypeScript of `apps` and `packages`: 319 lines over 240 columns before R3, 318 after. `budget.sh
+   width` (§10.5, `wide-lines 240 318` in `budget.txt`) now fails when the count grows, in CI too.
+4. **The layout of 94 fields.** The first round wrote 94 fields with the field's props on the tag line and the control's
+   below it (`<SelectField label=… error=…` then `value=…` one per line), a layout no formatter writes, where the kit's
+   one-prop-per-line form was no shorter than the `Field` it replaced. They are back in their `Field` and control, as
+   before R3 (a codemod checked each against the file at the batch's start; five by hand). Four ops files are formatted
+   by prettier at its defaults (80 columns, double quotes): R3's edits in them are now written that way too (merged onto
+   their own text with `git merge-file`), which leaves `RevenuePage.tsx`, `TaxPage.tsx`, `revenue/Holders.tsx` and
+   `tax/TaxCollected.tsx` each shorter than before R3.
+
+### 16.4 The second review
+
+The second review found no change in behaviour and no defect; it left three things open, answered here.
+
+1. **The target** is still missed, and sharing cannot reach it. jscpd at a finer grain than its budget's (30 tokens and
+   3 lines, a kit for every three-line repeat) finds about 3,400 duplicated lines in the two apps outside their tests
+   (TSX 3,218, TypeScript 212; its "javascript" row reads the same TSX files a second time): were every one of them shared
+   at no cost, the console and ops would lose about 3 % more, not the 8 % the target still needs. The one shape the
+   finders do not see, the mutations' `onSuccess` (a toast, a refresh of the list, a close), was surveyed too: of 282
+   `useOwletlyMutation` calls, 58 do only that, in 289 lines, and a helper that wrote each in one line would save about
+   230 lines before its own code and imports; the rest each do something of their own. The target is the founder's and
+   the orchestrator's to restate (§16.2); R3 stops at 1.8 %.
+2. **The UI kit's budget** is still 60 lines over, inside its margin. Its own code has nothing more to share (jscpd at
+   30 tokens finds four repeats of four or five lines: the owl's drawing, a schema-form field, the two-step forms), and the
+   only lever left, deleting its unused public exports, changes its `api-surface.txt` (§3), so it is R4's decision.
+3. **The charts' width after the table view.** Checkout's, pulse's and shield's daily charts observe the element they
+   mounted with; after "Show as table" and back the chart is a new element nobody observes, so it keeps the width it
+   had and no longer follows the window until the page remounts. It did so before R3 too (only billing's copy observed
+   again), so R3 kept it: the fix is `watch: table` at the three call sites of `useChartWidth`, a change in behaviour for
+   a bug batch, reported for the logbook.
+
+## 17. Round 2: the test harnesses, the new budgets and the result (R4)
+
+R4 took the tests: the Go integration tests (327 `*_integration_test.go` files, 67,827 code lines before R4) and the
+console's test fixtures, then measured round 2 as a whole and lowered the budgets of §10.5 to what it left. No route,
+code, JSON key, setting, event, migration, permission or SDK type changed: `TestAPIShape` (the nine files),
+`TestAPIShapeAnswers`, `TestSeedData`, the SDK's `api-surface.txt` and `api-requests.txt`, the brain's `api_shape.json`
+and the gateway's `apishape.txt` are as they were. The UI kit's `api-surface.txt` lost the nine lines of five exports
+nothing used (§17.3), and one console behaviour changed on purpose, the bug of §16.4 point 3 (§17.3). No test was
+deleted or skipped and no assertion weakened: 2,441 test functions before, 2,442 after (the kit's own), every `t.Run`
+and every `Skip` as it was.
+
+### 17.1 The Go tests
+
+The module harnesses (`newHarness`, `setup`, `newWorld`, `newTestEnv` …) already held each module's database, tenant,
+tokens, fakes and wiring since round 1 and R1 (§13): what the tests still repeated was the lines around every call.
+
+| Kit | Where | What it replaces | Sites |
+|---|---|---|---|
+| `must.NoErr(t, err)`, `must.NoErr(t, err, "step")` | `platform/testkit/must` (imports only `testing`, so the platform's and the integrations' tests can use it too, like `tamper`) | `if err != nil { t.Fatal(err) }` and `if err != nil { t.Fatalf("step: %v", err) }`, in all their forms: `if err := f(); err != nil { … }` becomes `must.NoErr(t, f())`, and `if _, err := f(); err != nil { … }` becomes `_, err := f()` and `must.NoErr(t, err)` | 2,187 calls in 463 files |
+| `Env.Expect` (R1) | `platform/testkit/env.go` | `rec := env.Do(t, …)` followed by `testkit.Status(t, rec, want)` | 79 |
+| `testkit.Data[T](t, rec)` | `platform/testkit/env.go` | ``testkit.JSON[struct { Data []T `json:"data"` }](t, rec).Data``, the list of a list answer | 77 |
+| `Env.MergeSettings` (R1) | `platform/testkit/env.go` | closer's, shield's and pulse's own get, merge and set of their settings layer | 3 |
+
+The call sites moved by a codemod over the type-checked syntax tree (`golang.org/x/tools/go/packages`), not by hand,
+and only where the new line does exactly what the old ones did: the error is of the interface type `error` (a nil
+pointer of a concrete error type would be a non-nil `error` in `NoErr`), the test value is a `testing.TB` (or a field
+holding one, `h.t`), the message is `t.Fatal(err)` itself or a literal `"<step>: %v"` with no other verb (`NoErr`
+writes `t.Fatalf("%s: %v", step, err)`, the same text), no comment sits inside the replaced lines, and `NoErr` marks
+itself a helper, so the failure is reported at the same line. Where an `if _, err := …` became two statements, the `err`
+it declares must not change what a later line of the block reads: a later `err` that meant a variable of an outer
+scope keeps the site as it was, and an `err` already declared in the block is assigned only when every later read of
+it is a `must.NoErr` right after an assignment of it. `Expect` moved a pair only when its `Status` checked the same
+recorder with the same test value; where the recorder was read again it is still assigned, and where it was assigned
+again before any read, the assignment went (staticcheck's count is 20 before and after, none of them in a changed
+line). `go vet`, `gofmt` and the whole suite (`golock.sh test -p 2 -count=1 ./...`, with the test database) pass.
+
+Kept as they were: every check that says more than "no error" (`t.Fatalf("pay url %q: %v", payURL, err)`, a check of
+`rec.Code` with its own message: 284 of them, whose text names the scenario), and the scenario preludes. A survey of
+the first lines of every test found no prelude that a helper would make clearer: the most repeated are two lines
+(`h := newHarness(t)` and `tid := h.tenant("BD", "BDT")`, 32 tests), and jscpd at 40 tokens and 5 lines finds 2,177
+duplicated lines in all the Go tests, mostly such two- to four-line openings of scenarios that then differ. The
+modules' fakes of `contracts.Workspace` (twelve) and `contracts.Orders` (nine) were measured too: each answers what its
+own tests need (one country, a map of countries, a time zone, an error; values or pointers, sorted or not), so a shared
+fake would take about as many lines at the call sites as it saves in the fakes.
+
+### 17.2 The console's test fixtures
+
+* `src/test/harness.tsx`: the one harness of the console's page tests (`fakeAuth`, `me`, `fakeApi`, `renderAt`), which
+  `modules/connect/test/harness.tsx` and `modules/payments/test/harness.tsx` were two copies of (69 test and fixture
+  files import it now). It is connect's copy, whose `me` also answers `branch_ids` (null unless a test narrows the
+  session) and whose `fakeApi` also records the `credentials` of a call; the console reads the session's branches with
+  `branchScopeOf`, which treats an absent and a null `branch_ids` alike, so no page the payments copy served sees a
+  difference.
+* `OWNER` (every permission) lives in the harness; 28 test files and connect's page fixtures had their own copy.
+* `modules/sales/test/fixtures.ts`: `salesMeta(settings)`, the sales meta three tests wrote out in full (the order
+  branch, currency and international order tests).
+* The point-of-sale till's offline-queue test renders through the file's own `renderTill`, which it had copied inline.
+
+The rest of what jscpd finds in the console's tests (954 duplicated lines at 35 tokens) is pairs of record fixtures
+whose fields differ (a subscription with or without its next invoice, an advance paid by bKash or by Nagad): sharing
+them means a base fixture and a list of overrides per test, about as long as the copy.
+
+### 17.3 The two changes the batch was allowed
+
+* **The UI kit's unused exports.** `Divider`, `VisuallyHidden`, `CardFooter`, `OWL_STATES` and `resolveProduct` were
+  exported by `@owletly/ui` and imported by no workspace (a repository-wide search over `apps`, `packages`,
+  `integrations`, `deploy` and `kb`). They are deleted, a removal of unused surface: `api-surface.txt` lost their nine
+  lines (regenerated with `npm run api-surface -w @owletly/ui`, nothing else in it changed). The two tests that read
+  them keep their assertions: `brand.test.tsx` lists the owl's states itself and checks `PRODUCTS.play.id`, which is
+  what `resolveProduct('play')` returned; the override scan (`overrides.test.ts`) no longer lists `CardFooter` among the
+  components that own their display.
+* **The charts' width after the table view (the one change in behaviour, §16.4 point 3).** Checkout's and pulse's daily
+  charts and shield's refusal trend pass their table switch to `useChartWidth` (`watch: table`), as billing's token
+  chart did: after "Show as table" and back, the chart is a new element, and it is observed again, so it follows the
+  window instead of keeping the width it had until the page remounted. Regression test:
+  `apps/console/src/lib/chartWidth.test.tsx` (each of the three charts follows a resize after the table view; it fails
+  on the code before R4).
+
+### 17.4 The numbers
+
+R4 itself (`measure.sh`, before and after the batch):
+
+| Area | Before R4 | After R4 |
+|---|---|---|
+| Go `services/core` | 223,453 | 223,471 (+18: `testkit/must` and `testkit.Data`) |
+| Go `services/core` tests | 141,589 | 137,883 (−3,706, −2.6 %); the 327 integration test files 67,827 → 65,559 (−2,268, −3.3 %) |
+| TS `apps/console` tests | 17,463 | 17,353 (−110, with the chart test's 45 lines added) |
+| TS `packages/ui` | 6,315 | 6,289 (−26) |
+
+Round 2 (F4, R1, R2, F5, R3, R4) per area, from the tree round 1 left (§11, the merge `800a1c4`) to the tree after R4,
+with the K0 baseline of §5:
+
+| Area | K0 | After round 1 | After round 2 | Round 2 | Tests after round 1 | Tests after round 2 |
+|---|---|---|---|---|---|---|
+| Go `services/core` | 230,643 | 225,862 | 223,471 | −2,391 (−1.1 %) | 141,874 | 137,883 (−3,991) |
+| Go `services/telephony-gateway` | 2,861 | 2,859 | 2,859 | 0 | 2,116 | 2,116 |
+| TS `apps/console` | 85,231 | 83,242 | 81,672 | −1,570 (−1.9 %) | 17,235 | 17,353 (+118) |
+| TS `apps/ops` | 27,035 | 27,117 | 26,690 | −427 (−1.6 %) | 6,884 | 6,914 (+30) |
+| TS `packages/sdk` | 12,966 | 4,727 | 4,727 | 0 | 3,230 | 3,230 |
+| TS `apps/checkout` | 6,293 | 6,302 | 6,302 | 0 | 2,155 | 2,155 |
+| TS `packages/ui` | 6,088 | 6,255 | 6,289 | +34 (+0.5 %) | 2,846 | 2,899 (+53) |
+| TS `apps/demo` | 4,466 | 4,502 | 4,502 | 0 | 1,925 | 1,925 |
+| TS `apps/site` | 1,569 | 1,568 | 1,568 | 0 | 827 | 827 |
+| Python `services/brain` | 12,894 | 12,873 | 12,873 | 0 | 6,258 | 6,258 |
+
+By language, outside the tests: Go 233,504 (K0) → 228,721 (round 1) → 226,330; TypeScript 143,648 → 133,713 →
+131,750; Python 12,894 → 12,873 → 12,873. **In total 390,046 code lines outside the tests at K0, 375,307 after round 1
+and 370,953 after round 2: −4,354 in round 2 (−1.2 %), −19,093 against K0 (−4.9 %).** The tests: 179,230 at K0,
+185,350 after round 1, 181,560 after round 2 (−3,790 in round 2); with them 569,276 → 560,657 → 552,513 (−16,763
+against K0, −2.9 %).
+
+What the finders report after round 2, against §11's after K6:
+
+| Finder | After K6 | After round 2 |
+|---|---|---|
+| `deadcode ./...` (core) | 75 | 122: 94 in `platform/testkit` and its packages (`testmod`, `tamper`, `must`), reached by tests only (R1 moved the shared test helpers there, §13), and the 28 small platform helpers as before |
+| `deadcode -test ./...` (core) | 0 | 0 |
+| `staticcheck ./...` | 20 (core), 0 (gateway) | 20, 0; U1000 0 |
+| knip | 0 exports, 0 types, 12 files, 23 unlisted, 0 dependencies | 0 in every count (files and unlisted since F4, §12) |
+| jscpd, TypeScript + TSX | 225 clones, 1,952 lines | 205 clones, 1,711 lines (92 outside the tests) |
+| jscpd, Go | 916 clones, 7,824 lines | 491 clones, 3,541 lines (274 outside the tests) |
+| jscpd, Python | 6, 65 | 6, 65 |
+| ruff, vulture (60 %) | 0, 45 | 0, 45 |
+| golangci-lint `dupl`, `gocyclo` | 0 | 0 |
+
+**The budgets** (`scripts/compaction/budget.txt`) are lowered to these figures: `go core` 225,862 → 223,471, `go core
+tests` 141,870 → 137,883, `ts apps/console` 83,242 → 81,672, `ts apps/ops` 27,117 → 26,690, `jscpd ts` 225 → 205,
+`jscpd go` 916 → 491; the areas that did not move keep theirs (equal to their figures). Six areas are above their
+budgets and inside the 2 % margin, and keep their budgets, which only go down: the gateway's tests (2,116 of 2,108), the
+console's tests (17,353 of 17,235), ops' tests (6,914 of 6,884), the UI kit (6,289 of 6,255, the shared kits of R3,
+§16.3) and its tests (2,899 of 2,846, 1.9 % over: the next test the kit gains has to come with as many lines taken out),
+and the brain's tests (6,258 of 6,218).
+
+### 17.5 Against the target
+
+Round 2 took 4,354 code lines out of the code outside the tests and 3,790 out of the tests; with round 1 the code
+outside the tests is 4.9 % below K0, against the 25-35 % of §1. Every batch of round 2 reported the same finding from
+its side (§14.4, §16.2 to §16.4, §17.1, §17.2): the repetition the finders and the surveys see is shared, and what is
+left is each module's, each provider's and each screen's own behaviour, pinned by the snapshots and the suites. A
+reduction of the target's size needs a decision that changes what the founder's rule protects (the screens rewritten as
+data, a formatter's layout, modules or features removed), or a restated target, which is the founder's and the
+orchestrator's to make.
+
+## 18. Round 2's defects (F6)
+
+F6 fixed the open defects round 2 found, money first, each with a regression test that fails on the code before it. No
+route, code, JSON key, setting, event, migration, permission or SDK type changed: `TestAPIShape` (the nine files),
+`TestAPIShapeAnswers` and `TestSeedData` are as they were. The wire golden files of R2 (§14) were re-recorded where an
+adapter's outcome changed, on purpose; every change is an added scenario or an added line, no recorded line changed.
+
+| Defect | The fix | Tests |
+|---|---|---|
+| **BUG-1565, S3, money.** A courier booking whose answer was lost failed as an outage and left nothing: the next booking was refused by Steadfast (the invoice taken) or, under the next ref, booked the parcel twice | The couriers' `call` marks an outage after the request may have reached the courier (a transport error once sent, `ikit.NotSent` false; a 5xx; a 2xx that cannot be read): `courier.BookingUnknown`; not a refused connection, a 429, Pathao's token grant or RedX's area lookup. Shield records such a booking as a shipment that holds the order's place (booked, no tracking code, courier status `booking_unknown`, needs attention) and settles it with the courier's lookup by merchant ref (`courier.ParcelFinder`: the simulator, Steadfast's `status_by_invoice`) from a settle job and every later booking of the order: the parcel found, or a booking under the same ref when the courier has none. Where the lookup cannot tell (Pathao and RedX have none; Steadfast's gives no tracking code), an operator cancels it after checking the courier's panel, which clears its needs-attention flag. The settling write locks the row (one settlement wins; a loser's other parcel, or the parcel found for a booking cancelled meanwhile, is cancelled at the courier; a settlement whose write fails cancels nothing), a booking under the ref that fails is looked up once more (Steadfast refuses a ref another settlement took), a parcel booked at settlement collects the COD due then, a courier disabled since is never asked, and the settle job is queued only for a courier with a lookup. The order's cancel closes the booking by the same lookup (no parcel: the shipment cancelled; a parcel: cancelled at the courier, then here) or leaves it in the attention queue with a note (`shield.md` §3) | shield `TestBookingWhoseAnswerWasLostIsSettledByTheCourier`, `TestBookingWhoseOutcomeIsUnknownIsSettledByAnOperator`, `TestBookingTheCourierFindsWithoutItsTrackingCodeIsLeftToAnOperator`, `TestSettledBookingCollectsTheCODOfItsParcel`, `TestOverlappingSettlementsSettleTheBookingOnce` (found, booked now, a taken ref refused), `TestSettlementRefusedAfterAnotherBookedTheRefAnswersThatParcel`, `TestSettlementWhoseWriteFailsKeepsTheParcelItFound`, `TestBookingCancelledWhileItIsSettledStaysCancelled`, `TestCancelledOrderClosesItsUnknownBooking`, `TestUnknownBookingWithADisabledCourierIsLeftToAnOperator`; courier `TestBookingUnknownOnlyWhenTheRequestMayHaveReachedTheCourier`; golden `courier-steadfast` ("FindParcel …"), `courier-pathao` (the booking's 502 and the token grant's), the added line "reached the courier: a booking's outcome is unknown" under every booking outage |
+| **BUG-1567, S3, money.** Stripe and SSLCommerz took a 2xx cut off part way as a whole answer: a Stripe refund cut off after `succeeded` was made, an SSLCommerz refund cut off after `failed` refused | `resp.Unreadable()` on their 2xx paths: Stripe's is a retryable outage (its idempotency key answers the retry); SSLCommerz's refund a pending `provider_outcome_unknown`, which payments hands to the merchant as it does bKash's, and its reads an outage | payments `TestSSLCommerzRefundWhoseAnswerCannotBeReadIsNeverSentAgain`; golden `payment-stripe`, `payment-sslcommerz` |
+| **BUG-1566.** messaging's `do` dropped the read error: an SMS whose 2xx answer was cut off was a temporary failure, sent again on the next route | `do` answers a 2xx it cannot read as `answerLost`; every SMS route answers it as accepted with `messaging.NoteAnswerLost` (notify records it `sent`, the note its status reason), a chat post as posted | notify `TestSMSWhoseAnswerWasLostIsSentOnce`; golden `messaging-*` |
+| **BUG-1554.** The signed-token parsers took non-canonical base64 (a padding bit set) as the same token | `base64.RawURLEncoding.Strict()` in billing, payments (return token, Stripe link state), pilot, notify (unsubscribe), shield (advance token) and the payment simulator; shield's advance signature is compared as the lower-case hex it is written in (an upper-case or `sha256=` spelling was an alias too) | `tamper.Alias` and `tamper.Aliases` (their own test in `TestSymbolAlwaysChangesTheDecodedBytes`) in each parser's test, and shield `TestAdvanceTokenHasOneSpelling` |
+| **BUG-1557.** Books' quiet provision wrote no audit row for a pass that only opened a new fiscal year's periods | `addPeriods` counts what it inserted; the quiet pass audits whenever it wrote | books `TestQuietProvisionAuditsWhatItWrote` |
+| **BUG-1556.** Three console comments said "exported for the tests" of symbols F4 made file-local | dropped, with `recoveryMessage`'s, whose export serves the sign-up, reset and verify pages as well as `ForgotPage.test.tsx`, so "for the tests" was only part of why (the comment restated the export) | comments only |
+
+BUG-1575 (the UI kit's tests at 2,899 of a budget of 2,846, inside the 2 % margin) needed no action: F6 changed no test
+of the kit.
+
+scc's code lines (§4), before and after F6: `go core` 223,471 → 223,724 (+253: the lookup, the record of a booking whose
+outcome is unknown, the lost answers' handling), `go core tests` 137,883 → 138,271 (+388); every TypeScript and Python
+area as it was.

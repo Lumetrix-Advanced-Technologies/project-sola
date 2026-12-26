@@ -9,7 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The branch dimension on the ledger (public beta, track B1): every entry and every line carries a branch — the one
@@ -28,15 +30,13 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 	}
 	branched, err := e.s.PostManual(e.ctx, e.Tenant, ManualEntryInput{JournalCode: "MISC", Date: NewDate(2026, 11, 3), Memo: "ctg rent",
 		BranchID: &ctg, Lines: []ManualEntryLine{{AccountCode: "6420", DebitMinor: 80_000}, {AccountCode: "1110", CreditMinor: 80_000}}}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if branched.BranchID != ctg {
 		t.Fatalf("manual entry with branch_id = %s, want %s", branched.BranchID, ctg)
 	}
 	lineBranches := func(entryID uuid.UUID) map[uuid.UUID]int {
 		out := map[uuid.UUID]int{}
-		if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(e.ctx, `SELECT branch_id FROM books.journal_lines WHERE entry_id = $1`, entryID)
 			if err != nil {
 				return err
@@ -50,9 +50,7 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 				out[b]++
 			}
 			return rows.Err()
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return out
 	}
 	if lb := lineBranches(branched.ID); lb[ctg] != 2 || len(lb) != 1 {
@@ -60,9 +58,7 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 	}
 	// a reversal is reported where the original was
 	rev, err := e.s.Reverse(e.ctx, e.Tenant, branched.ID, ReverseInput{Reason: "wrong month"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rev.BranchID != ctg {
 		t.Fatalf("reversal branch = %s, want %s", rev.BranchID, ctg)
 	}
@@ -87,9 +83,7 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 	}
 	// while the sale stands, the CTG P&L shows its revenue and cost of sales; the default branch's shows none of it
 	sold, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), &ctg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if sold.IncomeMinor != 217391+7000 || sold.ExpenseMinor != 104000 {
 		t.Fatalf("CTG P&L after the sale = income %d expense %d, want 224391 / 104000", sold.IncomeMinor, sold.ExpenseMinor)
 	}
@@ -100,24 +94,12 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 		"branch_id": ctg, "return_fee_minor": 9000, "reason": "customer refused"}))
 	e.drain(t)
 	var branches []uuid.UUID
-	if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(e.ctx, `SELECT branch_id FROM books.journal_entries WHERE source_id = $1 OR source_id IN
+	must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+		var err error
+		branches, err = db.All(e.ctx, tx, db.Column[uuid.UUID], `SELECT branch_id FROM books.journal_entries WHERE source_id = $1 OR source_id IN
 			(SELECT id FROM books.invoices WHERE order_id = $1)`, order)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b uuid.UUID
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			branches = append(branches, b)
-		}
-		return rows.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+		return err
+	}))
 	if len(branches) < 4 { // invoice, COGS, COGS reversal, credit note, return fee
 		t.Fatalf("order entries = %d", len(branches))
 	}
@@ -142,17 +124,11 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 
 	// the P&L narrows to a branch: the CTG figures exclude the default branch's expense and vice versa
 	all, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctgPL, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), &ctg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defPL, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), &def)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if ctgPL.BranchID == nil || *ctgPL.BranchID != ctg || all.BranchID != nil {
 		t.Fatalf("branch markers: all %v ctg %v", all.BranchID, ctgPL.BranchID)
 	}
@@ -170,8 +146,7 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 	// over HTTP
 	tok := e.Token(t, "viewer")
 	rec := e.Do(t, "GET", "/v1/books/reports/profit-and-loss?from=2026-11-01&to=2026-11-30&branch_id="+ctg.String(), tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if got := testkit.JSON[ProfitAndLoss](t, rec); got.NetProfitMinor != ctgPL.NetProfitMinor || got.BranchID == nil {
+	if got := testkit.StatusJSON[ProfitAndLoss](t, rec, http.StatusOK); got.NetProfitMinor != ctgPL.NetProfitMinor || got.BranchID == nil {
 		t.Fatalf("HTTP branch P&L = %+v", got)
 	}
 	rec = e.Do(t, "GET", "/v1/books/reports/profit-and-loss?branch_id=nope", tok, nil)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Unit tests of the action tokens (ADR-0027): the v2 catalogue, its validation, tier quotes, the tier mapping, value
@@ -23,13 +24,9 @@ import (
 func defaultPricing(t *testing.T) PricingSettings {
 	t.Helper()
 	b, err := json.Marshal(pricingDefaults())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var p PricingSettings
-	if err := json.Unmarshal(b, &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &p))
 	return p
 }
 
@@ -37,9 +34,7 @@ func defaultCatalog(t *testing.T) CatalogSettings {
 	t.Helper()
 	b, _ := json.Marshal(catalogDefaults())
 	var c CatalogSettings
-	if err := json.Unmarshal(b, &c); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &c))
 	return c
 }
 
@@ -57,9 +52,7 @@ func TestPricingV2MatchesKB(t *testing.T) {
 	if os.IsNotExist(err) {
 		t.Skip("kb/product/pricing-v2.json not in this checkout")
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !bytes.Equal(bytes.TrimSpace(kb), bytes.TrimSpace(pricingV2JSON)) {
 		t.Fatal("internal/modules/billing/pricing_v2.json differs from kb/product/pricing-v2.json: copy the KB file over it")
 	}
@@ -168,9 +161,7 @@ func TestCatalogueAndPricingDocsQuoteNoPerReplyPrice(t *testing.T) {
 		if os.IsNotExist(err) {
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		texts[rel] = string(b)
 	}
 	for name, text := range texts {
@@ -356,9 +347,7 @@ func TestActionPricesAbroadAreExact(t *testing.T) {
 func TestTierQuote(t *testing.T) {
 	p, cat := defaultPricing(t), defaultCatalog(t)
 	q, det, err := p.quoteTiers(cat, TierQuoteInput{Tiers: []string{"keeper"}, Currency: "BDT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if q.PriceMinor != 129_000 || det.TokensPerPeriod != 16_500 || det.FreeStartTokens != 2_000 || det.Seats != 3 {
 		t.Fatalf("keeper: price %d tokens %d free %d seats %d", q.PriceMinor, det.TokensPerPeriod, det.FreeStartTokens, det.Seats)
 	}
@@ -370,9 +359,7 @@ func TestTierQuote(t *testing.T) {
 	}
 	// the Business bundle: Keeper + ERP + Connect for Tk 2,990 instead of Tk 3,270; the lines add up to the total
 	q, _, err = p.quoteTiers(cat, TierQuoteInput{Tiers: []string{"keeper", "erp", "connect"}, Currency: "BDT"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var sum int64
 	for _, l := range q.Lines {
 		sum += l.AmountMinor
@@ -539,9 +526,7 @@ func TestTokenInputIsOpaque(t *testing.T) {
 			t.Fatalf("action id %q accepted", bad)
 		}
 	}
-	if err := checkTokenInput(contracts.ActionAIChat, "msg:"+uuid.NewString(), 1); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, checkTokenInput(contracts.ActionAIChat, "msg:"+uuid.NewString(), 1))
 	if err := checkTokenInput("AI chat", "x", 1); err == nil {
 		t.Fatal("an action code is a code")
 	}

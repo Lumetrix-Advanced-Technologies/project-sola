@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Branch-scoped roles (public beta, track B2): a branch manager of CTG reads CTG's entries and CTG's profit and loss
@@ -22,9 +23,7 @@ func TestBranchScopedLedgerIsolation(t *testing.T) {
 	mainEntry := e.post(t, NewDate(2026, 11, 2), "6420", "1110", 50_000)
 	ctgEntry, err := e.s.PostManual(e.ctx, e.Tenant, ManualEntryInput{JournalCode: "MISC", Date: NewDate(2026, 11, 3), Memo: "ctg rent",
 		BranchID: &ctg, Lines: []ManualEntryLine{{AccountCode: "6420", DebitMinor: 80_000}, {AccountCode: "1110", CreditMinor: 80_000}}}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	scoped := httpx.WithPrincipal(e.ctx, httpx.Principal{TenantID: e.Tenant, Roles: []string{"branch_manager"}, BranchIDs: []uuid.UUID{ctg}})
 	forbidden := func(err error) {
 		t.Helper()
@@ -68,8 +67,7 @@ func TestBranchScopedLedgerIsolation(t *testing.T) {
 	// over HTTP: the branch manager's P&L answers, the company-wide statements do not
 	tok := e.BranchToken(t, []string{"branch_manager"}, ctg)
 	rec := e.Do(t, "GET", "/v1/books/reports/profit-and-loss?from=2026-11-01&to=2026-11-30", tok, nil)
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[ProfitAndLoss](t, rec); got.BranchID == nil || *got.BranchID != ctg {
+	if got := testkit.StatusJSON[ProfitAndLoss](t, rec, 200); got.BranchID == nil || *got.BranchID != ctg {
 		t.Fatalf("HTTP scoped P&L branch = %v", got.BranchID)
 	}
 	for _, path := range []string{"/reports/profit-and-loss?from=2026-11-01&to=2026-11-30&branch_id=" + def.String(), "/reports/balance-sheet?as_of=2026-11-30",
@@ -81,17 +79,14 @@ func TestBranchScopedLedgerIsolation(t *testing.T) {
 		}
 	}
 	rec = e.Do(t, "GET", "/v1/books/entries", tok, nil)
-	testkit.Status(t, rec, 200)
-	if page := testkit.JSON[struct{ Data []Entry }](t, rec); len(page.Data) != 1 || page.Data[0].ID != ctgEntry.ID {
+	if page := testkit.StatusJSON[struct{ Data []Entry }](t, rec, 200); len(page.Data) != 1 || page.Data[0].ID != ctgEntry.ID {
 		t.Fatalf("HTTP scoped entries = %+v", page.Data)
 	}
 
 	// writes (review fix): a manual entry under MAIN — named, or by default — is refused before anything is posted,
 	// and so is reversing MAIN's entry; under CTG both land
 	before, err := e.s.ListEntries(e.ctx, e.Tenant, EntryFilter{Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	manual := func(branch *uuid.UUID) ManualEntryInput {
 		return ManualEntryInput{JournalCode: "MISC", Date: NewDate(2026, 11, 4), Memo: "scoped post", BranchID: branch,
 			Lines: []ManualEntryLine{{AccountCode: "6420", DebitMinor: 1_000}, {AccountCode: "1110", CreditMinor: 1_000}}}

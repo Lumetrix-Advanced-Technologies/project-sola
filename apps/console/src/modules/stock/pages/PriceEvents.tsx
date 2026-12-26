@@ -6,19 +6,18 @@ import { stock, stockKeys, type PriceEvent, type PriceEventInput, type PriceEven
 import {
   Badge,
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   Checkbox,
   ConfirmDialog,
   DataTable,
-  Dialog,
   EmptyState,
   Field,
+  FormDialog,
   IconButton,
   Input,
+  SectionCard,
   Select,
   Skeleton,
+  TextField,
   cn,
   formatDateTime,
   formatMoney,
@@ -228,146 +227,125 @@ function EventDialog({ event, branchOnly = false, onClose }: { event?: PriceEven
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       size="lg"
       title={event ? `Edit ${event.name}` : 'New price event'}
       description="Overlays the regular price for the dates you pick (Dhaka time). The highest priority wins when events overlap."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} onClick={submit}>
-            {event ? 'Save event' : 'Create event'}
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={event ? 'Save event' : 'Create event'}
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form
-        noValidate
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        {save.error ? (
-          <ProblemNotice
-            error={save.error}
-            compact
-            handledFields={['name', 'name_bn', 'code', 'starts_at', 'ends_at', 'percent_off_bps', 'price_minor', 'priority', 'product_id', 'category_id', 'branch_ids']}
-          />
-        ) : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name" required error={err('name')}>
-            <Input
-              value={d.name}
-              autoFocus
-              onChange={(e) => set({ name: e.target.value, code: d.codeTouched ? d.code : slugify(e.target.value) })}
-              placeholder="Eid ul-Fitr 2027"
-            />
-          </Field>
-          <Field label="Bangla name" error={err('name_bn')} help="Shown to shoppers in chat.">
-            <Input lang="bn" className="text-[14px]" value={d.name_bn} onChange={(e) => set({ name_bn: e.target.value })} placeholder="ঈদুল ফিতর অফার" />
-          </Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Kind" error={err('kind')}>
-            <Select value={d.kind} onChange={(e) => set({ kind: e.target.value as PriceEventKind })} options={(['festival', 'flash', 'season'] as const).map((k) => ({ value: k, label: EVENT_KIND[k].label }))} />
-          </Field>
-          <Field label="Code" required={!event} error={err('code')} help={event ? 'Fixed once created.' : 'Lower case, used in reports.'}>
-            <Input
-              value={d.code}
-              disabled={Boolean(event)}
-              onChange={(e) => set({ code: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'), codeTouched: true })}
-              className="font-mono"
-              placeholder="eid_ul_fitr_2027"
-            />
-          </Field>
-          <Field label="Priority" error={err('priority')} help="Higher wins on overlap.">
-            <Input inputMode="numeric" value={d.priority} onChange={(e) => set({ priority: e.target.value })} />
-          </Field>
-        </div>
-        <Field label="Applies to" error={err('scope')}>
-          <Segmented<PriceEventScope>
-            label="Applies to"
-            value={d.scope}
-            onChange={(v) => !event && set({ scope: v })}
-            options={(['category', 'product', 'all'] as const).map((s) => ({ value: s, label: EVENT_SCOPE[s] }))}
+      {save.error ? (
+        <ProblemNotice
+          error={save.error}
+          compact
+          handledFields={['name', 'name_bn', 'code', 'starts_at', 'ends_at', 'percent_off_bps', 'price_minor', 'priority', 'product_id', 'category_id', 'branch_ids']}
+        />
+      ) : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Name" required error={err('name')}>
+          <Input
+            value={d.name}
+            autoFocus
+            onChange={(e) => set({ name: e.target.value, code: d.codeTouched ? d.code : slugify(e.target.value) })}
+            placeholder="Eid ul-Fitr 2027"
           />
         </Field>
-        {d.scope === 'product' ? (
-          <Field label="Product" required error={err('product_id')} help="A product with variants covers every variant.">
-            <ProductPicker value={d.product_id} onChange={(id) => set({ product_id: id })} filter={(p) => !p.parent_id} disabled={Boolean(event)} />
-          </Field>
-        ) : d.scope === 'category' ? (
-          <Field label="Category" required error={err('category_id')}>
-            <Select
-              value={d.category_id}
-              disabled={Boolean(event)}
-              onChange={(e) => set({ category_id: e.target.value })}
-              placeholder="Pick a category"
-              options={categories.list.filter((c) => !c.archived_at).map((c) => ({ value: c.id, label: categoryPath(c, categories.byId) }))}
-            />
+        <TextField label="Bangla name" error={err('name_bn')} help="Shown to shoppers in chat." lang="bn" className="text-[14px]" value={d.name_bn} onChange={(e) => set({ name_bn: e.target.value })} placeholder="ঈদুল ফিতর অফার" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Kind" error={err('kind')}>
+          <Select value={d.kind} onChange={(e) => set({ kind: e.target.value as PriceEventKind })} options={(['festival', 'flash', 'season'] as const).map((k) => ({ value: k, label: EVENT_KIND[k].label }))} />
+        </Field>
+        <Field label="Code" required={!event} error={err('code')} help={event ? 'Fixed once created.' : 'Lower case, used in reports.'}>
+          <Input
+            value={d.code}
+            disabled={Boolean(event)}
+            onChange={(e) => set({ code: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'), codeTouched: true })}
+            className="font-mono"
+            placeholder="eid_ul_fitr_2027"
+          />
+        </Field>
+        <TextField label="Priority" error={err('priority')} help="Higher wins on overlap." inputMode="numeric" value={d.priority} onChange={(e) => set({ priority: e.target.value })} />
+      </div>
+      <Field label="Applies to" error={err('scope')}>
+        <Segmented<PriceEventScope>
+          label="Applies to"
+          value={d.scope}
+          onChange={(v) => !event && set({ scope: v })}
+          options={(['category', 'product', 'all'] as const).map((s) => ({ value: s, label: EVENT_SCOPE[s] }))}
+        />
+      </Field>
+      {d.scope === 'product' ? (
+        <Field label="Product" required error={err('product_id')} help="A product with variants covers every variant.">
+          <ProductPicker value={d.product_id} onChange={(id) => set({ product_id: id })} filter={(p) => !p.parent_id} disabled={Boolean(event)} />
+        </Field>
+      ) : d.scope === 'category' ? (
+        <Field label="Category" required error={err('category_id')}>
+          <Select
+            value={d.category_id}
+            disabled={Boolean(event)}
+            onChange={(e) => set({ category_id: e.target.value })}
+            placeholder="Pick a category"
+            options={categories.list.filter((c) => !c.archived_at).map((c) => ({ value: c.id, label: categoryPath(c, categories.byId) }))}
+          />
+        </Field>
+      ) : (
+        <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
+          Every product. Store-wide events never bring back a product hidden off season; product and category events do.
+        </p>
+      )}
+      {branchEvents.on || branchOnly || d.branch_ids.length ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-medium text-fg">Branches</legend>
+          <p className="text-sm text-fg-muted">
+            {branchOnly
+              ? 'Tick the branches that get it: their counters and branch orders only; online shoppers never see a branch promotion.'
+              : 'Leave every box clear for a price on every branch and online. Ticked branches get it at their counters and branch orders only; online shoppers never see a branch promotion.'}
+          </p>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {branchEvents.branches.live.map((b) => (
+              <Checkbox
+                key={b.id}
+                label={branchLabel(b)}
+                checked={d.branch_ids.includes(b.id)}
+                onChange={(e) => set({ branch_ids: e.target.checked ? [...d.branch_ids, b.id] : d.branch_ids.filter((x) => x !== b.id) })}
+              />
+            ))}
+          </div>
+          {err('branch_ids') ? <p className="text-sm text-down">{err('branch_ids')}</p> : null}
+        </fieldset>
+      ) : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField label="Starts" required error={err('starts_at')} help="Dhaka time." type="datetime-local" value={d.starts} onChange={(e) => set({ starts: e.target.value })} />
+        <TextField label="Ends" required error={err('ends_at')} help="The price returns to normal at this moment." type="datetime-local" value={d.ends} onChange={(e) => set({ ends: e.target.value })} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Segmented<'percent' | 'price'>
+          label="Price change"
+          value={d.mode}
+          onChange={(v) => set({ mode: v })}
+          options={[
+            { value: 'percent', label: 'Percent off' },
+            { value: 'price', label: 'Fixed price' },
+          ]}
+        />
+        {d.mode === 'percent' ? (
+          <Field label="Discount" error={err('percent_off_bps')} help={`Rounded to the nearest ${formatMoney(100, { currency, fraction: 'auto' })} by default (stock setting).`}>
+            <Input inputMode="decimal" value={d.percent} onChange={(e) => set({ percent: e.target.value })} trailing="% off" className="max-w-40" />
           </Field>
         ) : (
-          <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-            Every product. Store-wide events never bring back a product hidden off season; product and category events do.
-          </p>
+          <Field label="Event price" error={err('price_minor')}>
+            <MoneyInput currency={currency} value={d.price} onChange={(e) => set({ price: e.target.value })} className="max-w-48" />
+          </Field>
         )}
-        {branchEvents.on || branchOnly || d.branch_ids.length ? (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1 text-sm font-medium text-fg">Branches</legend>
-            <p className="text-sm text-fg-muted">
-              {branchOnly
-                ? 'Tick the branches that get it: their counters and branch orders only; online shoppers never see a branch promotion.'
-                : 'Leave every box clear for a price on every branch and online. Ticked branches get it at their counters and branch orders only; online shoppers never see a branch promotion.'}
-            </p>
-            <div className="flex flex-wrap gap-x-5 gap-y-2">
-              {branchEvents.branches.live.map((b) => (
-                <Checkbox
-                  key={b.id}
-                  label={branchLabel(b)}
-                  checked={d.branch_ids.includes(b.id)}
-                  onChange={(e) => set({ branch_ids: e.target.checked ? [...d.branch_ids, b.id] : d.branch_ids.filter((x) => x !== b.id) })}
-                />
-              ))}
-            </div>
-            {err('branch_ids') ? <p className="text-sm text-down">{err('branch_ids')}</p> : null}
-          </fieldset>
-        ) : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Starts" required error={err('starts_at')} help="Dhaka time.">
-            <Input type="datetime-local" value={d.starts} onChange={(e) => set({ starts: e.target.value })} />
-          </Field>
-          <Field label="Ends" required error={err('ends_at')} help="The price returns to normal at this moment.">
-            <Input type="datetime-local" value={d.ends} onChange={(e) => set({ ends: e.target.value })} />
-          </Field>
-        </div>
-        <div className="flex flex-col gap-2">
-          <Segmented<'percent' | 'price'>
-            label="Price change"
-            value={d.mode}
-            onChange={(v) => set({ mode: v })}
-            options={[
-              { value: 'percent', label: 'Percent off' },
-              { value: 'price', label: 'Fixed price' },
-            ]}
-          />
-          {d.mode === 'percent' ? (
-            <Field label="Discount" error={err('percent_off_bps')} help={`Rounded to the nearest ${formatMoney(100, { currency, fraction: 'auto' })} by default (stock setting).`}>
-              <Input inputMode="decimal" value={d.percent} onChange={(e) => set({ percent: e.target.value })} trailing="% off" className="max-w-40" />
-            </Field>
-          ) : (
-            <Field label="Event price" error={err('price_minor')}>
-              <MoneyInput currency={currency} value={d.price} onChange={(e) => set({ price: e.target.value })} className="max-w-48" />
-            </Field>
-          )}
-        </div>
-      </form>
-    </Dialog>
+      </div>
+    </FormDialog>
   )
 }
 
@@ -539,39 +517,36 @@ export function Component() {
         </Gate>
       }
     >
-      <Card>
-        <CardHeader
-          title="Calendar"
-          description={windowLabel}
-          actions={
-            <div className="flex items-center gap-1">
-              <IconButton aria-label="Earlier" size="sm" variant="secondary" onClick={() => setOffset((o) => o - 3)}>
-                <ChevronLeft />
-              </IconButton>
-              <Button size="sm" variant="ghost" onClick={() => setOffset(0)} disabled={offset === 0}>
-                This month
-              </Button>
-              <IconButton aria-label="Later" size="sm" variant="secondary" onClick={() => setOffset((o) => o + 3)}>
-                <ChevronRight />
-              </IconButton>
-            </div>
-          }
-        />
-        <CardBody>
-          {windowed.error ? (
-            <ProblemNotice error={windowed.error} onRetry={() => void windowed.refetch()} />
-          ) : windowed.isPending ? (
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-6 w-full" />
-              {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} className="h-8 w-full" />
-              ))}
-            </div>
-          ) : (
-            <YearTimeline bars={bars} from={from} now={now} emptyHint="No price events in these 12 months." />
-          )}
-        </CardBody>
-      </Card>
+      <SectionCard
+        title="Calendar"
+        description={windowLabel}
+        actions={
+          <div className="flex items-center gap-1">
+            <IconButton aria-label="Earlier" size="sm" variant="secondary" onClick={() => setOffset((o) => o - 3)}>
+              <ChevronLeft />
+            </IconButton>
+            <Button size="sm" variant="ghost" onClick={() => setOffset(0)} disabled={offset === 0}>
+              This month
+            </Button>
+            <IconButton aria-label="Later" size="sm" variant="secondary" onClick={() => setOffset((o) => o + 3)}>
+              <ChevronRight />
+            </IconButton>
+          </div>
+        }
+      >
+        {windowed.error ? (
+          <ProblemNotice error={windowed.error} onRetry={() => void windowed.refetch()} />
+        ) : windowed.isPending ? (
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-6 w-full" />
+            {Array.from({ length: 5 }, (_, i) => (
+              <Skeleton key={i} className="h-8 w-full" />
+            ))}
+          </div>
+        ) : (
+          <YearTimeline bars={bars} from={from} now={now} emptyHint="No price events in these 12 months." />
+        )}
+      </SectionCard>
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

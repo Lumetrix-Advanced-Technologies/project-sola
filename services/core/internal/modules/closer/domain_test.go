@@ -14,17 +14,14 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/seed"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 	s, err := jsonschemax.Compile("closer/settings", settingsSpec().Schema)
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
+	must.NoErr(t, err, "compile")
 	raw, _ := json.Marshal(settingsSpec().Defaults)
-	if err := s.ValidateJSON(raw); err != nil {
-		t.Fatalf("defaults do not validate: %v", err)
-	}
+	must.NoErr(t, s.ValidateJSON(raw), "defaults do not validate")
 	// every default key is declared and every declared key has a default
 	props := settingsSpec().Schema["properties"].(map[string]any)
 	for k := range settingsSpec().Defaults {
@@ -39,9 +36,7 @@ func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 	}
 	// a decoded Settings carries every key (json tags match)
 	var cfg Settings
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &cfg))
 	if !cfg.AutopilotDefault || cfg.PersonaName != "" || cfg.MaxAITurnsBeforeHandoff != 12 || cfg.MinConfidence != 0.45 ||
 		!reflect.DeepEqual(cfg.ReplyLanguages, []string{"bn", "en"}) || cfg.DefaultLanguage != "bn" || cfg.GraphAPIVersion != "v26.0" || !cfg.ReengageOnSeasonStart {
 		t.Fatalf("decoded defaults: %+v", cfg)

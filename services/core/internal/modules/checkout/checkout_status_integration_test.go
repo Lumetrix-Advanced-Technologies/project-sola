@@ -18,7 +18,7 @@ import (
 func TestStatusEndpoint(t *testing.T) {
 	h := setup(t)
 	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit()), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit()), 201)
 	orderID := h.ord.created[0]
 	_ = orderID
 	var oid uuid.UUID
@@ -26,7 +26,7 @@ func TestStatusEndpoint(t *testing.T) {
 		oid = id
 	}
 	get := func() checkout.PublicStatus {
-		return mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		return testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 	}
 
 	type row struct {
@@ -65,7 +65,7 @@ func TestStatusEndpoint(t *testing.T) {
 		st.NextAction.Currency != "BDT" || st.NextAction.ExpiresAt == nil {
 		t.Errorf("pay_advance = %+v", st.NextAction)
 	}
-	adv := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+advTok, nil), 200)
+	adv := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+advTok, nil), 200)
 	if adv.Link.Purpose != "advance_fee" || adv.Advance == nil || adv.Advance.AmountMinor != 7000 || adv.Advance.Paid || len(adv.Advance.Methods) != 1 ||
 		adv.Status == nil || adv.Status.OrderNumber != res.OrderNumber || adv.Lines != nil {
 		t.Errorf("advance page = %+v", adv)
@@ -88,7 +88,7 @@ func TestStatusEndpoint(t *testing.T) {
 		}
 	}
 	// a plain order-status link works the same through GET link
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+res.PublicStatusToken, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+res.PublicStatusToken, nil), 200)
 	if view.Link.Purpose != "order_status" || view.Status == nil || view.Status.OrderNumber != res.OrderNumber || view.Lines != nil {
 		t.Errorf("status link view = %+v", view)
 	}
@@ -124,7 +124,7 @@ func TestAdvanceAndLiveLinksAreIdempotent(t *testing.T) {
 	if rec := h.pub(t, "GET", "/links/"+t1, nil); rec.Code != 404 || code(rec) != "link_revoked" {
 		t.Errorf("superseded link: %d %s", rec.Code, rec.Body.String())
 	}
-	if view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+t3, nil), 200); view.Advance.AmountMinor != 12000 {
+	if view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+t3, nil), 200); view.Advance.AmountMinor != 12000 {
 		t.Errorf("new link amount = %+v", view.Advance)
 	}
 	h.env.Drain(t)
@@ -202,7 +202,7 @@ func TestEventConsumers(t *testing.T) {
 	if state(adv2) != "submitted" {
 		t.Errorf("paid advance link: %s", state(adv2))
 	}
-	if view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+adv2, nil), 200); !view.Advance.Paid {
+	if view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+adv2, nil), 200); !view.Advance.Paid {
 		t.Error("advance page does not say paid")
 	}
 	if n := count(h.events(t, "checkout.link.completed"), "checkout.link.completed"); n != 1 {
@@ -222,13 +222,13 @@ func TestDraftOrderLink(t *testing.T) {
 	draft := h.ord.addDraft("Rafiul Karim", "+8801811223344", contracts.OrderLineInput{ProductID: h.saree.ID, Qty: qty.Int(2)})
 	// staff sends the customer a "confirm your order" link for a draft they typed in the console
 	rec := h.api(t, "sales", "POST", "/links", map[string]any{"order_id": draft.ID, "channel": "whatsapp"})
-	created := mustJSON[checkout.CreatedLink](t, rec, 201)
+	created := testkit.StatusJSON[checkout.CreatedLink](t, rec, 201)
 	token := created.URL[strings.LastIndex(created.URL, "/")+1:]
 	if created.Link.Kind != "order" || created.Link.Purpose != "checkout" || created.Link.OrderID == nil {
 		t.Fatalf("created = %+v", created.Link)
 	}
 
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
 	if len(view.Lines) != 1 || view.Lines[0].Editable || view.Lines[0].MaxQty != qty.Int(2) || view.Prefill.Name != "Rafiul Karim" || view.Prefill.PhoneMasked != "01•••••3344" ||
 		!view.Prefill.HasAddress || view.QuoteErr != nil || view.Delivery == nil {
 		t.Errorf("draft view = %+v / %+v", view.Lines, view.Prefill)
@@ -242,7 +242,7 @@ func TestDraftOrderLink(t *testing.T) {
 		t.Errorf("voucher on a draft: %d %s", rec.Code, rec.Body.String())
 	}
 
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", with(goodSubmit(), map[string]any{"phone": "01811223344"})), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", with(goodSubmit(), map[string]any{"phone": "01811223344"})), 201)
 	if res.Outcome != "order_updated" || res.OrderNumber != draft.Number || res.Status != contracts.StatusPendingVerification {
 		t.Fatalf("result = %+v", res)
 	}
@@ -250,7 +250,7 @@ func TestDraftOrderLink(t *testing.T) {
 		len(h.ord.trans) != 1 || h.ord.trans[0].To != contracts.StatusPendingVerification {
 		t.Errorf("order calls: created=%d addrs=%+v trans=%+v", h.ord.createCount(), h.ord.addrs, h.ord.trans)
 	}
-	again := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", with(goodSubmit(), map[string]any{"phone": "01811223344"})), 200)
+	again := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", with(goodSubmit(), map[string]any{"phone": "01811223344"})), 200)
 	if !again.Replayed || len(h.ord.trans) != 1 {
 		t.Errorf("replay = %+v, transitions %d", again, len(h.ord.trans))
 	}
@@ -259,7 +259,7 @@ func TestDraftOrderLink(t *testing.T) {
 	draft2 := h.ord.addDraft("Imran Kabir", "+8801911223355", contracts.OrderLineInput{ProductID: h.hoodie.ID, Qty: qty.Int(1)})
 	_, tok2 := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkCheckout, OrderID: &draft2.ID})
 	h.ord.setStatus(draft2.ID, contracts.StatusPendingVerification)
-	view = mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok2, nil), 200)
+	view = testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok2, nil), 200)
 	if view.QuoteErr == nil || view.QuoteErr.Code != "order_not_draft" || view.Delivery != nil {
 		t.Errorf("confirmed draft view = %+v", view.QuoteErr)
 	}

@@ -434,10 +434,7 @@ func (s *service) onContactMerged(ctx context.Context, e events.Event) error {
 // keep what the courier needs and are erased when they reach a final status
 // (applyTransition). Plain archiving keeps the data. Idempotent.
 func (s *service) onContactArchived(ctx context.Context, e events.Event) error {
-	var p struct {
-		ContactID uuid.UUID `json:"contact_id"`
-		Reason    string    `json:"reason"`
-	}
+	var p contracts.ContactArchived
 	if err := decodeOrPermanent(e, &p); err != nil {
 		return err
 	}
@@ -457,24 +454,15 @@ func (s *service) onContactArchived(ctx context.Context, e events.Event) error {
 			if err != nil {
 				return err
 			}
-			switch {
-			case o.PIIErasedAt != nil:
-				continue
-			case o.Status != contracts.StatusDraft && !o.Status.Terminal(): // with the courier / being verified
-				if o.erasureRequestedAt != nil {
-					continue
-				}
-				o.erasureRequestedAt = &now
-				scheduled++
-			default:
-				if err := s.erasePII(tctx, tx, &o, now); err != nil {
-					return err
-				}
+			gone, later, err := s.eraseOrder(tctx, tx, &o, now)
+			if err != nil {
+				return err
+			}
+			if gone {
 				erased++
 			}
-			o.UpdatedAt = now
-			if err := s.st.updateOrder(tctx, tx, &o); err != nil {
-				return err
+			if later {
+				scheduled++
 			}
 		}
 		if erased+scheduled == 0 {

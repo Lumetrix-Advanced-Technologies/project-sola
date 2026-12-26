@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeMembers stands in for identity's contracts.WorkspaceMembers.
@@ -35,9 +36,7 @@ func TestNoticeToAMemberWhoIsNotAnOwner(t *testing.T) {
 	tid := h.env.Tenant
 	h.owner(tid, "own@example.com")
 	n, err := ports.Get[contracts.Notifier](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	admin := uuid.New()
 	notice := contracts.Notice{Template: TplPilotApproval, Audience: contracts.NoticeUser, UserID: admin, DedupeKey: "pilot:approval:a1",
 		Data: map[string]string{"title": "Confirm an order", "amount": "BDT 1,200.00", "expires": "26 Dec 2026, 10:00",

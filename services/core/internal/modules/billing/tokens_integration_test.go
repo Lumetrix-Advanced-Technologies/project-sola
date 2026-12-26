@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Integration tests of the action tokens (ADR-0027 §Confirmation): spending order and expiry, idempotent charges, no
@@ -28,9 +29,7 @@ import (
 func (h *harness) tokens() contracts.Tokens {
 	h.t.Helper()
 	tok, err := ports.Get[contracts.Tokens](h.env.Deps.Ports)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return tok
 }
 
@@ -47,17 +46,14 @@ func (h *harness) tokenMode(tid *uuid.UUID, mode string, extra ...map[string]any
 		h.setSettings(map[string]any{"tokens": tokens})
 		return
 	}
-	if _, err := h.env.Deps.Settings.Set(h.ctx, tid, ModuleID, map[string]any{"tokens": tokens}, "test"); err != nil {
-		h.t.Fatal(err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, tid, ModuleID, map[string]any{"tokens": tokens}, "test")
+	must.NoErr(h.t, err)
 }
 
 func (h *harness) bal(tid uuid.UUID) contracts.TokenBalance {
 	h.t.Helper()
 	b, err := h.tokens().Balance(h.ctx, tid)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return b
 }
 
@@ -88,22 +84,18 @@ func (h *harness) runAs(op, key string, tid *uuid.UUID, input any) (any, error) 
 func (h *harness) grantTokens(tid uuid.UUID, tokens int64) GrantResult {
 	h.t.Helper()
 	out, err := h.runAs("op-ana", ActionGrantTokens, &tid, map[string]any{"tokens": tokens, "kind": "goodwill", "reason": "test grant"})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return out.(GrantResult)
 }
 
 func (h *harness) bucketsOf(tid uuid.UUID) []Bucket {
 	h.t.Helper()
 	var out []Bucket
-	if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
 		var err error
 		out, err = h.s.st.buckets(h.ctx, tx, tid, false, 500)
 		return err
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return out
 }
 
@@ -111,17 +103,13 @@ func (h *harness) bucketsOf(tid uuid.UUID) []Bucket {
 // from a known balance.
 func (h *harness) emptyFreeStart(tid uuid.UUID) {
 	h.t.Helper()
-	if _, err := h.tokens().Balance(h.ctx, tid); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := h.s.ensureTiers(h.ctx, tid); err != nil {
-		h.t.Fatal(err)
-	}
+	_, err := h.tokens().Balance(h.ctx, tid)
+	must.NoErr(h.t, err)
+	must.NoErr(h.t, h.s.ensureTiers(h.ctx, tid))
 	for _, b := range h.bucketsOf(tid) {
 		if b.Source == SourceFreeStart && b.TokensLeft > 0 {
-			if _, err := h.runAs("op-ana", ActionAdjustTokens, &tid, map[string]any{"bucket_id": b.ID, "tokens": -b.TokensLeft, "reason": "test baseline"}); err != nil {
-				h.t.Fatal(err)
-			}
+			_, err := h.runAs("op-ana", ActionAdjustTokens, &tid, map[string]any{"bucket_id": b.ID, "tokens": -b.TokensLeft, "reason": "test baseline"})
+			must.NoErr(h.t, err)
 		}
 	}
 	if b := h.bal(tid); b.Available != 0 {
@@ -156,22 +144,18 @@ func (h *harness) checkLedger(tid uuid.UUID) {
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 }
 
 func (h *harness) ledgerRows(tid uuid.UUID, kind, action string) []LedgerEntry {
 	h.t.Helper()
 	var out []LedgerEntry
-	if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
 		var err error
 		out, err = scanLedger(tx.Query(h.ctx, `SELECT `+ledgerCols+` FROM billing.token_ledger WHERE tenant_id=$1 AND kind=$2
 			AND ($3 = '' OR action = $3) ORDER BY at, id`, tid, kind, action))
 		return err
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return out
 }
 
@@ -259,14 +243,10 @@ func TestTokensDebtRepaidInPartsFromTheSameBucket(t *testing.T) {
 	}
 	// a pack is paid: its grant repays the rest of the debt, from A first (grants are spent before packs)
 	op, err := h.s.tokenOpFor(h.ctx, tid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pack := Bucket{ID: uuid.New(), TenantID: tid, Source: SourcePack, Pack: "pack_1k", TokensGranted: 1_000, ValueMinor: 9_000, Currency: "BDT",
 		Holder: contracts.HolderLumetrix, Account: contracts.AccountBkash, ExpiresAt: h.env.Clock.Now().AddDate(0, 0, 365)}
-	if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { _, err := h.s.grantBucket(h.ctx, tx, op, pack); return err }); err != nil {
-		t.Fatalf("a pack payment after a partial repayment: %v", err)
-	}
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { _, err := h.s.grantBucket(h.ctx, tx, op, pack); return err }), "a pack payment after a partial repayment")
 	if b := h.bal(tid); b.Debt != 0 || b.Left != 1_100 || b.Available != 876 {
 		t.Fatalf("after the pack %+v", b)
 	}
@@ -350,14 +330,10 @@ func TestTokensSpendingOrderExpiryAndBreakage(t *testing.T) {
 	}
 	// a paid pack bucket (as a paid invoice creates it): 1,000 tokens worth Tk 90 net
 	op, err := h.s.tokenOpFor(h.ctx, tid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pack := Bucket{ID: uuid.New(), TenantID: tid, Source: SourcePack, Pack: "pack_1k", TokensGranted: 1_000, ValueMinor: 9_000, Currency: "BDT",
 		Holder: contracts.HolderLumetrix, Account: contracts.AccountBkash, ExpiresAt: start.AddDate(0, 0, 365)}
-	if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { _, err := h.s.grantBucket(h.ctx, tx, op, pack); return err }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { _, err := h.s.grantBucket(h.ctx, tx, op, pack); return err }))
 	if b := h.bal(tid); b.Available != 1_985+100+16_500+1_000 {
 		t.Fatalf("balance %+v", b)
 	}
@@ -378,9 +354,7 @@ func TestTokensSpendingOrderExpiryAndBreakage(t *testing.T) {
 	}
 	// the plan's tokens end with their period (rollover off here); breakage only for paid buckets
 	h.env.Clock.Set(start.AddDate(0, 1, 0).Add(time.Hour))
-	if err := h.s.runTokensExpireJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensExpireJob(h.ctx, jobs.Job{}))
 	if l := left(); l[SourcePlan] != 0 || l[SourcePack] != 1_000 {
 		t.Fatalf("after the period: %v", l)
 	}
@@ -394,9 +368,7 @@ func TestTokensSpendingOrderExpiryAndBreakage(t *testing.T) {
 		t.Fatalf("usage revenue at the pack's value per token: %d", v)
 	}
 	h.env.Clock.Set(start.AddDate(0, 0, 366))
-	if err := h.s.runTokensExpireJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensExpireJob(h.ctx, jobs.Job{}))
 	rep := h.revenueBetween(start.Add(-time.Hour), start.AddDate(0, 0, 367))
 	if len(rep.Tokens.Rows) != 1 {
 		t.Fatalf("token revenue rows %+v", rep.Tokens.Rows)
@@ -509,9 +481,7 @@ func TestTokensReservations(t *testing.T) {
 		t.Fatalf("held %+v", b)
 	}
 	h.env.Clock.Set(h.env.Clock.Now().Add(2 * time.Minute))
-	if err := h.s.runTokensSweepJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensSweepJob(h.ctx, jobs.Job{}))
 	if b := h.bal(tid); b.Held != 0 || b.Available != 276 {
 		t.Fatalf("after the sweep %+v", b)
 	}
@@ -553,9 +523,7 @@ func TestTokensRLSIsolationAndAppendOnlyLedger(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// workspace b sees none of a's rows, and cannot write rows for a
 	err = h.env.DB.InTenantReadTx(h.ctx, b, func(tx pgx.Tx) error {
 		for _, tbl := range tables {
@@ -569,9 +537,7 @@ func TestTokensRLSIsolationAndAppendOnlyLedger(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	err = h.env.DB.InTenantTx(h.ctx, b, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `INSERT INTO billing.token_buckets (id, tenant_id, source, tokens_granted, tokens_left, expires_at, created_by,
 			created_at, updated_at) VALUES ($1, $2, 'grant', 1000000, 1000000, now() + interval '1 day', 'x', now(), now())`, uuid.New(), a)
@@ -599,34 +565,25 @@ func TestTokensRLSIsolationAndAppendOnlyLedger(t *testing.T) {
 	}
 	// only the owner's marked whole-workspace purge (devprune, alpha graduation) deletes a workspace's rows
 	owner, err := pgx.Connect(h.ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer owner.Close(h.ctx)
 	if _, err := owner.Exec(h.ctx, `DELETE FROM billing.token_ledger WHERE tenant_id = $1`, a); err == nil {
 		t.Fatal("the owner deleted ledger rows without marking a purge")
 	}
 	tx, err := owner.Begin(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer func() { _ = tx.Rollback(h.ctx) }()
-	if _, err := tx.Exec(h.ctx, `SELECT set_config('owletly.purge_tenant', $1, true)`, a.String()); err != nil {
-		t.Fatal(err)
-	}
+	_, err = tx.Exec(h.ctx, `SELECT set_config('owletly.purge_tenant', $1, true)`, a.String())
+	must.NoErr(t, err)
 	if _, err := tx.Exec(h.ctx, `UPDATE billing.token_ledger SET tokens = 0 WHERE tenant_id = $1`, a); err == nil {
 		t.Fatal("a purge never updates the ledger")
 	}
-	if _, err := tx.Exec(h.ctx, `ROLLBACK`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = tx.Exec(h.ctx, `ROLLBACK`)
+	must.NoErr(t, err)
 	tx, err = owner.Begin(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(h.ctx, `SELECT set_config('owletly.purge_tenant', $1, true)`, a.String()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = tx.Exec(h.ctx, `SELECT set_config('owletly.purge_tenant', $1, true)`, a.String())
+	must.NoErr(t, err)
 	if tag, err := tx.Exec(h.ctx, `DELETE FROM billing.token_ledger WHERE tenant_id = $1`, a); err != nil || tag.RowsAffected() == 0 {
 		t.Fatalf("the marked purge: %v", err)
 	}

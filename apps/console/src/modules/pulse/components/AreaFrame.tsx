@@ -15,11 +15,11 @@ const AREA_FAMILY: Record<AreaProduct, 'erp' | 'xr'> = { pulse: 'erp', try: 'xr'
  *  --area-mark    the key chart series: the product's mark colour (master on light, on-dark variant on ink)
  *  --area-mark-2  the second series, a chart hue validated against the first for colour-blind separation
  */
-export function areaStyle(product: AreaProduct): CSSProperties {
+function areaStyle(product: AreaProduct): CSSProperties {
   return productStyle(AREA_FAMILY[product])
 }
 
-export const AREA_TOKENS: Record<AreaProduct, string> = {
+const AREA_TOKENS: Record<AreaProduct, string> = {
   pulse: cn(
     '[--area-ink:var(--color-p-erp-text)] [--area-mark:var(--color-product)] [--area-mark-2:var(--color-chart-6)]',
     'dark:[--area-mark-2:color-mix(in_oklab,var(--color-chart-6)_75%,var(--color-fg))]',
@@ -27,7 +27,7 @@ export const AREA_TOKENS: Record<AreaProduct, string> = {
   try: cn('[--area-ink:var(--color-p-xr-text)] [--area-mark:var(--color-product)] [--area-mark-2:var(--color-chart-2)]'),
 }
 
-export interface AreaFrameProps extends Omit<AreaPageProps, 'nav' | 'width'> {
+interface AreaFrameProps extends Omit<AreaPageProps, 'nav' | 'width'> {
   product: AreaProduct
   nav: AreaTab[]
   navLabel: string

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Languages.
@@ -412,12 +414,12 @@ func (c *HTTPClient) info(ctx context.Context, out any) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	c.authorize(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -454,7 +456,7 @@ func (c *HTTPClient) post(ctx context.Context, path string, in, out any) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	c.authorize(req)
@@ -464,7 +466,7 @@ func (c *HTTPClient) post(ctx context.Context, path string, in, out any) error {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -576,11 +578,11 @@ func (c *HTTPClient) Health(ctx context.Context) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/healthz", nil)
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return ikit.SafeURLError(err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

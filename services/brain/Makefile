@@ -20,14 +20,17 @@ $(BIN)/owletly-brain: pyproject.toml
 	$(BIN)/pip install -q -e '.[dev]'
 	@touch $@
 
-# ../../training: the own model's GPU script (beta D5), linted with the brain's rules
+# ../../training: the own model's GPU script (beta D5), and ../../kb/product/tools (the PRD's Word edition and the
+# name-casing scan, kb/product/tools/ruff.toml), linted with the brain's rules (BUG-1549: unchecked, one drifted)
+LINTED = . ../../training ../../kb/product/tools
+
 lint: venv
-	$(BIN)/ruff check . ../../training
-	$(BIN)/ruff format --check . ../../training
+	$(BIN)/ruff check $(LINTED)
+	$(BIN)/ruff format --check $(LINTED)
 
 fmt: venv
-	$(BIN)/ruff format . ../../training
-	$(BIN)/ruff check --fix . ../../training
+	$(BIN)/ruff format $(LINTED)
+	$(BIN)/ruff check --fix $(LINTED)
 
 test: lint
 	$(BIN)/python -m pytest

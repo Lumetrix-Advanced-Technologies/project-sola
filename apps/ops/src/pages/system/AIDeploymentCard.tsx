@@ -1,5 +1,5 @@
 import { type AIDeployment } from '@owletly/sdk/modules/ops'
-import { Badge, Card, CardBody, CardHeader, KeyValue } from '@owletly/ui'
+import { Badge, KeyValue, SectionCard } from '@owletly/ui'
 
 type Tone = 'ok' | 'info' | 'degraded' | 'neutral'
 
@@ -32,23 +32,20 @@ export function AIDeploymentCard({ ai }: { ai: AIDeployment | undefined }) {
   const st = aiDeploymentState(ai)
   const r = ai?.model_review
   return (
-    <Card>
-      <CardHeader title="AI model" description="The server's AI profile and the committed review that lets the model phrase replies." />
-      <CardBody>
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <Badge tone={st.tone}>{st.label}</Badge>
-          <p className="text-xs text-fg-subtle">{st.detail}</p>
-        </div>
-        <KeyValue
-          items={[
-            { label: 'AI profile', value: ai?.ai_profile || 'none', mono: true },
-            { label: 'Self-hosted model in the chain', value: ai?.selfhosted ? 'Yes' : 'No' },
-            { label: 'Model review', value: r ? `${r.run} (${r.status}${r.valid ? '' : ', fails the checker'})` : 'None committed', mono: Boolean(r) },
-            { label: 'Model file', value: r?.model_file ?? null, mono: true },
-            { label: 'Reviewed replies', value: r ? `${r.accepted_replies} accepted, ${r.rejected_replies} rejected` : null },
-          ]}
-        />
-      </CardBody>
-    </Card>
+    <SectionCard title="AI model" description="The server's AI profile and the committed review that lets the model phrase replies.">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Badge tone={st.tone}>{st.label}</Badge>
+        <p className="text-xs text-fg-subtle">{st.detail}</p>
+      </div>
+      <KeyValue
+        items={[
+          { label: 'AI profile', value: ai?.ai_profile || 'none', mono: true },
+          { label: 'Self-hosted model in the chain', value: ai?.selfhosted ? 'Yes' : 'No' },
+          { label: 'Model review', value: r ? `${r.run} (${r.status}${r.valid ? '' : ', fails the checker'})` : 'None committed', mono: Boolean(r) },
+          { label: 'Model file', value: r?.model_file ?? null, mono: true },
+          { label: 'Reviewed replies', value: r ? `${r.accepted_replies} accepted, ${r.rejected_replies} rejected` : null },
+        ]}
+      />
+    </SectionCard>
   )
 }

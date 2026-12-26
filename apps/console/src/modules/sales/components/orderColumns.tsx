@@ -8,7 +8,7 @@ import { infoOf } from '../../connect/lib/platforms'
 import { OrderChannel, PlatformBadge } from './Marketplace'
 
 /** "Puffer Jacket (M) ×2, +1 more" — what is in the parcel, at a glance. */
-export function linesSummary(o: Pick<Order, 'lines'>): string {
+function linesSummary(o: Pick<Order, 'lines'>): string {
   const [first, ...rest] = o.lines
   if (!first) return 'No items'
   const qty = Number(first.qty)
@@ -16,7 +16,7 @@ export function linesSummary(o: Pick<Order, 'lines'>): string {
   return rest.length ? `${head}, +${rest.length} more` : head
 }
 
-export function OrderLink({ order }: { order: Pick<Order, 'id' | 'number'> }) {
+function OrderLink({ order }: { order: Pick<Order, 'id' | 'number'> }) {
   return (
     <Link
       to={`/sales/orders/${order.id}`}

@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pos"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The POS app's offline catalogue (B4): a full sync in pages with the prices, the VAT rate sales applies, the pricing
@@ -292,9 +293,8 @@ func TestOfflineReplayBounds(t *testing.T) {
 	}
 
 	// the bound is a setting: one hour
-	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, pos.ModuleID, map[string]any{"max_offline_hours": 1}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, pos.ModuleID, map[string]any{"max_offline_hours": 1}, "test")
+	must.NoErr(t, err)
 	w.problem("POST", sales, cashier, map[string]any{"client_id": "bnd-4", "session_id": ss.ID, "sold_at": now.Add(-2 * time.Hour),
 		"lines": []any{line(a, 1)}, "payments": []any{cash(200_000)}}, 422, "sold_too_long_ago")
 }

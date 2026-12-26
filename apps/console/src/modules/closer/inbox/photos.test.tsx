@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import { createClient } from '@owletly/sdk'
 import type { Message } from '@owletly/sdk/modules/closer'
-import { renderAt } from '../../payments/test/harness'
+import { renderAt } from '../../../test/harness'
 import { MessageBubble } from './MessageBubble'
 
 // BUG-1044: a WhatsApp photo carries a media id and no URL, so the inbox showed only a "Photo" chip. It is now fetched

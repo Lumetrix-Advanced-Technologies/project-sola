@@ -1,38 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { Order, SalesMeta } from '@owletly/sdk/modules/sales'
-import { fakeApi, me, renderAt, type Handler } from '../../connect/test/harness'
+import type { Order } from '@owletly/sdk/modules/sales'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { CTG, MAIN } from '../../stock/test/branches'
+import { salesMeta } from '../test/fixtures'
 import { Component as NewOrder } from './NewOrder'
 import { Component as Orders } from './Orders'
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
-
-const meta = {
-  statuses: [],
-  transitions: {},
-  channels: ['manual'],
-  payment_methods: [],
-  return_states: {},
-  settings: {
-    order_prefix: 'SO',
-    delivery_charge_inside_dhaka_minor: 1_000,
-    delivery_charge_outside_dhaka_minor: 1_500,
-    inside_dhaka_districts: ['Dhaka'],
-    free_delivery_over_minor: 0,
-    vat_inclusive: true,
-    default_tax_bps: 0,
-    verification_mode: 'auto_approve',
-    allow_manual_discounts: true,
-    max_lines_per_order: 50,
-    tax_regime: 'BD_VAT',
-    tax_name: 'VAT',
-    tax_computed: true,
-    tax_warnings: [],
-  },
-  features: { returns: true, vouchers: false },
-} as unknown as SalesMeta
+const meta = salesMeta()
 
 const order = (over: Partial<Order>): Order =>
   ({

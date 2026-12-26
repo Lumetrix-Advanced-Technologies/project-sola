@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestBUG1084PartialCODCollectionIsCountedOnce: a COD order of 2,570 with a 120 advance; the courier collected 2,000
@@ -57,19 +58,17 @@ func TestBUG1084PartialCODCollectionIsCountedOnce(t *testing.T) {
 		t.Fatalf("snapshot after books' echo: %v, due %d paid %d", err, snap.Totals.Due.Minor, snap.Totals.Paid.Minor)
 	}
 	// the rest is paid later by bank transfer: settled
-	if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "bank:" + uuid.NewString(),
-		Kind: contracts.OrderPaymentPayment, Method: "bank", Amount: money.BDT(45000), ReceivedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "bank:" + uuid.NewString(),
+		Kind: contracts.OrderPaymentPayment, Method: "bank", Amount: money.BDT(45000), ReceivedAt: time.Now()})
+	must.NoErr(t, err)
 	if got := h.get(t, o.ID); got.DueMinor != 0 || got.PaidMinor != 257000 || got.RefundDueMinor != 0 {
 		t.Fatalf("after the rest was paid: due %d paid %d refund due %d", got.DueMinor, got.PaidMinor, got.RefundDueMinor)
 	}
 
 	// a full collection: paid in full, nothing due, nothing owed back
 	o = dispatched("01711001085")
-	if _, err := od.MarkDelivered(ctx, h.env.Tenant, o.ID, cod(245000), "shield: delivered by steadfast"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = od.MarkDelivered(ctx, h.env.Tenant, o.ID, cod(245000), "shield: delivered by steadfast")
+	must.NoErr(t, err)
 	codEcho(o, uuid.New(), 245000)
 	if got := h.get(t, o.ID); got.PaidMinor != 257000 || got.CODPaidMinor != 245000 || got.DueMinor != 0 || got.RefundDueMinor != 0 {
 		t.Fatalf("full collection after books' echo: paid %d, cod paid %d, due %d, refund due %d", got.PaidMinor, got.CODPaidMinor,
@@ -132,30 +131,22 @@ func TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn(t *tes
 		_, err := tx.Exec(ctx, `UPDATE sales.orders SET cod_paid_minor = 0 WHERE id = ANY($1)`, []uuid.UUID{partial.ID, reversed.ID, pending.ID})
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got := h.get(t, partial.ID); got.CODPaidMinor != 0 || got.DueMinor != 0 {
 		t.Fatalf("before the backfill the partial collection must show the old double count: cod paid %d due %d", got.CODPaidMinor, got.DueMinor)
 	}
 	sql, err := fs.ReadFile(sales.New().Migrations(), "migrations/0010_cod_paid_backfill.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !strings.Contains(string(sql), "SET LOCAL app.bypass_rls = 'on'") {
 		t.Error("the backfill must bypass RLS: production migrates as the table owner, and RLS is forced for it too")
 	}
 	tx, err := h.env.DB.Pool().Begin(ctx) // as the migration runner runs it: one transaction, simple protocol
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := tx.Exec(ctx, string(sql), pgx.QueryExecModeSimpleProtocol); err != nil {
 		_ = tx.Rollback(ctx)
 		t.Fatalf("0010: %v", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tx.Commit(ctx))
 	check("after 0010")
 	if snap, err := orders.GetOrder(ctx, h.env.Tenant, partial.ID); err != nil || snap.Totals.Due.Minor != 45000 {
 		t.Fatalf("snapshot after 0010: %v, due %d", err, snap.Totals.Due.Minor)
@@ -170,9 +161,7 @@ func dispatchedCODOrder(t *testing.T, h *harness, orders contracts.Orders, phone
 		Customer:        contracts.Customer{Name: "Nusrat Jahan", Phone: phone},
 		ShippingAddress: contracts.Address{Line1: "House 12, Road 7", District: "Dhaka"},
 		Lines:           []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1)}}, Submit: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "advance:" + uuid.NewString(),
 		Kind: contracts.OrderPaymentAdvance, Method: "bkash", Amount: money.BDT(12000), ReceivedAt: time.Now()}); err != nil {
 		t.Fatal(err)

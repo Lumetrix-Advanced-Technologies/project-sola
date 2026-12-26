@@ -94,24 +94,14 @@ func (store) setPassword(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash stri
 
 // membershipsOfUser lists every membership (all tenants) — platform tx only.
 func (store) membershipsOfUser(ctx context.Context, tx pgx.Tx, userID uuid.UUID) ([]tenantMembership, error) {
-	rows, err := tx.Query(ctx, `SELECT m.tenant_id, t.slug::text, t.name, t.status, m.roles, m.created_at, m.disabled_at,
+	return db.All(ctx, tx, func(row pgx.Row) (m tenantMembership, err error) {
+		err = row.Scan(&m.TenantID, &m.Slug, &m.Name, &m.TenantStatus, &m.Roles, &m.CreatedAt, &m.DisabledAt, &m.AcceptedTermsVersion,
+			&m.AcceptedTermsAt, &m.TwoStepRequiredSince)
+		return m, err
+	}, `SELECT m.tenant_id, t.slug::text, t.name, t.status, m.roles, m.created_at, m.disabled_at,
 			m.accepted_terms_version, m.accepted_terms_at, m.two_step_required_since
 		FROM identity.memberships m JOIN platform.tenants t ON t.id = m.tenant_id
 		WHERE m.user_id=$1 ORDER BY m.created_at, m.tenant_id`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []tenantMembership
-	for rows.Next() {
-		var m tenantMembership
-		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.TenantStatus, &m.Roles, &m.CreatedAt, &m.DisabledAt,
-			&m.AcceptedTermsVersion, &m.AcceptedTermsAt, &m.TwoStepRequiredSince); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
 }
 
 // acceptTerms records the terms version the person accepted for a workspace (sign-up, or the banner after a change).

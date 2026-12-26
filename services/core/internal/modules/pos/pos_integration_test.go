@@ -2,7 +2,6 @@ package pos_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // world is a workspace signed up through identity, with stock, sales, books, crm and pos registered for real.
@@ -49,19 +49,11 @@ type branch struct {
 func newWorld(t *testing.T, extra ...module.Module) *world {
 	t.Helper()
 	env := testkit.New(t, append([]module.Module{identity.New(), books.New(), stock.New(), crm.New(), sales.New(), pos.New()}, extra...)...)
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Counter Test Ltd.", "slug": "counter-test",
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Counter Test Ltd.", "slug": "counter-test",
 		"email": "owner@counter.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	w := &world{t: t, env: env, tid: sess.Tenant.ID, owner: sess.AccessToken, ctx: context.Background()}
-	if _, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	w := &world{t: t, env: env, tid: tid, owner: owner, ctx: context.Background()}
+	_, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	w.ctg = testkit.JSON[branch](t, w.call("POST", "/v1/stock/branches", w.owner, map[string]any{"code": "CTG", "name": "Chattogram Agrabad",
 		"address": map[string]any{"line1": "12 Agrabad C/A", "district": "Chattogram", "division": "Chattogram"}}, 201))
 	for _, b := range testkit.JSON[struct{ Data []branch }](t, w.call("GET", "/v1/stock/branches", w.owner, nil, 200)).Data {
@@ -87,21 +79,14 @@ func (w *world) call(method, path, token string, body any, want int) *httptest.R
 
 func (w *world) problem(method, path, token string, body any, want int, code string) {
 	w.t.Helper()
-	rec := w.env.Do(w.t, method, path, token, body)
-	if rec.Code != want || testkit.ProblemCode(rec) != code {
-		w.t.Fatalf("%s %s = %d %s, want %d %s", method, path, rec.Code, rec.Body.String(), want, code)
-	}
+	w.env.ExpectProblem(w.t, method, path, token, body, want, code)
 }
 
 // settle delivers the outbox and runs due jobs until nothing moves (books invoices from sales' events, stock books
 // the returns in).
 func (w *world) settle() {
 	w.t.Helper()
-	for i := 0; i < 20; i++ {
-		if w.env.Drain(w.t)+w.env.RunJobs(w.t) == 0 {
-			return
-		}
-	}
+	w.env.Settle(w.t, 20)
 }
 
 // product creates a stockable product (VAT as the workspace prices: inclusive) and receives n units into a warehouse.
@@ -121,9 +106,7 @@ func (w *world) product(sku string, priceMinor int64, n int64, warehouse uuid.UU
 func (w *world) available(pid, warehouse uuid.UUID) qty.Qty {
 	w.t.Helper()
 	q, err := ports.MustGet[contracts.Inventory](w.env.Deps.Ports).Available(w.ctx, w.tid, pid, &warehouse)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	return q
 }
 
@@ -139,9 +122,7 @@ func (w *world) balance(code string) int64 {
 func (w *world) order(id uuid.UUID) contracts.OrderSnapshot {
 	w.t.Helper()
 	o, err := ports.MustGet[contracts.Orders](w.env.Deps.Ports).GetOrder(w.ctx, w.tid, id)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	return o
 }
 
@@ -149,38 +130,13 @@ func (w *world) order(id uuid.UUID) contracts.OrderSnapshot {
 func (w *world) count(q string, args ...any) int {
 	w.t.Helper()
 	var n int
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error { return tx.QueryRow(w.ctx, q, args...).Scan(&n) }); err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error { return tx.QueryRow(w.ctx, q, args...).Scan(&n) }))
 	return n
 }
 
 func (w *world) outbox(typ string) []map[string]any {
 	w.t.Helper()
-	var out []map[string]any
-	err := w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(w.ctx, `SELECT data FROM platform.outbox WHERE tenant_id = $1 AND type = $2 ORDER BY created_at, id`, w.tid, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			var m map[string]any
-			if err := json.Unmarshal(b, &m); err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return out
+	return testkit.OutboxData(w.t, w.env.DB, w.tid, typ)
 }
 
 func (w *world) register(token string, b branch, code string, extra map[string]any) pos.Register {
@@ -366,12 +322,10 @@ func TestReceiptKeepsTheSellerItWasSoldUnder(t *testing.T) {
 	}
 
 	// a sale recorded before migration 0007 has no seller block: its receipt reads the branch at print time
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE pos.sales SET seller = NULL WHERE id = $1`, vat.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if rc := receipt(vat.ID); !rc.Mushak63 || rc.Seller.BIN != "000999888-0101" || rc.Seller.Branch != "Mirpur DOHS" {
 		t.Fatalf("a sale without a seller block prints %+v, want the branch as it is now", rc.Seller)
 	}
@@ -574,9 +528,8 @@ func TestCounterSaleWhileOrdersAreVerified(t *testing.T) {
 	reg := w.register(w.owner, w.main, "VER-1", nil)
 	w.open(w.owner, reg, 0)
 	for i, mode := range []string{"shield", "manual"} {
-		if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, "sales", map[string]any{"verification_mode": mode}, "test"); err != nil {
-			t.Fatal(err)
-		}
+		_, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, "sales", map[string]any{"verification_mode": mode}, "test")
+		must.NoErr(t, err)
 		sale := testkit.JSON[pos.Sale](t, w.call("POST", "/v1/pos/registers/"+reg.ID.String()+"/sales", w.owner, map[string]any{
 			"client_id": fmt.Sprintf("ver-%d", i), "customer": map[string]any{"name": "Rahim", "phone": "01711000077"},
 			"lines": []any{line(p, 1)}, "payments": []any{cash(50_000)}}, 201))

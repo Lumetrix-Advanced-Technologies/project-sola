@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A newer build's source keys survive a re-save by this build (rolling deploys), inside source.marketplace too;
@@ -14,18 +15,14 @@ func TestSourceKeepsUnknownKeys(t *testing.T) {
 	raw := `{"ad_id":"ad-1","future_attribution":{"campaign":"eid"},"marketplace":{"connection_id":"0193a1b2-0000-7000-8000-000000000001",` +
 		`"platform":"shopify","external_order_id":"gid://shopify/Order/1","platform_collected":true,"fulfilled_by_channel":false,"channel_fee_minor":111}}`
 	var s Source
-	if err := json.Unmarshal([]byte(raw), &s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(raw), &s))
 	if s.AdID != "ad-1" || s.Marketplace == nil || s.Marketplace.Platform != "shopify" || !s.Marketplace.PlatformCollected {
 		t.Fatalf("decoded %+v", s)
 	}
 	s.AdID = "" // a known field cleared by this build stays cleared
 	s.Marketplace.ExternalNumber = "#1001"
 	b, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var back map[string]any
 	_ = json.Unmarshal(b, &back)
 	mp, _ := back["marketplace"].(map[string]any)
@@ -42,9 +39,7 @@ func TestSourceKeepsUnknownKeys(t *testing.T) {
 	var o struct {
 		Source Source `json:"source"`
 	}
-	if err := json.Unmarshal([]byte(`{"source":`+raw+`}`), &o); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(`{"source":`+raw+`}`), &o))
 	if b, _ := json.Marshal(o); !strings.Contains(string(b), "future_attribution") || !strings.Contains(string(b), "channel_fee_minor") {
 		t.Fatalf("nested %s", b)
 	}
@@ -53,9 +48,7 @@ func TestSourceKeepsUnknownKeys(t *testing.T) {
 // The channel's tax is spread over the lines by amount and labelled with the effective rate.
 func TestAllocateChannelTax(t *testing.T) {
 	lines := []priceLineInput{{UnitPrice: 1000, Qty: qty.Int(2)}, {UnitPrice: 500, Qty: qty.Int(1), Discount: 100}}
-	if err := allocateChannelTax(lines, 240, false, "USD"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, allocateChannelTax(lines, 240, false, "USD"))
 	if *lines[0].TaxOverride+*lines[1].TaxOverride != 240 || *lines[0].TaxOverride != 200 || lines[0].TaxRateBP != 1000 || lines[1].TaxCode != ChannelTaxCode {
 		t.Fatalf("allocated %d %d bp %d", *lines[0].TaxOverride, *lines[1].TaxOverride, lines[0].TaxRateBP)
 	}
@@ -71,9 +64,7 @@ func TestAllocateChannelTax(t *testing.T) {
 	}
 	// exclusive tax on free items (the channel taxed the shipping): the first line carries it at 0 bp
 	free := []priceLineInput{{UnitPrice: 0, Qty: qty.Int(1)}, {UnitPrice: 300, Qty: qty.Int(1), Discount: 300}}
-	if err := allocateChannelTax(free, 75, false, "USD"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, allocateChannelTax(free, 75, false, "USD"))
 	if *free[0].TaxOverride != 75 || *free[1].TaxOverride != 0 || free[0].TaxRateBP != 0 || free[1].TaxCode != ChannelTaxCode {
 		t.Fatalf("free lines %d %d bp %d", *free[0].TaxOverride, *free[1].TaxOverride, free[0].TaxRateBP)
 	}

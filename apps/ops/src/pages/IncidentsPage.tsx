@@ -5,7 +5,7 @@ import { BookOpen, Plus } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type CreateIncidentInput, type Incident, type IncidentSeverity } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, DataTable, DateTime, Dialog, Field, Input, PageContainer, PageHeader, Select, TabList, Tabs, Textarea, Tooltip, buttonClass, type Column } from '@owletly/ui'
+import { Button, DataTable, DateTime, Field, FormDialog, Input, PageContainer, PageHeader, Select, TabList, Tabs, Textarea, Tooltip, buttonClass, type Column } from '@owletly/ui'
 import { ModuleName } from '../components/ModuleName'
 import { ProblemNotice } from '../components/QueryState'
 import { NO_PERMISSION, useCan } from '../lib/access'
@@ -152,7 +152,7 @@ function CreateIncidentDialog({ open, onClose, onCreated }: { open: boolean; onC
   })
   const fe = create.error instanceof ProblemError ? create.error.fieldErrors() : {}
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={() => {
         create.reset()
@@ -161,48 +161,38 @@ function CreateIncidentDialog({ open, onClose, onCreated }: { open: boolean; onC
       size="lg"
       title="Open an incident"
       description="It gets the next INC number and starts its timeline now. Use the severity matrix: impact on merchants right now, not how hard the fix is."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={create.isPending}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={create.isPending}
-            disabled={form.title.trim().length < 3}
-            onClick={() =>
-              create.mutate({
-                title: form.title.trim(),
-                severity: form.severity,
-                module_id: form.module_id || undefined,
-                tenant_id: form.tenant_id || undefined,
-                summary: form.summary?.trim() || undefined,
-              })
-            }
-          >
-            Open incident
-          </Button>
-        </>
+      onCancel={onClose}
+      form={false}
+      bodyClassName="grid gap-4 sm:grid-cols-2"
+      submitLabel="Open incident"
+      pending={create.isPending}
+      submitDisabled={form.title.trim().length < 3}
+      onSubmit={() =>
+        create.mutate({
+          title: form.title.trim(),
+          severity: form.severity,
+          module_id: form.module_id || undefined,
+          tenant_id: form.tenant_id || undefined,
+          summary: form.summary?.trim() || undefined,
+        })
       }
     >
-      <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => e.preventDefault()}>
-        <Field label="Title" required error={fe.title} className="sm:col-span-2" help="What merchants experience, in one line.">
-          <Input value={form.title} autoFocus maxLength={200} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} placeholder="Steadfast bookings failing for Dhaka tenants" />
-        </Field>
-        <Field label="Severity" required error={fe.severity}>
-          <Select value={form.severity} onChange={(e) => setForm((f) => ({ ...f, severity: e.target.value as IncidentSeverity }))} options={Object.entries(SEVERITY).map(([k, s]) => ({ value: k, label: `${s.label}: ${s.meaning}` }))} />
-        </Field>
-        <Field label="Module" error={fe.module_id}>
-          <Select value={form.module_id ?? ''} onChange={(e) => setForm((f) => ({ ...f, module_id: e.target.value }))} options={[{ value: '', label: 'Platform-wide' }, ...(modules.data?.data ?? []).map((m) => ({ value: m.manifest.id, label: m.manifest.name }))]} />
-        </Field>
-        <Field label="Affected tenant" error={fe.tenant_id} className="sm:col-span-2" help="Leave on all tenants unless only one business is affected.">
-          <Select value={form.tenant_id ?? ''} onChange={(e) => setForm((f) => ({ ...f, tenant_id: e.target.value || null }))} options={[{ value: '', label: 'All tenants' }, ...tenants.map((t) => ({ value: t.id, label: `${t.name} (${t.slug})` }))]} />
-        </Field>
-        <Field label="Summary" error={fe.summary} className="sm:col-span-2" help="What is affected and what is not. No customer data.">
-          <Textarea rows={3} value={form.summary ?? ''} onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))} />
-        </Field>
-        {create.error ? <ProblemNotice error={create.error} compact className="sm:col-span-2" shownOnFields={['title', 'severity', 'module_id', 'tenant_id', 'summary']} /> : null}
-      </form>
-    </Dialog>
+      <Field label="Title" required error={fe.title} className="sm:col-span-2" help="What merchants experience, in one line.">
+        <Input value={form.title} autoFocus maxLength={200} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} placeholder="Steadfast bookings failing for Dhaka tenants" />
+      </Field>
+      <Field label="Severity" required error={fe.severity}>
+        <Select value={form.severity} onChange={(e) => setForm((f) => ({ ...f, severity: e.target.value as IncidentSeverity }))} options={Object.entries(SEVERITY).map(([k, s]) => ({ value: k, label: `${s.label}: ${s.meaning}` }))} />
+      </Field>
+      <Field label="Module" error={fe.module_id}>
+        <Select value={form.module_id ?? ''} onChange={(e) => setForm((f) => ({ ...f, module_id: e.target.value }))} options={[{ value: '', label: 'Platform-wide' }, ...(modules.data?.data ?? []).map((m) => ({ value: m.manifest.id, label: m.manifest.name }))]} />
+      </Field>
+      <Field label="Affected tenant" error={fe.tenant_id} className="sm:col-span-2" help="Leave on all tenants unless only one business is affected.">
+        <Select value={form.tenant_id ?? ''} onChange={(e) => setForm((f) => ({ ...f, tenant_id: e.target.value || null }))} options={[{ value: '', label: 'All tenants' }, ...tenants.map((t) => ({ value: t.id, label: `${t.name} (${t.slug})` }))]} />
+      </Field>
+      <Field label="Summary" error={fe.summary} className="sm:col-span-2" help="What is affected and what is not. No customer data.">
+        <Textarea rows={3} value={form.summary ?? ''} onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))} />
+      </Field>
+      {create.error ? <ProblemNotice error={create.error} compact className="sm:col-span-2" shownOnFields={['title', 'severity', 'module_id', 'tenant_id', 'summary']} /> : null}
+    </FormDialog>
   )
 }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, me, renderAt, type Handler } from '../modules/payments/test/harness'
+import { fakeApi, me, renderAt, type Handler } from '../test/harness'
 import { OwnerTwoStepBanner, OwnerTwoStepGate, TermsBanner } from './PolicyBanners'
 
 // The identity policies above every page (beta E3, E4): the terms banner after a version change, the owner two-step

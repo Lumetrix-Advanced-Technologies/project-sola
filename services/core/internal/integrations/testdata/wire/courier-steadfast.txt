@@ -1,0 +1,363 @@
+# courier-steadfast: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## CreateParcel
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 200 {"status":200,"message":"Consignment has been created successfully.","consignment":{"consignment_id":1424107,"invoice":"SO-2026-000042","tracking_code":"15BAEB8A","status":"in_review","created_at":"2026-12-20T09:30:00.000000Z"}}
+= {"provider":"steadfast","merchant_ref":"SO-2026-000042","tracking_id":"15BAEB8A","consignment_id":"1424107","status":"pending","fee_minor":0,"return_fee_minor":0,"currency":"BDT","created_at":"2026-12-20T09:30:00Z"}
+
+## CreateParcel refused in the body
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 200 {"status":400,"message":"The invoice has already been taken."}
+! courier_rejected: steadfast: The invoice has already been taken.
+!   problem 422 courier_rejected "steadfast: The invoice has already been taken." meta null
+
+## Track
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200 {"status":200,"delivery_status":"delivered_approval_pending"}
+= {"tracking_id":"15BAEB8A","status":"delivered","updated_at":"2026-12-20T09:30:00Z","events":[{"status":"delivered","at":"2026-12-20T09:30:00Z","note":"delivered_approval_pending"}]}
+
+## CancelParcel
+! courier: operation not supported by this provider
+
+## CustomerHistory
+> GET https://steadfast.wire/<masked>/fraud_check/01712345678
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200 {"total_parcels":12,"total_delivered":9,"total_cancelled":3}
+= {"provider":"steadfast","phone":"+8801712345678","total":12,"delivered":9,"returned":3,"cancelled":0,"fetched_at":"2026-12-20T09:30:00Z"}
+
+## CustomerHistory unsupported
+> GET https://steadfast.wire/<masked>/fraud_check/01712345678
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 404 {}
+! courier: operation not supported by this provider
+
+## GET answered Bad Request
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 400 {"message":"invalid recipient phone","errors":{"phone":["bad"]}}
+! courier_rejected: steadfast rejected the request (HTTP 400): invalid recipient phone
+!   problem 422 courier_rejected "steadfast rejected the request (HTTP 400): invalid recipient phone" meta null
+
+## GET answered Unauthorized
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 401 {"message":"Unauthenticated."}
+! integration_not_configured: integration steadfast is not configured: credentials rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration steadfast is not configured: credentials rejected (HTTP 401)" meta null
+
+## GET answered Forbidden
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 403 {"message":"forbidden"}
+! integration_not_configured: integration steadfast is not configured: credentials rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration steadfast is not configured: credentials rejected (HTTP 403)" meta null
+
+## GET answered Not Found
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 404 {"message":"not found"}
+! not_found: steadfast resource not found
+!   problem 404 not_found "steadfast resource not found" meta null
+
+## GET answered Conflict
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 409 {"error":"duplicate"}
+! courier_rejected: steadfast rejected the request (HTTP 409): duplicate
+!   problem 422 courier_rejected "steadfast rejected the request (HTTP 409): duplicate" meta null
+
+## GET answered Unprocessable Entity
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 422 {"code":"quiet_hours","retry_at":"2026-12-20T15:00:00Z"}
+! courier_rejected: steadfast rejected the request (HTTP 422): no detail
+!   problem 422 courier_rejected "steadfast rejected the request (HTTP 422): no detail" meta null
+
+## GET answered Too Many Requests
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 429 {"message":"slow down"}
+! steadfast: integration unavailable: HTTP 429
+!   unavailable (retryable)
+
+## GET answered Internal Server Error
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 500 {"message":"boom"}
+! steadfast: integration unavailable: HTTP 500
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## GET answered Service Unavailable
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 503 
+! steadfast: integration unavailable: HTTP 503
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## GET answered OK
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200 not json
+! steadfast: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## GET transport error
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+<   transport error: connection reset by peer
+! steadfast: integration unavailable: Get "https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A": connection reset by peer
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## POST answered Bad Request
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 400 {"message":"invalid recipient phone","errors":{"phone":["bad"]}}
+! courier_rejected: steadfast rejected the request (HTTP 400): invalid recipient phone
+!   problem 422 courier_rejected "steadfast rejected the request (HTTP 400): invalid recipient phone" meta null
+
+## POST answered Unauthorized
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 401 {"message":"Unauthenticated."}
+! integration_not_configured: integration steadfast is not configured: credentials rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration steadfast is not configured: credentials rejected (HTTP 401)" meta null
+
+## POST answered Forbidden
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 403 {"message":"forbidden"}
+! integration_not_configured: integration steadfast is not configured: credentials rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration steadfast is not configured: credentials rejected (HTTP 403)" meta null
+
+## POST answered Not Found
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 404 {"message":"not found"}
+! not_found: steadfast resource not found
+!   problem 404 not_found "steadfast resource not found" meta null
+
+## POST answered Conflict
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 409 {"error":"duplicate"}
+! courier_rejected: steadfast rejected the request (HTTP 409): duplicate
+!   problem 422 courier_rejected "steadfast rejected the request (HTTP 409): duplicate" meta null
+
+## POST answered Unprocessable Entity
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 422 {"code":"quiet_hours","retry_at":"2026-12-20T15:00:00Z"}
+! courier_rejected: steadfast rejected the request (HTTP 422): no detail
+!   problem 422 courier_rejected "steadfast rejected the request (HTTP 422): no detail" meta null
+
+## POST answered Too Many Requests
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 429 {"message":"slow down"}
+! steadfast: integration unavailable: HTTP 429
+!   unavailable (retryable)
+
+## POST answered Internal Server Error
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 500 {"message":"boom"}
+! steadfast: integration unavailable: HTTP 500
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## POST answered Service Unavailable
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 503 
+! steadfast: integration unavailable: HTTP 503
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## POST answered OK
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 200 not json
+! steadfast: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## POST transport error
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+<   transport error: connection reset by peer
+! steadfast: integration unavailable: Post "https://steadfast.wire/<masked>/create_order": connection reset by peer
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## CreateParcel answer cut off before its body
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 200  …(the connection drops)
+! steadfast: integration unavailable: the answer was cut off: unexpected EOF
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## CreateParcel answered with an empty body
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 200 
+! steadfast: integration unavailable: the answer was empty
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## Track answer cut off before its body
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200  …(the connection drops)
+! steadfast: integration unavailable: the answer was cut off: unexpected EOF
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## Track answer cut off part way
+> GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200 {"status":200,"delivery_st …(the connection drops)
+! steadfast: integration unavailable: the answer was cut off: unexpected EOF
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## FindParcel
+> GET https://steadfast.wire/<masked>/status_by_invoice/SO-2026-000042
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200 {"status":200,"delivery_status":"in_review"}
+= {"provider":"steadfast","merchant_ref":"SO-2026-000042","tracking_id":"","consignment_id":"","status":"pending","fee_minor":0,"return_fee_minor":0,"currency":"BDT","created_at":"0001-01-01T00:00:00Z"}
+
+## FindParcel of an invoice never booked
+> GET https://steadfast.wire/<masked>/status_by_invoice/SO-2026-000042
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 404 {"status":404,"message":"Consignment not found"}
+! courier: no parcel under this merchant ref
+
+## FindParcel of an invoice never booked (in the body)
+> GET https://steadfast.wire/<masked>/status_by_invoice/SO-2026-000042
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200 {"status":404,"message":"Consignment not found"}
+! courier: no parcel under this merchant ref
+
+## FindParcel during an outage
+> GET https://steadfast.wire/<masked>/status_by_invoice/SO-2026-000042
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 500 {"message":"boom"}
+! steadfast: integration unavailable: HTTP 500
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## ParseStatusWebhook
+= {"tracking_id":"1424107","merchant_ref":"SO-2026-000042","status":"delivered","at":"2026-12-21T10:00:00Z","cod_collected_minor":138050}
+
+## ParseStatusWebhook bad token
+! unauthorized: invalid steadfast webhook token
+!   problem 401 unauthorized "invalid steadfast webhook token" meta null

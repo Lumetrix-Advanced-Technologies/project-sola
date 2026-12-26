@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestDunningSuspendsAndAPaymentReactivates(t *testing.T) {
@@ -67,9 +68,7 @@ func TestDunningSuspendsAndAPaymentReactivates(t *testing.T) {
 	}
 	// suspension never touches identity / ops / billing enablement: it is a tenant status, not module switches
 	mods, err := h.env.Deps.Platform.Tenancy.Modules(h.ctx, tid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if !mods[ModuleID] {
 		t.Fatalf("modules after suspension %v", mods)
 	}
@@ -105,9 +104,7 @@ func TestDunningSuspendsAndAPaymentReactivates(t *testing.T) {
 func (h *harness) cfg() Settings {
 	h.t.Helper()
 	c, err := h.s.settings(h.ctx)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return c
 }
 
@@ -136,14 +133,12 @@ func TestSuspensionFlagOffStopsAtGraceAndOperatorSuspensionIsKept(t *testing.T) 
 
 	// an operator suspension (not billing's) is never lifted by a payment
 	st := tenancy.StatusSuspended
-	if _, _, err := h.env.Deps.Platform.Tenancy.UpdateTenant(h.ctx, tid, tenancy.TenantPatch{Status: &st}); err != nil {
-		t.Fatal(err)
-	}
+	_, _, err := h.env.Deps.Platform.Tenancy.UpdateTenant(h.ctx, tid, tenancy.TenantPatch{Status: &st})
+	must.NoErr(t, err)
 	open := h.invoices(tid)[0]
-	if _, err := h.mod.RunAction(h.ctx, module.ActionCall{Key: ActionMarkInvoicePaid, TenantID: &tid,
-		Input: []byte(`{"invoice_id":"` + open.ID.String() + `","reference":"BKTRX123"}`)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.mod.RunAction(h.ctx, module.ActionCall{Key: ActionMarkInvoicePaid, TenantID: &tid,
+		Input: []byte(`{"invoice_id":"` + open.ID.String() + `","reference":"BKTRX123"}`)})
+	must.NoErr(t, err)
 	if h.tenantRow(tid).Status != tenancy.StatusSuspended {
 		t.Fatal("billing lifted an operator suspension")
 	}
@@ -187,8 +182,7 @@ func TestTrialEndsOnTheFreePlanAndRenewalsHonourScheduledChanges(t *testing.T) {
 	h.activate(tid, "closer")
 	owner := h.token(tid)
 	rec := h.do("POST", "/v1/billing/subscription/change-plan", owner, map[string]any{"plan_code": "scale"})
-	testkit.Status(t, rec, 200)
-	if r := testkit.JSON[CheckoutResult](t, rec); !r.Scheduled || r.Subscription.PendingPlan != "scale" || r.NextAction.Type != NextNone ||
+	if r := testkit.StatusJSON[CheckoutResult](t, rec, 200); !r.Scheduled || r.Subscription.PendingPlan != "scale" || r.NextAction.Type != NextNone ||
 		r.Subscription.NextInvoice == nil || r.Subscription.NextInvoice.Amount.Minor != 1_499_000 {
 		t.Fatalf("scheduled change %+v", r)
 	}
@@ -202,8 +196,7 @@ func TestTrialEndsOnTheFreePlanAndRenewalsHonourScheduledChanges(t *testing.T) {
 	}
 	// cancel at period end → the plan ends on the free plan (status cancelled), nothing is invoiced
 	payRec := h.do("POST", "/v1/billing/invoices/"+invs[0].ID.String()+"/pay", h.token(tid), nil)
-	testkit.Status(t, payRec, 200)
-	h.complete(payment.NameBkash, testkit.JSON[PayResult](t, payRec).NextAction.URL, payment.OutcomeApprove)
+	h.complete(payment.NameBkash, testkit.StatusJSON[PayResult](t, payRec, 200).NextAction.URL, payment.OutcomeApprove)
 	owner = h.token(tid) // the clock moved a month: a fresh token
 	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
 	if !h.sub(tid).CancelAtPeriodEnd {

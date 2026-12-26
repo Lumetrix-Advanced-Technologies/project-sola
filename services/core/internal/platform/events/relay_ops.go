@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // --- ops ------------------------------------------------------------------------
@@ -104,24 +105,13 @@ func (r *Relay) DeadLetters(ctx context.Context, consumer string, limit int) ([]
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	var out []DeadLetter
-	err := r.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT consumer, event_id, tenant_id, event_type, attempts, coalesce(last_error,''), processed_at
+	return db.PlatformRead(ctx, r.db, func(tx pgx.Tx) ([]DeadLetter, error) {
+		return db.All(ctx, tx, func(row pgx.Row) (d DeadLetter, err error) {
+			err = row.Scan(&d.Consumer, &d.EventID, &d.TenantID, &d.EventType, &d.Attempts, &d.LastError, &d.At)
+			return d, err
+		}, `SELECT consumer, event_id, tenant_id, event_type, attempts, coalesce(last_error,''), processed_at
 			FROM platform.inbox WHERE status='dead' AND ($1 = '' OR consumer = $1) ORDER BY processed_at DESC LIMIT $2`, consumer, limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var d DeadLetter
-			if err := rows.Scan(&d.Consumer, &d.EventID, &d.TenantID, &d.EventType, &d.Attempts, &d.LastError, &d.At); err != nil {
-				return err
-			}
-			out = append(out, d)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // Replay re-delivers dead letters. With eventID == uuid.Nil every dead letter

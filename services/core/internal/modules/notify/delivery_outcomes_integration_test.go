@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Review 2026-12-08: the NotifyDeliveryFailing alert read notify_messages_total, a counter of the process that sends —
@@ -22,38 +23,28 @@ func TestDeliveryOutcomesForMonitoring(t *testing.T) {
 		Data: map[string]string{"title": "T", "body": "B"}})
 	h.env.RunJobs(t, JobDeliver)
 	first := h.messages()[0]
-	if err := s.applyBounce(h.ctx, messaging.BounceReport{Kind: messaging.BounceHard, Recipient: "ghost@example.com", Status: "5.1.1",
-		Diagnostic: "user unknown", MessageRef: first.ID.String()}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.applyBounce(h.ctx, messaging.BounceReport{Kind: messaging.BounceHard, Recipient: "ghost@example.com", Status: "5.1.1",
+		Diagnostic: "user unknown", MessageRef: first.ID.String()}))
 	// a message nobody delivers (the delivery job does not run): queued long after it was due
 	_, _ = n.Notify(h.ctx, uuid.Nil, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "late@example.com",
 		Data: map[string]string{"title": "T2", "body": "B"}, DedupeKey: "late"})
 	// the test clock is in the past: the bounce happened "now" as far as the database's window is concerned
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(h.ctx, `UPDATE notify.messages SET updated_at = now() WHERE id = $1`, first.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	got := map[string]int64{}
 	rows, err := h.env.DB.Pool().Query(h.ctx, `SELECT channel, status, messages FROM notify.delivery_outcomes('1 hour')`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for rows.Next() {
 		var ch, st string
 		var c int64
-		if err := rows.Scan(&ch, &st, &c); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, rows.Scan(&ch, &st, &c))
 		got[ch+"/"+st] = c
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, rows.Err())
 	if got["email/bounced"] != 1 || got["email/stuck"] != 1 {
 		t.Fatalf("delivery outcomes %v", got)
 	}

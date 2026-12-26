@@ -587,25 +587,7 @@ func (s *service) UpdateSettings(ctx context.Context, tenantID uuid.UUID, patch 
 		}
 	}
 	// masked placeholders keep the stored secret of this layer (or drop the key so the lower layer shows)
-	if creds, ok := patch["credentials"].(map[string]any); ok {
-		old, _ := layer["credentials"].(map[string]any)
-		for prov, kv := range creds {
-			m2, ok := kv.(map[string]any)
-			if !ok {
-				continue
-			}
-			oldProv, _ := old[prov].(map[string]any)
-			for k, v := range m2 {
-				if sv, ok := v.(string); ok && strings.HasPrefix(sv, "•") {
-					if ov, ok := oldProv[k]; ok {
-						m2[k] = ov
-					} else {
-						delete(m2, k)
-					}
-				}
-			}
-		}
-	}
+	settings.KeepMasked(patch, layer, "credentials")
 	next := settings.DeepMerge(layer, patch)
 	// the effective document after the write: defaults ⊕ global ⊕ next
 	eff, err := s.d.Settings.Effective(ctx, uuid.Nil, ModuleID)

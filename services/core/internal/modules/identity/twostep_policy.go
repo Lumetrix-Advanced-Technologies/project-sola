@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
 
@@ -116,12 +117,7 @@ func (s *service) ownerTwoStepEnforced(ctx context.Context, tenantID uuid.UUID, 
 // ownerTwoStepRequiredAnywhere reports whether the person owns a usable workspace whose policy requires two-step
 // login (then they cannot switch it off themselves).
 func (s *service) ownerTwoStepRequiredAnywhere(ctx context.Context, userID uuid.UUID) (bool, error) {
-	var mems []tenantMembership
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		mems, err = s.st.membershipsOfUser(ctx, tx, userID)
-		return err
-	})
+	mems, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]tenantMembership, error) { return s.st.membershipsOfUser(ctx, tx, userID) })
 	if err != nil {
 		return false, err
 	}

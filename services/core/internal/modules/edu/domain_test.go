@@ -14,13 +14,12 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifest(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(m))
 	if m.ID != "edu" || m.Product != "edu" || m.Color != "#1D85C4" || m.Tier != module.TierSuite || !strings.HasPrefix(m.Name, "owlEDU") {
 		t.Fatalf("manifest identity %+v", m)
 	}
@@ -189,9 +188,7 @@ func TestGradeQuiz(t *testing.T) {
 
 func TestPublicQuizHidesAnswers(t *testing.T) {
 	raw, err := json.Marshal(publicQuiz(quizFixture()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s := string(raw)
 	if strings.Contains(s, `"answer"`) || strings.Contains(s, "explain") || strings.Contains(s, "because") || !strings.Contains(s, `"prompt_bn"`) {
 		t.Fatalf("public quiz leaks or loses fields: %s", s)

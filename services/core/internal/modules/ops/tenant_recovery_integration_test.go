@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/modules/ops"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0133: tenant creation commits the tenant, then identity creates the owner in its own transaction, then ops
@@ -40,9 +41,7 @@ func (h *harness) tenantIDBySlug(t *testing.T, slug string) (uuid.UUID, bool) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, false
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return id, true
 }
 
@@ -96,9 +95,7 @@ func TestTenantCreationRecoversAfterCrash(t *testing.T) {
 	var rec map[string]any
 	for _, r := range h.auditRows(t, "ops.tenant.created") {
 		if r.ResourceID == id.String() {
-			if err := json.Unmarshal(r.After, &rec); err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, json.Unmarshal(r.After, &rec))
 			if r.Actor.Type != "system" || r.Actor.ID != ops.JobFinishTenantCreation {
 				t.Fatalf("recovered audit actor = %+v", r.Actor)
 			}

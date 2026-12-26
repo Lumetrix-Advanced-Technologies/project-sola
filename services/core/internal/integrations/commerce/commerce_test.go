@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var epoch = time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC)
@@ -32,40 +32,30 @@ func newSim(t *testing.T) (*Simulator, *clock.Fixed) {
 func connectSim(t *testing.T, s *Simulator, platform string) (Grant, Provider) {
 	t.Helper()
 	auth, err := s.Authorizer(platform)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	state, _ := NewState()
 	verifier, challenge, _ := NewPKCE()
 	redirect := "http://localhost:5173/public/v1/connect/oauth/callback"
 	u, err := auth.AuthorizeURL(AuthRequest{State: state, RedirectURI: redirect, CodeChallenge: challenge, Currency: "bdt"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pu, _ := url.Parse(u)
 	if pu.Path != ConsentPath || pu.Host != "localhost:5173" {
 		t.Fatalf("consent url %s", u)
 	}
 	view, err := s.ConsentPage(pu.Query(), "http://localhost:5173")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var sb strings.Builder
 	if err := RenderConsent(&sb, view, ConsentPath); err != nil || !strings.Contains(sb.String(), "TEST MODE") {
 		t.Fatalf("render: %v", err)
 	}
 	next, err := s.Approve(ConsentDecision{View: view, Allow: true, ShopName: "Dhaka Threads <script>"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	nu, _ := url.Parse(next)
 	if nu.Query().Get("state") != state || nu.Query().Get("code") == "" {
 		t.Fatalf("callback %s", next)
 	}
 	g, err := auth.Exchange(context.Background(), Callback{Code: nu.Query().Get("code"), State: state, Verifier: verifier, RedirectURI: redirect})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if g.AccessToken == "" || g.AccountID == "" || !strings.HasPrefix(g.AccountID, platform+"-bdt-") {
 		t.Fatalf("grant %+v", g)
 	}
@@ -74,9 +64,7 @@ func connectSim(t *testing.T, s *Simulator, platform string) (Grant, Provider) {
 		t.Fatalf("code reuse: %v", err)
 	}
 	p, err := s.Provider(platform, Config{Grant: g})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return g, p
 }
 
@@ -122,9 +110,7 @@ func TestSimulatorConsentDenyAndValidation(t *testing.T) {
 	}
 	q.Set("state", "abcdefghijklmnopqrst")
 	v, err := s.ConsentPage(q, "http://localhost:5173")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	next, _ := s.Approve(ConsentDecision{View: v, Allow: false})
 	if u, _ := url.Parse(next); u.Query().Get("error") != "access_denied" || u.Query().Get("code") != "" {
 		t.Fatalf("deny %s", next)
@@ -139,9 +125,7 @@ func TestSimulatorPKCEMismatchAndTokenExpiryRefresh(t *testing.T) {
 	u, _ := auth.AuthorizeURL(AuthRequest{State: "abcdefghijklmnopqrst", RedirectURI: redirect, CodeChallenge: challenge})
 	pu, _ := url.Parse(u)
 	v, err := s.ConsentPage(pu.Query(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	next, _ := s.Approve(ConsentDecision{View: v, Allow: true})
 	nu, _ := url.Parse(next)
 	if _, err := auth.Exchange(context.Background(), Callback{Code: nu.Query().Get("code"), Verifier: "wrong-verifier", RedirectURI: redirect}); !apperr.HasCode(err, "channel_unauthorized") {
@@ -167,9 +151,8 @@ func TestSimulatorPKCEMismatchAndTokenExpiryRefresh(t *testing.T) {
 		t.Fatalf("refresh %v", err)
 	}
 	p2, _ := s.Provider(PlatformWhop, Config{Grant: g2})
-	if _, err := p2.ListOrders(context.Background(), OrderQuery{}); err != nil {
-		t.Fatalf("after refresh: %v", err)
-	}
+	_, err = p2.ListOrders(context.Background(), OrderQuery{})
+	must.NoErr(t, err, "after refresh")
 	if _, err := auth.Refresh(context.Background(), Grant{RefreshToken: "simrt.whop.x.forged"}); err == nil {
 		t.Fatal("forged refresh token accepted")
 	}
@@ -228,9 +211,7 @@ func TestSimulatorCatalogInventoryOrdersFulfillmentPayout(t *testing.T) {
 	if n, _ := ctl.ChannelAvailable(vid); n != 7 {
 		t.Fatalf("available %d", n)
 	}
-	if err := p.SetListingStatus(ctx, l.ExternalID, ListingPaused); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetListingStatus(ctx, l.ExternalID, ListingPaused))
 	if st, _ := ctl.ListingStatus(l.ExternalID); st != ListingPaused {
 		t.Fatal("paused")
 	}
@@ -306,9 +287,7 @@ func TestSimulatorCatalogInventoryOrdersFulfillmentPayout(t *testing.T) {
 		t.Fatalf("injected: %v", err)
 	}
 	// uninstall: webhook + tokens stop working
-	if err := ctl.Uninstall(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, ctl.Uninstall(ctx))
 	if _, err := p.Account(ctx); !apperr.HasCode(err, "channel_unauthorized") {
 		t.Fatalf("after uninstall: %v", err)
 	}
@@ -335,9 +314,7 @@ func TestSimulatorAutoOrdersAndRehydration(t *testing.T) {
 	// a new process (empty memory) rehydrates the account from the token with the same seeded catalog
 	s2 := NewSimulator(ikit.Config{Clock: clk, WebhookSecret: "test-link-secret-0123456789abcdef"}, SimOptions{})
 	p2, err := s2.Provider(PlatformShopify, Config{Grant: g})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a1, _ := p.ListListings(ctx, ListingQuery{})
 	a2, err := p2.ListListings(ctx, ListingQuery{})
 	if err != nil || len(a2.Items) != len(a1.Items) || a2.Items[0].Variants[0].ExternalID != a1.Items[0].Variants[0].ExternalID {
@@ -398,9 +375,8 @@ func TestWebhookVerification(t *testing.T) {
 	if _, err := s.VerifyWebhook(WebhookRequest{Body: body, Header: h, Now: clk.Now().Add(10 * time.Minute)}); !errors.Is(err, ErrSignatureExpired) {
 		t.Fatalf("replay window: %v", err)
 	}
-	if _, err := s.VerifyWebhook(WebhookRequest{Body: body, Header: h, Now: clk.Now().Add(10 * time.Minute), Tolerance: time.Hour}); err != nil {
-		t.Fatalf("custom window: %v", err)
-	}
+	_, err = s.VerifyWebhook(WebhookRequest{Body: body, Header: h, Now: clk.Now().Add(10 * time.Minute), Tolerance: time.Hour})
+	must.NoErr(t, err, "custom window")
 	if _, err := s.VerifyWebhook(WebhookRequest{Body: body, Header: http.Header{}, Now: clk.Now()}); !errors.Is(err, ErrInvalidSignature) {
 		t.Fatal("missing signature")
 	}
@@ -418,7 +394,7 @@ func TestWebhookVerification(t *testing.T) {
 func TestOAuth2Helper(t *testing.T) {
 	var lastForm url.Values
 	var lastAuth string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		lastForm, lastAuth = r.PostForm, r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
@@ -446,9 +422,7 @@ func TestOAuth2Helper(t *testing.T) {
 		t.Fatal("pkce")
 	}
 	u, err := o.AuthorizeURL(AuthRequest{State: "st", RedirectURI: "https://app.test/cb", CodeChallenge: challenge})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pu, _ := url.Parse(u)
 	q := pu.Query()
 	if q.Get("x") != "1" || q.Get("client_id") != "cid" || q.Get("scope") != "a b" || q.Get("code_challenge_method") != "S256" ||
@@ -483,9 +457,8 @@ func TestOAuth2Helper(t *testing.T) {
 	}
 	// basic auth style
 	o.AuthStyle, o.PKCE = AuthStyleBasic, false
-	if _, err := o.Exchange(context.Background(), "good", "", "https://app.test/cb"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = o.Exchange(context.Background(), "good", "", "https://app.test/cb")
+	must.NoErr(t, err)
 	if lastForm.Get("client_secret") != "" || !strings.HasPrefix(lastAuth, "Basic ") {
 		t.Fatalf("basic auth %q %v", lastAuth, lastForm)
 	}
@@ -521,11 +494,10 @@ func TestRateLimitHints(t *testing.T) {
 	if d, ok := RetryAfterOf(c.Throttled("shopify")); !ok || d != 1200*time.Millisecond {
 		t.Fatal("throttled")
 	}
-	resp := &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"4"}}}
-	if rl := FromResponse("x", resp, now); rl == nil || rl.RetryAfter != 4*time.Second {
+	if rl := rateLimited("x", 429, http.Header{"Retry-After": {"4"}}, now); rl == nil || rl.RetryAfter != 4*time.Second {
 		t.Fatal("from response")
 	}
-	if FromResponse("x", &http.Response{StatusCode: 500, Header: http.Header{}}, now) != nil {
+	if rateLimited("x", 500, http.Header{}, now) != nil {
 		t.Fatal("500 is not a rate limit")
 	}
 }
@@ -554,9 +526,8 @@ func TestSSRFGuard(t *testing.T) {
 	if err != nil || u.String() != "https://shop.example.com/store" {
 		t.Fatalf("%v %v", u, err)
 	}
-	if _, err := ValidateMerchantURL(ctx, "https://v6.example.com", pol); err != nil {
-		t.Fatalf("public v6: %v", err)
-	}
+	_, err = ValidateMerchantURL(ctx, "https://v6.example.com", pol)
+	must.NoErr(t, err, "public v6")
 	for _, bad := range []string{"http://shop.example.com", "ftp://shop.example.com", "https://user:pw@shop.example.com",
 		"https://localhost", "https://127.0.0.1", "https://10.1.2.3", "https://192.168.1.1", "https://[::1]", "https://rebind.example",
 		"https://meta.example.com", "https://v6lo.example.com", "https://mapped.example.com", "https://intranet", "https://db.internal",
@@ -566,17 +537,14 @@ func TestSSRFGuard(t *testing.T) {
 		}
 	}
 	// simulator / development exception
-	if _, err := ValidateMerchantURL(ctx, "http://localhost:8081/shop", URLPolicy{AllowInsecure: true}); err != nil {
-		t.Fatalf("dev exception: %v", err)
-	}
+	_, err = ValidateMerchantURL(ctx, "http://localhost:8081/shop", URLPolicy{AllowInsecure: true})
+	must.NoErr(t, err, "dev exception")
 	// dial-time guard
 	d := SafeDialer(false)
 	if err := d.Control("tcp", "127.0.0.1:443", nil); err == nil {
 		t.Fatal("dial loopback")
 	}
-	if err := d.Control("tcp", "93.184.216.34:443", nil); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, d.Control("tcp", "93.184.216.34:443", nil))
 	// IPv6 forms that embed an IPv4 address are judged by that address (2026-12-05 review: NAT64 / 6to4 reached
 	// 169.254.169.254 and 10/8 through a NAT64 gateway); Teredo is never public
 	for _, s := range []string{"64:ff9b::a9fe:a9fe", "64:ff9b::a00:5", "64:ff9b::7f00:1", "2002:a9fe:a9fe::1", "2002:a00:1::1",
@@ -596,7 +564,7 @@ func TestSSRFGuard(t *testing.T) {
 	if SafeDialer(true).Control != nil {
 		t.Fatal("dev dialer has no guard")
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	srv := wireServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	defer srv.Close()
 	if _, err := SafeHTTPClient(time.Second, false).Get(srv.URL); err == nil {
 		t.Fatal("the safe client reached a loopback server")
@@ -615,17 +583,13 @@ func TestValidators(t *testing.T) {
 		t.Fatal("net mismatch accepted")
 	}
 	p.Net = money.BDT(850)
-	if err := p.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.Validate())
 	p.Fees = money.New(100, "USD")
 	if p.Validate() == nil {
 		t.Fatal("currency mismatch accepted")
 	}
 	o := ExternalOrder{ExternalID: "o", Lines: []ExternalLine{{ExternalVariantID: "v", Quantity: 1, UnitPrice: money.BDT(100)}}, Total: money.BDT(150), Shipping: money.BDT(50)}
-	if err := o.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Validate())
 	o.Total = money.BDT(999)
 	if o.Validate() == nil {
 		t.Fatal("total mismatch accepted")

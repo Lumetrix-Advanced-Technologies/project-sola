@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -25,9 +26,7 @@ func setup(t *testing.T) (*jobs.Queue, *testkit.Env) {
 func get(t *testing.T, q *jobs.Queue, id uuid.UUID) jobs.Job {
 	t.Helper()
 	j, err := q.Get(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return j
 }
 
@@ -41,9 +40,7 @@ func TestJobRetryBackoffAndDead(t *testing.T) {
 	}, jobs.WithMaxAttempts(3))
 
 	id, err := q.Enqueue(ctx, jobs.Job{Kind: "test.flaky", Payload: jobs.MustJSON(map[string]int{"n": 1})})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	env.RunJobs(t)
 	j := get(t, q, id)
 	if j.Status != jobs.StatusFailed || j.Attempts != 1 || j.LastError != "boom" {
@@ -84,9 +81,7 @@ func TestJobRetryBackoffAndDead(t *testing.T) {
 	}
 
 	stats, err := q.Stats(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if stats.ByStatus[jobs.StatusFailed] != 1 {
 		t.Fatalf("stats = %+v", stats.ByStatus)
 	}
@@ -134,9 +129,7 @@ func TestJobPermanentRetryAfterUniqueAndPeriodic(t *testing.T) {
 	}
 
 	// Every: one occurrence now, the next one interval later.
-	if err := q.EnsureSchedules(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, q.EnsureSchedules(ctx))
 	if err := q.EnsureSchedules(ctx); err != nil { // idempotent
 		t.Fatal(err)
 	}
@@ -212,9 +205,8 @@ func TestWorkerPoolGracefulShutdown(t *testing.T) {
 		finished.Store(true)
 		return nil
 	})
-	if _, err := q.Enqueue(context.Background(), jobs.Job{Kind: "test.slow"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := q.Enqueue(context.Background(), jobs.Job{Kind: "test.slow"})
+	must.NoErr(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
 	go func() { done <- q.Run(ctx, 2, 5*time.Second) }()
@@ -224,9 +216,7 @@ func TestWorkerPoolGracefulShutdown(t *testing.T) {
 		t.Fatal("worker never claimed the job")
 	}
 	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, <-done)
 	if !finished.Load() {
 		t.Fatal("Run returned before the in-flight job finished")
 	}
@@ -261,9 +251,7 @@ func TestCoalescedRerun(t *testing.T) {
 	enqueue := func(n int, coalesce bool, at time.Time) uuid.UUID {
 		t.Helper()
 		id, err := q.Enqueue(ctx, jobs.Job{Kind: "test.sync", UniqueKey: "sync:1", Payload: jobs.MustJSON(in{N: n}), Coalesce: coalesce, RunAt: at})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return id
 	}
 	now := env.Clock.Now()
@@ -344,9 +332,7 @@ func TestCoalescedRerun(t *testing.T) {
 	merge := func(p flags) uuid.UUID {
 		t.Helper()
 		id, err := q.Enqueue(ctx, jobs.Job{Kind: "test.merge", UniqueKey: "merge:1", Payload: jobs.MustJSON(p), Coalesce: true, MergePayload: true})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return id
 	}
 	m1 := merge(flags{N: 1, Full: true})
@@ -381,10 +367,9 @@ func TestCoalescedRerun(t *testing.T) {
 	// a worker that crashed mid-run: the reaped retry carries the request
 	seen = nil
 	cid := enqueue(40, true, time.Time{})
-	if _, err := env.DB.Pool().Exec(ctx, `UPDATE platform.jobs SET status='running', locked_at=$2, locked_by='gone' WHERE id=$1`, cid,
-		env.Clock.Now().Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.DB.Pool().Exec(ctx, `UPDATE platform.jobs SET status='running', locked_at=$2, locked_by='gone' WHERE id=$1`, cid,
+		env.Clock.Now().Add(-time.Hour))
+	must.NoErr(t, err)
 	enqueue(41, true, time.Time{})
 	if n, err := q.ReapStale(ctx, 15*time.Minute); err != nil || n != 1 {
 		t.Fatalf("reap: %d %v", n, err)
@@ -401,9 +386,7 @@ func TestStatsOldestDueOfRegisteredKinds(t *testing.T) {
 	ctx := context.Background()
 	q, env := setup(t)
 	base, err := q.Stats(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if base.OldestDueSeconds != 0 || base.OldestDueRegisteredSeconds != 0 {
 		t.Fatalf("an empty queue has no due job: %+v", base)
 	}
@@ -416,19 +399,14 @@ func TestStatsOldestDueOfRegisteredKinds(t *testing.T) {
 		{Kind: "test.registered", RunAt: now.Add(-time.Hour), UniqueKey: "done"}, // finished below
 	} {
 		id, err := q.Enqueue(ctx, j)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if j.UniqueKey == "done" {
-			if _, err := env.DB.Pool().Exec(ctx, `UPDATE platform.jobs SET status='done', finished_at=$2 WHERE id=$1`, id, now); err != nil {
-				t.Fatal(err)
-			}
+			_, err := env.DB.Pool().Exec(ctx, `UPDATE platform.jobs SET status='done', finished_at=$2 WHERE id=$1`, id, now)
+			must.NoErr(t, err)
 		}
 	}
 	st, err := q.Stats(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if st.OldestDueSeconds != 3600 || st.OldestDueRegisteredSeconds != 10 {
 		t.Fatalf("oldest due %v s (want 3600, the orphan), of registered kinds %v s (want 10)", st.OldestDueSeconds, st.OldestDueRegisteredSeconds)
 	}

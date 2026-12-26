@@ -122,11 +122,7 @@ func (m *Module) removePhone(w http.ResponseWriter, r *http.Request) error {
 
 // listMessages is the workspace's delivery log (newest first).
 func (m *Module) listMessages(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}

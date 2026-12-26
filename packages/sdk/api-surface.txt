@@ -7638,7 +7638,7 @@
     cursor?: null | string | undefined
     from?: string | undefined
     limit?: number | undefined
-    provider?: 'bkash' | 'stripe' | undefined
+    provider?: 'bkash' | 'nagad' | 'stripe' | undefined
     purpose?: 'advance_fee' | 'order_prepayment' | undefined
     ref_id?: string | undefined
     ref_type?: string | undefined
@@ -7673,7 +7673,7 @@
     amount?: MoneyValue | undefined
     cancel_url?: string | undefined
     description?: string | undefined
-    provider?: 'bkash' | 'stripe' | undefined
+    provider?: 'bkash' | 'nagad' | 'stripe' | undefined
     purpose?: 'order_prepayment' | undefined
     ref_id: string
     ref_type?: 'sales.order' | undefined
@@ -7770,7 +7770,7 @@
     relationship?: Relationship | undefined
     test: boolean
   type PaymentProviderName
-    = 'bkash' | 'stripe'
+    = 'bkash' | 'nagad' | 'stripe'
   type PaymentPurpose
     = 'advance_fee' | 'order_prepayment'
   type PaymentRefund
@@ -7982,7 +7982,7 @@
     readonly listAttempts: (OwletlyClient, AttemptFilter | undefined?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<Page<PaymentAttempt>>
     readonly listDisputes: (OwletlyClient, PageParams & { status?: 'closed' | 'lost' | 'open' | 'won' | undefined } | undefined?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<Page<PaymentDispute>>
     readonly listProviders: (OwletlyClient, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<{ data: PaymentProvider[]; simulated: boolean }>
-    readonly listSettlements: (OwletlyClient, PageParams & { provider?: 'bkash' | 'stripe' | undefined } | undefined?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<Page<Settlement>>
+    readonly listSettlements: (OwletlyClient, PageParams & { provider?: 'bkash' | 'nagad' | 'stripe' | undefined } | undefined?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<Page<Settlement>>
     readonly listWebhookEvents: (OwletlyClient, PageParams & { attempt_id?: string | undefined } | undefined?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<Page<WebhookEvent>>
     readonly publicStatus: (OwletlyClient, string, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<PublicPaymentStatus>
     readonly refund: (OwletlyClient, string, undefined | { amount?: MoneyValue | undefined; reason?: string | undefined }?, undefined | { auth?: boolean | undefined; credentials?: 'include' | 'omit' | 'same-origin' | undefined; headers?: undefined | { [key: string]: string }; idempotencyKey?: boolean | string | undefined; responseType?: 'blob' | 'json' | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined }?) => Promise<PaymentRefund>

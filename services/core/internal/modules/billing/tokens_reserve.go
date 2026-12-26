@@ -93,13 +93,7 @@ func (s *service) reserve(ctx context.Context, tenantID uuid.UUID, in contracts.
 	refused := false
 	var cross balanceCross
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.lockTokens(ctx, tx, tenantID); err != nil {
-			return err
-		}
-		if inc, err := s.included(ctx, tx, tenantID, op); err != nil || inc {
-			if inc {
-				res.Reason = contracts.TokenReasonIncluded
-			}
+		if inc, err := s.lockIncluded(ctx, tx, tenantID, op, &res); err != nil || inc {
 			return err
 		}
 		if r, err := s.st.reservation(ctx, tx, tenantID, in.Action, holdID, false); err == nil {
@@ -206,13 +200,7 @@ func (s *service) settle(ctx context.Context, tenantID uuid.UUID, in contracts.T
 	}
 	var cross balanceCross
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.lockTokens(ctx, tx, tenantID); err != nil {
-			return err
-		}
-		if inc, err := s.included(ctx, tx, tenantID, op); err != nil || inc {
-			if inc {
-				res.Reason = contracts.TokenReasonIncluded
-			}
+		if inc, err := s.lockIncluded(ctx, tx, tenantID, op, &res); err != nil || inc {
 			return err
 		}
 		// a consume row counts too: an action charged in one step and settled later under the same id (an AI chat metered
@@ -245,10 +233,7 @@ func (s *service) settle(ctx context.Context, tenantID uuid.UUID, in contracts.T
 		if settledHold || charged || superseded {
 			res = replayed(res, rows)
 			if rerr == nil && r.State == ResHeld {
-				if err := s.freeHold(ctx, tx, op, r, ResReleased, "already charged"); err != nil {
-					return err
-				}
-				if err := s.repayDebts(ctx, tx, tenantID, op); err != nil {
+				if err := s.freeAndRepay(ctx, tx, tenantID, op, r, "already charged"); err != nil {
 					return err
 				}
 			}
@@ -290,14 +275,7 @@ func (s *service) settle(ctx context.Context, tenantID uuid.UUID, in contracts.T
 		}
 		res.Charged = got
 		if short := cost - got; short > 0 {
-			kind := LedgerWouldRefuse
-			if op.mode == contracts.TokenModeEnforce {
-				kind, res.Debt = LedgerDebt, short // the action already happened
-			} else {
-				res.WouldRefuse = true
-			}
-			if _, err := s.st.insertLedger(ctx, tx, LedgerEntry{ID: ids.New(), TenantID: tenantID, At: op.now, Kind: kind, Action: in.Action,
-				ActionID: in.ActionID, Tokens: -short, Mode: op.mode, Actor: op.actor, Reason: op.rowReason}); err != nil {
+			if err := s.shortfall(ctx, tx, tenantID, op, &res, in.Action, in.ActionID, short); err != nil {
 				return err
 			}
 		}
@@ -358,10 +336,7 @@ func (s *service) release(ctx context.Context, tenantID uuid.UUID, action, actio
 		if r.State != ResHeld {
 			res.Replayed = true
 		} else {
-			if err := s.freeHold(ctx, tx, op, r, ResReleased, "released"); err != nil {
-				return err
-			}
-			if err := s.repayDebts(ctx, tx, tenantID, op); err != nil {
+			if err := s.freeAndRepay(ctx, tx, tenantID, op, r, "released"); err != nil {
 				return err
 			}
 		}
@@ -373,6 +348,14 @@ func (s *service) release(ctx context.Context, tenantID uuid.UUID, action, actio
 		return s.failOpen(ctx, tenantID, res, retryPayload{Op: "release", Action: action, ActionID: actionID}, 0, op.mode, err)
 	}
 	return res, nil
+}
+
+// freeAndRepay frees held reservation r (ResReleased, for reason), then repays what it can of the workspace's debts.
+func (s *service) freeAndRepay(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, op tokenOp, r Reservation, reason string) error {
+	if err := s.freeHold(ctx, tx, op, r, ResReleased, reason); err != nil {
+		return err
+	}
+	return s.repayDebts(ctx, tx, tenantID, op)
 }
 
 // freeHold ends a held reservation (released or expired) with its release row.

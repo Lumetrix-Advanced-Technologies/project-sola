@@ -249,24 +249,10 @@ func (s *service) getListingJob(ctx context.Context, tid, id uuid.UUID) (Listing
 }
 
 func (s *service) listListingJobs(ctx context.Context, tid uuid.UUID, status string) ([]ListingJob, error) {
-	out := []ListingJob{}
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+listingJobCols+` FROM connect.listing_jobs WHERE ($1 = '' OR status = $1)
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]ListingJob, error) {
+		return db.AllOrEmpty(ctx, tx, scanListingJob, `SELECT `+listingJobCols+` FROM connect.listing_jobs WHERE ($1 = '' OR status = $1)
 			ORDER BY created_at DESC, id DESC LIMIT 20`, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			j, err := scanListingJob(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, j)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // --- routes ---------------------------------------------------------------------------------------------------------
@@ -287,11 +273,7 @@ func (m *Module) listListingJobs(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) getListingJobRoute(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}

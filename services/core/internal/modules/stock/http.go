@@ -151,11 +151,7 @@ func queryBoolPtr(r *http.Request, name string) (*bool, error) {
 // --- catalog ------------------------------------------------------------------------
 
 func (m *Module) listCategories(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	arch, err := httpx.QueryBool(r, "include_archived", false)
+	tid, arch, err := httpx.TenantAndQueryBool(r, "include_archived", false)
 	if err != nil {
 		return err
 	}
@@ -172,11 +168,7 @@ func (m *Module) updateCategory(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listProducts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -258,14 +250,11 @@ func (m *Module) addVariant(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) setCodes(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Codes []string `json:"codes"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	p, err := m.svc.SetCodes(r.Context(), tid, id, in.Codes)
@@ -297,11 +286,8 @@ func (m *Module) quoteBranch(r *http.Request, tid uuid.UUID) (*uuid.UUID, error)
 	return id, nil
 }
 
-func (m *Module) productQuote(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
+// replyQuote answers product id's price at the request's ?at= (quoteAt) for its ?branch_id= (quoteBranch).
+func (m *Module) replyQuote(w http.ResponseWriter, r *http.Request, tid, id uuid.UUID) error {
 	at, err := m.quoteAt(r, tid)
 	if err != nil {
 		return err
@@ -314,28 +300,23 @@ func (m *Module) productQuote(w http.ResponseWriter, r *http.Request) error {
 	return httpx.Reply(w, q, err)
 }
 
-func (m *Module) quote(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+func (m *Module) productQuote(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
-	pid, err := httpx.QueryUUID(r, "product_id")
+	return m.replyQuote(w, r, tid, id)
+}
+
+func (m *Module) quote(w http.ResponseWriter, r *http.Request) error {
+	tid, pid, err := httpx.TenantAndQueryUUID(r, "product_id")
 	if err != nil {
 		return err
 	}
 	if pid == nil {
 		return apperr.Invalid("invalid quote", apperr.Field("product_id", "required", "product_id is required"))
 	}
-	at, err := m.quoteAt(r, tid)
-	if err != nil {
-		return err
-	}
-	branch, err := m.quoteBranch(r, tid)
-	if err != nil {
-		return err
-	}
-	q, err := m.svc.QuotePrice(r.Context(), tid, *pid, branch, at)
-	return httpx.Reply(w, q, err)
+	return m.replyQuote(w, r, tid, *pid)
 }
 
 func (m *Module) productStock(w http.ResponseWriter, r *http.Request) error {
@@ -369,11 +350,7 @@ func (m *Module) byBarcode(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) search(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 20)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 20)
 	if err != nil {
 		return err
 	}
@@ -387,11 +364,7 @@ func (m *Module) search(w http.ResponseWriter, r *http.Request) error {
 // --- pricing ------------------------------------------------------------------------
 
 func (m *Module) listPriceEvents(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context(), tid)
+	tid, cfg, err := httpx.TenantAnd(r, m.svc.settings)
 	if err != nil {
 		return err
 	}

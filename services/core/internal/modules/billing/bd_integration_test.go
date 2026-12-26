@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
@@ -44,17 +45,14 @@ func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
 
 	// plans are priced in the billing currency; international prices are flagged placeholders
 	rec := h.do("GET", "/v1/billing/plans", h.token(au), nil)
-	testkit.Status(t, rec, 200)
-	plans := testkit.JSON[struct {
+	plans := testkit.StatusJSON[struct {
 		Data []PlanView `json:"data"`
-	}](t, rec).Data
+	}](t, rec, 200).Data
 	if len(plans) != 6 || plans[4].Code != "growth" || plans[4].Amount.Currency != "AUD" || !plans[4].Placeholder || !plans[4].Current {
 		t.Fatalf("AU plans %+v", plans)
 	}
 	rec = h.do("GET", "/v1/billing/plans", h.token(h.env.Tenant), nil)
-	if p := testkit.JSON[struct {
-		Data []PlanView `json:"data"`
-	}](t, rec).Data[1]; p.Code != "closer" || p.Amount.Minor != 149_000 || p.Amount.Currency != "BDT" || p.Placeholder {
+	if p := testkit.Data[PlanView](t, rec)[1]; p.Code != "closer" || p.Amount.Minor != 149_000 || p.Amount.Currency != "BDT" || p.Placeholder {
 		t.Fatalf("BD closer %+v", p)
 	}
 
@@ -69,9 +67,7 @@ func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
 
 	// contracts.Billing for ops / other modules
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sum, err := b.Subscription(h.ctx, au)
 	if err != nil || sum.Status != StatusTrialing || sum.Rail != countrypack.RailStripe || !sum.InGoodStanding() {
 		t.Fatalf("summary %+v %v", sum, err)
@@ -89,12 +85,10 @@ func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
 	}
 
 	// identity.tenant.created starts the trial (consumer, idempotent)
-	if _, err := h.s.start(h.ctx, other, "tenant_created"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.s.start(h.ctx, other, "tenant_created"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.s.start(h.ctx, other, "tenant_created")
+	must.NoErr(t, err)
+	_, err = h.s.start(h.ctx, other, "tenant_created")
+	must.NoErr(t, err)
 	if h.sub(other).Status != StatusTrialing {
 		t.Fatal("trial not started")
 	}
@@ -105,8 +99,7 @@ func TestBkashCheckoutPaysThroughTheSimulatorAndActivates(t *testing.T) {
 	owner := h.token(h.env.Tenant)
 
 	rec := h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	year := h.env.Clock.Now().In(time.FixedZone("Dhaka", 6*3600)).Year()
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice == nil ||
 		res.Invoice.Number != invoiceNumberFor("OWL-BD", year, 1) || res.Invoice.Kind != KindSubscribe || res.Invoice.Status != InvoiceOpen ||
@@ -146,9 +139,7 @@ func TestBkashCheckoutPaysThroughTheSimulatorAndActivates(t *testing.T) {
 	}
 	// replaying every simulator delivery changes nothing (dedupe + idempotent apply)
 	for _, d := range h.sim(payment.NameBkash).Deliveries() {
-		if err := h.sim(payment.NameBkash).Redeliver(h.ctx, d.ID); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.sim(payment.NameBkash).Redeliver(h.ctx, d.ID))
 	}
 	ev := h.events(h.env.Tenant)
 	if count(ev, EventInvoicePaid) != 1 || count(ev, EventSubscriptionStarted) != 2 || count(ev, EventInvoiceIssued) != 1 {
@@ -186,8 +177,7 @@ func TestDeclinedPaymentIsRecordedAndCanBeRetried(t *testing.T) {
 	}
 	// paying again opens a fresh attempt (the failed one is finished)
 	rec := h.do("POST", "/v1/billing/invoices/"+res.Invoice.ID.String()+"/pay", owner, nil)
-	testkit.Status(t, rec, 200)
-	pay := testkit.JSON[PayResult](t, rec)
+	pay := testkit.StatusJSON[PayResult](t, rec, 200)
 	if pay.NextAction.URL == res.NextAction.URL || pay.Invoice.PaymentAttempts != 2 {
 		t.Fatalf("retry %+v", pay)
 	}
@@ -203,8 +193,7 @@ func TestInvoiceNumbersAreGaplessPerRail(t *testing.T) {
 	a, b := h.env.Tenant, h.tenant("BD", "BDT")
 	buy := func(tid uuid.UUID, plan string) Invoice {
 		rec := h.do("POST", "/v1/billing/subscription/checkout", h.token(tid), map[string]any{"plan_code": plan})
-		testkit.Status(t, rec, 200)
-		return *testkit.JSON[CheckoutResult](t, rec).Invoice
+		return *testkit.StatusJSON[CheckoutResult](t, rec, 200).Invoice
 	}
 	i1 := buy(a, "closer")
 	i2 := buy(b, "shield")
@@ -240,9 +229,8 @@ func TestInvoiceNumbersAreGaplessPerRail(t *testing.T) {
 	res := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "scale"}))
 	h.complete(payment.NameStripe, res.NextAction.URL, payment.OutcomeApprove)
 	sub := h.sub(au)
-	if _, err := h.sim(payment.NameStripe).Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.sim(payment.NameStripe).Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	intl := h.invoices(au)
 	if len(intl) != 1 || intl[0].Number != invoiceNumber("OWL-INT", h.env.Clock.Now().In(mustLoc(t, "Australia/Sydney")).Year(), 1) ||
 		intl[0].Kind != KindProvider || intl[0].Status != InvoicePaid || intl[0].LegalIssuer.Name != "Lumetrix · Owletly team" {
@@ -274,9 +262,7 @@ var errRollback error = rollbackErr{}
 func mustLoc(t *testing.T, name string) *time.Location {
 	t.Helper()
 	l, err := time.LoadLocation(name)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return l
 }
 
@@ -373,12 +359,10 @@ func TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated(t *testing.T) {
 		t.Fatalf("token of tenant B for tenant A's invoice must find nothing: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	var rows int
-	if err := h.env.DB.InTenantReadTx(h.ctx, other, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, other, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT (SELECT count(*) FROM billing.invoices) + (SELECT count(*) FROM billing.subscriptions WHERE tenant_id <> $1)
 			+ (SELECT count(*) FROM billing.notifications) + (SELECT count(*) FROM billing.dunning_events)`, other).Scan(&rows)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if rows != 0 {
 		t.Fatalf("tenant leak: %d rows", rows)
 	}
@@ -465,9 +449,7 @@ func TestOpsActions(t *testing.T) {
 	}
 	inv := h.invoices(tid)[0]
 	out, err := run(ActionVoidInvoice, &tid, `{"invoice_id":"`+inv.ID.String()+`","reason":"goodwill"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if v := out.(Invoice); v.Status != InvoiceVoid {
 		t.Fatalf("void %+v", v)
 	}
@@ -506,9 +488,7 @@ func TestOpsActions(t *testing.T) {
 	// run_dunning: as_of is accepted outside production and moves the sweep's clock
 	asOf := h.env.Clock.Now().Add(400 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	rep, err := run(ActionRunDunning, nil, `{"as_of":"`+asOf+`"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if r := rep.(sweepReport); r.Tenants != 1 || r.Actions["renewal"] != 1 {
 		t.Fatalf("run dunning %+v", r)
 	}
@@ -532,23 +512,19 @@ func TestEntitlementsEnforcementNeverDisablesPlatformModules(t *testing.T) {
 	tid := h.env.Tenant
 	mods := func() map[string]bool {
 		m, err := h.env.Deps.Platform.Tenancy.Modules(h.ctx, tid)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return m
 	}
 	// advisory by default: a plan change touches no module
 	h.view(tid)
-	if _, err := h.s.setPlan(h.ctx, h.cfg(), tid, "books_stock", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.s.setPlan(h.ctx, h.cfg(), tid, "books_stock", "test")
+	must.NoErr(t, err)
 	if m := mods(); !m["shield"] || !m["closer"] {
 		t.Fatalf("advisory mode disabled modules: %v", m)
 	}
 	h.setFlag(nil, FlagEnforceEntitlements, true)
-	if _, err := h.s.setPlan(h.ctx, h.cfg(), tid, "shield", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.s.setPlan(h.ctx, h.cfg(), tid, "shield", "test")
+	must.NoErr(t, err)
 	m := mods()
 	if !m["shield"] || !m["sales"] || !m["books"] || m["closer"] {
 		t.Fatalf("shield plan (with its dependencies): %v", m)
@@ -557,9 +533,8 @@ func TestEntitlementsEnforcementNeverDisablesPlatformModules(t *testing.T) {
 		t.Fatalf("platform modules must never be disabled: %v", m)
 	}
 	// the free plan (closer family) after a trial: shield off, identity / ops / billing still on
-	if _, err := h.s.setPlan(h.ctx, h.cfg(), tid, "free", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.s.setPlan(h.ctx, h.cfg(), tid, "free", "test")
+	must.NoErr(t, err)
 	if m := mods(); m["shield"] || !m["closer"] || !m["identity"] || !m["ops"] || !m[ModuleID] {
 		t.Fatalf("free plan: %v", m)
 	}
@@ -592,9 +567,7 @@ func TestTrialEndingNoticeClearsWhenAPlanIsBought(t *testing.T) {
 		rec := h.do("GET", "/v1/billing/notifications", h.token(tid), nil)
 		testkit.Status(t, rec, 200)
 		listed := 0
-		for _, x := range testkit.JSON[struct {
-			Data []Notification `json:"data"`
-		}](t, rec).Data {
+		for _, x := range testkit.Data[Notification](t, rec) {
 			if x.Kind == noticeTrialEnding {
 				listed++
 			}
@@ -639,9 +612,8 @@ func TestTrialEndingNoticeClearsWhenAPlanIsBought(t *testing.T) {
 		t.Fatalf("bought by card, the reminder stayed (%d)", n)
 	}
 
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionExtendTrial, &extended, `{"days":10}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionExtendTrial, &extended, `{"days":10}`))
+	must.NoErr(t, err)
 	if n := open(extended); n != 0 {
 		t.Fatalf("extended trial, the old date's reminder stayed (%d)", n)
 	}

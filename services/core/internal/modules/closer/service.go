@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 type metrics struct {
@@ -68,11 +69,7 @@ func newService(d *module.Deps) *service {
 	return s
 }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 func (s *service) now() time.Time { return s.d.Clock.Now().UTC() }
 

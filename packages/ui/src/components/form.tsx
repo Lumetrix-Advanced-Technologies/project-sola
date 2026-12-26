@@ -1,5 +1,6 @@
 import {
   createContext,
+  type ComponentType,
   useContext,
   useId,
   type InputHTMLAttributes,
@@ -56,11 +57,7 @@ export function Field({ label, help, error, required = false, disabled = false, 
             {label ? (
               <label htmlFor={controlId} className={cn('text-sm font-medium text-fg', disabled && 'opacity-60')}>
                 {label}
-                {required ? (
-                  <span className="ml-0.5 text-fg-subtle" aria-hidden="true">
-                    *
-                  </span>
-                ) : null}
+                {required ? <RequiredMark /> : null}
               </label>
             ) : null}
             {inline && help ? (
@@ -100,6 +97,43 @@ export function useFieldControl<T extends { id?: string; 'aria-describedby'?: st
     required: props.required ?? (ctx.required || undefined),
     disabled: props.disabled ?? (ctx.disabled || undefined),
   }
+}
+
+/** A Field's own props, for a control and its field in one element (`TextField`, …): the field's classes are `fieldClassName`. */
+export type FieldOwnProps = Omit<FieldProps, 'children' | 'className' | 'disabled'> & { fieldClassName?: string }
+
+/**
+ * One control in its Field (compaction R3): `<TextField label="Name" error={…} value={…} onChange={…} />`. The field
+ * takes its own props (`required` and `id` reach the control through it, as they always did); everything else goes to
+ * the control, `className` and `disabled` too (the label of a disabled control stays as it is, as the console has
+ * always drawn it; a whole field greyed out is still `<Field disabled>`).
+ */
+export function fieldOf<P extends object>(Control: ComponentType<P>) {
+  return function ControlField({ label, help, error, required, id, inline, labelAside, fieldClassName, ...control }: FieldOwnProps & P) {
+    return (
+      <Field label={label} help={help} error={error} required={required} id={id} inline={inline} labelAside={labelAside} className={fieldClassName}>
+        <Control {...(control as P)} />
+      </Field>
+    )
+  }
+}
+
+/** The asterisk after a required field's label (hidden from screen readers: the control itself says required). */
+export function RequiredMark() {
+  return (
+    <span className="ml-0.5 text-fg-subtle" aria-hidden="true">
+      *
+    </span>
+  )
+}
+
+/** A fieldset's error under it, for its aria-describedby. */
+export function FieldsetError({ id, children }: { id: string; children: ReactNode }) {
+  return children ? (
+    <p id={`${id}-error`} role="alert" className="text-xs font-medium text-down">
+      {children}
+    </p>
+  ) : null
 }
 
 // ───────────────────────────── Input ─────────────────────────────
@@ -292,3 +326,7 @@ export function Switch({ checked, onCheckedChange, size = 'md', tone = 'accent',
     </button>
   )
 }
+
+export const TextField = fieldOf(Input)
+export const TextareaField = fieldOf(Textarea)
+export const SelectField = fieldOf(Select)

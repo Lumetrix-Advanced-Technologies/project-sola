@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // B5: counter receipts recorded through contracts.Invoicing with their statement reference (the bKash TrxID a cashier
@@ -25,9 +26,7 @@ func TestStatementRefMatchesCounterReceipts(t *testing.T) {
 		t.Helper()
 		r, err := p.RecordPayment(e.ctx, e.Tenant, contracts.PaymentInput{Amount: money.New(145_000, "BDT"), Method: contracts.PayBkash,
 			Reference: ref, ReceivedAt: day, Memo: "owlERP POS sale", StatementRef: sref})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return r
 	}
 	a := rec("pos:sale-a:1", "9KJ2M4X7Q1")
@@ -46,15 +45,12 @@ func TestStatementRefMatchesCounterReceipts(t *testing.T) {
 			{"date": date, "amount_minor": 145_000, "description": "Payment received TrxID:9KJ2M4X7Q1 from 01819XXXXXX", "external_id": "bk-2"},
 			{"date": date, "amount_minor": 145_000, "description": "Payment received from 01911XXXXXX", "external_id": "bk-3"},
 		}})
-	testkit.Status(t, resp, http.StatusCreated)
-	res := testkit.JSON[ImportResult](t, resp)
+	res := testkit.StatusJSON[ImportResult](t, resp, http.StatusCreated)
 	if res.AutoMatch == nil || res.AutoMatch.Matched != 2 || res.AutoMatch.Ambiguous+res.AutoMatch.NoMatch != 1 {
 		t.Fatalf("auto-match %+v", res.AutoMatch)
 	}
 	m, err := p.StatementMatches(e.ctx, e.Tenant, []uuid.UUID{a.ID, b.ID, c.ID, uuid.New()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	lines := res.Statement.Lines
 	if len(m) != 2 || m[a.ID].LineID != lines[1].ID || m[b.ID].LineID != lines[0].ID || m[a.ID].StatementID != res.Statement.ID ||
 		m[a.ID].StatementName != "bKash merchant statement" || m[a.ID].LineDate != date || m[a.ID].AmountMinor != 145_000 ||
@@ -87,11 +83,9 @@ func TestStatementRefMatchesCounterReceipts(t *testing.T) {
 func (e *testEnv) moneyLine(t *testing.T, paymentID uuid.UUID) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(e.ctx, `SELECT jl.id FROM books.payments p JOIN books.journal_lines jl ON jl.entry_id = p.entry_id
 			AND jl.account_id = p.account_id WHERE p.id = $1`, paymentID).Scan(&id)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return id
 }

@@ -1,0 +1,150 @@
+# courier-pathao: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## CreateParcel (with the token grant)
+> POST https://pathao.wire/<masked>/aladdin/api/v1/issue-token
+>   Accept: application/json
+>   Content-Type: application/json
+>   [120 bytes, length 120] {"client_id":"pa-id","client_secret":"pa-secret","grant_type":"password","password":"pa-pass","username":"pa@shop.test"}
+< 200 {"token_type":"Bearer","expires_in":432000,"access_token":"pa-access","refresh_token":"pa-refresh"}
+> POST https://pathao.wire/<masked>/aladdin/api/v1/orders
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+>   Content-Type: application/json
+>   [339 bytes, length 339] {"amount_to_collect":1380,"delivery_type":48,"item_description":"Panjabi x2","item_quantity":2,"item_type":2,"item_weight":0.75,"merchant_order_id":"SO-2026-000042","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","special_instruction":"call before delivery","store_id":"77"}
+< 200 {"message":"Order Created Successfully","type":"success","code":200,"data":{"consignment_id":"DL121224VS8TTJ","merchant_order_id":"SO-2026-000042","order_status":"Pending","delivery_fee":80}}
+= {"provider":"pathao","merchant_ref":"SO-2026-000042","tracking_id":"DL121224VS8TTJ","consignment_id":"DL121224VS8TTJ","status":"pending","fee_minor":8000,"return_fee_minor":0,"currency":"BDT","created_at":"2026-12-20T09:30:00Z"}
+
+## Track
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 200 {"code":200,"data":{"consignment_id":"DL121224VS8TTJ","order_status":"Delivered","order_status_slug":"delivered","updated_at":"2026-12-21 10:00:00","delivery_fee":80,"collected_amount":"1380.50"}}
+= {"tracking_id":"DL121224VS8TTJ","status":"delivered","updated_at":"2026-12-21T10:00:00Z","events":[{"status":"delivered","at":"2026-12-21T10:00:00Z","note":"Delivered"}],"cod_collected_minor":138050,"delivery_fee_minor":8000}
+
+## CancelParcel
+! courier: operation not supported by this provider
+
+## CustomerHistory
+> POST https://pathao.wire/<masked>/aladdin/api/v1/user/success
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+>   Content-Type: application/json
+>   [23 bytes, length 23] {"phone":"01712345678"}
+< 200 {"data":{"customer":{"total_delivery":10,"successful_delivery":7}}}
+= {"provider":"pathao","phone":"+8801712345678","total":10,"delivered":7,"returned":3,"cancelled":0,"fetched_at":"2026-12-20T09:30:00Z"}
+
+## GET answered Bad Request
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 400 {"message":"invalid recipient phone","errors":{"phone":["bad"]}}
+! courier_rejected: pathao rejected the request (HTTP 400): invalid recipient phone
+!   problem 422 courier_rejected "pathao rejected the request (HTTP 400): invalid recipient phone" meta null
+
+## GET answered Unauthorized
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 401 {"message":"Unauthenticated."}
+! integration_not_configured: integration pathao is not configured: credentials rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration pathao is not configured: credentials rejected (HTTP 401)" meta null
+
+## GET answered Forbidden
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 403 {"message":"forbidden"}
+! integration_not_configured: integration pathao is not configured: credentials rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration pathao is not configured: credentials rejected (HTTP 403)" meta null
+
+## GET answered Not Found
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 404 {"message":"not found"}
+! not_found: pathao resource not found
+!   problem 404 not_found "pathao resource not found" meta null
+
+## GET answered Conflict
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 409 {"error":"duplicate"}
+! courier_rejected: pathao rejected the request (HTTP 409): duplicate
+!   problem 422 courier_rejected "pathao rejected the request (HTTP 409): duplicate" meta null
+
+## GET answered Unprocessable Entity
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 422 {"code":"quiet_hours","retry_at":"2026-12-20T15:00:00Z"}
+! courier_rejected: pathao rejected the request (HTTP 422): no detail
+!   problem 422 courier_rejected "pathao rejected the request (HTTP 422): no detail" meta null
+
+## GET answered Too Many Requests
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 429 {"message":"slow down"}
+! pathao: integration unavailable: HTTP 429
+!   unavailable (retryable)
+
+## GET answered Internal Server Error
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 500 {"message":"boom"}
+! pathao: integration unavailable: HTTP 500
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## GET answered Service Unavailable
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 503 
+! pathao: integration unavailable: HTTP 503
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## GET answered OK
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+< 200 not json
+! pathao: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## GET transport error
+> GET https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+<   transport error: connection reset by peer
+! pathao: integration unavailable: Get "https://pathao.wire/<masked>/aladdin/api/v1/orders/DL121224VS8TTJ/info": connection reset by peer
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## CreateParcel answered Bad Gateway
+> POST https://pathao.wire/<masked>/aladdin/api/v1/orders
+>   Accept: application/json
+>   Authorization: Bearer pa-access
+>   Content-Type: application/json
+>   [339 bytes, length 339] {"amount_to_collect":1380,"delivery_type":48,"item_description":"Panjabi x2","item_quantity":2,"item_type":2,"item_weight":0.75,"merchant_order_id":"SO-2026-000042","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","special_instruction":"call before delivery","store_id":"77"}
+< 502 
+! pathao: integration unavailable: HTTP 502
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## CreateParcel whose token grant failed
+> POST https://pathao.wire/<masked>/aladdin/api/v1/issue-token
+>   Accept: application/json
+>   Content-Type: application/json
+>   [120 bytes, length 120] {"client_id":"pa-id","client_secret":"pa-secret","grant_type":"password","password":"pa-pass","username":"pa@shop.test"}
+< 502 
+! pathao: integration unavailable: HTTP 502
+!   unavailable (retryable)
+
+## ParseStatusWebhook
+= {"tracking_id":"DL121224VS8TTJ","merchant_ref":"SO-2026-000042","status":"delivered","at":"2026-12-21T10:00:00Z","cod_collected_minor":138050}

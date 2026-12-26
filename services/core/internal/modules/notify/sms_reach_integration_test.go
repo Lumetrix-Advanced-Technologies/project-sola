@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // contracts.SMSReach (public beta C9: the autopilot's live gate pilot.owner_phone_verified_for_money_out): a member is
@@ -22,9 +23,7 @@ func TestSMSReachOfMembers(t *testing.T) {
 	uid := h.owner(tid, "own@example.com")
 	stranger := uuid.New()
 	reach, err := ports.Get[contracts.SMSReach](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ask := func() map[uuid.UUID]contracts.SMSReachability {
 		t.Helper()
 		got, err := reach.SMSReachable(h.ctx, tid, []uuid.UUID{uid, stranger})
@@ -65,23 +64,20 @@ func TestSMSReachOfMembers(t *testing.T) {
 	// the number replied STOP (or an operator blocked it): an alert SMS would be suppressed, so it is not reachable for
 	// alerts whatever the settings say; START (the suppression lifted) makes it reachable again
 	for _, reason := range []string{"unsubscribe", "manual"} {
-		if _, err := h.m.svc.suppressAddr(h.ctx, ChannelSMS, "+8801711000123", reason, "test", nil); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.m.svc.suppressAddr(h.ctx, ChannelSMS, "+8801711000123", reason, "test", nil)
+		must.NoErr(t, err)
 		if got := ask(); got[uid] != (contracts.SMSReachability{Verified: true, Suppressed: true}) {
 			t.Fatalf("suppressed (%s) %+v", reason, got[uid])
 		}
-		if _, err := h.m.svc.unsuppress(h.ctx, ChannelSMS, "01711000123"); err != nil {
-			t.Fatal(err)
-		}
+		_, err = h.m.svc.unsuppress(h.ctx, ChannelSMS, "01711000123")
+		must.NoErr(t, err)
 		if got := ask(); got[uid] != (contracts.SMSReachability{Verified: true, Alerts: true}) {
 			t.Fatalf("after START %+v", got[uid])
 		}
 	}
 	// another number's suppression does not touch this one
-	if _, err := h.m.svc.suppressAddr(h.ctx, ChannelSMS, "+8801711000999", "unsubscribe", "test", nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.m.svc.suppressAddr(h.ctx, ChannelSMS, "+8801711000999", "unsubscribe", "test", nil)
+	must.NoErr(t, err)
 	if got := ask(); got[uid] != (contracts.SMSReachability{Verified: true, Alerts: true}) {
 		t.Fatalf("another number suppressed %+v", got[uid])
 	}

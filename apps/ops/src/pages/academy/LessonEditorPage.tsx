@@ -7,9 +7,6 @@ import { eduOps, eduOpsKeys, type AcademyLesson, type AcademyLessonInput, type D
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Button,
-  Card,
-  CardBody,
-  CardHeader,
   ConfirmDialog,
   DateTime,
   Dialog,
@@ -17,10 +14,13 @@ import {
   Field,
   Input,
   PageHeader,
+  SectionCard,
   Select,
+  SelectField,
   SuccessBurst,
   TabList,
   Tabs,
+  TextField,
   Textarea,
   Tooltip,
   cn,
@@ -216,42 +216,28 @@ function Editor({ lesson }: { lesson: AcademyLesson }) {
       ) : null}
 
       <fieldset disabled={!canWrite} className="flex min-w-0 flex-col gap-6">
-        <Card>
-          <CardHeader title="About this lesson" description="What it teaches, for whom, how long it takes and where it shows up as a tip." />
-          <CardBody className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <Field label="Product" error={fe.product} help={EDU_PRODUCTS.find((p) => p.value === draft.product)?.hint}>
-              <Select value={draft.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
-            </Field>
-            <Field label="Level" error={fe.difficulty}>
-              <Select value={draft.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
-            </Field>
-            <MinutesField draft={draft} error={fe.minutes} onChange={(m) => set('minutes', m)} />
-            <Field label="Slug" error={fe.slug} help="Unique across the academy.">
-              <Input className="font-mono" value={draft.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
-            </Field>
-            <div className="md:col-span-2 xl:col-span-4">
-              <ContextsField value={draft.contexts} error={fe.contexts} onChange={(c) => set('contexts', c)} />
-            </div>
-          </CardBody>
-        </Card>
+        <SectionCard title="About this lesson" description="What it teaches, for whom, how long it takes and where it shows up as a tip." bodyClassName="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <Field label="Product" error={fe.product} help={EDU_PRODUCTS.find((p) => p.value === draft.product)?.hint}>
+            <Select value={draft.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
+          </Field>
+          <SelectField label="Level" error={fe.difficulty} value={draft.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
+          <MinutesField draft={draft} error={fe.minutes} onChange={(m) => set('minutes', m)} />
+          <TextField label="Slug" error={fe.slug} help="Unique across the academy." className="font-mono" value={draft.slug} onChange={(e) => set('slug', e.target.value.toLowerCase())} />
+          <div className="md:col-span-2 xl:col-span-4">
+            <ContextsField value={draft.contexts} error={fe.contexts} onChange={(c) => set('contexts', c)} />
+          </div>
+        </SectionCard>
 
-        <Card>
-          <CardHeader title="Title and summary" description="Bangla first: most learners read it. Both languages are required." />
-          <CardBody className="grid gap-4 md:grid-cols-2">
-            <Field label="Title in Bangla" required error={fe.title_bn}>
-              <Input lang="bn" className="font-bengali" value={draft.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
-            </Field>
-            <Field label="Title in English" required error={fe.title_en}>
-              <Input value={draft.title_en} maxLength={LIMITS.title} onChange={(e) => set('title_en', e.target.value)} />
-            </Field>
-            <Field label="Summary in Bangla" error={fe.summary_bn} help="One sentence on the course page and in tips.">
-              <Textarea lang="bn" className="font-bengali" rows={2} value={draft.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
-            </Field>
-            <Field label="Summary in English" error={fe.summary_en} help="One sentence on the course page and in tips.">
-              <Textarea rows={2} value={draft.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
-            </Field>
-          </CardBody>
-        </Card>
+        <SectionCard title="Title and summary" description="Bangla first: most learners read it. Both languages are required." bodyClassName="grid gap-4 md:grid-cols-2">
+          <TextField label="Title in Bangla" required error={fe.title_bn} lang="bn" className="font-bengali" value={draft.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
+          <TextField label="Title in English" required error={fe.title_en} value={draft.title_en} maxLength={LIMITS.title} onChange={(e) => set('title_en', e.target.value)} />
+          <Field label="Summary in Bangla" error={fe.summary_bn} help="One sentence on the course page and in tips.">
+            <Textarea lang="bn" className="font-bengali" rows={2} value={draft.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
+          </Field>
+          <Field label="Summary in English" error={fe.summary_en} help="One sentence on the course page and in tips.">
+            <Textarea rows={2} value={draft.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
+          </Field>
+        </SectionCard>
 
         <section aria-labelledby="body-h" className="rounded-lg border border-line bg-surface">
           <Tabs value={view} onValueChange={(v) => setView(v as BodyView)}>

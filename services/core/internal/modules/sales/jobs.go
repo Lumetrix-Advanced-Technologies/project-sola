@@ -84,10 +84,8 @@ func (s *service) sweepStale(ctx context.Context, tenantID uuid.UUID, dryRun boo
 	}
 	confirmedBefore := now.Add(-time.Duration(res.UnverifiedHours) * time.Hour)
 	var idsList []uuid.UUID
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		idsList, err = s.st.staleOrders(ctx, tx, statuses, confirmedBefore, draftsBefore, sweepBatch)
-		return err
+	idsList, err = db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return s.st.staleOrders(ctx, tx, statuses, confirmedBefore, draftsBefore, sweepBatch)
 	})
 	// stillStale re-checks the selection on the locked order: it may have been
 	// paid, verified or edited since the list was read.

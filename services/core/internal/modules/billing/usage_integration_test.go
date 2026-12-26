@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // usageFake stands in for the modules that count (identity, sales, shield, closer): fixed counts per key, a key that
@@ -65,8 +66,7 @@ type (
 func (h *harness) usageView(tid uuid.UUID) UsageView {
 	h.t.Helper()
 	rec := h.do("GET", "/v1/billing/usage", h.token(tid), nil)
-	testkit.Status(h.t, rec, 200)
-	return testkit.JSON[UsageView](h.t, rec)
+	return testkit.StatusJSON[UsageView](h.t, rec, 200)
 }
 
 func usageOf(v UsageView, key string) UsageItem {
@@ -136,9 +136,7 @@ func TestUsageCountersWarnFirst(t *testing.T) {
 	}
 
 	// on the free plan (1 seat, 50 orders, 100 AI conversations, 50 checks): seats at the limit, orders over, AI near
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &bd, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, bd)
 	v = h.usageView(bd)
 	if s := usageOf(v, LimitSeats); s.State != UsageNear || s.Percent != 100 || s.Period != "now" {
 		t.Fatalf("seats %+v", s)
@@ -157,12 +155,8 @@ func TestUsageCountersWarnFirst(t *testing.T) {
 	}
 
 	// the hourly check tells the owner once per limit, level and month
-	if err := h.s.runUsageJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.s.runUsageJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runUsageJob(h.ctx, jobs.Job{}))
+	must.NoErr(t, h.s.runUsageJob(h.ctx, jobs.Job{}))
 	if k := h.notificationKinds(bd); k["usage_near"] != 2 || k["usage_over"] != 1 {
 		t.Fatalf("usage notices %+v", k)
 	}
@@ -173,9 +167,7 @@ func TestUsageCountersWarnFirst(t *testing.T) {
 	f.mu.Lock()
 	f.n[LimitShieldChecks] = 45
 	f.mu.Unlock()
-	if err := h.s.runUsageJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runUsageJob(h.ctx, jobs.Job{}))
 	if k := h.notificationKinds(bd); k["usage_near"] != 3 || k["usage_over"] != 1 {
 		t.Fatalf("usage notices after the checks rose %+v", k)
 	}
@@ -192,12 +184,8 @@ func TestUsageCountersWarnFirst(t *testing.T) {
 	// switched off: counts still shown, no notices
 	h.setSettings(map[string]any{"usage": map[string]any{"warn_percent": 50, "notify": false}})
 	other := h.tenant("BD", "BDT")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &other, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.s.runUsageJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, other)
+	must.NoErr(t, h.s.runUsageJob(h.ctx, jobs.Job{}))
 	if k := h.notificationKinds(other); k["usage_near"]+k["usage_over"] != 0 {
 		t.Fatalf("notices while switched off %+v", k)
 	}
@@ -237,18 +225,14 @@ func TestUsagePOSOutletsAtTheLimitAreNoWarning(t *testing.T) {
 		}
 	}
 	h.setSettings(map[string]any{"plans": plans})
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &bd, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, bd)
 	f := &usageFake{n: map[string]int64{LimitPOSOutlets: 1}, fail: map[string]bool{}}
 	ports.Replace[contracts.POSDays](h.env.Deps.Ports, posDaysCounter{usageFake: f})
 
 	if o := usageOf(h.usageView(bd), LimitPOSOutlets); o.State != UsageOK || o.Percent != 100 || o.Limit == nil || *o.Limit != 1 {
 		t.Fatalf("the included outlet in use %+v, want ok at 100 %%", o)
 	}
-	if err := h.s.runUsageJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runUsageJob(h.ctx, jobs.Job{}))
 	if k := h.notificationKinds(bd); k["usage_near"]+k["usage_over"] != 0 {
 		t.Fatalf("notices for the included outlet %+v", k)
 	}
@@ -258,9 +242,7 @@ func TestUsagePOSOutletsAtTheLimitAreNoWarning(t *testing.T) {
 	if o := usageOf(h.usageView(bd), LimitPOSOutlets); o.State != UsageOver || o.Percent != 200 {
 		t.Fatalf("an outlet past the limit %+v", o)
 	}
-	if err := h.s.runUsageJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runUsageJob(h.ctx, jobs.Job{}))
 	if k := h.notificationKinds(bd); k["usage_over"] != 1 || k["usage_near"] != 0 {
 		t.Fatalf("notices for an outlet past the limit %+v", k)
 	}

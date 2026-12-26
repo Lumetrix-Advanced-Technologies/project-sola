@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import type { Conversation, Message } from '@owletly/sdk/modules/closer'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { fakeApi, me, renderAt } from '../../../test/harness'
 import { billedTypeHint, billedTypeLabel, billingFlags, flagLabel } from '../lib/labels'
 import { ConversationList } from './ConversationList'
 import { Thread } from './Thread'

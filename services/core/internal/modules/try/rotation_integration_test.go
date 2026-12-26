@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/modules/try"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // BUG-1001: a share link sent before OWLETLY_LINK_SECRET was rotated keeps opening while the old secret is listed in
@@ -19,7 +20,7 @@ func TestShareLinkSurvivesSecretRotation(t *testing.T) {
 	if rec := h.experience(t, l.Token); rec.Code != 200 {
 		t.Fatalf("the link sent before the rotation: %d %s", rec.Code, rec.Body.String())
 	}
-	shown := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200)
+	shown := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200)
 	if shown.Token == "" || shown.Token == l.Token {
 		t.Fatalf("the console must show the link with the new secret's token: %+v", shown)
 	}
@@ -28,7 +29,7 @@ func TestShareLinkSurvivesSecretRotation(t *testing.T) {
 	}
 
 	try.RotateLinkSecretForTest(h.mod, rotated) // the old secret dropped
-	wantProblem(t, h.experience(t, l.Token), 404, "link_not_found")
+	testkit.Problem(t, h.experience(t, l.Token), 404, "link_not_found")
 	if rec := h.experience(t, shown.Token); rec.Code != 200 {
 		t.Fatalf("the re-derived link after the old secret was dropped: %d %s", rec.Code, rec.Body.String())
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -62,19 +63,9 @@ func (s *service) runDigest(ctx context.Context, _ jobs.Job) error {
 func (s *service) fanOutDigests(ctx context.Context, now time.Time) (int, error) {
 	var list []uuid.UUID
 	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id FROM pilot.digest_workspaces($1, $2)`, now.Add(-24*time.Hour), 10000)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var tid uuid.UUID
-			if err := rows.Scan(&tid); err != nil {
-				return err
-			}
-			list = append(list, tid)
-		}
-		return rows.Err()
+		var err error
+		list, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM pilot.digest_workspaces($1, $2)`, now.Add(-24*time.Hour), 10000)
+		return err
 	}); err != nil {
 		return 0, err
 	}

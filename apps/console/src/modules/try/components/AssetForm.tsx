@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { tryOn, type AssetKind, type AssetMetadata, type TryAsset, type TryMeta, type Vec3 } from '@owletly/sdk/modules/try'
-import { Button, Drawer, Field, Input, Select, Textarea, cn, useToast } from '@owletly/ui'
+import { Button, Drawer, Field, Input, Select, SelectField, TextField, TextareaField, cn, useToast } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../../pulse/lib/problem'
 import { KIND, KIND_ORDER, anchorLabel, extensionFits, isOverlay, urlProblem } from '../lib/labels'
 import { useInvalidateTry } from '../lib/queries'
@@ -253,9 +253,7 @@ export function AssetForm({
           <Input value={d.url} onChange={(e) => set({ url: e.target.value })} placeholder={`https://cdn.example.com/products/item${KIND[d.kind].ext[0]}`} inputMode="url" autoComplete="off" spellCheck={false} />
         </Field>
 
-        <Field label="Name" help="Shown to your team only. Leave empty to use the file name." error={fieldError(serverErr, 'name')}>
-          <Input value={d.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} />
-        </Field>
+        <TextField label="Name" help="Shown to your team only. Leave empty to use the file name." error={fieldError(serverErr, 'name')} value={d.name} onChange={(e) => set({ name: e.target.value })} maxLength={120} />
 
         {d.kind !== 'usdz' ? (
           <Field label="Cover picture address" help="Optional. Shown while the model loads (.jpg, .png, .webp or .avif)." error={showErr(clientErrors.poster, 'poster_url')}>
@@ -265,13 +263,9 @@ export function AssetForm({
 
         <div className="grid gap-4 sm:grid-cols-2">
           {anchors.length ? (
-            <Field label="Placed on" error={fieldError(serverErr, 'metadata.anchor')}>
-              <Select value={d.anchor} onChange={(e) => set({ anchor: e.target.value })} options={anchors.map((a) => ({ value: a, label: anchorLabel(a) }))} />
-            </Field>
+            <SelectField label="Placed on" error={fieldError(serverErr, 'metadata.anchor')} value={d.anchor} onChange={(e) => set({ anchor: e.target.value })} options={anchors.map((a) => ({ value: a, label: anchorLabel(a) }))} />
           ) : null}
-          <Field label="Scale" help="1 is the file’s own size." error={showErr(built.errors.scale, 'metadata.scale')}>
-            <Input value={d.scale} onChange={(e) => set({ scale: e.target.value })} inputMode="decimal" placeholder="1" />
-          </Field>
+          <TextField label="Scale" help="1 is the file’s own size." error={showErr(built.errors.scale, 'metadata.scale')} value={d.scale} onChange={(e) => set({ scale: e.target.value })} inputMode="decimal" placeholder="1" />
           {d.kind === 'glb' || d.kind === 'usdz' ? (
             <Field label="Size in AR" error={fieldError(serverErr, 'metadata.ar_scale')}>
               <Select
@@ -307,19 +301,11 @@ export function AssetForm({
               <VecField label="Offset from the anchor (metres)" value={d.offset} onChange={(offset) => set({ offset })} error={showErr(built.errors.offset, 'metadata.offset')} />
               <VecField label="Rotation (degrees)" value={d.rotation} onChange={(rotation) => set({ rotation })} error={showErr(built.errors.rotation, 'metadata.rotation')} />
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Credit" error={showErr(built.errors.credit, 'metadata.credit')}>
-                  <Input value={d.credit} onChange={(e) => set({ credit: e.target.value })} maxLength={200} />
-                </Field>
-                <Field label="Licence" error={showErr(built.errors.license, 'metadata.license')}>
-                  <Input value={d.license} onChange={(e) => set({ license: e.target.value })} maxLength={200} placeholder="CC BY 4.0" />
-                </Field>
+                <TextField label="Credit" error={showErr(built.errors.credit, 'metadata.credit')} value={d.credit} onChange={(e) => set({ credit: e.target.value })} maxLength={200} />
+                <TextField label="Licence" error={showErr(built.errors.license, 'metadata.license')} value={d.license} onChange={(e) => set({ license: e.target.value })} maxLength={200} placeholder="CC BY 4.0" />
               </div>
-              <Field label="Source" error={showErr(built.errors.source, 'metadata.source')}>
-                <Input value={d.source} onChange={(e) => set({ source: e.target.value })} maxLength={200} />
-              </Field>
-              <Field label="Note for the team" error={showErr(built.errors.note, 'metadata.note')}>
-                <Textarea value={d.note} onChange={(e) => set({ note: e.target.value })} maxLength={200} rows={2} />
-              </Field>
+              <TextField label="Source" error={showErr(built.errors.source, 'metadata.source')} value={d.source} onChange={(e) => set({ source: e.target.value })} maxLength={200} />
+              <TextareaField label="Note for the team" error={showErr(built.errors.note, 'metadata.note')} value={d.note} onChange={(e) => set({ note: e.target.value })} maxLength={200} rows={2} />
             </div>
           ) : null}
         </div>

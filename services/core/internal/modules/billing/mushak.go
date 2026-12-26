@@ -381,11 +381,7 @@ func writeDocument(w http.ResponseWriter, f documentFile, inline bool) error {
 // getInvoiceDocument is GET /v1/billing/invoices/{id}/document?lang=bn|en (billing.read: owner, admin, accountant) —
 // the signed-in download; the tenant comes from the credential and RLS scopes the read.
 func (m *Module) getInvoiceDocument(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	id, err := httpx.URLParamUUID(r, "id")
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}

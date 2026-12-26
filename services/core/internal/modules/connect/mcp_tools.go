@@ -53,14 +53,6 @@ func qtyArg(desc string) map[string]any {
 	return map[string]any{"type": []any{"string", "number"}, "description": desc}
 }
 
-func obj(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
-
 var mcpTools = []*mcpTool{
 	{Name: "sales_summary", Title: "Sales summary",
 		Description: "Sales totals for a period: number of orders, GMV (gross merchandise value of confirmed, not cancelled orders), " +
@@ -69,7 +61,7 @@ var mcpTools = []*mcpTool{
 			"other currencies listed apart in other_currencies) or custom with from and to (YYYY-MM-DD, inclusive; " +
 			"custom ranges add up at most 1000 orders and say so with truncated=true). Money in minor units (100 = 1.00).",
 		Idempotent: true, run: toolSalesSummary,
-		Input: obj([]any{"period"}, map[string]any{"period": map[string]any{"type": "string", "enum": []any{"today", "last_7_days", "last_30_days", "custom"}},
+		Input: objectSchema([]any{"period"}, map[string]any{"period": map[string]any{"type": "string", "enum": []any{"today", "last_7_days", "last_30_days", "custom"}},
 			"from": dateArg("custom: first day (YYYY-MM-DD)"), "to": dateArg("custom: last day (YYYY-MM-DD)")})},
 	{Name: "list_orders", Title: "List orders",
 		Description: "Lists orders newest first with their status, channel, totals and courier tracking. Filter by status (e.g. " +
@@ -77,7 +69,7 @@ var mcpTools = []*mcpTool{
 			"marketplace...), a date range (YYYY-MM-DD) or a search query (order number, customer name or phone). Pass next_cursor back as cursor for " +
 			"the next page. Customer contact details are not included; use get_order for one order.",
 		Idempotent: true, run: toolListOrders,
-		Input: obj(nil, map[string]any{"status": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 10},
+		Input: objectSchema(nil, map[string]any{"status": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 10},
 			"channel": str("Sales channel"), "from": dateArg("Created on or after (YYYY-MM-DD)"), "to": dateArg("Created on or before (YYYY-MM-DD)"),
 			"query": map[string]any{"type": "string", "maxLength": 100}, "limit": limitArg(), "cursor": map[string]any{"type": "string", "maxLength": 500}})},
 	{Name: "get_order", Title: "Get one order",
@@ -85,7 +77,7 @@ var mcpTools = []*mcpTool{
 			"tracking, the customer's name with a MASKED phone and the delivery district (never the full phone or street address). " +
 			"Identify it by order_id or by its number (e.g. ORD-2026-000123).",
 		Idempotent: true, run: toolGetOrder,
-		Input: obj(nil, map[string]any{"order_id": uuidArg("Order id"), "number": map[string]any{"type": "string", "maxLength": 60, "description": "Order number"}})},
+		Input: objectSchema(nil, map[string]any{"order_id": uuidArg("Order id"), "number": map[string]any{"type": "string", "maxLength": 60, "description": "Order number"}})},
 	{Name: "search_products", Title: "Search products with live stock and price",
 		Description: "Finds products by name, SKU, barcode or chat code (Bangla and English) and returns each one's CURRENT selling price " +
 			"(seasonal and event prices applied, the rule that set it), whether it can be sold now, and live available stock " +
@@ -93,34 +85,34 @@ var mcpTools = []*mcpTool{
 			"their own variant_id and stock: stock adjustments and orders use the variant_id. Use it before quoting a customer or " +
 			"creating an order.",
 		Idempotent: true, run: toolSearchProducts,
-		Input: obj([]any{"query"}, map[string]any{"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
+		Input: objectSchema([]any{"query"}, map[string]any{"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "description": "Most products (default 10)"}})},
 	{Name: "list_low_stock", Title: "Low-stock items",
 		Description: "Products at or below their reorder point or the low-stock threshold, per warehouse: on hand, reserved, available, " +
 			"incoming purchase orders, the threshold, a suggested reorder quantity and out_of_stock. Quantities are decimal strings.",
 		Idempotent: true, run: toolLowStock,
-		Input: obj(nil, map[string]any{"warehouse_id": uuidArg("Only this warehouse"), "limit": limitArg()})},
+		Input: objectSchema(nil, map[string]any{"warehouse_id": uuidArg("Only this warehouse"), "limit": limitArg()})},
 	{Name: "list_conversations_awaiting_reply", Title: "Inbox conversations awaiting a reply",
 		Description: "Open customer conversations (Messenger, Instagram, WhatsApp) whose last message came from the customer, oldest " +
 			"wait first: who is waiting, for how long, the last message text, unread count, whether Meta's 24-hour reply window is still " +
 			"open (window_open=false: a free-text reply will be refused) and whether the AI agent is handling it (autopilot).",
 		Idempotent: true, run: toolAwaitingReply,
-		Input: obj(nil, map[string]any{"channel": map[string]any{"type": "string", "enum": []any{"messenger", "instagram", "whatsapp"}}, "limit": limitArg()})},
+		Input: objectSchema(nil, map[string]any{"channel": map[string]any{"type": "string", "enum": []any{"messenger", "instagram", "whatsapp"}}, "limit": limitArg()})},
 	{Name: "list_connections", Title: "Connected sales channels and their health",
 		Description: "Every connected store, marketplace and catalog (Shopify, WooCommerce, Daraz, Amazon, Whop, Meta catalog, Google " +
 			"Merchant Center, AliExpress) with status, simulator or live mode and sync health: last successful sync, lag, error rate, " +
 			"open oversell alerts, rate limiting and the last error code.",
-		Idempotent: true, run: toolConnections, Input: obj(nil, map[string]any{})},
+		Idempotent: true, run: toolConnections, Input: objectSchema(nil, map[string]any{})},
 	{Name: "payout_summary", Title: "Channel payouts and money still owed",
 		Description: "What each connected channel still owes the shop (its clearing balance: money collected by the channel and not " +
 			"paid out yet, aged in buckets of days) and its most recent payouts (gross, fees, shipping, refunds, net, posting status). " +
 			"Optionally for one connection_id. Money in minor units.",
-		Idempotent: true, run: toolPayouts, Input: obj(nil, map[string]any{"connection_id": uuidArg("Only this connection")})},
+		Idempotent: true, run: toolPayouts, Input: objectSchema(nil, map[string]any{"connection_id": uuidArg("Only this connection")})},
 	{Name: "list_product_listings", Title: "Where a product is listed",
 		Description: "The channel listings linked to one Owletly product: platform, connection, listing ids, paused, the quantity last " +
 			"pushed, channel_held (stock held by the channel, e.g. Amazon FBA: never pushed) and disapproved. The link_id is what " +
 			"set_listing_paused needs.",
-		Idempotent: true, run: toolProductListings, Input: obj([]any{"product_id"}, map[string]any{"product_id": uuidArg("Owletly product (or variant) id")})},
+		Idempotent: true, run: toolProductListings, Input: objectSchema([]any{"product_id"}, map[string]any{"product_id": uuidArg("Owletly product (or variant) id")})},
 	{Name: "adjust_stock", Title: "Adjust stock (with a reason)", Write: true,
 		Description: "Corrects the stock of one product (the variant_id for products with variants) in one warehouse after a count, damage or loss: either delta (signed change, e.g. " +
 			"\"-2\") or counted_qty (set on hand IN THAT WAREHOUSE to this count; search_products' available is the total of all " +
@@ -128,7 +120,7 @@ var mcpTools = []*mcpTool{
 			"total of all warehouses. " +
 			"Every connected channel's stock follows automatically. Confirm with the user first.",
 		run: toolAdjustStock,
-		Input: obj([]any{"product_id", "reason"}, map[string]any{"product_id": uuidArg("Product (or variant) id"),
+		Input: objectSchema([]any{"product_id", "reason"}, map[string]any{"product_id": uuidArg("Product (or variant) id"),
 			"delta": qtyArg("Signed change, e.g. -2 or \"5\""), "counted_qty": qtyArg("The counted quantity on hand"),
 			"warehouse_id": uuidArg("Warehouse (default: the default warehouse)"),
 			"reason":       map[string]any{"type": "string", "minLength": 3, "maxLength": 500}, "idempotency_key": idemArg()})},
@@ -138,13 +130,13 @@ var mcpTools = []*mcpTool{
 			"it at once so verification and dispatch start; false keeps a draft. idempotency_key is required: retries with the same key " +
 			"never create a second order. Confirm items, quantities and the address with the user first.",
 		run: toolCreateOrder,
-		Input: obj([]any{"customer", "shipping_address", "lines", "idempotency_key"}, map[string]any{
-			"customer": obj([]any{"name", "phone"}, map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 120},
+		Input: objectSchema([]any{"customer", "shipping_address", "lines", "idempotency_key"}, map[string]any{
+			"customer": objectSchema([]any{"name", "phone"}, map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 120},
 				"phone": map[string]any{"type": "string", "minLength": 6, "maxLength": 20, "description": "Mobile number, e.g. 01712345678 or +8801712345678"}}),
-			"shipping_address": obj([]any{"line1", "district"}, map[string]any{"line1": map[string]any{"type": "string", "minLength": 3, "maxLength": 300},
+			"shipping_address": objectSchema([]any{"line1", "district"}, map[string]any{"line1": map[string]any{"type": "string", "minLength": 3, "maxLength": 300},
 				"area": map[string]any{"type": "string", "maxLength": 120}, "upazila": map[string]any{"type": "string", "maxLength": 120},
 				"district": map[string]any{"type": "string", "minLength": 2, "maxLength": 60}, "post_code": map[string]any{"type": "string", "maxLength": 12}}),
-			"lines": map[string]any{"type": "array", "minItems": 1, "maxItems": 50, "items": obj([]any{"qty"}, map[string]any{
+			"lines": map[string]any{"type": "array", "minItems": 1, "maxItems": 50, "items": objectSchema([]any{"qty"}, map[string]any{
 				"product_id": uuidArg("Product id"), "sku": map[string]any{"type": "string", "maxLength": 100}, "qty": qtyArg("Quantity")})},
 			"payment_method":                 map[string]any{"type": "string", "enum": []any{"cod", "prepaid", "bkash", "nagad", "card", "bank"}},
 			"delivery_charge_override_minor": map[string]any{"type": "integer", "minimum": 0},
@@ -155,7 +147,7 @@ var mcpTools = []*mcpTool{
 			"takeover (the AI agent stops unless keep_autopilot=true). Never send prices or stock you did not read from Owletly. " +
 			"Confirm the wording with the user first.",
 		run: toolReply,
-		Input: obj([]any{"conversation_id", "text"}, map[string]any{"conversation_id": uuidArg("Conversation id"),
+		Input: objectSchema([]any{"conversation_id", "text"}, map[string]any{"conversation_id": uuidArg("Conversation id"),
 			"text": map[string]any{"type": "string", "minLength": 1, "maxLength": 1000}, "keep_autopilot": map[string]any{"type": "boolean"},
 			"idempotency_key": idemArg()})},
 	{Name: "publish_product", Title: "Publish a product to a connected channel", Write: true, Idempotent: true,
@@ -163,13 +155,13 @@ var mcpTools = []*mcpTool{
 			"description (the owner-approved AI listing draft when there is one), images, every variant with its current price and " +
 			"available stock. The channel may need a category and attributes first (the call then fails and says so).",
 		run: toolPublish,
-		Input: obj([]any{"connection_id", "product_id"}, map[string]any{"connection_id": uuidArg("Connection id"), "product_id": uuidArg("Product id"),
+		Input: objectSchema([]any{"connection_id", "product_id"}, map[string]any{"connection_id": uuidArg("Connection id"), "product_id": uuidArg("Product id"),
 			"idempotency_key": idemArg()})},
 	{Name: "set_listing_paused", Title: "Pause or resume a channel listing", Write: true, Idempotent: true,
 		Description: "paused=true stops selling one listing on its channel (its stock is pushed as 0); paused=false resumes it (the real " +
 			"available stock is pushed again and its failure count cleared). link_id comes from list_product_listings.",
 		run:   toolSetPaused,
-		Input: obj([]any{"link_id", "paused"}, map[string]any{"link_id": uuidArg("Listing link id"), "paused": map[string]any{"type": "boolean"}})},
+		Input: objectSchema([]any{"link_id", "paused"}, map[string]any{"link_id": uuidArg("Listing link id"), "paused": map[string]any{"type": "boolean"}})},
 }
 
 var toolByName = func() map[string]*mcpTool {

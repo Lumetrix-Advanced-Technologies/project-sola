@@ -703,19 +703,12 @@ func (s *service) expireApprovals(ctx context.Context, now time.Time) error {
 	type due struct{ tenant, id uuid.UUID }
 	var list []due
 	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id, approval_id FROM pilot.due_approvals($1, $2)`, now, 500)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var d due
-			if err := rows.Scan(&d.tenant, &d.id); err != nil {
-				return err
-			}
-			list = append(list, d)
-		}
-		return rows.Err()
+		var err error
+		list, err = db.All(ctx, tx, func(row pgx.Row) (d due, err error) {
+			err = row.Scan(&d.tenant, &d.id)
+			return d, err
+		}, `SELECT tenant_id, approval_id FROM pilot.due_approvals($1, $2)`, now, 500)
+		return err
 	}); err != nil {
 		return err
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
@@ -74,7 +75,7 @@ func (s *service) updatePreferences(ctx context.Context, tenantID, userID uuid.U
 	if q := in.QuietHours; q != nil {
 		for name, v := range map[string]*string{"quiet_hours.start": q.Start, "quiet_hours.end": q.End} {
 			if v != nil && *v != "" {
-				if _, ok := parseHHMM(*v); !ok {
+				if _, ok := clock.ParseHHMM(*v); !ok {
 					fes = append(fes, apperr.Field(name, "invalid", "use HH:MM (24 hours)"))
 				}
 			}

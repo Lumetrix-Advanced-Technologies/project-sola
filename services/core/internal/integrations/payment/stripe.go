@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -57,7 +56,7 @@ func stripeCapabilities() Capabilities {
 		Settlements: true, SignedWebhooks: true, Connect: true, HostedCheckout: true, Methods: []string{"card"}}
 }
 
-func init() { Register(NameStripe, newStripe) }
+func init() { Adapters.Register(NameStripe, newStripe) }
 
 func newStripe(cfg ikit.Config) (Provider, error) {
 	c := ParseCredentials(cfg.Credentials)
@@ -84,10 +83,7 @@ func newStripe(cfg ikit.Config) (Provider, error) {
 	if c.AccountID != "" && !strings.HasPrefix(c.AccountID, "acct_") {
 		return nil, ikit.NotConfigured("payment.stripe", "account_id must be a connected account id (acct_…)")
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
+	clk := cfg.ClockOrReal()
 	hc := cfg.HTTP
 	if hc == nil {
 		hc = ikit.DefaultHTTPClient()
@@ -116,44 +112,43 @@ type stripeErrBody struct {
 // call performs one Stripe request. account "" = the key's own account (platform / Flow A); otherwise it is
 // sent as Stripe-Account (Connect). GET requests carry form as the query string.
 func (s *stripeProvider) call(ctx context.Context, method, path string, form url.Values, idemKey, account string, out any) error {
-	u := s.base + path
-	var body io.Reader
+	r := ikit.Request{Method: method, URL: s.base + path, Accept: ikit.JSONType,
+		Header: map[string]string{"Authorization": "Bearer " + s.creds.SecretKey, "Stripe-Version": s.version}}
 	if method == http.MethodGet || method == http.MethodDelete {
 		if len(form) > 0 {
-			u += "?" + form.Encode()
+			r.URL += "?" + form.Encode()
 		}
 	} else {
-		body = strings.NewReader(form.Encode())
-	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+s.creds.SecretKey)
-	req.Header.Set("Stripe-Version", s.version)
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if r.Form = form; form == nil {
+			r.Form = url.Values{} // the body is always form-encoded, empty or not
+		}
 		if idemKey != "" {
-			req.Header.Set("Idempotency-Key", idemKey)
+			r.Header["Idempotency-Key"] = idemKey
 		}
 	}
 	if account != "" {
-		req.Header.Set("Stripe-Account", account)
+		r.Header["Stripe-Account"] = account
 	}
-	resp, err := s.http.Do(req)
+	req, err := ikit.NewRequest(ctx, r)
+	if err != nil {
+		return err
+	}
+	resp, err := ikit.Do(s.http, req, 4<<20)
 	if err != nil {
 		return ikit.Unavailable("stripe", err)
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode >= 300 {
-		return s.mapError(resp.StatusCode, raw)
+	if resp.Status >= 300 {
+		return s.mapError(resp.Status, resp.Body)
 	}
 	if out == nil {
 		return nil
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	// a 2xx whose answer did not arrive whole (cut off, empty) is an outage, even when what arrived decodes: every
+	// call that moves money carries an idempotency key, so the retry Stripe answers from its key is safe (BUG-1567)
+	if err := resp.Unreadable(); err != nil {
+		return ikit.Unavailable("stripe", err)
+	}
+	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable("stripe", fmt.Errorf("unexpected response: %w", err))
 	}
 	return nil

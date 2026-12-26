@@ -312,14 +312,23 @@ func taxByRate(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, scope string
 // --- fiscal periods ------------------------------------------------------------------------------------------
 
 func ensurePeriods(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Company, fy int, now time.Time) error {
+	_, err := addPeriods(ctx, tx, tid, c, fy, now)
+	return err
+}
+
+// addPeriods is ensurePeriods, telling how many of the year's periods it inserted (the rest existed).
+func addPeriods(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Company, fy int, now time.Time) (int64, error) {
+	var added int64
 	for _, p := range MonthlyPeriods(fy, c.FiscalYearStartMonth) {
-		if _, err := tx.Exec(ctx, `INSERT INTO books.fiscal_periods (id, tenant_id, company_id, fiscal_year, name, starts_on, ends_on,
+		tag, err := tx.Exec(ctx, `INSERT INTO books.fiscal_periods (id, tenant_id, company_id, fiscal_year, name, starts_on, ends_on,
 			created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) ON CONFLICT DO NOTHING`,
-			uuid.Must(uuid.NewV7()), tid, c.ID, p.FiscalYear, p.Name, p.Start, p.End, now); err != nil {
-			return err
+			uuid.Must(uuid.NewV7()), tid, c.ID, p.FiscalYear, p.Name, p.Start, p.End, now)
+		if err != nil {
+			return added, err
 		}
+		added += tag.RowsAffected()
 	}
-	return nil
+	return added, nil
 }
 
 func listPeriods(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, fy *int) ([]FiscalPeriod, error) {
@@ -469,16 +478,7 @@ type EntryFilter struct {
 }
 
 func listEntries(ctx context.Context, tx pgx.Tx, f EntryFilter) ([]Entry, error) {
-	var from, to, after *Date
-	if !f.From.IsZero() {
-		from = &f.From
-	}
-	if !f.To.IsZero() {
-		to = &f.To
-	}
-	if !f.AfterDate.IsZero() {
-		after = &f.AfterDate
-	}
+	from, to, after := f.From.orNil(), f.To.orNil(), f.AfterDate.orNil()
 	rows, err := tx.Query(ctx, `SELECT `+entryCols+` FROM books.journal_entries e JOIN books.journals j ON j.id = e.journal_id
 		WHERE e.company_id = $1
 		  AND ($2 = '' OR j.code = $2)

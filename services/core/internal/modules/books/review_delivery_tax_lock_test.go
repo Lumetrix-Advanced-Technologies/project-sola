@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Adversarial review 2026-12-02 (country lock, order invoices). The delivery charge's tax rate is the books setting
@@ -67,9 +68,7 @@ func TestReviewDeliveryTaxIsCountryLocked(t *testing.T) {
 		t.Fatalf("AU delivery GST10: tax %d", inv.TaxMinor)
 	}
 	full, err := au.s.GetInvoice(au.ctx, au.Tenant, inv.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var codes []string
 	for _, l := range full.Lines {
 		codes = append(codes, l.TaxCode)
@@ -109,9 +108,7 @@ func TestReviewUnregisteredMerchantsGetNoZeroRateCode(t *testing.T) {
 			t.Fatalf("order %s not invoiced", ev["number"])
 		}
 		full, err := e.s.GetInvoice(e.ctx, e.Tenant, inv.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		var out []string
 		for _, l := range full.Lines {
 			out = append(out, l.TaxCode)

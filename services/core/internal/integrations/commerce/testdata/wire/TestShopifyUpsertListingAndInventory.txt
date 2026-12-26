@@ -1,0 +1,122 @@
+# TestShopifyUpsertListingAndInventory: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 1040
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [1040 bytes] {"query":"mutation owletlyProductSet($input: ProductSetInput!) {\n\tproductSet(synchronous: true, input: $input) { product { id } userErrors { field message code } }\n}","variables":{"input":{"descriptionHtml":"Soft \u0026lt;cotton\u0026gt;\u003cbr\u003eBD made","files":[{"alt":"","contentType":"IMAGE","originalSource":"https://cdn.example.com/tee.jpg"}],"metafields":[{"key":"ref","namespace":"owletly","type":"single_line_text_field","value":"prod-1"}],"productOptions":[{"name":"Size","values":[{"name":"M"},{"name":"L"}]}],"status":"ACTIVE","title":"Cotton tee","variants":[{"inventoryItem":{"tracked":true},"metafields":[{"key":"ref","namespace":"owletly","type":"single_line_text_field","value":"var-m"}],"optionValues":[{"name":"M","optionName":"Size"}],"price":"1200.00","sku":"TS-M"},{"compareAtPrice":"1500.00","inventoryItem":{"tracked":true},"metafields":[{"key":"ref","namespace":"owletly","type":"single_line_text_field","value":"var-l"}],"optionValues":[{"name":"L","optionName":"Size"}],"price":"1200.00","sku":"TS-L"}]}}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 1049
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [1049 bytes] {"query":"mutation owletlySetQuantities($input: InventorySetQuantitiesInput!, $idempotencyKey: String!) {\n\tinventorySetQuantities(input: $input) @idempotent(key: $idempotencyKey) {\n\t\tinventoryAdjustmentGroup { reason }\n\t\tuserErrors { field message code }\n\t}\n}","variables":{"idempotencyKey":"<masked>","input":{"name":"available","quantities":[{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8001","locationId":"gid://shopify/Location/24826418","quantity":4},{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8999","locationId":"gid://shopify/Location/24826418","quantity":1},{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8003","locationId":"gid://shopify/Location/24826418","quantity":0},{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8001","locationId":"gid://shopify/Location/77","quantity":1}],"reason":"correction","referenceDocumentUri":"owletly://stock-sync/<masked>"}}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 142
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [142 bytes] {"query":"query owletlyShop { shop { id name myshopifyDomain currencyCode ianaTimezone billingAddress { countryCodeV2 } } }","variables":null}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 169
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [169 bytes] {"query":"query owletlyVariantBySku($query: String!) { productVariants(first: 5, query: $query) { nodes { sku product { id } } } }","variables":{"query":"sku:\"TS-M\""}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 169
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [169 bytes] {"query":"query owletlyVariantBySku($query: String!) { productVariants(first: 5, query: $query) { nodes { sku product { id } } } }","variables":{"query":"sku:\"TS-M\""}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 222
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [222 bytes] {"query":"query owletlyInventoryItems($ids: [ID!]!) { nodes(ids: $ids) { ... on ProductVariant { id inventoryItem { id } } } }","variables":{"ids":["gid://shopify/ProductVariant/7003","gid://shopify/ProductVariant/7404"]}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 238
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [238 bytes] {"query":"mutation owletlyProductStatus($product: ProductUpdateInput!) {\n\tproductUpdate(product: $product) { product { id } userErrors { field message } }\n}","variables":{"product":{"id":"gid://shopify/Product/6001","status":"DRAFT"}}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 245
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [245 bytes] {"query":"mutation owletlyProductUpdate($product: ProductUpdateInput!) {\n\tproductUpdate(product: $product) { product { id } userErrors { field message } }\n}","variables":{"product":{"id":"gid://shopify/Product/6001","title":"Cotton tee v2"}}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 409
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [409 bytes] {"query":"mutation owletlyVariantsUpdate($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {\n\tproductVariantsBulkUpdate(productId: $productId, variants: $variants) { productVariants { id } userErrors { field message } }\n}","variables":{"productId":"gid://shopify/Product/6001","variants":[{"id":"gid://shopify/ProductVariant/7001","inventoryItem":{"sku":"TS-M","tracked":true},"price":"1100.00"}]}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 427
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [427 bytes] {"query":"query owletlyProduct($id: ID!) { shop { currencyCode } product(id: $id) { id title descriptionHtml status updatedAt onlineStoreUrl\n\tmedia(first: 10) { nodes { ... on MediaImage { image { url altText } } } }\n\tvariants(first: 100) { nodes { id sku barcode title price compareAtPrice inventoryQuantity\n\t\tselectedOptions { name value } inventoryItem { id } } } } }","variables":{"id":"gid://shopify/Product/6001"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 427
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [427 bytes] {"query":"query owletlyProduct($id: ID!) { shop { currencyCode } product(id: $id) { id title descriptionHtml status updatedAt onlineStoreUrl\n\tmedia(first: 10) { nodes { ... on MediaImage { image { url altText } } } }\n\tvariants(first: 100) { nodes { id sku barcode title price compareAtPrice inventoryQuantity\n\t\tselectedOptions { name value } inventoryItem { id } } } } }","variables":{"id":"gid://shopify/Product/6001"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 427
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [427 bytes] {"query":"query owletlyProduct($id: ID!) { shop { currencyCode } product(id: $id) { id title descriptionHtml status updatedAt onlineStoreUrl\n\tmedia(first: 10) { nodes { ... on MediaImage { image { url altText } } } }\n\tvariants(first: 100) { nodes { id sku barcode title price compareAtPrice inventoryQuantity\n\t\tselectedOptions { name value } inventoryItem { id } } } } }","variables":{"id":"gid://shopify/Product/6001"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 77
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [77 bytes] {"query":"query owletlyPrimaryLocation { location { id } }","variables":null}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 773
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [773 bytes] {"query":"mutation owletlySetQuantities($input: InventorySetQuantitiesInput!, $idempotencyKey: String!) {\n\tinventorySetQuantities(input: $input) @idempotent(key: $idempotencyKey) {\n\t\tinventoryAdjustmentGroup { reason }\n\t\tuserErrors { field message code }\n\t}\n}","variables":{"idempotencyKey":"<masked>","input":{"name":"available","quantities":[{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8001","locationId":"gid://shopify/Location/24826418","quantity":7},{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8003","locationId":"gid://shopify/Location/24826418","quantity":0}],"reason":"correction","referenceDocumentUri":"owletly://stock-sync/<masked>"}}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 908
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [908 bytes] {"query":"mutation owletlySetQuantities($input: InventorySetQuantitiesInput!, $idempotencyKey: String!) {\n\tinventorySetQuantities(input: $input) @idempotent(key: $idempotencyKey) {\n\t\tinventoryAdjustmentGroup { reason }\n\t\tuserErrors { field message code }\n\t}\n}","variables":{"idempotencyKey":"<masked>","input":{"name":"available","quantities":[{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8001","locationId":"gid://shopify/Location/24826418","quantity":4},{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8003","locationId":"gid://shopify/Location/24826418","quantity":0},{"changeFromQuantity":null,"inventoryItemId":"gid://shopify/InventoryItem/8001","locationId":"gid://shopify/Location/77","quantity":1}],"reason":"correction","referenceDocumentUri":"owletly://stock-sync/<masked>"}}}

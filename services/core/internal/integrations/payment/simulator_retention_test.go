@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0995: the state file kept every TEST session ever made, and every change rewrote it whole (about 31 ms at 3,000
@@ -32,18 +33,14 @@ func TestSimulatorStatePrunesOldSessions(t *testing.T) {
 	pay := func(s *Simulator, ref string, outcome string, execute bool) Attempt {
 		t.Helper()
 		a, err := s.CreatePayment(ctx, payReq(t, ref, 1000, "BDT"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if outcome != "" {
-			if _, err := s.Complete(ctx, tokenOf(t, a), outcome); err != nil {
-				t.Fatal(err)
-			}
+			_, err := s.Complete(ctx, tokenOf(t, a), outcome)
+			must.NoErr(t, err)
 		}
 		if execute { // bKash: execute (capture) after the approval
-			if _, err := s.Capture(ctx, CaptureRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, ref, 1, "capture")}); err != nil {
-				t.Fatal(err)
-			}
+			_, err := s.Capture(ctx, CaptureRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, ref, 1, "capture")})
+			must.NoErr(t, err)
 		}
 		return a
 	}
@@ -164,17 +161,15 @@ func TestSimulatorStatePruneKeepsWhatHoldsMoney(t *testing.T) {
 	capture := func(ref string) Attempt {
 		t.Helper()
 		a, _ := s.CreatePayment(ctx, payReq(t, ref, 2000, "USD"))
-		if _, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove); err != nil {
-			t.Fatal(err)
-		}
+		_, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove)
+		must.NoErr(t, err)
 		return a
 	}
 	refund := func(ref string) Attempt {
 		t.Helper()
 		a := capture(ref)
-		if _, err := s.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(2000, "USD"), IdempotencyKey: key(t, PurposeOrderPrepayment, ref, 1, "refund-1")}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := s.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(2000, "USD"), IdempotencyKey: key(t, PurposeOrderPrepayment, ref, 1, "refund-1")})
+		must.NoErr(t, err)
 		return a
 	}
 	paidOut := refund("paid-out")
@@ -235,9 +230,7 @@ func TestSimulatorAuthorisationsLapse(t *testing.T) {
 		req := payReq(t, ref, 5000, "USD")
 		req.CaptureMethod = CaptureManual
 		a, err := s.CreatePayment(ctx, req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if v, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove); err != nil || v.Status != StatusAuthorised {
 			t.Fatalf("authorise %s: %+v %v", ref, v, err)
 		}
@@ -272,9 +265,8 @@ func TestSimulatorAuthorisationsLapse(t *testing.T) {
 	// bKash: approved, never executed; ExpireDue voids it too
 	b, _ := stateSim(t, NameBkash, dir, clk)
 	ba, _ := b.CreatePayment(ctx, payReq(t, "wallet", 1000, "BDT"))
-	if _, err := b.Complete(ctx, tokenOf(t, ba), OutcomeApprove); err != nil {
-		t.Fatal(err)
-	}
+	_, err := b.Complete(ctx, tokenOf(t, ba), OutcomeApprove)
+	must.NoErr(t, err)
 	clk.Advance(7 * day)
 	if n := b.ExpireDue(ctx); n != 1 {
 		t.Fatalf("ExpireDue voided %d", n)
@@ -301,24 +293,19 @@ func TestSimulatorForgetTenants(t *testing.T) {
 		k := func(purpose, op string) string {
 			t.Helper()
 			k, err := IdempotencyKey(tenant, purpose, "ws", 1, op)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			return k
 		}
 		req := payReq(t, "order", 2000, cur)
 		req.TenantID, req.IdempotencyKey = tenant, k(PurposeOrderPrepayment, "")
 		a, err := s.CreatePayment(ctx, req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if _, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove); err != nil {
 			t.Fatal(err)
 		}
 		if s.Capabilities().ConfirmRequired {
-			if _, err := s.Capture(ctx, CaptureRequest{ID: a.ID, IdempotencyKey: k(PurposeOrderPrepayment, "capture")}); err != nil {
-				t.Fatal(err)
-			}
+			_, err := s.Capture(ctx, CaptureRequest{ID: a.ID, IdempotencyKey: k(PurposeOrderPrepayment, "capture")})
+			must.NoErr(t, err)
 		}
 		if _, err := s.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(500, cur), IdempotencyKey: k(PurposeOrderPrepayment, "refund-1")}); err != nil {
 			t.Fatal(err)
@@ -328,15 +315,11 @@ func TestSimulatorForgetTenants(t *testing.T) {
 			return m
 		}
 		cust, err := s.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: k(PurposeCustomer, ""), TenantID: tenant, Reference: "ws", Email: "o@shop.test"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		chk, err := s.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: k(PurposeSubscription, ""), TenantID: tenant,
 			Owner: OwnerBilling, Reference: "sub", CustomerID: cust.ID, SuccessURL: "https://console.test/ok", CancelURL: "https://console.test/no",
 			Price: Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(4900, cur), Interval: IntervalMonth}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if _, err := s.Complete(ctx, tokenOf(t, chk), OutcomeApprove); err != nil {
 			t.Fatal(err)
 		}
@@ -349,9 +332,7 @@ func TestSimulatorForgetTenants(t *testing.T) {
 			t.Fatal(err)
 		}
 		acct, err := s.CreateAccount(ctx, AccountRequest{IdempotencyKey: k(PurposeAccount, ""), TenantID: tenant, Country: "au", Email: "m@shop.test"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		m.acct = acct.ID
 		if _, err := s.Payout(ctx, tenant); err != nil {
 			t.Fatal(err)
@@ -364,32 +345,22 @@ func TestSimulatorForgetTenants(t *testing.T) {
 	// a file it cannot open (its lock is a directory) is named in the error and left; the files after it are still done
 	// (it stopped at the first one, so stripe.json, after nagad.json, kept the workspace)
 	broken := filepath.Join(dir, "payment", NameNagad)
-	if err := os.WriteFile(broken+".json", []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(broken+".lock", 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(broken+".json", []byte("{}"), 0o600))
+	must.NoErr(t, os.Mkdir(broken+".lock", 0o700))
 	n, err := ForgetSimulatorTenants(dir, []uuid.UUID{tenantA}, nil)
 	if err == nil || !strings.Contains(err.Error(), "payment simulator "+NameNagad+":") ||
 		n != 3 { // Stripe: the payment and the subscription checkout; bKash: the payment
 		t.Fatalf("forgot %d sessions: %v", n, err)
 	}
-	if err := os.Remove(broken + ".lock"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(broken + ".json"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.Remove(broken+".lock"))
+	must.NoErr(t, os.Remove(broken+".json"))
 	for _, s := range []*Simulator{stripe, bkash} {
 		b := mustRead(t, s.StateFile())
 		if strings.Contains(string(b), tenantA.String()) || !strings.Contains(string(b), tenantB.String()) {
 			t.Fatalf("%s: the forgotten workspace is still in the file, or the other one is not", s.Name())
 		}
 		var st simState
-		if err := json.Unmarshal(b, &st); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(b, &st))
 		recurring := s.Capabilities().Recurring
 		if want := map[bool]int{true: 2, false: 1}[recurring]; len(st.Sessions) != want || len(st.Refunds) != 1 {
 			t.Fatalf("%s: %d sessions, %d refunds", s.Name(), len(st.Sessions), len(st.Refunds))
@@ -417,9 +388,8 @@ func TestSimulatorForgetTenants(t *testing.T) {
 	if _, err := stripe.RetrieveAccount(ctx, sa.acct); !apperr.IsNotFound(err) {
 		t.Fatalf("the forgotten account: %v", err)
 	}
-	if _, err := stripe.RetrieveSubscription(ctx, sb.sub); err != nil {
-		t.Fatalf("the other subscription: %v", err)
-	}
+	_, err = stripe.RetrieveSubscription(ctx, sb.sub)
+	must.NoErr(t, err, "the other subscription")
 	if st, err := stripe.ListSettlements(ctx, SettlementQuery{TenantID: tenantA}); err != nil || len(st) != 0 {
 		t.Fatalf("the forgotten payouts: %+v %v", st, err)
 	}

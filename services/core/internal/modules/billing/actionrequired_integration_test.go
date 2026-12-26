@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -18,10 +17,9 @@ import (
 func (h *harness) notices(tid uuid.UUID, kind string) []Notification {
 	h.t.Helper()
 	rec := h.do("GET", "/v1/billing/notifications?all=true", h.token(tid), nil)
-	testkit.Status(h.t, rec, 200)
-	out := testkit.JSON[struct {
+	out := testkit.StatusJSON[struct {
 		Data []Notification `json:"data"`
-	}](h.t, rec)
+	}](h.t, rec, 200)
 	var match []Notification
 	for _, n := range out.Data {
 		if kind == "" || n.Kind == kind {
@@ -36,8 +34,7 @@ func TestRenewalNeedingAuthenticationThroughTheSimulator(t *testing.T) {
 	au := h.tenant("AU", "AUD")
 	owner := h.token(au)
 	rec := h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "growth"})
-	testkit.Status(t, rec, 200)
-	h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove)
 	sub := h.sub(au)
 	stripeSim := h.sim(payment.NameStripe)
 	if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
@@ -65,8 +62,7 @@ func TestRenewalNeedingAuthenticationThroughTheSimulator(t *testing.T) {
 	}
 	// the invoice list and detail carry it too
 	rec = h.do("GET", "/v1/billing/invoices/"+inv.ID.String(), owner, nil)
-	testkit.Status(t, rec, 200)
-	if d := testkit.JSON[Invoice](t, rec); !d.ActionRequired || d.ActionURL != link {
+	if d := testkit.StatusJSON[Invoice](t, rec, 200); !d.ActionRequired || d.ActionURL != link {
 		t.Fatalf("detail %+v", d)
 	}
 	// paying it from the console goes to the confirmation page, not the card portal
@@ -123,15 +119,7 @@ func TestStripeActionRequiredIsPulledBeforeTheLinkIsShown(t *testing.T) {
 	h := newHarness(t)
 	fs := newFakeStripe(t)
 	au := h.tenant("AU", "AUD")
-	hub := h.s.resolve
-	h.s.resolve = func(name string, creds map[string]string) (payment.Provider, error) {
-		if name != payment.NameStripe {
-			return hub(name, creds)
-		}
-		f, _ := payment.Lookup(payment.NameStripe)
-		return f(ikit.Config{Name: name, Credentials: creds, Clock: h.env.Clock, HTTP: fs.srv.Client()})
-	}
-	h.setSettings(map[string]any{"stripe": map[string]any{"secret_key": "sk_test_billing", "webhook_secret": whsec, "base_url": fs.srv.URL}})
+	h.useFakeStripe(fs)
 	now := h.env.Clock.Now()
 	periodEnd := now.AddDate(0, 1, 0)
 	meta := map[string]any{"owletly_tenant": au.String(), "owletly_owner": "billing", "owletly_purpose": "subscription", "owletly_plan": "growth"}

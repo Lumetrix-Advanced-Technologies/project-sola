@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Meta API version guard (2026-12-05, meta.md §2). The settings refuse a version owletly does not know and one whose
@@ -81,9 +82,8 @@ func TestMetaAPIVersionGuard(t *testing.T) {
 
 	runCheck := func() {
 		t.Helper()
-		if _, err := h.env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: closer.JobMetaAPIVersions}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := h.env.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: closer.JobMetaAPIVersions})
+		must.NoErr(t, err)
 		h.env.RunJobs(t, closer.JobMetaAPIVersions)
 	}
 	warned := func() []map[string]any { return h.outboxEvents(t, closer.EvMetaAPIVersionWarned) }

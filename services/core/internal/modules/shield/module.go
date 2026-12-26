@@ -28,6 +28,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -343,12 +344,7 @@ func (s *service) flushCourierCache(ctx context.Context, tenantID uuid.UUID, pho
 		}
 		key = s.phoneKey(e164)
 	}
-	var n int64
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		n, err = s.st.flushHistory(ctx, tx, key)
-		return err
-	})
+	n, err := db.TenantWrite(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (int64, error) { return s.st.flushHistory(ctx, tx, key) })
 	return map[string]any{"deleted": n}, err
 }
 

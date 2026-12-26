@@ -46,37 +46,15 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		}
 		return map[string]any{"accounts": len(res), "ok": ok, "failed": failed, "results": res}, nil
 	case ActionRebuildEconomics:
-		var in rangeInput
-		if err := call.DecodeInput(&in); err != nil {
-			return nil, apperr.Invalid("invalid input: " + err.Error())
-		}
-		loc, err := m.svc.dayZone(ctx, tid)
+		r, err := m.actionRange(ctx, tid, call)
 		if err != nil {
 			return nil, err
-		}
-		r, err := ParseRange(in.From, in.To, m.d.Clock.Now(), loc)
-		if err != nil {
-			return nil, err
-		}
-		if in.From == "" {
-			r.From = r.To.AddDate(0, 0, -89)
 		}
 		return m.svc.rebuildEconomics(ctx, tid, r)
 	case ActionRecomputeKPIs:
-		var in rangeInput
-		if err := call.DecodeInput(&in); err != nil {
-			return nil, apperr.Invalid("invalid input: " + err.Error())
-		}
-		loc, err := m.svc.dayZone(ctx, tid)
+		r, err := m.actionRange(ctx, tid, call)
 		if err != nil {
 			return nil, err
-		}
-		r, err := ParseRange(in.From, in.To, m.d.Clock.Now(), loc)
-		if err != nil {
-			return nil, err
-		}
-		if in.From == "" {
-			r.From = r.To.AddDate(0, 0, -89)
 		}
 		return m.svc.recomputeAll(ctx, tid, r)
 	}
@@ -211,4 +189,25 @@ func (s *service) recomputeAll(ctx context.Context, tenantID uuid.UUID, r DateRa
 	}
 	raised, err := s.evaluateAlerts(ctx, tenantID, cfg)
 	return RecomputeResult{From: r.FromDate(), To: r.ToDate(), Days: n, AlertsRaised: raised}, err
+}
+
+// actionRange is the date range of a rebuild action's input: from and to as workspace days, the 90 days to to when
+// from is left out.
+func (m *Module) actionRange(ctx context.Context, tid uuid.UUID, call module.ActionCall) (DateRange, error) {
+	var in rangeInput
+	if err := call.DecodeInput(&in); err != nil {
+		return DateRange{}, apperr.Invalid("invalid input: " + err.Error())
+	}
+	loc, err := m.svc.dayZone(ctx, tid)
+	if err != nil {
+		return DateRange{}, err
+	}
+	r, err := ParseRange(in.From, in.To, m.d.Clock.Now(), loc)
+	if err != nil {
+		return DateRange{}, err
+	}
+	if in.From == "" {
+		r.From = r.To.AddDate(0, 0, -89)
+	}
+	return r, nil
 }

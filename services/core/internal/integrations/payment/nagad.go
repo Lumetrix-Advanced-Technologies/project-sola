@@ -8,7 +8,6 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/wallet"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
-	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Nagad check-out (API v-0.2.0) as a payment adapter (ADR-0021 step 4, added 2026-12-02). Like bkash.go it wraps
@@ -38,6 +37,7 @@ import (
 // 2026-12-02) — not in the documentation this adapter was built from; implementing it needs Nagad's official refund
 // documentation and sandbox (founders' question), after which ManualRefunds is switched off here.
 type nagadProvider struct {
+	oneOff
 	w    wallet.Provider
 	mode string
 	clk  clock.Clock
@@ -66,33 +66,20 @@ func nagadCapabilities() Capabilities {
 		Methods: []string{"nagad"}, Currencies: []string{"BDT"}}
 }
 
-func init() { Register(NameNagad, newNagad) }
+func init() { Adapters.Register(NameNagad, newNagad) }
 
 func newNagad(cfg ikit.Config) (Provider, error) {
 	get := func(k string) string { return strings.TrimSpace(cfg.Credentials[k]) }
 	c := ParseCredentials(cfg.Credentials)
-	mode := ModeTest
-	switch c.Mode {
-	case "", ModeTest, "sandbox":
-	case ModeLive:
-		mode = ModeLive
-	default:
-		return nil, ikit.NotConfigured("payment.nagad", "mode must be test or live")
+	mode, err := railMode("payment.nagad", c)
+	if err != nil {
+		return nil, err
 	}
-	if mode == ModeLive && !c.LiveEnabled {
-		return nil, ErrLiveGated
-	}
-	base := orStr(c.BaseURL, strings.TrimRight(cfg.BaseURL, "/"))
-	if base == "" {
-		base = NagadSandboxURL
-		if mode == ModeLive {
-			base = NagadProductionURL
-		}
-	}
+	base := railBase(c, cfg, mode, NagadSandboxURL, NagadProductionURL)
 	if mode == ModeTest && base == NagadProductionURL {
 		return nil, ikit.NotConfigured("payment.nagad", "the production endpoint needs mode live")
 	}
-	f, ok := wallet.Lookup(NameNagad)
+	f, ok := wallet.Adapters.Lookup(NameNagad)
 	if !ok {
 		return nil, ikit.NotConfigured("payment.nagad", "wallet nagad client is not registered")
 	}
@@ -104,11 +91,8 @@ func newNagad(cfg ikit.Config) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	return &nagadProvider{w: w, mode: mode, clk: clk}, nil
+	clk := cfg.ClockOrReal()
+	return &nagadProvider{oneOff: NameNagad, w: w, mode: mode, clk: clk}, nil
 }
 
 func (n *nagadProvider) Name() string               { return NameNagad }
@@ -126,39 +110,7 @@ func nagadErr(err error) error {
 	return err
 }
 
-// fromWallet maps a Nagad wallet payment onto an attempt (a Nagad payment is captured when Nagad reports Success:
-// there is no separate execute).
-func (n *nagadProvider) fromWallet(p wallet.Payment) Attempt {
-	cur := strings.ToUpper(orStr(p.Currency, "BDT"))
-	a := Attempt{Provider: NameNagad, Mode: n.mode, ID: p.ID, PaymentID: p.ID, ChargeID: p.TrxID, Reference: p.MerchantRef,
-		Amount: money.New(p.AmountMinor, cur), AmountCaptured: money.Zero(cur), AmountRefunded: money.Zero(cur),
-		NextAction: NextAction{Type: NextActionNone}, CreatedAt: p.CreatedAt, CapturedAt: p.CompletedAt}
-	if p.PayerPhone != "" {
-		last := p.PayerPhone
-		if len(last) > 4 {
-			last = last[len(last)-4:]
-		}
-		a.PaymentMethod = &PaymentMethod{Type: "nagad", Last4: last}
-	}
-	switch p.Status {
-	case wallet.StatusInitiated:
-		a.Status = StatusRequiresAction
-		if p.RedirectURL != "" {
-			a.NextAction = NextAction{Type: NextActionRedirect, URL: p.RedirectURL}
-		}
-	case wallet.StatusCompleted:
-		a.Status, a.AmountCaptured = StatusCaptured, a.Amount
-	case wallet.StatusRefunded:
-		a.Status, a.AmountCaptured, a.AmountRefunded = StatusRefunded, a.Amount, a.Amount
-	case wallet.StatusExpired:
-		a.Status = StatusExpired
-	case wallet.StatusCancelled:
-		a.Status, a.FailureCode = StatusFailed, "customer_cancelled"
-	default:
-		a.Status, a.FailureCode = StatusFailed, orStr(p.FailureCode, "failed")
-	}
-	return a
-}
+func (n *nagadProvider) fromWallet(p wallet.Payment) Attempt { return fromWallet(NameNagad, n.mode, p) }
 
 // CreatePayment implements Provider.
 func (n *nagadProvider) CreatePayment(ctx context.Context, req PaymentRequest) (Attempt, error) {
@@ -237,39 +189,4 @@ func (n *nagadProvider) ParseWebhook(in WebhookInput) (Event, error) {
 		ev.Type = EventPaymentRefunded
 	}
 	return ev, nil
-}
-
-// ListSettlements implements Provider: no settlement API (merchant panel reports).
-func (n *nagadProvider) ListSettlements(context.Context, SettlementQuery) ([]Settlement, error) {
-	return nil, notSupported(NameNagad, "settlement reports")
-}
-
-// CreateCustomer implements Provider (not supported).
-func (n *nagadProvider) CreateCustomer(context.Context, CustomerRequest) (Customer, error) {
-	return Customer{}, notSupported(NameNagad, "customers")
-}
-
-// UpdateCustomer implements Provider (not supported).
-func (n *nagadProvider) UpdateCustomer(context.Context, UpdateCustomerRequest) (Customer, error) {
-	return Customer{}, notSupported(NameNagad, "customers")
-}
-
-// CreateSubscriptionCheckout implements Provider (not supported).
-func (n *nagadProvider) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
-	return Attempt{}, notSupported(NameNagad, "subscriptions")
-}
-
-// RetrieveSubscription implements Provider (not supported).
-func (n *nagadProvider) RetrieveSubscription(context.Context, string) (Subscription, error) {
-	return Subscription{}, notSupported(NameNagad, "subscriptions")
-}
-
-// CancelSubscription implements Provider (not supported).
-func (n *nagadProvider) CancelSubscription(context.Context, CancelSubscriptionRequest) (Subscription, error) {
-	return Subscription{}, notSupported(NameNagad, "subscriptions")
-}
-
-// CustomerPortal implements Provider (not supported).
-func (n *nagadProvider) CustomerPortal(context.Context, PortalRequest) (PortalSession, error) {
-	return PortalSession{}, notSupported(NameNagad, "customer portal")
 }

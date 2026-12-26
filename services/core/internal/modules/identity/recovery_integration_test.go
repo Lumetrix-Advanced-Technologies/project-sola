@@ -18,8 +18,8 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // recordingNotifier keeps every notice (identity sends them from a background goroutine); with block set, Notify
@@ -58,9 +58,7 @@ func recoveryEnv(t *testing.T) (*testkit.Env, module.Module, *recordingNotifier)
 	t.Helper()
 	mod := identity.New()
 	env := testkit.New(t, mod)
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	notes := &recordingNotifier{}
 	ports.ProvideAs[contracts.Notifier](env.Deps.Ports, "notify-test", notes)
 	return env, mod, notes
@@ -101,12 +99,10 @@ func nextIP() func() string {
 
 func userRowOf(t *testing.T, env *testkit.Env, email string) (verified bool, mustChange bool, snb *time.Time) {
 	t.Helper()
-	if err := env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT email_verified_at IS NOT NULL, password_change_required, sessions_not_before
 			FROM identity.users WHERE email=$1`, email).Scan(&verified, &mustChange, &snb)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return verified, mustChange, snb
 }
 
@@ -121,8 +117,7 @@ func TestSignupNeedsEmailVerification(t *testing.T) {
 	ip := nextIP()
 	const email = "nasrin@khulna-crafts.test"
 	body := map[string]string{"tenant_name": "Khulna Crafts", "slug": "khulna-crafts", "email": email, "password": "long-enough-pass", "name": "Nasrin Akter"}
-	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 201)
+	rec := env.Expect(t, "POST", "/public/v1/identity/auth/signup", "", body, 201)
 	var s struct {
 		AccessToken               string `json:"access_token"`
 		EmailVerificationRequired bool   `json:"email_verification_required"`
@@ -135,9 +130,7 @@ func TestSignupNeedsEmailVerification(t *testing.T) {
 			Roles []string  `json:"roles"`
 		} `json:"tenant"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &s))
 	if s.AccessToken != "" || !s.EmailVerificationRequired || s.User.EmailVerified || s.Tenant == nil || s.Tenant.Roles[0] != "owner" {
 		t.Fatalf("sign-up answer %s", rec.Body)
 	}
@@ -176,8 +169,7 @@ func TestSignupNeedsEmailVerification(t *testing.T) {
 	}
 	// the link verifies the address, once
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/verify-email", "", map[string]string{"token": token})
-	testkit.Status(t, rec, 200)
-	if out := testkit.JSON[identity.VerifiedEmail](t, rec); !out.Verified || out.Email != email {
+	if out := testkit.StatusJSON[identity.VerifiedEmail](t, rec, 200); !out.Verified || out.Email != email {
 		t.Fatalf("verified %+v", out)
 	}
 	if verified, _, _ := userRowOf(t, env, email); !verified {
@@ -249,8 +241,7 @@ func TestSignupNeedsEmailVerification(t *testing.T) {
 	owner := login(t, env, email, "long-enough-pass") // the earlier session expired with the clock
 	rec = env.Do(t, "POST", "/v1/identity/users", owner.AccessToken,
 		map[string]any{"email": "staff@khulna-crafts.test", "name": "Staff", "roles": []string{"sales"}, "password": "long-enough-pass"})
-	testkit.Status(t, rec, 201)
-	if inv := testkit.JSON[identity.InviteResult](t, rec); !inv.Created {
+	if inv := testkit.StatusJSON[identity.InviteResult](t, rec, 201); !inv.Created {
 		t.Fatalf("invite %+v", inv)
 	}
 	if s := login(t, env, "staff@khulna-crafts.test", "long-enough-pass"); s.AccessToken == "" {
@@ -331,9 +322,8 @@ func TestForgotAndResetPassword(t *testing.T) {
 	}
 
 	// an operator's one-time password: the link replaces it and the change request is cleared
-	if _, err := invoke(t, env, "identity.reset_password", map[string]any{"email": "sales@dhakathreads.test"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := invoke(t, env, "identity.reset_password", map[string]any{"email": "sales@dhakathreads.test"})
+	must.NoErr(t, err)
 	if _, mustChange, _ := userRowOf(t, env, "sales@dhakathreads.test"); !mustChange {
 		t.Fatal("operator reset did not set password_change_required")
 	}
@@ -361,9 +351,8 @@ func TestForgotAndResetPassword(t *testing.T) {
 		t.Fatalf("expired link: %d %s", rec.Code, rec.Body)
 	}
 	// a disabled account is told nothing and gets no link
-	if _, err := invoke(t, env, "identity.disable_user", map[string]any{"email": "warehouse@dhakathreads.test"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = invoke(t, env, "identity.disable_user", map[string]any{"email": "warehouse@dhakathreads.test"})
+	must.NoErr(t, err)
 	testkit.Status(t, forgot("warehouse@dhakathreads.test"), 202)
 	identity.WaitBackground(mod)
 	if n := len(notes.of("password_reset_request")); n != 4 {

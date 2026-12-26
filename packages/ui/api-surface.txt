@@ -49,8 +49,6 @@
     (CardProps) => Element
   function CardBody
     (HTMLAttributes<HTMLDivElement>) => Element
-  function CardFooter
-    (HTMLAttributes<HTMLDivElement>) => Element
   function CardHeader
     (CardHeaderProps) => Element
   type CardHeaderProps
@@ -175,8 +173,6 @@
     className?: string | undefined
     emptyText?: string | undefined
     schema: JSONSchema
-  function Divider
-    (HTMLAttributes<HTMLHRElement>) => Element
   function Drawer
     (DrawerProps) => Element | null
   type DrawerProps
@@ -264,6 +260,8 @@
     code?: string | undefined
     field: string
     message: string
+  type FieldOwnProps
+    = { error?: ReactNode; help?: ReactNode; id?: string | undefined; inline?: boolean | undefined; label?: ReactNode; labelAside?: ReactNode; required?: boolean | undefined } & { fieldClassName?: string | undefined }
   type FieldProps
     children: ReactNode
     className?: string | undefined
@@ -275,6 +273,32 @@
     label?: ReactNode
     labelAside?: ReactNode
     required?: boolean | undefined
+  function FormDialog
+    (FormDialogProps) => Element
+  type FormDialogProps
+    autoComplete?: string | undefined
+    bodyClassName?: string | undefined
+    cancelLabel?: ReactNode
+    cancelTone?: 'accent' | 'danger' | 'ghost' | 'link' | 'primary' | 'secondary' | undefined
+    children?: ReactNode
+    className?: string | undefined
+    description?: ReactNode
+    dismissible?: boolean | undefined
+    form?: 'detached' | boolean | undefined
+    lockCancel?: boolean | undefined
+    lockedReason?: string | undefined
+    noValidate?: boolean | undefined
+    onCancel?: () => void | undefined
+    onClose: () => void
+    onSubmit: () => void
+    open?: boolean | undefined
+    pending?: boolean | undefined
+    size?: 'lg' | 'md' | 'sm' | 'xl' | undefined
+    submitDisabled?: boolean | undefined
+    submitIcon?: ReactNode
+    submitLabel: ReactNode
+    title: ReactNode
+    tone?: 'accent' | 'danger' | 'ghost' | 'link' | 'primary' | 'secondary' | undefined
   type Grouping
     = 'indian' | 'international'
   type HealthStatus
@@ -433,7 +457,6 @@
   type Numerals
     = 'beng' | 'latn'
   const ORDER_STATUS: { advance_required: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; cancelled: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; delivered: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; dispatched: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; draft: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; pending_verification: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; ready_for_dispatch: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; refused: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; returned: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone }; voice_confirming: { icon: ForwardRefExoticComponent<RefAttributes<SVGSVGElement> & { … 490 members from AriaAttributes, Attributes, DOMAttributes, LucideProps, SVGAttributes #1451fa8b }>; label: string; tone: Tone } }
-  const OWL_STATES: readonly OwlState[]
   type OrderStatus
     = 'advance_required' | 'cancelled' | 'delivered' | 'dispatched' | 'draft' | 'pending_verification' | 'ready_for_dispatch' | 'refused' | 'returned' | 'voice_confirming'
   function OrderStatusPill
@@ -616,8 +639,20 @@
     value: unknown
   type SchemaType
     = 'array' | 'boolean' | 'integer' | 'null' | 'number' | 'object' | 'string'
+  function SectionCard
+    (SectionCardProps) => Element
+  type SectionCardProps
+    actions?: ReactNode
+    bodyClassName?: string | undefined
+    description?: ReactNode
+    headerClassName?: string | undefined
+    interactive?: boolean | undefined
+    raised?: boolean | undefined
+    title?: ReactNode
+    … 277 members from AriaAttributes, DOMAttributes, HTMLAttributes #397ef070
   function Select
     (SelectProps) => Element
+  const SelectField: (SelectProps & { error?: ReactNode; help?: ReactNode; id?: string | undefined; inline?: boolean | undefined; label?: ReactNode; labelAside?: ReactNode; required?: boolean | undefined } & { fieldClassName?: string | undefined }) => Element
   type SelectOption
     disabled?: boolean | undefined
     label: string
@@ -750,8 +785,10 @@
     value: readonly TagValue[] | undefined
   type TagValue
     = boolean | number | string
+  const TextField: (InputProps & { error?: ReactNode; help?: ReactNode; id?: string | undefined; inline?: boolean | undefined; label?: ReactNode; labelAside?: ReactNode; required?: boolean | undefined } & { fieldClassName?: string | undefined }) => Element
   function Textarea
     (TextareaProps) => Element
+  const TextareaField: (TextareaProps & { error?: ReactNode; help?: ReactNode; id?: string | undefined; inline?: boolean | undefined; label?: ReactNode; labelAside?: ReactNode; required?: boolean | undefined } & { fieldClassName?: string | undefined }) => Element
   type TextareaProps
     ref?: (HTMLTextAreaElement | null) => () => VoidOrUndefinedOnly | void | RefObject<HTMLTextAreaElement | null> | null | undefined
     … 292 members from AriaAttributes, DOMAttributes, HTMLAttributes, TextareaHTMLAttributes #8cd2b727
@@ -806,8 +843,6 @@
     initialValue?: unknown
     schema: JSONSchema
     serverErrors?: Errors | readonly FieldErrorLike[] | undefined
-  function VisuallyHidden
-    ({ children: ReactNode }) => Element
   function Wordmark
     (WordmarkProps) => Element
   type WordmarkProduct
@@ -852,6 +887,8 @@
     (FeedbackTransport) => (FeedbackReport) => Promise<FeedbackOutcome>
   function fieldErrorsToPointers
     (readonly FieldErrorLike[] | undefined) => Errors
+  function fieldOf
+    <P extends object>(ComponentType<P>) => (P & { error?: ReactNode; help?: ReactNode; id?: string | undefined; inline?: boolean | undefined; label?: ReactNode; labelAside?: ReactNode; required?: boolean | undefined } & { fieldClassName?: string | undefined }) => Element
   function formatCompactNumber
     (number) => string
   function formatDateTime
@@ -927,8 +964,6 @@
     (FeedbackReport, string) => string
   function reportText
     (FeedbackReport) => string
-  function resolveProduct
-    (ProductId) => BrandProductId
   function resolveType
     (JSONSchema) => ResolvedType
   const safeStorage: {

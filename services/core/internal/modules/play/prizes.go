@@ -56,12 +56,9 @@ func (s *service) AddPrize(ctx context.Context, tenantID, campaignID uuid.UUID, 
 	now := s.now()
 	var p Prize
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		c, err := s.st.getCampaign(ctx, tx, campaignID, true)
+		_, err := s.openCampaign(ctx, tx, campaignID, "prizes cannot be added to an ended campaign")
 		if err != nil {
 			return err
-		}
-		if c.Status == StatusEnded {
-			return errCampaignEnded.WithMessage("prizes cannot be added to an ended campaign")
 		}
 		n, err := s.st.countPrizes(ctx, tx, campaignID)
 		if err != nil {
@@ -100,12 +97,9 @@ func (s *service) UpdatePrize(ctx context.Context, tenantID, campaignID, prizeID
 	now := s.now()
 	var out Prize
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		c, err := s.st.getCampaign(ctx, tx, campaignID, true)
+		_, err := s.openCampaign(ctx, tx, campaignID, "prizes of an ended campaign cannot be edited")
 		if err != nil {
 			return err
-		}
-		if c.Status == StatusEnded {
-			return errCampaignEnded.WithMessage("prizes of an ended campaign cannot be edited")
 		}
 		pr, err := s.st.getPrize(ctx, tx, campaignID, prizeID, true)
 		if err != nil {
@@ -188,12 +182,9 @@ func economicsChanged(a, b Prize) bool {
 // DeletePrize removes a prize nobody has been awarded; otherwise deactivate it.
 func (s *service) DeletePrize(ctx context.Context, tenantID, campaignID, prizeID uuid.UUID) error {
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		c, err := s.st.getCampaign(ctx, tx, campaignID, true)
+		_, err := s.openCampaign(ctx, tx, campaignID, "prizes of an ended campaign cannot be removed")
 		if err != nil {
 			return err
-		}
-		if c.Status == StatusEnded {
-			return errCampaignEnded.WithMessage("prizes of an ended campaign cannot be removed")
 		}
 		pr, err := s.st.getPrize(ctx, tx, campaignID, prizeID, true)
 		if err != nil {

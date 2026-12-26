@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { ExternalLink, KeyRound, ShieldCheck } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { connect, type Connection, type StartResult } from '@owletly/sdk/modules/connect'
-import { Button, Dialog, Field, Input, SuccessBurst, formatDateTime } from '@owletly/ui'
+import { Button, Dialog, Field, FormDialog, Input, SuccessBurst, formatDateTime } from '@owletly/ui'
 import { connectionName, infoOf } from '../lib/platforms'
 import { fieldError, problemMessage, ProblemNotice } from '../lib/problem'
 import { usePutConnection } from '../lib/queries'
@@ -77,61 +77,55 @@ function ConsentReconnect({ connection: c, onClose }: { connection: Connection; 
   const test = c.mode === 'simulator'
   const noUrl = start.isSuccess && !leaving
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !busy && onClose()}
       size="md"
       title={<Title c={c} />}
       description={`You approve Owletly again on ${name}’s ${test ? 'TEST ' : ''}page. This channel stays exactly as it is; only Owletly’s access is renewed.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="primary" icon={<ExternalLink />} loading={busy} onClick={() => start.mutate()}>
-            {test ? 'Continue to the TEST page' : `Continue to ${name}`}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form={false}
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel={test ? 'Continue to the TEST page' : `Continue to ${name}`}
+      submitIcon={<ExternalLink />}
+      pending={busy}
+      onSubmit={() => start.mutate()}
     >
-      <div className="flex flex-col gap-4 pb-2">
-        <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <ModeBadge mode={c.mode} />
-            <span className="text-fg-muted">{moving ? 'Now on:' : 'Sign in to the same account:'}</span>
-          </div>
-          <p className="mt-1 break-words font-medium text-fg">{accountLabel(c)}</p>
-          <p className="mt-1 text-xs text-fg-subtle">
-            {moving
-              ? `Owletly’s team allowed moving this channel to another ${name} account until ${formatDateTime(c.account_move_until!, 'datetime')}. Sign in to the new account; orders, money and history stay with this channel.`
-              : `If you sign in to a different ${name} account, nothing changes here. Connect that account as a new channel from Apps & channels instead, or ask Owletly’s team to move it.`}
-          </p>
+      <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <ModeBadge mode={c.mode} />
+          <span className="text-fg-muted">{moving ? 'Now on:' : 'Sign in to the same account:'}</span>
         </div>
-        {moving && MOVE_BY_SHOP.has(c.platform) ? (
-          <Field label={`The new ${name} shop`} help="Its address, for example newshop.myshopify.com. Leave it empty to sign in to the same shop again.">
-            <Input value={shop} onChange={(e) => setShop(e.target.value)} placeholder={c.shop_domain ?? 'shop address'} autoComplete="off" spellCheck={false} />
-          </Field>
-        ) : null}
-        <EffectsList title="Kept" items={reconnectKeeps(c)} tone="kept" />
-        <p className="flex items-start gap-2 text-xs text-fg-subtle">
-          <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          {test
-            ? 'Next you see a TEST consent page that plays the platform. It never asks for a password. Approve it and you come straight back to this channel.'
-            : `Next you sign in on ${name} itself. Owletly never sees your password; the new access is sealed and the old one is replaced.`}
+        <p className="mt-1 break-words font-medium text-fg">{accountLabel(c)}</p>
+        <p className="mt-1 text-xs text-fg-subtle">
+          {moving
+            ? `Owletly’s team allowed moving this channel to another ${name} account until ${formatDateTime(c.account_move_until!, 'datetime')}. Sign in to the new account; orders, money and history stay with this channel.`
+            : `If you sign in to a different ${name} account, nothing changes here. Connect that account as a new channel from Apps & channels instead, or ask Owletly’s team to move it.`}
         </p>
-        {start.error ? <ProblemNotice error={start.error} title="Reconnect did not start" compact /> : null}
-        {noUrl ? (
-          <p role="alert" className="rounded-md bg-down/6 px-3 py-2 text-sm text-down">
-            {name}’s consent page address is missing. Try again in a moment.
-          </p>
-        ) : null}
-        {leaving ? (
-          <p role="status" aria-live="polite" className="text-sm text-fg-muted">
-            Opening the {test ? 'TEST ' : ''}consent page…
-          </p>
-        ) : null}
       </div>
-    </Dialog>
+      {moving && MOVE_BY_SHOP.has(c.platform) ? (
+        <Field label={`The new ${name} shop`} help="Its address, for example newshop.myshopify.com. Leave it empty to sign in to the same shop again.">
+          <Input value={shop} onChange={(e) => setShop(e.target.value)} placeholder={c.shop_domain ?? 'shop address'} autoComplete="off" spellCheck={false} />
+        </Field>
+      ) : null}
+      <EffectsList title="Kept" items={reconnectKeeps(c)} tone="kept" />
+      <p className="flex items-start gap-2 text-xs text-fg-subtle">
+        <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        {test
+          ? 'Next you see a TEST consent page that plays the platform. It never asks for a password. Approve it and you come straight back to this channel.'
+          : `Next you sign in on ${name} itself. Owletly never sees your password; the new access is sealed and the old one is replaced.`}
+      </p>
+      {start.error ? <ProblemNotice error={start.error} title="Reconnect did not start" compact /> : null}
+      {noUrl ? (
+        <p role="alert" className="rounded-md bg-down/6 px-3 py-2 text-sm text-down">
+          {name}’s consent page address is missing. Try again in a moment.
+        </p>
+      ) : null}
+      {leaving ? (
+        <p role="status" aria-live="polite" className="text-sm text-fg-muted">
+          Opening the {test ? 'TEST ' : ''}consent page…
+        </p>
+      ) : null}
+    </FormDialog>
   )
 }
 
@@ -153,8 +147,7 @@ function ApiKeyReconnect({ connection: c, onClose }: { connection: Connection; o
   const keyRefused = save.error instanceof ProblemError && ['api_key_invalid', 'account_mismatch'].includes(save.error.code)
   const keyError = missing ?? fieldError(save.error, 'api_key') ?? (keyRefused ? problemMessage(save.error) : undefined)
 
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  function submit() {
     setTouched(true)
     if (!key.trim() || save.isPending) return
     save.mutate(key.trim())
@@ -174,39 +167,33 @@ function ApiKeyReconnect({ connection: c, onClose }: { connection: Connection; o
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       size="md"
       title={<Title c={c} />}
       description={`Paste a new account API key of the same ${name} business. This channel stays exactly as it is; only the key is replaced.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="reconnect-key" variant="primary" icon={<KeyRound />} loading={save.isPending}>
-            Check and reconnect
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel="Check and reconnect"
+      submitIcon={<KeyRound />}
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form id="reconnect-key" onSubmit={submit} noValidate className="flex flex-col gap-4 pb-2">
-        <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm">
-          <span className="text-fg-muted">The key must belong to:</span>
-          <p className="mt-0.5 break-words font-medium text-fg">{accountLabel(c)}</p>
-        </div>
-        <Field
-          label="New account API key"
-          required
-          help={`Owletly checks it with ${name}, seals it and never shows it again. A key of another business is refused.`}
-          error={keyError}
-        >
-          <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} autoFocus />
-        </Field>
-        <EffectsList title="Kept" items={reconnectKeeps(c)} tone="kept" />
-        {save.error && !keyError ? <ProblemNotice error={save.error} title="Not reconnected" compact /> : null}
-      </form>
-    </Dialog>
+      <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm">
+        <span className="text-fg-muted">The key must belong to:</span>
+        <p className="mt-0.5 break-words font-medium text-fg">{accountLabel(c)}</p>
+      </div>
+      <Field
+        label="New account API key"
+        required
+        help={`Owletly checks it with ${name}, seals it and never shows it again. A key of another business is refused.`}
+        error={keyError}
+      >
+        <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} autoFocus />
+      </Field>
+      <EffectsList title="Kept" items={reconnectKeeps(c)} tone="kept" />
+      {save.error && !keyError ? <ProblemNotice error={save.error} title="Not reconnected" compact /> : null}
+    </FormDialog>
   )
 }

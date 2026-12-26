@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/try"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Fakes embed the port interface and override only what try calls, so a provider adding methods never
@@ -19,84 +20,68 @@ import (
 // --- catalog (stock) -------------------------------------------------------------------------------
 
 type fakeCatalog struct {
-	contracts.Catalog
-	mu       sync.Mutex
-	byID     map[uuid.UUID]contracts.Product
+	*testkit.Catalog
 	bySKU    map[string]uuid.UUID
-	quotes   map[uuid.UUID]contracts.Quote
 	quoteErr error
 	getErr   error
 }
 
 func newFakeCatalog() *fakeCatalog {
-	return &fakeCatalog{byID: map[uuid.UUID]contracts.Product{}, bySKU: map[string]uuid.UUID{}, quotes: map[uuid.UUID]contracts.Quote{}}
+	return &fakeCatalog{Catalog: testkit.NewCatalog(), bySKU: map[string]uuid.UUID{}}
 }
 
 func (c *fakeCatalog) add(sku, name string, priceMinor int64) contracts.Product {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p := contracts.Product{ID: uuid.New(), SKU: sku, Name: name, NameBN: name + " (bn)", Unit: "pcs", BasePrice: money.BDT(priceMinor), Tracked: true, Active: true,
-		Images: []string{"https://cdn.example.test/" + sku + ".jpg"}, Attributes: map[string]string{"color": "black"}, Type: contracts.ProductStockable}
-	c.byID[p.ID] = p
+	p := c.Put(contracts.Product{SKU: sku, Name: name, NameBN: name + " (bn)", Unit: "pcs", BasePrice: money.BDT(priceMinor), Tracked: true, Active: true,
+		Images: []string{"https://cdn.example.test/" + sku + ".jpg"}, Attributes: map[string]string{"color": "black"}, Type: contracts.ProductStockable})
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
 	c.bySKU[sku] = p.ID
 	return p
 }
 
 func (c *fakeCatalog) archive(id uuid.UUID) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p := c.byID[id]
-	p.Active = false
-	c.byID[id] = p
+	c.Update(id, func(p *contracts.Product) { p.Active = false })
 }
 
 func (c *fakeCatalog) remove(id uuid.UUID) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.byID, id)
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
+	delete(c.Products, id)
 }
 
-func (c *fakeCatalog) setQuote(id uuid.UUID, q contracts.Quote) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	q.ProductID = id
-	c.quotes[id] = q
-}
-
-func (c *fakeCatalog) GetProduct(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.Product, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.getErr != nil {
-		return contracts.Product{}, c.getErr
+func (c *fakeCatalog) GetProduct(ctx context.Context, tid uuid.UUID, id uuid.UUID) (contracts.Product, error) {
+	c.Mu.Lock()
+	err := c.getErr
+	c.Mu.Unlock()
+	if err != nil {
+		return contracts.Product{}, err
 	}
-	p, ok := c.byID[id]
-	if !ok {
-		return contracts.Product{}, contracts.ErrProductNotFound
-	}
-	return p, nil
+	return c.Catalog.GetProduct(ctx, tid, id)
 }
 
 func (c *fakeCatalog) GetProductBySKU(_ context.Context, _ uuid.UUID, sku string) (contracts.Product, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
 	id, ok := c.bySKU[sku]
 	if !ok {
 		return contracts.Product{}, contracts.ErrProductNotFound
 	}
-	return c.byID[id], nil
+	return c.Products[id], nil
 }
 
+// QuotePrice answers quoteErr first, then an explicit quote (product or not), then the base price, available while
+// the product is active.
 func (c *fakeCatalog) QuotePrice(_ context.Context, _ uuid.UUID, id uuid.UUID, at time.Time) (contracts.Quote, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
 	if c.quoteErr != nil {
 		return contracts.Quote{}, c.quoteErr
 	}
-	if q, ok := c.quotes[id]; ok {
+	if q, ok := c.Quotes[id]; ok {
 		q.At = at
 		return q, nil
 	}
-	p, ok := c.byID[id]
+	p, ok := c.Products[id]
 	if !ok {
 		return contracts.Quote{}, contracts.ErrProductNotFound
 	}
@@ -137,48 +122,12 @@ func (f *fakeLinks) last() contracts.LinkInput {
 
 // --- contacts (crm) --------------------------------------------------------------------------------
 
-type fakeContacts struct {
-	contracts.Contacts
-	mu       sync.Mutex
-	contacts map[uuid.UUID]contracts.Contact
-	merged   map[uuid.UUID]uuid.UUID // merged-away id -> survivor
-	byPhone  map[string]uuid.UUID
-}
+type fakeContacts struct{ *testkit.Contacts }
 
-func newFakeContacts() *fakeContacts {
-	return &fakeContacts{contacts: map[uuid.UUID]contracts.Contact{}, merged: map[uuid.UUID]uuid.UUID{}, byPhone: map[string]uuid.UUID{}}
-}
+func newFakeContacts() *fakeContacts { return &fakeContacts{testkit.NewContacts()} }
 
 func (f *fakeContacts) add(name, phone string) contracts.Contact {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	c := contracts.Contact{ID: uuid.New(), Name: name, Phone: phone}
-	f.contacts[c.ID] = c
-	f.byPhone[phone] = c.ID
-	return c
-}
-
-func (f *fakeContacts) GetContact(_ context.Context, _, id uuid.UUID) (contracts.Contact, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if to, ok := f.merged[id]; ok {
-		id = to
-	}
-	c, ok := f.contacts[id]
-	if !ok {
-		return contracts.Contact{}, contracts.ErrContactNotFound
-	}
-	return c, nil
-}
-
-func (f *fakeContacts) FindByPhone(_ context.Context, _ uuid.UUID, phone string) (contracts.Contact, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	id, ok := f.byPhone[phone]
-	if !ok {
-		return contracts.Contact{}, contracts.ErrContactNotFound
-	}
-	return f.contacts[id], nil
+	return f.Put(contracts.Contact{ID: uuid.New(), Name: name, Phone: phone})
 }
 
 // --- the URL checker ---------------------------------------------------------------------------------

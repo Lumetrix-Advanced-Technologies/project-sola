@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The open platform in the ops health and the pre-authentication limit of /mcp (follow-up, 2026-12-04): per
@@ -50,25 +51,20 @@ func TestOpenPlatformHealthAndMCPLimiter(t *testing.T) {
 				ID uuid.UUID `json:"id"`
 			} `json:"endpoint"`
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &out))
 		return out.Endpoint.ID
 	}
 	failing := mk("https://hooks.zapier.com/hooks/catch/123/SECRETPATH/")
 	disabled := mk("https://example.com/owletly")
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.webhook_endpoints SET consecutive_failures=4, failing_since=$2, last_error='HTTP 500' WHERE id=$1`,
 			failing, w.env.Clock.Now().Add(-time.Hour))
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	in, _ := json.Marshal(map[string]any{"endpoint_id": disabled, "reason": "test"})
-	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionDisableEndpoint, TenantID: &w.tid, Input: in,
-		Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionDisableEndpoint, TenantID: &w.tid, Input: in,
+		Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 
 	cm, _ := w.env.Deps.Platform.Registry.Get(connect.ModuleID)
 	h := cm.(module.HealthChecker).Health(w.ctx)
@@ -124,18 +120,15 @@ func TestOpenPlatformHealthAndMCPLimiter(t *testing.T) {
 	}
 
 	// pre-authentication limit per address: the 4th request from one address is refused before the key is resolved
-	if _, err := w.env.Deps.Settings.Set(w.ctx, nil, connect.ModuleID, map[string]any{"open_platform": map[string]any{"mcp_ip_rate_per_minute": 3}}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = w.env.Deps.Settings.Set(w.ctx, nil, connect.ModuleID, map[string]any{"open_platform": map[string]any{"mcp_ip_rate_per_minute": 3}}, "test")
+	must.NoErr(t, err)
 	post := func(ip, key string) *http.Response {
 		req, _ := http.NewRequest("POST", srv.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+key)
 		req.Header.Set("X-Forwarded-For", ip) // the test server is a loopback peer: owletly trusts the proxy header
 		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		resp.Body.Close()
 		return resp
 	}

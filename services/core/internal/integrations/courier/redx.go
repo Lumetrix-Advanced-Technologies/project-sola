@@ -27,16 +27,13 @@ type redx struct {
 }
 
 func init() {
-	Register("redx", func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register("redx", func(cfg ikit.Config) (Provider, error) {
 		tok, err := cfg.Cred("access_token")
 		if err != nil {
 			return nil, err
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
-		return &redx{cfg: cfg, base: baseURL(cfg, "https://openapi.redx.com.bd/v1.0.0-beta"), tok: tok, clk: clk}, nil
+		clk := cfg.ClockOrReal()
+		return &redx{cfg: cfg, base: cfg.BaseOr("https://openapi.redx.com.bd/v1.0.0-beta"), tok: tok, clk: clk}, nil
 	})
 }
 
@@ -89,7 +86,7 @@ func (r *redx) areaID(ctx context.Context, district string) (int64, string, erro
 func (r *redx) CreateParcel(ctx context.Context, req ParcelRequest) (Parcel, error) {
 	areaID, areaName, err := r.areaID(ctx, orDash(req.District))
 	if err != nil {
-		return Parcel{}, err
+		return Parcel{}, notReached(err) // the area lookup never books
 	}
 	in := map[string]any{"customer_name": req.RecipientName, "customer_phone": localPhone(req.RecipientPhone), "delivery_area": areaName,
 		"delivery_area_id": areaID, "customer_address": req.Address, "merchant_invoice_id": req.MerchantRef,
@@ -125,12 +122,12 @@ func (r *redx) Track(ctx context.Context, trackingID string) (Tracking, error) {
 	}
 	st := redxStatus(out.Parcel.Status)
 	at := parseTime(out.Parcel.UpdatedAt, r.clk.Now())
-	tr := Tracking{TrackingID: trackingID, Status: st, UpdatedAt: at, DeliveryFeeMinor: minorOf(out.Parcel.DeliveryCharge)}
+	tr := Tracking{TrackingID: trackingID, Status: st, UpdatedAt: at, DeliveryFeeMinor: ikit.TakaMinor(out.Parcel.DeliveryCharge)}
 	if st != "" {
 		tr.Events = []TrackEvent{{Status: st, At: at, Note: out.Parcel.Status}}
 	}
 	if st == StatusDelivered {
-		tr.CODCollectedMinor = minorOf(out.Parcel.CashCollection)
+		tr.CODCollectedMinor = ikit.TakaMinor(out.Parcel.CashCollection)
 	}
 	return tr, nil
 }
@@ -138,8 +135,8 @@ func (r *redx) Track(ctx context.Context, trackingID string) (Tracking, error) {
 func (r *redx) CancelParcel(ctx context.Context, trackingID string) (Tracking, error) {
 	in := map[string]any{"entity_type": "parcel-tracking-id", "entity_id": trackingID,
 		"update_details": map[string]any{"property_name": "status", "new_value": "cancelled", "reason": "cancelled by merchant"}}
-	var out map[string]any
-	if err := call(ctx, r.cfg.HTTP, "redx", http.MethodPatch, r.base+"/parcels", r.hdr(), in, &out); err != nil {
+	// out is nil: the answer is never read, so an empty 2xx (a 204) stays a cancel, not call's unreadable outage
+	if err := call(ctx, r.cfg.HTTP, "redx", http.MethodPatch, r.base+"/parcels", r.hdr(), in, nil); err != nil {
 		if apperr.From(err).Code == "courier_rejected" {
 			return Tracking{}, apperr.Unprocessable("parcel_not_cancellable", "redx refused to cancel the parcel (probably picked up)")
 		}

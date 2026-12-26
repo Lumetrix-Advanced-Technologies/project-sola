@@ -22,18 +22,15 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (h *harness) stripeSim(t *testing.T) *payment.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Payment("stripe", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sim, err := payment.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return sim
 }
 
@@ -52,16 +49,11 @@ func (h *harness) action(t *testing.T, tenant uuid.UUID, key string, input any) 
 
 func TestDisputesSettlementsAndStats(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 	sim := h.stripeSim(t)
 
 	pay := func(minor int64) contracts.PaymentAttempt {
-		a, err := h.port.CreatePayment(h.ctx, au, h.request(minor, "AUD", ""))
-		if err != nil {
-			t.Fatal(err)
-		}
+		a := h.pay(t, au, minor, "AUD", "")
 		h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 		return a
 	}
@@ -144,8 +136,7 @@ func TestDisputesSettlementsAndStats(t *testing.T) {
 
 	// stats
 	rec := h.do(t, "GET", "/v1/payments/stats?from=2026-01-01", h.owner(t, au, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	stats := testkit.JSON[payments.Stats](t, rec)
+	stats := testkit.StatusJSON[payments.Stats](t, rec, 200)
 	if stats.Attempts != 2 || len(stats.ByProvider) != 1 {
 		t.Fatalf("stats %+v", stats)
 	}
@@ -191,17 +182,11 @@ func TestSimPortalPage(t *testing.T) {
 	au := h.tenant(t, "AU")
 	sim := h.stripeSim(t)
 	k, err := payment.IdempotencyKey(au, payment.PurposeCustomer, "portal-test", 1, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cust, err := sim.CreateCustomer(h.ctx, payment.CustomerRequest{IdempotencyKey: k, TenantID: au, Reference: "portal-test", Name: "Shop", Email: "o@shop.test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ps, err := sim.CustomerPortal(h.ctx, payment.PortalRequest{CustomerID: cust.ID, ReturnURL: "https://console.test/billing"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tok := simToken(t, contracts.PaymentNextAction{Type: contracts.PaymentNextRedirect, URL: ps.URL})
 	if strings.ContainsAny(tok, "/?") {
 		t.Fatalf("portal URL %s", ps.URL)
@@ -238,9 +223,7 @@ func TestSimPortalPage(t *testing.T) {
 // again"); approving it finishes nothing.
 func TestSimOnboardingLinkExpires(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	_, tok := h.stripeTenant(t)
 	res := testkit.JSON[payments.ConnectResult](t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil))
 	link := res.OnboardingURL[strings.Index(res.OnboardingURL, payment.SimPagePath)+len(payment.SimPagePath):]
 	if page := testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+link, "", nil)); page.Status != "pending" || len(page.Outcomes) != 2 {
@@ -255,8 +238,7 @@ func TestSimOnboardingLinkExpires(t *testing.T) {
 		}
 	}
 	rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
-	testkit.Status(t, rec, 200)
-	if acct := testkit.JSON[payments.ProviderAccount](t, rec); acct.Status != "pending" || acct.ChargesEnabled {
+	if acct := testkit.StatusJSON[payments.ProviderAccount](t, rec, 200); acct.Status != "pending" || acct.ChargesEnabled {
 		t.Fatalf("an expired link onboarded the account %+v", acct)
 	}
 }
@@ -277,32 +259,22 @@ func TestSimPageWithoutAnAmount(t *testing.T) {
 	portal := func(t *testing.T, tenant uuid.UUID, ref string) string {
 		t.Helper()
 		ck, err := payment.IdempotencyKey(tenant, payment.PurposeCustomer, ref, 1, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		cust, err := sim.CreateCustomer(h.ctx, payment.CustomerRequest{IdempotencyKey: ck, TenantID: tenant, Reference: ref, Name: "Shop", Email: "o@shop.test"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		sk, err := payment.IdempotencyKey(tenant, payment.PurposeSubscription, ref, 1, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		at, err := sim.CreateSubscriptionCheckout(h.ctx, payment.SubscriptionCheckoutRequest{IdempotencyKey: sk, TenantID: tenant,
 			Owner: payment.OwnerBilling, Reference: ref, CustomerID: cust.ID,
 			Price:      payment.Price{Code: "growth", Name: "Growth", Amount: money.New(2900, "USD"), Interval: payment.IntervalMonth},
 			SuccessURL: "https://console.test/billing", CancelURL: "https://console.test/billing"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if _, err := sim.Complete(h.ctx, simToken(t, contracts.PaymentNextAction{Type: at.NextAction.Type, URL: at.NextAction.URL}),
 			payment.OutcomeApprove); err != nil {
 			t.Fatal(err)
 		}
 		ps, err := sim.CustomerPortal(h.ctx, payment.PortalRequest{CustomerID: cust.ID, ReturnURL: "https://console.test/billing"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return simToken(t, contracts.PaymentNextAction{Type: contracts.PaymentNextRedirect, URL: ps.URL})
 	}
 	au, nz := portal(t, h.tenant(t, "AU"), "portal-au"), portal(t, h.tenant(t, "NZ"), "portal-nz")
@@ -324,14 +296,11 @@ func TestSimPageWithoutAnAmount(t *testing.T) {
 
 func TestOpsActionsAndConnectSimulator(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 
 	// Stripe Connect in simulator mode: the TEST onboarding page finishes onboarding (account.updated webhook)
 	rec := h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[payments.ConnectResult](t, rec)
+	res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200)
 	if res.Account.ExternalAccountID == "" || res.Account.Status != "pending" || !res.Test || !strings.Contains(res.OnboardingURL, payment.SimPagePath) {
 		t.Fatalf("sim connect %+v", res)
 	}
@@ -382,10 +351,7 @@ func TestOpsActionsAndConnectSimulator(t *testing.T) {
 	}
 
 	// replay a recorded webhook: pull again, no duplicate effects
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(3300, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 3300, "AUD", "")
 	h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 	events := testkit.JSON[httpx.Page[payments.WebhookEvent]](t, h.do(t, "GET", "/v1/payments/webhook-events?attempt_id="+a.ID.String(), tok, nil))
 	if len(events.Data) == 0 || !events.Data[0].Verified || events.Data[0].Status != "processed" {
@@ -402,9 +368,8 @@ func TestOpsActionsAndConnectSimulator(t *testing.T) {
 	// reconcile: a capture whose webhook never arrived is found by pulling
 	h.env.Deps.Integr.SetPaymentDeliverer(nil) // webhooks lost
 	b, _ := h.port.CreatePayment(h.ctx, au, h.request(1200, "AUD", ""))
-	if _, err := h.stripeSim(t).Complete(h.ctx, simToken(t, b.NextAction), payment.OutcomeApprove); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.stripeSim(t).Complete(h.ctx, simToken(t, b.NextAction), payment.OutcomeApprove)
+	must.NoErr(t, err)
 	if got, _ := h.port.GetAttempt(h.ctx, au, b.ID); got.Status != contracts.PaymentRequiresAction {
 		t.Fatalf("captured without a webhook or pull: %+v", got)
 	}
@@ -414,9 +379,8 @@ func TestOpsActionsAndConnectSimulator(t *testing.T) {
 	}
 	// the periodic reconcile job does the same for stale open attempts
 	c, _ := h.port.CreatePayment(h.ctx, au, h.request(1300, "AUD", ""))
-	if _, err := h.stripeSim(t).Complete(h.ctx, simToken(t, c.NextAction), payment.OutcomeApprove); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.stripeSim(t).Complete(h.ctx, simToken(t, c.NextAction), payment.OutcomeApprove)
+	must.NoErr(t, err)
 	h.env.Clock.Advance(6 * time.Minute)
 	h.env.RunJobs(t, payments.JobReconcile)
 	if got, _ := h.port.GetAttempt(h.ctx, au, c.ID); got.Status != contracts.PaymentCaptured {
@@ -442,9 +406,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 	h := newHarness(t)
 	bd := h.tenant(t, "BD")
 	for i := 0; i < 2; i++ {
-		if err := h.mod.Seed(h.ctx, h.env.Deps, bd); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.mod.Seed(h.ctx, h.env.Deps, bd))
 	}
 	ps, err := h.port.ListProviders(h.ctx, bd)
 	if err != nil || ps[0].Name != "bkash" || !ps[0].Enabled || !ps[0].Ready || ps[0].Mode != "simulator" {
@@ -506,9 +468,7 @@ func TestSeedTiesHistoryToPrepaidOrders(t *testing.T) {
 	mk("cod", 99000, 7000, 99000, base.Add(2*time.Hour))  // cash on delivery: no online payment
 	mk("prepaid", 663000, 7000, 0, base.Add(3*time.Hour)) // not paid yet: skipped
 	for i := 0; i < 2; i++ {
-		if err := h.mod.Seed(h.ctx, h.env.Deps, bd); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.mod.Seed(h.ctx, h.env.Deps, bd))
 	}
 	list, err := h.port.AttemptsFor(h.ctx, bd, "sales.order", full.ID)
 	if err != nil || len(list) != 1 || list[0].Purpose != "order_prepayment" || list[0].Amount != money.BDT(202000) || list[0].Status != "captured" {
@@ -532,10 +492,7 @@ func TestExpireAttemptsAsOf(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant(t, "AU")
 	h.enable(t, au, "stripe")
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(1500, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 1500, "AUD", "")
 	soon := h.env.Clock.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)
 	if out := h.action(t, au, payments.ActionExpireAttempts, map[string]any{"as_of": soon}); out["expired"].(float64) != 0 {
 		t.Fatalf("an attempt not yet due at as_of was expired: %+v", out)
@@ -603,17 +560,10 @@ func TestExpireClosesAttemptsTheProviderDoesNotKnow(t *testing.T) {
 	bd := h.tenant(t, "BD")
 	h.enable(t, bd, "bkash")
 	p, err := h.env.Deps.Integr.Payment("bkash", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	sim, err := payment.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gone, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	gone := h.pay(t, bd, 125000, "BDT", "")
 	later := gone.ExpiresAt.Add(time.Minute).UTC().Format(time.RFC3339)
 
 	sim.FailWith("retrieve", ikit.Unavailable("bkash", errors.New("timeout")))

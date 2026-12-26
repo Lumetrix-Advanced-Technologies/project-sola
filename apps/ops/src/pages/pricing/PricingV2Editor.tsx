@@ -1,12 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { BadgeCheck, Globe, RotateCcw, Save } from 'lucide-react'
+import { BadgeCheck, Globe } from 'lucide-react'
 import type { SettingsView } from '@owletly/sdk/modules/ops'
-import { Badge, Button, Card, CardBody, DateTime, Field, Input, cn, formatMoney } from '@owletly/ui'
+import { Badge, DateTime, Field, Input, SectionCard, cn, formatMoney } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
-import { SectionTitle } from '../../components/QueryState'
+import { SectionTitle, TitledSection } from '../../components/QueryState'
 import { useCan } from '../../lib/access'
-import { ApprovalDialog, ApprovalStatusCard, type SaveMode } from './ApprovalParts'
+import { ApprovalDialog, ApprovalStatusCard, UnsavedBar, type SaveMode } from './ApprovalParts'
 import {
   applyV2Drafts,
   bundleListV2,
@@ -162,13 +162,12 @@ export function PricingV2Editor({ view, pricing, published }: { view: SettingsVi
         </section>
       ) : null}
 
-      <section aria-labelledby="actions-h" className="flex flex-col gap-3">
-        <SectionTitle
-          id="actions-h"
-          description="Tokens per metered action (per-country costs for SMS and WhatsApp are kept as they are). What one costs in money follows the smallest pack. A customer conversation is priced per conversation, never per reply: an auto-reply is never dearer than an AI chat, and a conversation pays the higher of the two, never both."
-        >
-          Metered actions
-        </SectionTitle>
+      <TitledSection
+        id="actions-h"
+        className="flex flex-col gap-3"
+        title="Metered actions"
+        description="Tokens per metered action (per-country costs for SMS and WhatsApp are kept as they are). What one costs in money follows the smallest pack. A customer conversation is priced per conversation, never per reply: an auto-reply is never dearer than an AI chat, and a conversation pays the higher of the two, never both."
+      >
         <EditTable
           label="Metered actions"
           head={['Action', 'Tokens', 'At the smallest pack']}
@@ -205,7 +204,7 @@ export function PricingV2Editor({ view, pricing, published }: { view: SettingsVi
             }
           })}
         />
-      </section>
+      </TitledSection>
 
       <AuditTrail
         title="Pricing history"
@@ -213,22 +212,17 @@ export function PricingV2Editor({ view, pricing, published }: { view: SettingsVi
         match={(e) => JSON.stringify(e.after ?? '').includes('"pricing"')}
       />
 
-      {changes.length > 0 || invalid ? (
-        <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
-          <p className="text-sm text-fg" aria-live="polite">
-            {invalid ? 'Fix the marked values to save.' : `${changes.length} ${changes.length === 1 ? 'value' : 'values'} changed, not saved.`}
-            {pricing.status === 'approved' && changes.length ? <span className="text-fg-muted"> Saving makes the prices a proposal again unless you record the founders’ approval.</span> : null}
-          </p>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" icon={<RotateCcw />} onClick={() => setDrafts({})}>
-              Discard
-            </Button>
-            <Button size="sm" icon={<Save />} disabled={invalid || !canWrite} onClick={() => setSaving('prices')}>
-              Save pricing…
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      <UnsavedBar
+        count={changes.length}
+        invalid={invalid}
+        approved={pricing.status === 'approved'}
+        noun="value"
+        approvedNote="Saving makes the prices a proposal again unless you record the founders’ approval."
+        saveLabel="Save pricing…"
+        canWrite={canWrite}
+        onDiscard={() => setDrafts({})}
+        onSave={() => setSaving('prices')}
+      />
 
       <V2SaveDialog
         mode={saving}
@@ -349,52 +343,50 @@ function PublicPageCard({ pricing, published }: { pricing: PricingV2; published:
   const shown = lines.slice(0, 8)
   return (
     <section aria-labelledby="public-page-h">
-      <Card>
-        <CardBody className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Globe className="size-4 text-fg-subtle" aria-hidden="true" />
-            <h2 id="public-page-h" className="text-sm font-medium text-fg">
-              owletly.com/pricing
-            </h2>
-            {!published ? (
-              <Badge tone="degraded">Snapshot unreadable</Badge>
-            ) : lines.length ? (
-              <Badge tone="degraded">Behind these prices</Badge>
-            ) : (
-              <Badge tone="ok" icon={<BadgeCheck />}>
-                Matches these prices
-              </Badge>
-            )}
-          </div>
-          <p className="max-w-3xl text-sm text-fg-muted">
-            The public page does not read these prices: it is built from a snapshot of them when the site is released.
-            {published ? (
-              <>
-                {' '}
-                This release’s snapshot was taken <DateTime value={published.fetched_at} format="date" /> and shows the prices{' '}
-                {published.status === 'approved' ? 'as final; the page is indexed.' : 'as proposed and is not indexed.'}
-              </>
-            ) : (
-              ' This release’s snapshot could not be read, so what the page shows is unknown here.'
-            )}
-          </p>
-          {shown.length ? (
-            <ul aria-label="What the public page shows differently" className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
-              {shown.map((l, i) => (
-                <li key={i}>{l.text}</li>
-              ))}
-              {lines.length > shown.length ? <li className="text-fg-muted">and {lines.length - shown.length} more</li> : null}
-            </ul>
-          ) : null}
-          <p className="max-w-3xl text-xs text-fg-subtle">
-            To publish a change, engineering refreshes the snapshot from production (<code>npm run pricing:snapshot -w @owletly/site</code>) and releases the
-            site; <code>npm run pricing:check -w @owletly/site</code> lists what still differs.{' '}
-            <Link to={SITE_RUNBOOK} className="underline">
-              Web hosting runbook
-            </Link>
-          </p>
-        </CardBody>
-      </Card>
+      <SectionCard bodyClassName="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Globe className="size-4 text-fg-subtle" aria-hidden="true" />
+          <h2 id="public-page-h" className="text-sm font-medium text-fg">
+            owletly.com/pricing
+          </h2>
+          {!published ? (
+            <Badge tone="degraded">Snapshot unreadable</Badge>
+          ) : lines.length ? (
+            <Badge tone="degraded">Behind these prices</Badge>
+          ) : (
+            <Badge tone="ok" icon={<BadgeCheck />}>
+              Matches these prices
+            </Badge>
+          )}
+        </div>
+        <p className="max-w-3xl text-sm text-fg-muted">
+          The public page does not read these prices: it is built from a snapshot of them when the site is released.
+          {published ? (
+            <>
+              {' '}
+              This release’s snapshot was taken <DateTime value={published.fetched_at} format="date" /> and shows the prices{' '}
+              {published.status === 'approved' ? 'as final; the page is indexed.' : 'as proposed and is not indexed.'}
+            </>
+          ) : (
+            ' This release’s snapshot could not be read, so what the page shows is unknown here.'
+          )}
+        </p>
+        {shown.length ? (
+          <ul aria-label="What the public page shows differently" className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
+            {shown.map((l, i) => (
+              <li key={i}>{l.text}</li>
+            ))}
+            {lines.length > shown.length ? <li className="text-fg-muted">and {lines.length - shown.length} more</li> : null}
+          </ul>
+        ) : null}
+        <p className="max-w-3xl text-xs text-fg-subtle">
+          To publish a change, engineering refreshes the snapshot from production (<code>npm run pricing:snapshot -w @owletly/site</code>) and releases the
+          site; <code>npm run pricing:check -w @owletly/site</code> lists what still differs.{' '}
+          <Link to={SITE_RUNBOOK} className="underline">
+            Web hosting runbook
+          </Link>
+        </p>
+      </SectionCard>
     </section>
   )
 }

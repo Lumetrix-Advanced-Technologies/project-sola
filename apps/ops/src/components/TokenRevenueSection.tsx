@@ -1,6 +1,6 @@
 import { Coins } from 'lucide-react'
 import { Badge, Money } from '@owletly/ui'
-import { SectionTitle } from './QueryState'
+import { TitledSection } from './QueryState'
 import { count } from '../lib/format'
 import { accountInfo, holderTitle } from '../lib/revenue'
 import { GRANT_KIND_LABEL, SOURCE_LABEL, tokenTotals, type TokenRevenue } from '../lib/tokens'
@@ -23,14 +23,13 @@ export function TokenRevenueSection({ tokens }: { tokens: TokenRevenue | null })
   const totals = tokenTotals(tokens.rows)
   const money = (minor: number, currency: string) => <Money minor={minor} currency={currency} fraction="auto" />
   return (
-    <section aria-labelledby="tokens-rev-h" className="flex flex-col gap-3">
-      <SectionTitle
-        id="tokens-rev-h"
-        description="Packs are deferred revenue until their tokens are used (usage revenue) or expire (breakage). The liability is what is still owed in tokens at the end of the period. Net of tax."
-        aside={<Coins className="size-4 text-fg-subtle" aria-hidden="true" />}
-      >
-        Prepaid action tokens
-      </SectionTitle>
+    <TitledSection
+      id="tokens-rev-h"
+      className="flex flex-col gap-3"
+      title="Prepaid action tokens"
+      description="Packs are deferred revenue until their tokens are used (usage revenue) or expire (breakage). The liability is what is still owed in tokens at the end of the period. Net of tax."
+      aside={<Coins className="size-4 text-fg-subtle" aria-hidden="true" />}
+    >
       {totals.length ? (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {totals.map((t) => (
@@ -107,6 +106,6 @@ export function TokenRevenueSection({ tokens }: { tokens: TokenRevenue | null })
           ))}
         </ul>
       ) : null}
-    </section>
+    </TitledSection>
   )
 }

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import { Wordmark } from './Wordmark'
-import { OwlDot, OwlMark, OWL_STATES } from './OwlMark'
+import { OwlDot, OwlMark, type OwlState } from './OwlMark'
 import { ProductBadge, ProductMark } from './ProductIcon'
-import { MODULE_PRODUCT, PRODUCTS, PRODUCT_ORDER, isProductId, markColor, productOf, resolveProduct } from './products'
+import { MODULE_PRODUCT, PRODUCTS, PRODUCT_ORDER, isProductId, markColor, productOf } from './products'
 
 /** Make matchMedia report prefers-reduced-motion: reduce until restored. */
 function mockReducedMotion(matches: boolean) {
@@ -45,7 +45,7 @@ describe('products (D-662 product map)', () => {
     expect(PRODUCTS.try.color).toBe('#7A3EDB') // owlXR violet (founders B-06, 2026-12-07)
     expect(isProductId('shield')).toBe(true)
     expect(isProductId('toString')).toBe(false)
-    expect(resolveProduct('play')).toBe('keeper')
+    expect(PRODUCTS.play.id).toBe('keeper')
     expect(markColor('books')).toBe('var(--color-p-erp-mark, #228041)')
     expect(markColor('ops')).toContain('--color-owl')
   })
@@ -97,6 +97,9 @@ describe('<Wordmark>', () => {
   })
 
 })
+
+// every OwlState (the list the kit exported as OWL_STATES until R4, which no app read)
+const OWL_STATES: readonly OwlState[] = ['idle-blink', 'look-around', 'follow-pointer', 'thinking', 'happy-hop', 'sleepy-awake', 'wink', 'shy', 'static']
 
 describe('<OwlMark>', () => {
   it('supports every state and is decorative without a title', () => {

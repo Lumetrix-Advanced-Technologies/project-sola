@@ -78,6 +78,16 @@ func pageArgs(r *http.Request) (int, *time.Time, uuid.UUID, error) {
 	return limit, &c.At, c.ID, nil
 }
 
+// orderPageArgs is pageArgs with the optional ?order_id= filter.
+func orderPageArgs(r *http.Request) (int, *time.Time, uuid.UUID, *uuid.UUID, error) {
+	limit, at, id, err := pageArgs(r)
+	if err != nil {
+		return limit, at, id, nil, err
+	}
+	oid, err := httpx.QueryUUID(r, "order_id")
+	return limit, at, id, oid, err
+}
+
 func cursorOf(at time.Time, id uuid.UUID) pageCursor { return pageCursor{At: at, ID: id} }
 
 // queryTime parses a window bound: an RFC 3339 instant as given, or a calendar day (YYYY-MM-DD) in
@@ -183,14 +193,11 @@ func (m *Module) simulate(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listAssessments(w http.ResponseWriter, r *http.Request) error {
-	limit, at, id, err := pageArgs(r)
+	limit, at, id, oid, err := orderPageArgs(r)
 	if err != nil {
 		return err
 	}
-	f := assessmentFilter{AfterAt: at, AfterID: id, Limit: limit + 1, Decision: r.URL.Query().Get("decision"), Basis: r.URL.Query().Get("basis")}
-	if f.OrderID, err = httpx.QueryUUID(r, "order_id"); err != nil {
-		return err
-	}
+	f := assessmentFilter{AfterAt: at, AfterID: id, Limit: limit + 1, Decision: r.URL.Query().Get("decision"), Basis: r.URL.Query().Get("basis"), OrderID: oid}
 	if v := r.URL.Query().Get("min_score"); v != "" {
 		n, err := httpx.QueryInt(r, "min_score", 0)
 		if err != nil {
@@ -286,11 +293,7 @@ func (m *Module) getOrderView(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) overrideOrder(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	oid, err := httpx.URLParamUUID(r, "order_id")
+	tid, oid, err := httpx.TenantAndParam(r, "order_id")
 	if err != nil {
 		return err
 	}
@@ -303,11 +306,7 @@ func (m *Module) overrideOrder(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) reassessOrder(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	oid, err := httpx.URLParamUUID(r, "order_id")
+	tid, oid, err := httpx.TenantAndParam(r, "order_id")
 	if err != nil {
 		return err
 	}
@@ -363,11 +362,7 @@ func (m *Module) listVerifications(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) listCalls(w http.ResponseWriter, r *http.Request) error {
-	limit, at, id, err := pageArgs(r)
-	if err != nil {
-		return err
-	}
-	oid, err := httpx.QueryUUID(r, "order_id")
+	limit, at, id, oid, err := orderPageArgs(r)
 	if err != nil {
 		return err
 	}
@@ -403,11 +398,7 @@ func (m *Module) retryCall(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) retryOrderCall(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
-	oid, err := httpx.URLParamUUID(r, "order_id")
+	tid, oid, err := httpx.TenantAndParam(r, "order_id")
 	if err != nil {
 		return err
 	}
@@ -481,12 +472,9 @@ func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
 // putSettings merges a partial update into the tenant's settings layer. Masked secrets ("••••…")
 // sent back unchanged keep the stored value; null removes a tenant override.
 func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenantOf(r)
-	if err != nil {
-		return err
-	}
 	var patch map[string]any
-	if err := httpx.Decode(r, &patch); err != nil {
+	tid, err := httpx.TenantAndBody(r, &patch)
+	if err != nil {
 		return err
 	}
 	ctx := r.Context()
@@ -501,25 +489,7 @@ func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if err := checkOperatorOnly(patch, current); err != nil {
 		return err
 	}
-	if creds, ok := patch["credentials"].(map[string]any); ok {
-		old, _ := layer["credentials"].(map[string]any)
-		for prov, kv := range creds {
-			m2, ok := kv.(map[string]any)
-			if !ok {
-				continue
-			}
-			oldProv, _ := old[prov].(map[string]any)
-			for k, v := range m2 {
-				if s, ok := v.(string); ok && strings.HasPrefix(s, "•") {
-					if ov, ok := oldProv[k]; ok {
-						m2[k] = ov
-					} else {
-						delete(m2, k)
-					}
-				}
-			}
-		}
-	}
+	settings.KeepMasked(patch, layer, "credentials")
 	next := settings.DeepMerge(layer, patch)
 	eff, err := m.svc.d.Settings.Effective(ctx, tid, ModuleID)
 	if err != nil {

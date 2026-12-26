@@ -11,19 +11,18 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
-	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- fakes (embed the port interfaces so providers adding methods never break this build) -------
@@ -446,21 +445,7 @@ func newHarness(t *testing.T, opts ...testkit.Option) *harness {
 
 func (h *harness) setSettings(t *testing.T, values map[string]any) {
 	t.Helper()
-	tid := h.env.Tenant
-	cur, err := h.env.Deps.Settings.Get(h.ctx, &tid, "closer")
-	if err != nil {
-		t.Fatalf("get settings: %v", err)
-	}
-	merged := map[string]any{}
-	for k, v := range cur {
-		merged[k] = v
-	}
-	for k, v := range values {
-		merged[k] = v
-	}
-	if _, err := h.env.Deps.Settings.Set(h.ctx, &tid, "closer", merged, "test"); err != nil {
-		t.Fatalf("set settings: %v", err)
-	}
+	h.env.MergeSettings(t, h.env.Tenant, "closer", values)
 }
 
 // setMetaApp puts Owletly's Meta app in the integrations hub, as the server environment does (OWLETLY_META_APP_ID,
@@ -472,9 +457,8 @@ func (h *harness) setMetaApp(t *testing.T, appID, appSecret, verifyToken string)
 
 func (h *harness) setGlobalSettings(t *testing.T, values map[string]any) {
 	t.Helper()
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, "closer", values, "test"); err != nil {
-		t.Fatalf("set global settings: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(h.ctx, nil, "closer", values, "test")
+	must.NoErr(t, err, "set global settings")
 }
 
 func (h *harness) sandbox(t *testing.T, ch, user, text string, extra ...map[string]any) closer.TurnResult {
@@ -486,8 +470,7 @@ func (h *harness) sandbox(t *testing.T, ch, user, text string, extra ...map[stri
 		}
 	}
 	rec := h.env.Do(t, "POST", "/v1/closer/sandbox/messages", h.env.Token(t, "sales"), body)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[closer.TurnResult](t, rec)
+	return testkit.StatusJSON[closer.TurnResult](t, rec, 200)
 }
 
 func reply(t *testing.T, r closer.TurnResult) closer.Message {
@@ -501,41 +484,15 @@ func reply(t *testing.T, r closer.TurnResult) closer.Message {
 // outboxEvents returns the data of every outbox event of type typ (any tenant).
 func (h *harness) outboxEvents(t *testing.T, typ string) []map[string]any {
 	t.Helper()
-	var out []map[string]any
-	err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(h.ctx, `SELECT data FROM platform.outbox WHERE type = $1 ORDER BY occurred_at, id`, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var raw []byte
-			if err := rows.Scan(&raw); err != nil {
-				return err
-			}
-			var m map[string]any
-			_ = json.Unmarshal(raw, &m)
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatalf("outbox: %v", err)
-	}
-	return out
+	return testkit.DataOf(testkit.OutboxWhere(t, h.env.DB, `WHERE type = $1 ORDER BY occurred_at, id`, typ))
 }
 
 // publish delivers an event of another module to closer's subscriptions (outbox → Drain).
 func (h *harness) publish(t *testing.T, typ string, data any) {
 	t.Helper()
-	evt, err := events.New(h.env.Tenant, typ, "test", data)
-	if err != nil {
-		t.Fatal(err)
-	}
+	evt := testkit.Event(t, h.env.Tenant, typ, "test", data)
 	evt.Source = strings.SplitN(typ, ".", 2)[0]
-	if err := h.env.DB.InTenantTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error { return h.env.Deps.Bus.PublishTx(h.ctx, tx, evt) }); err != nil {
-		t.Fatal(err)
-	}
+	h.env.Publish(t, evt)
 	h.env.Drain(t)
 }
 
@@ -549,17 +506,15 @@ func (h *harness) action(t *testing.T, key string, input any) (any, error) {
 func (h *harness) conversation(t *testing.T, id uuid.UUID) closer.Conversation {
 	t.Helper()
 	rec := h.env.Do(t, "GET", "/v1/closer/conversations/"+id.String(), h.env.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[closer.Conversation](t, rec)
+	return testkit.StatusJSON[closer.Conversation](t, rec, 200)
 }
 
 func (h *harness) messages(t *testing.T, id uuid.UUID) []closer.Message {
 	t.Helper()
 	rec := h.env.Do(t, "GET", "/v1/closer/conversations/"+id.String()+"/messages?limit=200", h.env.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[struct {
+	return testkit.StatusJSON[struct {
 		Data []closer.Message `json:"data"`
-	}](t, rec).Data
+	}](t, rec, 200).Data
 }
 
 func contains(s string, subs ...string) bool {

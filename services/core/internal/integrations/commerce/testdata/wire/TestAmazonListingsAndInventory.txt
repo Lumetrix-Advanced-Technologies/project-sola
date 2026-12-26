@@ -1,0 +1,137 @@
+# TestAmazonListingsAndInventory: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST/DT-CUSHION?includedData=fulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST/DT-CUSHION?includedData=fulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST/DT-CUSHION?includedData=fulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=fulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=fulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=fulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-RED?includedData=fulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST/GONE?includedData=fulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/listings/2021-08-01/items/A3SELLERTEST?includedData=summaries%2Coffers%2CfulfillmentAvailability&marketplaceIds=A1F83G8C2ARO7P&pageSize=20
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> PATCH /eu/listings/2021-08-01/items/A3SELLERTEST/DT-CUSHION?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 209
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [209 bytes] {"patches":[{"op":"replace","path":"/attributes/purchasable_offer","value":[{"currency":"GBP","marketplace_id":"A1F83G8C2ARO7P","our_price":[{"schedule":[{"value_with_tax":7.00}]}]}]}],"productType":"PRODUCT"}
+> PATCH /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 162
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [162 bytes] {"patches":[{"op":"replace","path":"/attributes/fulfillment_availability","value":[{"fulfillment_channel_code":"DEFAULT","quantity":0}]}],"productType":"PRODUCT"}
+> PATCH /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 162
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [162 bytes] {"patches":[{"op":"replace","path":"/attributes/fulfillment_availability","value":[{"fulfillment_channel_code":"DEFAULT","quantity":1}]}],"productType":"PRODUCT"}
+> PATCH /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 162
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [162 bytes] {"patches":[{"op":"replace","path":"/attributes/fulfillment_availability","value":[{"fulfillment_channel_code":"DEFAULT","quantity":7}]}],"productType":"PRODUCT"}
+> PATCH /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 210
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [210 bytes] {"patches":[{"op":"replace","path":"/attributes/purchasable_offer","value":[{"currency":"GBP","marketplace_id":"A1F83G8C2ARO7P","our_price":[{"schedule":[{"value_with_tax":19.99}]}]}]}],"productType":"PRODUCT"}
+> PATCH /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-RED?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 162
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [162 bytes] {"patches":[{"op":"replace","path":"/attributes/fulfillment_availability","value":[{"fulfillment_channel_code":"DEFAULT","quantity":0}]}],"productType":"PRODUCT"}
+> PUT /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 364
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [364 bytes] {"attributes":{"condition_type":[{"marketplace_id":"A1F83G8C2ARO7P","value":"new_new"}],"merchant_suggested_asin":[{"marketplace_id":"A1F83G8C2ARO7P","value":"B0TESTASIN9"}],"purchasable_offer":[{"currency":"GBP","marketplace_id":"A1F83G8C2ARO7P","our_price":[{"schedule":[{"value_with_tax":19.99}]}]}]},"productType":"PRODUCT","requirements":"LISTING_OFFER_ONLY"}
+> PUT /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 394
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [394 bytes] {"attributes":{"condition_type":[{"marketplace_id":"A1F83G8C2ARO7P","value":"new_new"}],"externally_assigned_product_identifier":[{"marketplace_id":"A1F83G8C2ARO7P","type":"ean","value":"5012345678900"}],"purchasable_offer":[{"currency":"GBP","marketplace_id":"A1F83G8C2ARO7P","our_price":[{"schedule":[{"value_with_tax":19.99}]}]}]},"productType":"PRODUCT","requirements":"LISTING_OFFER_ONLY"}
+> PUT /eu/listings/2021-08-01/items/A3SELLERTEST/DT-SCARF-BLUE?includedData=issues&marketplaceIds=A1F83G8C2ARO7P
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 475
+>   Content-Type: application/json
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+>   [475 bytes] {"attributes":{"condition_type":[{"marketplace_id":"A1F83G8C2ARO7P","value":"new_new"}],"externally_assigned_product_identifier":[{"marketplace_id":"A1F83G8C2ARO7P","type":"ean","value":"5012345678900"}],"fulfillment_availability":[{"fulfillment_channel_code":"DEFAULT","quantity":5}],"purchasable_offer":[{"currency":"GBP","marketplace_id":"A1F83G8C2ARO7P","our_price":[{"schedule":[{"value_with_tax":18.99}]}]}]},"productType":"PRODUCT","requirements":"LISTING_OFFER_ONLY"}

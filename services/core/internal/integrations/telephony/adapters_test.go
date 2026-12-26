@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestGatewayAdapter(t *testing.T) {
@@ -35,15 +36,13 @@ func TestGatewayAdapter(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	f, ok := Lookup("gateway")
+	f, ok := Adapters.Lookup("gateway")
 	if !ok {
 		t.Fatal("gateway not registered")
 	}
 	p, err := f(ikit.Config{Name: "gateway", Credentials: map[string]string{"base_url": srv.URL, "api_key": "gk", "webhook_secret": "ws",
 		"caller_id": "09610000000"}, Clock: clock.NewFixed(time.Date(2026, 11, 20, 4, 0, 0, 0, time.UTC))})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
 	c, err := p.PlaceCall(ctx, CallRequest{Ref: "o:voice:1", To: "+8801711000001", Language: "bn", Turns: []string{"hello"}})
 	if err != nil || c.ID != "CALL-1" || c.Status != StatusQueued {
@@ -84,9 +83,8 @@ func TestTelephonySimulator(t *testing.T) {
 			t.Errorf("%s → %s/%s want %v", to, got.Status, got.Outcome, want)
 		}
 		body, h, _ := s.ResultWebhook(c.ID)
-		if _, err := s.ParseResultWebhook(body, h); err != nil {
-			t.Fatalf("signed result rejected: %v", err)
-		}
+		_, err = s.ParseResultWebhook(body, h)
+		must.NoErr(t, err, "signed result rejected")
 	}
 }
 
@@ -98,12 +96,10 @@ func TestGatewayAdapterAgainstTheVoiceGateway(t *testing.T) {
 	if url == "" {
 		t.Skip("OWLETLY_VOICE_E2E_URL is not set: run deploy/voice/tests/e2e.sh")
 	}
-	f, _ := Lookup(NameGateway)
+	f, _ := Adapters.Lookup(NameGateway)
 	p, err := f(ikit.Config{Name: NameGateway, Credentials: map[string]string{CredBaseURL: url, CredAPIKey: os.Getenv("OWLETLY_VOICE_E2E_API_KEY"),
 		CredWebhookSecret: os.Getenv("OWLETLY_VOICE_E2E_WEBHOOK_SECRET"), CredCallerID: os.Getenv("OWLETLY_VOICE_E2E_CALLER_ID")}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx := context.Background()
 	req := CallRequest{Ref: "adapter-e2e:" + time.Now().Format("150405.000"), To: "+8801711000001", Language: "bn", MaxDurationSec: 120,
 		Turns: []string{"আসসালামু আলাইকুম, রং বাজার থেকে একটি স্বয়ংক্রিয় কল।", "অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন।"}}
@@ -117,9 +113,7 @@ func TestGatewayAdapterAgainstTheVoiceGateway(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		got, err := p.GetCall(ctx, c.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if got.Status != StatusQueued && got.Status != StatusRinging {
 			if got.Status != StatusCompleted || got.Outcome != OutcomeConfirmed || got.DTMF != "1" || got.DurationSec <= 0 {
 				t.Fatalf("result %+v", got)
@@ -143,11 +137,9 @@ func TestGatewayQuietHoursRefusal(t *testing.T) {
 		_, _ = w.Write([]byte(body))
 	}))
 	defer srv.Close()
-	f, _ := Lookup("gateway")
+	f, _ := Adapters.Lookup("gateway")
 	p, err := f(ikit.Config{Name: "gateway", Credentials: map[string]string{"base_url": srv.URL, "api_key": "gk"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	req := CallRequest{Ref: "o:voice:1", To: "+8801711000001", Language: "bn", Turns: []string{"hello"}}
 	body = `{"code":"quiet_hours","message":"no calls during quiet hours","retry_at":"2026-12-27T03:00:00Z"}`
 	_, err = p.PlaceCall(context.Background(), req)

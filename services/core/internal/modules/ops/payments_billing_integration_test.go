@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeBilling embeds the port and answers per tenant (unknown tenants have no subscription).
@@ -137,22 +138,18 @@ func (fakeProviders) ListProviders(context.Context, uuid.UUID) ([]contracts.Paym
 func TestOpsIntegrationsShowPaymentProviders(t *testing.T) {
 	env := testkit.New(t, &fakeIdentity{}, ops.New(), payModule{})
 	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@owletly.local"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tid := env.Tenant
-	if _, err := env.Deps.Settings.Set(context.Background(), &tid, "payments",
-		map[string]any{"credentials": map[string]any{"bkash": map[string]any{"app_key": "bk_app_key_SECRET_9876"}}}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = env.Deps.Settings.Set(context.Background(), &tid, "payments",
+		map[string]any{"credentials": map[string]any{"bkash": map[string]any{"app_key": "bk_app_key_SECRET_9876"}}}, "test")
+	must.NoErr(t, err)
 	// without the payments port: no provider block
 	v := testkit.JSON[ops.IntegrationsView](t, env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil))
 	if v.PaymentProviders != nil {
 		t.Fatalf("providers without payments: %+v", v.PaymentProviders)
 	}
 	ports.Replace[contracts.Payments](env.Deps.Ports, fakeProviders{})
-	rec := env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil)
-	testkit.Status(t, rec, 200)
+	rec := env.Expect(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil, 200)
 	if strings.Contains(rec.Body.String(), "bk_app_key_SECRET_9876") {
 		t.Fatal("a credential value leaked into /ops/v1/integrations")
 	}
@@ -207,9 +204,7 @@ func (fakeOverrides) ProviderOverride(context.Context, uuid.UUID) (contracts.Pay
 func TestOpsIntegrationsShowThePaymentProviderOverride(t *testing.T) {
 	env := testkit.New(t, &fakeIdentity{}, ops.New(), payModule{})
 	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@owletly.local"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tid := env.Tenant
 	ports.Replace[contracts.Payments](env.Deps.Ports, fakeProviders{})
 	if v := testkit.JSON[ops.IntegrationsView](t, env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil)); v.PaymentProviderOverride != nil {
@@ -217,8 +212,7 @@ func TestOpsIntegrationsShowThePaymentProviderOverride(t *testing.T) {
 	}
 	ports.Replace[contracts.Payments](env.Deps.Ports, fakeOverrides{})
 	rec := env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil)
-	testkit.Status(t, rec, 200)
-	v := testkit.JSON[ops.IntegrationsView](t, rec)
+	v := testkit.StatusJSON[ops.IntegrationsView](t, rec, 200)
 	ov := v.PaymentProviderOverride
 	if ov == nil || !ov.Active || ov.Reason != "bKash account under review" || len(ov.Withheld) != 1 || ov.Withheld[0] != "bkash" ||
 		len(ov.Allowed) != 1 || ov.SetAt == nil || ov.SetBy == "" {
@@ -264,16 +258,12 @@ func TestOpsPaymentProvidersShowOnlyTheMerchantsCredentials(t *testing.T) {
 	env := testkit.New(t, &fakeIdentity{}, ops.New(), payModule{}, billingPayModule{})
 	ports.Replace[contracts.Payments](env.Deps.Ports, fakeProviders{})
 	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@owletly.local"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// the team's platform bKash account (billing, global layer) is configured; the merchant stored nothing
-	if _, err := env.Deps.Settings.Set(context.Background(), nil, "billing",
-		map[string]any{"credentials": map[string]any{"bkash": map[string]any{"app_key": "team_app_key_SECRET_1234"}}}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	rec := env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+env.Tenant.String(), tok, nil)
-	testkit.Status(t, rec, 200)
+	_, err = env.Deps.Settings.Set(context.Background(), nil, "billing",
+		map[string]any{"credentials": map[string]any{"bkash": map[string]any{"app_key": "team_app_key_SECRET_1234"}}}, "test")
+	must.NoErr(t, err)
+	rec := env.Expect(t, "GET", "/ops/v1/integrations?tenant_id="+env.Tenant.String(), tok, nil, 200)
 	if strings.Contains(rec.Body.String(), "team_app_key_SECRET_1234") {
 		t.Fatal("a credential value leaked into /ops/v1/integrations")
 	}

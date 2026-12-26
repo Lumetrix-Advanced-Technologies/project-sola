@@ -252,7 +252,7 @@ func (p *amzProvider) mapOrder(o amzOrder) ExternalOrder {
 				case "ITEM":
 					lineTotal, haveItem = lineTotal+v, true
 				case "DISCOUNT":
-					disc += lvAbs(v)
+					disc += abs64(v)
 					itemDiscounts = true
 				case "TAX":
 					tax += v
@@ -281,7 +281,7 @@ func (p *amzProvider) mapOrder(o amzOrder) ExternalOrder {
 					shipping += v
 				case "DISCOUNT":
 					if !itemDiscounts {
-						out.Discount = z(lvAbs(v))
+						out.Discount = z(abs64(v))
 					}
 				}
 			}

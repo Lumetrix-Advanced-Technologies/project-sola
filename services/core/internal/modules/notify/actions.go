@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
@@ -29,13 +30,7 @@ const (
 	ActionFeedbackTriage    = "notify.feedback_triage"
 )
 
-func obj(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var obj = module.ObjectSchema
 
 var channelProp = map[string]any{"type": "string", "enum": []any{ChannelEmail, ChannelSMS}}
 
@@ -153,12 +148,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		if err := call.DecodeInput(&in); err != nil {
 			return nil, apperr.BadRequest("invalid_input", err.Error())
 		}
-		var out []Suppression
-		err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-			var err error
-			out, err = s.st.listSuppressions(ctx, tx, in.Channel, in.Limit)
-			return err
-		})
+		out, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]Suppression, error) { return s.st.listSuppressions(ctx, tx, in.Channel, in.Limit) })
 		return map[string]any{"data": out}, err
 	case ActionRetryFailed:
 		var in struct {

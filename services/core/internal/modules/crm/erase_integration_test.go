@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/crm"
@@ -16,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeInvoicing answers InvoiceForOrder from a map (what books would say about each order's invoice).
@@ -42,7 +42,6 @@ func (f *fakeInvoicing) InvoiceForOrder(_ context.Context, _ uuid.UUID, orderID 
 // and the reason the shop gives is audited without any detail of the person.
 func TestEraseContactFromTheConsole(t *testing.T) {
 	env := newEnv(t)
-	ctx := context.Background()
 	owner := env.Token(t)
 	viewer := env.Token(t, "viewer")
 	books := &fakeInvoicing{byOrder: map[uuid.UUID]contracts.InvoiceRef{}}
@@ -62,8 +61,7 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 	testkit.Status(t, rec, 404)
 
 	// blocked, with both reasons named
-	rec = env.Do(t, "POST", "/v1/crm/contacts/"+c.ID.String()+"/erase", owner, map[string]any{"reason": "called the shop"})
-	testkit.Status(t, rec, 409)
+	rec = env.Expect(t, "POST", "/v1/crm/contacts/"+c.ID.String()+"/erase", owner, map[string]any{"reason": "called the shop"}, 409)
 	if testkit.ProblemCode(rec) != "contact_in_use" {
 		t.Fatalf("code %s: %s", testkit.ProblemCode(rec), rec.Body)
 	}
@@ -75,9 +73,7 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 			Kind, Number, Status string
 		} `json:"blockers"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(rec.Body.Bytes(), &prob))
 	if prob.OpenOrders != 1 || prob.UnpaidInvoice != 1 || len(prob.Blockers) != 2 || !strings.Contains(prob.Detail, "not finished") || !strings.Contains(prob.Detail, "not settled") {
 		t.Fatalf("blockers %+v", prob)
 	}
@@ -94,8 +90,7 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 	publish(t, env, env.Tenant, "sales.order.delivered", env.Clock.Now().Add(time.Minute), orderEvent(open, &c.ID, "SO-1001", 150000, nil))
 	books.byOrder[done] = contracts.InvoiceRef{ID: books.byOrder[done].ID, Number: "INV/2026/000010", Status: "paid", AmountDue: money.Amount{Minor: 0, Currency: "BDT"}}
 	rec = env.Do(t, "POST", "/v1/crm/contacts/"+c.ID.String()+"/erase", owner, map[string]any{"reason": "called the shop on 2026-12-20"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[crm.EraseContactResult](t, rec)
+	res := testkit.StatusJSON[crm.EraseContactResult](t, rec, 200)
 	if res.ContactID != c.ID || len(res.ErasedIDs) != 1 || res.AlreadyErased {
 		t.Fatalf("result %+v", res)
 	}
@@ -110,8 +105,7 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 	}
 	// idempotent
 	rec = env.Do(t, "POST", "/v1/crm/contacts/"+c.ID.String()+"/erase", owner, nil)
-	testkit.Status(t, rec, 200)
-	if res := testkit.JSON[crm.EraseContactResult](t, rec); !res.AlreadyErased {
+	if res := testkit.StatusJSON[crm.EraseContactResult](t, rec, 200); !res.AlreadyErased {
 		t.Fatalf("second erasure %+v", res)
 	}
 	// the other contact is untouched
@@ -119,24 +113,7 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 		t.Fatalf("other contact %+v", o)
 	}
 	// audited with the shop's reason; no name, phone or email in the row
-	var rows []string
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		r, err := tx.Query(ctx, `SELECT after::text FROM platform.audit_log WHERE tenant_id = $1 AND action = 'crm.contact.erased' ORDER BY at`, env.Tenant)
-		if err != nil {
-			return err
-		}
-		defer r.Close()
-		for r.Next() {
-			var s string
-			if err := r.Scan(&s); err != nil {
-				return err
-			}
-			rows = append(rows, s)
-		}
-		return r.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	rows := testkit.PlatformColumn[string](t, env.DB, `SELECT after::text FROM platform.audit_log WHERE tenant_id = $1 AND action = 'crm.contact.erased' ORDER BY at`, env.Tenant)
 	if len(rows) != 2 || !strings.Contains(rows[0], "called the shop on 2026-12-20") {
 		t.Fatalf("audit rows %v", rows)
 	}
@@ -147,8 +124,6 @@ func TestEraseContactFromTheConsole(t *testing.T) {
 	}
 	// a contact with no orders at all: the reason is bounded, then it goes at once
 	third := createContact(t, env, owner, map[string]any{"name": "No Books", "phone": "01711500079"})
-	rec = env.Do(t, "POST", "/v1/crm/contacts/"+third.ID.String()+"/erase", owner, map[string]any{"reason": strings.Repeat("x", 501)})
-	testkit.Status(t, rec, 400)
-	rec = env.Do(t, "POST", "/v1/crm/contacts/"+third.ID.String()+"/erase", owner, nil)
-	testkit.Status(t, rec, 200)
+	env.Expect(t, "POST", "/v1/crm/contacts/"+third.ID.String()+"/erase", owner, map[string]any{"reason": strings.Repeat("x", 501)}, 400)
+	env.Expect(t, "POST", "/v1/crm/contacts/"+third.ID.String()+"/erase", owner, nil, 200)
 }

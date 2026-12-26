@@ -3,9 +3,6 @@ package commerce
 import (
 	"cmp"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -16,6 +13,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/metaapi"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
@@ -92,17 +90,6 @@ type mcClient struct {
 	secret string // app secret: appsecret_proof on every call with a token
 }
 
-type mcGraphError struct {
-	Error struct {
-		Message      string `json:"message"`
-		Type         string `json:"type"`
-		Code         int    `json:"code"`
-		ErrorSubcode int    `json:"error_subcode"`
-		UserMsg      string `json:"error_user_msg"`
-		FBTraceID    string `json:"fbtrace_id"`
-	} `json:"error"`
-}
-
 // mcThrottle reads the Business Use Case usage header: the largest estimated_time_to_regain_access (minutes).
 func mcThrottle(h http.Header) time.Duration {
 	raw := h.Get("X-Business-Use-Case-Usage")
@@ -132,10 +119,8 @@ func mcThrottle(h http.Header) time.Duration {
 }
 
 // mcError maps a Graph error to the commerce error contract.
-func mcError(r lvResponse, now time.Time) error {
-	var ge mcGraphError
-	_ = json.Unmarshal(r.Body, &ge)
-	e := ge.Error
+func mcError(r liveResponse, now time.Time) error {
+	e := metaapi.DecodeGraphError(r.Body)
 	switch {
 	case r.Status == http.StatusTooManyRequests, e.Code == 4, e.Code == 17, e.Code == 32, e.Code == 613, e.Code >= 80000 && e.Code <= 80014:
 		d := mcThrottle(r.Header)
@@ -166,36 +151,18 @@ func (c mcClient) call(ctx context.Context, method, path string, q url.Values, b
 	if q == nil {
 		q = url.Values{}
 	}
-	h := http.Header{}
+	h := map[string]string{}
 	if c.token != "" {
-		h.Set("Authorization", "Bearer "+c.token)
+		h["Authorization"] = "Bearer " + c.token
 		if c.secret != "" {
-			q.Set("appsecret_proof", proofOf(c.secret, c.token))
+			q.Set("appsecret_proof", metaapi.Proof(c.secret, c.token))
 		}
 	}
 	u := c.graph + "/" + c.ver + "/" + strings.TrimLeft(path, "/")
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req := lvRequest{Method: method, URL: u, Header: h}
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		req.Body, req.ContentType = b, "application/json"
-	}
-	r, err := c.http.do(ctx, req)
-	if err != nil {
-		return err
-	}
-	if r.Status < 200 || r.Status > 299 {
-		return mcError(r, c.http.now())
-	}
-	if out == nil || len(r.Body) == 0 {
-		return nil
-	}
-	return lvDecode(PlatformMetaCatalog, r.Body, out)
+	return c.http.doJSON(ctx, ikit.Request{Method: method, URL: u, Header: h}, body, out, func(r liveResponse) error { return mcError(r, c.http.now()) })
 }
 
 // --- authorization -----------------------------------------------------------------------------------------------
@@ -385,13 +352,6 @@ func newMetaCatalog(cfg Config) (Provider, error) {
 }
 
 var metaIDRe = regexp.MustCompile(`^[0-9]{3,32}$`)
-
-// proofOf is appsecret_proof: HMAC-SHA256(app secret, access token), hex.
-func proofOf(secret, token string) string {
-	m := hmac.New(sha256.New, []byte(secret))
-	m.Write([]byte(token))
-	return hex.EncodeToString(m.Sum(nil))
-}
 
 func (p *mcProvider) Platform() string           { return PlatformMetaCatalog }
 func (p *mcProvider) Capabilities() Capabilities { return p.caps }

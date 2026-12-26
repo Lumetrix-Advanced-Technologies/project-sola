@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // advancePaid is shield.advance_fee.paid of an advance collected through payments (attempt) or, attempt nil, on the
@@ -33,9 +34,7 @@ func (h *harness) auditCount(t *testing.T, action string) int {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.audit_log WHERE tenant_id=$1 AND action=$2`, h.env.Tenant,
 			action).Scan(&n)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return n
 }
 
@@ -141,10 +140,9 @@ func TestReturnRefundSkipsAHeldAdvance(t *testing.T) {
 	now := h.env.Clock.Now()
 	prepaid := pay.add(o.ID, 100000, now.Add(-time.Hour))
 	held := pay.add(o.ID, 13000, now) // newest: the return would take it first
-	if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "payments:" + prepaid.ID.String(),
-		Kind: contracts.OrderPaymentPrepaid, Method: "bkash", Reference: prepaid.ID.String(), Amount: prepaid.AmountCaptured}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "payments:" + prepaid.ID.String(),
+		Kind: contracts.OrderPaymentPrepaid, Method: "bkash", Reference: prepaid.ID.String(), Amount: prepaid.AmountCaptured})
+	must.NoErr(t, err)
 	h.publishAt(t, contracts.EventPaymentCaptured, now, paymentEvent(o, held.ID, contracts.PaymentPurposeAdvanceFee, 13000))
 	h.publishAt(t, "shield.advance_fee.paid", now, advancePaid(o, uuid.New(), &held.ID, 13000, true, ""))
 	h.env.Drain(t)
@@ -154,8 +152,7 @@ func TestReturnRefundSkipsAHeldAdvance(t *testing.T) {
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDispatched, nil), 200)
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDelivered, nil), 200)
 	rec := h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID, "refund_minor": 50000})
-	testkit.Status(t, rec, 201)
-	ret := testkit.JSON[sales.Return](t, rec)
+	ret := testkit.StatusJSON[sales.Return](t, rec, 201)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/receive", "sales", map[string]any{}), 200)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/refund", "sales", map[string]any{}), 200)
 	h.env.RunJobs(t, sales.JobRefundOnline)

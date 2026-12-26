@@ -2,7 +2,9 @@ import { Link } from 'react-router'
 import { ArrowRight, Bell, KeyRound, Landmark, ScrollText, ShieldCheck, Store, Users, type LucideIcon } from 'lucide-react'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
+import { KeyValue, PageContainer, PageHeader, SectionCard, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
+import { useSubscription } from '../modules/billing/lib/queries'
+import { canReadBilling } from '../modules/payments/lib/access'
 import { TwoStepCard } from './settings/TwoStepCard'
 
 interface Area {
@@ -63,26 +65,27 @@ const AREAS: Area[] = [
 /** Workspace settings (identity module). Lazy-loaded; the full screens land with the identity UI. */
 export function Component() {
   const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }))
+  // The plan is billing's (GET /me has none, BUG-1539), and only the roles that see billing see it (BUG-0439); the
+  // shell's billing banner reads the same subscription
+  const seesPlan = canReadBilling(me.data?.roles, me.data?.permissions)
+  const sub = useSubscription(seesPlan)
   return (
     <PageContainer width="narrow">
       <PageHeader title="Workspace settings" description="Your business details, the people who can sign in, and keys for connected tools." />
-      <Card className="mb-6">
-        <CardHeader title="Business" />
-        <CardBody>
-          {me.isPending ? (
-            <Skeleton className="h-16 w-full" />
-          ) : (
-            <KeyValue
-              items={[
-                { label: 'Name', value: me.data?.tenant?.name },
-                { label: 'Workspace id', value: me.data?.tenant?.slug, mono: true, copy: me.data?.tenant?.slug },
-                { label: 'Country', value: me.data?.tenant?.country },
-                { label: 'Plan', value: me.data?.tenant?.plan },
-              ]}
-            />
-          )}
-        </CardBody>
-      </Card>
+      <SectionCard className="mb-6" title="Business">
+        {me.isPending ? (
+          <Skeleton className="h-16 w-full" />
+        ) : (
+          <KeyValue
+            items={[
+              { label: 'Name', value: me.data?.tenant?.name },
+              { label: 'Workspace id', value: me.data?.tenant?.slug, mono: true, copy: me.data?.tenant?.slug },
+              { label: 'Country', value: me.data?.tenant?.country },
+              ...(seesPlan ? [{ label: 'Plan', value: sub.data?.plan_name }] : []),
+            ]}
+          />
+        )}
+      </SectionCard>
       <TwoStepCard />
       <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
         {AREAS.map(({ icon: Icon, title, text, to, linkLabel }) => (

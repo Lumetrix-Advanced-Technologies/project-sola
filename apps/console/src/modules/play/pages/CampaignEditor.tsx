@@ -17,6 +17,7 @@ import {
   Skeleton,
   Switch,
   TagInput,
+  TextField,
   buttonClass,
   cn,
   parseMoneyInput,
@@ -217,9 +218,7 @@ function EditorForm({ campaign, meta }: { campaign: CampaignDetail | null; meta:
             </div>
             {campaign && campaign.status !== 'draft' ? <p className="text-xs text-fg-subtle">The game type is fixed once a campaign has started.</p> : null}
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Name" required error={err('name')}>
-                <Input value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Eid spin" disabled={readOnly} maxLength={120} />
-              </Field>
+              <TextField label="Name" required error={err('name')} value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Eid spin" disabled={readOnly} maxLength={120} />
               <Field label="Bangla name" help="Shown to customers who read Bangla." error={err('name_bn')}>
                 <Input value={d.name_bn} onChange={(e) => set({ name_bn: e.target.value })} placeholder="ঈদের স্পিন" disabled={readOnly} lang="bn" className="text-[14px]" maxLength={120} />
               </Field>
@@ -261,12 +260,8 @@ function EditorForm({ campaign, meta }: { campaign: CampaignDetail | null; meta:
             <Field label="Plays per customer" help="Across every link they get for this campaign." error={err('max_plays_per_contact')}>
               <Input value={d.maxPlays} onChange={(e) => set({ maxPlays: e.target.value })} inputMode="numeric" disabled={readOnly} className="tabular-nums" />
             </Field>
-            <Field label="Opens" help="Dhaka time. Empty: as soon as you start it." error={err('starts_at')}>
-              <Input type="datetime-local" value={d.startsAt} onChange={(e) => set({ startsAt: e.target.value })} disabled={readOnly} />
-            </Field>
-            <Field label="Closes" help="Dhaka time. Empty: runs until you end it." error={err('ends_at')}>
-              <Input type="datetime-local" value={d.endsAt} onChange={(e) => set({ endsAt: e.target.value })} disabled={readOnly} />
-            </Field>
+            <TextField label="Opens" help="Dhaka time. Empty: as soon as you start it." error={err('starts_at')} type="datetime-local" value={d.startsAt} onChange={(e) => set({ startsAt: e.target.value })} disabled={readOnly} />
+            <TextField label="Closes" help="Dhaka time. Empty: runs until you end it." error={err('ends_at')} type="datetime-local" value={d.endsAt} onChange={(e) => set({ endsAt: e.target.value })} disabled={readOnly} />
           </CardBody>
         </Section>
 
@@ -296,21 +291,13 @@ function EditorForm({ campaign, meta }: { campaign: CampaignDetail | null; meta:
             <Field label="Shop name" error={err('theme.brand_name')} className="sm:col-span-2">
               <Input value={d.theme.brand_name ?? ''} onChange={(e) => setTheme({ brand_name: e.target.value })} placeholder="Dhaka Threads" disabled={readOnly} />
             </Field>
-            <Field label="Headline" error={err('theme.title')}>
-              <Input value={d.theme.title ?? ''} onChange={(e) => setTheme({ title: e.target.value })} placeholder="Spin and win" disabled={readOnly} />
-            </Field>
+            <TextField label="Headline" error={err('theme.title')} value={d.theme.title ?? ''} onChange={(e) => setTheme({ title: e.target.value })} placeholder="Spin and win" disabled={readOnly} />
             <Field label="Bangla headline" error={err('theme.title_bn')}>
               <Input value={d.theme.title_bn ?? ''} onChange={(e) => setTheme({ title_bn: e.target.value })} placeholder="স্পিন করুন, জিতুন" lang="bn" className="text-[14px]" disabled={readOnly} />
             </Field>
-            <Field label="Line under the headline" error={err('theme.subtitle')}>
-              <Input value={d.theme.subtitle ?? ''} onChange={(e) => setTheme({ subtitle: e.target.value })} placeholder="One spin per customer" disabled={readOnly} />
-            </Field>
-            <Field label="Bangla line" error={err('theme.subtitle_bn')}>
-              <Input value={d.theme.subtitle_bn ?? ''} onChange={(e) => setTheme({ subtitle_bn: e.target.value })} lang="bn" className="text-[14px]" disabled={readOnly} />
-            </Field>
-            <Field label="Button" error={err('theme.cta_label')}>
-              <Input value={d.theme.cta_label ?? ''} onChange={(e) => setTheme({ cta_label: e.target.value })} placeholder="Spin!" disabled={readOnly} />
-            </Field>
+            <TextField label="Line under the headline" error={err('theme.subtitle')} value={d.theme.subtitle ?? ''} onChange={(e) => setTheme({ subtitle: e.target.value })} placeholder="One spin per customer" disabled={readOnly} />
+            <TextField label="Bangla line" error={err('theme.subtitle_bn')} value={d.theme.subtitle_bn ?? ''} onChange={(e) => setTheme({ subtitle_bn: e.target.value })} lang="bn" className="text-[14px]" disabled={readOnly} />
+            <TextField label="Button" error={err('theme.cta_label')} value={d.theme.cta_label ?? ''} onChange={(e) => setTheme({ cta_label: e.target.value })} placeholder="Spin!" disabled={readOnly} />
             <Field label="Bangla button" error={err('theme.cta_label_bn')}>
               <Input value={d.theme.cta_label_bn ?? ''} onChange={(e) => setTheme({ cta_label_bn: e.target.value })} placeholder="ঘুরান!" lang="bn" className="text-[14px]" disabled={readOnly} />
             </Field>

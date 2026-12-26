@@ -185,6 +185,15 @@ func providerTaxRateKey(dec taxDecision) string {
 	return fmt.Sprintf("%s:%s:%d:%s", dec.Regime.Code, dec.Code, dec.Snap.RateBps, basis)
 }
 
+// providerTaxRates is the TaxRateIDs a provider checkout carries for dec (providerTaxRate): none for an untaxed one.
+func (s *service) providerTaxRates(ctx context.Context, p payment.Provider, tenantID uuid.UUID, dec taxDecision) ([]string, error) {
+	id, err := s.providerTaxRate(ctx, p, tenantID, dec)
+	if err != nil || id == "" {
+		return nil, err
+	}
+	return []string{id}, nil
+}
+
 // providerTaxRate returns the provider tax rate id for a decision: reused from billing.provider_tax_rates, else
 // created (TaxRates.EnsureTaxRate) and stored. Simulator rates live in memory only: never cached across restarts.
 // Untaxed decisions need none ("").

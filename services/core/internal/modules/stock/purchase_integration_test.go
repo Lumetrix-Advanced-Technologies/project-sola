@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestPurchaseOrderLifecycleAndMovingAverage(t *testing.T) {
@@ -140,13 +141,10 @@ func TestReorderRulesAndLowStock(t *testing.T) {
 		t.Fatalf("second run = %+v", again)
 	}
 	// stock-decreasing operations schedule a debounced check (job)
-	if _, err := h.inventory(t).Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:p", Lines: []contracts.ReserveLine{
-		{ProductID: plenty.ID, Qty: q(38)}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.inventory(t).Commit(ctx, h.env.Tenant, "order:p"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.inventory(t).Reserve(ctx, h.env.Tenant, contracts.ReserveRequest{Ref: "order:p", Lines: []contracts.ReserveLine{
+		{ProductID: plenty.ID, Qty: q(38)}}})
+	must.NoErr(t, err)
+	must.NoErr(t, h.inventory(t).Commit(ctx, h.env.Tenant, "order:p"))
 	h.env.Clock.Advance(2 * time.Minute)
 	h.env.RunJobs(t, stock.JobRunReorder)
 	if n := len(h.outbox(t, stock.EvtReorderTriggered)); n != 3 {
@@ -184,9 +182,7 @@ func TestReorderPOCreatedCarriesEveryLine(t *testing.T) {
 		t.Fatalf("created event %v, PO total %d", ev[0], po.TotalMinor)
 	}
 	pos, err := ports.Get[contracts.PurchaseOrders](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got, err := pos.GetPurchaseOrder(ctx, h.env.Tenant, po.ID); err != nil || got.TotalMinor != po.TotalMinor {
 		t.Fatalf("port %+v %v, want total %d", got, err, po.TotalMinor)
 	}

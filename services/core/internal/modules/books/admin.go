@@ -36,11 +36,7 @@ func (s *service) GetCompany(ctx context.Context, tid uuid.UUID) (CompanyView, e
 	if err != nil {
 		return out, err
 	}
-	err = s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err = s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		out.Company = c
 		out.FiscalYear = FiscalYear(s.today(), c.FiscalYearStartMonth)
 		out.FiscalYearLabel = FiscalYearLabel(out.FiscalYear, c.FiscalYearStartMonth)
@@ -58,13 +54,20 @@ func (s *service) GetCompany(ctx context.Context, tid uuid.UUID) (CompanyView, e
 // and journal plus the current fiscal year's periods. Never changes existing rows (action
 // books.provision_chart_of_accounts; idempotent).
 func (s *service) Provision(ctx context.Context, tid uuid.UUID, name string) (ProvisionResult, error) {
+	return s.provisionBooks(ctx, tid, name, false)
+}
+
+// provisionBooks is Provision. quiet leaves out the audit row of a run that changed nothing: the seeder's second pass
+// added one every time (BUG-1537), while the action audits every run it is asked for. A run that only opened a new
+// fiscal year's periods wrote something, so it is audited (BUG-1557).
+func (s *service) provisionBooks(ctx context.Context, tid uuid.UUID, name string, quiet bool) (ProvisionResult, error) {
 	var res ProvisionResult
 	st, err := s.settings(ctx, tid)
 	if err != nil {
 		return res, err
 	}
 	name = strings.TrimSpace(name)
-	created := false
+	created, renamed := false, false
 	err = s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
 		c, err := defaultCompany(ctx, tx)
 		switch {
@@ -73,6 +76,7 @@ func (s *service) Provision(ctx context.Context, tid uuid.UUID, name string) (Pr
 				if _, err := tx.Exec(ctx, `UPDATE books.companies SET name = $2, updated_at = $3 WHERE id = $1`, c.ID, truncate(name, 200), s.now()); err != nil {
 					return err
 				}
+				renamed = true
 			}
 		case isNoRows(err):
 			if c, err = s.provision(ctx, tx, tid, uuid.Nil, orDefault(name, "Main company"), st); err != nil {
@@ -92,8 +96,12 @@ func (s *service) Provision(ctx context.Context, tid uuid.UUID, name string) (Pr
 				return err
 			}
 		}
-		if err := ensurePeriods(ctx, tx, tid, c, FiscalYear(s.today(), c.FiscalYearStartMonth), s.now()); err != nil {
+		periods, err := addPeriods(ctx, tx, tid, c, FiscalYear(s.today(), c.FiscalYearStartMonth), s.now())
+		if err != nil {
 			return err
+		}
+		if quiet && !created && !renamed && res.Accounts+res.Taxes+res.Journals == 0 && periods == 0 {
+			return nil
 		}
 		return s.audit(ctx, tx, "books.chart.provisioned", "books.company", c.ID.String(), nil, res)
 	})
@@ -114,11 +122,7 @@ func (s *service) ListAccounts(ctx context.Context, tid uuid.UUID, typ, q string
 		return nil, apperr.Invalid("invalid filter", apperr.Field("type", "invalid", "asset, liability, equity, income or expense"))
 	}
 	var out []AccountView
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		list, err := listAccounts(ctx, tx, c.ID, typ, strings.TrimSpace(q), archived)
 		if err != nil {
 			return err
@@ -175,11 +179,7 @@ func (s *service) GetAccount(ctx context.Context, tid, id uuid.UUID) (AccountVie
 // ListJournals lists the posting journals.
 func (s *service) ListJournals(ctx context.Context, tid uuid.UUID) ([]Journal, error) {
 	var out []Journal
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) (err error) {
 		out, err = listJournals(ctx, tx, c.ID)
 		return err
 	})
@@ -216,11 +216,7 @@ type TaxPatch struct {
 // ListTaxes lists taxes.
 func (s *service) ListTaxes(ctx context.Context, tid uuid.UUID, archived bool) ([]Tax, error) {
 	var out []Tax
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) (err error) {
 		if err := s.ensureSeedCodes(ctx, tx, tid, c); err != nil {
 			return err
 		}
@@ -261,11 +257,7 @@ func (s *service) CreateTax(ctx context.Context, tid uuid.UUID, in TaxInput) (Ta
 		return Tax{}, apperr.Invalid("invalid tax", fes...)
 	}
 	var out Tax
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		reg := s.regimeOf(ctx, c)
 		rate, err := reg.CheckCode(in.Code, in.Scope)
 		if err != nil {

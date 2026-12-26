@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Public sign-up and the owner two-step policy (beta E3, E4; D-1682, D-1691).
@@ -30,8 +31,7 @@ type meView struct {
 func meOf(t *testing.T, env *testkit.Env, token string) meView {
 	t.Helper()
 	rec := env.Do(t, "GET", "/v1/identity/me", token, nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[meView](t, rec)
+	return testkit.StatusJSON[meView](t, rec, 200)
 }
 
 func setIdentity(t *testing.T, env *testkit.Env, tenant *uuid.UUID, values map[string]any) {
@@ -60,18 +60,14 @@ func seededWith(t *testing.T) (*testkit.Env, module.Module) {
 	t.Helper()
 	mod := identity.New()
 	env := testkit.New(t, mod)
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	return env, mod
 }
 
 func waitlistRows(t *testing.T, env *testkit.Env) []identity.WaitlistEntry {
 	t.Helper()
 	out, err := invoke(t, env, identity.ActionWaitlistList, map[string]any{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, _ := json.Marshal(out["entries"])
 	var entries []identity.WaitlistEntry
 	_ = json.Unmarshal(b, &entries)
@@ -94,15 +90,13 @@ func TestSignupTermsVersion(t *testing.T) {
 
 	body := signupBody("terms-shop", "mina@terms-shop.test")
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 400)
-	p := testkit.JSON[fieldProblem](t, rec)
+	p := testkit.StatusJSON[fieldProblem](t, rec, 400)
 	if len(p.Errors) != 1 || p.Errors[0].Field != "accepted_terms_version" || p.Errors[0].Code != "required" || p.CurrentTermsVersion != "2026-12-23" {
 		t.Fatalf("sign-up without the terms: %s", rec.Body)
 	}
 	body["accepted_terms_version"] = "2026-12-01"
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 400)
-	if p = testkit.JSON[fieldProblem](t, rec); len(p.Errors) != 1 || p.Errors[0].Code != "terms_version_outdated" || p.CurrentTermsVersion != "2026-12-23" {
+	if p = testkit.StatusJSON[fieldProblem](t, rec, 400); len(p.Errors) != 1 || p.Errors[0].Code != "terms_version_outdated" || p.CurrentTermsVersion != "2026-12-23" {
 		t.Fatalf("sign-up with old terms: %s", rec.Body)
 	}
 	if _, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, "terms-shop"); !apperr.IsNotFound(err) {
@@ -110,8 +104,7 @@ func TestSignupTermsVersion(t *testing.T) {
 	}
 	body["accepted_terms_version"] = " 2026-12-23 "
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[session](t, rec)
+	s := testkit.StatusJSON[session](t, rec, 201)
 	owner := userID(t, env, "mina@terms-shop.test")
 
 	var version string
@@ -164,10 +157,9 @@ func TestSignupTermsVersion(t *testing.T) {
 	}
 	// an API key cannot accept for anyone; without a version in force there is nothing to accept
 	rec = env.Do(t, "POST", "/v1/identity/api-keys", s.AccessToken, map[string]any{"name": "k", "roles": []string{"owner"}, "scopes": []string{"write"}})
-	testkit.Status(t, rec, 201)
-	key := testkit.JSON[struct {
+	key := testkit.StatusJSON[struct {
 		Secret string `json:"secret"`
-	}](t, rec).Secret
+	}](t, rec, 201).Secret
 	if rec := env.Do(t, "POST", "/v1/identity/terms/accept", key, map[string]string{"version": "2027-01-10"}); rec.Code != 403 {
 		t.Fatalf("API key accepting the terms: %d %s", rec.Code, rec.Body)
 	}
@@ -248,8 +240,7 @@ func TestSignupCountriesAndWaitlist(t *testing.T) {
 	if len(info.Countries) != 3 || info.Countries[2].Code != "KE" || info.TermsVersion != "" {
 		t.Fatalf("sign-up info %+v", info)
 	}
-	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 201)
+	env.Expect(t, "POST", "/public/v1/identity/auth/signup", "", body, 201)
 	if tn, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, "nairobi-shop"); err != nil || tn.Country != "KE" || tn.Currency != "USD" {
 		t.Fatalf("Kenyan workspace %+v %v", tn, err)
 	}
@@ -360,8 +351,7 @@ func TestOwnerTwoStepPolicy(t *testing.T) {
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", staff.AccessToken, nil), 200)
 	op := login(t, env, identity.PlatformAdminEmail, pw)
 	rec := env.Do(t, "POST", "/v1/identity/auth/switch-tenant", op.AccessToken, map[string]string{"tenant_slug": seed.DemoTenantSlug})
-	testkit.Status(t, rec, 200)
-	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", testkit.JSON[session](t, rec).AccessToken, nil), 200)
+	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", testkit.StatusJSON[session](t, rec, 200).AccessToken, nil), 200)
 	// the owner sets it up from the gate: the set-up routes carry no permission, and the new session is a two-step one
 	secret, _, mfaTok := enableTwoStep(t, env, s.AccessToken, pw)
 	m = meOf(t, env, mfaTok)
@@ -397,9 +387,7 @@ func TestOwnerTwoStepPolicy(t *testing.T) {
 	code, _ = auth.TOTPCode(secret, env.Clock.Now())
 	testkit.Status(t, env.Do(t, "POST", "/v1/identity/mfa/totp/disable", mfaTok, map[string]string{"password": pw, "code": code}), 204)
 	// the override gone, the grace already ran out: enforced at once...
-	if err := env.Deps.Settings.Reset(context.Background(), &tid, identity.ModuleID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, env.Deps.Settings.Reset(context.Background(), &tid, identity.ModuleID))
 	env.Clock.Advance(time.Minute)
 	s = login(t, env, owner, pw)
 	if m := meOf(t, env, s.AccessToken); !m.OwnerTwoStep.Enforced || len(m.Roles) != 0 {
@@ -470,12 +458,7 @@ func TestSignupWithExistingAddressLooksLikeANewOne(t *testing.T) {
 		}
 	}
 	identity.WaitBackground(mod)
-	var users int
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM identity.users WHERE email IN ('owner@dhakathreads.test', 'nasrin@khulna-crafts.test')`).Scan(&users)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	users := testkit.PlatformScalar[int](t, env.DB, `SELECT count(*) FROM identity.users WHERE email IN ('owner@dhakathreads.test', 'nasrin@khulna-crafts.test')`)
 	if users != 2 {
 		t.Fatalf("%d accounts for the two addresses, want 2", users)
 	}
@@ -490,11 +473,9 @@ func TestSignupWithExistingAddressLooksLikeANewOne(t *testing.T) {
 	}
 	var audited int
 	var notified bool
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*), bool_and((after->>'notified')::bool) FROM platform.audit_log WHERE action='identity.signup.address_in_use'`).Scan(&audited, &notified)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if audited != 2 || !notified {
 		t.Fatalf("audit rows %d (notified %v), want 2 notified", audited, notified)
 	}
@@ -518,11 +499,9 @@ func TestSignupWithExistingAddressLooksLikeANewOne(t *testing.T) {
 	if n := len(notes.of("signup_existing_account")); n != 4 { // the two above, then two more before the owner's third-in-an-hour
 		t.Fatalf("%d notices after the repeats, want 4 in all", n)
 	}
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action='identity.signup.address_in_use' AND (after->>'notified')::bool = false`).Scan(&audited)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if audited != 1 {
 		t.Fatalf("%d silent (rate-limited) attempts audited, want 1", audited)
 	}

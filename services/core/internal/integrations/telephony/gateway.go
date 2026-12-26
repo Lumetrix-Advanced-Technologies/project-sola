@@ -3,12 +3,10 @@
 package telephony
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -48,7 +46,7 @@ type gateway struct {
 }
 
 func init() {
-	Register(NameGateway, func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register(NameGateway, func(cfg ikit.Config) (Provider, error) {
 		base, err := cfg.Cred(CredBaseURL)
 		if err != nil {
 			return nil, err
@@ -57,10 +55,7 @@ func init() {
 		if perr != nil || (u.Scheme != "https" && u.Scheme != "http") {
 			return nil, ikit.NotConfigured("telephony.gateway", "base_url must be an http(s) URL")
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
+		clk := cfg.ClockOrReal()
 		return &gateway{cfg: cfg, base: strings.TrimRight(base, "/"), key: cfg.Credentials[CredAPIKey], secret: cfg.Credentials[CredWebhookSecret], clk: clk}, nil
 	})
 }
@@ -68,52 +63,34 @@ func init() {
 func (g *gateway) Name() string { return "gateway" }
 
 func (g *gateway) do(ctx context.Context, method, path, idem string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
+	hdr := map[string]string{}
+	if g.key != "" {
+		hdr["Authorization"] = "Bearer " + g.key
 	}
-	req, err := http.NewRequestWithContext(ctx, method, g.base+path, body)
+	if idem != "" {
+		hdr["Idempotency-Key"] = idem
+	}
+	req, err := ikit.NewRequest(ctx, ikit.Request{Method: method, URL: g.base + path, JSON: in, Accept: ikit.JSONType, Header: hdr})
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if g.key != "" {
-		req.Header.Set("Authorization", "Bearer "+g.key)
-	}
-	if idem != "" {
-		req.Header.Set("Idempotency-Key", idem)
-	}
-	client := g.cfg.HTTP
-	if client == nil {
-		client = ikit.DefaultHTTPClient()
-	}
-	resp, err := client.Do(req)
+	resp, err := ikit.Do(g.cfg.HTTP, req, 1<<20)
 	if err != nil {
 		return ikit.Unavailable("telephony.gateway", err)
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err := ikit.Outage("telephony.gateway", "telephony.gateway", resp.Status); err != nil {
+		return err
+	}
 	switch {
-	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests:
-		return ikit.Unavailable("telephony.gateway", fmt.Errorf("HTTP %d", resp.StatusCode))
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ikit.NotConfigured("telephony.gateway", fmt.Sprintf("credentials rejected (HTTP %d)", resp.StatusCode))
-	case resp.StatusCode == http.StatusNotFound:
+	case resp.Status == http.StatusNotFound:
 		return apperr.NotFound("call", nil)
-	case resp.StatusCode == http.StatusUnprocessableEntity && quietRefusal(raw) != nil:
-		return quietRefusal(raw)
-	case resp.StatusCode >= 400:
-		return apperr.Unprocessable("call_rejected", fmt.Sprintf("telephony gateway rejected the call (HTTP %d)", resp.StatusCode))
+	case resp.Status == http.StatusUnprocessableEntity && quietRefusal(resp.Body) != nil:
+		return quietRefusal(resp.Body)
+	case resp.Status >= 400:
+		return apperr.Unprocessable("call_rejected", fmt.Sprintf("telephony gateway rejected the call (HTTP %d)", resp.Status))
 	}
 	if out != nil {
-		if err := json.Unmarshal(raw, out); err != nil {
+		if err := json.Unmarshal(resp.Body, out); err != nil {
 			return ikit.Unavailable("telephony.gateway", fmt.Errorf("unexpected response: %w", err))
 		}
 	}

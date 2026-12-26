@@ -15,6 +15,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // shapeHandlers lists every route of app.NewHandler with the contract its handler's source gives. A shape longer than
@@ -58,9 +59,7 @@ func shapeHandlers(t *testing.T, d *module.Deps) string {
 		routes = append(routes, route{routeKey{method, path}, sortedKeys(f.in), sortedKeys(f.out), ea.root(fr.fc, body)})
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	roots := make([]*errNode, len(routes))
 	for i, r := range routes {
 		roots[i] = r.errs

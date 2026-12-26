@@ -311,6 +311,16 @@ func (store) markCourseCompleted(ctx context.Context, tx pgx.Tx, tenantID, userI
 	return tag.RowsAffected() == 1, err
 }
 
+// progressAndCompletions is the member's lesson progress (userProgress) and course completions.
+func (st store) progressAndCompletions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (map[uuid.UUID]Progress, map[uuid.UUID]time.Time, error) {
+	prog, _, err := st.userProgress(ctx, tx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	done, err := st.courseCompletions(ctx, tx, userID)
+	return prog, done, err
+}
+
 func (store) courseCompletions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (map[uuid.UUID]time.Time, error) {
 	rows, err := tx.Query(ctx, `SELECT course_id, completed_at FROM edu.course_completions WHERE user_id = $1`, userID)
 	if err != nil {

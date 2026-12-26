@@ -1,0 +1,61 @@
+# TestWhopCatalog: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /api/v1/products?account_id=biz_DhakaThreads01&direction=asc&first=10&order=created_at
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/variants?account_id=biz_DhakaThreads01&first=100&product_ids=prod_Course01&product_ids=prod_Club02
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> PATCH /api/v1/products/prod_New03
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   Content-Length: 114
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [114 bytes] {"title":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","visibility":"hidden"}
+> PATCH /api/v1/products/prod_New03
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   Content-Length: 25
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [25 bytes] {"visibility":"archived"}
+> PATCH /api/v1/variants/plan_New03a
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   Content-Length: 100
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [100 bytes] {"currency":"usd","initial_price":15.00,"sku":"KANTHA-PDF","title":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+> POST /api/v1/products
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   Content-Length: 166
+>   Content-Type: application/json
+>   Idempotency-Key: owletly-product-tmpl-9
+>   User-Agent: Go-http-client/1.1
+>   [166 bytes] {"account_id":"biz_DhakaThreads01","description":"Printable patterns","metadata":{"owletly_ref":"tmpl-9"},"title":"Nakshi kantha pattern pack","visibility":"visible"}
+> POST /api/v1/variants
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   Content-Length: 250
+>   Content-Type: application/json
+>   Idempotency-Key: owletly-variant-prod-9
+>   User-Agent: Go-http-client/1.1
+>   [250 bytes] {"account_id":"biz_DhakaThreads01","billing_type":"one_time","currency":"usd","initial_price":12.50,"metadata":{"owletly_ref":"prod-9"},"product_id":"prod_New03","sku":"KANTHA-PDF","title":"Pattern pack","unlimited_stock":true,"visibility":"visible"}

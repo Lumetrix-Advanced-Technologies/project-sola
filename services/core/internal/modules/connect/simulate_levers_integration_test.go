@@ -88,6 +88,5 @@ func TestConnectSimulateLevers(t *testing.T) {
 	w.call("POST", path, map[string]any{"action": "teleport"}, 400)
 
 	// only the connection's owner drives it
-	other := w.env.Do(t, "POST", path, "", map[string]any{"action": "inventory", "external_variant_ids": []string{l.ExternalVariantID}})
-	testkit.Status(t, other, 401)
+	w.env.Expect(t, "POST", path, "", map[string]any{"action": "inventory", "external_variant_ids": []string{l.ExternalVariantID}}, 401)
 }

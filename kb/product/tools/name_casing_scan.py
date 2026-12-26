@@ -367,7 +367,13 @@ def scan(root: Path) -> list[dict]:
                 or re.match(r"\w", after)
                 or before in "@/-.#"
                 or after == "/"
-                or (after == "-" and ((tok == "owletly" and not COMPOUND_WORD.match(src[e:])) or re.match(r"-[A-Z]", src[e : e + 2])))
+                or (
+                    after == "-"
+                    and (
+                        (tok == "owletly" and not COMPOUND_WORD.match(src[e:]))
+                        or re.match(r"-[A-Z]", src[e : e + 2])
+                    )
+                )
                 or (after in ".:" and re.match(r"[.:][\w<>*{]", src[e : e + 2]))
             )
             form = {"Owletly": "Cap", "owletly": "low", "OWLETLY": "UP"}.get(tok, "mixed")

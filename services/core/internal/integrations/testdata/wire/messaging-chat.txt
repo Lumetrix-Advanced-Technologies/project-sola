@@ -1,0 +1,86 @@
+# messaging-chat: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## telegram Post
+> POST https://api.telegram.org/bot123:tg-token/sendMessage
+>   Content-Type: application/json
+>   [126 bytes, length 126] {"chat_id":"-1001","disable_web_page_preview":true,"text":"Feedback from \u003cKarim\u003e \u0026 co: https://owletly.test/x"}
+< 200 {"ok":true}
+= null
+
+## telegram Post refused
+> POST https://api.telegram.org/bot123:tg-token/sendMessage
+>   Content-Type: application/json
+>   [126 bytes, length 126] {"chat_id":"-1001","disable_web_page_preview":true,"text":"Feedback from \u003cKarim\u003e \u0026 co: https://owletly.test/x"}
+< 400 {"ok":false,"description":"Bad Request: chat not found"}
+! permanent: http_400 telegram: {"ok":false,"description":"Bad Request: chat not found"}
+
+## telegram Post during an outage
+> POST https://api.telegram.org/bot123:tg-token/sendMessage
+>   Content-Type: application/json
+>   [126 bytes, length 126] {"chat_id":"-1001","disable_web_page_preview":true,"text":"Feedback from \u003cKarim\u003e \u0026 co: https://owletly.test/x"}
+< 500 
+! telegram: http 500: 
+
+## telegram Post transport error
+> POST https://api.telegram.org/bot123:tg-token/sendMessage
+>   Content-Type: application/json
+>   [126 bytes, length 126] {"chat_id":"-1001","disable_web_page_preview":true,"text":"Feedback from \u003cKarim\u003e \u0026 co: https://owletly.test/x"}
+<   transport error: connection reset by peer
+! telegram: request failed
+
+## POST answer cut off part way
+> POST https://api.telegram.org/bot123:tg-token/sendMessage
+>   Content-Type: application/json
+>   [126 bytes, length 126] {"chat_id":"-1001","disable_web_page_preview":true,"text":"Feedback from \u003cKarim\u003e \u0026 co: https://owletly.test/x"}
+< 200 {"ok":true} …(the connection drops)
+= null
+
+## POST answered with an empty body
+> POST https://api.telegram.org/bot123:tg-token/sendMessage
+>   Content-Type: application/json
+>   [126 bytes, length 126] {"chat_id":"-1001","disable_web_page_preview":true,"text":"Feedback from \u003cKarim\u003e \u0026 co: https://owletly.test/x"}
+< 200 
+= null
+
+## slack Post
+> POST https://hooks.slack.com/services/T0/B0/xyz
+>   Content-Type: application/json
+>   [86 bytes, length 86] {"text":"Feedback from \u0026lt;Karim\u0026gt; \u0026amp; co: https://owletly.test/x"}
+< 200 ok
+= null
+
+## slack Post refused
+> POST https://hooks.slack.com/services/T0/B0/xyz
+>   Content-Type: application/json
+>   [86 bytes, length 86] {"text":"Feedback from \u0026lt;Karim\u0026gt; \u0026amp; co: https://owletly.test/x"}
+< 400 {"ok":false,"description":"Bad Request: chat not found"}
+! permanent: http_400 slack: {"ok":false,"description":"Bad Request: chat not found"}
+
+## slack Post during an outage
+> POST https://hooks.slack.com/services/T0/B0/xyz
+>   Content-Type: application/json
+>   [86 bytes, length 86] {"text":"Feedback from \u0026lt;Karim\u0026gt; \u0026amp; co: https://owletly.test/x"}
+< 500 
+! slack: http 500: 
+
+## slack Post transport error
+> POST https://hooks.slack.com/services/T0/B0/xyz
+>   Content-Type: application/json
+>   [86 bytes, length 86] {"text":"Feedback from \u0026lt;Karim\u0026gt; \u0026amp; co: https://owletly.test/x"}
+<   transport error: connection reset by peer
+! slack: request failed
+
+## POST answer cut off part way
+> POST https://hooks.slack.com/services/T0/B0/xyz
+>   Content-Type: application/json
+>   [86 bytes, length 86] {"text":"Feedback from \u0026lt;Karim\u0026gt; \u0026amp; co: https://owletly.test/x"}
+< 200 {"ok":true} …(the connection drops)
+= null
+
+## POST answered with an empty body
+> POST https://hooks.slack.com/services/T0/B0/xyz
+>   Content-Type: application/json
+>   [86 bytes, length 86] {"text":"Feedback from \u0026lt;Karim\u0026gt; \u0026amp; co: https://owletly.test/x"}
+< 200 
+= null

@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { ArrowLeft, CircleSlash, Link2, Plus, Sparkles, Unlink } from 'lucide-react'
 import { books, booksKeys, type BankStatement, type MatchCandidate, type StatementLine, type StatementLineState } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Drawer, Field, Input, KeyValue, Money, Skeleton, SkeletonText, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Drawer, Field, KeyValue, Money, Skeleton, SkeletonText, TextField, cn, useToast } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BackLink, BooksPage, CheckMark, DocNumber, GatedButton, LineStateBadge, Note, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate } from '../lib/dates'
@@ -372,9 +372,7 @@ function LineDrawer({ line: l, statement: s, canEdit, onClose }: { line: Stateme
                     placeholder={inflow ? 'For example 4910 Other income' : 'For example 6320 Bank charges'}
                   />
                 </Field>
-                <Field label="Description" error={fieldError(create.error, 'description')}>
-                  <Input value={desc} onChange={(e) => setDesc(e.target.value)} />
-                </Field>
+                <TextField label="Description" error={fieldError(create.error, 'description')} value={desc} onChange={(e) => setDesc(e.target.value)} />
                 <div className="flex justify-end">
                   <GatedButton
                     allowed={canEdit}

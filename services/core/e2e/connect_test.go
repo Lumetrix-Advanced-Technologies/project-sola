@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"html"
 	"net/http"
 	"net/url"
@@ -445,9 +446,7 @@ func (x *connectRun) commerceHook(t *testing.T, key string, conn storeConn, even
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"id": eventID, "platform": conn.Platform, "account_id": conn.Account, "topic": topic,
 		"object_id": object, "occurred_at": at.UTC().Format(time.RFC3339Nano)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return x.e.Public.Do(t, http.MethodPost, "/hooks/connect/simulator", raw, Header("X-Owletly-Signature", signTimestamped(key, at, raw)),
 		Header("X-Owletly-Platform", conn.Platform), Header("X-Owletly-Topic", topic), Header("X-Owletly-Account", conn.Account),
 		Header("X-Owletly-Event-Id", eventID))

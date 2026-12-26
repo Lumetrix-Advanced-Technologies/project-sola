@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowRight, CircleAlert, Hourglass, PlugZap, Scale } from 'lucide-react'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type PaymentAttempt, type ProviderStats } from '@owletly/sdk/modules/payments'
-import { Card, CardBody, CardHeader, DataTable, EmptyState, Money, Select, Skeleton, buttonClass, cn, type Column } from '@owletly/ui'
+import { Card, CardBody, CardHeader, DataTable, EmptyState, Money, SectionCard, Select, Skeleton, buttonClass, cn, type Column } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { MoneySplit } from '../components/MoneySplit'
 import { ModeBadge, PaymentStatusPill } from '../components/bits'
@@ -160,35 +160,32 @@ export function Component() {
           <ProviderTable rows={current?.providers} loading={stats.isPending} />
         </Card>
 
-        <Card>
-          <CardHeader title="Needs a look" />
-          <CardBody className="flex flex-col gap-1 pb-3">
-            <AttentionRow
-              icon={<Scale />}
-              tone={openDisputes > 0 ? 'down' : 'neutral'}
-              count={openDisputes}
-              label={openDisputes === 1 ? 'open dispute' : 'open disputes'}
-              to="/payments/disputes?status=open"
-              loading={stats.isPending}
-            />
-            <AttentionRow
-              icon={<Hourglass />}
-              tone={waiting > 0 ? 'info' : 'neutral'}
-              count={waiting}
-              label={waiting === 1 ? 'payment waiting for the shopper' : 'payments waiting for the shopper'}
-              to="/payments/transactions?status=open"
-              loading={stats.isPending}
-            />
-            <AttentionRow
-              icon={<CircleAlert />}
-              tone="neutral"
-              count={failed}
-              label={failed === 1 ? 'payment failed or expired' : 'payments failed or expired'}
-              to="/payments/transactions?status=unpaid"
-              loading={stats.isPending}
-            />
-          </CardBody>
-        </Card>
+        <SectionCard title="Needs a look" bodyClassName="flex flex-col gap-1 pb-3">
+          <AttentionRow
+            icon={<Scale />}
+            tone={openDisputes > 0 ? 'down' : 'neutral'}
+            count={openDisputes}
+            label={openDisputes === 1 ? 'open dispute' : 'open disputes'}
+            to="/payments/disputes?status=open"
+            loading={stats.isPending}
+          />
+          <AttentionRow
+            icon={<Hourglass />}
+            tone={waiting > 0 ? 'info' : 'neutral'}
+            count={waiting}
+            label={waiting === 1 ? 'payment waiting for the shopper' : 'payments waiting for the shopper'}
+            to="/payments/transactions?status=open"
+            loading={stats.isPending}
+          />
+          <AttentionRow
+            icon={<CircleAlert />}
+            tone="neutral"
+            count={failed}
+            label={failed === 1 ? 'payment failed or expired' : 'payments failed or expired'}
+            to="/payments/transactions?status=unpaid"
+            loading={stats.isPending}
+          />
+        </SectionCard>
       </div>
 
       <Card>

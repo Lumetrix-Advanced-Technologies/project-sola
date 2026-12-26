@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
@@ -217,13 +218,7 @@ func (s *service) WaitlistList(ctx context.Context, limit int) ([]WaitlistEntry,
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
-	var out []WaitlistEntry
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listWaitlist(ctx, tx, limit)
-		return err
-	})
-	return out, err
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]WaitlistEntry, error) { return s.st.listWaitlist(ctx, tx, limit) })
 }
 
 // WaitlistRemove is the identity.waitlist_remove action: addresses invited (or asking to be forgotten) leave the list.

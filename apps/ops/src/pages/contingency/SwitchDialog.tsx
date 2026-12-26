@@ -4,7 +4,7 @@ import { Scale, TriangleAlert } from 'lucide-react'
 import { ProblemError, describeError } from '@owletly/sdk'
 import type { ContingencyCounsel, ContingencySwitch } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Button, Dialog, Field, Input, Textarea, cn, useToast } from '@owletly/ui'
+import { Field, FormDialog, TextField, Textarea, cn, useToast } from '@owletly/ui'
 import { confirmWord, effectiveAt, endSentence, overrideAt, switchLook, switchName, valueWord } from '../../lib/contingency'
 import { refreshAfterWrite, sendWrite } from './writes'
 
@@ -76,8 +76,7 @@ export function SwitchDialog({
   ]
 
   return (
-    <Dialog
-      open
+    <FormDialog
       size="md"
       onClose={() => !busy && onClose()}
       title={`Change “${switchName(sw.key)}”`}
@@ -87,55 +86,42 @@ export function SwitchDialog({
           {override === null ? (atTenant ? ', following the global value.' : ', at its default.') : ', set here by an operator.'}
         </>
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant={choice === 'off' && sw.kind === 'kill' ? 'danger' : 'primary'} loading={busy} disabled={!ready} onClick={() => void apply()}>
-            {choice === 'default' ? 'Remove the override' : `Set ${valueWord(CHOICE_VALUE[choice])}`}
-          </Button>
-        </>
-      }
+      tone={choice === 'off' && sw.kind === 'kill' ? 'danger' : 'primary'}
+      onCancel={onClose}
+      form="detached"
+      submitLabel={choice === 'default' ? 'Remove the override' : `Set ${valueWord(CHOICE_VALUE[choice])}`}
+      pending={busy}
+      submitDisabled={!ready}
+      onSubmit={() => void apply()}
     >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void apply()
-        }}
-      >
-        <p className="font-mono text-2xs text-fg-subtle">{sw.key}</p>
-        <p className="text-sm text-fg-muted">{sw.purpose}</p>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1.5 text-sm font-medium text-fg">New value</legend>
-          {choices.map((c) => (
-            <label
-              key={c.id}
-              className={cn(
-                'flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',
-                choice === c.id ? 'border-fg bg-surface-2' : 'border-line hover:border-line-strong',
-              )}
-            >
-              <input type="radio" name="switch-value" value={c.id} checked={choice === c.id} onChange={() => setChoice(c.id)} className="mt-1 accent-[var(--color-fg)]" />
-              <span className="min-w-0">
-                <span className="block text-sm font-medium text-fg">{c.label}</span>
-                <span className="block text-xs text-fg-muted">{c.hint}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {isBillingCard ? <CounselNote counsel={counsel} engaging={engaging} /> : null}
-        <Field label="Reason" required help="Kept in the audit log with this change. Name the incident or the provider’s letter.">
-          <Textarea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="bKash rejected Owletly’s merchant application (INC-0012)" />
-        </Field>
-        <Field label={<>Type <span className="font-mono">{word}</span> to confirm the scope</>} required>
-          <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
-        </Field>
-        {error ? <WriteProblem error={error} /> : null}
-        <button type="submit" hidden />
-      </form>
-    </Dialog>
+      <p className="font-mono text-2xs text-fg-subtle">{sw.key}</p>
+      <p className="text-sm text-fg-muted">{sw.purpose}</p>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1.5 text-sm font-medium text-fg">New value</legend>
+        {choices.map((c) => (
+          <label
+            key={c.id}
+            className={cn(
+              'flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',
+              choice === c.id ? 'border-fg bg-surface-2' : 'border-line hover:border-line-strong',
+            )}
+          >
+            <input type="radio" name="switch-value" value={c.id} checked={choice === c.id} onChange={() => setChoice(c.id)} className="mt-1 accent-[var(--color-fg)]" />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-fg">{c.label}</span>
+              <span className="block text-xs text-fg-muted">{c.hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {isBillingCard ? <CounselNote counsel={counsel} engaging={engaging} /> : null}
+      <Field label="Reason" required help="Kept in the audit log with this change. Name the incident or the provider’s letter.">
+        <Textarea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="bKash rejected Owletly’s merchant application (INC-0012)" />
+      </Field>
+      <TextField label={<>Type <span className="font-mono">{word}</span> to confirm the scope</>} required value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+      {error ? <WriteProblem error={error} /> : null}
+      <button type="submit" hidden />
+    </FormDialog>
   )
 }
 

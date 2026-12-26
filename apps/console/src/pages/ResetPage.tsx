@@ -8,8 +8,8 @@ import { RecoveryLayout, recoveryMessage } from './ForgotPage'
 
 const isInvalidLink = (err: unknown) => err instanceof ProblemError && err.status === 401 && err.code === 'invalid_token'
 
-/** A refused new password: the server's words under the field when they are about the password. Exported for the tests. */
-export function resetProblem(err: unknown): { message: string; field?: boolean } {
+/** A refused new password: the server's words under the field when they are about the password. */
+function resetProblem(err: unknown): { message: string; field?: boolean } {
   const f = err instanceof ProblemError ? err.errors.find((e) => e.field === 'password') : undefined
   if (f) return { message: f.message, field: true }
   if (isInvalidLink(err)) return { message: 'This link is not valid any more: it was used, it expired after 30 minutes, or a newer one replaced it.' }

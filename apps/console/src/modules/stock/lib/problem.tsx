@@ -6,7 +6,7 @@ import { formatQty } from './qty'
 export { fieldError, isNotFound } from '@owletly/ui/problem'
 
 /** Plain sentence for a problem+json error. Field errors are listed separately by <ProblemNotice>. */
-export function problemMessage(error: unknown): string {
+function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
     if (error.isNetwork) return 'Could not reach Owletly. Check the connection, then try again.'
     if (error.status === 403 && error.code !== 'feature_disabled' && error.code !== 'branch_forbidden') return 'Your role cannot do this. Ask the workspace owner for access.'

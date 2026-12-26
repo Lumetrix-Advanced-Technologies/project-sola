@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/linktoken"
@@ -154,11 +155,7 @@ func (s *service) GetShareLink(ctx context.Context, tenantID, id uuid.UUID, with
 		return ShareLink{}, err
 	}
 	var l ShareLink
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		l, err = s.st.getLink(ctx, tx, id, false)
-		return err
-	})
+	l, err = db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (ShareLink, error) { return s.st.getLink(ctx, tx, id, false) })
 	if err != nil {
 		return ShareLink{}, err
 	}
@@ -175,11 +172,7 @@ func (s *service) ListShareLinks(ctx context.Context, tenantID uuid.UUID, f link
 	now := s.now()
 	f.Now = now
 	var out []ShareLink
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listLinks(ctx, tx, f, limit)
-		return err
-	})
+	out, err = db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]ShareLink, error) { return s.st.listLinks(ctx, tx, f, limit) })
 	for i := range out {
 		s.decorate(&out[i], tenantID, cfg, now, withSecret)
 	}

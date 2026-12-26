@@ -13,14 +13,13 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func ownerOf(t *testing.T, database *db.DB) *db.DB {
 	t.Helper()
 	owner, err := db.Open(context.Background(), testkit.URL(database), db.Options{Admin: true, MaxConns: 2, AppName: "epoch-test-owner", Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(owner.Close)
 	return owner
 }
@@ -65,14 +64,10 @@ func TestLiveModeRefusesSimulatorEpochDatabase(t *testing.T) {
 		t.Fatalf("live on a simulator epoch: %v", err)
 	}
 	// the alpha itself, and dev and test, run on
-	if err := alpha.CheckDatabaseEpoch(ctx, alphaCfg, database, testkit.Logger()); err != nil {
-		t.Fatalf("the alpha on its own epoch: %v", err)
-	}
+	must.NoErr(t, alpha.CheckDatabaseEpoch(ctx, alphaCfg, database, testkit.Logger()), "the alpha on its own epoch")
 	devLive := config.Default()
 	devLive.IntegrationsMode = config.ModeLive
-	if err := alpha.CheckDatabaseEpoch(ctx, devLive, database, testkit.Logger()); err != nil {
-		t.Fatalf("dev in live mode on a simulator epoch: %v", err)
-	}
+	must.NoErr(t, alpha.CheckDatabaseEpoch(ctx, devLive, database, testkit.Logger()), "dev in live mode on a simulator epoch")
 	// `owletly alpha status` with the live configuration reports the epoch and passes db.epoch (graduation flips it)
 	rep, err := alpha.Graduate(ctx, env.Deps, okGates(), alpha.Options{IncludeUnflagged: true})
 	if err != nil || rep.Epoch == nil || rep.Epoch.Mode != alpha.EpochSimulator {
@@ -97,9 +92,7 @@ func TestSimulatorModeRefusesLiveEpochInProd(t *testing.T) {
 	if !errors.Is(err, alpha.ErrBlocked) || rep.Epoch != nil || !strings.Contains(err.Error(), "db.epoch") || !strings.Contains(err.Error(), "owletly migrate up") {
 		t.Fatalf("status without a marker: %v %+v", err, rep.Epoch)
 	}
-	if err := alpha.CheckDatabaseEpoch(ctx, env.Deps.Config, database, testkit.Logger()); err != nil {
-		t.Fatalf("start without a marker: %v", err)
-	}
+	must.NoErr(t, alpha.CheckDatabaseEpoch(ctx, env.Deps.Config, database, testkit.Logger()), "start without a marker")
 
 	liveCfg := config.Default()
 	liveCfg.Env, liveCfg.IntegrationsMode, liveCfg.Version = config.EnvProd, config.ModeLive, "v0.8.0"
@@ -113,12 +106,8 @@ func TestSimulatorModeRefusesLiveEpochInProd(t *testing.T) {
 	if !errors.Is(err, alpha.ErrEpochMismatch) || !strings.Contains(err.Error(), "refusing OWLETLY_INTEGRATIONS_MODE=simulator on a live database") {
 		t.Fatalf("the simulators on a live epoch in prod: %v", err)
 	}
-	if err := alpha.CheckDatabaseEpoch(ctx, liveCfg, database, testkit.Logger()); err != nil {
-		t.Fatalf("live on live: %v", err)
-	}
-	if err := alpha.CheckDatabaseEpoch(ctx, config.Default(), database, testkit.Logger()); err != nil {
-		t.Fatalf("dev simulator on a live epoch: %v", err)
-	}
+	must.NoErr(t, alpha.CheckDatabaseEpoch(ctx, liveCfg, database, testkit.Logger()), "live on live")
+	must.NoErr(t, alpha.CheckDatabaseEpoch(ctx, config.Default(), database, testkit.Logger()), "dev simulator on a live epoch")
 	rep, err = alpha.Graduate(ctx, env.Deps, okGates(), alpha.Options{IncludeUnflagged: true})
 	if err != nil || rep.Epoch == nil || rep.Epoch.Mode != alpha.EpochLive {
 		t.Fatalf("status on the live epoch: %v %+v", err, rep.Epoch)

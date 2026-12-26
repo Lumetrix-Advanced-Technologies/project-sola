@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A counter return names products (B3): a product on two lines is taken from the first until it is empty, then the
@@ -21,9 +22,7 @@ func TestCounterReturnLines(t *testing.T) {
 
 	got, err := counterReturnLines(lines, left, []contracts.CounterReturnLine{{ProductID: a, Qty: qty.Int(2)}, {ProductID: b, Qty: qty.Int(1)},
 		{ProductID: a, Qty: qty.Int(1)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	want := []returnLineRequest{{OrderLineID: l1.ID, Qty: qty.Int(1)}, {OrderLineID: l3.ID, Qty: qty.Int(2)}, {OrderLineID: l2.ID, Qty: qty.Int(1)}}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v, want %+v", got, want)

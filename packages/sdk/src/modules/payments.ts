@@ -30,7 +30,11 @@ type Opts = Omit<RequestOptions, 'body' | 'query'>
 const enc = encodeURIComponent
 const API = '/v1/payments'
 const PUBLIC = '/public/v1/payments'
-/** Nagad (Bangladesh): first-class next to bKash, enabled by default; refunds are manual (`refund_mode: 'manual'`). */
+/**
+ * Nagad (Bangladesh): a merchant's own Nagad account took shoppers' payments until the founders' decision of 2026-12-07
+ * (Nagad collects Owletly's own invoices only now); the rows of those payments still name it, and their refunds are
+ * manual (`refund_mode: 'manual'`). Part of `PaymentProviderName` since BUG-1541.
+ */
 export type NagadProviderName = 'nagad'
 /** Every provider name a server may return outside the dormant Bangladesh card contingency. */
 export type AnyPaymentProvider = PaymentProviderName | NagadProviderName

@@ -26,6 +26,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -570,19 +571,12 @@ func (op *openPlatform) runSweep(ctx context.Context, _ jobs.Job) error {
 	now := op.s.now()
 	var due []dueRow
 	if err := op.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id, delivery_id FROM connect.due_webhook_deliveries($1, $2)`, now.Add(-time.Minute), 500)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r dueRow
-			if err := rows.Scan(&r.TenantID, &r.ConnectionID); err != nil {
-				return err
-			}
-			due = append(due, r)
-		}
-		return rows.Err()
+		var err error
+		due, err = db.All(ctx, tx, func(row pgx.Row) (r dueRow, err error) {
+			err = row.Scan(&r.TenantID, &r.ConnectionID)
+			return r, err
+		}, `SELECT tenant_id, delivery_id FROM connect.due_webhook_deliveries($1, $2)`, now.Add(-time.Minute), 500)
+		return err
 	}); err != nil {
 		return err
 	}
@@ -610,19 +604,9 @@ func (op *openPlatform) runSweep(ctx context.Context, _ jobs.Job) error {
 func (op *openPlatform) prune(ctx context.Context, now time.Time) error {
 	var tenants []uuid.UUID
 	if err := op.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id FROM connect.webhook_delivery_tenants($1, $2)`, now.Add(-24*time.Hour), 1000)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var t uuid.UUID
-			if err := rows.Scan(&t); err != nil {
-				return err
-			}
-			tenants = append(tenants, t)
-		}
-		return rows.Err()
+		var err error
+		tenants, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM connect.webhook_delivery_tenants($1, $2)`, now.Add(-24*time.Hour), 1000)
+		return err
 	}); err != nil {
 		return err
 	}

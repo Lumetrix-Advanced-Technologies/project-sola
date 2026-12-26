@@ -211,11 +211,7 @@ func (s *service) requestViaPayments(ctx context.Context, tenantID uuid.UUID, cf
 	if perr != nil && transient(perr) && !last {
 		return perr // payments down: retry before handing the order to the merchant
 	}
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, adv.ID, true)
-		if err != nil {
-			return err
-		}
+	err := s.inLockedAdvance(ctx, tenantID, adv.ID, func(tx pgx.Tx, cur AdvancePayment) error {
 		lv, err := s.st.verification(ctx, tx, adv.OrderID, true)
 		if err != nil {
 			return err
@@ -262,13 +258,7 @@ func (s *service) requestViaPayments(ctx context.Context, tenantID uuid.UUID, cf
 		return err
 	}
 	if adv.NotifiedAt == nil && adv.LinkURL != nil && cfg.SendAdvanceLink && adv.Status == PayInitiated {
-		if sent := s.sendAdvanceMessage(ctx, tenantID, cfg, o, adv, false); sent {
-			now := s.now()
-			_ = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-				_, err := tx.Exec(ctx, `UPDATE shield.advance_payments SET notified_at=$2 WHERE id=$1 AND notified_at IS NULL`, adv.ID, now)
-				return err
-			})
-		}
+		s.notifyAdvance(ctx, tenantID, cfg, o, adv)
 	}
 	return nil
 }
@@ -363,11 +353,7 @@ func (s *service) startViaPayments(ctx context.Context, tenantID uuid.UUID, cfg 
 		return PayStart{}, err
 	}
 	closedMeanwhile := false
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, adv.ID, true)
-		if err != nil {
-			return err
-		}
+	err = s.inLockedAdvance(ctx, tenantID, adv.ID, func(tx pgx.Tx, cur AdvancePayment) error {
 		now := s.now()
 		// recorded whatever happened meanwhile: a capture of this attempt must always find its advance
 		if err := s.st.insertAdvanceAttempt(ctx, tx, tenantID, cur, advanceAttempt{PaymentAttemptID: att.ID, Seq: seq, Provider: att.Provider}, now); err != nil {

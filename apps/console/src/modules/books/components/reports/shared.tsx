@@ -5,7 +5,7 @@ import { useCompany } from '../../lib/queries'
 import { isDateString, todayDhaka, type DateString } from '../../lib/dates'
 import { useFilterParams } from '../../../../lib/hooks'
 
-export interface ReportDef {
+interface ReportDef {
   id: string
   title: string
   short: string

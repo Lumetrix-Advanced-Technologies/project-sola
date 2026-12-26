@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // contracts.ProductTiers (public beta C3: the autopilot's "act" mode is for the ERP tier and above, D-1681): the tiers a
@@ -17,9 +18,7 @@ import (
 func TestProductTiersFollowTheSubscription(t *testing.T) {
 	h := newHarness(t)
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pt, ok := b.(contracts.ProductTiers)
 	if !ok {
 		t.Fatalf("billing's port %T does not provide ProductTiers", b)
@@ -37,17 +36,15 @@ func TestProductTiersFollowTheSubscription(t *testing.T) {
 	}
 
 	alpha := h.tenant("BD", "BDT")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &alpha, `{"plan_code":"alpha"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &alpha, `{"plan_code":"alpha"}`))
+	must.NoErr(t, err)
 	if got, err := pt.ProductTiers(h.ctx, alpha); err != nil || got["erp"] != "erp_pro" {
 		t.Fatalf("the alpha holds the top plans: %v %v", got, err)
 	}
 
 	op := h.tenant("BD", "BDT")
-	if _, err := h.runAs("op-ana", ActionSetTiers, &op, map[string]any{"tiers": []string{"erp"}, "reason": "beta tester"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.runAs("op-ana", ActionSetTiers, &op, map[string]any{"tiers": []string{"erp"}, "reason": "beta tester"})
+	must.NoErr(t, err)
 	if got, err := pt.ProductTiers(h.ctx, op); err != nil || got["erp"] != "erp" {
 		t.Fatalf("an operator's tier is kept: %v %v", got, err)
 	}
@@ -64,9 +61,7 @@ func TestProductTiersFollowTheSubscription(t *testing.T) {
 			map[string]string{"erp": "erp_pro", "keeper": "keeper_pro", "connect": "connect_pro"}},
 	} {
 		au := h.tenant("AU", "AUD")
-		if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-			t.Fatal(err)
-		}
+		h.freePlan(t, au)
 		if got, err := pt.ProductTiers(h.ctx, au); err != nil || got["erp"] != "erp_free" {
 			t.Fatalf("%s: before the purchase %v %v", c.name, got, err)
 		}
@@ -76,9 +71,7 @@ func TestProductTiersFollowTheSubscription(t *testing.T) {
 		}
 		h.complete(payment.NameStripe, res.NextAction.URL, payment.OutcomeApprove)
 		got, err := pt.ProductTiers(h.ctx, au)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for product, tier := range c.want {
 			if got[product] != tier {
 				t.Fatalf("%s: %s holds %q, want %q (%v)", c.name, product, got[product], tier, got)

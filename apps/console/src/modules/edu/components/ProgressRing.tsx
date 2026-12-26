@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { cn } from '@owletly/ui'
 import { ring } from '../lib/progress'
 
-export interface ProgressRingProps {
+interface ProgressRingProps {
   /** 0–100. */
   percent: number
   /** Outer size in px. Default 44. */

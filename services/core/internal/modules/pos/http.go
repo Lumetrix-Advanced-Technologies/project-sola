@@ -64,11 +64,7 @@ func limitOf(r *http.Request) (int, error) {
 }
 
 func (m *Module) listRegisters(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	branch, err := httpx.QueryUUID(r, "branch_id")
+	tid, branch, err := httpx.TenantAndQueryUUID(r, "branch_id")
 	if err != nil {
 		return err
 	}
@@ -98,12 +94,9 @@ func (m *Module) openSession(w http.ResponseWriter, r *http.Request) error {
 
 // sell answers 201 with a new sale, 200 with the sale already recorded under the client_id (replayed: true).
 func (m *Module) sell(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in SaleInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	out, err := m.svc.sell(r.Context(), tid, id, in)
@@ -136,11 +129,7 @@ func (m *Module) catalogue(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listSessions(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	branch, err := httpx.QueryUUID(r, "branch_id")
+	tid, branch, err := httpx.TenantAndQueryUUID(r, "branch_id")
 	if err != nil {
 		return err
 	}
@@ -237,12 +226,9 @@ func (m *Module) listReturns(w http.ResponseWriter, r *http.Request) error {
 
 // takeBack answers 201 with a new return, 200 with the return already recorded under the client_id (replayed: true).
 func (m *Module) takeBack(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in ReturnInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	out, err := m.svc.takeBack(r.Context(), tid, id, in)
@@ -252,14 +238,11 @@ func (m *Module) takeBack(w http.ResponseWriter, r *http.Request) error {
 // findCustomer is POST /v1/pos/customers/lookup {"phone"}: the crm contact of a phone number (404 when none), for the
 // receipt and the customer's history.
 func (m *Module) findCustomer(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Phone string `json:"phone"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	phone := strings.TrimSpace(in.Phone)
@@ -279,11 +262,7 @@ func (m *Module) findCustomer(w http.ResponseWriter, r *http.Request) error {
 
 // day is GET /v1/pos/day (?date=YYYY-MM-DD, default today in the workspace's time zone; ?branch_id).
 func (m *Module) day(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	branch, err := httpx.QueryUUID(r, "branch_id")
+	tid, branch, err := httpx.TenantAndQueryUUID(r, "branch_id")
 	if err != nil {
 		return err
 	}

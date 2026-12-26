@@ -342,8 +342,13 @@ export type CheckoutMethod = 'cod' | 'bkash' | 'nagad' | 'card'
 /** PaymentMode is a payment provider's mode. */
 export type PaymentMode = 'simulator' | 'test' | 'live'
 
-/** PaymentProviderName is one of the constants below. */
-export type PaymentProviderName = 'bkash' | 'stripe'
+/**
+ * PaymentProviderName is the provider a payment, refund, settlement or provider row of Flow B names. Nagad is one: a
+ * merchant's own Nagad account took shoppers' payments until the founders' decision of 2026-12-07, and those rows stay
+ * (BUG-1541). SSLCommerz, the dormant Bangladesh card contingency, is left out on purpose: the SDK types it apart
+ * (SSLCommerzProviderName, AnyProviderName where it can appear) so that exhaustive label maps keep compiling.
+ */
+export type PaymentProviderName = 'bkash' | 'nagad' | 'stripe'
 
 /** RefundStatus is one of the payment refund statuses below. */
 export type RefundStatus = 'pending' | 'succeeded' | 'failed'

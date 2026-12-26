@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // D-1686 (beta plan D1): an order reaches the Owletly network only when its shopper was shown the fraud-check notice in
@@ -22,19 +23,13 @@ import (
 func TestOrderWithoutTheNoticeNeverReachesTheNetwork(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 	pepper := h.env.Deps.Config.PIIPepper
 	netRows := func(orderID uuid.UUID) int {
 		t.Helper()
 		var n int
-		if err := owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM shield.network_outcomes WHERE order_key = $1) +
-			(SELECT count(*) FROM shield.network_orders WHERE order_key = $1)`, shield.OrderKey(pepper, orderID)).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM shield.network_outcomes WHERE order_key = $1) +
+			(SELECT count(*) FROM shield.network_orders WHERE order_key = $1)`, shield.OrderKey(pepper, orderID)).Scan(&n))
 		return n
 	}
 	deliver := func(o contracts.OrderSnapshot) {
@@ -47,11 +42,9 @@ func TestOrderWithoutTheNoticeNeverReachesTheNetwork(t *testing.T) {
 	}
 	origin := func(orderID uuid.UUID) (notice string, network bool) {
 		t.Helper()
-		if err := h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT notice_version, network FROM shield.order_origins WHERE order_id = $1`, orderID).Scan(&notice, &network)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return notice, network
 	}
 
@@ -144,9 +137,8 @@ func TestOrderWithoutTheNoticeNeverReachesTheNetwork(t *testing.T) {
 	}
 
 	// the backfill applies the same rule: the order without a notice stays local
-	if _, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActBackfill, &h.env.Tenant, map[string]any{})); err != nil {
-		t.Fatal(err)
-	}
+	_, err := findShield(t, h).RunAction(ctx, actionCall(shield.ActBackfill, &h.env.Tenant, map[string]any{}))
+	must.NoErr(t, err)
 	if netRows(none.ID)+netRows(old.ID)+netRows(unrecorded.ID) != 0 {
 		t.Fatal("the backfill shared an order taken without the current notice")
 	}
@@ -154,10 +146,8 @@ func TestOrderWithoutTheNoticeNeverReachesTheNetwork(t *testing.T) {
 	// a blacklist report citing an order without the notice stays merchant-local
 	testkit.Status(t, h.do(t, "POST", "/v1/shield/blacklist", map[string]any{"order_id": none.ID, "reason_code": "refused_delivery"}), 201)
 	var shared, local int
-	if err := owner.QueryRow(ctx, `SELECT count(*) FILTER (WHERE shared), count(*) FILTER (WHERE NOT shared) FROM shield.network_blacklist
-		WHERE order_key = $1`, shield.OrderKey(pepper, none.ID)).Scan(&shared, &local); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, owner.QueryRow(ctx, `SELECT count(*) FILTER (WHERE shared), count(*) FILTER (WHERE NOT shared) FROM shield.network_blacklist
+		WHERE order_key = $1`, shield.OrderKey(pepper, none.ID)).Scan(&shared, &local))
 	if shared != 0 || local != 1 {
 		t.Fatalf("a report citing an order without the notice: %d shared, %d merchant-local rows", shared, local)
 	}
@@ -207,9 +197,7 @@ func TestNetworkNoticeLiveGate(t *testing.T) {
 		!strings.Contains(g.Detail, "graduation switches the flag off") {
 		t.Fatalf("on by default without a notice: %+v", g)
 	}
-	if err := h.env.Deps.Flags.Set(h.ctx, nil, shield.FlagNetworkSharing, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, nil, shield.FlagNetworkSharing, false, "test"))
 	if g := gate(); !g.OK {
 		t.Fatalf("flag off globally: %+v", g)
 	}
@@ -236,13 +224,11 @@ func TestLiveEpochSwitchesNetworkSharingOffWithoutTheNotice(t *testing.T) {
 	start := func() map[string]int64 {
 		t.Helper()
 		var out map[string]int64
-		if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
 			var err error
 			out, err = starter.StartLiveEpoch(h.ctx, tx)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		h.env.Deps.Flags.Invalidate()
 		return out
 	}
@@ -285,8 +271,7 @@ func TestNetworkNoticeView(t *testing.T) {
 	h := newHarness(t)
 	h.setSettings(t, h.env.Tenant, map[string]any{"merchant_name": "Dhaka Threads"})
 	rec := h.do(t, "GET", "/v1/shield/network-notice", nil, "viewer")
-	testkit.Status(t, rec, 200)
-	v := testkit.JSON[shield.NetworkNotice](t, rec)
+	v := testkit.StatusJSON[shield.NetworkNotice](t, rec, 200)
 	if v.ShownVersion != contracts.ShopperNoticeVersion || v.RecordedVersion != v.ShownVersion || !v.Current || !v.Sharing {
 		t.Fatalf("view %+v", v)
 	}

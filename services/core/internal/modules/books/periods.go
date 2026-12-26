@@ -132,11 +132,7 @@ func (s *service) ReopenPeriod(ctx context.Context, tid, companyID uuid.UUID, fr
 // Periods lists fiscal periods (ensuring the current fiscal year exists).
 func (s *service) Periods(ctx context.Context, tid uuid.UUID, fy *int) ([]FiscalPeriod, error) {
 	var out []FiscalPeriod
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) (err error) {
 		cur := FiscalYear(s.today(), c.FiscalYearStartMonth)
 		if fy != nil {
 			cur = *fy

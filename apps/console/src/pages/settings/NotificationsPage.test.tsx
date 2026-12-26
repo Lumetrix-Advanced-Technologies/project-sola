@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { NotificationPreferences } from '@owletly/sdk/modules/notify'
-import { fakeApi, me, renderAt } from '../../modules/payments/test/harness'
+import { fakeApi, me, renderAt } from '../../test/harness'
 import { Component as Notifications } from './NotificationsPage'
 
 const prefs = (over: Partial<NotificationPreferences> = {}): NotificationPreferences => ({

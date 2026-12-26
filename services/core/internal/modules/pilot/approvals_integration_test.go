@@ -19,13 +19,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 func (w *world) approvals(token, status string) pilot.ApprovalsView {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "GET", "/v1/pilot/approvals?status="+status, token, nil)
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[pilot.ApprovalsView](w.t, rec)
+	return testkit.StatusJSON[pilot.ApprovalsView](w.t, rec, 200)
 }
 
 // approvalOf is the approval of a proposal, as the owner's inbox lists it.
@@ -59,7 +60,7 @@ var linkRe = regexp.MustCompile(`/public/v1/pilot/decide/[A-Za-z0-9_-]+\.[A-Za-z
 func (w *world) linksSent() map[string]string {
 	w.t.Helper()
 	out := map[string]string{}
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(w.t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		rows, err := tx.Query(w.ctx, `SELECT recipient, coalesce(links->>'action_url', '') FROM notify.messages WHERE template=$1 AND channel='email' ORDER BY created_at`,
 			pilot.NotifyTemplate)
 		if err != nil {
@@ -74,9 +75,7 @@ func (w *world) linksSent() map[string]string {
 			out[to] = linkRe.FindString(body)
 		}
 		return rows.Err()
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	}))
 	return out
 }
 
@@ -107,8 +106,7 @@ func (w *world) linkFrom(ip, method, path, form, accept string) *httptest.Respon
 func (w *world) linkView(path string) pilot.LinkView {
 	w.t.Helper()
 	rec := w.link("GET", path, "", "application/json")
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[pilot.LinkView](w.t, rec)
+	return testkit.StatusJSON[pilot.LinkView](w.t, rec, 200)
 }
 
 // approvalAudit counts the approval rows of a proposal by action, with their actor types.
@@ -277,7 +275,7 @@ func TestApprovalLinkOneTapOnceAndExpiry(t *testing.T) {
 	}
 
 	// tampered: the same 404 as no link at all
-	tampered := own[:len(own)-2] + map[bool]string{true: "AA", false: "BB"}[!strings.HasSuffix(own, "AA")]
+	tampered := tamper.Symbol(own)
 	for _, bad := range []string{tampered, pilot.DecidePath + "nonsense", pilot.DecidePath + "x.y",
 		pilot.DecidePath + w.pilot.DecideToken(w.tid, ids.New(), w.env.Clock.Now().Add(time.Hour))} {
 		if rec := w.link("GET", bad, "", "application/json"); rec.Code != 404 {
@@ -339,9 +337,7 @@ func TestApprovalLinkOneTapOnceAndExpiry(t *testing.T) {
 	if v := w.link("GET", adminLink, "", "application/json"); v.Code != 404 {
 		t.Fatalf("an expired link %d %s", v.Code, v.Body)
 	}
-	if err := w.pilot.ExpireApprovals(w.ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.ExpireApprovals(w.ctx))
 	if err := w.pilot.ExpireApprovals(w.ctx); err != nil { // once
 		t.Fatal(err)
 	}
@@ -365,7 +361,7 @@ func TestApprovalLinkOneTapOnceAndExpiry(t *testing.T) {
 func (w *world) linksSentAll() map[string][]string {
 	w.t.Helper()
 	out := map[string][]string{}
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(w.t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		rows, err := tx.Query(w.ctx, `SELECT recipient, coalesce(links->>'action_url', '') FROM notify.messages WHERE template=$1 AND channel='email' ORDER BY created_at`,
 			pilot.NotifyTemplate)
 		if err != nil {
@@ -380,9 +376,7 @@ func (w *world) linksSentAll() map[string][]string {
 			out[to] = append(out[to], linkRe.FindString(body))
 		}
 		return rows.Err()
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	}))
 	return out
 }
 
@@ -397,10 +391,8 @@ func TestMoneyOutApprovalNeedsSignInAndTwoStep(t *testing.T) {
 	newPO := func() (uuid.UUID, pilot.Proposal) {
 		po := idOnly{ID: w.reorderPOAs(w.owner, nil)}
 		// drafted by stock's reorder rules (origin reorder), announced as its tick would
-		if err := w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created",
-			map[string]any{"po_id": po.ID, "origin": "reorder"})); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created",
+			map[string]any{"po_id": po.ID, "origin": "reorder"})))
 		return po.ID, w.theProposal(pilot.RuleSendReorderPO, po.ID)
 	}
 	po, p := newPO()
@@ -465,22 +457,18 @@ func TestMoneyOutApprovalNeedsSignInAndTwoStep(t *testing.T) {
 func (w *world) twoStepSession() string {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "POST", "/v1/identity/mfa/totp/setup", w.owner, map[string]string{"password": "long-enough-pass"})
-	testkit.Status(w.t, rec, 200)
-	setup := testkit.JSON[struct {
+	setup := testkit.StatusJSON[struct {
 		Secret string `json:"secret"`
-	}](w.t, rec)
+	}](w.t, rec, 200)
 	code, err := auth.TOTPCode(setup.Secret, w.env.Clock.Now())
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	rec = w.env.Do(w.t, "POST", "/v1/identity/mfa/totp/enable", w.owner, map[string]string{"code": code})
-	testkit.Status(w.t, rec, 200)
-	s := testkit.JSON[struct {
+	s := testkit.StatusJSON[struct {
 		Session struct {
 			AccessToken string `json:"access_token"`
 			MFA         bool   `json:"mfa"`
 		} `json:"session"`
-	}](w.t, rec).Session
+	}](w.t, rec, 200).Session
 	if s.AccessToken == "" || !s.MFA {
 		w.t.Fatalf("no two-step session: %+v", s)
 	}
@@ -517,16 +505,12 @@ func TestApprovalsRowLevelSecurity(t *testing.T) {
 	other := testkit.NewTenant(t, w.env.DB)
 	for _, table := range []string{"pilot.approvals", "pilot.approval_links"} {
 		var mine, theirs int
-		if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+		must.NoErr(t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT count(*) FROM `+table).Scan(&mine)
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := w.env.DB.InTenantReadTx(w.ctx, other, func(tx pgx.Tx) error {
+		}))
+		must.NoErr(t, w.env.DB.InTenantReadTx(w.ctx, other, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT count(*) FROM `+table).Scan(&theirs)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if mine == 0 || theirs != 0 {
 			t.Fatalf("%s: mine %d, another workspace's %d", table, mine, theirs)
 		}
@@ -570,8 +554,7 @@ func TestApprovalsInboxByBranchAndPendingCount(t *testing.T) {
 		"customer":         map[string]any{"name": "Karim Uddin", "phone": "01812345678"},
 		"shipping_address": map[string]any{"line1": "House 3, Road 1", "area": "Agrabad", "district": "Chattogram"},
 		"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
-	testkit.Status(t, rec, 201)
-	o := testkit.JSON[idOnly](t, rec).ID
+	o := testkit.StatusJSON[idOnly](t, rec, 201).ID
 	w.env.Drain(t)
 	p := w.theProposal(pilot.RuleConfirmNewDraft, o)
 	if p.Status != pilot.StatusAwaitingApproval || p.BranchID == nil || *p.BranchID != a.ID {
@@ -605,9 +588,7 @@ func TestApprovalsInboxByBranchAndPendingCount(t *testing.T) {
 		t.Fatalf("past its time %+v", v)
 	}
 	w.decide(owner, ap.ID, "approve", nil, 409, "approval_expired")
-	if err := w.pilot.ExpireApprovals(w.ctx); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.ExpireApprovals(w.ctx))
 	if got := w.proposal(p.ID); got.Status != pilot.StatusExpired || !containsReason(got.Reasons, pilot.ReasonApprovalExpired) {
 		t.Fatalf("after the sweep %+v", got)
 	}
@@ -646,9 +627,7 @@ func TestApprovedProposalIsDecidedAgainBeforeItRuns(t *testing.T) {
 		t.Fatalf("act in the quiet hours %+v", p2)
 	}
 	w.put(w.owner, confirm, map[string]any{"mode": "approve"}, 200, "")
-	if err := w.pilot.RunExecute(w.ctx, w.tid, p2.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.RunExecute(w.ctx, w.tid, p2.ID))
 	if pr := w.proposal(p2.ID); pr.Status != pilot.StatusAwaitingApproval || !containsReason(pr.Reasons, pilot.ReasonPolicyChanged) {
 		t.Fatalf("act turned approve: %+v", pr)
 	}

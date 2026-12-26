@@ -13,13 +13,12 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (w *world) flag(key string, on bool) {
 	w.t.Helper()
-	if err := w.env.Deps.Flags.Set(w.ctx, &w.tid, key, on, "test"); err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, w.env.Deps.Flags.Set(w.ctx, &w.tid, key, on, "test"))
 }
 
 // Branch prices across the modules (stock B7): the till's catalogue and the counter sale of a CTG register are priced

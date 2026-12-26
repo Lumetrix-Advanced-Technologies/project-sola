@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // contracts.PurchaseOrders (beta C9 review): one PO with the branch of the warehouse it is received into, in the
@@ -26,13 +27,9 @@ func TestPurchaseOrdersPort(t *testing.T) {
 	main := call[stock.PurchaseOrder](t, h, "POST", "/v1/stock/purchase-orders", h.owner, map[string]any{"vendor_name": "Dhaka Supply",
 		"lines": []map[string]any{{"product_id": p.ID, "qty": 1, "unit_cost_minor": 50000}}}, 201)
 	pos, err := ports.Get[contracts.PurchaseOrders](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	got, err := pos.GetPurchaseOrder(ctx, h.env.Tenant, po.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if got.ID != po.ID || got.Number != po.Number || got.State != contracts.POStateDraft || got.Origin != "manual" ||
 		got.WarehouseID != *ctg.DefaultWarehouseID || got.BranchID != ctg.ID || got.Currency != "BDT" || got.TotalMinor != 150000 {
 		t.Fatalf("po = %+v, branch %s", got, ctg.ID)

@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A channel-fulfilled marketplace order (Daraz delivery, Amazon FBA) is never handed to a courier by the merchant:
@@ -26,9 +27,7 @@ func TestChannelFulfilledOrderRefusesMerchantDispatch(t *testing.T) {
 	orders, _ := ports.Get[contracts.Orders](h.env.Deps.Ports)
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, importInput(uuid.New(), "DZ-RTS",
 		contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	id := res.Order.ID
 	rec := h.transition(t, id, contracts.StatusDispatched, map[string]any{"courier": "steadfast", "tracking_id": "SF-1"})
 	if rec.Code != http.StatusConflict {
@@ -46,9 +45,7 @@ func TestChannelFulfilledOrderRefusesMerchantDispatch(t *testing.T) {
 		t.Fatalf("merchant tracking on a channel-fulfilled order: %d %s", rec.Code, rec.Body.String())
 	}
 	// the channel's status sync moves it (and attaches the channel's tracking through the port)
-	if err := orders.AttachTracking(ctx, h.env.Tenant, id, "Daraz Logistics", "DZ-123"); err != nil {
-		t.Fatalf("channel tracking through the port: %v", err)
-	}
+	must.NoErr(t, orders.AttachTracking(ctx, h.env.Tenant, id, "Daraz Logistics", "DZ-123"), "channel tracking through the port")
 	if o, err := orders.Transition(ctx, h.env.Tenant, id, contracts.StatusDispatched, "shipped on daraz"); err != nil || o.Status != contracts.StatusDispatched {
 		t.Fatalf("channel sync dispatch: %v %v", o.Status, err)
 	}
@@ -64,9 +61,7 @@ func TestChannelFulfilledOrderRefusesMerchantDispatch(t *testing.T) {
 	own := importInput(uuid.New(), "SH-OWN", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)})
 	own.Source.Platform, own.Source.FulfilledByChannel = "shopify", false
 	res, err = orders.ImportOrder(ctx, h.env.Tenant, own)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rec := h.transition(t, res.Order.ID, contracts.StatusDispatched, nil); rec.Code != http.StatusOK {
 		t.Fatalf("merchant-shipped dispatch: %d %s", rec.Code, rec.Body.String())
 	}
@@ -83,9 +78,7 @@ func TestPlatformCollectedCODOwesNothingFromTheBuyer(t *testing.T) {
 	in := importInput(uuid.New(), "DZ-COD", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)})
 	in.Source.PaymentMethod = "COD"
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	snap := res.Order
 	if snap.Totals.Due.Minor != 0 || snap.Totals.Paid.Minor != 0 || snap.Source.Marketplace.PaymentMethod != "cod" {
 		t.Fatalf("snapshot due %d paid %d method %q", snap.Totals.Due.Minor, snap.Totals.Paid.Minor, snap.Source.Marketplace.PaymentMethod)
@@ -95,10 +88,9 @@ func TestPlatformCollectedCODOwesNothingFromTheBuyer(t *testing.T) {
 		t.Fatalf("daraz COD: due %d channel_due %d total %d method %s", o.DueMinor, o.ChannelDueMinor, o.TotalMinor, o.PaymentMethod)
 	}
 	// the channel confirms it collected: recorded, still nothing due from the buyer, still owed by the channel
-	if _, err := orders.RecordPayment(ctx, h.env.Tenant, snap.ID, contracts.OrderPayment{DedupeKey: "platform:daraz:DZ-COD",
-		Kind: contracts.OrderPaymentPrepaid, Method: "daraz", Amount: money.BDT(256000)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = orders.RecordPayment(ctx, h.env.Tenant, snap.ID, contracts.OrderPayment{DedupeKey: "platform:daraz:DZ-COD",
+		Kind: contracts.OrderPaymentPrepaid, Method: "daraz", Amount: money.BDT(256000)})
+	must.NoErr(t, err)
 	o = testkit.JSON[sales.Order](t, h.do(t, "GET", "/orders/"+snap.ID.String(), "viewer", nil))
 	if o.DueMinor != 0 || o.ChannelDueMinor != 256000 || o.PaidMinor != 256000 {
 		t.Fatalf("after the channel's payment: due %d channel_due %d paid %d", o.DueMinor, o.ChannelDueMinor, o.PaidMinor)
@@ -106,12 +98,9 @@ func TestPlatformCollectedCODOwesNothingFromTheBuyer(t *testing.T) {
 	// cancelled on the channel before it shipped: nobody owes anything
 	other, err := orders.ImportOrder(ctx, h.env.Tenant, importInput(in.Source.ConnectionID, "DZ-COD-2",
 		contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := orders.Transition(ctx, h.env.Tenant, other.Order.ID, contracts.StatusCancelled, "cancelled on daraz"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = orders.Transition(ctx, h.env.Tenant, other.Order.ID, contracts.StatusCancelled, "cancelled on daraz")
+	must.NoErr(t, err)
 	o = testkit.JSON[sales.Order](t, h.do(t, "GET", "/orders/"+other.Order.ID.String(), "viewer", nil))
 	if o.DueMinor != 0 || o.ChannelDueMinor != 0 {
 		t.Fatalf("cancelled: due %d channel_due %d", o.DueMinor, o.ChannelDueMinor)
@@ -122,9 +111,7 @@ func TestPlatformCollectedCODOwesNothingFromTheBuyer(t *testing.T) {
 	wc := importInput(uuid.New(), "WC-COD", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)})
 	wc.Source.Platform, wc.Source.PlatformCollected, wc.Source.FulfilledByChannel, wc.Source.PaymentMethod = "woocommerce", false, false, "cod"
 	res, err = orders.ImportOrder(ctx, h.env.Tenant, wc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	o = testkit.JSON[sales.Order](t, h.do(t, "GET", "/orders/"+res.Order.ID.String(), "viewer", nil))
 	if o.DueMinor != 256000 || o.ChannelDueMinor != 0 || o.PaymentMethod != "cod" || res.Order.Totals.Due.Minor != 256000 {
 		t.Fatalf("merchant COD: due %d channel_due %d method %s", o.DueMinor, o.ChannelDueMinor, o.PaymentMethod)
@@ -144,9 +131,7 @@ func TestChannelTaxPartlyInShippingImports(t *testing.T) {
 	small.Source.Platform, small.Source.FulfilledByChannel = "shopify", false
 	small.DeliveryFee, small.Tax, small.TaxInclusive = money.BDT(10000), money.BDT(5000), true
 	res, err := orders.ImportOrder(ctx, h.env.Tenant, small)
-	if err != nil {
-		t.Fatalf("inclusive tax partly in the shipping: %v", err)
-	}
+	must.NoErr(t, err, "inclusive tax partly in the shipping")
 	if o := res.Order; o.Totals.Total.Minor != 11000 || o.Totals.Tax.Minor != 5000 || o.Totals.Delivery.Minor != 5000 ||
 		o.Source.Marketplace.ShippingTaxMinor != 5000 || len(o.Taxes) != 1 || o.Taxes[0].Code != "CHANNEL" {
 		t.Fatalf("small lines, inclusive tax %+v taxes %+v source %+v", o.Totals, o.Taxes, o.Source.Marketplace)
@@ -189,9 +174,7 @@ func TestListOrdersByChannelPlatformAndConnection(t *testing.T) {
 		in := importInput(conn, ext, contracts.ImportLine{ProductID: h.wrap.ID, Qty: qty.Int(1), UnitPrice: money.BDT(5000)})
 		in.Source.Platform = platform
 		res, err := orders.ImportOrder(ctx, h.env.Tenant, in)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return res.Order.ID
 	}
 	d1, d2 := mk(darazConn, "daraz", "D-1"), mk(uuid.New(), "daraz", "D-2")

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Simulator persistence (simulator mode only; BUG-0861, 2026-12-12). With SimOptions.StateDir set (config
@@ -271,25 +272,23 @@ func (s *Simulator) restore(st simState) {
 
 // simStore is where a simulator keeps its state (zero: memory only).
 type simStore struct {
-	path     string   // <dir>/payment/<name>.json
-	lockPath string   // <dir>/payment/<name>.lock
-	lock     *os.File // the cross-process lock (the file at lockPath when it was last locked)
-	locked   bool
-	pruned   time.Time // when the last retention pass ran (pruneLocked; this process's clock)
-	saved    string    // content hash of the file as this process last read or wrote it
-	stamp    fileStamp // the file's version then
-	pin      *os.File  // that version's file, held open on Unix so no other file gets its inode number (BUG-0998)
-	bad      string    // content hash of a file found unusable (warned once; replaced by the next change)
-	dirty    bool      // to write even from a read-only section: changed (an expiry, an adopted token) or a failed write
-	before   string    // simVerifyReads: the state's hash when the read-only section started
-	log      *slog.Logger
+	path   string          // <dir>/payment/<name>.json
+	lock   *ikit.StateLock // <dir>/payment/<name>.lock: the cross-process lock
+	pruned time.Time       // when the last retention pass ran (pruneLocked; this process's clock)
+	saved  string          // content hash of the file as this process last read or wrote it
+	stamp  fileStamp       // the file's version then
+	pin    *os.File        // that version's file, held open on Unix so no other file gets its inode number (BUG-0998)
+	bad    string          // content hash of a file found unusable (warned once; replaced by the next change)
+	dirty  bool            // to write even from a read-only section: changed (an expiry, an adopted token) or a failed write
+	before string          // simVerifyReads: the state's hash when the read-only section started
+	log    *slog.Logger
 }
 
 // simVerifyReads makes every read-only section (rLock) check that it changed nothing it did not report (tests).
 var simVerifyReads = false
 
 // fileStamp identifies a version of the state file (another process wrote it when it changes): its size and mtime,
-// and on Unix its device and inode number. Every write renames a new file into place (writeAtomic), so a new version
+// and on Unix its device and inode number. Every write renames a new file into place (ikit.WriteAtomic), so a new version
 // is a new inode; with the version this process last read or wrote held open (simStore.pin), no later file can be
 // given its inode number, so a matching stamp is that very file however recent its mtime. Size and mtime alone cannot
 // tell this process's own fresh write from another's of the same size in the same mtime tick, which made every
@@ -390,7 +389,7 @@ func (m *simMutex) rLock() {
 func (m *simMutex) rUnlock() {
 	if s := m.s; s != nil {
 		if simVerifyReads && !s.store.dirty && s.stateHash() != s.store.before {
-			s.release()
+			s.store.lock.Release()
 			m.mu.Unlock()
 			panic("payment simulator: a read-only section (rLock) changed the state without calling changed()")
 		}
@@ -398,7 +397,7 @@ func (m *simMutex) rUnlock() {
 			m.Unlock()
 			return
 		}
-		s.release()
+		s.store.lock.Release()
 	}
 	m.mu.Unlock()
 }
@@ -434,17 +433,18 @@ func (s *Simulator) openState(dir string, log *slog.Logger) {
 		log.Warn("payment simulator: state directory unusable; keeping its state in memory only", "provider", s.name, "err", err)
 		return
 	}
-	lockPath := filepath.Join(d, s.name+".lock")
-	lf, err := openLockFile(lockPath)
+	lock, err := ikit.OpenStateLock(filepath.Join(d, s.name+".lock"), func(what string, err error) {
+		log.Warn("payment simulator: state file "+what, "provider", s.name, "err", err)
+	})
 	if err != nil {
 		log.Warn("payment simulator: state directory unusable; keeping its state in memory only", "provider", s.name, "err", err)
 		return
 	}
-	s.store = simStore{path: filepath.Join(d, s.name+".json"), lockPath: lockPath, lock: lf, log: log}
+	s.store = simStore{path: filepath.Join(d, s.name+".json"), lock: lock, log: log}
 	s.mu.memLock()
 	defer s.mu.memUnlock()
-	s.acquire()
-	defer s.release()
+	s.store.lock.Acquire()
+	defer s.store.lock.Release()
 	if !s.load() { // no (usable) file yet: nothing to write until the state changes
 		if b, err := json.Marshal(s.snapshot()); err == nil {
 			s.store.saved = hashOf(b)
@@ -456,10 +456,6 @@ func (s *Simulator) openState(dir string, log *slog.Logger) {
 		}
 	}
 	s.mu.s = s
-}
-
-func openLockFile(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 }
 
 // load reads the state file into the simulator; false when there is none or it cannot be used (caller holds s.mu).
@@ -490,61 +486,6 @@ func (s *Simulator) loadBytes(b []byte, st fileStamp, f *os.File) bool {
 	return true
 }
 
-// acquire takes the state file's cross-process lock for the current critical section (once). The lock must be the
-// file now at lockPath: when the state directory was emptied or the lock file replaced (another process made a new one
-// after a purge), the old one excludes nobody, so the file at the path is opened and locked instead (BUG-0997).
-func (s *Simulator) acquire() {
-	if s.store.lock == nil || s.store.locked {
-		return
-	}
-	for try := 0; ; try++ {
-		if err := lockStateFile(s.store.lock); err != nil {
-			s.store.log.Warn("payment simulator: state file lock unavailable", "provider", s.name, "err", err)
-			return
-		}
-		if try == 3 || sameFile(s.store.lock, s.store.lockPath) {
-			break // (three replacements in a row: a directory being emptied again and again; go on with this one)
-		}
-		lf, err := reopenLockFile(s.store.lockPath)
-		if err != nil {
-			s.store.log.Warn("payment simulator: state file lock path unusable; keeping the old lock", "provider", s.name, "err", err)
-			break
-		}
-		_ = unlockStateFile(s.store.lock)
-		_ = s.store.lock.Close()
-		s.store.lock = lf
-	}
-	s.store.locked = true
-}
-
-// sameFile reports whether f is still the file at path (false when the path is gone or names another file).
-func sameFile(f *os.File, path string) bool {
-	a, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	b, err := os.Stat(path)
-	return err == nil && os.SameFile(a, b)
-}
-
-// reopenLockFile opens (creating it and its directory again after a purge) the lock file at path.
-func reopenLockFile(path string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	return openLockFile(path)
-}
-
-func (s *Simulator) release() {
-	if !s.store.locked {
-		return
-	}
-	s.store.locked = false
-	if err := unlockStateFile(s.store.lock); err != nil {
-		s.store.log.Warn("payment simulator: state file unlock failed", "provider", s.name, "err", err)
-	}
-}
-
 // syncLocked starts a critical section on the state file: takes the cross-process lock, reads the file again when
 // another process changed it since this one last read or wrote it, and runs the hourly retention pass (caller holds
 // s.mu).
@@ -552,7 +493,7 @@ func (s *Simulator) syncLocked() {
 	if s.store.path == "" {
 		return
 	}
-	s.acquire()
+	s.store.lock.Acquire()
 	defer s.prune(false)
 	p := s.store.path
 	st := stampOf(p)
@@ -599,7 +540,7 @@ func (s *Simulator) commitLocked() error {
 	if s.store.path == "" {
 		return nil
 	}
-	defer s.release()
+	defer s.store.lock.Release()
 	b, err := json.Marshal(s.snapshot())
 	if err != nil {
 		return fmt.Errorf("payment simulator: encode state: %w", err)
@@ -611,7 +552,7 @@ func (s *Simulator) commitLocked() error {
 	}
 	err = os.MkdirAll(filepath.Dir(s.store.path), 0o700)
 	if err == nil {
-		err = writeAtomic(s.store.path, b)
+		err = ikit.WriteAtomic(s.store.path, b)
 	}
 	if err != nil {
 		s.store.dirty = true // the next section (read-only ones too), Flush or Close tries again
@@ -649,9 +590,7 @@ func (s *Simulator) Close() error {
 	err := s.Flush()
 	s.mu.memLock()
 	defer s.mu.memUnlock()
-	if s.store.lock != nil {
-		_ = s.store.lock.Close()
-	}
+	s.store.lock.Close()
 	if s.store.pin != nil {
 		_ = s.store.pin.Close()
 	}
@@ -664,27 +603,4 @@ func (s *Simulator) StateFile() string {
 	s.mu.memLock()
 	defer s.mu.memUnlock()
 	return s.store.path
-}
-
-// writeAtomic writes path through a temporary file and a rename (readers never see half a file).
-func writeAtomic(path string, b []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".sim-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		return err
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		os.Remove(name)
-		return err
-	}
-	return os.Rename(name, path)
 }

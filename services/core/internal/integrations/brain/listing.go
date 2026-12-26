@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // The AI listing writer (ADR-0025 §5; owletly-brain POST /v1/listing/write): one owletly product → channel-specific
@@ -120,12 +122,13 @@ func (c *HTTPClient) WriteListings(ctx context.Context, req ListingRequest) (Lis
 	}
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/listing/write", bytes.NewReader(b))
 	if err != nil {
-		return ListingResult{}, err
+		return ListingResult{}, ikit.SafeURLError(err)
 	}
 	hreq.Header.Set("Content-Type", "application/json")
 	c.authorize(hreq)
 	// generating several channels × languages with an LLM takes longer than the chat calls' default timeout
 	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(hreq)
+	err = ikit.SafeURLError(err) // the base URL's userinfo, if any, never reaches the log
 	if err == nil {
 		defer resp.Body.Close()
 		body, rerr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))

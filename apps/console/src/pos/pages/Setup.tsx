@@ -5,7 +5,7 @@ import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { pos, posKeys, type PosMethod, type Register, type RegisterPatch } from '@owletly/sdk/modules/pos'
 import { stock, stockKeys } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Checkbox, Dialog, EmptyState, Field, Input, OwlLoader, QrCode, Select, Switch, Textarea, buttonClass } from '@owletly/ui'
+import { Badge, Button, Checkbox, Dialog, EmptyState, Field, OwlLoader, QrCode, SelectField, Switch, TextField, Textarea, TextareaField, buttonClass } from '@owletly/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { CameraScanner } from '../components/CameraScanner'
 import { cameraAvailable } from '../lib/barcode'
@@ -135,15 +135,9 @@ function RegisterForm({ register, branches, onClose }: { register: Register | nu
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={c.branch} required>
-            <Select value={branchId} disabled={Boolean(register)} onChange={(e) => setBranchId(e.target.value)} options={branches.map((b) => ({ value: b.id, label: `${b.code} · ${b.name}` }))} />
-          </Field>
-          <Field label={c.code} required error={errors.code} help={c.codeHelp}>
-            <Input value={code} disabled={Boolean(register)} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="MIR-1" />
-          </Field>
-          <Field label={c.name} required error={errors.name}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Counter 1" />
-          </Field>
+          <SelectField label={c.branch} required value={branchId} disabled={Boolean(register)} onChange={(e) => setBranchId(e.target.value)} options={branches.map((b) => ({ value: b.id, label: `${b.code} · ${b.name}` }))} />
+          <TextField label={c.code} required error={errors.code} help={c.codeHelp} value={code} disabled={Boolean(register)} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="MIR-1" />
+          <TextField label={c.name} required error={errors.name} value={name} onChange={(e) => setName(e.target.value)} placeholder="Counter 1" />
         </div>
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">{c.methods}</legend>
@@ -160,9 +154,7 @@ function RegisterForm({ register, branches, onClose }: { register: Register | nu
           <p className="text-xs text-fg-subtle">{c.methodsHelp}</p>
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={c.bkash} error={errors.bkash_merchant_number} help={c.bkashHelp}>
-            <Input value={bkash} onChange={(e) => setBkash(e.target.value)} inputMode="tel" placeholder="01712345678" />
-          </Field>
+          <TextField label={c.bkash} error={errors.bkash_merchant_number} help={c.bkashHelp} value={bkash} onChange={(e) => setBkash(e.target.value)} inputMode="tel" placeholder="01712345678" />
           <Field
             label={c.qr}
             error={errors.bkash_qr_payload}
@@ -180,17 +172,11 @@ function RegisterForm({ register, branches, onClose }: { register: Register | nu
         </div>
         {qr && <QrCode value={qr} size={120} label={c.qrPreview} />}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={c.header}>
-            <Textarea rows={2} value={header} onChange={(e) => setHeader(e.target.value)} placeholder={c.headerPlaceholder} />
-          </Field>
-          <Field label={c.footer}>
-            <Textarea rows={2} value={footer} onChange={(e) => setFooter(e.target.value)} placeholder={c.footerPlaceholder} />
-          </Field>
+          <TextareaField label={c.header} rows={2} value={header} onChange={(e) => setHeader(e.target.value)} placeholder={c.headerPlaceholder} />
+          <TextareaField label={c.footer} rows={2} value={footer} onChange={(e) => setFooter(e.target.value)} placeholder={c.footerPlaceholder} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={c.paper} error={errors.receipt_width_mm}>
-            <Select value={String(width)} onChange={(e) => setWidth(e.target.value === '58' ? 58 : 80)} options={[{ value: '80', label: c.roll(80) }, { value: '58', label: c.roll(58) }]} />
-          </Field>
+          <SelectField label={c.paper} error={errors.receipt_width_mm} value={String(width)} onChange={(e) => setWidth(e.target.value === '58' ? 58 : 80)} options={[{ value: '80', label: c.roll(80) }, { value: '58', label: c.roll(58) }]} />
           <Checkbox checked={owletly} onChange={(e) => setOwletly(e.target.checked)} label={c.owletly} />
         </div>
         <Field inline label={c.sellPast} help={c.sellPastHelp}>

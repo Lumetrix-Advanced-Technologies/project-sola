@@ -34,7 +34,7 @@ const COPY = {
   },
 } as const
 
-export interface QuizProps {
+interface QuizProps {
   quiz: QuizQuestion[]
   state: QuizState
   dispatch: (a: QuizAction) => void

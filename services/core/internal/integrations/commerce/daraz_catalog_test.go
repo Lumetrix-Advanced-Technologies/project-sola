@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestDarazCatalogInventoryAndStatus(t *testing.T) {
@@ -99,15 +100,11 @@ func TestDarazCatalogInventoryAndStatus(t *testing.T) {
 		t.Fatalf("currency: %v", err)
 	}
 
-	if err := p.SetListingStatus(context.Background(), "5001", ListingPaused); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetListingStatus(context.Background(), "5001", ListingPaused))
 	if b := d.find("/product/deactivate")[0].Form.Get("apiRequestBody"); b != "<Request><Product><ItemId>5001</ItemId></Product></Request>" {
 		t.Fatalf("deactivate %s", b)
 	}
-	if err := p.SetListingStatus(context.Background(), "5001", ListingActive); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetListingStatus(context.Background(), "5001", ListingActive))
 	ups2 := d.find("/product/update")
 	if b := ups2[len(ups2)-1].Form.Get("payload"); !strings.Contains(b, "<SkuId>1004</SkuId><SellerSku>PJ-01-L</SellerSku><Status>active</Status>") {
 		t.Fatalf("activate %s", b)

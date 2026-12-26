@@ -255,6 +255,20 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 
 // --- choose a plan (checkout and change-plan) ---------------------------------------------------------------------
 
+// ownChange reads what an owner's change of plan needs, in this order: the settings, the module's kill switch (a
+// killed module refuses) and the workspace's subscription (created when it has none).
+func (s *service) ownChange(ctx context.Context, tenantID uuid.UUID) (Settings, Subscription, error) {
+	cfg, err := s.settings(ctx)
+	if err != nil {
+		return Settings{}, Subscription{}, err
+	}
+	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return Settings{}, Subscription{}, err
+	}
+	sub, err := s.ensure(ctx, tenantID)
+	return cfg, sub, err
+}
+
 // choosePlan is POST subscription/checkout and POST subscription/change-plan.
 //
 // owletly_managed (bKash): a workspace that is trialing, on the free plan or cancelled buys the plan now — a
@@ -271,14 +285,7 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 // provider is the payer's choice of provider for a purchase invoice on the Bangladesh rail (bkash | nagad; ""
 // = the rail's first usable one); an unusable choice is refused before anything changes.
 func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code, provider string) (CheckoutResult, error) {
-	cfg, err := s.settings(ctx)
-	if err != nil {
-		return CheckoutResult{}, err
-	}
-	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
-		return CheckoutResult{}, err
-	}
-	sub, err := s.ensure(ctx, tenantID)
+	cfg, sub, err := s.ownChange(ctx, tenantID)
 	if err != nil {
 		return CheckoutResult{}, err
 	}
@@ -515,14 +522,7 @@ func (t *txn) voidInvoice(inv Invoice, reason string) error {
 // cancel schedules the end of the paid plan (or of the trial) at the period end; the workspace then moves to
 // the free plan. Idempotent.
 func (s *service) cancel(ctx context.Context, tenantID uuid.UUID) (CheckoutResult, error) {
-	cfg, err := s.settings(ctx)
-	if err != nil {
-		return CheckoutResult{}, err
-	}
-	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
-		return CheckoutResult{}, err
-	}
-	sub, err := s.ensure(ctx, tenantID)
+	cfg, sub, err := s.ownChange(ctx, tenantID)
 	if err != nil {
 		return CheckoutResult{}, err
 	}
@@ -579,14 +579,7 @@ func (s *service) cancel(ctx context.Context, tenantID uuid.UUID) (CheckoutResul
 // (payment.SubscriptionResumer clears cancel_at_period_end, BUG-0440) and the result mirrored at once; only a provider
 // without it sends the owner to its customer portal, whose verified webhook then mirrors the change.
 func (s *service) resume(ctx context.Context, tenantID uuid.UUID) (CheckoutResult, error) {
-	cfg, err := s.settings(ctx)
-	if err != nil {
-		return CheckoutResult{}, err
-	}
-	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
-		return CheckoutResult{}, err
-	}
-	sub, err := s.ensure(ctx, tenantID)
+	cfg, sub, err := s.ownChange(ctx, tenantID)
 	if err != nil {
 		return CheckoutResult{}, err
 	}

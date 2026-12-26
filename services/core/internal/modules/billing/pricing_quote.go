@@ -217,48 +217,9 @@ func (p PricingSettings) quoteTiers(cat CatalogSettings, in TierQuoteInput) (Quo
 		}
 	}
 	if best != nil {
-		var idx []int
-		var weights []int64
-		for i, l := range q.Lines {
-			if slices.Contains(best.Tiers, l.Code) {
-				idx = append(idx, i)
-				weights = append(weights, l.ListMinor)
-			}
-		}
-		price := best.Prices[cur] * months
-		for j, a := range allocate(price, weights) {
-			q.Lines[idx[j]].AmountMinor, q.Lines[idx[j]].Bundle = a, best.Code
-		}
-		q.Bundle = &QuoteBundle{Code: best.Code, Name: best.Name, ListMinor: price + bestSaving, PriceMinor: price, SavingMinor: bestSaving}
-		q.BundleSavingMinor = bestSaving
+		q.bundle(best.Code, best.Name, func(code string) bool { return slices.Contains(best.Tiers, code) }, best.Prices[cur]*months, bestSaving)
 	}
-	var after int64
-	for _, l := range q.Lines {
-		after += l.AmountMinor
-	}
-	if in.Pilot && after > 0 {
-		disc := after // the pilot is free until charging starts (CF-24), then discount_bps off
-		if cat.Pilot.Charging {
-			disc = roundBps(after, cat.Pilot.DiscountBps)
-		}
-		if disc > 0 {
-			var idx []int
-			var weights []int64
-			for i, l := range q.Lines {
-				if l.AmountMinor > 0 {
-					idx = append(idx, i)
-					weights = append(weights, l.AmountMinor)
-				}
-			}
-			for j, d := range allocate(disc, weights) {
-				q.Lines[idx[j]].AmountMinor -= d
-			}
-			q.PilotDiscountMinor = disc
-		}
-	}
-	for _, l := range q.Lines {
-		q.PriceMinor += l.AmountMinor
-	}
+	q.total(in.Pilot, cat.Pilot)
 	q.Entitled = sortedKeys(entitled)
 	det.Features, det.Modules = sortedKeys(features), sortedKeys(mods)
 	return q, det, nil

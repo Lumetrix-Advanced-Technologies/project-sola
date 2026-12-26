@@ -108,11 +108,7 @@ type voucherExpiredEvent struct {
 
 // publish writes an event to the outbox inside the caller's transaction.
 func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ string, subject uuid.UUID, data any) error {
-	evt, err := events.New(tenantID, typ, subject.String(), data)
-	if err != nil {
-		return err
-	}
-	return s.d.Bus.PublishTx(ctx, tx, evt)
+	return events.Publish(ctx, s.d.Bus, tx, tenantID, typ, subject.String(), data)
 }
 
 func (s *service) voucherIssuedPayload(v Voucher) voucherIssuedEvent {

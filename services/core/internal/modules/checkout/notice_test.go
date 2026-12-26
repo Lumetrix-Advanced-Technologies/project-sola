@@ -68,7 +68,7 @@ func TestNoticeVersionOnTheOrdersConsent(t *testing.T) {
 	oid := uuid.New()
 	fee := money.BDT(7000)
 	_, adv := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkAdvanceFee, OrderID: &oid, Amount: &fee, TTL: time.Hour})
-	mustJSON[map[string]any](t, h.pub(t, "POST", "/links/"+adv+"/consent", with(h.agreeing(t, adv), shown)), 200)
+	testkit.StatusJSON[map[string]any](t, h.pub(t, "POST", "/links/"+adv+"/consent", with(h.agreeing(t, adv), shown)), 200)
 	if d := h.detail(t, h.linkID(t, adv)); len(d.Consents) != 1 || d.Consents[0].NetworkNoticeVersion != contracts.ShopperNoticeVersion {
 		t.Fatalf("advance consent = %+v", d.Consents)
 	}

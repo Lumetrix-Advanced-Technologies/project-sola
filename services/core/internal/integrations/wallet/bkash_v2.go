@@ -3,14 +3,12 @@
 package wallet
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -88,11 +86,8 @@ func newBkashV2(cfg ikit.Config) (Provider, error) {
 			return nil, err
 		}
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	base := baseURL(cfg.BaseURL, cfg.Credentials["base_url"], BkashV2ProductionURL)
+	clk := cfg.ClockOrReal()
+	base := cfg.BaseOr(BkashV2ProductionURL)
 	if strings.Contains(base, "/"+BkashAPIV1) {
 		return nil, ikit.NotConfigured("bkash", "api_version v2 needs a v2 base URL (…/v2/tokenized-checkout), not a v1.2.0-beta one")
 	}
@@ -134,49 +129,28 @@ func (e *v2Err) rejected() error {
 }
 
 // post sends one v2 call. Like call (httpjson.go): a transport error before the request left is a plain outage, one
-// after it may have reached bKash is marked sent (sentErr); 5xx are sent outages, 429 a plain one, 401/403 credentials.
-// Unlike call it reads the body of a 4xx too, where v2 puts its error envelope; an error envelope (on any status) is a
-// *v2Err, and code 503 ("System is undergoing maintenance") a plain outage (nothing was processed).
+// after it may have reached bKash is marked sent (sentErr); 5xx and a 2xx whose answer cannot be read (cut off, empty,
+// not JSON) are sent outages, 429 a plain one, 401/403 credentials. Unlike call it reads the body of a 4xx too, where
+// v2 puts its error envelope; an error envelope (on any status) is a *v2Err, and code 503 ("System is undergoing
+// maintenance") a plain outage (nothing was processed).
 func (b *bkashV2) post(ctx context.Context, path string, hdr map[string]string, in, out any) error {
-	raw, err := json.Marshal(in)
+	resp, err := send(ctx, b.cfg.HTTP, "bkash", ikit.Request{Method: http.MethodPost, URL: b.base + path, JSON: in, Accept: ikit.JSONType, Header: hdr})
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.base+path, bytes.NewReader(raw))
-	if err != nil {
+	if resp.Status >= 500 {
+		return sentErr{ikit.Unavailable("bkash", fmt.Errorf("HTTP %d", resp.Status))}
+	}
+	if err := ikit.Outage("bkash", "bkash", resp.Status); err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	for k, v := range hdr {
-		req.Header.Set(k, v)
-	}
-	client := b.cfg.HTTP
-	if client == nil {
-		client = ikit.DefaultHTTPClient()
-	}
-	if err := ctx.Err(); err != nil {
-		return ikit.Unavailable("bkash", err)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		if notSent(err) {
-			return ikit.Unavailable("bkash", err)
+	if resp.Status < 400 {
+		if err := resp.Unreadable(); err != nil {
+			return sentErr{ikit.Unavailable("bkash", err)}
 		}
-		return sentErr{ikit.Unavailable("bkash", err)}
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	switch {
-	case resp.StatusCode >= 500:
-		return sentErr{ikit.Unavailable("bkash", fmt.Errorf("HTTP %d", resp.StatusCode))}
-	case resp.StatusCode == http.StatusTooManyRequests:
-		return ikit.Unavailable("bkash", fmt.Errorf("HTTP %d", resp.StatusCode))
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ikit.NotConfigured("bkash", fmt.Sprintf("credentials rejected (HTTP %d)", resp.StatusCode))
 	}
 	var ans v2Answer
-	jsonErr := json.Unmarshal(body, &ans)
+	jsonErr := json.Unmarshal(resp.Body, &ans)
 	// v2 answers errors as externalCode / errorMessageEn; the token calls (and, in case, v1-style answers) as
 	// statusCode / statusMessage
 	code, msg := strings.TrimSpace(ans.ExternalCode), ans.ErrorMessageEn
@@ -187,16 +161,16 @@ func (b *bkashV2) post(ctx context.Context, path string, hdr map[string]string, 
 		if code == "503" {
 			return ikit.Unavailable("bkash", fmt.Errorf("maintenance: %s", msg))
 		}
-		return &v2Err{Code: code, Internal: ans.InternalCode, Message: msg, HTTP: resp.StatusCode}
+		return &v2Err{Code: code, Internal: ans.InternalCode, Message: msg, HTTP: resp.Status}
 	}
-	if resp.StatusCode >= 400 {
-		return &v2Err{Code: "", Message: fmt.Sprintf("bKash refused the request (HTTP %d)", resp.StatusCode), HTTP: resp.StatusCode}
+	if resp.Status >= 400 {
+		return &v2Err{Code: "", Message: fmt.Sprintf("bKash refused the request (HTTP %d)", resp.Status), HTTP: resp.Status}
 	}
 	if jsonErr != nil { // a 2xx we cannot read: it may say the call was executed
 		return sentErr{ikit.Unavailable("bkash", fmt.Errorf("unexpected response: %w", jsonErr))}
 	}
 	if out != nil {
-		if err := json.Unmarshal(body, out); err != nil {
+		if err := json.Unmarshal(resp.Body, out); err != nil {
 			return sentErr{ikit.Unavailable("bkash", fmt.Errorf("unexpected response: %w", err))}
 		}
 	}
@@ -335,10 +309,10 @@ func bkashV2Status(s string) string {
 
 func (b *bkashV2) toPayment(p v2Payment) Payment {
 	out := Payment{Provider: "bkash", ID: p.id(), MerchantRef: orDefault(p.MerchantInvoice, p.MerchantInvoiceAlt),
-		Status: bkashV2Status(p.TransactionStatus), AmountMinor: parseMinor(p.Amount), Currency: orDefault(p.Currency, "BDT"),
+		Status: bkashV2Status(p.TransactionStatus), AmountMinor: ikit.TakaMinor(p.Amount), Currency: orDefault(p.Currency, "BDT"),
 		PayerPhone: orDefault(p.PayerAccount, p.PayerReference), TrxID: p.TrxID, RedirectURL: orDefault(p.BkashURL, p.BkashURLAlt),
-		CreatedAt: b.clk.Now(), Intent: strings.ToLower(strings.TrimSpace(p.Intent)), CapturedMinor: parseMinor(p.CapturedAmount),
-		AwaitingPayer: strings.EqualFold(strings.TrimSpace(p.VerificationStatus), "Incomplete"), MaxRefundableMinor: parseMinor(p.MaxRefundableAmount)}
+		CreatedAt: b.clk.Now(), Intent: strings.ToLower(strings.TrimSpace(p.Intent)), CapturedMinor: ikit.TakaMinor(p.CapturedAmount),
+		AwaitingPayer: strings.EqualFold(strings.TrimSpace(p.VerificationStatus), "Incomplete"), MaxRefundableMinor: ikit.TakaMinor(p.MaxRefundableAmount)}
 	if out.Status == StatusFailed {
 		out.FailureCode = orDefault(p.ExternalCode, "failed")
 	}
@@ -484,18 +458,11 @@ type v2Refund struct {
 // call takes no idempotency key (up to 10 refunds a payment): an answer lost after the call may have reached bKash is
 // ErrRefundOutcomeUnknown (BUG-1002); the payment kind then asks Refunds (Refund Status) before handing it to a person.
 func (b *bkashV2) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
-	p, err := b.Verify(ctx, req.PaymentID)
+	trxID, hdr, err := bkashRefundable(ctx, b, req.PaymentID)
 	if err != nil {
 		return Refund{}, err
 	}
-	if p.TrxID == "" {
-		return Refund{}, apperr.Unprocessable("payment_not_refundable", "bkash: payment has no transaction")
-	}
-	hdr, err := b.auth(ctx)
-	if err != nil {
-		return Refund{}, err
-	}
-	in := map[string]string{"paymentId": req.PaymentID, "trxId": p.TrxID, "refundAmount": amountString(req.AmountMinor),
+	in := map[string]string{"paymentId": req.PaymentID, "trxId": trxID, "refundAmount": amountString(req.AmountMinor),
 		"sku": orDefault(req.SKU, "advance"), "reason": orDefault(req.Reason, "refund")}
 	var out v2Refund
 	if err := b.post(ctx, bkV2Refund, hdr, in, &out); err != nil {
@@ -514,7 +481,7 @@ func (b *bkashV2) Refund(ctx context.Context, req RefundRequest) (Refund, error)
 	if strings.EqualFold(out.TransactionStatus, "Completed") {
 		st = StatusCompleted
 	}
-	amt := parseMinor(out.RefundAmount)
+	amt := ikit.TakaMinor(out.RefundAmount)
 	if amt == 0 {
 		amt = req.AmountMinor
 	}
@@ -544,7 +511,7 @@ func (b *bkashV2) Refunds(ctx context.Context, paymentID, trxID string) ([]Refun
 		if strings.EqualFold(r.TransactionStatus, "Completed") {
 			st = StatusCompleted
 		}
-		refunds = append(refunds, Refund{ID: r.RefundTrxID, PaymentID: paymentID, AmountMinor: parseMinor(r.RefundAmount), Status: st,
+		refunds = append(refunds, Refund{ID: r.RefundTrxID, PaymentID: paymentID, AmountMinor: ikit.TakaMinor(r.RefundAmount), Status: st,
 			At: parseBkashTime(r.CompletedTime)})
 	}
 	return refunds, nil
@@ -595,5 +562,5 @@ func (b *bkashV2) ParseWebhook(body []byte, _ http.Header) (WebhookEvent, error)
 		return WebhookEvent{}, apperr.BadRequest("invalid_payload", "paymentId is required")
 	}
 	return WebhookEvent{PaymentID: id, MerchantRef: in.Invoice, Status: bkashV2Status(in.TransactionStatus), TrxID: orDefault(in.TrxID, in.TrxIDAlt),
-		AmountMinor: parseMinor(in.Amount), Currency: orDefault(in.Currency, "BDT")}, nil
+		AmountMinor: ikit.TakaMinor(in.Amount), Currency: orDefault(in.Currency, "BDT")}, nil
 }

@@ -14,10 +14,12 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 type metrics struct {
@@ -58,11 +60,7 @@ func newService(d *module.Deps) *service {
 
 func (s *service) now() time.Time { return s.d.Clock.Now().UTC() }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 // --- ports (resolved at call time) -----------------------------------------------------------
 
@@ -481,19 +479,7 @@ func (s *service) persist(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev
 			}
 		}
 	}
-	rc := make([]reasonCode, len(a.Reasons))
-	for i, r := range a.Reasons {
-		rc[i] = reasonCode{Code: r.Code, Points: r.Points}
-	}
-	evt, err := events.New(tenantID, EvAssessmentCompleted, a.OrderID.String(), assessmentEvent{AssessmentID: a.ID, OrderID: a.OrderID,
-		ContactID: a.ContactID, ModelVersion: a.ModelVersion, Score: a.Score, Decision: a.Decision, DecisionBasis: a.DecisionBasis,
-		Probability: a.Probability, Confidence: a.Confidence, Reasons: rc, SettingsHash: a.SettingsHash, Trigger: a.Trigger,
-		AdvanceFeeMinor: a.AdvanceFeeMinor, Currency: a.Currency})
-	if err != nil {
-		return err
-	}
-	evt.OccurredAt = a.CreatedAt
-	if err := s.d.Bus.PublishTx(ctx, tx, evt); err != nil {
+	if err := s.publishAssessment(ctx, tx, tenantID, a); err != nil {
 		return err
 	}
 	inc(s.met.assessments, string(a.Decision), a.DecisionBasis)
@@ -566,12 +552,7 @@ func (s *service) Simulate(ctx context.Context, tenantID uuid.UUID, in contracts
 
 // LatestAssessment implements contracts.Risk.
 func (s *service) LatestAssessment(ctx context.Context, tenantID, orderID uuid.UUID) (contracts.Assessment, error) {
-	var a Assessment
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		a, err = s.st.latestAssessment(ctx, tx, orderID)
-		return err
-	})
+	a, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Assessment, error) { return s.st.latestAssessment(ctx, tx, orderID) })
 	if err != nil {
 		return contracts.Assessment{}, err
 	}

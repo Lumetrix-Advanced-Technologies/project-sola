@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/ops"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The retention schedule (kb/architecture/data-protection/retention-schedule.md, E16) names, row by row, the setting,
@@ -26,9 +27,7 @@ func readRepo(t *testing.T, rel string) string {
 	if os.IsNotExist(err) {
 		t.Skipf("%s not in this checkout", rel)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -164,9 +163,7 @@ func TestDataProtectionFolderIsIndexed(t *testing.T) {
 	const folder = "kb/architecture/data-protection"
 	readme := readRepo(t, folder+"/README.md")
 	entries, err := os.ReadDir(filepath.Join(repoRoot, filepath.FromSlash(folder)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	n := 0
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == "README.md" {

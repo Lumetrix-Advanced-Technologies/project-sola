@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestNATSJetStreamDelivery exercises the production path: outbox → relay →
@@ -31,9 +32,7 @@ func TestNATSJetStreamDelivery(t *testing.T) {
 	database := testkit.NewDB(t)
 	tenant := testkit.NewTenant(t, database)
 	nc, err := nats.Connect(url, nats.Timeout(5*time.Second))
-	if err != nil {
-		t.Fatalf("nats: %v", err)
-	}
+	must.NoErr(t, err, "nats")
 	defer nc.Close()
 	relay := events.NewRelay(database, clock.Real{}, testkit.Logger(), nil,
 		events.RelayOptions{NATS: nc, Poll: 50 * time.Millisecond, BackoffBase: 100 * time.Millisecond})
@@ -56,9 +55,7 @@ func TestNATSJetStreamDelivery(t *testing.T) {
 			got <- e
 			return nil
 		}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _ = relay.Run(ctx); close(done) }()
@@ -73,9 +70,7 @@ func TestNATSJetStreamDelivery(t *testing.T) {
 	evt := events.MustNew(tenant, typ, "probe", map[string]string{"hello": "jetstream"})
 	want = evt.ID
 	time.Sleep(300 * time.Millisecond) // let Run create the durable consumer (DeliverNew)
-	if err := database.InTenantTx(ctx, tenant, func(tx pgx.Tx) error { return bus.PublishTx(ctx, tx, evt) }); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, database.InTenantTx(ctx, tenant, func(tx pgx.Tx) error { return bus.PublishTx(ctx, tx, evt) }))
 	select {
 	case e := <-got:
 		if e.TenantID != tenant || e.Type != typ {

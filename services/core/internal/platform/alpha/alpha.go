@@ -394,24 +394,13 @@ func purgersOf(reg *module.Registry) []namedPurger {
 const flaggedSQL = `(coalesce(t.metadata->>'alpha', '') = 'true' OR t.plan IN ('alpha', 'demo'))`
 
 func listWorkspaces(ctx context.Context, d *module.Deps) ([]Workspace, error) {
-	var out []Workspace
-	err := d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT t.id, t.slug::text, t.name, t.plan, t.created_at, `+flaggedSQL+`
+	return db.PlatformRead(ctx, d.DB, func(tx pgx.Tx) ([]Workspace, error) {
+		return db.All(ctx, tx, func(row pgx.Row) (w Workspace, err error) {
+			err = row.Scan(&w.ID, &w.Slug, &w.Name, &w.Plan, &w.CreatedAt, &w.Flagged)
+			return w, err
+		}, `SELECT t.id, t.slug::text, t.name, t.plan, t.created_at, `+flaggedSQL+`
 			FROM platform.tenants t ORDER BY t.created_at, t.id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var w Workspace
-			if err := rows.Scan(&w.ID, &w.Slug, &w.Name, &w.Plan, &w.CreatedAt, &w.Flagged); err != nil {
-				return err
-			}
-			out = append(out, w)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // Flag marks workspaces (by slug) as alpha ones, so graduation purges them.

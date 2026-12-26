@@ -201,7 +201,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 func (m *Module) Health(ctx context.Context) module.Health {
 	h := module.Health{Status: module.HealthOK, Details: map[string]any{}}
 	if m.svc == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	h.Details["ledger_port"] = ports.Has[contracts.Ledger](m.deps.Ports)
 	h.Details["invoicing_port"] = ports.Has[contracts.Invoicing](m.deps.Ports)

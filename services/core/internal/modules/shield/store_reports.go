@@ -182,12 +182,7 @@ func (store) listReports(ctx context.Context, tx pgx.Tx, status string, now time
 		args = append(args, status)
 		q += fmt.Sprintf(" AND status = $%d", len(args))
 	}
-	if afterAt != nil {
-		args = append(args, *afterAt, afterID)
-		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, limit)
-	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	q, args = newestFirst(q, args, afterAt, afterID, limit)
 	return db.AllOrEmpty(ctx, tx, scanReport, q, args...)
 }
 

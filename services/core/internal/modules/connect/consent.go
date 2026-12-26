@@ -373,12 +373,9 @@ func (m *Module) consentRoutes(r chi.Router) {
 }
 
 func (m *Module) consentPending(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in ConsentInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	v, err := m.svc.Pending(r.Context(), tid, in.Confirm)
@@ -386,12 +383,9 @@ func (m *Module) consentPending(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) consentConfirm(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in ConsentInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	v, err := m.svc.Confirm(r.Context(), tid, in.Confirm, in.Code)
@@ -399,12 +393,9 @@ func (m *Module) consentConfirm(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) consentDecline(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in ConsentInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if err := m.svc.Decline(r.Context(), tid, in.Confirm); err != nil {

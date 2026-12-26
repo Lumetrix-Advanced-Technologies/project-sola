@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // R1: GET /ops/v1/jobs?limit=200 asked the platform queue for 201 rows, which
@@ -32,9 +33,8 @@ func TestReviewJobsPaginationAtMaxLimit(t *testing.T) {
 	tid := h.Tenant
 	enqueue := func(n int) {
 		for i := 0; i < n; i++ {
-			if _, err := h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: "probe.work", TenantID: &tid, RunAt: h.Clock.Now().Add(time.Hour)}); err != nil {
-				t.Fatal(err)
-			}
+			_, err := h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: "probe.work", TenantID: &tid, RunAt: h.Clock.Now().Add(time.Hour)})
+			must.NoErr(t, err)
 		}
 	}
 	enqueue(60)
@@ -106,9 +106,7 @@ func TestReviewTenantCompensationSurvivesCancellation(t *testing.T) {
 	err := h.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.tenants WHERE slug = 'orphan-shop'`).Scan(&n)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if n != 0 {
 		t.Fatal("a tenant whose owner could not be created must be removed again, even when the request was cancelled")
 	}
@@ -242,16 +240,12 @@ func TestReviewIncidentMetaIsPlatformOnly(t *testing.T) {
 	h.do(t, "POST", "/ops/v1/incidents", h.admin, map[string]any{"title": "Courier API down", "severity": "sev2", "tenant_id": h.Tenant}, http.StatusCreated)
 	ctx := context.Background()
 	var platform, tenant int
-	if err := h.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM ops.incident_meta`).Scan(&platform)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.DB.InTenantReadTx(ctx, h.Tenant, func(tx pgx.Tx) error {
+	}))
+	must.NoErr(t, h.DB.InTenantReadTx(ctx, h.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM ops.incident_meta`).Scan(&tenant)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if platform != 1 || tenant != 0 {
 		t.Fatalf("incident_meta rows: platform tx sees %d (want 1), tenant tx sees %d (want 0)", platform, tenant)
 	}
@@ -270,9 +264,7 @@ func TestReviewIncidentMetaIsPlatformOnly(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 }
 
 // R9: identity could be removed from maintenance_exempt_modules, after which
@@ -307,13 +299,10 @@ func TestReviewTenantJobReadsAreAudited(t *testing.T) {
 	tid := h.Tenant
 	jid, err := h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: "probe.work", TenantID: &tid, RunAt: h.Clock.Now().Add(time.Hour),
 		Payload: jobs.MustJSON(map[string]any{"order": "DT-1001"})})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// platform job (no tenant): no audit
-	if _, err := h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: "probe.work", RunAt: h.Clock.Now().Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: "probe.work", RunAt: h.Clock.Now().Add(time.Hour)})
+	must.NoErr(t, err)
 	h.do(t, "GET", "/ops/v1/jobs?kind=probe.work", h.admin, nil, http.StatusOK)
 	if n := len(h.auditRows(t, "ops.tenant_data.viewed")); n != 0 {
 		t.Fatalf("an unfiltered job list is not a single-tenant read: %d audits", n)
@@ -351,9 +340,7 @@ func TestReviewStaleOpsSettingFailsSafe(t *testing.T) {
 			ON CONFLICT ON CONSTRAINT module_settings_scope_uq DO UPDATE SET data = EXCLUDED.data`, layer)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	h.Deps.Settings.Invalidate("ops")
 	time.Sleep(1100 * time.Millisecond) // the guard caches ops settings for 1 s
 
@@ -380,24 +367,18 @@ func TestReviewStaleOpsSettingFailsSafe(t *testing.T) {
 func TestReviewTenantReadAuditNotSkippedAfterFailure(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, testkit.URL(h.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, `CREATE FUNCTION platform.review_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+	conn := testkit.OwnerConn(t, h.DB)
+	_, err := conn.Exec(ctx, `CREATE FUNCTION platform.review_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN RAISE EXCEPTION 'audit store unavailable'; END $$;
 		CREATE TRIGGER review_fail_audit BEFORE INSERT ON platform.audit_log FOR EACH ROW
-			WHEN (NEW.action = 'ops.tenant_data.viewed') EXECUTE FUNCTION platform.review_fail_audit()`); err != nil {
-		t.Fatal(err)
-	}
+			WHEN (NEW.action = 'ops.tenant_data.viewed') EXECUTE FUNCTION platform.review_fail_audit()`)
+	must.NoErr(t, err)
 	path := "/ops/v1/tenants/" + h.Tenant.String()
 	if rec := h.do(t, "GET", path, h.admin, nil, 0); rec.Code < 500 {
 		t.Fatalf("a tenant read whose audit failed must not be served: %d", rec.Code)
 	}
-	if _, err := conn.Exec(ctx, `DROP TRIGGER review_fail_audit ON platform.audit_log`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = conn.Exec(ctx, `DROP TRIGGER review_fail_audit ON platform.audit_log`)
+	must.NoErr(t, err)
 	h.do(t, "GET", path, h.admin, nil, http.StatusOK)
 	if n := len(h.auditRows(t, "ops.tenant_data.viewed")); n != 1 {
 		t.Fatalf("the retry was served with %d audit rows (want 1)", n)
@@ -415,9 +396,7 @@ func TestReviewConsumedEventsHonourTenantFilter(t *testing.T) {
 		err := h.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 			return h.Deps.Bus.PublishTx(ctx, tx, events.MustNew(tid, "probe.thing.happened", "thing", map[string]any{"fail": false}))
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	h.Drain(t)
 	all := decode[httpx.Page[ops.EventRecord]](t, h.do(t, "GET", "/ops/v1/modules/probe/events?kind=consumed", h.admin, nil, http.StatusOK))

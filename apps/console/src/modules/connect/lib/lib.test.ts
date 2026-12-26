@@ -96,7 +96,7 @@ describe('platforms: words and gates', () => {
   })
 
   it('reads a Shopify store the way the API does: name, myshopify.com address or admin link, never another host', () => {
-    // the cases of connect's TestShopifyShopForms (service.go shopifyShop), plus a few more
+    // the cases of connect's TestShopifyShopForms (connect_flow.go shopifyShop), plus a few more
     const good: Record<string, string> = {
       'my-store': 'my-store.myshopify.com',
       '  My-Store ': 'my-store.myshopify.com',

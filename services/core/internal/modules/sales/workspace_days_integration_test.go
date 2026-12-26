@@ -18,12 +18,7 @@ import (
 func TestOrderListDatesAreWorkspaceDays(t *testing.T) {
 	h := setup(t)
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, fakeWorkspace{country: "AU", currency: "AUD", timezone: "Australia/Sydney"})
-	tee := h.cat.add("AU-TEE", "Merino Tee", 4500, true)
-	h.cat.mu.Lock()
-	p := h.cat.products[tee.ID]
-	p.BasePrice = money.New(4500, "AUD")
-	h.cat.products[tee.ID] = p
-	h.cat.mu.Unlock()
+	tee := h.cat.addIn("AU-TEE", "Merino Tee", money.New(4500, "AUD"), true)
 	h.inv.stock(tee.ID, 20)
 	if _, err := time.LoadLocation("Australia/Sydney"); err != nil {
 		t.Skipf("no tz database: %v", err)

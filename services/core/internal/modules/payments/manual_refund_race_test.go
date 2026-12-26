@@ -2,8 +2,6 @@ package payments_test
 
 import (
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0547: a confirm and a cancel of the same pending manual refund race. Both read it pending; the one that loses
@@ -25,21 +24,7 @@ import (
 // TestSSLCommerzRefundWhoseAnswerWasLost).
 func pendingManualRefund(t *testing.T) (h *harness, tenant, attemptID, refundID uuid.UUID) {
 	t.Helper()
-	h, fake, bd := newSSLLiveHarness(t)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "sslcommerz"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tranID := payment.SSLCommerzTranID(a.ID)
-	fake.markPaid(tranID, "1250.00")
-	req := httptest.NewRequest(http.MethodPost, "/hooks/payments/sslcommerz", strings.NewReader(ipn(map[string]string{"tran_id": tranID,
-		"status": "VALID", "store_id": sslStoreID}, sslPasswd)))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	h.env.Handler.ServeHTTP(rec, req)
-	if g := h.attempt(t, bd, a.ID); rec.Code != 200 || g.Status != contracts.PaymentCaptured {
-		t.Fatalf("captured first: %d %+v", rec.Code, g.Attempt)
-	}
+	h, fake, bd, a := capturedSSL(t)
 	fake.loseReplies = 1
 	r, err := h.port.Refund(h.ctx, bd, a.ID, money.New(125000, "BDT"), "cancelled order")
 	if err != nil || r.Status != contracts.PaymentRefundPending {
@@ -73,12 +58,10 @@ func manualAudits(t *testing.T, h *harness, tenant uuid.UUID, action string) int
 
 func refundState(t *testing.T, h *harness, tenant, refundID uuid.UUID) (status, failure, provRef string) {
 	t.Helper()
-	if err := h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT status, coalesce(failure_code,''), coalesce(provider_refund_id,'') FROM payments.refunds WHERE id = $1`,
 			refundID).Scan(&status, &failure, &provRef)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	return
 }
 
@@ -89,10 +72,7 @@ func TestManualRefundConfirmThatLostToACancel(t *testing.T) {
 		testkit.Status(t, h.do(t, "POST", path+"/cancel", h.owner(t, bd), map[string]any{"reason": "nothing in the panel"}), 200)
 	})
 	rec := h.do(t, "POST", path+"/confirm", h.owner(t, bd), map[string]any{"external_ref": "59bd63fea5455"})
-	testkit.Status(t, rec, http.StatusConflict)
-	if code := testkit.ProblemCode(rec); code != "refund_not_manual_pending" {
-		t.Fatalf("code %q: %s", code, rec.Body.String())
-	}
+	testkit.Problem(t, rec, http.StatusConflict, "refund_not_manual_pending")
 	if status, failure, ref := refundState(t, h, bd, refundID); status != "failed" || failure != "manual_refund_cancelled" || ref != "" {
 		t.Fatalf("the cancel won: the refund stays cancelled without the losing confirm's reference: %s %s %q", status, failure, ref)
 	}
@@ -102,10 +82,7 @@ func TestManualRefundConfirmThatLostToACancel(t *testing.T) {
 	if n := manualAudits(t, h, bd, "payments.refund.manual_cancelled"); n != 1 {
 		t.Fatalf("the cancel is audited once: %d", n)
 	}
-	if g := h.attempt(t, bd, attemptID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 ||
-		len(h.events(t, bd, contracts.EventPaymentRefunded)) != 0 {
-		t.Fatalf("nothing was refunded: %+v", g.Attempt)
-	}
+	nothingRefunded(t, h, bd, attemptID)
 }
 
 func TestManualRefundCancelThatLostToAConfirm(t *testing.T) {
@@ -115,10 +92,7 @@ func TestManualRefundCancelThatLostToAConfirm(t *testing.T) {
 		testkit.Status(t, h.do(t, "POST", path+"/confirm", h.owner(t, bd), map[string]any{"external_ref": "59bd63fea5455"}), 200)
 	})
 	rec := h.do(t, "POST", path+"/cancel", h.owner(t, bd), map[string]any{"reason": "nothing in the panel"})
-	testkit.Status(t, rec, http.StatusConflict)
-	if code := testkit.ProblemCode(rec); code != "refund_not_manual_pending" {
-		t.Fatalf("code %q: %s", code, rec.Body.String())
-	}
+	testkit.Problem(t, rec, http.StatusConflict, "refund_not_manual_pending")
 	if status, _, ref := refundState(t, h, bd, refundID); status != "succeeded" || ref != "59bd63fea5455" {
 		t.Fatalf("the confirm won: %s %q", status, ref)
 	}
@@ -142,8 +116,7 @@ func TestManualRefundConfirmThatLostToAConfirm(t *testing.T) {
 		testkit.Status(t, h.do(t, "POST", path+"/confirm", h.owner(t, bd), map[string]any{"external_ref": "59bd63fea5455"}), 200)
 	})
 	rec := h.do(t, "POST", path+"/confirm", h.owner(t, bd), map[string]any{"external_ref": "59bd63fea5455"})
-	testkit.Status(t, rec, 200)
-	if body := testkit.JSON[map[string]any](t, rec); body["status"] != "succeeded" || body["external_ref"] != "59bd63fea5455" {
+	if body := testkit.StatusJSON[map[string]any](t, rec, 200); body["status"] != "succeeded" || body["external_ref"] != "59bd63fea5455" {
 		t.Fatalf("idempotent answer %v", body)
 	}
 	if n := manualAudits(t, h, bd, "payments.refund.manual_confirmed"); n != 1 {
@@ -160,10 +133,8 @@ func TestManualRefundConfirmThatLostToAConfirm(t *testing.T) {
 func pullSettlesRefund(t *testing.T, h *harness, tenant, attemptID uuid.UUID) func() {
 	return func() {
 		bdt := money.New(125000, "BDT")
-		if err := h.mod.ApplyRemoteForTest(h.ctx, tenant, attemptID, payment.Attempt{Provider: payment.NameSSLCommerz,
-			Status: payment.StatusRefunded, Amount: bdt, AmountCaptured: bdt, AmountRefunded: bdt}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.mod.ApplyRemoteForTest(h.ctx, tenant, attemptID, payment.Attempt{Provider: payment.NameSSLCommerz,
+			Status: payment.StatusRefunded, Amount: bdt, AmountCaptured: bdt, AmountRefunded: bdt}))
 	}
 }
 
@@ -175,8 +146,7 @@ func TestManualRefundConfirmThatLostToAPull(t *testing.T) {
 	h, bd, attemptID, refundID := pendingManualRefund(t)
 	raceOnce(t, h, refundID, pullSettlesRefund(t, h, bd, attemptID))
 	rec := h.do(t, "POST", "/v1/payments/refunds/"+refundID.String()+"/confirm", h.owner(t, bd), map[string]any{"external_ref": "59bd63fea5455"})
-	testkit.Status(t, rec, 200)
-	if body := testkit.JSON[map[string]any](t, rec); body["status"] != "succeeded" || body["external_ref"] != nil || body["provider_refund_id"] != nil {
+	if body := testkit.StatusJSON[map[string]any](t, rec, 200); body["status"] != "succeeded" || body["external_ref"] != nil || body["provider_refund_id"] != nil {
 		t.Fatalf("the refund as the pull left it: %v", body)
 	}
 	if status, _, ref := refundState(t, h, bd, refundID); status != "succeeded" || ref != "" {
@@ -196,10 +166,7 @@ func TestManualRefundCancelThatLostToAPull(t *testing.T) {
 	h, bd, attemptID, refundID := pendingManualRefund(t)
 	raceOnce(t, h, refundID, pullSettlesRefund(t, h, bd, attemptID))
 	rec := h.do(t, "POST", "/v1/payments/refunds/"+refundID.String()+"/cancel", h.owner(t, bd), map[string]any{"reason": "nothing in the panel"})
-	testkit.Status(t, rec, http.StatusConflict)
-	if code := testkit.ProblemCode(rec); code != "refund_not_manual_pending" {
-		t.Fatalf("code %q: %s", code, rec.Body.String())
-	}
+	testkit.Problem(t, rec, http.StatusConflict, "refund_not_manual_pending")
 	if status, failure, _ := refundState(t, h, bd, refundID); status != "succeeded" || failure != "" {
 		t.Fatalf("the pull won: %s %s", status, failure)
 	}

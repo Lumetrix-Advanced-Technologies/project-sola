@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The Bangladesh card contingency, subscription side (D-585 / D-586; contingency.go): dormant by default; while
@@ -29,10 +30,9 @@ const bdBIN = "000123456-0101"
 func (h *harness) plansOf(tid uuid.UUID) []PlanView {
 	h.t.Helper()
 	rec := h.do("GET", "/v1/billing/plans", h.token(tid), nil)
-	testkit.Status(h.t, rec, 200)
-	return testkit.JSON[struct {
+	return testkit.StatusJSON[struct {
 		Data []PlanView `json:"data"`
-	}](h.t, rec).Data
+	}](h.t, rec, 200).Data
 }
 
 func planCode(ps []PlanView, code string) PlanView {
@@ -54,11 +54,9 @@ func (h *harness) bdBusiness(tid uuid.UUID) {
 func (h *harness) auditCount(action string) int {
 	h.t.Helper()
 	n := 0
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT count(*) FROM platform.audit_log WHERE action = $1`, action).Scan(&n)
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return n
 }
 
@@ -87,13 +85,9 @@ func holderRow(rep contracts.RevenueReport, holder, cur string) contracts.Revenu
 func (h *harness) revenueBetween(from, to time.Time) contracts.RevenueReport {
 	h.t.Helper()
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	rep, err := b.Revenue(h.ctx, contracts.RevenueQuery{From: from, To: to})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return rep
 }
 
@@ -149,9 +143,8 @@ func TestCardContingencyIsDormantByDefault(t *testing.T) {
 	if s.Contingency != "" || s.Currency != "AUD" || s.Rail != countrypack.RailStripe {
 		t.Fatalf("AU subscription %+v", s)
 	}
-	if _, err := h.sim(payment.NameStripe).Renew(h.ctx, s.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.sim(payment.NameStripe).Renew(h.ctx, s.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	inv := h.invoices(au)[0]
 	if inv.Tax.Code != "GST10" || inv.Tax.Rule != ruleDomestic || slices.Contains(inv.Tax.Warnings, contingencyTaxWarning) {
 		t.Fatalf("AU invoice tax %+v", inv.Tax)
@@ -218,8 +211,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	}
 
 	rec = h.cardCheckout(bd, "growth")
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice != nil {
 		t.Fatalf("card checkout %+v", res)
 	}
@@ -256,9 +248,8 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	// Stripe renews: the invoice is Lumetrix's, on the international sequence, a GST-free export to a Bangladeshi business
 	h.env.Clock.Set(trialEnd)
 	stripeSim := h.sim(payment.NameStripe)
-	if _, err := stripeSim.Renew(h.ctx, s.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err := stripeSim.Renew(h.ctx, s.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	invs := h.invoices(bd)
 	if len(invs) != 1 {
 		t.Fatalf("invoices %+v", invs)
@@ -302,15 +293,13 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	}
 
 	// dunning is unchanged: a failed renewal → past_due; the provider's retry → active
-	if _, err := stripeSim.Renew(h.ctx, s.ProviderSubscriptionID, payment.RenewFailed); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripeSim.Renew(h.ctx, s.ProviderSubscriptionID, payment.RenewFailed)
+	must.NoErr(t, err)
 	if st := h.sub(bd); st.Status != StatusPastDue || st.PastDueSince == nil {
 		t.Fatalf("after a failed renewal %+v", st)
 	}
-	if _, err := stripeSim.Renew(h.ctx, s.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stripeSim.Renew(h.ctx, s.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if st := h.sub(bd); st.Status != StatusActive {
 		t.Fatalf("after recovery %+v", st)
 	}
@@ -394,8 +383,7 @@ func TestCardContingencySupersedesAnOverdueBDTInvoice(t *testing.T) {
 
 	h.setFlag(nil, FlagBDCardContingency, true)
 	rec = h.cardCheckout(bd, "growth")
-	testkit.Status(t, rec, 200)
-	ss := h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	ss := h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove)
 	if ss.TrialDays != 0 {
 		t.Fatalf("an overdue period is not a trial: %d", ss.TrialDays)
 	}
@@ -455,8 +443,7 @@ func TestCardContingencyPaidUpPeriodRunsOutFirst(t *testing.T) {
 	end := h.sub(bd).CurrentPeriodEnd
 	h.setFlag(&bd, FlagBDCardContingency, true)
 	rec := h.cardCheckout(bd, "growth")
-	testkit.Status(t, rec, 200)
-	ss := h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	ss := h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove)
 	if want := remainingDays(h.env.Clock.Now(), end); ss.TrialDays != want || want < 28 {
 		t.Fatalf("trial %d, want %d", ss.TrialDays, want)
 	}
@@ -501,9 +488,7 @@ func TestCardContingencyLiveModeNeedsCounselClearance(t *testing.T) {
 	h.setFlag(nil, FlagLiveMode, true)
 	h.setFlag(nil, FlagBDCardContingency, true)
 	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	gate, ok := b.(interface {
 		CardContingencyGate(context.Context) (bool, bool, string, error)
 	})
@@ -545,11 +530,9 @@ func TestCardContingencyLiveModeNeedsCounselClearance(t *testing.T) {
 	}
 	testkit.Status(t, h.cardCheckout(bd, "growth"), 200)
 	var after []byte
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT after FROM platform.audit_log WHERE action = 'billing.card_contingency.checkout'`).Scan(&after)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if !strings.Contains(string(after), "counsel_warning") || !strings.Contains(string(after), `"live": true`) && !strings.Contains(string(after), `"live":true`) {
 		t.Fatalf("audit %s", after)
 	}
@@ -599,9 +582,7 @@ func TestCardContingencyFirstInvoiceBeforeSubscriptionEvents(t *testing.T) {
 		t.Fatalf("first invoice %+v", invs)
 	}
 	for _, id := range order { // the late subscription events change nothing; the invoice replay is a duplicate
-		if err := sim.Redeliver(h.ctx, id); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, sim.Redeliver(h.ctx, id))
 	}
 	if len(h.invoices(bd)) != 1 || h.sub(bd).ProviderSubscriptionID != s.ProviderSubscriptionID {
 		t.Fatal("redelivery changed the picture")

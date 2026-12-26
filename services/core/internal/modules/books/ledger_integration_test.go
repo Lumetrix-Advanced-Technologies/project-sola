@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // post posts a simple two-line manual entry through the service.
@@ -32,9 +33,8 @@ func (e *testEnv) post(t *testing.T, date Date, debit, credit string, minor int6
 
 func (e *testEnv) setSettings(t *testing.T, values map[string]any) {
 	t.Helper()
-	if _, err := e.Deps.Settings.Set(e.ctx, &e.Tenant, ModuleID, values, "test"); err != nil {
-		t.Fatalf("settings: %v", err)
-	}
+	_, err := e.Deps.Settings.Set(e.ctx, &e.Tenant, ModuleID, values, "test")
+	must.NoErr(t, err, "settings")
 }
 
 func TestBalanceTriggerRejectsUnbalancedEntryAtCommit(t *testing.T) {
@@ -134,8 +134,7 @@ func TestPeriodLock(t *testing.T) {
 	rec := e.Do(t, "POST", "/v1/books/fiscal-periods/lock", e.Token(t, "sales"), map[string]any{"through_date": "2026-08-31"})
 	testkit.Status(t, rec, http.StatusForbidden)
 	rec = e.Do(t, "POST", "/v1/books/fiscal-periods/lock", tok, map[string]any{"through_date": "2026-08-31"})
-	testkit.Status(t, rec, http.StatusOK)
-	lr := testkit.JSON[LockResult](t, rec)
+	lr := testkit.StatusJSON[LockResult](t, rec, http.StatusOK)
 	names := map[string]bool{}
 	for _, p := range lr.LockedPeriods {
 		names[p.Name] = true
@@ -182,9 +181,7 @@ func TestPeriodLock(t *testing.T) {
 	in := contracts.JournalEntryInput{Date: time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC), Memo: "ad spend accrual", SourceModule: "pulse",
 		SourceRef: "late:1", Currency: "BDT", Lines: []contracts.JournalLine{{AccountCode: "6210", Debit: bdt(700)}, {AccountCode: "2420", Credit: bdt(700)}}}
 	id, err := ledger.Post(e.ctx, e.Tenant, in)
-	if err != nil {
-		t.Fatalf("automated late posting: %v", err)
-	}
+	must.NoErr(t, err, "automated late posting")
 	moved, _ := e.s.GetEntry(e.ctx, e.Tenant, id)
 	if moved.Date.String() != "2026-09-01" || !strings.Contains(moved.Memo, "moved from locked 2026-08-20") {
 		t.Fatalf("late posting not moved: %s %q", moved.Date, moved.Memo)
@@ -212,9 +209,7 @@ func TestPeriodLock(t *testing.T) {
 	testkit.Status(t, rec, http.StatusOK)
 	e.post(t, NewDate(2026, 8, 20), "6900", "1101", 500)
 	ps, err := e.s.Periods(e.ctx, e.Tenant, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	for _, p := range ps {
 		if p.Name == "2026-07" && !p.Locked {
 			t.Error("July should stay locked")
@@ -237,8 +232,7 @@ func TestManualEntryAndReversalOverHTTP(t *testing.T) {
 	rec := e.Do(t, "POST", "/v1/books/entries", e.Token(t, "viewer"), body)
 	testkit.Status(t, rec, http.StatusForbidden)
 	rec = e.Do(t, "POST", "/v1/books/entries", tok, body, "Idempotency-Key", "rent-nov")
-	testkit.Status(t, rec, http.StatusCreated)
-	ent := testkit.JSON[Entry](t, rec)
+	ent := testkit.StatusJSON[Entry](t, rec, http.StatusCreated)
 	if ent.Number != "BNK/2026/000001" || ent.State != "posted" || ent.TotalMinor != 6_500_000 || len(ent.Lines) != 2 {
 		t.Fatalf("entry %+v", ent)
 	}
@@ -251,8 +245,7 @@ func TestManualEntryAndReversalOverHTTP(t *testing.T) {
 
 	// reverse: mirror entry, original flipped to reversed
 	rec = e.Do(t, "POST", "/v1/books/entries/"+ent.ID.String()+"/reverse", tok, map[string]any{"reason": "wrong month"})
-	testkit.Status(t, rec, http.StatusCreated)
-	rev := testkit.JSON[Entry](t, rec)
+	rev := testkit.StatusJSON[Entry](t, rec, http.StatusCreated)
 	if rev.ReversalOf == nil || *rev.ReversalOf != ent.ID || rev.TotalMinor != ent.TotalMinor || rev.Date.String() != "2026-11-10" {
 		t.Fatalf("reversal %+v", rev)
 	}
@@ -262,8 +255,7 @@ func TestManualEntryAndReversalOverHTTP(t *testing.T) {
 		}
 	}
 	rec = e.Do(t, "GET", "/v1/books/entries/"+ent.ID.String(), e.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if got := testkit.JSON[Entry](t, rec); got.State != "reversed" || got.ReversedBy == nil || *got.ReversedBy != rev.ID {
+	if got := testkit.StatusJSON[Entry](t, rec, http.StatusOK); got.State != "reversed" || got.ReversedBy == nil || *got.ReversedBy != rev.ID {
 		t.Fatalf("original after reversal %+v", got)
 	}
 	rec = e.Do(t, "POST", "/v1/books/entries/"+ent.ID.String()+"/reverse", tok, nil)
@@ -284,19 +276,17 @@ func TestManualEntryAndReversalOverHTTP(t *testing.T) {
 
 	// listing with filters
 	rec = e.Do(t, "GET", "/v1/books/entries?journal=bnk&limit=1", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	page := testkit.JSON[struct {
+	page := testkit.StatusJSON[struct {
 		Data       []Entry `json:"data"`
 		NextCursor *string `json:"next_cursor"`
-	}](t, rec)
+	}](t, rec, http.StatusOK)
 	if len(page.Data) != 1 || page.NextCursor == nil {
 		t.Fatalf("page %+v", page)
 	}
 	rec = e.Do(t, "GET", "/v1/books/entries?journal=bnk&limit=1&cursor="+*page.NextCursor, tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if p2 := testkit.JSON[struct {
+	if p2 := testkit.StatusJSON[struct {
 		Data []Entry `json:"data"`
-	}](t, rec); len(p2.Data) != 1 || p2.Data[0].ID == page.Data[0].ID {
+	}](t, rec, http.StatusOK); len(p2.Data) != 1 || p2.Data[0].ID == page.Data[0].ID {
 		t.Fatalf("second page %+v", p2)
 	}
 	e.assertBooksSound(t)
@@ -309,9 +299,7 @@ func TestLedgerPort(t *testing.T) {
 	in := contracts.JournalEntryInput{Date: e.s.now(), Memo: "Meta ads top-up", SourceModule: "pulse", SourceRef: "meta:topup:1", Currency: "BDT",
 		Lines: []contracts.JournalLine{{AccountCode: "6210", Debit: bdt(250_000)}, {AccountCode: "1110", Credit: bdt(250_000)}}}
 	id1, err := ledger.Post(e.ctx, e.Tenant, in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	id2, err := ledger.Post(e.ctx, e.Tenant, in)
 	if err != nil || id2 != id1 {
 		t.Fatalf("Post not idempotent: %s vs %s (%v)", id1, id2, err)
@@ -361,9 +349,7 @@ func TestLedgerPort(t *testing.T) {
 
 	// reversal through the port: idempotent
 	r1, err := ledger.ReverseEntry(e.ctx, e.Tenant, id1, "duplicate top-up")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	r2, err := ledger.ReverseEntry(e.ctx, e.Tenant, id1, "again")
 	if err != nil || r2 != r1 {
 		t.Fatalf("ReverseEntry not idempotent: %s %s %v", r1, r2, err)
@@ -404,9 +390,7 @@ func TestActions(t *testing.T) {
 		return e.m.RunAction(e.ctx, module.ActionCall{Key: key, TenantID: &tid, Input: []byte(input)})
 	}
 	res, err := call(ActionProvision, `{"company_name":"Dhaka Threads Ltd."}`)
-	if err != nil {
-		t.Fatalf("provision: %v", err)
-	}
+	must.NoErr(t, err, "provision")
 	if pr := res.(ProvisionResult); pr.Accounts < 35 || pr.Taxes != 9 || pr.Journals != 7 || pr.CompanyID == uuid.Nil {
 		t.Fatalf("provision result %+v", pr)
 	}
@@ -418,9 +402,7 @@ func TestActions(t *testing.T) {
 	}
 	e.post(t, NewDate(2026, 9, 10), "1101", "3100", 1000)
 	res, err = call(ActionVerifyIntegrity, `{}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rep := res.(IntegrityReport); !rep.OK || rep.Entries != 1 || rep.DebitMinor != 1000 || !rep.TrialBalanced {
 		t.Fatalf("integrity %+v", rep)
 	}
@@ -466,8 +448,7 @@ func TestTenantIsolation(t *testing.T) {
 	rec := e.Do(t, "GET", "/v1/books/entries/"+ent.ID.String(), tok, nil)
 	testkit.Status(t, rec, http.StatusNotFound)
 	rec = e.Do(t, "GET", "/v1/books/reports/trial-balance", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if tb := testkit.JSON[TrialBalance](t, rec); tb.Totals.DebitMinor != 0 {
+	if tb := testkit.StatusJSON[TrialBalance](t, rec, http.StatusOK); tb.Totals.DebitMinor != 0 {
 		t.Fatalf("other tenant sees ledger totals %d", tb.Totals.DebitMinor)
 	}
 }

@@ -47,8 +47,7 @@ func TestBranchScopedPulseIsolation(t *testing.T) {
 		BranchID uuid.UUID `json:"branch_id"`
 	}
 	rec := h.env.Do(t, "GET", "/v1/pulse/orders?"+rng, manager, nil)
-	testkit.Status(t, rec, 200)
-	rows := testkit.JSON[struct{ Data []row }](t, rec)
+	rows := testkit.StatusJSON[struct{ Data []row }](t, rec, 200)
 	if len(rows.Data) != 1 || rows.Data[0].OrderID != a.ID || rows.Data[0].BranchID != ctg {
 		t.Fatalf("manager sees orders %+v", rows.Data)
 	}
@@ -65,8 +64,7 @@ func TestBranchScopedPulseIsolation(t *testing.T) {
 		} `json:"totals"`
 	}
 	rec = h.env.Do(t, "GET", "/v1/pulse/overview?"+rng, manager, nil)
-	testkit.Status(t, rec, 200)
-	ov := testkit.JSON[branchOverview](t, rec)
+	ov := testkit.StatusJSON[branchOverview](t, rec, 200)
 	if ov.BranchID == nil || *ov.BranchID != ctg || ov.Totals.Orders != 1 || ov.Totals.GMVMinor != 120000 {
 		t.Fatalf("manager's unasked overview = %+v", ov)
 	}
@@ -82,8 +80,7 @@ func TestBranchScopedPulseIsolation(t *testing.T) {
 		t.Fatalf("two-branch overview of CTG: %d", c)
 	}
 	rec = h.env.Do(t, "GET", "/v1/pulse/orders?"+rng, two, nil)
-	testkit.Status(t, rec, 200)
-	if n := len(testkit.JSON[struct{ Data []row }](t, rec).Data); n != 1 {
+	if n := len(testkit.StatusJSON[struct{ Data []row }](t, rec, 200).Data); n != 1 {
 		t.Fatalf("two-branch orders = %d, want CTG's 1", n)
 	}
 	// the owner still sees both

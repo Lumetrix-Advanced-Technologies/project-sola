@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"math/big"
 	"net/http"
@@ -147,9 +148,7 @@ func E2E(t *testing.T) *Env {
 	if envSkip != "" {
 		t.Skip(envSkip)
 	}
-	if envErr != nil {
-		t.Fatalf("e2e environment: %v", envErr)
-	}
+	must.NoErr(t, envErr, "e2e environment")
 	return envVal
 }
 
@@ -491,9 +490,7 @@ func E164(local string) string { return "+88" + local }
 func (e *Env) SignedHook(t *testing.T, path string, body any) *Res {
 	t.Helper()
 	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	m := hmac.New(sha256.New, []byte(e.Cfg.HookSecret))
 	m.Write(raw)
 	return e.Public.Do(t, http.MethodPost, path, raw, Header("X-Owletly-Signature", "sha256="+hex.EncodeToString(m.Sum(nil))))

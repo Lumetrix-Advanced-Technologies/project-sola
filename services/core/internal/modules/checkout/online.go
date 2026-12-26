@@ -40,7 +40,6 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
-	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -470,20 +469,6 @@ func orDefault(s, d string) string {
 		return d
 	}
 	return s
-}
-
-// savepoint runs fn inside a SAVEPOINT of tx: on error the savepoint is rolled back (the transaction stays usable)
-// and fn's error returned.
-func savepoint(ctx context.Context, tx pgx.Tx, fn func() error) error {
-	sp, err := db.Unwrap(tx).Begin(ctx)
-	if err != nil {
-		return err
-	}
-	if ferr := fn(); ferr != nil {
-		_ = sp.Rollback(ctx)
-		return ferr
-	}
-	return sp.Commit(ctx)
 }
 
 // onlineFor reads the online payment of an order.

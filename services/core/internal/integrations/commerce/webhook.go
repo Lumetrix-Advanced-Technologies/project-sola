@@ -4,10 +4,10 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Webhook signature helpers for adapters. Every helper compares in constant time (hmac.Equal) over the RAW body;
@@ -44,8 +44,7 @@ func VerifyHMACBase64(body []byte, sig string, secrets ...string) bool {
 // SignTimestamped returns "t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>" (the X-Owletly-Signature scheme
 // the simulator uses, same as Stripe-Signature).
 func SignTimestamped(secret string, t time.Time, body []byte) string {
-	ts := strconv.FormatInt(t.Unix(), 10)
-	return "t=" + ts + ",v1=" + hex.EncodeToString(mac(secret, []byte(ts), []byte{'.'}, body))
+	return ikit.SignTimestamped(secret, t, body)
 }
 
 // VerifyTimestamped checks a SignTimestamped header against body and the replay window (tolerance ≤ 0 =
@@ -54,46 +53,11 @@ func VerifyTimestamped(header string, body []byte, secrets []string, tolerance t
 	if tolerance <= 0 {
 		tolerance = DefaultTolerance
 	}
-	var ts string
-	var sigs [][]byte
-	for _, part := range strings.Split(header, ",") {
-		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		switch k {
-		case "t":
-			if ts != "" {
-				return time.Time{}, ErrInvalidSignature
-			}
-			ts = v
-		case "v1":
-			if b, err := hex.DecodeString(v); err == nil && len(b) == sha256.Size {
-				sigs = append(sigs, b)
-			}
-		}
-	}
-	unix, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || unix <= 0 || len(sigs) == 0 {
+	at, valid, fresh := ikit.CheckTimestamped(header, body, secrets, tolerance, now)
+	switch {
+	case !valid:
 		return time.Time{}, ErrInvalidSignature
-	}
-	matched := false
-	for _, s := range secrets {
-		if s == "" {
-			continue
-		}
-		want := mac(s, []byte(ts), []byte{'.'}, body)
-		for _, got := range sigs {
-			if hmac.Equal(got, want) {
-				matched = true
-			}
-		}
-	}
-	if !matched {
-		return time.Time{}, ErrInvalidSignature
-	}
-	at := time.Unix(unix, 0).UTC()
-	if d := now.Sub(at); d > tolerance || d < -tolerance {
+	case !fresh:
 		return at, ErrSignatureExpired
 	}
 	return at, nil

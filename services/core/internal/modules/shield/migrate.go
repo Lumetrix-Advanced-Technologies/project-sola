@@ -43,23 +43,12 @@ type legacyTenant struct {
 }
 
 func legacyWalletTenants(ctx context.Context, database *db.DB) ([]legacyTenant, error) {
-	var out []legacyTenant
-	err := database.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id, open_count, paid_count FROM shield.legacy_wallet_advances() ORDER BY tenant_id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var t legacyTenant
-			if err := rows.Scan(&t.TenantID, &t.Open, &t.Paid); err != nil {
-				return err
-			}
-			out = append(out, t)
-		}
-		return rows.Err()
+	return db.TenantRead(ctx, database, routingScope, func(tx pgx.Tx) ([]legacyTenant, error) {
+		return db.All(ctx, tx, func(row pgx.Row) (t legacyTenant, err error) {
+			err = row.Scan(&t.TenantID, &t.Open, &t.Paid)
+			return t, err
+		}, `SELECT tenant_id, open_count, paid_count FROM shield.legacy_wallet_advances() ORDER BY tenant_id`)
 	})
-	return out, err
 }
 
 func legacyWalletCounts(ctx context.Context, database *db.DB) (LegacyWalletCounts, error) {
@@ -137,20 +126,10 @@ func (s *service) migrateTenant(ctx context.Context, tenantID uuid.UUID, dryRun 
 	tm := TenantMigration{TenantID: tenantID, Items: []MigrationItem{}}
 	var legacy []AdvancePayment
 	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+advanceCols+` FROM shield.advance_payments WHERE rail='wallet'
+		var err error
+		legacy, err = db.All(ctx, tx, scanAdvance, `SELECT `+advanceCols+` FROM shield.advance_payments WHERE rail='wallet'
 			AND status IN ('initiated','paid','refunded') ORDER BY created_at, id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			p, err := scanAdvance(rows)
-			if err != nil {
-				return err
-			}
-			legacy = append(legacy, p)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		return tm, err
 	}
@@ -229,11 +208,7 @@ func (s *service) moveOne(ctx context.Context, tenantID uuid.UUID, adv AdvancePa
 		return
 	}
 	var newID uuid.UUID
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, adv.ID, true)
-		if err != nil {
-			return err
-		}
+	err = s.inLockedAdvance(ctx, tenantID, adv.ID, func(tx pgx.Tx, cur AdvancePayment) error {
 		v, err := s.st.verificationByID(ctx, tx, cur.VerificationID, true)
 		if err != nil {
 			return err

@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0490 (review): the international checkout through the REAL modules (identity, books, stock, crm, sales,
@@ -31,29 +32,16 @@ import (
 func TestInternationalCheckoutThroughTheRealModules(t *testing.T) {
 	ctx := context.Background()
 	env := testkit.New(t, identity.New(), books.New(), stock.New(), crm.New(), sales.New(), checkout.New())
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Harbour Tees Pty Ltd",
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Harbour Tees Pty Ltd",
 		"slug": "harbour-tees", "email": "owner@harbourtees.test", "password": "long-enough-pass", "name": "Owner", "country": "AU"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	tid, owner := sess.Tenant.ID, sess.AccessToken
 	call := func(method, path, token string, body any, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		rec := env.Do(t, method, path, token, body)
-		if rec.Code != want {
-			t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, want, rec.Body.String())
-		}
-		return rec
+		return env.Expect(t, method, path, token, body, want)
 	}
 
 	// a stocked product (in the workspace's currency: AUD) and the merchant's own shipping
-	if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	prod := testkit.JSON[struct {
 		ID       uuid.UUID `json:"id"`
 		Currency string    `json:"currency"`
@@ -82,9 +70,7 @@ func TestInternationalCheckoutThroughTheRealModules(t *testing.T) {
 		t.Helper()
 		_, tok, err := ports.MustGet[contracts.Links](env.Deps.Ports).IssueOrderLink(ctx, tid, contracts.LinkInput{Purpose: contracts.LinkCheckout,
 			Channel: contracts.ChannelMessenger, Cart: []contracts.CartLine{{ProductID: prod.ID, Qty: qty.Int(n)}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return tok
 	}
 	orders := ports.MustGet[contracts.Orders](env.Deps.Ports)
@@ -97,9 +83,7 @@ func TestInternationalCheckoutThroughTheRealModules(t *testing.T) {
 			t.Fatalf("order %s: %v", res.OrderNumber, err)
 		}
 		o, err := orders.GetOrder(ctx, tid, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return o
 	}
 

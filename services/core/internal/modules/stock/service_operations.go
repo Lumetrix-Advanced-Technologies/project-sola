@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -99,12 +100,7 @@ func (s *service) ListOperations(ctx context.Context, tenantID uuid.UUID, f Oper
 }
 
 func (s *service) GetOperation(ctx context.Context, tenantID, id uuid.UUID) (Operation, error) {
-	var out Operation
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.getOperation(ctx, tx, id, false)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Operation, error) { return s.st.getOperation(ctx, tx, id, false) })
 	if err != nil {
 		return out, err
 	}

@@ -13,6 +13,8 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // shield.network_erase_phone (E7): every network row of one phone goes, by number or by pseudonym, with the request
@@ -30,7 +32,7 @@ func TestNetworkErasePhone(t *testing.T) {
 	now := time.Now()
 	write := func(phone, contributor string, orders int, outcome bool) {
 		t.Helper()
-		if err := h.env.DB.InTenantTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
 			for i := 0; i < orders; i++ {
 				var ok bool
 				if err := tx.QueryRow(h.ctx, `SELECT shield.net_record_order($1, $2, $3, 1::smallint, $4, $5)`,
@@ -44,9 +46,7 @@ func TestNetworkErasePhone(t *testing.T) {
 					uuid.New(), "order:"+uuid.NewString(), phone, contributor, now).Scan(&ok)
 			}
 			return nil
-		}); err != nil {
-			t.Fatalf("network fixture: %v", err)
-		}
+		}), "network fixture")
 	}
 	write(erased, "contrib-a", 2, true)
 	write(erased, "contrib-b", 1, false)
@@ -89,24 +89,7 @@ func TestNetworkErasePhone(t *testing.T) {
 		t.Fatalf("alias: %+v %v", res, err)
 	}
 	// audited with the reference and a prefix of the pseudonym, never the number
-	var rows []string
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		r, err := tx.Query(h.ctx, `SELECT resource_id || ' ' || after::text FROM platform.audit_log WHERE action = 'shield.network.phone_erased' ORDER BY at`)
-		if err != nil {
-			return err
-		}
-		defer r.Close()
-		for r.Next() {
-			var s string
-			if err := r.Scan(&s); err != nil {
-				return err
-			}
-			rows = append(rows, s)
-		}
-		return r.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	rows := testkit.PlatformColumn[string](t, h.env.DB, `SELECT resource_id || ' ' || after::text FROM platform.audit_log WHERE action = 'shield.network.phone_erased' ORDER BY at`)
 	if len(rows) != 4 || !strings.HasPrefix(rows[0], erased[:12]) || !strings.Contains(rows[0], "PRIV-3: request of 2026-12-20") || !strings.Contains(rows[0], `"deleted_rows": 4`) && !strings.Contains(rows[0], `"deleted_rows":4`) {
 		t.Fatalf("audit rows %v", rows)
 	}

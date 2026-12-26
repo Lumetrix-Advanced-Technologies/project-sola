@@ -5,7 +5,7 @@ import { Ban, CircleCheck, CircleX, ExternalLink, MessagesSquare } from 'lucide-
 import { checkout, checkoutKeys, type CheckoutLink, type CheckoutLinkDetail } from '@owletly/sdk/modules/checkout'
 import { stock, stockKeys } from '@owletly/sdk/modules/stock'
 import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Drawer, EmptyState, Field, Input, KeyValue, Money, Skeleton, Tooltip, useToast } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Drawer, EmptyState, KeyValue, Money, Skeleton, TextField, Tooltip, useToast } from '@owletly/ui'
 import { ContactName } from '../../closer/components/ContactName'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 import { PERM, usePermissions } from '../../closer/lib/permissions'
@@ -247,9 +247,7 @@ export function LinkDrawer({ id, onClose }: { id: string | null; onClose: () => 
         cancelLabel="Keep it"
         onConfirm={() => revoke.mutateAsync(reason.trim()).then(() => setReason(''))}
       >
-        <Field label="Reason" help="Optional. Shown in the link history.">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Posted in a public comment by mistake" maxLength={200} />
-        </Field>
+        <TextField label="Reason" help="Optional. Shown in the link history." value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Posted in a public comment by mistake" maxLength={200} />
       </ConfirmDialog>
     </Drawer>
   )

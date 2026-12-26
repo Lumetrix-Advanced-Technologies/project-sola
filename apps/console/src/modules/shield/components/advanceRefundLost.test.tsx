@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AdvancePayment } from '@owletly/sdk/modules/shield'
 import type { AttemptDetail } from '@owletly/sdk/modules/payments'
-import { fakeApi, renderAt } from '../../payments/test/harness'
+import { fakeApi, renderAt } from '../../../test/harness'
 import { AdvanceCard } from './Panels'
 
 // BUG-1002: a bKash refund whose answer was lost is handed to the merchant as a pending manual refund. bKash may

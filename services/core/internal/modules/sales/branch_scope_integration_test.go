@@ -12,18 +12,38 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
+// ctgWorkspace is a sales harness whose workspace has MAIN (its default branch) and CTG, each with a warehouse of its
+// own, with a branch-scoped token's checks: do answers the status of a /v1/sales request, forbidden fails the test
+// unless it is 403 branch_forbidden.
+func ctgWorkspace(t *testing.T) (h *harness, def uuid.UUID, ctg contracts.Branch, do func(method, path, tok string, body any) int,
+	forbidden func(method, path, tok string, body any)) {
+	t.Helper()
+	h = setup(t)
+	def = contracts.DefaultBranchID(h.env.Tenant)
+	ctgWH, mainWH := uuid.New(), uuid.New()
+	ctg = contracts.Branch{ID: uuid.New(), Code: "CTG", Name: "Chattogram", DefaultWarehouseID: &ctgWH}
+	fb := &fakeBranches{def: contracts.Branch{ID: def, Code: "MAIN", IsDefault: true, DefaultWarehouseID: &mainWH}, byID: map[uuid.UUID]contracts.Branch{ctg.ID: ctg}}
+	fb.byID[def] = fb.def
+	ports.Replace[contracts.Branches](h.env.Deps.Ports, fb)
+	do = func(method, path, tok string, body any) int {
+		t.Helper()
+		return h.env.Do(t, method, "/v1/sales"+path, tok, body).Code
+	}
+	forbidden = func(method, path, tok string, body any) {
+		t.Helper()
+		rec := h.env.Do(t, method, "/v1/sales"+path, tok, body)
+		if rec.Code != 403 || testkit.ProblemCode(rec) != "branch_forbidden" {
+			t.Fatalf("%s %s = %d %s, want 403 branch_forbidden", method, path, rec.Code, rec.Body)
+		}
+	}
+	return h, def, ctg, do, forbidden
+}
+
 // Branch-scoped roles (public beta, track B2): a cashier of CTG reads CTG's orders only (by list, id, number and the
 // dashboard's figures; the MAIN filter is refused), a branch manager of CTG takes orders for CTG only and edits CTG's
 // only; every refusal is 403 branch_forbidden and changes nothing — not even a crm contact.
 func TestBranchScopedOrdersIsolation(t *testing.T) {
-	h := setup(t)
-	tid := h.env.Tenant
-	def := contracts.DefaultBranchID(tid)
-	ctgWH, mainWH := uuid.New(), uuid.New()
-	ctg := contracts.Branch{ID: uuid.New(), Code: "CTG", Name: "Chattogram", DefaultWarehouseID: &ctgWH}
-	fb := &fakeBranches{def: contracts.Branch{ID: def, Code: "MAIN", IsDefault: true, DefaultWarehouseID: &mainWH}, byID: map[uuid.UUID]contracts.Branch{ctg.ID: ctg}}
-	fb.byID[def] = fb.def
-	ports.Replace[contracts.Branches](h.env.Deps.Ports, fb)
+	h, def, ctg, do, forbidden := ctgWorkspace(t)
 
 	mainOrder := h.create(t, orderBody(ln(h.panjabi.ID, "1")))
 	body := orderBody(ln(h.panjabi.ID, "1"))
@@ -32,22 +52,10 @@ func TestBranchScopedOrdersIsolation(t *testing.T) {
 
 	cashier := h.env.BranchToken(t, []string{"cashier"}, ctg.ID)
 	manager := h.env.BranchToken(t, []string{"branch_manager"}, ctg.ID)
-	do := func(method, path, tok string, body any) int {
-		t.Helper()
-		return h.env.Do(t, method, "/v1/sales"+path, tok, body).Code
-	}
-	forbidden := func(method, path, tok string, body any) {
-		t.Helper()
-		rec := h.env.Do(t, method, "/v1/sales"+path, tok, body)
-		if rec.Code != 403 || testkit.ProblemCode(rec) != "branch_forbidden" {
-			t.Fatalf("%s %s = %d %s, want 403 branch_forbidden", method, path, rec.Code, rec.Body)
-		}
-	}
 
 	// reads
 	rec := h.env.Do(t, "GET", "/v1/sales/orders", cashier, nil)
-	testkit.Status(t, rec, 200)
-	page := testkit.JSON[struct{ Data []sales.Order }](t, rec)
+	page := testkit.StatusJSON[struct{ Data []sales.Order }](t, rec, 200)
 	if len(page.Data) != 1 || page.Data[0].ID != ctgOrder.ID {
 		t.Fatalf("cashier sees orders %+v", page.Data)
 	}
@@ -67,8 +75,7 @@ func TestBranchScopedOrdersIsolation(t *testing.T) {
 	// the dashboard: the cashier's figures are CTG's (review fix: GET /stats counted the whole workspace above a list
 	// narrowed to the branch), the MAIN filter refused, the owner's the workspace's
 	rec = h.env.Do(t, "GET", "/v1/sales/stats", cashier, nil)
-	testkit.Status(t, rec, 200)
-	st := testkit.JSON[sales.Stats](t, rec)
+	st := testkit.StatusJSON[sales.Stats](t, rec, 200)
 	if st.Today.Orders != 1 || st.Last30Days.Orders != 1 || len(st.BranchIDs) != 1 || st.BranchIDs[0] != ctg.ID {
 		t.Fatalf("cashier stats: today %d, 30d %d, branches %v; want CTG's one order", st.Today.Orders, st.Last30Days.Orders, st.BranchIDs)
 	}
@@ -119,8 +126,7 @@ func TestBranchScopedOrdersIsolation(t *testing.T) {
 	ctgBody := orderBody(ln(h.panjabi.ID, "1"))
 	ctgBody["branch_id"] = ctg.ID
 	rec = h.env.Do(t, "POST", "/v1/sales/orders", manager, ctgBody)
-	testkit.Status(t, rec, 201)
-	if o := testkit.JSON[sales.Order](t, rec); o.BranchID != ctg.ID {
+	if o := testkit.StatusJSON[sales.Order](t, rec, 201); o.BranchID != ctg.ID {
 		t.Fatalf("manager's order branch = %s", o.BranchID)
 	}
 	forbidden("PATCH", "/orders/"+mainOrder.ID.String(), manager, map[string]any{"notes": "taken over"})
@@ -143,26 +149,8 @@ func TestBranchScopedOrdersIsolation(t *testing.T) {
 // /returns/{id} joined the order but never checked it, so a CTG cashier read MAIN's return with its number, refund and
 // lines, and listed every branch's returns). Its own harness: the orders it delivers would move the counts above.
 func TestBranchScopedReturnsIsolation(t *testing.T) {
-	h := setup(t)
-	tid := h.env.Tenant
-	def := contracts.DefaultBranchID(tid)
-	ctgWH, mainWH := uuid.New(), uuid.New()
-	ctg := contracts.Branch{ID: uuid.New(), Code: "CTG", Name: "Chattogram", DefaultWarehouseID: &ctgWH}
-	fb := &fakeBranches{def: contracts.Branch{ID: def, Code: "MAIN", IsDefault: true, DefaultWarehouseID: &mainWH}, byID: map[uuid.UUID]contracts.Branch{ctg.ID: ctg}}
-	fb.byID[def] = fb.def
-	ports.Replace[contracts.Branches](h.env.Deps.Ports, fb)
+	h, _, ctg, do, forbidden := ctgWorkspace(t)
 	cashier := h.env.BranchToken(t, []string{"cashier"}, ctg.ID)
-	do := func(method, path, tok string, body any) int {
-		t.Helper()
-		return h.env.Do(t, method, "/v1/sales"+path, tok, body).Code
-	}
-	forbidden := func(method, path, tok string, body any) {
-		t.Helper()
-		rec := h.env.Do(t, method, "/v1/sales"+path, tok, body)
-		if rec.Code != 403 || testkit.ProblemCode(rec) != "branch_forbidden" {
-			t.Fatalf("%s %s = %d %s, want 403 branch_forbidden", method, path, rec.Code, rec.Body)
-		}
-	}
 	var rec *httptest.ResponseRecorder
 
 	delivered := func(branchID *uuid.UUID) sales.Order { // only a delivered order can be returned
@@ -179,8 +167,7 @@ func TestBranchScopedReturnsIsolation(t *testing.T) {
 	mkReturn := func(orderID uuid.UUID) sales.Return {
 		t.Helper()
 		rec := h.do(t, "POST", "/returns", "owner", map[string]any{"order_id": orderID, "reason": "damaged"})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[sales.Return](t, rec)
+		return testkit.StatusJSON[sales.Return](t, rec, 201)
 	}
 	mainRet, ctgRet := mkReturn(delivered(nil).ID), mkReturn(delivered(&ctg.ID).ID)
 	forbidden("GET", "/returns/"+mainRet.ID.String(), cashier, nil)
@@ -188,8 +175,7 @@ func TestBranchScopedReturnsIsolation(t *testing.T) {
 		t.Fatalf("own branch's return: %d", c)
 	}
 	rec = h.env.Do(t, "GET", "/v1/sales/returns", cashier, nil)
-	testkit.Status(t, rec, 200)
-	rets := testkit.JSON[struct{ Data []sales.Return }](t, rec)
+	rets := testkit.StatusJSON[struct{ Data []sales.Return }](t, rec, 200)
 	if len(rets.Data) != 1 || rets.Data[0].ID != ctgRet.ID || rets.Data[0].BranchID != ctg.ID {
 		t.Fatalf("cashier sees returns %+v, want CTG's one", rets.Data)
 	}

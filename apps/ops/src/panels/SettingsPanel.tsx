@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ProblemError, type FieldError } from '@owletly/sdk'
 import type { JsonSchema } from '@owletly/sdk/modules/ops'
-import { Card, CardBody, CardHeader, ConfirmDialog, DiffPreview, Field, SchemaForm, Textarea, type Change, type JSONSchema } from '@owletly/ui'
+import { Card, CardBody, CardHeader, ConfirmDialog, DiffPreview, SchemaForm, TextareaField, type Change, type JSONSchema } from '@owletly/ui'
 
 interface SaveSettingsInput {
   /** The full override document for this layer. */
@@ -91,9 +91,7 @@ export function SettingsPanel({
         {pending ? (
           <div className="flex flex-col gap-4">
             <DiffPreview schema={schema as JSONSchema} changes={pending.changes} />
-            <Field label="Reason" help="Recorded in the audit log next to this change.">
-              <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Raise COD limit for Eid rush" />
-            </Field>
+            <TextareaField label="Reason" help="Recorded in the audit log next to this change." rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Raise COD limit for Eid rush" />
           </div>
         ) : null}
       </ConfirmDialog>

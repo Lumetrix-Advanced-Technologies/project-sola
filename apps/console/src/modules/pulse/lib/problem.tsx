@@ -46,7 +46,7 @@ const FIELD_CODE_MESSAGE: Record<string, string> = {
 }
 
 /** Humane sentence for a problem+json error; field errors are listed separately by <ProblemNotice>. */
-export function problemMessage(error: unknown): string {
+function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
     if (error.isNetwork) return error.code === 'timeout' ? 'Owletly took too long to answer. Try again.' : 'Could not reach Owletly. Check the connection, then try again.'
     if (error.status === 503 && error.code === 'module_killed') return 'This product is paused by the Owletly operations team. Nothing is lost; it resumes on its own.'
@@ -62,7 +62,7 @@ export function problemMessage(error: unknown): string {
 }
 
 /** The message for one field error: our wording for known codes, else the server's. */
-export function fieldMessage(code: string, message: string): string {
+function fieldMessage(code: string, message: string): string {
   return FIELD_CODE_MESSAGE[code] ?? sentence(message)
 }
 

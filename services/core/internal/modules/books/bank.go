@@ -147,11 +147,7 @@ func (s *service) ImportStatement(ctx context.Context, tid uuid.UUID, in Stateme
 	if in.StatementDate.IsZero() {
 		in.StatementDate = last
 	}
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		code := strings.TrimSpace(in.AccountCode)
 		accs, err := accountsFor(ctx, tx, c.ID, code)
 		if err != nil {

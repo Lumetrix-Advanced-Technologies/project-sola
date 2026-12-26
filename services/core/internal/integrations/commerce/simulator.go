@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -57,8 +56,7 @@ type Simulator struct {
 	saved     map[string]string    // platform/account → sha256 of the file as last read or written
 	stamps    map[string]fileStamp // platform/account → the file's size and mtime as last read or written
 	touched   map[string]bool      // accounts the current critical section used (written at Unlock)
-	lockFile  *os.File             // <dir>/.lock: the cross-process lock of the state directory
-	locked    bool                 // the lock is held (inside a critical section)
+	lock      *ikit.StateLock      // <dir>/.lock: the cross-process lock of the state directory
 	stop      chan struct{}
 	closeOnce sync.Once
 }

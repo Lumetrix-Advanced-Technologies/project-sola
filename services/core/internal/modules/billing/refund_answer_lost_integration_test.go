@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // answerLostBkash is bKash whose refund calls fail after bKash may have executed them (the adapter's answer for a
@@ -67,12 +68,10 @@ func testBkashRefundAnswerLost(t *testing.T, gaveUp bool) {
 	now := h.env.Clock.Now()
 	r := PaymentRefund{ID: ids.New(), TenantID: tid, Reason: RefundClosedInvoice, Provider: payment.NameBkash, PaymentRef: "TRXDUP1",
 		ProviderPaymentID: "TRDUP0001", AmountMinor: 149_000, Currency: "BDT", Status: RefundPending, CreatedAt: now, UpdatedAt: now}
-	if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error {
 		_, err := h.s.st.insertRefund(h.ctx, tx, r)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	got, err := h.s.executeRefund(ctx, tid, r.ID)
 	if err != nil || got.Status != RefundManualRequired || got.ProviderRefundID != "" || !strings.Contains(got.Failure, "answer was lost") {
 		t.Fatalf("a bKash refund whose answer was lost %+v %v", got, err)
@@ -141,12 +140,10 @@ func owedRefund(h *harness, provider, currency string, minor int64, fake *refund
 	now := h.env.Clock.Now()
 	r := PaymentRefund{ID: ids.New(), TenantID: tid, Reason: RefundClosedInvoice, Provider: provider, PaymentRef: "TRXDUP-" + provider,
 		ProviderPaymentID: "PAYDUP-" + provider, AmountMinor: minor, Currency: currency, Status: RefundPending, CreatedAt: now, UpdatedAt: now}
-	if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error {
 		_, err := h.s.st.insertRefund(h.ctx, tx, r)
 		return err
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return r
 }
 
@@ -164,11 +161,9 @@ func killedWhileRefunding(h *harness, id uuid.UUID) {
 func (h *harness) sendingSince(id uuid.UUID) *time.Time {
 	h.t.Helper()
 	var since *time.Time
-	if err := h.env.DB.InTenantReadTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(h.t, h.env.DB.InTenantReadTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT sending_since FROM billing.payment_refunds WHERE id = $1`, id).Scan(&since)
-	}); err != nil {
-		h.t.Fatal(err)
-	}
+	}))
 	return since
 }
 

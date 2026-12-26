@@ -6,8 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -42,19 +40,13 @@ type Simulator struct {
 	order     []string
 	byRef     map[string]string
 	overrides map[string][2]string
-	failures  map[string]error
+	failures  ikit.Failures
 }
 
 // NewSimulator builds a simulator.
 func NewSimulator(cfg ikit.Config) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	name := cfg.Name
-	if name == "" {
-		name = ikit.SimulatorName
-	}
+	clk := cfg.ClockOrReal()
+	name := cfg.NameOr(ikit.SimulatorName)
 	return &Simulator{name: name, clk: clk, secret: cfg.WebhookSecret, calls: map[string]*Call{}, byRef: map[string]string{},
 		overrides: map[string][2]string{}, failures: map[string]error{}}
 }
@@ -66,11 +58,7 @@ func (s *Simulator) Name() string { return s.name }
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
-	}
-	s.failures[op] = err
+	s.failures.Set(op, err)
 }
 
 // SetOutcome forces the result for calls to phone.
@@ -197,23 +185,15 @@ func (s *Simulator) ResultWebhook(callID string) ([]byte, http.Header, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	body, _ := json.Marshal(c)
-	h := http.Header{}
-	h.Set("Content-Type", "application/json")
-	if s.secret != "" {
-		h.Set(ikit.SignatureHeader, "sha256="+ikit.SignHex(s.secret, body))
-	}
+	body, h := ikit.SignedJSON(s.secret, c)
 	return body, h, nil
 }
 
 // ParseResultWebhook implements Provider.
 func (s *Simulator) ParseResultWebhook(body []byte, h http.Header) (Call, error) {
-	if s.secret != "" && !ikit.VerifyHex(s.secret, body, h.Get(ikit.SignatureHeader)) {
-		return Call{}, apperr.Unauthorized("invalid webhook signature")
-	}
 	var c Call
-	if err := json.Unmarshal(body, &c); err != nil {
-		return Call{}, apperr.BadRequest("invalid_payload", err.Error())
+	if _, err := ikit.ParseSigned(s.secret, body, h, &c); err != nil {
+		return Call{}, err
 	}
 	if c.ID == "" || c.Status == "" {
 		return Call{}, apperr.BadRequest("invalid_payload", "id and status are required")
@@ -222,10 +202,4 @@ func (s *Simulator) ParseResultWebhook(body []byte, h http.Header) (Call, error)
 }
 
 // AsSimulator returns p as *Simulator (tests).
-func AsSimulator(p Provider) (*Simulator, error) {
-	s, ok := p.(*Simulator)
-	if !ok {
-		return nil, errors.New("telephony: provider is not a simulator")
-	}
-	return s, nil
-}
+func AsSimulator(p Provider) (*Simulator, error) { return ikit.AsSimulator[*Simulator]("telephony", p) }

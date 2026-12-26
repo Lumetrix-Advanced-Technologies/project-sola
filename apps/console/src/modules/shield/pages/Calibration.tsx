@@ -9,7 +9,7 @@ import {
   type CalibrationReport,
   type CalibrationVerdict,
 } from '@owletly/sdk/modules/shield'
-import { Badge, Card, CardBody, CardHeader, DateTime, Skeleton, StatTile } from '@owletly/ui'
+import { Badge, Card, CardHeader, DateTime, SectionCard, Skeleton, StatTile } from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { WorkspaceFiguresNotice, useWorkspaceFigures } from '../components/WorkspaceFigures'
 import { ProblemNotice } from '../lib/problem'
@@ -105,18 +105,16 @@ function Report({ r }: { r: CalibrationReport }) {
   const bins = r.bins.filter((b) => b.labelled > 0)
   return (
     <>
-      <Card>
-        <CardBody className="flex flex-wrap items-start justify-between gap-3">
-          <div className="max-w-2xl">
-            <Badge tone={v.tone}>{v.label}</Badge>
-            <p className="mt-2 text-sm text-fg-muted">{v.text}</p>
-          </div>
-          <p className="text-xs text-fg-subtle">
-            Orders that finished <DateTime value={r.window_start} format="date" /> to <DateTime value={r.window_end} format="date" />; computed{' '}
-            <DateTime value={r.computed_at} format="relative" />
-          </p>
-        </CardBody>
-      </Card>
+      <SectionCard bodyClassName="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-2xl">
+          <Badge tone={v.tone}>{v.label}</Badge>
+          <p className="mt-2 text-sm text-fg-muted">{v.text}</p>
+        </div>
+        <p className="text-xs text-fg-subtle">
+          Orders that finished <DateTime value={r.window_start} format="date" /> to <DateTime value={r.window_end} format="date" />; computed{' '}
+          <DateTime value={r.computed_at} format="relative" />
+        </p>
+      </SectionCard>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[85rem]:grid-cols-4">
         <StatTile label="Finished orders" value={count(r.labelled)} hint={`ready from ${count(r.min_labels)}`} />
         <StatTile label="Came back" value={pct(r.base_rate)} hint={`predicted ${pct(r.mean_p)}`} />
@@ -175,11 +173,9 @@ export function Component() {
           ) : q.data && q.data.latest ? (
             <Report r={q.data.latest} />
           ) : q.data ? (
-            <Card>
-              <CardBody>
-                <p className="text-sm text-fg-muted">No snapshot yet. Owletly computes one every day once an order has come back delivered or refused.</p>
-              </CardBody>
-            </Card>
+            <SectionCard>
+              <p className="text-sm text-fg-muted">No snapshot yet. Owletly computes one every day once an order has come back delivered or refused.</p>
+            </SectionCard>
           ) : null}
         </>
       )}

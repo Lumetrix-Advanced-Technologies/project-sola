@@ -36,6 +36,14 @@ func ParseDate(s string) (Date, error) {
 // IsZero reports an unset date.
 func (d Date) IsZero() bool { return d.t.IsZero() }
 
+// orNil is the date as an optional SQL argument: nil for the zero date (no bound).
+func (d Date) orNil() *Date {
+	if d.IsZero() {
+		return nil
+	}
+	return &d
+}
+
 // Time returns midnight UTC of the date (for pgx date columns).
 func (d Date) Time() time.Time { return d.t }
 

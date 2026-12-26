@@ -6,76 +6,28 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/play"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // fakeContacts embeds the port so crm adding methods never breaks this build.
-type fakeContacts struct {
-	contracts.Contacts
-	mu       sync.Mutex
-	contacts map[uuid.UUID]contracts.Contact
-	byPhone  map[string]uuid.UUID
-	alias    map[uuid.UUID]uuid.UUID // merged id → survivor
-}
+type fakeContacts struct{ *testkit.Contacts }
 
-func newFakeContacts() *fakeContacts {
-	return &fakeContacts{contacts: map[uuid.UUID]contracts.Contact{}, byPhone: map[string]uuid.UUID{}, alias: map[uuid.UUID]uuid.UUID{}}
-}
+func newFakeContacts() *fakeContacts { return &fakeContacts{testkit.NewContacts()} }
 
 func (f *fakeContacts) add(name, phone string, tags ...string) contracts.Contact {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	c := contracts.Contact{ID: ids.New(), Name: name, Phone: phone, Tags: tags, Lifecycle: "lead", MarketingOptIn: true}
-	f.contacts[c.ID] = c
-	if phone != "" {
-		f.byPhone[phone] = c.ID
-	}
-	return c
-}
-
-func (f *fakeContacts) update(id uuid.UUID, fn func(*contracts.Contact)) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	c := f.contacts[id]
-	fn(&c)
-	f.contacts[id] = c
-}
-
-func (f *fakeContacts) GetContact(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.Contact, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if to, ok := f.alias[id]; ok {
-		id = to
-	}
-	c, ok := f.contacts[id]
-	if !ok {
-		return contracts.Contact{}, contracts.ErrContactNotFound
-	}
-	return c, nil
-}
-
-func (f *fakeContacts) FindByPhone(_ context.Context, _ uuid.UUID, phone string) (contracts.Contact, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	id, ok := f.byPhone[phone]
-	if !ok {
-		return contracts.Contact{}, contracts.ErrContactNotFound
-	}
-	return f.contacts[id], nil
+	return f.Put(contracts.Contact{ID: ids.New(), Name: name, Phone: phone, Tags: tags, Lifecycle: "lead", MarketingOptIn: true})
 }
 
 // fakeSegments adds the optional InSegment capability.
@@ -280,66 +232,25 @@ type playResult struct {
 func (h *harness) mustPlay(token string) playResult {
 	h.t.Helper()
 	rec := h.publicPlay(token)
-	testkit.Status(h.t, rec, 200)
-	return testkit.JSON[playResult](h.t, rec)
+	return testkit.StatusJSON[playResult](h.t, rec, 200)
 }
 
 // eventCount counts outbox events of a type (any delivery state).
 func (h *harness) eventCount(typ string) int {
 	h.t.Helper()
-	var n int
-	err := h.env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
-		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.outbox WHERE type=$1 AND tenant_id=$2`, typ, h.env.Tenant).Scan(&n)
-	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return n
+	return testkit.PlatformScalar[int](h.t, h.env.DB, `SELECT count(*) FROM platform.outbox WHERE type=$1 AND tenant_id=$2`, typ, h.env.Tenant)
 }
 
 // eventsOf returns the decoded data of every outbox event of a type, oldest first.
 func (h *harness) eventsOf(typ string) []map[string]any {
 	h.t.Helper()
-	var out []map[string]any
-	err := h.env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(context.Background(), `SELECT data FROM platform.outbox WHERE type=$1 AND tenant_id=$2 ORDER BY created_at, id`, typ, h.env.Tenant)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			var m map[string]any
-			if err := json.Unmarshal(b, &m); err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return out
+	return testkit.OutboxData(h.t, h.env.DB, h.env.Tenant, typ)
 }
 
 // publish writes an event into the outbox as another module would.
 func (h *harness) publish(typ string, data any) {
 	h.t.Helper()
-	ctx := context.Background()
-	err := h.env.DB.InTenantTx(ctx, h.env.Tenant, func(tx pgx.Tx) error {
-		evt, err := events.New(h.env.Tenant, typ, ids.New().String(), data)
-		if err != nil {
-			return err
-		}
-		return h.env.Deps.Bus.PublishTx(ctx, tx, evt)
-	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	h.env.Publish(h.t, testkit.Event(h.t, h.env.Tenant, typ, ids.New().String(), data))
 }
 
 func (h *harness) vouchers() contracts.Vouchers {
@@ -349,17 +260,14 @@ func (h *harness) vouchers() contracts.Vouchers {
 func (h *harness) setSettings(values map[string]any) {
 	h.t.Helper()
 	tid := h.env.Tenant
-	if _, err := h.env.Deps.Settings.Set(context.Background(), &tid, play.ModuleID, values, "test"); err != nil {
-		h.t.Fatalf("settings: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(context.Background(), &tid, play.ModuleID, values, "test")
+	must.NoErr(h.t, err, "settings")
 }
 
 func (h *harness) setFlag(key string, on bool) {
 	h.t.Helper()
 	tid := h.env.Tenant
-	if err := h.env.Deps.Flags.Set(context.Background(), &tid, key, on, "test"); err != nil {
-		h.t.Fatalf("flag: %v", err)
-	}
+	must.NoErr(h.t, h.env.Deps.Flags.Set(context.Background(), &tid, key, on, "test"), "flag")
 }
 
 func str(p *string) string {

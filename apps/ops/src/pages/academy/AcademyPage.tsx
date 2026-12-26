@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ChevronRight, Clock, Plus, RotateCcw, Sparkles } fr
 import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyStats } from '@owletly/sdk/modules/edu'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, ConfirmDialog, EmptyState, IconButton, Menu, PageContainer, PageHeader, Skeleton, StatTile, Tooltip, cn, useToast } from '@owletly/ui'
-import { PageSkeleton, ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { PageSkeleton, ProblemNotice, TitledSection } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { DIFFICULTIES, publishedLabel } from '../../lib/academy'
 import { count, plural } from '../../lib/format'
@@ -93,17 +93,16 @@ export function AcademyPage() {
 
         {stats.data ? <Stats stats={stats.data} /> : stats.isPending ? <TilesSkeleton /> : null}
 
-        <section aria-labelledby="courses-h" className="mt-10">
-          <SectionTitle
-            id="courses-h"
-            description={
-              list.length
-                ? 'In the order workspaces see them. Move a course to change its place; open it to edit its lessons.'
-                : undefined
-            }
-          >
-            Courses
-          </SectionTitle>
+        <TitledSection
+          id="courses-h"
+          className="mt-10"
+          title="Courses"
+          description={
+            list.length
+              ? 'In the order workspaces see them. Move a course to change its place; open it to edit its lessons.'
+              : undefined
+          }
+        >
           {courses.isPending ? (
             <PageSkeleton tiles={0} />
           ) : courses.isError ? (
@@ -127,7 +126,7 @@ export function AcademyPage() {
           ) : (
             <CourseList courses={list} canWrite={canWrite} />
           )}
-        </section>
+        </TitledSection>
       </div>
 
       <NewCourseDialog open={creating} onClose={() => setCreating(false)} />

@@ -584,29 +584,46 @@ func (c CatalogSettings) quote(in QuoteInput) (Quote, error) {
 		for _, code := range best.Modules {
 			members[code] = true
 		}
-		var idx []int
-		var weights []int64
-		for i, l := range q.Lines {
-			if members[l.Code] {
-				idx = append(idx, i)
-				weights = append(weights, l.ListMinor)
-			}
-		}
-		price := best.Prices[cur] * months
-		for j, a := range allocate(price, weights) {
-			q.Lines[idx[j]].AmountMinor, q.Lines[idx[j]].Bundle = a, best.Code
-		}
-		q.Bundle = &QuoteBundle{Code: best.Code, Name: best.Name, ListMinor: price + bestSaving, PriceMinor: price, SavingMinor: bestSaving}
-		q.BundleSavingMinor = bestSaving
+		q.bundle(best.Code, best.Name, func(code string) bool { return members[code] }, best.Prices[cur]*months, bestSaving)
 	}
+	q.total(in.Pilot, c.Pilot)
+	q.Entitled = make([]string, 0, len(entitled))
+	for id := range entitled {
+		q.Entitled = append(q.Entitled, id)
+	}
+	slices.Sort(q.Entitled)
+	return q, nil
+}
+
+// bundle prices the lines of a bundle's members at price, spread over them by list price, and records the bundle
+// with its saving.
+func (q *Quote) bundle(code, name string, member func(code string) bool, price, saving int64) {
+	var idx []int
+	var weights []int64
+	for i, l := range q.Lines {
+		if member(l.Code) {
+			idx = append(idx, i)
+			weights = append(weights, l.ListMinor)
+		}
+	}
+	for j, a := range allocate(price, weights) {
+		q.Lines[idx[j]].AmountMinor, q.Lines[idx[j]].Bundle = a, code
+	}
+	q.Bundle = &QuoteBundle{Code: code, Name: name, ListMinor: price + saving, PriceMinor: price, SavingMinor: saving}
+	q.BundleSavingMinor = saving
+}
+
+// total takes a pilot's discount off the lines, spread over them by amount (all of it while the pilot does not
+// charge yet, CF-24, then discount_bps off), and sums the price.
+func (q *Quote) total(pilot bool, p PilotSettings) {
 	var after int64
 	for _, l := range q.Lines {
 		after += l.AmountMinor
 	}
-	if in.Pilot {
-		disc := after // not charging yet (CF-24): the pilot is free
-		if c.Pilot.Charging {
-			disc = roundBps(after, c.Pilot.DiscountBps)
+	if pilot {
+		disc := after
+		if p.Charging {
+			disc = roundBps(after, p.DiscountBps)
 		}
 		if disc > 0 {
 			var idx []int
@@ -626,12 +643,6 @@ func (c CatalogSettings) quote(in QuoteInput) (Quote, error) {
 	for _, l := range q.Lines {
 		q.PriceMinor += l.AmountMinor
 	}
-	q.Entitled = make([]string, 0, len(entitled))
-	for id := range entitled {
-		q.Entitled = append(q.Entitled, id)
-	}
-	slices.Sort(q.Entitled)
-	return q, nil
 }
 
 // roundBps is amount × bps / 10000 rounded half up (amount ≥ 0).

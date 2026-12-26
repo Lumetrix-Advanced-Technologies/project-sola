@@ -575,18 +575,11 @@ func parseDay(s string) time.Time {
 // --- HTTP ---------------------------------------------------------------------------------------------------------
 
 func (m *Module) importSettlementCSV(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		CSV string `json:"csv"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if len(in.CSV) > csvMaxBytes {
@@ -612,11 +605,7 @@ func (m *Module) importSettlementCSV(w http.ResponseWriter, r *http.Request) err
 }
 
 func (m *Module) listSettlementImports(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -625,11 +614,7 @@ func (m *Module) listSettlementImports(w http.ResponseWriter, r *http.Request) e
 }
 
 func (m *Module) rerunSettlement(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -665,21 +650,12 @@ func (m *Module) listReconciliation(w http.ResponseWriter, r *http.Request) erro
 
 func (m *Module) resolveReconciliation(decision string) func(w http.ResponseWriter, r *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, err := tenant(r)
-		if err != nil {
-			return err
-		}
-		id, err := idParam(r)
-		if err != nil {
-			return err
-		}
 		var in struct {
 			Note string `json:"note"`
 		}
-		if r.ContentLength != 0 {
-			if err := httpx.Decode(r, &in); err != nil {
-				return err
-			}
+		tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+		if err != nil {
+			return err
 		}
 		v, err := m.svc.ResolveReconciliation(r.Context(), tid, id, decision, in.Note)
 		return httpx.Reply(w, v, err)

@@ -29,6 +29,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Beta D5 end to end on the real modules (D-746, D-1685): a workspace opted in to the training-data programme
@@ -44,29 +45,18 @@ func TestTrainingExportOnTheRealModules(t *testing.T) {
 	// two workspaces with real owners (identity's sign-up): `in` opts in, `out` does not
 	signup := func(slug string) (uuid.UUID, string) {
 		t.Helper()
-		rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Shop " + slug, "slug": slug,
+		return env.SignUp(t, map[string]string{"tenant_name": "Shop " + slug, "slug": slug,
 			"email": "owner@" + slug + ".test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-		testkit.Status(t, rec, 201)
-		sess := testkit.JSON[struct {
-			AccessToken string `json:"access_token"`
-			Tenant      struct {
-				ID uuid.UUID `json:"id"`
-			} `json:"tenant"`
-		}](t, rec)
-		return sess.Tenant.ID, sess.AccessToken
 	}
 	in, inOwner := signup("training-in")
 	out, outOwner := signup("training-out")
 	owners := map[uuid.UUID]string{in: inOwner, out: outOwner}
 	for _, tid := range []uuid.UUID{in, out} {
 		tid := tid
-		if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil); err != nil {
-			t.Fatal(err)
-		}
+		_, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil)
+		must.NoErr(t, err)
 		// the programme is open for both; only `in`'s owner opts in
-		if err := env.Deps.Flags.Set(ctx, &tid, closer.FlagTrainingOptIn, true, "test"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, env.Deps.Flags.Set(ctx, &tid, closer.FlagTrainingOptIn, true, "test"))
 	}
 	testkit.Status(t, env.Do(t, "PUT", "/v1/closer/training-consent", inOwner, map[string]any{"opted_in": true}), 200)
 
@@ -74,26 +64,23 @@ func TestTrainingExportOnTheRealModules(t *testing.T) {
 		t.Helper()
 		rec := env.Do(t, "POST", "/v1/stock/products", owners[tid],
 			map[string]any{"sku": "PJ-1", "name": "Eid Panjabi", "list_price_minor": 250000})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[struct {
+		return testkit.StatusJSON[struct {
 			ID uuid.UUID `json:"id"`
-		}](t, rec).ID
+		}](t, rec, 201).ID
 	}
 	orders := ports.MustGet[contracts.Orders](env.Deps.Ports)
 	for _, tid := range []uuid.UUID{in, out} {
 		pid := product(tid)
-		if _, err := orders.CreateOrder(ctx, tid, contracts.CreateOrderInput{Channel: contracts.ChannelWeb,
+		_, err := orders.CreateOrder(ctx, tid, contracts.CreateOrderInput{Channel: contracts.ChannelWeb,
 			Customer:        contracts.Customer{Name: "Nusrat Jahan", Phone: "+8801552000104"},
 			ShippingAddress: contracts.Address{Line1: "House 12, Road 7", District: "Dhaka"},
-			Lines:           []contracts.OrderLineInput{{ProductID: pid, Qty: qty.Int(1)}}}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := orders.ImportOrder(ctx, tid, contracts.ImportOrderInput{
+			Lines:           []contracts.OrderLineInput{{ProductID: pid, Qty: qty.Int(1)}}})
+		must.NoErr(t, err)
+		_, err = orders.ImportOrder(ctx, tid, contracts.ImportOrderInput{
 			Source:   contracts.MarketplaceRef{ConnectionID: uuid.New(), Platform: "shopify", ExternalOrderID: "SH-" + tid.String()[:8], PlatformCollected: true},
 			Customer: contracts.Customer{Name: "Shopify Buyer", Phone: "+8801711000555"}, ShippingAddress: contracts.Address{Line1: "Shopify Road 1", District: "Khulna"},
-			Lines: []contracts.ImportLine{{ProductID: pid, Qty: qty.Int(1), UnitPrice: money.BDT(240000)}}, Currency: "BDT"}); err != nil {
-			t.Fatal(err)
-		}
+			Lines: []contracts.ImportLine{{ProductID: pid, Qty: qty.Int(1), UnitPrice: money.BDT(240000)}}, Currency: "BDT"})
+		must.NoErr(t, err)
 		testkit.Status(t, env.Do(t, "POST", "/v1/closer/sandbox/messages", owners[tid],
 			map[string]any{"channel": "messenger", "external_user_id": "SB-1", "name": "Rahim Uddin", "text": "ami Rahim, amar number 01712345678"}), 200)
 	}
@@ -115,17 +102,11 @@ func TestTrainingExportOnTheRealModules(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{"email": "ops@training.test", "name": "Ops"})
 	created, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: identity.ActionCreatePlatformAdmin, Input: raw, Confirm: true,
 		Actor: audit.System("test")}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	admin := created.(identity.AdminResult)
 	login := func(password string) string {
 		t.Helper()
-		rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": admin.Email, "password": password})
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[struct {
-			AccessToken string `json:"access_token"`
-		}](t, rec).AccessToken
+		return env.Login(t, admin.Email, password)
 	}
 	testkit.Status(t, env.Do(t, "POST", "/v1/identity/auth/change-password", login(admin.TemporaryPassword),
 		map[string]string{"current_password": admin.TemporaryPassword, "new_password": "a-long-operator-password-1"}), 204)
@@ -147,8 +128,7 @@ func TestTrainingExportOnTheRealModules(t *testing.T) {
 	rec = env.Do(t, "POST", "/ops/v1/training/exports", opTok, map[string]any{"reason": "D5 end to end",
 		"until": env.Clock.Now().Add(30 * time.Second)}) // the test clock stands still: every record is at "now"
 
-	testkit.Status(t, rec, http.StatusCreated)
-	exp := testkit.JSON[ops.TrainingExport](t, rec)
+	exp := testkit.StatusJSON[ops.TrainingExport](t, rec, http.StatusCreated)
 	m := exp.Manifest
 	if m.Workspaces != 1 || m.Rejected != 0 || m.Counts[contracts.TrainingKindOrder] != 1 || m.Counts[contracts.TrainingKindMessage] < 1 {
 		t.Fatalf("manifest %+v", m)

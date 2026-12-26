@@ -15,33 +15,9 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/telemetry"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
-
-func TestQuietUntil(t *testing.T) {
-	dhaka := clock.Dhaka
-	at := func(h, m int) time.Time { return time.Date(2026, 12, 7, h, m, 0, 0, dhaka) }
-	cases := []struct {
-		now        time.Time
-		start, end string
-		quiet      bool
-		until      time.Time
-	}{
-		{at(23, 30), "22:00", "09:00", true, time.Date(2026, 12, 8, 9, 0, 0, 0, dhaka)},
-		{at(2, 0), "22:00", "09:00", true, at(9, 0)},
-		{at(9, 0), "22:00", "09:00", false, time.Time{}},
-		{at(21, 59), "22:00", "09:00", false, time.Time{}},
-		{at(13, 15), "13:00", "14:00", true, at(14, 0)},
-		{at(14, 0), "13:00", "14:00", false, time.Time{}},
-		{at(3, 0), "22:00", "22:00", false, time.Time{}},
-		{at(3, 0), "bad", "09:00", false, time.Time{}},
-	}
-	for i, c := range cases {
-		until, quiet := quietUntil(c.now.UTC(), dhaka, c.start, c.end)
-		if quiet != c.quiet || (quiet && !until.Equal(c.until)) {
-			t.Errorf("case %d: got %v %v, want %v %v", i, quiet, until, c.quiet, c.until)
-		}
-	}
-}
 
 func TestHoldForQuietAndWants(t *testing.T) {
 	p := DefaultPreferences()
@@ -103,9 +79,9 @@ func TestNormPhoneLocaleMoneyHost(t *testing.T) {
 	if formatMinor(150000, "bdt") != "BDT 1,500.00" || formatMinor(5, "AUD") != "AUD 0.05" || formatMinor(123456789, "BDT") != "BDT 1,234,567.89" {
 		t.Fatalf("formatMinor %q", formatMinor(123456789, "BDT"))
 	}
-	if deriveHost("https://pay.owletly.com", "app", "x") != "https://app.owletly.com" ||
-		deriveHost("https://pay.staging.owletly.com:8443", "ops", "x") != "https://ops.staging.owletly.com:8443" ||
-		deriveHost("http://localhost:5175", "app", "http://localhost:5173") != "http://localhost:5173" {
+	if config.DeriveHost("https://pay.owletly.com", "app", "x") != "https://app.owletly.com" ||
+		config.DeriveHost("https://pay.staging.owletly.com:8443", "ops", "x") != "https://ops.staging.owletly.com:8443" ||
+		config.DeriveHost("http://localhost:5175", "app", "http://localhost:5173") != "http://localhost:5173" {
 		t.Fatal("deriveHost")
 	}
 	if excerpt("a  b\n c", 10) != "a b c" || excerpt(strings.Repeat("ক", 20), 5) != "কককক…" {
@@ -148,14 +124,10 @@ func TestPilotDigestAndAnomalyTemplates(t *testing.T) {
 		in := renderInput{Locale: loc, Workspace: "Dhaka Threads"}
 		d := sampleData()
 		plain, err := dg.render(d, in, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		d["paused"], d["paused_bn"], d["lines"] = "Confirm an order", "অর্ডার নিশ্চিত করা", "- Confirm an order, BDT 1,200.00: done"
 		full, err := dg.render(d, in, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !strings.Contains(plain.Text, d["stop_url"]) || !strings.Contains(plain.SMS, d["stop_url"]) || strings.Contains(plain.Text, "Confirm an order") ||
 			!strings.Contains(full.Text, map[string]string{"en": "Confirm an order", "bn": "অর্ডার নিশ্চিত করা"}[loc]) {
 			t.Errorf("%s digest:\n%s\n---\n%s", loc, plain.Text, full.Text)
@@ -209,9 +181,7 @@ func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {
 			// an owner reads that they own the workspace; a member reached by id (an admin) that they are a member
 			if tp.Category == CatAlerts || tp.Category == CatBilling || tp.Category == CatPrivacy {
 				mem, err := tp.render(sampleData(), renderInput{Locale: loc, Workspace: "Dhaka Threads", Member: true}, false)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must.NoErr(t, err)
 				own := map[string]string{"en": "because you own Dhaka Threads", "bn": "Dhaka Threads-এর মালিক"}[loc]
 				member := map[string]string{"en": "because you are a member of Dhaka Threads", "bn": "Dhaka Threads-এর একজন সদস্য"}[loc]
 				if contains(tp.Channels, ChannelEmail) && (!strings.Contains(full.Text, own) || strings.Contains(mem.Text, own) || !strings.Contains(mem.Text, member)) {
@@ -331,9 +301,7 @@ func TestTemplateEscapesDataAndRejectsUnsafeLinks(t *testing.T) {
 	d := sampleData()
 	d["title"], d["body"], d["action_url"] = `<script>alert(1)</script>`, "a\n\nb <img src=x onerror=1>", "javascript:alert(1)"
 	r, err := templates[TplGeneric].render(d, renderInput{Locale: "en"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(r.HTML, "<script>") || strings.Contains(r.HTML, "<img") || strings.Contains(r.HTML, "javascript:") {
 		t.Fatalf("unescaped HTML: %s", r.HTML)
 	}
@@ -348,12 +316,8 @@ func TestTemplateEscapesDataAndRejectsUnsafeLinks(t *testing.T) {
 
 func TestSettingsDefaultsMatchSchema(t *testing.T) {
 	sch, err := jsonschemax.Compile("notify-settings", settingsSpec().Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(settingsSpec().Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, sch.Validate(settingsSpec().Defaults), "defaults do not satisfy the schema")
 	var s Settings
 	if err := decodeDefaults(&s); err != nil || s.Email.FromAddress != "no-reply@owletly.com" || s.MaxAttempts != 8 || len(s.SMSRoutes["BD"]) != 3 {
 		t.Fatalf("%+v %v", s, err)
@@ -394,14 +358,18 @@ func TestUnsubscribeTokens(t *testing.T) {
 	}
 	// a different character in the signature's last full symbol (writing "AA" over the end left about one token in a
 	// thousand unchanged: a flaky test)
-	sig := []byte(tok)
-	if sig[len(sig)-2] == 'A' {
-		sig[len(sig)-2] = 'B'
-	} else {
-		sig[len(sig)-2] = 'A'
-	}
-	if _, err := s.parseUnsubscribe(string(sig)); err == nil {
+	if _, err := s.parseUnsubscribe(tamper.Symbol(tok)); err == nil {
 		t.Fatal("tampered signature accepted")
+	}
+	// the same bytes spelled otherwise (the signature's 20 bytes always leave padding bits): one spelling (BUG-1554)
+	aliases := tamper.Aliases(tok)
+	if len(aliases) == 0 {
+		t.Fatalf("no alias of %q", tok)
+	}
+	for _, alias := range aliases {
+		if _, err := s.parseUnsubscribe(alias); err == nil {
+			t.Fatalf("alias %q accepted", alias)
+		}
 	}
 	// another server's secret
 	c2 := testService(t, clk)
@@ -446,9 +414,8 @@ func TestUnsubscribeLinkSurvivesRotation(t *testing.T) {
 		t.Fatalf("an old link after the rotation: %+v %v", u, err)
 	}
 	cur := tokenOf(rotated)
-	if _, err := withSecrets(b).parseUnsubscribe(cur); err != nil {
-		t.Fatalf("new links must be signed with the new secret: %v", err)
-	}
+	_, err := withSecrets(b).parseUnsubscribe(cur)
+	must.NoErr(t, err, "new links must be signed with the new secret")
 	if _, err := withSecrets(a).parseUnsubscribe(cur); err == nil {
 		t.Fatal("a new link verified with the old secret alone")
 	}

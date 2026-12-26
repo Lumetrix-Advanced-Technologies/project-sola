@@ -1,13 +1,14 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { keepPreviousData } from '@tanstack/react-query'
 import { stock, type Product } from '@owletly/sdk/modules/stock'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Money, cn } from '@owletly/ui'
+import { useCombobox } from '../../../lib/combobox'
 import { useDebounced } from '../../../lib/hooks'
 import { Bn } from './bits'
 
-export interface ProductSearchProps {
+interface ProductSearchProps {
   onPick: (product: Product) => void
   /** Products already featured (shown, not offered twice). */
   exclude?: ReadonlySet<string>
@@ -25,9 +26,8 @@ export interface ProductSearchProps {
  */
 export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU or live code', disabled, className, ...rest }: ProductSearchProps) {
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(0)
-  const listId = useId()
+  const cb = useCombobox()
+  const { open, setOpen, active, listId } = cb
   const inputRef = useRef<HTMLInputElement>(null)
   const q = useDebounced(query.trim(), 250)
   const results = useOwletlyQuery(
@@ -45,25 +45,8 @@ export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU
     inputRef.current?.focus()
   }
 
-  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setOpen(true)
-      setActive((a) => Math.min(items.length - 1, a + 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setActive((a) => Math.max(0, a - 1))
-    } else if (e.key === 'Enter') {
-      if (open && items[active]) {
-        e.preventDefault()
-        pick(items[active]!)
-      }
-    } else if (e.key === 'Escape' && open) {
-      e.preventDefault()
-      e.stopPropagation()
-      setOpen(false)
-    }
-  }
+  // eslint-disable-next-line react-hooks/refs -- pick reads the input's ref when an option is picked, never while rendering
+  const { input, option } = cb.bind(items, pick)
 
   const forbidden = results.error?.status === 403
   return (
@@ -72,26 +55,17 @@ export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU
       <input
         ref={inputRef}
         id={rest.id}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
+        {...input}
         aria-label={rest.id ? undefined : 'Add a product'}
-        aria-activedescendant={open && items[active] ? `${listId}-${items[active]!.id}` : undefined}
         aria-describedby={rest['aria-describedby']}
         disabled={disabled}
         value={query}
         placeholder={placeholder}
-        autoComplete="off"
         spellCheck={false}
         onChange={(e) => {
           setQuery(e.target.value)
-          setActive(0)
-          setOpen(true)
+          cb.typed()
         }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 120)}
-        onKeyDown={onKeyDown}
         className={cn(
           'h-8.5 w-full min-w-0 rounded-md border border-line-strong bg-surface pl-8.5 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-faint',
           'focus-visible:border-[var(--area-ink)] focus-visible:ring-3 focus-visible:ring-[var(--area-ink)]/20 disabled:opacity-60',
@@ -116,15 +90,8 @@ export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU
               return (
                 <li
                   key={p.id}
-                  id={`${listId}-${p.id}`}
-                  role="option"
-                  aria-selected={i === active}
+                  {...option(p, i)}
                   aria-disabled={taken || undefined}
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    pick(p)
-                  }}
-                  onMouseEnter={() => setActive(i)}
                   className={cn('flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5', i === active && 'bg-surface-2', taken && 'cursor-not-allowed opacity-50')}
                 >
                   <span className="min-w-0 flex-1">

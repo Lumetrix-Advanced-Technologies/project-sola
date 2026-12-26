@@ -1,0 +1,23 @@
+# TestShopifyAuthorizeCallbackHMACAndTokens: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /admin/oauth/access_token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 124
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [124 bytes] {"client_id":"owletly-client-id","client_secret":"shpss_test_secret","code":"0907a61c0c8d55e99db179b68161bc00","expiring":1}
+> POST /admin/oauth/access_token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 128
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [128 bytes] {"client_id":"owletly-client-id","client_secret":"shpss_test_secret","grant_type":"refresh_token","refresh_token":"shprt_first"}
+> POST /admin/oauth/access_token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 130
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [130 bytes] {"client_id":"owletly-client-id","client_secret":"shpss_test_secret","grant_type":"refresh_token","refresh_token":"shprt_rotated"}

@@ -7,6 +7,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0501: in simulator mode the bKash credential api_version v2 resolves to the bkash simulator's BkashV2 view (Auth &
@@ -34,9 +35,7 @@ func TestHubPaymentBkashAPIVersionInSimulatorMode(t *testing.T) {
 	req := hubPayReq(t, "hub-v2", "BDT")
 	req.CaptureMethod = payment.CaptureManual
 	a, err := v2.CreatePayment(context.Background(), req)
-	if err != nil {
-		t.Fatalf("manual capture on the v2 view: %v", err)
-	}
+	must.NoErr(t, err, "manual capture on the v2 view")
 	if g, err := v1.Retrieve(context.Background(), a.ID); err != nil || g.Amount != money.New(150000, "BDT") {
 		t.Fatalf("the v1 instance sees the v2 payment: %+v %v", g, err)
 	}

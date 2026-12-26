@@ -114,11 +114,9 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, nil); err != nil {
 		return CheckoutResult{}, err
 	}
-	var taxRates []string
-	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+	taxRates, err := s.providerTaxRates(ctx, p, sub.TenantID, dec)
+	if err != nil {
 		return CheckoutResult{}, err
-	} else if id != "" {
-		taxRates = []string{id}
 	}
 	trial := 0
 	switch {

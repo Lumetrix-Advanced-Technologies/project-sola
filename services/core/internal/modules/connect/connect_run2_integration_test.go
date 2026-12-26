@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Run 2 (2026-12-04): payouts by status, channel tax and fees, clearing, channel-held stock, per-link push
@@ -34,16 +35,12 @@ func (w *world) sync(conn uuid.UUID, streams ...string) {
 
 func (w *world) payouts(conn uuid.UUID) []connect.Payout {
 	w.t.Helper()
-	return testkit.JSON[struct {
-		Data []connect.Payout `json:"data"`
-	}](w.t, w.call("GET", "/v1/connect/payouts?connection_id="+conn.String(), nil, 200)).Data
+	return testkit.Data[connect.Payout](w.t, w.call("GET", "/v1/connect/payouts?connection_id="+conn.String(), nil, 200))
 }
 
 func (w *world) orderLinks(conn uuid.UUID) map[string]connect.OrderLink {
 	w.t.Helper()
-	ls := testkit.JSON[struct {
-		Data []connect.OrderLink `json:"data"`
-	}](w.t, w.call("GET", "/v1/connect/orders?connection_id="+conn.String(), nil, 200)).Data
+	ls := testkit.Data[connect.OrderLink](w.t, w.call("GET", "/v1/connect/orders?connection_id="+conn.String(), nil, 200))
 	out := map[string]connect.OrderLink{}
 	for _, l := range ls {
 		out[l.ExternalOrderID] = l
@@ -54,18 +51,14 @@ func (w *world) orderLinks(conn uuid.UUID) map[string]connect.OrderLink {
 func (w *world) balance(code string) int64 {
 	w.t.Helper()
 	b, err := ports.MustGet[contracts.Ledger](w.env.Deps.Ports).BalanceOf(w.ctx, w.tid, code, w.env.Clock.Now())
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	return b.Balance.Minor
 }
 
 func (w *world) salesOrder(id uuid.UUID) contracts.OrderSnapshot {
 	w.t.Helper()
 	o, err := ports.MustGet[contracts.Orders](w.env.Deps.Ports).GetOrder(w.ctx, w.tid, id)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	return o
 }
 
@@ -118,18 +111,15 @@ func TestConnectPayoutLifecycle(t *testing.T) {
 	}
 	ctl := w.simCtl(shop)
 	po, err := ctl.SimulatePayoutWith(w.ctx, commerce.PayoutInTransit)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	w.settle()
 	ps := w.payouts(shop)
 	if len(ps) != 1 || ps[0].Status != commerce.PayoutInTransit || ps[0].PostingStatus != "pending" || ps[0].JournalEntryID != nil || w.balance(code) != owed {
 		t.Fatalf("in transit must not be booked: %+v", ps)
 	}
 	// paid: posted once, the order is settled, the clearing account nets to zero
-	if _, err := ctl.SetPayoutStatus(w.ctx, po.ExternalID, commerce.PayoutPaidOut); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ctl.SetPayoutStatus(w.ctx, po.ExternalID, commerce.PayoutPaidOut)
+	must.NoErr(t, err)
 	w.sync(shop, "payouts")
 	ps = w.payouts(shop)
 	if ps[0].PostingStatus != "posted" || ps[0].PostingVersion != 1 || ps[0].JournalEntryID == nil || w.balance(code) != 0 {
@@ -147,18 +137,16 @@ func TestConnectPayoutLifecycle(t *testing.T) {
 		t.Fatalf("double booking %+v", again)
 	}
 	// the channel adjusts the paid payout: version 1 is reversed, version 2 posted
-	if _, err := ctl.AdjustPayout(w.ctx, po.ExternalID, -500); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ctl.AdjustPayout(w.ctx, po.ExternalID, -500)
+	must.NoErr(t, err)
 	w.sync(shop, "payouts")
 	ps = w.payouts(shop)
 	if ps[0].PostingStatus != "posted" || ps[0].PostingVersion != 2 || len(ps[0].ReversalEntryIDs) != 1 || ps[0].NetMinor != po.Net.Minor-500 || w.balance(code) != 0 {
 		t.Fatalf("adjusted %+v", ps[0])
 	}
 	// the payout bounces: reversed, the money is owed again, the order unsettled
-	if _, err := ctl.SetPayoutStatus(w.ctx, po.ExternalID, commerce.PayoutFailed); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ctl.SetPayoutStatus(w.ctx, po.ExternalID, commerce.PayoutFailed)
+	must.NoErr(t, err)
 	w.sync(shop, "payouts")
 	ps = w.payouts(shop)
 	if ps[0].PostingStatus != "reversed" || len(ps[0].ReversalEntryIDs) != 2 || w.balance(code) != owed {
@@ -187,9 +175,7 @@ func TestConnectLateImportAfterPayout(t *testing.T) {
 		if apperrNotFound(err) {
 			return 0
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return b.Balance.Minor
 	}
 	fees0 := fees()
@@ -209,9 +195,8 @@ func TestConnectLateImportAfterPayout(t *testing.T) {
 		t.Fatalf("expected a failed import %+v", ol)
 	}
 	// the channel pays it out (sale line = total, fee line −25.00): nothing was booked per order, so the payout books the fee
-	if _, err := w.simCtl(shop).SimulatePayout(w.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.simCtl(shop).SimulatePayout(w.ctx)
+	must.NoErr(t, err)
 	w.settle()
 	ps := w.payouts(shop)
 	if len(ps) != 1 || ps[0].PostingStatus != "posted" || ps[0].PrebookedFeesMinor != 0 || ps[0].GrossMinor != total {
@@ -238,9 +223,7 @@ func TestConnectLateImportAfterPayout(t *testing.T) {
 	if got := w.balance(code); got != 0 {
 		t.Fatalf("clearing after the late import %d", got)
 	}
-	cv := testkit.JSON[struct {
-		Data []connect.ClearingView `json:"data"`
-	}](t, w.call("GET", "/v1/connect/clearing?connection_id="+shop.String(), nil, 200)).Data
+	cv := testkit.Data[connect.ClearingView](t, w.call("GET", "/v1/connect/clearing?connection_id="+shop.String(), nil, 200))
 	if len(cv) != 1 || cv[0].OutstandingMinor != 0 || len(cv[0].Orders) != 0 {
 		t.Fatalf("clearing view %+v", cv)
 	}
@@ -264,9 +247,8 @@ func TestConnectLateImportAfterPayout(t *testing.T) {
 		t.Fatalf("imported while the orders stream is off %+v", ol)
 	}
 	feesBefore := fees()
-	if _, err := w.simCtl(shop).SimulatePayout(w.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err = w.simCtl(shop).SimulatePayout(w.ctx)
+	must.NoErr(t, err)
 	w.settle()
 	first := ps[0].ID
 	ps = w.payouts(shop)
@@ -316,13 +298,11 @@ func TestConnectChannelTaxAndFees(t *testing.T) {
 	}
 
 	// unknown source keys written by a newer build survive a re-save by this one (rolling deploys)
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE sales.orders SET source = jsonb_set(jsonb_set(source, '{future_attribution}', '"eid"'),
 			'{marketplace,future_flag}', 'true') WHERE id=$1`, *ol.OrderID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	w.simulate(shop, map[string]any{"action": "status", "external_order_id": ext, "status": "delivered"})
 	w.settle()
 	var src []byte
@@ -345,9 +325,8 @@ func TestConnectChannelTaxAndFees(t *testing.T) {
 	if got := w.balance(code); got != 100000-3000 {
 		t.Fatalf("whop clearing after the fee %d", got)
 	}
-	if _, err := w.simCtl(whop).SimulatePayout(w.ctx); err != nil {
-		t.Fatal(err)
-	}
+	_, err := w.simCtl(whop).SimulatePayout(w.ctx)
+	must.NoErr(t, err)
 	w.settle()
 	if got := w.balance(code); got != 0 {
 		t.Fatalf("whop clearing after the payout %d (fees would stay in clearing)", got)
@@ -387,12 +366,10 @@ func TestConnectChannelHeldAndFailedPush(t *testing.T) {
 		t.Fatalf("the other channel still gets the stock %+v", dl.LastPushedQty)
 	}
 	// the channel refuses b's listing for good: only that listing pauses, with an alert
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.listing_links SET external_variant_id='removed-on-the-channel' WHERE id=$1`, lb.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	w.sync(shop, "inventory")
 	if l := linkFor(t, w.links(shop, "linked"), b); !l.Paused || l.PausedReason != "push_failed" {
 		t.Fatalf("failed listing %+v", l)
@@ -400,9 +377,7 @@ func TestConnectChannelHeldAndFailedPush(t *testing.T) {
 	if dl := linkFor(t, w.links(daraz, "linked"), b); dl.Paused {
 		t.Fatal("a push failure must not pause the product on other channels")
 	}
-	alerts := testkit.JSON[struct {
-		Data []connect.Alert `json:"data"`
-	}](t, w.call("GET", "/v1/connect/alerts?status=open", nil, 200)).Data
+	alerts := testkit.Data[connect.Alert](t, w.call("GET", "/v1/connect/alerts?status=open", nil, 200))
 	if len(alerts) != 1 || alerts[0].Source != "push_failed" || alerts[0].LinkID == nil || *alerts[0].LinkID != lb.ID || alerts[0].LinksPaused != 1 {
 		t.Fatalf("alerts %+v", alerts)
 	}

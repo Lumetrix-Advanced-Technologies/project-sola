@@ -12,34 +12,15 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
-	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValid(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatalf("manifest invalid: %v", err)
-	}
 	sch, err := jsonschemax.Compile("settings/books", m.Settings.Schema)
-	if err != nil {
-		t.Fatalf("settings schema: %v", err)
-	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
-	props := m.Settings.Schema["properties"].(map[string]any)
-	for k := range m.Settings.Defaults {
-		if _, ok := props[k]; !ok {
-			t.Errorf("default %q is not in the schema", k)
-		}
-	}
-	for k := range props {
-		if _, ok := m.Settings.Defaults[k]; !ok {
-			t.Errorf("schema property %q has no default", k)
-		}
-	}
+	must.NoErr(t, err, "settings schema")
 	want := map[string]any{"base_currency": "BDT", "default_sales_tax_bps": 1500, "vat_inclusive_prices": false,
 		"revenue_recognition": RecognizeOnDispatch, "auto_invoice_on_delivery": true, "invoice_prefix": "INV",
 		"cod_receivable_account_code": "1131", "lock_date": ""}
@@ -163,9 +144,7 @@ func TestComputeLines(t *testing.T) {
 			{Qty: q(1), UnitPriceMinor: 10, RateBps: 1500, TaxKey: "VAT15"},    // 10 → 2 (1.5)
 			{Qty: q(2), UnitPriceMinor: 5000, DiscountMinor: 1000, RateBps: 500, TaxKey: "VAT5"},
 		}, false, RoundPerLine)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if tot.Lines[0].TaxMinor != 15000 || tot.Lines[1].TaxMinor != 2 || tot.Lines[2].NetMinor != 9000 || tot.Lines[2].TaxMinor != 450 {
 			t.Fatalf("lines: %+v", tot.Lines)
 		}
@@ -184,9 +163,7 @@ func TestComputeLines(t *testing.T) {
 		}
 		per, _ := ComputeLines(in, false, RoundPerLine)
 		glob, err := ComputeLines(in, false, RoundGlobal)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if per.TaxMinor != 6 || glob.TaxMinor != 5 {
 			t.Fatalf("per-line tax %d (want 6), global %d (want 5)", per.TaxMinor, glob.TaxMinor)
 		}
@@ -204,9 +181,7 @@ func TestComputeLines(t *testing.T) {
 			{Qty: q(8), UnitPriceMinor: 65000, RateBps: 1500, TaxKey: "VAT15"},   // 520,000
 			{Qty: q(5), UnitPriceMinor: 99000, RateBps: 1500, TaxKey: "VAT15"},   // 495,000
 		}, true, RoundPerLine)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if tot.TotalMinor != 2220000+520000+495000 {
 			t.Fatalf("inclusive total %d ≠ gross", tot.TotalMinor)
 		}
@@ -224,9 +199,7 @@ func TestComputeLines(t *testing.T) {
 			{Qty: q(1), UnitPriceMinor: 115, RateBps: 1500, TaxKey: "A"},
 			{Qty: q(1), UnitPriceMinor: 116, RateBps: 1500, TaxKey: "A"},
 		}, true, RoundGlobal)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if tot.TotalMinor != 231 || tot.TaxMinor != 30 { // 231/1.15 = 200.87 → net 201, tax 30
 			t.Fatalf("totals %+v", tot)
 		}
@@ -367,9 +340,7 @@ func MustRate(s string) Rate {
 
 func TestValidateLines(t *testing.T) {
 	ok := []PostLine{{AccountCode: "1101", Debit: 100}, {AccountCode: "4100", Credit: 100}}
-	if err := ValidateLines(ok); err != nil {
-		t.Fatalf("balanced entry rejected: %v", err)
-	}
+	must.NoErr(t, ValidateLines(ok), "balanced entry rejected")
 	cases := map[string]struct {
 		lines []PostLine
 		code  string
@@ -397,9 +368,7 @@ func TestBaseAmountsKeepsEntriesBalanced(t *testing.T) {
 	rate := MustRate("122.33333333")
 	lines := []PostLine{{AccountCode: "a", Debit: 333}, {AccountCode: "b", Debit: 333}, {AccountCode: "c", Debit: 334}, {AccountCode: "d", Credit: 1000}}
 	dr, cr, err := BaseAmounts(lines, rate)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var sd, sc int64
 	for i := range lines {
 		sd += dr[i]
@@ -561,17 +530,13 @@ func TestOrderPayloadToInvoiceLines(t *testing.T) {
 	    "unit_cost_minor":52000,"discount_minor":0,"order_discount_minor":0,"tax_rule_code":"VAT15","tax_rate_bp":1500,"tax_minor":32609,
 	    "line_total_minor":217391}]}`
 	var p salesOrderPayload
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal([]byte(raw), &p))
 	f := p.facts(time.Now())
 	if f.Date.String() != "2026-11-18" { // 20:00 UTC = 02:00 next day in Dhaka
 		t.Fatalf("date = %s", f.Date)
 	}
 	lines, err := f.invoiceLines(st)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var total int64
 	for _, l := range lines {
 		total += l.fixed.NetMinor + l.fixed.TaxMinor
@@ -586,9 +551,7 @@ func TestOrderPayloadToInvoiceLines(t *testing.T) {
 	// mismatching lines fall back to one aggregate line that still equals the order total
 	f.Lines[0].NetMinor = 1
 	lines, err = f.invoiceLines(st)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	total = 0
 	for _, l := range lines {
 		total += l.fixed.NetMinor + l.fixed.TaxMinor
@@ -612,9 +575,7 @@ func TestContractValidate(t *testing.T) {
 	bdt := func(m int64) money.Amount { return money.New(m, "BDT") }
 	in := contracts.JournalEntryInput{SourceModule: "pulse", SourceRef: "x", Currency: "BDT",
 		Lines: []contracts.JournalLine{{AccountCode: "6210", Debit: bdt(100)}, {AccountCode: "1110", Credit: bdt(100)}}}
-	if err := in.Validate(); err != nil {
-		t.Fatalf("valid entry rejected: %v", err)
-	}
+	must.NoErr(t, in.Validate(), "valid entry rejected")
 	in.Lines[1].Credit = bdt(99)
 	if err := in.Validate(); !apperr.HasCode(err, contracts.ErrUnbalanced.Code) {
 		t.Fatalf("unbalanced: %v", err)

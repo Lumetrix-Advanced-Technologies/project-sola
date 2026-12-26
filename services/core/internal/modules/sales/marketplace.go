@@ -269,7 +269,7 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 				return err
 			}
 			rref := reservationRefFor(o.ID)
-			rerr := savepoint(tctx, tx, func() error {
+			rerr := db.Savepoint(tctx, tx, func() error {
 				res, err := inv.Reserve(tctx, tenantID, contracts.ReserveRequest{Ref: rref, Lines: lines, TTL: 0})
 				if err == nil && res.Ref != "" {
 					rref = res.Ref

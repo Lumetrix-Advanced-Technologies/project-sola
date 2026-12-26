@@ -1,6 +1,6 @@
 import { formatDateTime, formatRelative, toDate } from '@owletly/ui'
 
-export type WhenStyle = 'date' | 'datetime' | 'time' | 'relative'
+type WhenStyle = 'date' | 'datetime' | 'time' | 'relative'
 
 /** Short zone name for the hover title ("Dhaka", "Sydney"). */
 export function zoneCity(timeZone: string): string {

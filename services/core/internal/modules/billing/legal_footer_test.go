@@ -2,6 +2,7 @@ package billing
 
 import (
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,18 +15,14 @@ func TestLegalFooterMatchesTheSharedFile(t *testing.T) {
 	if os.IsNotExist(err) {
 		t.Skip("brand/ not in this checkout")
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var shared struct {
 		Brand             string `json:"brand"`
 		LegalName         string `json:"legal_name"`
 		FooterLine        string `json:"footer_line"`
 		FooterLineWithout string `json:"footer_line_without_abn"`
 	}
-	if err := json.Unmarshal(b, &shared); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &shared))
 	if shared.FooterLine != legalFooterWithABN || shared.FooterLineWithout != legalFooterWithoutABN {
 		t.Fatalf("brand/legal-entity.json templates %q / %q differ from the billing constants %q / %q",
 			shared.FooterLine, shared.FooterLineWithout, legalFooterWithABN, legalFooterWithoutABN)

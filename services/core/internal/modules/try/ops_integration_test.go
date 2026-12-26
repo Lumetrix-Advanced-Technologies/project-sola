@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestActionValidateAssets(t *testing.T) {
@@ -27,7 +28,7 @@ func TestActionValidateAssets(t *testing.T) {
 	h.prober.on(deadURL, failed("http_404", 404, false))
 	c := h.createAsset(t, h.jacket.ID, "glb", deadURL)
 	h.env.RunJobs(t, try.JobValidateAsset) // b ready, c failed
-	if got := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+c.ID.String(), nil), 200); got.Status != try.StatusFailed {
+	if got := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+c.ID.String(), nil), 200); got.Status != try.StatusFailed {
 		t.Fatalf("setup: %+v", got)
 	}
 	h.prober.calls = nil
@@ -55,7 +56,7 @@ func TestActionValidateAssets(t *testing.T) {
 	if n := h.env.RunJobs(t, try.JobValidateAsset); n != 1 {
 		t.Fatalf("jobs run = %d, want 1 (the second request was deduplicated)", n)
 	}
-	if got := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+c.ID.String(), nil), 200); got.Status != try.StatusReady {
+	if got := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+c.ID.String(), nil), 200); got.Status != try.StatusReady {
 		t.Fatalf("recovered asset = %+v", got)
 	}
 
@@ -66,10 +67,10 @@ func TestActionValidateAssets(t *testing.T) {
 		t.Fatalf("product sweep = %v", res)
 	}
 	h.env.RunJobs(t, try.JobValidateAsset)
-	if got := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200); got.Status != try.StatusFailed || got.StatusReason == "" {
+	if got := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200); got.Status != try.StatusFailed || got.StatusReason == "" {
 		t.Fatalf("asset after the sweep = %+v", got)
 	}
-	if got := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+b.ID.String(), nil), 200); got.Status != try.StatusReady {
+	if got := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+b.ID.String(), nil), 200); got.Status != try.StatusReady {
 		t.Fatalf("untouched asset = %+v", got)
 	}
 	// the sweep published a failure for the one that broke
@@ -129,7 +130,7 @@ func TestActionPurgeExpiredLinks(t *testing.T) {
 		t.Fatalf("purge = %v", res)
 	}
 	var left []uuid.UUID
-	for _, l := range jsonOf[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links", nil), 200).Data {
+	for _, l := range testkit.StatusJSON[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links", nil), 200).Data {
 		left = append(left, l.ID)
 	}
 	if len(left) != 2 || !(contains(left, recent.ID) && contains(left, live.ID)) {
@@ -139,7 +140,7 @@ func TestActionPurgeExpiredLinks(t *testing.T) {
 	if n := h.queryInt(t, `SELECT count(*) FROM try.sessions`); n != 1 {
 		t.Fatalf("sessions = %d: purging links must not erase analytics", n)
 	}
-	an := jsonOf[try.Analytics](t, h.api(t, "admin", "GET", "/analytics?from=2026-10-01&to=2026-12-31", nil), 200)
+	an := testkit.StatusJSON[try.Analytics](t, h.api(t, "admin", "GET", "/analytics?from=2026-10-01&to=2026-12-31", nil), 200)
 	if an.Totals.Views != 1 {
 		t.Fatalf("analytics lost the purged link's visit: %+v", an.Totals)
 	}
@@ -253,7 +254,7 @@ func TestHealth(t *testing.T) {
 	}
 	// ... and the API answers 503 catalog_unavailable instead of panicking
 	rec := bare.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": uuid.NewString()})
-	wantProblem(t, rec, 503, "catalog_unavailable")
+	testkit.Problem(t, rec, 503, "catalog_unavailable")
 }
 
 func TestMetaAndSettings(t *testing.T) {
@@ -268,7 +269,7 @@ func TestMetaAndSettings(t *testing.T) {
 		CanAssets bool                `json:"can_manage_assets"`
 		CanLinks  bool                `json:"can_manage_links"`
 	}
-	meta = jsonOf[struct {
+	meta = testkit.StatusJSON[struct {
 		Kinds     []string            `json:"kinds"`
 		Statuses  []string            `json:"statuses"`
 		Events    []string            `json:"event_types"`
@@ -289,7 +290,7 @@ func TestMetaAndSettings(t *testing.T) {
 	if !meta.Flags[try.FlagViewer3D] || meta.Flags["try.face_ar"] || meta.CanAssets || meta.CanLinks {
 		t.Fatalf("flags %v canAssets %v canLinks %v: the viewer role sees but cannot manage", meta.Flags, meta.CanAssets, meta.CanLinks)
 	}
-	own := jsonOf[struct {
+	own := testkit.StatusJSON[struct {
 		CanAssets bool `json:"can_manage_assets"`
 		CanLinks  bool `json:"can_manage_links"`
 	}](t, h.api(t, "admin", "GET", "/meta", nil), 200)
@@ -328,9 +329,9 @@ func TestIdempotencyAndAudit(t *testing.T) {
 	tok := h.env.Token(t, "admin")
 	body := map[string]any{"product_id": h.hoodie.ID, "kind": "glb", "url": glbURL}
 	r1 := h.env.Do(t, "POST", apiBase+"/assets", tok, body, "Idempotency-Key", "k-1")
-	a1 := jsonOf[try.Asset](t, r1, 201)
+	a1 := testkit.StatusJSON[try.Asset](t, r1, 201)
 	r2 := h.env.Do(t, "POST", apiBase+"/assets", tok, body, "Idempotency-Key", "k-1")
-	a2 := jsonOf[try.Asset](t, r2, 201)
+	a2 := testkit.StatusJSON[try.Asset](t, r2, 201)
 	if a1.ID != a2.ID || r2.Header().Get("Idempotent-Replayed") != "true" {
 		t.Fatalf("replay = %+v / %s", a2, r2.Header().Get("Idempotent-Replayed"))
 	}
@@ -382,9 +383,7 @@ func seed(t *testing.T, h *harness) {
 	if !ok {
 		t.Fatal("try must implement Seeder")
 	}
-	if err := s.Seed(context.Background(), h.env.Deps.ForModule("try"), h.tenant); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	must.NoErr(t, s.Seed(context.Background(), h.env.Deps.ForModule("try"), h.tenant), "seed")
 }
 
 func TestSeed(t *testing.T) {
@@ -392,7 +391,7 @@ func TestSeed(t *testing.T) {
 	seed(t, h)
 
 	// assets: 4 products, 6 assets, public sample models, all valid by the module's own rules
-	assets := jsonOf[httpx.Page[try.Asset]](t, h.api(t, "viewer", "GET", "/assets?limit=100", nil), 200).Data
+	assets := testkit.StatusJSON[httpx.Page[try.Asset]](t, h.api(t, "viewer", "GET", "/assets?limit=100", nil), 200).Data
 	if len(assets) != 6 {
 		t.Fatalf("assets = %d, want 6", len(assets))
 	}
@@ -433,7 +432,7 @@ func TestSeed(t *testing.T) {
 	}
 
 	// links and visits: 4 demo links that open + history that gives the funnel its shape
-	links := jsonOf[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links?limit=100", nil), 200).Data
+	links := testkit.StatusJSON[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links?limit=100", nil), 200).Data
 	if len(links) != 20 {
 		t.Fatalf("links = %d, want 20", len(links))
 	}
@@ -456,7 +455,7 @@ func TestSeed(t *testing.T) {
 	if demo != 1 || states[try.LinkActive] < 4 || states[try.LinkExpired] == 0 || states[try.LinkRevoked] == 0 {
 		t.Fatalf("link states = %v (demo %d)", states, demo)
 	}
-	an := jsonOf[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?from=2026-10-01&to=2026-11-18", nil), 200)
+	an := testkit.StatusJSON[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?from=2026-10-01&to=2026-11-18", nil), 200)
 	tot := an.Totals
 	if tot.Views < 40 || tot.ARSessions == 0 || tot.CTASessions == 0 || tot.Conversions == 0 || tot.Conversions > tot.CTASessions || tot.CTASessions > tot.Views || len(an.Products) != 4 {
 		t.Fatalf("seeded funnel = %+v products %d", tot, len(an.Products))
@@ -496,7 +495,7 @@ func TestSeedIsIdempotentAndRenewsDemoLinks(t *testing.T) {
 	seed(t, h)
 	snapshot := func() (assets, links, sessions int, urls map[uuid.UUID]string) {
 		urls = map[uuid.UUID]string{}
-		for _, l := range jsonOf[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links?limit=100", nil), 200).Data {
+		for _, l := range testkit.StatusJSON[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links?limit=100", nil), 200).Data {
 			urls[l.ID] = l.URL
 		}
 		return h.queryInt(t, `SELECT count(*) FROM try.assets`), h.queryInt(t, `SELECT count(*) FROM try.share_links`), h.queryInt(t, `SELECT count(*) FROM try.sessions`), urls
@@ -524,7 +523,7 @@ func TestSeedIsIdempotentAndRenewsDemoLinks(t *testing.T) {
 	if urls3[demoID] == "" || urls3[demoID] == urls1[demoID] {
 		t.Fatalf("the lapsed demo link was not renewed: %q -> %q", urls1[demoID], urls3[demoID])
 	}
-	link := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+demoID.String(), nil), 200)
+	link := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+demoID.String(), nil), 200)
 	testkit.Status(t, h.experience(t, link.Token), 200)
 	if link.ViewsCount < 0 || link.State != try.LinkActive {
 		t.Fatalf("renewed link = %+v", link)
@@ -532,7 +531,7 @@ func TestSeedIsIdempotentAndRenewsDemoLinks(t *testing.T) {
 	// a seeded demo link someone revoked comes back too
 	testkit.Status(t, h.api(t, "admin", "POST", "/share-links/"+demoID.String()+"/revoke", nil), 200)
 	seed(t, h)
-	if got := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+demoID.String(), nil), 200); got.State != try.LinkActive || got.RevokedAt != nil {
+	if got := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+demoID.String(), nil), 200); got.State != try.LinkActive || got.RevokedAt != nil {
 		t.Fatalf("a revoked demo link must be renewed: %+v", got)
 	}
 }

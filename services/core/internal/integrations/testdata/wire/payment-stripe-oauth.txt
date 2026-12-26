@@ -1,0 +1,41 @@
+# payment-stripe-oauth: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## CompleteOAuth
+> POST https://connect.stripe.com/oauth/token
+>   Accept: application/json
+>   Authorization: Basic c2tfdGVzdF9wbGF0Zm9ybTo=
+>   Content-Type: application/x-www-form-urlencoded
+>   [42 bytes, length 42] code=ac_code&grant_type=authorization_code
+< 200 {"stripe_user_id":"acct_1Linked","livemode":false,"scope":"read_write","token_type":"bearer"}
+= {"account_id":"acct_1Linked","livemode":false,"scope":"read_write"}
+
+## CompleteOAuth used code
+> POST https://connect.stripe.com/oauth/token
+>   Accept: application/json
+>   Authorization: Basic c2tfdGVzdF9wbGF0Zm9ybTo=
+>   Content-Type: application/x-www-form-urlencoded
+>   [42 bytes, length 42] code=ac_code&grant_type=authorization_code
+< 400 {"error":"invalid_grant","error_description":"Authorization code does not exist"}
+! payment_rejected: stripe: the account could not be linked (invalid_grant)
+!   problem 422 payment_rejected "stripe: the account could not be linked (invalid_grant)" meta {"provider_code":"invalid_grant"}
+
+## CompleteOAuth live account on a test key
+> POST https://connect.stripe.com/oauth/token
+>   Accept: application/json
+>   Authorization: Basic c2tfdGVzdF9wbGF0Zm9ybTo=
+>   Content-Type: application/x-www-form-urlencoded
+>   [43 bytes, length 43] code=ac_code2&grant_type=authorization_code
+< 200 {"stripe_user_id":"acct_1Linked","livemode":true}
+! payment_rejected: stripe: the linked account's mode does not match the platform key's
+!   problem 422 payment_rejected "stripe: the linked account's mode does not match the platform key's" meta null
+
+## CompleteOAuth transport error
+> POST https://connect.stripe.com/oauth/token
+>   Accept: application/json
+>   Authorization: Basic c2tfdGVzdF9wbGF0Zm9ybTo=
+>   Content-Type: application/x-www-form-urlencoded
+>   [43 bytes, length 43] code=ac_code3&grant_type=authorization_code
+<   transport error: connection reset by peer
+! stripe: integration unavailable: Post "https://connect.stripe.com/oauth/token": connection reset by peer
+!   unavailable (retryable)

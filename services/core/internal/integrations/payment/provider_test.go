@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 var tenantA = uuid.MustParse("0192f0aa-0000-7000-8000-00000000000a")
@@ -21,9 +22,7 @@ var tenantA = uuid.MustParse("0192f0aa-0000-7000-8000-00000000000a")
 func key(t testing.TB, purpose, ref string, attempt int, op string) string {
 	t.Helper()
 	k, err := IdempotencyKey(tenantA, purpose, ref, attempt, op)
-	if err != nil {
-		t.Fatalf("IdempotencyKey: %v", err)
-	}
+	must.NoErr(t, err, "IdempotencyKey")
 	return k
 }
 
@@ -122,9 +121,7 @@ func TestCapabilities(t *testing.T) {
 func TestValidatePayment(t *testing.T) {
 	ok := PaymentRequest{IdempotencyKey: key(t, PurposeOrderPrepayment, "r1", 1, ""), Reference: "r1", Amount: money.New(1000, "USD"),
 		ReturnURL: "https://shop.test/return"}
-	if err := validatePayment(ok, stripeCapabilities()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, validatePayment(ok, stripeCapabilities()))
 	cases := map[string]func(r *PaymentRequest){
 		"no key":         func(r *PaymentRequest) { r.IdempotencyKey = "" },
 		"zero amount":    func(r *PaymentRequest) { r.Amount = money.New(0, "USD") },
@@ -159,7 +156,7 @@ func TestValidatePayment(t *testing.T) {
 }
 
 func TestRegistry(t *testing.T) {
-	names := Names()
+	names := Adapters.Names()
 	for _, want := range []string{NameBkash, ikit.SimulatorName, NameStripe} {
 		found := false
 		for _, n := range names {
@@ -190,6 +187,42 @@ func TestCapabilitiesOf(t *testing.T) {
 		c, _ := CapabilitiesOf(n)
 		if sc := simCapabilities(n); sc.ManualRefunds != c.ManualRefunds || sc.ConfirmRequired != c.ConfirmRequired || sc.RefundPartial != c.RefundPartial {
 			t.Errorf("%s: simulator %+v vs adapter %+v", n, sc, c)
+		}
+	}
+}
+
+func TestRailModeAndBase(t *testing.T) {
+	for _, tc := range []struct {
+		c        Credentials
+		want     string
+		wantCode string
+	}{
+		{Credentials{}, ModeTest, ""},
+		{Credentials{Mode: "sandbox"}, ModeTest, ""},
+		{Credentials{Mode: ModeTest}, ModeTest, ""},
+		{Credentials{Mode: ModeLive, LiveEnabled: true}, ModeLive, ""},
+		{Credentials{Mode: ModeLive}, "", "payment_live_gated"}, // ADR-0021
+		{Credentials{Mode: "production"}, "", "integration_not_configured"},
+	} {
+		mode, err := railMode("payment.bkash", tc.c)
+		if mode != tc.want || (tc.wantCode == "") != (err == nil) || (tc.wantCode != "" && !apperr.HasCode(err, tc.wantCode)) {
+			t.Errorf("railMode(%+v) = %q, %v; want %q, %s", tc.c, mode, err, tc.want, tc.wantCode)
+		}
+	}
+	if _, err := railMode("payment.nagad", Credentials{Mode: "x"}); err == nil || !strings.Contains(err.Error(), "integration payment.nagad is not configured: mode must be test or live") {
+		t.Errorf("invalid mode: %v", err)
+	}
+	const sandbox, production = "https://sandbox.test", "https://pay.test"
+	for _, tc := range []struct {
+		cred, override, mode, want string
+	}{
+		{"", "", ModeTest, sandbox},
+		{"", "", ModeLive, production},
+		{"", "http://127.0.0.1:9/", ModeLive, "http://127.0.0.1:9"},                        // the Config's override, either mode
+		{"https://operator.test", "http://127.0.0.1:9", ModeTest, "https://operator.test"}, // base_url wins
+	} {
+		if got := railBase(Credentials{BaseURL: tc.cred}, ikit.Config{BaseURL: tc.override}, tc.mode, sandbox, production); got != tc.want {
+			t.Errorf("railBase(%q, %q, %s) = %q, want %q", tc.cred, tc.override, tc.mode, got, tc.want)
 		}
 	}
 }

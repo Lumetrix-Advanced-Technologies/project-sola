@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Core-side reply guardrail (ai.md §4.3 point 4, defence in depth): owletly-brain
@@ -21,18 +22,6 @@ var (
 	// an amount next to a currency marker: ৳1,450 · Tk 1450 · 1,450 taka · ১৪৫০ টাকা · BDT 1450.50
 	amountRe = regexp.MustCompile(`(?i)(?:৳|tk\.?|taka|bdt|টাকা)\s*([0-9০-৯][0-9০-৯,]*(?:\.[0-9০-৯]{1,2})?)|([0-9০-৯][0-9০-৯,]*(?:\.[0-9০-৯]{1,2})?)\s*(?:৳|tk\b|taka|bdt|টাকা)`)
 )
-
-func asciiDigits(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= '০' && r <= '৯' {
-			b.WriteRune('0' + (r - '০'))
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
 
 // collectAllowed walks facts and returns every *_minor amount, every URL and every phone-like string.
 func collectAllowed(v any, key string, amounts map[int64]bool, urls map[string]bool, phones map[string]bool) {
@@ -93,7 +82,7 @@ func CheckReply(text string, facts map[string]any) []string {
 		if raw == "" {
 			raw = m[2]
 		}
-		raw = strings.ReplaceAll(asciiDigits(raw), ",", "")
+		raw = strings.ReplaceAll(money.ASCIIDigits(raw), ",", "")
 		f, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
 			continue

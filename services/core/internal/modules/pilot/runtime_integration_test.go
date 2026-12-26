@@ -23,13 +23,13 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (w *world) proposalList(token, query string) pilot.ProposalsView {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "GET", "/v1/pilot/proposals"+query, token, nil)
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[pilot.ProposalsView](w.t, rec)
+	return testkit.StatusJSON[pilot.ProposalsView](w.t, rec, 200)
 }
 
 // proposalsAbout are the proposals of a rule about one entity (an order, a conversation, ...).
@@ -57,8 +57,7 @@ func (w *world) theProposal(rule string, subject uuid.UUID) pilot.Proposal {
 func (w *world) proposal(id uuid.UUID) pilot.Proposal {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "GET", "/v1/pilot/proposals/"+id.String(), w.owner, nil)
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[pilot.Proposal](w.t, rec)
+	return testkit.StatusJSON[pilot.Proposal](w.t, rec, 200)
 }
 
 func (w *world) runJobs() int {
@@ -94,9 +93,7 @@ func (w *world) keyInProgress(action string, p pilot.Proposal) {
 	w.t.Helper()
 	a, _ := pilot.ActionByCode(action)
 	target, body, err := a.Request(p.Input)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	var raw []byte
 	if body != nil {
 		if raw, err = json.Marshal(body); err != nil {
@@ -104,27 +101,21 @@ func (w *world) keyInProgress(action string, p pilot.Proposal) {
 		}
 	}
 	u, err := url.Parse(target)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	sum := sha256.Sum256([]byte(a.Method + " " + u.Path + "?" + u.RawQuery + "\n" + string(raw)))
 	now := w.env.Clock.Now()
-	if err := w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
+	must.NoErr(w.t, w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `INSERT INTO platform.idempotency_keys (scope, key, method, path, request_hash, status_code, created_at, expires_at)
 			VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`, w.tid.String()+":agent:"+pilot.Agent, pilot.IdempotencyKeyOf(p.ID), a.Method, u.Path,
 			hex.EncodeToString(sum[:]), now, now.Add(24*time.Hour))
 		return err
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	}))
 }
 
 func (w *world) sameEvent(id uuid.UUID, typ string, data any) events.Event {
 	w.t.Helper()
 	raw, err := json.Marshal(data)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, err)
 	return events.Event{ID: id, Type: typ, TenantID: w.tid, Source: strings.SplitN(typ, ".", 2)[0], Subject: "s", Version: 1,
 		OccurredAt: w.env.Clock.Now(), Data: raw}
 }
@@ -280,20 +271,14 @@ func TestRuntimeProposesOnceAndRunsOnce(t *testing.T) {
 	payload := map[string]any{"order_id": o, "to_status": "draft", "currency": "BDT", "total_minor": 120000, "channel": "manual"}
 	same := w.sameEvent(p.SourceEventID, "sales.order.created", payload)
 	for i := 0; i < 3; i++ { // redelivered, bypassing the inbox
-		if err := w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, same); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, same))
 	}
-	if err := w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, w.sameEvent(ids.New(), "sales.order.created", payload)); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RuleConfirmNewDraft, w.sameEvent(ids.New(), "sales.order.created", payload)))
 	w.theProposal(pilot.RuleConfirmNewDraft, o)
 	if n := w.runJobs(); n != 1 {
 		t.Fatalf("%d jobs for one proposal", n)
 	}
-	if err := w.pilot.RunExecute(w.ctx, w.tid, p.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.RunExecute(w.ctx, w.tid, p.ID))
 	if p := w.proposal(p.ID); p.Status != pilot.StatusExecuted || p.Attempts != 1 || w.executions(p.ID) != 1 {
 		t.Fatalf("ran again: %+v, %d executions", p, w.executions(p.ID))
 	}
@@ -303,9 +288,7 @@ func TestRuntimeProposesOnceAndRunsOnce(t *testing.T) {
 	draftID := ids.New()
 	ev := w.sameEvent(ids.New(), contracts.EventConnectListingDraftApproved, contracts.ListingDraftEvent{DraftID: draftID, Platform: "shopify"})
 	for i := 0; i < 2; i++ {
-		if err := w.pilot.HandleEvent(w.ctx, pilot.RulePublishApprovedDraft, ev); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, w.pilot.HandleEvent(w.ctx, pilot.RulePublishApprovedDraft, ev))
 	}
 	if p := w.theProposal(pilot.RulePublishApprovedDraft, draftID); p.Status != pilot.StatusDryRun {
 		t.Fatalf("publish dry run %+v", p)
@@ -387,9 +370,7 @@ func TestRuntimeFailureIsRecordedNeverRetried(t *testing.T) {
 			contracts.ListingDraftEvent{DraftID: draft, ConnectionID: ids.New(), Platform: "shopify"}))
 	}
 	draft := ids.New()
-	if err := approved(draft); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, approved(draft))
 	p := w.theProposal(pilot.RulePublishApprovedDraft, draft)
 	if p.Status != pilot.StatusQueued || p.Input["draft_id"] != draft.String() {
 		t.Fatalf("queued %+v", p)
@@ -405,18 +386,14 @@ func TestRuntimeFailureIsRecordedNeverRetried(t *testing.T) {
 	if n := w.runJobs(); n != 0 {
 		t.Fatalf("a failure was retried by %d jobs", n)
 	}
-	if err := w.pilot.RunExecute(w.ctx, w.tid, p.ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.pilot.RunExecute(w.ctx, w.tid, p.ID))
 	if again := w.proposal(p.ID); again.Attempts != 1 || w.executions(p.ID) != 1 {
 		t.Fatalf("a failure was retried: %+v", again)
 	}
 
 	// queued while on, the flag off before the job: the executor refuses before any call
 	draft2 := ids.New()
-	if err := approved(draft2); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, approved(draft2))
 	w.flag(false)
 	w.runJobs()
 	p2 := w.theProposal(pilot.RulePublishApprovedDraft, draft2)
@@ -425,9 +402,7 @@ func TestRuntimeFailureIsRecordedNeverRetried(t *testing.T) {
 	}
 	// and with the flag off nothing is proposed at all
 	draft3 := ids.New()
-	if err := approved(draft3); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, approved(draft3))
 	if ps := w.proposalsAbout(pilot.RulePublishApprovedDraft, draft3); len(ps) != 0 {
 		t.Fatalf("proposed while the autopilot is off: %+v", ps)
 	}
@@ -520,8 +495,7 @@ func TestProposalsRowLevelSecurityAndBranchScope(t *testing.T) {
 			"customer":         map[string]any{"name": "Rahima Khatun", "phone": "01712345678"},
 			"shipping_address": map[string]any{"line1": "House 12, Road 5", "area": "Dhanmondi", "district": "Dhaka"},
 			"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[idOnly](t, rec).ID
+		return testkit.StatusJSON[idOnly](t, rec, 201).ID
 	}
 	o1, o2 := inBranch(b1), inBranch(b2)
 	w.env.Drain(t)
@@ -545,15 +519,13 @@ func TestProposalsRowLevelSecurityAndBranchScope(t *testing.T) {
 	}
 
 	other := testkit.NewTenant(t, w.env.DB)
-	if err := w.env.DB.InTenantReadTx(w.ctx, other, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantReadTx(w.ctx, other, func(tx pgx.Tx) error {
 		var n int
 		if err := tx.QueryRow(w.ctx, `SELECT count(*) FROM pilot.proposals`).Scan(&n); err != nil || n != 0 {
 			t.Errorf("another workspace sees %d proposals (%v)", n, err)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	err := w.env.DB.InTenantTx(w.ctx, other, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE pilot.proposals SET status='queued' WHERE tenant_id=$1`, w.tid)
 		if err != nil {

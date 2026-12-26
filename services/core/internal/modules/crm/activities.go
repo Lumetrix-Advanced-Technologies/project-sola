@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -178,12 +179,7 @@ func (s *service) CreateActivity(ctx context.Context, tenantID uuid.UUID, in Act
 
 // GetActivity returns one activity.
 func (s *service) GetActivity(ctx context.Context, tenantID, id uuid.UUID) (Activity, error) {
-	var x Activity
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		x, err = s.st.activityByID(ctx, tx, id, false)
-		return err
-	})
+	x, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Activity, error) { return s.st.activityByID(ctx, tx, id, false) })
 	decorateActivity(&x, s.now())
 	return x, err
 }

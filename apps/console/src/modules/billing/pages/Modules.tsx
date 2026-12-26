@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeft, CalendarClock, Check, CircleDot, ExternalLink, Gift, Layers, Lock, Plus, Sparkles, TriangleAlert, Wallet } from 'lucide-react'
+import { CalendarClock, Check, CircleDot, ExternalLink, Gift, Layers, Lock, Plus, Sparkles, TriangleAlert, Wallet } from 'lucide-react'
 import { keepPreviousData, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { identityKeys, type ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
@@ -29,6 +29,7 @@ import { ModeBadge } from '../../payments/components/bits'
 import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
 import { formatWhen } from '../../payments/lib/time'
+import { BackLink } from '../../../shell/AreaFrame'
 
 /**
  * The module configurator (P2b, P2c; ADR-0026 §5): pick the modules the business uses, see the total in the
@@ -44,10 +45,7 @@ export function Component() {
   const catalog = useModuleCatalog(allowed)
 
   const crumbs = (
-    <Link to="/billing" className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-3.5" aria-hidden="true" />
-      Plan &amp; billing
-    </Link>
+    <BackLink to="/billing">Plan &amp; billing</BackLink>
   )
   const modular = sub.data ? isModular(sub.data) : false
 

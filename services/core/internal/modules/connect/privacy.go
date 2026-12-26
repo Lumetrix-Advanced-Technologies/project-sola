@@ -456,20 +456,10 @@ func (m *Module) listPrivacy(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := []PrivacyRequest{}
 	if err := m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(r.Context(), `SELECT `+privacyCols+` FROM connect.privacy_requests WHERE ($1::uuid IS NULL OR connection_id=$1)
+		var err error
+		out, err = db.AllOrEmpty(r.Context(), tx, scanPrivacy, `SELECT `+privacyCols+` FROM connect.privacy_requests WHERE ($1::uuid IS NULL OR connection_id=$1)
 			AND ($2 = '' OR status = $2) ORDER BY created_at DESC, id DESC LIMIT 100`, cid, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			p, err := scanPrivacy(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, p)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		return err
 	}
@@ -477,11 +467,7 @@ func (m *Module) listPrivacy(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) exportPrivacy(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}

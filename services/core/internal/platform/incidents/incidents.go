@@ -108,11 +108,13 @@ func validStatus(s string) bool {
 
 const cols = `id, tenant_id, code, title, severity, status, module_id, summary, timeline, root_cause, opened_by, opened_at, resolved_at, updated_at`
 
-func scan(row pgx.Row) (Incident, error) {
+// Scan reads an incident selected as cols, followed by the columns extra scans into (ops' incident_meta); 404
+// incident when there is no row.
+func Scan(row pgx.Row, extra ...any) (Incident, error) {
 	var in Incident
 	var tl []byte
-	err := row.Scan(&in.ID, &in.TenantID, &in.Code, &in.Title, &in.Severity, &in.Status, &in.ModuleID, &in.Summary,
-		&tl, &in.RootCause, &in.OpenedBy, &in.OpenedAt, &in.ResolvedAt, &in.UpdatedAt)
+	err := row.Scan(append([]any{&in.ID, &in.TenantID, &in.Code, &in.Title, &in.Severity, &in.Status, &in.ModuleID, &in.Summary,
+		&tl, &in.RootCause, &in.OpenedBy, &in.OpenedAt, &in.ResolvedAt, &in.UpdatedAt}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Incident{}, apperr.NotFound("incident", nil)
 	}
@@ -151,7 +153,7 @@ func (s *Store) Open(ctx context.Context, in NewIncident, openedBy string) (Inci
 	var out Incident
 	err := s.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		out, err = scan(tx.QueryRow(ctx, `INSERT INTO platform.incidents
+		out, err = Scan(tx.QueryRow(ctx, `INSERT INTO platform.incidents
 			(id, tenant_id, title, severity, status, module_id, summary, timeline, opened_by, opened_at, updated_at)
 			VALUES ($1,$2,$3,$4,'investigating',$5,$6,$7,$8,$9,$9) RETURNING `+cols,
 			ids.New(), in.TenantID, in.Title, in.Severity, in.ModuleID, in.Summary, tl, openedBy, now))
@@ -166,9 +168,9 @@ func (s *Store) Get(ctx context.Context, idOrCode string) (Incident, error) {
 	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if id, perr := uuid.Parse(idOrCode); perr == nil {
-			out, err = scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM platform.incidents WHERE id=$1`, id))
+			out, err = Scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM platform.incidents WHERE id=$1`, id))
 		} else {
-			out, err = scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM platform.incidents WHERE code=$1`, strings.ToUpper(idOrCode)))
+			out, err = Scan(tx.QueryRow(ctx, `SELECT `+cols+` FROM platform.incidents WHERE code=$1`, strings.ToUpper(idOrCode)))
 		}
 		return err
 	})
@@ -188,26 +190,12 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Incident, error) {
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
-	var out []Incident
-	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+cols+` FROM platform.incidents
+	return db.PlatformRead(ctx, s.db, func(tx pgx.Tx) ([]Incident, error) {
+		return db.All(ctx, tx, func(row pgx.Row) (Incident, error) { return Scan(row) }, `SELECT `+cols+` FROM platform.incidents
 			WHERE ($1 = '' OR ($1 = 'open' AND status <> 'resolved') OR status = $1)
 			  AND ($2 = '' OR module_id = $2) AND ($3 = '' OR severity = $3)
 			ORDER BY opened_at DESC LIMIT $4`, f.Status, f.ModuleID, f.Severity, f.Limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			in, err := scan(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, in)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // Update applies p, appending a timeline entry for status changes/notes.
@@ -267,7 +255,7 @@ func (s *Store) Update(ctx context.Context, idOrCode string, p Patch, author str
 	var out Incident
 	err = s.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		out, err = scan(tx.QueryRow(ctx, `UPDATE platform.incidents SET title=$2, severity=$3, status=$4, module_id=$5,
+		out, err = Scan(tx.QueryRow(ctx, `UPDATE platform.incidents SET title=$2, severity=$3, status=$4, module_id=$5,
 			summary=$6, root_cause=$7, timeline=$8, resolved_at=$9, updated_at=$10 WHERE id=$1 RETURNING `+cols,
 			cur.ID, next.Title, next.Severity, next.Status, next.ModuleID, next.Summary, next.RootCause, tl, next.ResolvedAt, now))
 		return err

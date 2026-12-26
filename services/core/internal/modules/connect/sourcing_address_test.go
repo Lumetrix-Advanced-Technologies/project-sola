@@ -5,6 +5,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0490: a dropshipped order of a workspace outside Bangladesh reaches the supplier with its own city, region and
@@ -30,9 +31,7 @@ func TestImportedAddressOfInternationalOrders(t *testing.T) {
 	if au != (contracts.Address{Line1: "1 George Street", Line2: "Level 3", City: "Sydney", Region: "NSW", PostCode: "2000", Country: "AU"}) {
 		t.Fatalf("AU = %+v", au)
 	}
-	if err := au.Validate("shipping_address"); err != nil {
-		t.Fatalf("AU import does not validate: %v", err)
-	}
+	must.NoErr(t, au.Validate("shipping_address"), "AU import does not validate")
 	bd := toAddress(commerce.Address{Line1: "House 12", Line2: "Road 5", City: "Dhanmondi", District: "Dhaka", Region: "Dhaka"})
 	if bd.Line1 != "House 12, Road 5" || bd.District != "Dhaka" || bd.Division != "Dhaka" || bd.Area != "Dhanmondi" || bd.City != "" || bd.Line2 != "" {
 		t.Fatalf("BD = %+v", bd)

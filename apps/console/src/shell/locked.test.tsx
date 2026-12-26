@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import { MODULES } from '../modules'
-import { fakeApi, me, renderAt } from '../modules/payments/test/harness'
+import { fakeApi, me, renderAt } from '../test/harness'
 import { lockedModules, moduleOfPath, unlocksOf } from './locked'
 import { ModuleLocked } from './ModuleLocked'
 

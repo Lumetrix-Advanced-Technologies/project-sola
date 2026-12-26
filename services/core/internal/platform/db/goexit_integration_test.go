@@ -59,12 +59,7 @@ func TestGoexitInsideATransactionReleasesTheConnection(t *testing.T) {
 			}
 		})
 	}
-	var committed int
-	if err := database.InTenantReadTx(ctx, a, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM testmod.items WHERE name = 'never-committed'`).Scan(&committed)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	committed := testkit.TenantScalar[int](t, database, a, `SELECT count(*) FROM testmod.items WHERE name = 'never-committed'`)
 	if committed != 0 {
 		t.Fatal("a transaction left by Goexit was committed")
 	}

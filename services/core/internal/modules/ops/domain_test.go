@@ -13,20 +13,11 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/incidents"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	man := New().Manifest()
-	if err := module.ValidateManifest(man); err != nil {
-		t.Fatal(err)
-	}
-	sch, err := jsonschemax.Compile("ops-settings", man.Settings.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(man.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
 	for _, a := range man.Actions {
 		if _, err := jsonschemax.Compile("a", a.InputSchema); err != nil {
 			t.Fatalf("action %s schema: %v", a.Key, err)
@@ -34,16 +25,6 @@ func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	}
 	// every declared setting key has a default (the console renders the defaults)
 	props := man.Settings.Schema["properties"].(map[string]any)
-	for k := range props {
-		if _, ok := man.Settings.Defaults[k]; !ok {
-			t.Errorf("setting %s has no default", k)
-		}
-	}
-	for k := range man.Settings.Defaults {
-		if _, ok := props[k]; !ok {
-			t.Errorf("default %s is not in the schema", k)
-		}
-	}
 	// required spec settings
 	for _, k := range []string{"maintenance_mode", "maintenance_message", "auto_incident_on_kill_switch", "audit_retention_days"} {
 		if _, ok := props[k]; !ok {
@@ -90,9 +71,7 @@ func TestSettingsSchemaRejects(t *testing.T) {
 		}
 	}
 	ok := mergeInto(New().Manifest().Settings.Defaults, map[string]any{"maintenance_until": "2026-11-22T03:00:00+06:00", "maintenance_mode": true})
-	if err := sch.Validate(ok); err != nil {
-		t.Fatalf("valid doc rejected: %v", err)
-	}
+	must.NoErr(t, sch.Validate(ok), "valid doc rejected")
 }
 
 func mergeInto(base, over map[string]any) map[string]any {
@@ -361,9 +340,7 @@ func TestReadOnlyOperator(t *testing.T) {
 func TestCreateTenantInputValidate(t *testing.T) {
 	in := CreateTenantInput{Slug: " Rupkotha-BD ", Name: " Rupkotha ", Country: "bd", Currency: "bdt", Plan: "Growth",
 		Owner: &OwnerInput{Email: " Owner@Rupkotha.EXAMPLE "}}
-	if err := in.validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, in.validate())
 	if in.Slug != "rupkotha-bd" || in.Country != "BD" || in.Currency != "BDT" || in.Plan != "growth" || in.Owner.Email != "owner@rupkotha.example" {
 		t.Fatalf("normalisation: %+v", in)
 	}

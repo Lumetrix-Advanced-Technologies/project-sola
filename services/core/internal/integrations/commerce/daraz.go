@@ -147,6 +147,9 @@ func (c *darazClient) classify(env darazEnvelope) error {
 	return apperr.Unprocessable("daraz_error", platformMessage("Daraz refused the request ("+code+"): "+msg))
 }
 
+// darazFormType is the content type of Daraz's POST bodies.
+var darazFormType = map[string]string{"Content-Type": "application/x-www-form-urlencoded;charset=utf-8"}
+
 // call signs and sends one API call. Reads use GET with every parameter in the query; writes use POST with the
 // system parameters and the signature in the query and the business parameters in the form body (the signature
 // covers both).
@@ -163,8 +166,7 @@ func (c *darazClient) call(ctx context.Context, method, apiPath string, params m
 		all[k] = v
 	}
 	sign := darazSign(apiPath, all, c.secret)
-	var req *http.Request
-	var err error
+	r := ikit.Request{Method: http.MethodGet, Accept: ikit.JSONType}
 	if method == http.MethodGet {
 		q := url.Values{}
 		for k, v := range all {
@@ -173,7 +175,7 @@ func (c *darazClient) call(ctx context.Context, method, apiPath string, params m
 			}
 		}
 		q.Set("sign", sign)
-		req, err = http.NewRequestWithContext(ctx, http.MethodGet, c.base+apiPath+"?"+q.Encode(), nil)
+		r.URL = c.base + apiPath + "?" + q.Encode()
 	} else {
 		q, form := url.Values{}, url.Values{}
 		for k, v := range sys {
@@ -185,16 +187,9 @@ func (c *darazClient) call(ctx context.Context, method, apiPath string, params m
 				form.Set(k, v)
 			}
 		}
-		req, err = http.NewRequestWithContext(ctx, http.MethodPost, c.base+apiPath+"?"+q.Encode(), strings.NewReader(form.Encode()))
-		if req != nil {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
-		}
+		r.Method, r.URL, r.Form, r.Header = http.MethodPost, c.base+apiPath+"?"+q.Encode(), form, darazFormType
 	}
-	if err != nil {
-		return darazEnvelope{}, apperr.Internal(fmt.Errorf("daraz: build request"))
-	}
-	req.Header.Set("Accept", "application/json")
-	res, err := liveDo(c.http, req, PlatformDaraz, c.now())
+	res, err := liveSend(ctx, c.http, PlatformDaraz, c.now(), r)
 	if err != nil {
 		return darazEnvelope{}, err
 	}
@@ -287,13 +282,8 @@ func (a *darazAuth) fetchToken(ctx context.Context, apiPath string, params map[s
 	for k, v := range params {
 		form.Set(k, v)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.c.base+apiPath+"?"+q.Encode(), strings.NewReader(form.Encode()))
-	if err != nil {
-		return darazToken{}, apperr.Internal(fmt.Errorf("daraz: build token request"))
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
-	req.Header.Set("Accept", "application/json")
-	res, err := liveDo(a.c.http, req, PlatformDaraz, a.c.now())
+	res, err := liveSend(ctx, a.c.http, PlatformDaraz, a.c.now(), ikit.Request{Method: http.MethodPost, URL: a.c.base + apiPath + "?" + q.Encode(),
+		Form: form, Accept: ikit.JSONType, Header: darazFormType})
 	if err != nil {
 		return darazToken{}, err
 	}

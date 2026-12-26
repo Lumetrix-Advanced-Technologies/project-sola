@@ -165,7 +165,7 @@ func (s *service) retake(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, row
 	if len(lines) == 0 {
 		return nil
 	}
-	return savepoint(ctx, tx, func() error {
+	return db.Savepoint(ctx, tx, func() error {
 		_, err := inv.Reserve(ctx, tenantID, contracts.ReserveRequest{Ref: row.ReservationRef, Lines: lines, TTL: ttl})
 		return err
 	})
@@ -198,7 +198,7 @@ func (s *service) pin(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, row on
 	if len(lines) == 0 {
 		return nil
 	}
-	return savepoint(ctx, tx, func() error {
+	return db.Savepoint(ctx, tx, func() error {
 		if r.Status == contracts.ReservationActive {
 			if err := inv.Release(ctx, tenantID, row.ReservationRef); err != nil {
 				return err
@@ -215,7 +215,7 @@ func (s *service) release(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ro
 	if !ok || !row.OwnReservation || row.ReservationRef == "" {
 		return
 	}
-	if err := savepoint(ctx, tx, func() error { return inv.Release(ctx, tenantID, row.ReservationRef) }); err != nil && !apperr.IsNotFound(err) {
+	if err := db.Savepoint(ctx, tx, func() error { return inv.Release(ctx, tenantID, row.ReservationRef) }); err != nil && !apperr.IsNotFound(err) {
 		s.d.Log.Warn("checkout: could not release an online order's stock hold", "ref", row.ReservationRef, "err", err)
 	}
 }

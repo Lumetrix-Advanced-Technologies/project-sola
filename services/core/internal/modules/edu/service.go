@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 type service struct {
@@ -39,11 +40,7 @@ func newService(d *module.Deps) *service {
 	return s
 }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 func (s *service) now() time.Time { return s.d.Clock.Now() }
 
@@ -186,11 +183,7 @@ func (s *service) Courses(ctx context.Context, tenantID, userID uuid.UUID) ([]Co
 		if err != nil {
 			return err
 		}
-		prog, _, err := s.st.userProgress(ctx, tx, userID)
-		if err != nil {
-			return err
-		}
-		done, err := s.st.courseCompletions(ctx, tx, userID)
+		prog, done, err := s.st.progressAndCompletions(ctx, tx, userID)
 		if err != nil {
 			return err
 		}
@@ -221,11 +214,7 @@ func (s *service) Course(ctx context.Context, tenantID, userID uuid.UUID, ref st
 		if len(lessons) == 0 {
 			return apperr.NotFound("course", ref)
 		}
-		prog, _, err := s.st.userProgress(ctx, tx, userID)
-		if err != nil {
-			return err
-		}
-		done, err := s.st.courseCompletions(ctx, tx, userID)
+		prog, done, err := s.st.progressAndCompletions(ctx, tx, userID)
 		if err != nil {
 			return err
 		}
@@ -632,9 +621,5 @@ func (s *service) ResetUser(ctx context.Context, tenantID, userID uuid.UUID) (Re
 
 // publish writes an outbox event inside tx.
 func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ, subject string, data any) error {
-	evt, err := events.New(tenantID, typ, subject, data)
-	if err != nil {
-		return err
-	}
-	return s.d.Bus.PublishTx(ctx, tx, evt)
+	return events.Publish(ctx, s.d.Bus, tx, tenantID, typ, subject, data)
 }

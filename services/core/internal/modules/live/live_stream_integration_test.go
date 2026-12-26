@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestWebhook(t *testing.T) {
@@ -30,8 +31,7 @@ func TestWebhook(t *testing.T) {
 	h.setMetaApp(t, secret, "vt-123")
 	rec := h.do(t, "POST", "/sessions", map[string]any{"title": "Jacket live", "external_video_id": "1029384756_5550001",
 		"featured": []map[string]any{{"code": "A3"}}})
-	testkit.Status(t, rec, 201)
-	sess := testkit.JSON[live.Session](t, rec)
+	sess := testkit.StatusJSON[live.Session](t, rec, 201)
 	// another tenant cannot take the same video
 	other := testkit.NewTenant(t, env.DB)
 	if rec := env.Do(t, "POST", "/v1/live/sessions", env.TokenFor(t, other, ids.New(), "owner"),
@@ -64,8 +64,7 @@ func TestWebhook(t *testing.T) {
 		t.Fatalf("bad signature: %d", rec.Code)
 	}
 	rec = post(in, secret)
-	testkit.Status(t, rec, 200)
-	hr := testkit.JSON[live.HookResult](t, rec)
+	hr := testkit.StatusJSON[live.HookResult](t, rec, 200)
 	if hr.Stored != 1 {
 		t.Fatalf("hook %+v", hr)
 	}
@@ -105,12 +104,9 @@ func TestStreamFeedAndPublicReplies(t *testing.T) {
 	env := h.env
 	ports.Replace[contracts.Messenger](env.Deps.Ports, publicMessenger{h.msg})
 	h.stock.add("A4", "DT-SHWL-001", "Kashmiri Shawl", 2800, 9)
-	if _, err := env.Deps.Settings.Set(context.Background(), &env.Tenant, live.ModuleID, map[string]any{"reply_publicly": true}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagPublicReplies, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Settings.Set(context.Background(), &env.Tenant, live.ModuleID, map[string]any{"reply_publicly": true}, "test")
+	must.NoErr(t, err)
+	must.NoErr(t, env.Deps.Flags.Set(context.Background(), &env.Tenant, live.FlagPublicReplies, true, "test"))
 	sess := h.createLive(t, map[string]any{"title": "Shawl live", "featured": []map[string]any{{"code": "A4"}}})
 	h.comment(t, sess.ID, "s1", "A4")
 	env.RunJobs(t)
@@ -209,9 +205,7 @@ func TestStreamOutlivesServerWriteTimeout(t *testing.T) {
 	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/v1/live/sessions/"+sess.ID.String()+"/stream", nil)
 	req.Header.Set("Authorization", "Bearer "+h.owner)
 	res, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer res.Body.Close()
 	got := make(chan string, 1)
 	go func() {

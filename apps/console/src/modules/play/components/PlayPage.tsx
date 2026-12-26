@@ -12,7 +12,7 @@ import { productStyle } from '../../../shell/productStyle'
  *  - `--play-fill` the product button fill (§4.5): gold toward ink, white label 5.6:1 in both themes.
  *  - the master gold stays for the soft wash and the sidebar dot.
  */
-export const PLAY_STYLE = {
+const PLAY_STYLE = {
   // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
   ...productStyle('keeper'),
   '--play-ink': 'var(--color-p-keeper-text)',

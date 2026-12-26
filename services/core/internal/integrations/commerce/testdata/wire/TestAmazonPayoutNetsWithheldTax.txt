@@ -1,0 +1,14 @@
+# TestAmazonPayoutNetsWithheldTax: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /eu/finances/v0/financialEventGroups/GRP-MF-1/financialEvents?MaxResultsPerPage=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z
+> GET /eu/finances/v0/financialEventGroups?FinancialEventGroupStartedAfter=2026-09-05T06%3A00%3A00Z&MaxResultsPerPage=50
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: owletly-connect/1.0 (Language=Go; Platform=Linux)
+>   X-Amz-Access-Token: Atza|test-access
+>   X-Amz-Date: 20261204T060000Z

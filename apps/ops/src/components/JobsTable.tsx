@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Ban, RotateCcw } from 'lucide-react'
 import { ops, opsKeys, type Job } from '@owletly/sdk/modules/ops'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, ConfirmDialog, DataTable, DateTime, Drawer, Field, JsonViewer, KeyValue, Skeleton, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
+import { Button, ConfirmDialog, DataTable, DateTime, Drawer, JsonViewer, KeyValue, Skeleton, TextareaField, Tooltip, useToast, type Column } from '@owletly/ui'
 import { useAuditedQuery } from '../lib/audited'
 import { NO_PERMISSION, useAccessReason, useCan } from '../lib/access'
 import { goDuration } from '../lib/format'
@@ -168,9 +168,7 @@ export function JobsTable({ rows, loading, hasMore, onLoadMore, loadingMore, emp
           invalidate()
         }}
       >
-        <Field label="Reason" required={pending?.kind === 'cancel'} help="Recorded in the audit log.">
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <TextareaField label="Reason" required={pending?.kind === 'cancel'} help="Recorded in the audit log." rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
       </ConfirmDialog>
       <JobDrawer id={openId} onClose={() => setOpenId(null)} />
     </>

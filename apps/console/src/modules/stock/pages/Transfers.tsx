@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import { ArrowRight, Minus, PackageCheck, Plus, ScanBarcode, Send, Trash2, Truck, X } from 'lucide-react'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type Transfer, type TransferCount, type TransferInput, type TransferLine, type TransferListParams, type TransferState } from '@owletly/sdk/modules/stock'
-import { Badge, Button, ConfirmDialog, DataTable, DateTime, Dialog, EmptyState, Field, IconButton, Input, Select, Textarea, cn, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, DataTable, DateTime, Dialog, EmptyState, Field, FormDialog, IconButton, Input, Select, TextField, TextareaField, cn, useToast, type Column } from '@owletly/ui'
 import { pagingProps, usePagedQuery } from '@owletly/ui/query'
 import { StockPage } from '../components/StockPage'
 import { Gate, Segmented, StateBadge } from '../components/bits'
@@ -86,74 +86,57 @@ function RequestDialog({ onClose, onDone }: { onClose: () => void; onDone: (t: T
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       size="lg"
       title="Request goods"
       description="Ask another branch for stock. It travels through transit and your branch counts it in on arrival."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={save.isPending} onClick={submit}>
-            Request transfer
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      noValidate
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel="Request transfer"
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form
-        noValidate
-        className="flex flex-col gap-4 pb-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        {save.error ? <ProblemNotice error={save.error} compact handledFields={['lines', 'source_branch_id', 'destination_branch_id']} /> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="From" required error={err('source_branch_id')} help="The branch that sends the goods.">
-            <Select
-              value={source}
-              onChange={(e) => setFrom(e.target.value)}
-              options={branches.live.filter((b) => b.id !== destination).map((b) => ({ value: b.id, label: branchLabel(b) }))}
-            />
-          </Field>
-          <Field label="To" required error={err('destination_branch_id')} help="Your branch: it counts the goods in.">
-            <Select value={destination} onChange={(e) => setTo(e.target.value)} options={mine.map((b) => ({ value: b.id, label: branchLabel(b) }))} />
-          </Field>
-        </div>
-        <ul className="flex flex-col gap-3">
-          {lines.map((l, i) => (
-            <li key={l.key} className="flex flex-wrap items-end gap-2">
-              <Field label={`Product${lines.length > 1 ? ` ${i + 1}` : ''}`} error={err(`lines.${i}.product_id`)} className="min-w-0 flex-1">
-                <ProductPicker value={l.product_id} onChange={(id) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product_id: id } : x)))} />
-              </Field>
-              <Field label="Quantity" error={err(`lines.${i}.qty`)} className="w-28">
-                <Input inputMode="decimal" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} />
-              </Field>
-              {lines.length > 1 ? (
-                <IconButton aria-label={`Remove line ${i + 1}`} variant="ghost" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
-                  <X />
-                </IconButton>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-        <Button
-          variant="ghost"
-          icon={<Plus />}
-          className="self-start"
-          onClick={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((x) => x.key)) + 1, product_id: null, qty: '1' }])}
-        >
-          Add a product
-        </Button>
-        <Field label="Note" error={err('note')}>
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Weekend restock for the Eid rush" />
+      {save.error ? <ProblemNotice error={save.error} compact handledFields={['lines', 'source_branch_id', 'destination_branch_id']} /> : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="From" required error={err('source_branch_id')} help="The branch that sends the goods.">
+          <Select
+            value={source}
+            onChange={(e) => setFrom(e.target.value)}
+            options={branches.live.filter((b) => b.id !== destination).map((b) => ({ value: b.id, label: branchLabel(b) }))}
+          />
         </Field>
-      </form>
-    </Dialog>
+        <Field label="To" required error={err('destination_branch_id')} help="Your branch: it counts the goods in.">
+          <Select value={destination} onChange={(e) => setTo(e.target.value)} options={mine.map((b) => ({ value: b.id, label: branchLabel(b) }))} />
+        </Field>
+      </div>
+      <ul className="flex flex-col gap-3">
+        {lines.map((l, i) => (
+          <li key={l.key} className="flex flex-wrap items-end gap-2">
+            <Field label={`Product${lines.length > 1 ? ` ${i + 1}` : ''}`} error={err(`lines.${i}.product_id`)} className="min-w-0 flex-1">
+              <ProductPicker value={l.product_id} onChange={(id) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, product_id: id } : x)))} />
+            </Field>
+            <TextField label="Quantity" error={err(`lines.${i}.qty`)} fieldClassName="w-28" inputMode="decimal" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} />
+            {lines.length > 1 ? (
+              <IconButton aria-label={`Remove line ${i + 1}`} variant="ghost" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                <X />
+              </IconButton>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <Button
+        variant="ghost"
+        icon={<Plus />}
+        className="self-start"
+        onClick={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((x) => x.key)) + 1, product_id: null, qty: '1' }])}
+      >
+        Add a product
+      </Button>
+      <TextareaField label="Note" error={err('note')} value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Weekend restock for the Eid rush" />
+    </FormDialog>
   )
 }
 
@@ -246,92 +229,86 @@ export function ReceiveDialog({ transfer, onClose, onDone }: { transfer: Transfe
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       size="lg"
       title={`Receive ${transfer.number}`}
       description="Count what arrived. Scan each item, or type the counts. Anything short is written off at your branch; anything extra is added."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" icon={<PackageCheck />} loading={save.isPending} onClick={() => save.mutate(receiveBody(sent, counts))}>
-            Receive
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form={false}
+      bodyClassName="flex flex-col gap-4 pb-2"
+      submitLabel="Receive"
+      submitIcon={<PackageCheck />}
+      pending={save.isPending}
+      onSubmit={() => save.mutate(receiveBody(sent, counts))}
     >
-      <div className="flex flex-col gap-4 pb-2">
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-        <form
-          noValidate
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            onScan()
-          }}
-        >
-          <Field label="Scan" help="A barcode or SKU, then Enter. Each scan counts one." className="flex-1">
-            <Input ref={scanRef} autoFocus value={scan} onChange={(e) => setScan(e.target.value)} leading={<ScanBarcode aria-hidden="true" />} placeholder="2026000000017" />
-          </Field>
-          <Button type="submit" variant="secondary">
-            Count
-          </Button>
-        </form>
-        <p role="status" aria-live="polite" className={cn('min-h-5 text-sm', last?.ok === false ? 'text-down' : 'text-fg-muted')}>
-          {last?.text ?? ''}
-        </p>
-        <ul className="flex flex-col divide-y divide-line/60 rounded-md border border-line">
-          {sent.map((l) => {
-            const n = counts[l.id] ?? 0
-            const d = difference(l, n)
-            return (
-              <li key={l.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <span className="block font-medium text-fg">{l.name}</span>
-                  <span className="font-mono text-2xs text-fg-subtle">
-                    {l.sku}
-                    {l.barcode ? ` · ${l.barcode}` : ''} · sent {formatQty(l.dispatched_qty)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <IconButton aria-label={`One less ${l.name}`} size="sm" variant="ghost" onClick={() => setCount(l.id, n - 1)} disabled={n <= 0}>
-                    <Minus />
-                  </IconButton>
-                  <Input
-                    aria-label={`Counted ${l.name}`}
-                    inputMode="decimal"
-                    value={String(n)}
-                    onChange={(e) => {
-                      const v = parseQtyInput(e.target.value || '0', { allowZero: true })
-                      if (v !== null) setCount(l.id, Number(v))
-                    }}
-                    className="w-20 text-right"
-                  />
-                  <IconButton aria-label={`One more ${l.name}`} size="sm" variant="ghost" onClick={() => setCount(l.id, n + 1)}>
-                    <Plus />
-                  </IconButton>
-                </div>
-                <span className={cn('w-20 text-right text-sm tabular-nums', d < 0 ? 'font-medium text-down' : d > 0 ? 'font-medium text-degraded' : 'text-ok')}>
-                  {differenceText(d) || 'Matches'}
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+      <form
+        noValidate
+        className="flex items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          onScan()
+        }}
+      >
+        <Field label="Scan" help="A barcode or SKU, then Enter. Each scan counts one." className="flex-1">
+          <Input ref={scanRef} autoFocus value={scan} onChange={(e) => setScan(e.target.value)} leading={<ScanBarcode aria-hidden="true" />} placeholder="2026000000017" />
+        </Field>
+        <Button type="submit" variant="secondary">
+          Count
+        </Button>
+      </form>
+      <p role="status" aria-live="polite" className={cn('min-h-5 text-sm', last?.ok === false ? 'text-down' : 'text-fg-muted')}>
+        {last?.text ?? ''}
+      </p>
+      <ul className="flex flex-col divide-y divide-line/60 rounded-md border border-line">
+        {sent.map((l) => {
+          const n = counts[l.id] ?? 0
+          const d = difference(l, n)
+          return (
+            <li key={l.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <span className="block font-medium text-fg">{l.name}</span>
+                <span className="font-mono text-2xs text-fg-subtle">
+                  {l.sku}
+                  {l.barcode ? ` · ${l.barcode}` : ''} · sent {formatQty(l.dispatched_qty)}
                 </span>
-              </li>
-            )
-          })}
-        </ul>
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <Button variant="ghost" size="sm" onClick={() => setCounts(countsAsSent(sent))}>
-            Everything arrived
-          </Button>
-          <span className="text-fg-muted">
-            {summary.short ? `${formatQty(summary.short)} short` : 'Nothing short'}
-            {summary.surplus ? `, ${formatQty(summary.surplus)} extra` : ''}
-          </span>
-        </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <IconButton aria-label={`One less ${l.name}`} size="sm" variant="ghost" onClick={() => setCount(l.id, n - 1)} disabled={n <= 0}>
+                  <Minus />
+                </IconButton>
+                <Input
+                  aria-label={`Counted ${l.name}`}
+                  inputMode="decimal"
+                  value={String(n)}
+                  onChange={(e) => {
+                    const v = parseQtyInput(e.target.value || '0', { allowZero: true })
+                    if (v !== null) setCount(l.id, Number(v))
+                  }}
+                  className="w-20 text-right"
+                />
+                <IconButton aria-label={`One more ${l.name}`} size="sm" variant="ghost" onClick={() => setCount(l.id, n + 1)}>
+                  <Plus />
+                </IconButton>
+              </div>
+              <span className={cn('w-20 text-right text-sm tabular-nums', d < 0 ? 'font-medium text-down' : d > 0 ? 'font-medium text-degraded' : 'text-ok')}>
+                {differenceText(d) || 'Matches'}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <Button variant="ghost" size="sm" onClick={() => setCounts(countsAsSent(sent))}>
+          Everything arrived
+        </Button>
+        <span className="text-fg-muted">
+          {summary.short ? `${formatQty(summary.short)} short` : 'Nothing short'}
+          {summary.surplus ? `, ${formatQty(summary.surplus)} extra` : ''}
+        </span>
       </div>
-    </Dialog>
+    </FormDialog>
   )
 }
 

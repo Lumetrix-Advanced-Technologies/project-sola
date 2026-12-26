@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
 import type { SaleInput } from '@owletly/sdk/modules/pos'
 import { ToastProvider } from '@owletly/ui'
-import { fakeApi, fakeAuth, me, type Handler } from '../../modules/connect/test/harness'
+import { fakeApi, fakeAuth, me, type Handler } from '../../test/harness'
 import { memoryStore, type PosStore } from '../lib/db'
 import { setPosLang } from '../lib/i18n'
 import { connectPrinter, resetPrinterForTests, savePrinterSettings, type UsbDevice } from '../lib/printer'
@@ -265,23 +265,13 @@ describe('the offline queue on the till (B4)', () => {
     await seedTill(store, { items: [PANJABI] })
     let down = true
     const order: string[] = []
-    const api = fakeApi(
+    renderTill(
+      store,
       core(({ body, ...rest }) => {
         if (down) return offline({ body, ...rest })
         order.push((body as SaleInput).lines.map((l) => l.qty).join())
         return recorded({ body, ...rest })
       }),
-    )
-    render(
-      <MemoryRouter initialEntries={['/pos/r/r1']}>
-        <OwletlyProvider client={api.client} auth={fakeAuth(['cashier'])} queryClient={createOwletlyQueryClient()}>
-          <ToastProvider>
-            <Routes>
-              <Route path="/pos/r/:registerId" element={<TillWithStore store={store} />} />
-            </Routes>
-          </ToastProvider>
-        </OwletlyProvider>
-      </MemoryRouter>,
     )
     for (const n of ['1', '2']) {
       const search = await screen.findByRole('textbox', { name: 'Search by name, SKU or barcode' })

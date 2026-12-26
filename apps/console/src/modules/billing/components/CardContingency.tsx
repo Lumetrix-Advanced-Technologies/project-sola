@@ -14,7 +14,7 @@ import { goTo } from '../lib/queries'
 import { OwnerGate } from './PayButton'
 
 /** The server's notice next to the card option, English then Bengali (Hind Siliguri, ≥ 15 px, line height 1.6). */
-export function CardNotice({ c, className }: { c: Pick<CardContingency, 'notice' | 'notice_bn'>; className?: string }) {
+function CardNotice({ c, className }: { c: Pick<CardContingency, 'notice' | 'notice_bn'>; className?: string }) {
   return (
     <div className={cn('flex flex-col gap-1.5 text-sm text-fg-muted', className)}>
       <p>{c.notice}</p>
@@ -159,7 +159,7 @@ export function CardCheckoutBody({ plan, sub, walletIssuer, error, onLeave }: { 
 }
 
 /** Confirm buying `plan` by card (Plan & billing → "Pay by card"), then Stripe's hosted page. */
-export function CardCheckoutDialog({ plan, sub, onClose, walletIssuer }: { plan: Plan; sub: Subscription; onClose: () => void; walletIssuer?: string }) {
+function CardCheckoutDialog({ plan, sub, onClose, walletIssuer }: { plan: Plan; sub: Subscription; onClose: () => void; walletIssuer?: string }) {
   const buy = useCardCheckout(plan, onClose)
   const price = planCardPrice(plan)
   if (!sub.card_contingency || !price) return null

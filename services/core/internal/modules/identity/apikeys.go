@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
@@ -189,12 +190,7 @@ func (s *service) RevokeKey(ctx context.Context, id uuid.UUID) error {
 
 // revokeAll revokes every key of tenantID (ops action).
 func (s *service) revokeAll(ctx context.Context, tenantID uuid.UUID) (int, error) {
-	var hashes []string
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		hashes, err = s.st.revokeAllKeys(ctx, tx, s.d.Clock.Now())
-		return err
-	})
+	hashes, err := db.TenantWrite(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]string, error) { return s.st.revokeAllKeys(ctx, tx, s.d.Clock.Now()) })
 	for _, h := range hashes {
 		s.forgetKey(ctx, h)
 	}

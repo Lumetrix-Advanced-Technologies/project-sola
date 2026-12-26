@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { cn } from '@owletly/ui'
 import { formatTokens, type DayBar } from '../lib/tokens'
+import { ChartTable, ChartToggle, useChartWidth } from '../../../lib/chart'
 
 /** The chart's fixed categorical order (design tokens, validated light and dark): colour follows the action, never its rank. */
 const PALETTE = Array.from({ length: 8 }, (_, i) => `var(--color-chart-${i + 1})`)
 
 /** "2026-12-09" → "9 Dec" (a calendar date, read as such). */
-export function shortDate(key: string): string {
+function shortDate(key: string): string {
   const d = new Date(`${key}T12:00:00Z`)
   return Number.isNaN(d.getTime()) ? key : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(d)
 }
@@ -18,17 +19,9 @@ export function shortDate(key: string): string {
  * identity off colour alone.
  */
 export function TokenUsageChart({ days, order, nameOf }: { days: DayBar[]; order: readonly string[]; nameOf: (code: string) => string }) {
-  const wrap = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(640)
   const [hover, setHover] = useState<number | null>(null)
   const [table, setTable] = useState(false)
-  useEffect(() => {
-    const el = wrap.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(([e]) => e && setWidth(Math.max(280, Math.round(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [table])
+  const [wrap, width] = useChartWidth(280, { watch: table })
 
   // actions present in the span, in catalogue order (unknown ones after), each with its fixed colour
   const series = useMemo(() => {
@@ -81,51 +74,24 @@ export function TokenUsageChart({ days, order, nameOf }: { days: DayBar[]; order
             </li>
           ))}
         </ul>
-        <button
-          type="button"
-          onClick={() => setTable((t) => !t)}
-          aria-pressed={table}
-          className="rounded-sm text-xs text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg"
-        >
-          {table ? 'Show chart' : 'Show as table'}
-        </button>
+        <ChartToggle table={table} onToggle={() => setTable((t) => !t)} />
       </div>
       {table ? (
-        <div className="owletly-scroll relative max-h-72 overflow-auto rounded-md border border-line">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Tokens used per day and action</caption>
-            <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">
-              <tr>
-                <th scope="col" className="px-3 py-1.5 text-left font-medium">
-                  Day
-                </th>
-                {series.map((s) => (
-                  <th key={s.code} scope="col" className="px-3 py-1.5 text-right font-medium">
-                    {s.name}
-                  </th>
-                ))}
-                <th scope="col" className="px-3 py-1.5 text-right font-medium">
-                  Total
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...days].reverse().map((d) => (
-                <tr key={d.date} className="border-t border-line">
-                  <th scope="row" className="px-3 py-1.5 text-left font-normal text-fg">
-                    {shortDate(d.date)}
-                  </th>
-                  {series.map((s) => (
-                    <td key={s.code} className="px-3 py-1.5 text-right tabular-nums text-fg-muted">
-                      {formatTokens(d.parts.find((p) => p.action === s.code)?.tokens ?? 0)}
-                    </td>
-                  ))}
-                  <td className="px-3 py-1.5 text-right font-medium tabular-nums text-fg">{formatTokens(d.total)}</td>
-                </tr>
+        <ChartTable caption="Tokens used per day and action" head={['Day', ...series.map((s) => s.name), 'Total']}>
+          {[...days].reverse().map((d) => (
+            <tr key={d.date} className="border-t border-line">
+              <th scope="row" className="px-3 py-1.5 text-left font-normal text-fg">
+                {shortDate(d.date)}
+              </th>
+              {series.map((s) => (
+                <td key={s.code} className="px-3 py-1.5 text-right tabular-nums text-fg-muted">
+                  {formatTokens(d.parts.find((p) => p.action === s.code)?.tokens ?? 0)}
+                </td>
               ))}
-            </tbody>
-          </table>
-        </div>
+              <td className="px-3 py-1.5 text-right font-medium tabular-nums text-fg">{formatTokens(d.total)}</td>
+            </tr>
+          ))}
+        </ChartTable>
       ) : (
         <div ref={wrap} className="relative">
           <svg

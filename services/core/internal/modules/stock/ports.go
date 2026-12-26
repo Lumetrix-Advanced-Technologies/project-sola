@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -50,12 +51,7 @@ func (c catalogPort) GetProduct(ctx context.Context, tenantID, productID uuid.UU
 }
 
 func (c catalogPort) GetProductBySKU(ctx context.Context, tenantID uuid.UUID, sku string) (contracts.Product, error) {
-	var p Product
-	err := c.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		p, err = c.s.st.productBySKU(ctx, tx, sku)
-		return err
-	})
+	p, err := db.TenantRead(ctx, c.s.d.DB, tenantID, func(tx pgx.Tx) (Product, error) { return c.s.st.productBySKU(ctx, tx, sku) })
 	if err != nil {
 		return contracts.Product{}, err
 	}
@@ -90,12 +86,7 @@ func (c catalogPort) SearchProducts(ctx context.Context, tenantID uuid.UUID, q s
 	}
 	limit = min(limit, 200)
 	if strings.TrimSpace(q) == "" {
-		var ps []Product
-		err := c.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-			var err error
-			ps, err = c.s.st.sellableLeaves(ctx, tx, limit)
-			return err
-		})
+		ps, err := db.TenantRead(ctx, c.s.d.DB, tenantID, func(tx pgx.Tx) ([]Product, error) { return c.s.st.sellableLeaves(ctx, tx, limit) })
 		if err != nil {
 			return nil, err
 		}

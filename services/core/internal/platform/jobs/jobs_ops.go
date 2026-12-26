@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Get loads one job.
@@ -85,26 +86,12 @@ func (q *Queue) List(ctx context.Context, f Filter) ([]Job, error) {
 	if strings.HasSuffix(kind, "*") || strings.HasSuffix(kind, ".") {
 		prefix, kind = strings.TrimSuffix(kind, "*"), ""
 	}
-	var out []Job
-	err := q.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+jobCols+` FROM platform.jobs
+	return db.PlatformRead(ctx, q.db, func(tx pgx.Tx) ([]Job, error) {
+		return db.All(ctx, tx, scanJob, `SELECT `+jobCols+` FROM platform.jobs
 			WHERE ($1 = '' OR status = $1) AND ($2 = '' OR kind = $2) AND ($3 = '' OR kind LIKE $3 || '%')
 			  AND ($4::uuid IS NULL OR tenant_id = $4) AND ($5::uuid = '00000000-0000-0000-0000-000000000000' OR id < $5)
 			ORDER BY id DESC LIMIT $6`, f.Status, kind, prefix, f.TenantID, f.Before, f.Limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			j, err := scanJob(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, j)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // KindStats aggregates one kind.

@@ -66,6 +66,14 @@ func (store) lockPolicies(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) er
 	return err
 }
 
+// lockedPolicies takes the workspace's policy lock (lockPolicies), then reads every policy.
+func (st store) lockedPolicies(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]Policy, error) {
+	if err := st.lockPolicies(ctx, tx, tenantID); err != nil {
+		return nil, err
+	}
+	return st.policies(ctx, tx, tenantID)
+}
+
 // insertPolicy writes a new row (its id, version and timestamps already set; the advisory lock makes it the only one).
 func (store) insertPolicy(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p Policy, by *uuid.UUID) error {
 	qs, qe := quietCols(p)

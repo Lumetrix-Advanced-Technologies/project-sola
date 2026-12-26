@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Amazon SP-API contract tests. Response shapes come from Amazon's published models
@@ -183,9 +184,7 @@ func TestAmazonListOrdersPagesAndMaps(t *testing.T) {
 		t.Fatalf("page 1: %d items more=%v", len(pg.Items), pg.HasMore)
 	}
 	o := pg.Items[0]
-	if err := o.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, o.Validate())
 	if o.ExternalID != "202-1234567-1234567" || o.Status != OrderPaid || o.PaymentStatus != PaymentPaid || !o.PlatformCollected ||
 		o.FulfilledByChannel || o.Currency != "GBP" || o.Total.Minor != 3697 || o.Shipping.Minor != 399 || o.Tax.Minor != 0 {
 		t.Fatalf("order 1 %+v", o)
@@ -198,9 +197,7 @@ func TestAmazonListOrdersPagesAndMaps(t *testing.T) {
 		t.Fatalf("PII without a role: %+v %+v", o.Customer, o.ShippingAddress)
 	}
 	fba := pg.Items[1]
-	if err := fba.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, fba.Validate())
 	if !fba.FulfilledByChannel || fba.Status != OrderDelivered || fba.Tax.Minor != 400 || fba.Lines[0].UnitPrice.Minor != 667 ||
 		fba.Lines[0].Discount.Minor != 1 || len(fba.Fulfillments) != 1 || !fba.Fulfillments[0].ByChannel || fba.Fulfillments[0].Status != "delivered" {
 		t.Fatalf("FBA order %+v", fba)
@@ -216,9 +213,7 @@ func TestAmazonListOrdersPagesAndMaps(t *testing.T) {
 		t.Fatalf("page 2 %+v", pg2)
 	}
 	c := pg2.Items[0]
-	if err := c.Validate(); err != nil {
-		t.Fatalf("cancelled order must still validate: %v", err)
-	}
+	must.NoErr(t, c.Validate(), "cancelled order must still validate")
 	if c.Status != OrderCancelled || c.CancelReason != "Buyer requested cancellation" || c.Total.Minor != 0 {
 		t.Fatalf("cancelled %+v", c)
 	}
@@ -571,9 +566,7 @@ func TestAmazonPayoutsFromSettlementGroups(t *testing.T) {
 		t.Fatalf("only the closed group is a payout: %+v", pg)
 	}
 	po := pg.Items[0]
-	if err := po.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, po.Validate())
 	// gross 34.98 + 3.99; fees 5.25 commission − 0.80 refunded commission (+ 0.0042 rounds to 0); shipping 0.60;
 	// refunds 6.67; net 25.25 → adjustments −2.00 (the promotion)
 	if po.ExternalID != "GRP-CLOSED-1" || po.Status != PayoutPaidOut || po.Currency != "GBP" || po.Gross.Minor != 3897 || po.Fees.Minor != 445 ||

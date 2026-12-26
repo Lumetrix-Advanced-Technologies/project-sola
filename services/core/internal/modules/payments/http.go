@@ -280,18 +280,9 @@ func (m *Module) createAttempt(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) cancelAttempt(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
-		return err
-	}
-	a, err := m.svc.CancelAttempt(r.Context(), tid, id, in.Reason)
-	return httpx.Reply(w, a, err)
+	return httpx.ApplyIDOptional(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in httpx.Reason) (Attempt, error) {
+		return m.svc.CancelAttempt(ctx, tid, id, in.Reason)
+	})
 }
 
 func (m *Module) syncAttempt(w http.ResponseWriter, r *http.Request) error {
@@ -309,15 +300,12 @@ func (m *Module) syncAttempt(w http.ResponseWriter, r *http.Request) error {
 
 func (m *Module) refundAttempt(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Amount *money.Amount `json:"amount"` // nil = everything still refundable
 		Reason string        `json:"reason"`
 	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	amount := money.Amount{}
@@ -347,15 +335,12 @@ func (m *Module) refundAttempt(w http.ResponseWriter, r *http.Request) error {
 // confirmManualRefund answers POST /v1/payments/refunds/{id}/confirm {external_ref, note}: the merchant made the
 // pending manual refund in the provider's merchant panel (Nagad).
 func (m *Module) confirmManualRefund(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		ExternalRef string `json:"external_ref"`
 		Note        string `json:"note"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	ref, err := m.svc.ConfirmManualRefund(r.Context(), tid, id, in.ExternalRef, in.Note, actorOf(r.Context()))
@@ -364,18 +349,9 @@ func (m *Module) confirmManualRefund(w http.ResponseWriter, r *http.Request) err
 
 // cancelManualRefund answers POST /v1/payments/refunds/{id}/cancel {reason}: the pending manual refund will not be made.
 func (m *Module) cancelManualRefund(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
-		return err
-	}
-	ref, err := m.svc.CancelManualRefund(r.Context(), tid, id, in.Reason, actorOf(r.Context()))
-	return httpx.Reply(w, ref, err)
+	return httpx.ApplyIDOptional(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in httpx.Reason) (Refund, error) {
+		return m.svc.CancelManualRefund(ctx, tid, id, in.Reason, actorOf(ctx))
+	})
 }
 
 // --- settlements, disputes, webhook events, stats ------------------------------------------------------------------
@@ -444,11 +420,7 @@ func (m *Module) getSettlement(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listDisputes(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, _, err := httpx.PageParams(r)
+	tid, limit, _, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -461,11 +433,7 @@ func (m *Module) listDisputes(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listWebhookEvents(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, _, err := httpx.PageParams(r)
+	tid, limit, _, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}

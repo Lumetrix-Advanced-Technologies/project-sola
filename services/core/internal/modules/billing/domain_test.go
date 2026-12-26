@@ -11,6 +11,8 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 func TestRailSelectionFollowsTheCountryPack(t *testing.T) {
@@ -300,7 +302,11 @@ func TestLinkTokens(t *testing.T) {
 	}
 	body, sig, _ := strings.Cut(tok, ".")
 	tampered := strings.Replace(body, body[len(body)-3:], "AAA", 1) + "." + sig
-	for _, bad := range []string{"", "x", tampered, body + ".", "." + sig, strings.Repeat("a", 2000)} {
+	aliases := tamper.Aliases(tok) // the same bytes spelled otherwise: a token has one spelling (BUG-1554)
+	if len(aliases) == 0 {
+		t.Fatalf("no alias of %q", tok)
+	}
+	for _, bad := range append(aliases, "", "x", tampered, body+".", "."+sig, strings.Repeat("a", 2000)) {
 		if _, err := parseLink([]string{secret}, bad, tokenPay, t0); err == nil {
 			t.Fatalf("accepted %q", bad)
 		}
@@ -326,9 +332,8 @@ func TestLinkTokensSurviveRotation(t *testing.T) {
 	if _, err := parseLink([]string{newSecret}, tok, tokenPay, t0); err == nil {
 		t.Fatal("an old link still works after the previous secret was dropped")
 	}
-	if _, err := parseLink(rotated, signLink(newSecret, c), tokenPay, t0); err != nil {
-		t.Fatalf("a new link: %v", err)
-	}
+	_, err := parseLink(rotated, signLink(newSecret, c), tokenPay, t0)
+	must.NoErr(t, err, "a new link")
 }
 
 // BUG-0989: which transitions make the trial's "choose a plan" reminder outdated (txn.save dismisses it).

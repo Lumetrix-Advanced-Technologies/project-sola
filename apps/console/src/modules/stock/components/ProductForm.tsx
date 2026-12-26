@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { Card, CardBody, CardHeader, Field, IconButton, Input, Money, Select, Switch, TagInput, Textarea, Button, cn } from '@owletly/ui'
+import { Field, IconButton, Input, Money, SectionCard, Select, Switch, TagInput, TextField, Textarea, Button, cn } from '@owletly/ui'
 import type { Category, OffSeasonBehavior, Product, ProductType, Tracking } from '@owletly/sdk/modules/stock'
 import { OFF_SEASON, PRODUCT_TYPE, TRACKING, taxField } from '../lib/labels'
 import { SEASON_PRESETS, formatOffSeason, formatSeason, monthsUntilSeason, normalizeMonths, monthLong } from '../lib/season'
@@ -11,7 +11,7 @@ import { SeasonRing } from './SeasonRing'
 import { MoneyInput } from '../../../lib/MoneyInput'
 import { WORKSPACE_PRICES } from '../lib/permissions'
 
-export interface ProductFormProps {
+interface ProductFormProps {
   draft: ProductDraft
   onChange: (patch: Partial<ProductDraft>) => void
   /** Field errors by API field name (client checks and problem+json `errors`). */
@@ -33,10 +33,7 @@ export interface ProductFormProps {
 
 function FormCard({ title, description, children, aside }: { title: ReactNode; description?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
-    <Card>
-      <CardHeader title={title} description={description} actions={aside} />
-      <CardBody className="flex flex-col gap-4">{children}</CardBody>
-    </Card>
+    <SectionCard title={title} description={description} actions={aside} bodyClassName="flex flex-col gap-4">{children}</SectionCard>
   )
 }
 
@@ -57,9 +54,7 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
       <legend className="sr-only">Product details</legend>
       <FormCard title="Basics" description="How the product appears to your team, to shoppers and to your AI agent in owlKEEPER.">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name" required error={errors.name}>
-            <Input value={draft.name} onChange={(e) => onChange({ name: e.target.value })} placeholder="Winter Hoodie" autoComplete="off" />
-          </Field>
+          <TextField label="Name" required error={errors.name} value={draft.name} onChange={(e) => onChange({ name: e.target.value })} placeholder="Winter Hoodie" autoComplete="off" />
           <Field label="Bangla name" help="Shown to Bengali-speaking shoppers in chat and checkout." error={errors.name_bn}>
             <Input
               lang="bn"
@@ -96,12 +91,8 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
               options={(['stockable', 'consumable', 'service'] as const).map((t) => ({ value: t, label: PRODUCT_TYPE[t].label }))}
             />
           </Field>
-          <Field label="Unit" error={errors.uom}>
-            <Input value={draft.uom} onChange={(e) => onChange({ uom: e.target.value })} placeholder="pcs" />
-          </Field>
-          <Field label="Barcode" error={errors.barcode} help="EAN-13 or your own label code.">
-            <Input value={draft.barcode} onChange={(e) => onChange({ barcode: e.target.value })} className="font-mono" inputMode="numeric" autoComplete="off" />
-          </Field>
+          <TextField label="Unit" error={errors.uom} value={draft.uom} onChange={(e) => onChange({ uom: e.target.value })} placeholder="pcs" />
+          <TextField label="Barcode" error={errors.barcode} help="EAN-13 or your own label code." value={draft.barcode} onChange={(e) => onChange({ barcode: e.target.value })} className="font-mono" inputMode="numeric" autoComplete="off" />
           <Field label="Tracking" error={errors.tracking} help={draft.tracking !== 'none' ? 'Needs lots and serials turned on for the workspace.' : undefined}>
             <Select value={draft.tracking} onChange={(e) => onChange({ tracking: e.target.value as Tracking })} options={(['none', 'lot', 'serial'] as const).map((t) => ({ value: t, label: TRACKING[t] }))} />
           </Field>
@@ -119,9 +110,7 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
               disabled={pricesLocked}
             />
           </Field>
-          <Field label={tax.label} error={errors.tax_rate_bp} help={tax.help}>
-            <Input inputMode="decimal" value={draft.tax_percent} onChange={(e) => onChange({ tax_percent: e.target.value })} trailing="%" />
-          </Field>
+          <TextField label={tax.label} error={errors.tax_rate_bp} help={tax.help} inputMode="decimal" value={draft.tax_percent} onChange={(e) => onChange({ tax_percent: e.target.value })} trailing="%" />
           {mode === 'create' ? (
             <Field label="Opening cost" error={errors.cost_minor} help="Purchase receipts keep the average cost up to date afterwards.">
               <MoneyInput currency={currency} value={draft.cost} onChange={(e) => onChange({ cost: e.target.value })} placeholder="900" />

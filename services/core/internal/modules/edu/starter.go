@@ -173,21 +173,25 @@ func (s *service) installStarter(ctx context.Context, overwrite bool) (contracts
 	return res, err
 }
 
+// installedStarter is the version of the starter academy installed (0: none yet).
+func (s *service) installedStarter(ctx context.Context) (int, error) {
+	var installed int
+	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		installed, _, err = s.st.starterState(ctx, tx)
+		return err
+	})
+	return installed, err
+}
+
 // ensureStarter installs the starter academy when the installed version is older (auto_install_starter).
 func (s *service) ensureStarter(ctx context.Context) (bool, error) {
 	if !s.settings(ctx, uuid.Nil).AutoInstallStarter {
 		return false, nil
 	}
-	var installed int
-	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		installed, _, err = s.st.starterState(ctx, tx)
-		return err
-	}); err != nil {
+	installed, err := s.installedStarter(ctx)
+	if err != nil || installed >= StarterVersion {
 		return false, err
-	}
-	if installed >= StarterVersion {
-		return false, nil
 	}
 	res, err := s.installStarter(ctx, false)
 	if err == nil {

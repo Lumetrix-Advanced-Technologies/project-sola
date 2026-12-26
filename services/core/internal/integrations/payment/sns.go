@@ -299,7 +299,7 @@ func confirmSNSSubscription(ctx context.Context, client *http.Client, raw, topic
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return ikit.Unavailable("aws-sns", err)
+		return ikit.Unavailable("aws-sns", ikit.SafeURLError(err)) // never the subscription Token in the URL
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))

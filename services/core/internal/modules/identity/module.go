@@ -30,6 +30,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -422,13 +423,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 }
 
 func (m *Module) userForAction(ctx context.Context, email string) (userRow, error) {
-	var u userRow
-	err := m.deps.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		u, err = m.svc.st.userByEmail(ctx, tx, normEmail(email))
-		return err
-	})
-	return u, err
+	return db.PlatformRead(ctx, m.deps.DB, func(tx pgx.Tx) (userRow, error) { return m.svc.st.userByEmail(ctx, tx, normEmail(email)) })
 }
 
 // forgetUser drops every cached principal state of a user (all tenants).

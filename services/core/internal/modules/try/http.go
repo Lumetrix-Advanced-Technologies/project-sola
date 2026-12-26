@@ -63,11 +63,7 @@ func queryEnum(r *http.Request, name string, allowed []string) (string, error) {
 // ---- meta --------------------------------------------------------------------------------------------------
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context(), tid)
+	tid, cfg, err := httpx.TenantAnd(r, m.svc.settings)
 	if err != nil {
 		return err
 	}
@@ -94,11 +90,7 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 // ---- assets ------------------------------------------------------------------------------------------------
 
 func (m *Module) listAssets(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -168,11 +160,7 @@ func (m *Module) validateAsset(w http.ResponseWriter, r *http.Request) error {
 // ---- share links -------------------------------------------------------------------------------------------
 
 func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -194,12 +182,9 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) createLink(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in ShareLinkInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	l, created, err := m.svc.CreateShareLink(r.Context(), tid, in, actorOf(r))
@@ -218,28 +203,15 @@ func (m *Module) getLink(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) revokeLink(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
-		return err
-	}
-	l, err := m.svc.RevokeShareLink(r.Context(), tid, id, in.Reason)
-	return httpx.Reply(w, l, err)
+	return httpx.ApplyIDOptional(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in httpx.Reason) (ShareLink, error) {
+		return m.svc.RevokeShareLink(ctx, tid, id, in.Reason)
+	})
 }
 
 // ---- sessions & analytics ----------------------------------------------------------------------------------
 
 func (m *Module) listSessions(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}

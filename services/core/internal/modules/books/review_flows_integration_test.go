@@ -23,19 +23,16 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // factsOf decodes an order payload as the consumers do.
 func factsOf(t *testing.T, payload map[string]any, at time.Time) orderFacts {
 	t.Helper()
 	raw, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var p salesOrderPayload
-	if err := json.Unmarshal(raw, &p); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &p))
 	return p.facts(at)
 }
 
@@ -75,15 +72,11 @@ func TestReviewConcurrentDispatchAndRefusalNeverInvoiceARefusedOrder(t *testing.
 	case <-time.After(400 * time.Millisecond):
 	}
 	close(release)
-	if err := <-closed; err != nil {
-		t.Fatalf("refusal: %v", err)
-	}
+	must.NoErr(t, <-closed, "refusal")
 	if !early {
 		dErr = <-dispatched
 	}
-	if dErr != nil {
-		t.Fatalf("dispatch: %v", dErr)
-	}
+	must.NoErr(t, dErr, "dispatch")
 	if inv, ok := e.orderInvoice(t, order); ok {
 		t.Fatalf("refused order invoiced by the racing dispatch (finished early: %v): %s %s total %d due %d", early, deref(inv.Number),
 			inv.State, inv.TotalMinor, inv.AmountDueMinor)
@@ -139,8 +132,7 @@ func TestReviewCreditNoteCannotExceedItsInvoice(t *testing.T) {
 	tok := e.Token(t, "accountant")
 	rec := e.Do(t, "POST", "/v1/books/invoices", tok, map[string]any{"kind": "out_invoice", "partner_name": "Nakshi Kantha House",
 		"issue_date": "2026-11-02", "post": true, "lines": []map[string]any{{"description": "Jamdani", "qty": "1", "unit_price_minor": 100000, "tax_code": "VAT15"}}})
-	testkit.Status(t, rec, http.StatusCreated)
-	inv := testkit.JSON[Invoice](t, rec)
+	inv := testkit.StatusJSON[Invoice](t, rec, http.StatusCreated)
 	credit := func(n string, extra map[string]any) *httptest.ResponseRecorder {
 		body := map[string]any{"kind": "out_refund", "origin_invoice_id": inv.ID, "issue_date": "2026-11-03", "post": true,
 			"lines": []map[string]any{{"description": "Jamdani returned", "qty": n, "unit_price_minor": 100000, "tax_code": "VAT15"}}}
@@ -224,28 +216,21 @@ func TestReviewBankStatementEntriesBelongToTheStatement(t *testing.T) {
 	e.setSettings(t, map[string]any{"bank_match_tolerance_minor": 500})
 	pay, err := e.s.RecordPayment(e.ctx, e.Tenant, PaymentInput{Method: MethodBank, AmountMinor: 1_000_000, Date: NewDate(2026, 11, 8),
 		PartnerName: "Rangdhonu Boutique", Ref: "BEFTN-RB-1199"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec := e.Do(t, "POST", "/v1/books/bank-statements", tok, map[string]any{"account_code": "1110", "name": "Dhaka Bank wk 46",
 		"lines": []map[string]any{{"date": "2026-11-09", "amount_minor": 999_800, "ref": "BEFTN-RB-1199", "external_id": "dbl-99"}}})
-	testkit.Status(t, rec, http.StatusCreated)
-	line := testkit.JSON[ImportResult](t, rec).Statement.Lines[0]
+	line := testkit.StatusJSON[ImportResult](t, rec, http.StatusCreated).Statement.Lines[0]
 	var jl uuid.UUID
-	if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(e.ctx, `SELECT l.id FROM books.journal_lines l JOIN books.accounts a ON a.id = l.account_id
 			WHERE l.entry_id = $1 AND a.code = '1110'`, pay.EntryID).Scan(&jl)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	rec = e.Do(t, "POST", "/v1/books/bank-statement-lines/"+line.ID.String()+"/reconcile", tok, map[string]any{"journal_line_id": jl})
 	testkit.Status(t, rec, http.StatusOK)
 	var diff uuid.UUID
-	if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(e.ctx, `SELECT id FROM books.journal_entries WHERE source_type = 'bank_statement' AND source_id = $1`, line.ID).Scan(&diff)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	rec = e.Do(t, "POST", "/v1/books/entries/"+diff.String()+"/reverse", tok, map[string]any{"reason": "oops"})
 	if rec.Code != http.StatusConflict || testkit.ProblemCode(rec) != "entry_owned_by_document" {
 		t.Fatalf("generic reversal of a statement difference entry: %d %s", rec.Code, rec.Body.String())
@@ -279,8 +264,7 @@ func TestReviewCreditTheRestAfterAPartialReturn(t *testing.T) {
 		"lines": []map[string]any{{"product_id": product, "sku": "DT-HOOD-001-M", "qty": "1", "refund_minor": 125000}}})
 	e.drain(t)
 	rec := e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/credit-note", e.Token(t, "accountant"), map[string]any{"reason": "goodwill: all of it"})
-	testkit.Status(t, rec, http.StatusCreated)
-	if cn := testkit.JSON[Invoice](t, rec); cn.TotalMinor != 132000 {
+	if cn := testkit.StatusJSON[Invoice](t, rec, http.StatusCreated); cn.TotalMinor != 132000 {
 		t.Fatalf("credit of the rest %d, want 132000", cn.TotalMinor)
 	}
 	if r, v, d := e.balance(t, "4100", Date{}), e.balance(t, "2210", Date{}), e.balance(t, "4150", Date{}); r != 0 || v != 0 || d != 0 {
@@ -296,23 +280,19 @@ func TestReviewCreditTheRestAfterAPartialReturn(t *testing.T) {
 func TestReviewForeignCurrencyBankStatementReconciles(t *testing.T) {
 	e := newTestEnv(t)
 	tok := e.Token(t, "accountant")
-	if err := e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, e.Deps.Flags.Set(e.ctx, &e.Tenant, FlagMultiCurrency, true, "test"))
 	testkit.Status(t, e.Do(t, "POST", "/v1/books/fx-rates", tok, map[string]any{"date": "2026-11-01", "from_currency": "USD",
 		"to_currency": "BDT", "rate": "122"}), http.StatusCreated)
 	testkit.Status(t, e.Do(t, "POST", "/v1/books/accounts", tok, map[string]any{"code": "1116", "name": "City Bank USD (ERQ)", "type": "asset",
 		"subtype": "bank", "reconcilable": true, "currency": "USD"}), http.StatusCreated)
-	if _, err := e.s.RecordPayment(e.ctx, e.Tenant, PaymentInput{Method: MethodBank, AccountCode: "1116", AmountMinor: 50000, Currency: "USD",
-		Date: NewDate(2026, 11, 8), PartnerName: "Bengal Crafts UK", Ref: "SWIFT-BC-1108"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := e.s.RecordPayment(e.ctx, e.Tenant, PaymentInput{Method: MethodBank, AccountCode: "1116", AmountMinor: 50000, Currency: "USD",
+		Date: NewDate(2026, 11, 8), PartnerName: "Bengal Crafts UK", Ref: "SWIFT-BC-1108"})
+	must.NoErr(t, err)
 	rec := e.Do(t, "POST", "/v1/books/bank-statements", tok, map[string]any{"account_code": "1116", "name": "City Bank USD Nov", "auto_match": true,
 		"lines": []map[string]any{
 			{"date": "2026-11-09", "amount_minor": 50000, "ref": "SWIFT-BC-1108", "external_id": "cb-1"},
 			{"date": "2026-11-10", "amount_minor": -1500, "ref": "FEE", "description": "SWIFT charge", "external_id": "cb-2"}}})
-	testkit.Status(t, rec, http.StatusCreated)
-	res := testkit.JSON[ImportResult](t, rec)
+	res := testkit.StatusJSON[ImportResult](t, rec, http.StatusCreated)
 	if res.Statement.Currency != "USD" || res.AutoMatch == nil || res.AutoMatch.Matched != 1 {
 		t.Fatalf("USD statement auto-match: currency %s %+v", res.Statement.Currency, res.AutoMatch)
 	}
@@ -369,8 +349,7 @@ func TestReviewLongIdempotencyKeyOnManualEntry(t *testing.T) {
 	body := map[string]any{"journal_code": "MISC", "date": "2026-11-12", "memo": "petty cash top-up",
 		"lines": []map[string]any{{"account_code": "1102", "debit_minor": 50000}, {"account_code": "1101", "credit_minor": 50000}}}
 	rec := e.Do(t, "POST", "/v1/books/entries", tok, body, "Idempotency-Key", key)
-	testkit.Status(t, rec, http.StatusCreated)
-	first := testkit.JSON[Entry](t, rec)
+	first := testkit.StatusJSON[Entry](t, rec, http.StatusCreated)
 	again, err := e.s.PostManual(e.ctx, e.Tenant, ManualEntryInput{JournalCode: "MISC", Date: NewDate(2026, 11, 12), Memo: "petty cash top-up",
 		Lines: []ManualEntryLine{{AccountCode: "1102", DebitMinor: 50000}, {AccountCode: "1101", CreditMinor: 50000}}}, key)
 	if err != nil || again.ID != first.ID {

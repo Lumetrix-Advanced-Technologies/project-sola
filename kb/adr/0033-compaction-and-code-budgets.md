@@ -15,7 +15,7 @@ tags: [compaction, code-quality, ci, budgets, tooling]
 > API-shape snapshots of batch K0), the shared kits and the generated SDK of K1 to K5, the split of every hand-written
 > file over 800 lines, and the guards in CI that keep the result: the code budgets per area, the file-length limit,
 > knip and jscpd at their counts, golangci-lint's `dupl` and `gocyclo`, staticcheck's `unused`. The figures are in
-> [compaction.md](../architecture/compaction.md) §10 and §11.
+> [compaction.md](../architecture/compaction.md) §10 and §11; round 2's, and the budgets R4 lowered to them, in §17.
 
 ## Context and Problem Statement
 
@@ -81,7 +81,8 @@ renamed. The snapshots stay byte for byte the same (compaction.md §10).
   2 % fails. Lowering a budget follows a deletion; raising one is a reviewed change of `budget.txt`.
 * **File length**: no hand-written Go, TypeScript, JavaScript or Python file longer than 800 lines.
 * **knip and jscpd at their K6 counts** (no unused export or type; 12 entry-point files and 23 unlisted imports knip
-  cannot see; jscpd's clones per language).
+  cannot see; jscpd's clones per language). Since F4 (compaction.md §12) knip counts no file and no unlisted import:
+  the entry points are declared in `knip.json` and the imports listed in their workspaces.
 * In the Go jobs: **golangci-lint** (`/.golangci.yml`) with `dupl` at its default of 150 tokens (the K6 tree passes: its
   three real clones were merged, two of ops' route tables carry a `//nolint:dupl` that says why) and `gocyclo` at 128 for
   code outside the tests (today's most complex function, billing's `PricingSettings.validate`); **staticcheck's U1000**
@@ -102,6 +103,14 @@ renamed. The snapshots stay byte for byte the same (compaction.md §10).
   K0's 390,046 (8,239 of them by generating the SDK's types), far from the target of 25 to 35 %: the repeated shapes
   left (the modules' services, stores and domains, the integration tests) are where a reduction of that size has to
   come from, in later batches against the same budgets (compaction.md §11).
+* Bad, because round 2 (F4, R1, R2, F5, R3, R4, compaction.md §12 to §17) took only 4,354 more code lines out of the
+  code outside the tests (−1.2 %; −19,093 or −4.9 % against K0) and 3,790 out of the tests: it shared what jscpd and
+  the surveys found repeated (the Go clone families, the integrations' scaffolding, the console's page shapes, the
+  tests' error checks and harnesses), and what is left is each module's, provider's and screen's own behaviour. The
+  target needs a decision beyond this ADR's rule of no change in behaviour, or a restated target (compaction.md §17.5).
+* Good, because the budgets followed the code down: R4 lowered them to round 2's figures (`go core` 223,471, its tests
+  137,883, the console 81,672, ops 26,690, jscpd's clones 205 in TypeScript and 491 in Go), and an area over its budget
+  inside the margin keeps its budget, so no budget went up (compaction.md §17.4).
 * Neutral: `gocyclo` at 128 stops only a function worse than today's worst; the threshold goes down as the most complex
   functions are split.
 

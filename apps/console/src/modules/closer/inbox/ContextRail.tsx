@@ -495,7 +495,7 @@ function Source({ c }: { c: Conversation }) {
   )
 }
 
-export interface ContextRailProps {
+interface ContextRailProps {
   conversation: Conversation
   perms: Permissions
   team: TeamMember[]

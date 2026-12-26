@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Checkbox, Dialog, Field, Select } from '@owletly/ui'
+import { Button, Checkbox, Dialog, SelectField } from '@owletly/ui'
 import { kickBytes, testBytes, canvasRasterizer } from '../lib/escpos'
 import { usePosCopy } from '../lib/i18n'
 import { bluetoothApi, columnsFor, connectPrinter, savePrinterSettings, sendToPrinter, usePrinter, usbApi, type PrinterKind } from '../lib/printer'
@@ -68,13 +68,7 @@ export function PrinterDialog({ open, onClose, widthMm }: { open: boolean; onClo
             </Button>
           </div>
         )}
-        <Field label={c.columns}>
-          <Select
-            value={String(cols)}
-            onChange={(e) => savePrinterSettings({ columns: Number(e.target.value) })}
-            options={[32, 42, 48].map((n) => ({ value: String(n), label: String(n) }))}
-          />
-        </Field>
+        <SelectField label={c.columns} value={String(cols)} onChange={(e) => savePrinterSettings({ columns: Number(e.target.value) })} options={[32, 42, 48].map((n) => ({ value: String(n), label: String(n) }))} />
         <Checkbox checked={settings.kick} onChange={(e) => savePrinterSettings({ kick: e.target.checked })} label={c.kick} />
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={!link || kind === 'dialog'} onClick={() => void send(testBytes(c.testText, { columns: cols, rasterize: canvasRasterizer() }))}>

@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // tax-per-market: a workspace's tax regime is chosen by its country; it can never use another country's codes.
@@ -31,9 +32,7 @@ func newCountryEnv(t *testing.T, country, currency string) *testEnv {
 func (e *testEnv) taxCodes(t *testing.T, archived bool) map[string]Tax {
 	t.Helper()
 	list, err := e.s.ListTaxes(e.ctx, e.Tenant, archived)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	out := map[string]Tax{}
 	for _, x := range list {
 		out[x.Code] = x
@@ -128,9 +127,7 @@ func TestTaxCountryLockBangladesh(t *testing.T) {
 	// BD defaults stay: undeclared → default_sales_tax_bps (VAT15), the books still balance
 	v, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{PartnerName: "Buyer", Post: true,
 		Lines: []InvoiceLineInput{saleLine("-", 100000), saleLine("VAT7_5", 33333)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if v.Lines[0].TaxCode != "VAT15" || v.Lines[0].TaxMinor != 15000 || v.Lines[1].TaxMinor != 2500 || v.TaxRegime != "BD_VAT" || v.TaxCountry != "BD" {
 		t.Fatalf("BD invoice: %+v", v)
 	}
@@ -147,9 +144,7 @@ func TestTaxDocumentMushak63(t *testing.T) {
 	// above Tk 25,000 the buyer's name and BIN are required (Mushak-6.3)
 	v, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{PartnerName: "Rangdhonu Boutique", Post: true,
 		Lines: []InvoiceLineInput{saleLine("-", 3000000)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	d := v.TaxDocument
 	if d == nil || d.Title != "Tax Invoice" || d.TitleLocal != "কর চালানপত্র" || d.Form != "Mushak-6.3" || !d.TaxInvoice ||
 		d.Issuer.RegistrationLabel != "BIN" || !d.Buyer.DetailsRequired || d.TaxName != "VAT" {
@@ -170,16 +165,12 @@ func TestTaxDocumentMushak63(t *testing.T) {
 	e.declare(t, taxpack.BDRegisteredVAT, "004587219-0101")
 	v, err = e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{PartnerName: "Rangdhonu Boutique", BuyerTaxID: "001234567-0202", Post: true,
 		Lines: []InvoiceLineInput{saleLine("VAT15", 3000000)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(v.TaxDocument.Missing) != 0 || v.TaxDocument.Issuer.RegistrationID != "004587219-0101" || v.BuyerTaxID != "001234567-0202" {
 		t.Fatalf("complete document: %+v", v.TaxDocument)
 	}
 	cn, err := e.s.CreditNote(e.ctx, e.Tenant, v.ID, "damaged")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if cn.TaxDocument == nil || cn.TaxDocument.Form != "Mushak-6.7" || cn.TaxDocument.Title != "Credit Note" || cn.BuyerTaxID != "001234567-0202" {
 		t.Fatalf("credit note: %+v", cn.TaxDocument)
 	}
@@ -227,9 +218,7 @@ func TestTaxCountryLockAustralia(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// BD VAT can never be used: API, invoice, port
 	le := wantCode(t, func() error { _, err := e.s.CreateTax(e.ctx, e.Tenant, TaxInput{Code: "VAT15"}); return err }(), "tax_country_locked")
 	if le.Meta["code_country"] != "BD" {
@@ -248,9 +237,7 @@ func TestTaxCountryLockAustralia(t *testing.T) {
 	e.declare(t, taxpack.AURegisteredGST, "51 824 753 556")
 	v, err = e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{PartnerName: "Sydney Retail Pty Ltd", Post: true,
 		Lines: []InvoiceLineInput{saleLine("-", 5), saleLine("-", 5), saleLine("-", 5)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if v.TaxMinor != 2 || v.Lines[0].TaxCode != "GST10" || v.TaxDocument.Title != "Tax invoice" || v.TaxDocument.Form != "" ||
 		v.TaxDocument.Issuer.RegistrationLabel != "ABN" || v.TaxDocument.Buyer.DetailsRequired {
 		t.Fatalf("AU tax invoice: tax %d %+v", v.TaxMinor, v.TaxDocument)
@@ -277,9 +264,7 @@ func TestTaxCountryLockAustralia(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// not registered: GST codes are never applied (C-AU-4)
 	e.declare(t, taxpack.AUNotRegistered, "")
 	_, err = e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{PartnerName: "Buyer", Lines: []InvoiceLineInput{saleLine("GST10", 1000)}})
@@ -303,13 +288,11 @@ func TestTaxUnconfiguredCountry(t *testing.T) {
 	taxAccounts := func() map[string]Account {
 		t.Helper()
 		var m map[string]Account
-		if err := e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+		must.NoErr(t, e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
 			m, err = accountsByCodes(ctx, tx, c.ID, []string{"2210", "1170"})
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return m
 	}
 	if m := taxAccounts(); m["2210"].Name != taxpack.UnconfiguredOutputTaxAccount || m["1170"].Name != taxpack.UnconfiguredInputTaxAccount ||
@@ -318,13 +301,11 @@ func TestTaxUnconfiguredCountry(t *testing.T) {
 	}
 	// a chart provisioned while every country got the BD names is renamed on the next tax read; a merchant's own
 	// name is kept
-	if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+	must.NoErr(t, e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE books.accounts SET name = CASE code WHEN '2210' THEN 'VAT output payable (Mushak)' ELSE 'Input tax (own name)' END,
 			name_bn = CASE code WHEN '2210' THEN 'প্রদেয় ভ্যাট (আউটপুট)' ELSE name_bn END WHERE company_id = $1 AND code IN ('2210','1170')`, c.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if _, err := e.s.ListTaxes(e.ctx, e.Tenant, false); err != nil {
 		t.Fatal(err)
 	}
@@ -379,9 +360,7 @@ func TestTaxRateOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, err := e.s.TaxRegime(e.ctx, e.Tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	vat15, _ := view.Regime.Rate("VAT15")
 	vat5, _ := view.Regime.Rate("VAT5")
 	if vat15.RateBps != 1600 || !vat15.Overridden || vat5.RateBps != 500 {
@@ -403,9 +382,7 @@ func TestTaxRateOverrides(t *testing.T) {
 	}
 	tr, _ := ports.Get[contracts.TaxRegimes](e.Deps.Ports)
 	reg, err := tr.Registry(e.ctx, uuid.Nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if x, _ := reg.For("BD").Rate("VAT15"); x.RateBps != 1600 {
 		t.Fatalf("port registry %+v", x)
 	}
@@ -438,13 +415,9 @@ func TestBooksComputeMatchesTaxpack(t *testing.T) {
 						lines = append(lines, taxpack.Line{Code: rate.Code, AmountMinor: a})
 					}
 					got, err := ComputeLines(in, inclusive, level.books)
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					want, err := r.Compute(taxpack.Document{Inclusive: inclusive, Level: level.pack, Lines: lines})
-					if err != nil {
-						t.Fatal(err)
-					}
+					must.NoErr(t, err)
 					if got.TaxMinor != want.TaxMinor || got.SubtotalMinor != want.NetMinor {
 						t.Errorf("%s %s incl=%v %s: books tax %d net %d, taxpack tax %d net %d", cc, rate.Code, inclusive, level.books,
 							got.TaxMinor, got.SubtotalMinor, want.TaxMinor, want.NetMinor)
@@ -469,32 +442,23 @@ func TestLockedCodesStillReverseAndCredit(t *testing.T) {
 	e.declare(t, taxpack.AURegisteredGST, "51 824 753 556")
 	a, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{PartnerName: "Buyer", Post: true,
 		Lines: []InvoiceLineInput{saleLine("GST_FREE", 5000), saleLine("GST10", 11000)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{PartnerName: "Buyer", Post: true,
 		Lines: []InvoiceLineInput{saleLine("GST_FREE", 7000), saleLine("GST10", 22000)}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// the company moves to Bangladesh (an ops migration): its AU codes are now locked
-	if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+	must.NoErr(t, e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE books.companies SET country = 'BD', tax_status = '' WHERE id = $1`, c.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	wantCode(t, func() error {
 		_, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{PartnerName: "Buyer", Lines: []InvoiceLineInput{saleLine("GST10", 1000)}})
 		return err
 	}(), "tax_country_locked")
-	if _, err := e.s.CancelInvoice(e.ctx, e.Tenant, a.ID, "issued in error"); err != nil {
-		t.Fatalf("reversing a document with a locked code: %v", err)
-	}
+	_, err = e.s.CancelInvoice(e.ctx, e.Tenant, a.ID, "issued in error")
+	must.NoErr(t, err, "reversing a document with a locked code")
 	cn, err := e.s.CreditNote(e.ctx, e.Tenant, b.ID, "returned")
-	if err != nil {
-		t.Fatalf("crediting a document with a locked code: %v", err)
-	}
+	must.NoErr(t, err, "crediting a document with a locked code")
 	var codes []string
 	for _, l := range cn.Lines {
 		codes = append(codes, l.TaxCode)
@@ -510,15 +474,13 @@ func TestLockedCodesStillReverseAndCredit(t *testing.T) {
 func TestPreLockCompanyGetsItsRegimeCodes(t *testing.T) {
 	e := newCountryEnv(t, "AU", "AUD")
 	c := e.company(t)
-	if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+	must.NoErr(t, e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM books.taxes WHERE company_id = $1 AND code <> 'GST_EXPORT'`, c.ID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE books.taxes SET archived_at = now() WHERE company_id = $1 AND code = 'GST_EXPORT'`, c.ID)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	active := e.taxCodes(t, false)
 	if _, ok := active["GST10"]; !ok || len(active) != 6 {
 		t.Fatalf("re-seeded active codes: %d", len(active))

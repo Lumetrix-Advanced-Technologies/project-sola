@@ -30,11 +30,7 @@ func (p *portImpl) EnsureAccount(ctx context.Context, tid uuid.UUID, spec contra
 		return contracts.Account{}, apperr.Invalid("invalid account", apperr.Field("code", "invalid", "1–20 letters, digits, '.', '_' or '-'"))
 	}
 	var out contracts.Account
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		if a, err := accountByCode(ctx, tx, c.ID, code); err == nil {
 			out = toContractAccount(a, c.BaseCurrency)
 			return nil
@@ -62,11 +58,7 @@ func (p *portImpl) EnsureAccount(ctx context.Context, tid uuid.UUID, spec contra
 
 // checkMoneyAccount refuses a payment money-account override that is not an active asset account.
 func (p *portImpl) checkMoneyAccount(ctx context.Context, tid uuid.UUID, code string) error {
-	return p.s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error { // company() may provision the chart
-		c, err := p.s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	return p.s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error { // company() may provision the chart
 		a, err := portAccount(ctx, tx, c.ID, code)
 		if err != nil {
 			return err

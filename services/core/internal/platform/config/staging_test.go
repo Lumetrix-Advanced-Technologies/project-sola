@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"strings"
 	"testing"
 )
@@ -58,9 +59,7 @@ func TestStagingSetTakesTestCredentialsOnly(t *testing.T) {
 		env[k] = v
 	}
 	c, err := FromLookup(lookup(env))
-	if err != nil {
-		t.Fatalf("the staging set with sandbox values: %v", err)
-	}
+	must.NoErr(t, err, "the staging set with sandbox values")
 	if !c.StagingSet() || c.Credentials.Stripe.Mode() != "test" || !c.Credentials.Configured(ProviderBkash) {
 		t.Fatalf("staging=%v stripe=%s bkash=%v", c.StagingSet(), c.Credentials.Stripe.Mode(), c.Credentials.Configured(ProviderBkash))
 	}

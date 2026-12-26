@@ -8,6 +8,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/checkout"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip (BUG-1012): goods are not ready to ship when a line is a pre-order
@@ -20,15 +21,12 @@ import (
 func TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip(t *testing.T) {
 	h := setupOnline(t)
 	sp := shield.New().Manifest().Settings // shield's own key and default (ready); checkout only reads it
-	if err := h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults))
 	attest := func(ready bool) {
 		t.Helper()
-		if _, err := h.env.Deps.Settings.Set(context.Background(), &h.tenant, shield.ModuleID,
-			map[string]any{"advance_fee_goods_ready_to_ship": ready}, "test"); err != nil {
-			t.Fatalf("shield settings: %v", err)
-		}
+		_, err := h.env.Deps.Settings.Set(context.Background(), &h.tenant, shield.ModuleID,
+			map[string]any{"advance_fee_goods_ready_to_ship": ready}, "test")
+		must.NoErr(t, err, "shield settings")
 	}
 	if got := strings.Join(methods(h.page(t)), ","); got != "cod,online:bkash" {
 		t.Fatalf("shield's default (ready) = %s", got)
@@ -36,7 +34,7 @@ func TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip(t *testing.T) {
 
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
 	attest(false)
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if p := page.Payment; p == nil || strings.Join(methods(p), ",") != "cod" || p.Default != "cod" || p.OnlineBlockedForPreOrder {
 		t.Fatalf("not ready: payment %+v", page.Payment)
 	}
@@ -53,7 +51,7 @@ func TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip(t *testing.T) {
 		t.Fatalf("not ready, legacy wallets on = %s", got)
 	}
 	h.set(t, map[string]any{"legacy_wallet_methods": false})
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
 	if res.Outcome != checkout.OutcomeCreated || h.ord.createCount() != 1 || h.ord.created[0].In.PaymentMethod != "cod" {
 		t.Fatalf("cash on delivery, goods not ready = %+v", res)
 	}

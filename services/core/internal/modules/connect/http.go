@@ -73,8 +73,6 @@ func (m *Module) Routes(r chi.Router) {
 
 func tenant(r *http.Request) (uuid.UUID, error) { return httpx.TenantID(r.Context()) }
 
-func idParam(r *http.Request) (uuid.UUID, error) { return httpx.URLParamUUID(r, "id") }
-
 func (m *Module) listPlatforms(w http.ResponseWriter, r *http.Request) error {
 	tid, err := tenant(r)
 	if err != nil {
@@ -96,12 +94,9 @@ func (m *Module) listConnections(w http.ResponseWriter, r *http.Request) error {
 
 // startConnect sets the binding cookie of the connect request before it answers (consent.go).
 func (m *Module) startConnect(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in StartInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	res, err := m.svc.Start(r.Context(), tid, in, audit.ActorFrom(r.Context()).String())
@@ -263,14 +258,11 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) publish(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		ProductIDs []uuid.UUID `json:"product_ids"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if len(in.ProductIDs) == 0 || len(in.ProductIDs) > 50 {
@@ -448,10 +440,6 @@ func (m *Module) simulate(w http.ResponseWriter, r *http.Request) error {
 	if !s.d.Integr.Simulated() {
 		return apperr.NotFound("route", nil)
 	}
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Action          string                `json:"action"`
 		Order           commerce.SimOrderSpec `json:"order"`
@@ -466,7 +454,8 @@ func (m *Module) simulate(w http.ResponseWriter, r *http.Request) error {
 		SettlementID string                    `json:"settlement_id"`
 		Lines        []commerce.SettlementLine `json:"lines"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.Action == "inventory" && (len(in.VariantIDs) == 0 || len(in.VariantIDs) > 100) {

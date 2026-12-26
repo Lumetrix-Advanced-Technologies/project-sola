@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Member } from '@owletly/sdk'
-import { fakeApi, me, renderAt, type Handler } from '../../modules/connect/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../test/harness'
 import { CTG, MAIN } from '../../modules/stock/test/branches'
 import { Component as TeamPage, neverScoped } from './TeamPage'
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const MANAGER = { roles: ['branch_manager'], permissions: ['identity.user.read', 'identity.user.manage'], branch_ids: ['b-ctg'] }
 
 const owner: Member = { id: 'u1', user_id: 'u1', email: 'owner@shop.test', name: 'Owner', roles: ['owner'], created_at: '', last_login_at: null, disabled_at: null, branch_ids: null }

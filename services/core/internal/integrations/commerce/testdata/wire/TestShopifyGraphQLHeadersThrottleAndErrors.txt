@@ -1,0 +1,82 @@
+# TestShopifyGraphQLHeadersThrottleAndErrors: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 1055
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: t
+>   [1055 bytes] {"query":"query owletlyOrder($id: ID!) { order(id: $id) { id name createdAt updatedAt processedAt cancelledAt cancelReason test\n\tdisplayFinancialStatus displayFulfillmentStatus currencyCode taxesIncluded paymentGatewayNames note email phone\n\ttotalPriceSet { shopMoney { amount currencyCode } }\n\ttotalShippingPriceSet { shopMoney { amount currencyCode } }\n\ttotalTaxSet { shopMoney { amount currencyCode } }\n\ttotalDiscountsSet { shopMoney { amount currencyCode } }\n\ttotalRefundedSet { shopMoney { amount currencyCode } }\n\tcustomer { id displayName }\n\tshippingAddress { name address1 address2 city province zip countryCodeV2 phone }\n\tlineItems(first: 100) { pageInfo { hasNextPage endCursor } nodes { id sku title quantity variant { id } product { id }\n\t\toriginalUnitPriceSet { shopMoney { amount currencyCode } }\n\t\ttotalDiscountSet { shopMoney { amount currencyCode } } } }\n\tfulfillments(first: 10) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } } } }","variables":{"id":"gid://shopify/Order/1"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 1055
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: t
+>   [1055 bytes] {"query":"query owletlyOrder($id: ID!) { order(id: $id) { id name createdAt updatedAt processedAt cancelledAt cancelReason test\n\tdisplayFinancialStatus displayFulfillmentStatus currencyCode taxesIncluded paymentGatewayNames note email phone\n\ttotalPriceSet { shopMoney { amount currencyCode } }\n\ttotalShippingPriceSet { shopMoney { amount currencyCode } }\n\ttotalTaxSet { shopMoney { amount currencyCode } }\n\ttotalDiscountsSet { shopMoney { amount currencyCode } }\n\ttotalRefundedSet { shopMoney { amount currencyCode } }\n\tcustomer { id displayName }\n\tshippingAddress { name address1 address2 city province zip countryCodeV2 phone }\n\tlineItems(first: 100) { pageInfo { hasNextPage endCursor } nodes { id sku title quantity variant { id } product { id }\n\t\toriginalUnitPriceSet { shopMoney { amount currencyCode } }\n\t\ttotalDiscountSet { shopMoney { amount currencyCode } } } }\n\tfulfillments(first: 10) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } } } }","variables":{"id":"gid://shopify/Order/1"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 1055
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: t
+>   [1055 bytes] {"query":"query owletlyOrder($id: ID!) { order(id: $id) { id name createdAt updatedAt processedAt cancelledAt cancelReason test\n\tdisplayFinancialStatus displayFulfillmentStatus currencyCode taxesIncluded paymentGatewayNames note email phone\n\ttotalPriceSet { shopMoney { amount currencyCode } }\n\ttotalShippingPriceSet { shopMoney { amount currencyCode } }\n\ttotalTaxSet { shopMoney { amount currencyCode } }\n\ttotalDiscountsSet { shopMoney { amount currencyCode } }\n\ttotalRefundedSet { shopMoney { amount currencyCode } }\n\tcustomer { id displayName }\n\tshippingAddress { name address1 address2 city province zip countryCodeV2 phone }\n\tlineItems(first: 100) { pageInfo { hasNextPage endCursor } nodes { id sku title quantity variant { id } product { id }\n\t\toriginalUnitPriceSet { shopMoney { amount currencyCode } }\n\t\ttotalDiscountSet { shopMoney { amount currencyCode } } } }\n\tfulfillments(first: 10) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } } } }","variables":{"id":"gid://shopify/Order/1"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 1055
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: t
+>   [1055 bytes] {"query":"query owletlyOrder($id: ID!) { order(id: $id) { id name createdAt updatedAt processedAt cancelledAt cancelReason test\n\tdisplayFinancialStatus displayFulfillmentStatus currencyCode taxesIncluded paymentGatewayNames note email phone\n\ttotalPriceSet { shopMoney { amount currencyCode } }\n\ttotalShippingPriceSet { shopMoney { amount currencyCode } }\n\ttotalTaxSet { shopMoney { amount currencyCode } }\n\ttotalDiscountsSet { shopMoney { amount currencyCode } }\n\ttotalRefundedSet { shopMoney { amount currencyCode } }\n\tcustomer { id displayName }\n\tshippingAddress { name address1 address2 city province zip countryCodeV2 phone }\n\tlineItems(first: 100) { pageInfo { hasNextPage endCursor } nodes { id sku title quantity variant { id } product { id }\n\t\toriginalUnitPriceSet { shopMoney { amount currencyCode } }\n\t\ttotalDiscountSet { shopMoney { amount currencyCode } } } }\n\tfulfillments(first: 10) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } } } }","variables":{"id":"gid://shopify/Order/1"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 1055
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: t
+>   [1055 bytes] {"query":"query owletlyOrder($id: ID!) { order(id: $id) { id name createdAt updatedAt processedAt cancelledAt cancelReason test\n\tdisplayFinancialStatus displayFulfillmentStatus currencyCode taxesIncluded paymentGatewayNames note email phone\n\ttotalPriceSet { shopMoney { amount currencyCode } }\n\ttotalShippingPriceSet { shopMoney { amount currencyCode } }\n\ttotalTaxSet { shopMoney { amount currencyCode } }\n\ttotalDiscountsSet { shopMoney { amount currencyCode } }\n\ttotalRefundedSet { shopMoney { amount currencyCode } }\n\tcustomer { id displayName }\n\tshippingAddress { name address1 address2 city province zip countryCodeV2 phone }\n\tlineItems(first: 100) { pageInfo { hasNextPage endCursor } nodes { id sku title quantity variant { id } product { id }\n\t\toriginalUnitPriceSet { shopMoney { amount currencyCode } }\n\t\ttotalDiscountSet { shopMoney { amount currencyCode } } } }\n\tfulfillments(first: 10) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } } } }","variables":{"id":"gid://shopify/Order/1"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 1055
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: t
+>   [1055 bytes] {"query":"query owletlyOrder($id: ID!) { order(id: $id) { id name createdAt updatedAt processedAt cancelledAt cancelReason test\n\tdisplayFinancialStatus displayFulfillmentStatus currencyCode taxesIncluded paymentGatewayNames note email phone\n\ttotalPriceSet { shopMoney { amount currencyCode } }\n\ttotalShippingPriceSet { shopMoney { amount currencyCode } }\n\ttotalTaxSet { shopMoney { amount currencyCode } }\n\ttotalDiscountsSet { shopMoney { amount currencyCode } }\n\ttotalRefundedSet { shopMoney { amount currencyCode } }\n\tcustomer { id displayName }\n\tshippingAddress { name address1 address2 city province zip countryCodeV2 phone }\n\tlineItems(first: 100) { pageInfo { hasNextPage endCursor } nodes { id sku title quantity variant { id } product { id }\n\t\toriginalUnitPriceSet { shopMoney { amount currencyCode } }\n\t\ttotalDiscountSet { shopMoney { amount currencyCode } } } }\n\tfulfillments(first: 10) { id status displayStatus createdAt trackingInfo(first: 1) { company number url } } } }","variables":{"id":"gid://shopify/Order/1"}}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 142
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [142 bytes] {"query":"query owletlyShop { shop { id name myshopifyDomain currencyCode ianaTimezone billingAddress { countryCodeV2 } } }","variables":null}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 77
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [77 bytes] {"query":"query owletlyPrimaryLocation { location { id } }","variables":null}
+> POST /admin/api/2026-10/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 77
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: shpat_test_token
+>   [77 bytes] {"query":"query owletlyPrimaryLocation { location { id } }","variables":null}
+> POST /admin/api/2027-01/graphql.json
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 142
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   X-Shopify-Access-Token: t
+>   [142 bytes] {"query":"query owletlyShop { shop { id name myshopifyDomain currencyCode ianaTimezone billingAddress { countryCodeV2 } } }","variables":null}

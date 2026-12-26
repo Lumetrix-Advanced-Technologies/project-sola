@@ -1,17 +1,17 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Send, Webhook } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { developer, developerKeys, type EndpointWithSecret, type WebhookEndpoint, type WebhookEventType } from '@owletly/sdk/modules/developer'
-import { Button, Dialog, Field, Input, SkeletonText, useToast } from '@owletly/ui'
+import { Button, Dialog, Field, FormDialog, Input, SkeletonText, TextField, useToast } from '@owletly/ui'
 import { endpointUrlError } from '../lib/webhooks'
 import { fieldError, problemMessage, ProblemNotice } from '../lib/problem'
 import { EventPicker } from './EventPicker'
 import { SECRET_LOCK_REASON, SecretReveal } from './SecretReveal'
 
-export interface EndpointDialogProps {
+interface EndpointDialogProps {
   open: boolean
   onClose: () => void
   /** Absent: create a new endpoint. */
@@ -64,8 +64,7 @@ function EndpointBody({ onClose, endpoint, types, mode }: EndpointDialogProps) {
   const eventsErr = (showErrors && events.size === 0 ? 'Choose at least one event.' : undefined) ?? fieldError(save.error, 'event_types')
   const otherError = save.error && !urlErr && !eventsErr ? save.error : null
 
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  function submit() {
     if (endpointUrlError(url, mode) || events.size === 0) {
       setShowErrors(true)
       return
@@ -116,48 +115,40 @@ function EndpointBody({ onClose, endpoint, types, mode }: EndpointDialogProps) {
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !save.isPending && onClose()}
       size="lg"
       title={endpoint ? 'Edit endpoint' : 'Add a webhook endpoint'}
       description="Owletly sends a signed POST to this address whenever one of the chosen events happens, and retries for about a day if your receiver does not answer."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="endpoint-form" icon={<Webhook />} loading={save.isPending}>
-            {endpoint ? 'Save endpoint' : 'Add endpoint'}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      noValidate
+      bodyClassName="flex flex-col gap-5"
+      submitLabel={endpoint ? 'Save endpoint' : 'Add endpoint'}
+      submitIcon={<Webhook />}
+      pending={save.isPending}
+      onSubmit={submit}
     >
-      <form id="endpoint-form" noValidate onSubmit={submit} className="flex flex-col gap-5">
-        {otherError ? <ProblemNotice error={otherError} /> : null}
-        <Field
-          label="Endpoint address"
-          required
-          error={urlErr}
-          help={
-            mode === 'simulator'
-              ? 'Test mode: http and addresses on your own computer (http://127.0.0.1:…) work too, so you can try a local receiver. Live mode accepts public https addresses only.'
-              : 'A public https address, for example the URL Zapier, Make or n8n gives you. Its path and query are kept.'
-          }
-        >
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://hooks.example.com/owletly" inputMode="url" autoComplete="off" spellCheck={false} autoFocus={!endpoint} />
-        </Field>
-        <Field label="Description" help="Optional: what receives it, so you recognise it later.">
-          <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} placeholder="Zapier: new orders to Google Sheets" />
-        </Field>
-        {types ? (
-          <EventPicker types={types} selected={events} onChange={setEvents} error={eventsErr} />
-        ) : (
-          <div role="status" aria-label="Loading the event list">
-            <SkeletonText lines={4} />
-          </div>
-        )}
-      </form>
-    </Dialog>
+      {otherError ? <ProblemNotice error={otherError} /> : null}
+      <Field
+        label="Endpoint address"
+        required
+        error={urlErr}
+        help={
+          mode === 'simulator'
+            ? 'Test mode: http and addresses on your own computer (http://127.0.0.1:…) work too, so you can try a local receiver. Live mode accepts public https addresses only.'
+            : 'A public https address, for example the URL Zapier, Make or n8n gives you. Its path and query are kept.'
+        }
+      >
+        <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://hooks.example.com/owletly" inputMode="url" autoComplete="off" spellCheck={false} autoFocus={!endpoint} />
+      </Field>
+      <TextField label="Description" help="Optional: what receives it, so you recognise it later." value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} placeholder="Zapier: new orders to Google Sheets" />
+      {types ? (
+        <EventPicker types={types} selected={events} onChange={setEvents} error={eventsErr} />
+      ) : (
+        <div role="status" aria-label="Loading the event list">
+          <SkeletonText lines={4} />
+        </div>
+      )}
+    </FormDialog>
   )
 }

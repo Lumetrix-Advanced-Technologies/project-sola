@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // E13: a Bangladesh-pack merchant prints a posted customer invoice to the Mushak-6.3 form in Bangla or English, from
@@ -29,9 +30,7 @@ func TestPrintInvoiceRendersTheMushakForm(t *testing.T) {
 		IssueDate: NewDate(2026, 11, 10), Post: true,
 		Lines: []InvoiceLineInput{{Description: "জামদানি শাড়ি", Qty: qty.Int(10), UnitPriceMinor: 180000, TaxCode: &vat15},
 			{Description: "Delivery", Qty: qty.Int(1), UnitPriceMinor: 12000, TaxCode: &vat15}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if inv.State != InvPosted || inv.Number == nil {
 		t.Fatalf("posted invoice %+v", inv)
 	}
@@ -69,9 +68,7 @@ func TestPrintInvoiceRendersTheMushakForm(t *testing.T) {
 	// a draft has no number to print
 	draft, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, PartnerName: "Walk-in", IssueDate: NewDate(2026, 11, 11),
 		Lines: []InvoiceLineInput{{Description: "Scarf", Qty: qty.Int(1), UnitPriceMinor: 50000, TaxCode: &vat15}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if rec := e.Do(t, "GET", "/v1/books/invoices/"+draft.ID.String()+"/print", tok, nil); rec.Code != http.StatusConflict || testkit.ProblemCode(rec) != "invoice_draft" {
 		t.Fatalf("draft: %d %s", rec.Code, rec.Body)
 	}
@@ -100,9 +97,7 @@ func TestPrintDocumentIsBangladeshPackOnly(t *testing.T) {
 			Footer: "VAT registered supplier.", Provenance: taxpack.Provenance{VerifiedByAdviser: true}}}
 	bd.TaxDocument.Issuer.Name, bd.TaxDocument.Issuer.LegalName, bd.TaxDocument.Issuer.RegistrationLabel, bd.TaxDocument.Issuer.RegistrationID = "Nakshi Kantha", "Nakshi Kantha House Ltd", "BIN", "001234567-0101"
 	bd.TaxDocument.Buyer.Name, bd.TaxDocument.Buyer.TaxID = "Dhaka Threads Ltd", "000123456-0101"
-	if err := printable(bd); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, printable(bd))
 	d := printDocument(bd, mushak.LangEnglish)
 	if d.Form != "Mushak-6.3" || d.Serial != number || d.Seller.Name != "Nakshi Kantha House Ltd" || d.Seller.BIN != "001234567-0101" ||
 		strings.Join(d.Seller.Extra, "|") != "Nakshi Kantha" || d.Buyer.BIN != "000123456-0101" || d.Location.String() != "Asia/Dhaka" ||

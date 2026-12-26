@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -329,19 +330,8 @@ func (s *service) serveRevoke(w http.ResponseWriter, r *http.Request) {
 		if err := revokeGrantTokens(ctx, tx, grantID, uuid.Nil, now); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `UPDATE identity.api_keys SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL RETURNING key_hash`, grantID, now)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var h string
-			if err := rows.Scan(&h); err != nil {
-				return err
-			}
-			hashes = append(hashes, h)
-		}
-		return rows.Err()
+		hashes, err = db.All(ctx, tx, db.Column[string], `UPDATE identity.api_keys SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL RETURNING key_hash`, grantID, now)
+		return err
 	})
 	switch {
 	case errors.Is(err, errSkip):

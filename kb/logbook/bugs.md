@@ -1580,34 +1580,75 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1523](#bug-1523) | 2026-12-26 | brain / CI | S3 | The brain's lock check failed every pull request whenever a dependency published a release | Fixed |
 | [BUG-1524](#bug-1524) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool) | S3 | Snapshot tool: query and form parameters read by indexing url.Values were not recorded in handlers.txt | Fixed |
 | [BUG-1525](#bug-1525) | 2026-12-26 | core/internal/modules/all (TestAPIShapeAnswers) | S3 | Snapshot tool: answers.txt reached no success answer for routes needing query parameters, an ops reason, the branch flags or a nested id | Fixed |
-| [BUG-1526](#bug-1526) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: handlers.txt misses webhook inputs read by provider adapters (headers, form and query passed in a struct, as bytes or through an interface) | Open |
+| [BUG-1526](#bug-1526) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: handlers.txt misses webhook inputs read by provider adapters (headers, form and query passed in a struct, as bytes or through an interface) | Fixed |
 | [BUG-1527](#bug-1527) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: request inputs a handler passes to a provider adapter (in a struct, as body bytes, or through an interface method) were not recorded in handlers. | Fixed |
-| [BUG-1528](#bug-1528) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md) | S3 | Snapshot tool: request headers read through http.Request accessors (BasicAuth, UserAgent) are not recorded in handlers.txt nor listed as a limit | Open |
+| [BUG-1528](#bug-1528) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md) | S3 | Snapshot tool: request headers read through http.Request accessors (BasicAuth, UserAgent) are not recorded in handlers.txt nor listed as a limit | Fixed |
 | [BUG-1529](#bug-1529) | 2026-12-26 | core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) | S3 | Snapshot tool: headers and cookies read through *http.Request accessor methods were not recorded in handlers.txt | Fixed |
 | [BUG-1530](#bug-1530) | 2026-12-26 | kb/architecture/compaction.md (§3.1 limits) | S4 | compaction.md §3.1 said billing's wallet callbacks get no body decode, but handlers.txt lists the SNS and bKash IPN decode shapes under them | Fixed |
 | [BUG-1531](#bug-1531) | 2026-12-26 | books | S3 | Credit-note posting dropped the error of the final invoice reload (shadowed err) | Fixed |
-| [BUG-1532](#bug-1532) | 2026-12-26 | web (checkout, console, ops) | S4 | Dependencies imported but missing from package.json (knip 'unlisted') | Open |
-| [BUG-1533](#bug-1533) | 2026-12-26 | tooling (knip.json) | S4 | knip reports 12 used files as unused (entry points it does not know) | Open |
-| [BUG-1534](#bug-1534) | 2026-12-26 | tooling (knip) | S4 | knip misses some dead exports (namespace or entry-glob blind spots) | Open |
-| [BUG-1535](#bug-1535) | 2026-12-26 | billing (test) | S4 | Flaky billing test: a 'forged' document token is sometimes still valid | Open |
+| [BUG-1532](#bug-1532) | 2026-12-26 | web (checkout, console, ops) | S4 | Dependencies imported but missing from package.json (knip 'unlisted') | Fixed |
+| [BUG-1533](#bug-1533) | 2026-12-26 | tooling (knip.json) | S4 | knip reports 12 used files as unused (entry points it does not know) | Fixed |
+| [BUG-1534](#bug-1534) | 2026-12-26 | tooling (knip) | S4 | knip misses some dead exports (namespace or entry-glob blind spots) | Fixed |
+| [BUG-1535](#bug-1535) | 2026-12-26 | billing (test) | S4 | Flaky billing test: a 'forged' document token is sometimes still valid | Fixed |
 | [BUG-1536](#bug-1536) | 2026-12-26 | services/core/internal/modules/all (apishape snapshot tool) | S4 | API-shape tool never bound a generic callee's type parameters | Fixed |
-| [BUG-1537](#bug-1537) | 2026-12-26 | stock (seed / low-stock evaluation), platform/seed | S4 | owletly seed is not idempotent: a second run adds low-stock flags and outbox/audit rows | Open |
-| [BUG-1538](#bug-1538) | 2026-12-26 | payments (security_test.go) / integrations/payment simulator token | S4 | TestSimulatorWebhookSecurity is flaky: a forged simulator token with the last two characters changed sometimes verifies | Open |
-| [BUG-1539](#bug-1539) | 2026-12-26 | apps/console (SettingsPage) / identity | S4 | Console Settings page shows an empty Plan for the workspace | Open |
+| [BUG-1537](#bug-1537) | 2026-12-26 | stock (seed / low-stock evaluation), platform/seed | S4 | owletly seed is not idempotent: a second run adds low-stock flags and outbox/audit rows | Fixed |
+| [BUG-1538](#bug-1538) | 2026-12-26 | payments (security_test.go) / integrations/payment simulator token | S4 | TestSimulatorWebhookSecurity is flaky: a forged simulator token with the last two characters changed sometimes verifies | Fixed |
+| [BUG-1539](#bug-1539) | 2026-12-26 | apps/console (SettingsPage) / identity | S4 | Console Settings page shows an empty Plan for the workspace | Fixed |
 | [BUG-1540](#bug-1540) | 2026-12-26 | packages/sdk | S4 | Hand-written SDK types had drifted from the Go API in several places (fixed in K4) | Fixed |
-| [BUG-1541](#bug-1541) | 2026-12-26 | services/core/internal/contracts (billing.go) / packages/sdk payments | S4 | Payments provider SDK union omits 'nagad' although payments can still answer it; Go comment misstates the enum | Open |
+| [BUG-1541](#bug-1541) | 2026-12-26 | services/core/internal/contracts (billing.go) / packages/sdk payments | S4 | Payments provider SDK union omits 'nagad' although payments can still answer it; Go comment misstates the enum | Fixed |
 | [BUG-1542](#bug-1542) | 2026-12-26 | packages/sdk/scripts/api-surface.ts (snapshot tool) | S3 | API-surface digests of library members depended on the TypeScript checker's union order | Fixed |
 | [BUG-1543](#bug-1543) | 2026-12-26 | apps/console (modules/crm/shared/problem.tsx) | S4 | crm ProblemNotice repeated the server detail when it only lower-cased the headline | Fixed |
 | [BUG-1544](#bug-1544) | 2026-12-26 | apps/console (modules/stock/lib/problem.tsx, modules/shield/lib/problem.tsx) | S4 | Stock and shield ProblemNotice listed bracketed line errors twice | Fixed |
-| [BUG-1545](#bug-1545) | 2026-12-26 | apps/console (src/lib/me.ts; crm, sales, closer and books screens) | S3 | Console permission checks disagree with each other and with the server about `*.read` | Open |
+| [BUG-1545](#bug-1545) | 2026-12-26 | apps/console (src/lib/me.ts; crm, sales, closer and books screens) | S3 | Console permission checks disagree with each other and with the server about `*.read` | Fixed |
 | [BUG-1546](#bug-1546) | 2026-12-26 | tooling (CI lint) | S4 | golangci-lint 1.64.8 cannot type-check Go 1.27 packages | Open |
 | [BUG-1547](#bug-1547) | 2026-12-26 | scripts/compaction/finders.sh (measurement) | S4 | jscpd never read files over 1,000 lines, so the K0-K5 clone counts were too low | Fixed |
-| [BUG-1548](#bug-1548) | 2026-12-26 | apps/checkout, apps/console, apps/ops (package.json) | S4 | checkout imports lucide-react without listing it, and three apps import @owletly/demo without listing it | Open |
-| [BUG-1549](#bug-1549) | 2026-12-26 | kb/product/tools | S4 | kb/product/tools/name_casing_scan.py is not `ruff format` clean | Open |
-| [BUG-1550](#bug-1550) | 2026-12-26 | billing, closer, play (core); console connect lib test; demo scripts | S4 | Six code comments still name a split file's old location for a moved symbol | Open |
+| [BUG-1548](#bug-1548) | 2026-12-26 | apps/checkout, apps/console, apps/ops (package.json) | S4 | checkout imports lucide-react without listing it, and three apps import @owletly/demo without listing it | Fixed |
+| [BUG-1549](#bug-1549) | 2026-12-26 | kb/product/tools | S4 | kb/product/tools/name_casing_scan.py is not `ruff format` clean | Fixed |
+| [BUG-1550](#bug-1550) | 2026-12-26 | billing, closer, play (core); console connect lib test; demo scripts | S4 | Six code comments still name a split file's old location for a moved symbol | Fixed |
 | [BUG-1551](#bug-1551) | 2026-12-26 | core/internal/modules/all (TestSeedData) | S4 | The seed-data snapshot hashed a migration's duration_ms, so it failed now and then | Fixed |
+| [BUG-1552](#bug-1552) | 2026-12-27 | apps/console (src/frames.test.ts) / tooling (knip) | S4 | knip checked no export of the console's .tsx files: frames.test.ts globbed them with import.meta.glob | Fixed |
+| [BUG-1553](#bug-1553) | 2026-12-27 | payments (connect_link_test.go), integrations/payment (simulator_test.go), pilot (approvals_integration_test.go, safety_integration_test.go) | S4 | Four more tamper tests could leave a token unchanged (the same flake as BUG-1535 and BUG-1538) | Fixed |
+| [BUG-1554](#bug-1554) | 2026-12-27 | billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState) | S4 | Several link-token parsers accept non-canonical base64 spellings of a valid token | Fixed |
+| [BUG-1555](#bug-1555) | 2026-12-27 | packages/sdk (src/modules/payments.ts) | S4 | The SDK's NagadProviderName doc still called Nagad a first-class, default-enabled shopper rail | Fixed |
+| [BUG-1556](#bug-1556) | 2026-12-27 | apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx) | S4 | Console: three comments still say a symbol is exported for the tests after knip --fix made it file-local | Fixed |
+| [BUG-1557](#bug-1557) | 2026-12-27 | books (admin.go provisionBooks) | S4 | Books seeder's quiet provision skips the audit row even when it adds a new fiscal year's periods | Fixed |
+| [BUG-1558](#bug-1558) | 2026-12-27 | checkout (tests) | S4 | checkout test fake catalog: the missing map was never written | Fixed |
+| [BUG-1559](#bug-1559) | 2026-12-27 | play (tests) | S4 | play test fake contacts: the merged-contact alias map was never written | Fixed |
+| [BUG-1560](#bug-1560) | 2026-12-27 | integrations/courier (shield) | S4 | Courier adapters treat an answer whose body could not be read as an empty success | Fixed |
+| [BUG-1561](#bug-1561) | 2026-12-27 | integrations/commerce (connect) | S3 | liveSend wraps the request-build error, so a malformed Daraz base URL logs the seller's access_token | Fixed |
+| [BUG-1562](#bug-1562) | 2026-12-27 | integrations/messaging (notify) | S4 | Alpha SMS status poll writes the API key into the logs on a transport error | Fixed |
+| [BUG-1563](#bug-1563) | 2026-12-27 | integrations (channel wire tests) | S4 | WhatsApp FetchMedia wire scenarios never reach the media download they claim to pin | Fixed |
+| [BUG-1564](#bug-1564) | 2026-12-27 | integrations/wallet (bKash v1.2.0-beta and Nagad, through wallet.call) and integrations/courier (shield) | S3 | bKash v1, Nagad and the couriers read a 2xx whose body never arrived as an empty answer (a bKash v1 refund the wallet may have executed reads as failed) | Fixed |
+| [BUG-1565](#bug-1565) | 2026-12-27 | integrations/courier + shield (dispatch.go) | S3 | A courier booking whose answer is lost has no way to be settled | Fixed |
+| [BUG-1566](#bug-1566) | 2026-12-27 | integrations/messaging (sms.go do) | S4 | The SMS routes ignore a cut-off answer body | Fixed |
+| [BUG-1567](#bug-1567) | 2026-12-27 | integrations/payment (stripe.go call, sslcommerz_transport.go call) | S4 | Stripe and SSLCommerz accept a 2xx whose body arrived cut off | Fixed |
+| [BUG-1568](#bug-1568) | 2026-12-27 | integrations/ikit (SafeURL, SafeURLError) + integrations/messaging (config.go ParseServerURL) | S4 | An SMTP/POP3 URL whose password has an unescaped '/', '?' or '#' still prints the password when it fails to parse | Fixed |
+| [BUG-1569](#bug-1569) | 2026-12-27 | integrations/messaging (config.go ParseServerURL) | S4 | ParseServerURL's 'bad port' error quotes the numeric start of an SMTP/POP3 password | Fixed |
+| [BUG-1570](#bug-1570) | 2026-12-27 | integrations/courier (httpjson.go call, redx.go CancelParcel, steadfast/pathao CustomerHistory) | S4 | An empty 2xx to RedX CancelParcel and to courier CustomerHistory is now an outage | Fixed |
+| [BUG-1571](#bug-1571) | 2026-12-27 | integrations/messaging (config.go ParseServerURL) | S4 | ParseServerURL silently misreads an SMTP or POP3 URL whose user name contains '@' and whose password starts with digits before an unescaped '/', '?' or '#' | Fixed |
+| [BUG-1572](#bug-1572) | 2026-12-27 | console checkout (components/Charts.tsx DailyChart), pulse (components/charts.tsx useWidth), shield (components/Charts.tsx useWidth) | S4 | Charts stop tracking their width after the 'Show as table' toggle | Fixed |
+| [BUG-1573](#bug-1573) | 2026-12-27 | console (checkout, pulse, shield daily charts; apps/console/src/lib/chart.tsx useChartWidth) | S4 | Charts stop following the page width after the table view and back | Fixed |
+| [BUG-1574](#bug-1574) | 2026-12-27 | tooling (local dev environment) | S4 | The golangci-lint in ~/go/bin cannot lint Go 1.27 code | Open |
+| [BUG-1575](#bug-1575) | 2026-12-27 | packages/ui | S4 | packages/ui tests are 1.9 % over their budget, close to the 2 % margin | Open |
+| [BUG-1576](#bug-1576) | 2026-12-27 | services/core/internal/modules/all (snapshot tool seeddata_integration_test.go) | S3 | TestSeedData is flaky under parallel load: schema_migrations.applied_at escapes the time mask | Fixed |
+| [BUG-1577](#bug-1577) | 2026-12-27 | shield (dispatch.go bookParcel) | S3 | A failed take-back of a settlement's parcel is only logged | Fixed |
+| [BUG-1578](#bug-1578) | 2026-12-27 | shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry) | S2 | BUG-1565 race fixes do nothing in production: Steadfast, the only courier whose settlements book parcels, has no cancel API | Fixed |
+| [BUG-1579](#bug-1579) | 2026-12-27 | shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking) | S4 | A settle job for a courier disabled since the booking ends Permanent with no note when its credentials are gone | Fixed |
+| [BUG-1580](#bug-1580) | 2026-12-27 | shield (dispatch.go applyTracking, noteLiveParcel) | S4 | A cancelled shipment's needs_attention has no way to be cleared | Open |
+| [BUG-1581](#bug-1581) | 2026-12-27 | shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel) | S4 | When an order cancel retries and the courier refuses to cancel a parcel a settlement recorded, it is only logged | Open |
+| [BUG-1582](#bug-1582) | 2026-12-27 | shield (dispatch.go bookParcel, claimBooking with settles=false) | S4 | A concurrent booking that loses never takes back or records its own parcel | Open |
+| [BUG-1583](#bug-1583) | 2026-12-27 | shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable) | S4 | A manual courier booking during a courier outage answers 500 internal | Open |
+| [BUG-1584](#bug-1584) | 2026-12-27 | integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go) | S4 | Steadfast's lookup cannot give a found parcel's tracking code | Open |
+| [BUG-1585](#bug-1585) | 2026-12-27 | shield (dispatch_unknown.go, runBookParcel) | S4 | A cancelled order can leave a booking_unknown shipment and an orphaned parcel at the courier | Fixed |
+| [BUG-1586](#bug-1586) | 2026-12-27 | shield (dispatch.go bookParcel, dispatch_unknown.go) | S3 | Settling an unknown courier booking that was never made books the parcel with the COD of the lost attempt | Fixed |
+| [BUG-1587](#bug-1587) | 2026-12-27 | shield (dispatch.go cancelShipment, dispatch_unknown.go) | S4 | An operator-cancelled booking_unknown shipment stays flagged needs_attention | Open |
+| [BUG-1588](#bug-1588) | 2026-12-27 | shield (dispatch.go bookParcel final tx) | S4 | Concurrent settlements of an unknown courier booking are not serialised | Fixed |
+| [BUG-1589](#bug-1589) | 2026-12-27 | shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go) | S2 | Cancelling the order of an unknown courier booking auto-cancels the shipment and clears its attention flag, orphaning a possibly live COD parcel | Fixed |
+| [BUG-1590](#bug-1590) | 2026-12-27 | shield (dispatch.go bookParcel orphan branch) | S3 | A failed settlement write cancels the courier's original parcel that the lookup found | Fixed |
+| [BUG-1591](#bug-1591) | 2026-12-27 | shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking) | S2 | A settlement write that fails because the order was cancelled leaves its newly created courier parcel live | Fixed |
+| [BUG-1592](#bug-1592) | 2026-12-27 | shield (dispatch.go cancelShipment) | S3 | cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock | Fixed |
 
-Next free number: **BUG-1552**.
+Next free number: **BUG-1593**.
 
 ---
 
@@ -17439,13 +17480,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1526
 
-**Snapshot tool: handlers.txt misses webhook inputs read by provider adapters (headers, form and query passed in a struct, as bytes or through an interface)** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) · **S3** · Open
+**Snapshot tool: handlers.txt misses webhook inputs read by provider adapters (headers, form and query passed in a struct, as bytes or through an interface)** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go) · **S3** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** The adapters read these inputs, but handlers.txt has no `<` line for them: POST /hooks/billing/stripe and /hooks/payments/stripe lack Stripe-Signature; POST /hooks/connect/{platform} lacks X-Shopify-Hmac-Sha256, -Topic, -Shop-Domain, -Webhook-Id, -Event-Id, -Triggered-At and X-WC-Webhook-Source; POST /hooks/payments/sslcommerz records no input at all (tran_id and verify_sign are missing). A K batch could change them without failing a snapshot, and compaction.md does not list this as a limit.
 * **Root cause:** hframe.walk follows only calls that pass an HTTP-typed argument to a concrete function. A struct literal such as payment.WebhookInput{Header: r.Header.Clone(), Query: r.URL.Query(), Body: body}, raw body bytes, and interface methods (client.ParseWebhook) are not followed.
 * **Fix:** Either list it as a named limit in compaction.md §3.1 and §3.6, naming the affected /hooks routes and the suites that pin them, or follow such struct fields and byte bodies into the ParseWebhook and VerifyWebhook implementations and regenerate handlers.txt as a fix to the tool.
 * **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go)`
+* **Note (2026-12-27):** Already fixed in the snapshot tool by BUG-1527: handlers.txt lists the adapters' reads (Stripe-Signature under POST /hooks/payments/stripe at handlers.txt:1147 and under /hooks/billing/stripe, the X-Shopify-* and X-Wc-Webhook-* headers under POST /hooks/connect/{platform} at :625, form tran_id and verify_sign under POST /hooks/payments/sslcommerz at :1088), pinned by TestAPIShapeHandlerInputs (modules/all/apishape_handlers_test.go:149), which passes.
 
 ### BUG-1527
 
@@ -17459,13 +17501,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1528
 
-**Snapshot tool: request headers read through http.Request accessors (BasicAuth, UserAgent) are not recorded in handlers.txt nor listed as a limit** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md) · **S3** · Open
+**Snapshot tool: request headers read through http.Request accessors (BasicAuth, UserAgent) are not recorded in handlers.txt nor listed as a limit** · 2026-12-26 · core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md) · **S3** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** POST /oauth/token and POST /oauth/revoke accept HTTP Basic client authentication (identity/oauth_register.go:368, r.BasicAuth()), but their handlers.txt blocks have no `header Authorization`. checkout, play, try and notify feedback read r.UserAgent(), but handlers.txt has no User-Agent line anywhere. A K batch could drop Basic client auth, or lose UserAgent while merging the three identical metaOf helpers, and no snapshot would fail. compaction.md does not name this gap.
 * **Root cause:** leaf() records only (net/http.Header).Get/Values, FormValue/PostFormValue and url.Values reads. Accessors on *http.Request that read headers (BasicAuth -> Authorization, UserAgent -> User-Agent, Referer -> Referer) fall through to the default case and are not followed, because they are stdlib.
 * **Fix:** In leaf, map (*net/http.Request).BasicAuth to `header Authorization`, UserAgent to `header User-Agent` and Referer to `header Referer`, when fr.isRequest(selectorX(call)). Then regenerate handlers.txt as a tool-only fix and add these cases to TestAPIShapeHandlersFollowAdapters. Otherwise, list the gap by name in compaction.md §3.1 limits and the §3.6 table with the suites that pin it (identity OAuth tests for client_secret_basic; the checkout, play and try tests for the recorded user agent).
 * **Links:** module `core/internal/modules/all (API-shape snapshot tool, apishape_http_test.go; kb/architecture/compaction.md)`
+* **Note (2026-12-27):** Already fixed in the snapshot tool by BUG-1529: r.BasicAuth, r.UserAgent and r.Referer are recorded as header Authorization, User-Agent and Referer (POST /oauth/token at handlers.txt:2211, checkout/play/try metaOf and notify feedback), named in compaction.md §3.1 and §3.6, and pinned by the cases of TestAPIShapeHandlerInputs (apishape_handlers_test.go:149).
 
 ### BUG-1529
 
@@ -17499,43 +17542,47 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1532
 
-**Dependencies imported but missing from package.json (knip 'unlisted')** · 2026-12-26 · web (checkout, console, ops) · **S4** · Open
+**Dependencies imported but missing from package.json (knip 'unlisted')** · 2026-12-26 · web (checkout, console, ops) · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** apps/checkout imports lucide-react in 15 files without listing it, and console, ops and checkout import @owletly/demo without listing it. They resolve only because npm workspaces hoist the packages; a standalone install of one app, or a change in hoisting, would break the build.
 * **Root cause:** The dependencies were never added to the apps' package.json; knip reports 22 unlisted imports.
 * **Fix:** Add lucide-react to apps/checkout dependencies and @owletly/demo ("*") to the three apps, then regenerate the lockfile. Not done in K1, because K1 only deletes.
 * **Links:** module `web (checkout, console, ops)`
+* **Note (2026-12-27):** lucide-react is listed in apps/checkout/package.json, and @owletly/demo is an optional peer dependency of console, ops and checkout, so the production web image installs exactly the same packages as before (742, checked with its npm ci). The lockfile was updated offline and knip now reports 0 unlisted dependencies (budget.txt 23 to 0, budget.sh green).
 
 ### BUG-1533
 
-**knip reports 12 used files as unused (entry points it does not know)** · 2026-12-26 · tooling (knip.json) · **S4** · Open
+**knip reports 12 used files as unused (entry points it does not know)** · 2026-12-26 · tooling (knip.json) · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** knip lists deploy/prod/load/*.js (k6), deploy/prod/status/status.css, integrations/apps/n8n/index.js, apps/site/src/entry.ts and deploy/eslint.config.js as unused files, which hides real findings in the counts.
 * **Root cause:** knip.json declares no entry points for k6 scripts, the n8n main file, the site's Vite entry or the deploy ESLint config.
 * **Fix:** Add these paths to knip.json `entry` (or `ignore`) so knip reports no files on a clean tree. It is K0 tooling, so whoever changes it should say so in their batch report.
 * **Links:** module `tooling (knip.json)`
+* **Note (2026-12-27):** knip.json declares the missed entry points (deploy/prod/load/*.js with k6 in ignoreDependencies, deploy/eslint.config.js, deploy/prod/status/status.css, apps/site src/entry.ts) and makes the n8n and Zapier apps knip workspaces; knip reports 0 unused files (budget.txt 12 to 0, budget.sh green).
 
 ### BUG-1534
 
-**knip misses some dead exports (namespace or entry-glob blind spots)** · 2026-12-26 · tooling (knip) · **S4** · Open
+**knip misses some dead exports (namespace or entry-glob blind spots)** · 2026-12-26 · tooling (knip) · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** knip in its default mode did not report Fact and Section in four console bits.tsx files, books SectionHead, connect OpenLink and isForbidden, stock rollingYear or ModulePlaceholder.tsx, although nothing imports them. A scan that resolves relative imports found them.
 * **Root cause:** knip treats some files as entries or counts namespace and test imports as uses, so exports in those files are never reported.
 * **Fix:** Later batches should not rely on knip alone. The import scan used in K1 (relative imports resolved with the TypeScript parser, test importers counted apart) is a useful second check and could be added to scripts/compaction/finders.sh.
 * **Links:** module `tooling (knip)`
+* **Note (2026-12-27):** The main blind spot was the console's frames.test.ts import.meta.glob of every .tsx file, which knip read as a whole-module import, so none of the console's 353 .tsx files had their exports checked. The test now reads the files from disk, and the 115 exports and types that were used only in their own file lost their export keyword (knip --fix). knip exports and types stay at 0. The remaining limit (dynamically imported modules and package entry points, 182 of 805 files) is written in compaction.md §12.
 
 ### BUG-1535
 
-**Flaky billing test: a 'forged' document token is sometimes still valid** · 2026-12-26 · billing (test) · **S4** · Open
+**Flaky billing test: a 'forged' document token is sometimes still valid** · 2026-12-26 · billing (test) · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** TestBangladeshInvoiceGetsItsMushakDocument sometimes fails with 'mushak_integration_test.go:143: forged token: 200'. It failed in my full -p 2 run of the K1 tree and passed when I re-ran it alone.
 * **Root cause:** The test forges a token with `tok[:len(tok)-2] + "zz"`. The MAC is 16 bytes, written as 22 RawURLEncoding characters, and the last character carries only 2 meaningful bits. Go's non-strict base64 decoder ignores the padding bits. So when the token's second-to-last character is already 'z' and its last character's top two bits match 'z' (about 1 run in 256, since the invoice id is random), the 'forged' token decodes to the same MAC and verifies. The flaw is the same kind as the notify unsubscribe-token tamper test fixed in 5295bfe. It also means parseLink accepts a few different spellings of the same token, which is harmless because they carry the same MAC.
 * **Fix:** In the test, forge by flipping a character inside the MAC that is guaranteed to differ (for example change the character at len-3 to a different alphabet character), or by changing a decoded MAC byte and re-encoding. Optionally, make parseLink use base64.RawURLEncoding.Strict() so that non-canonical spellings are refused. That change touches production code and should be reviewed separately.
 * **Links:** module `billing (test)`
+* **Note (2026-12-27):** mushak_integration_test.go forges with tamper.Symbol, which changes the second-to-last base64 character, a full six-bit symbol, so the token always decodes to a different MAC. The new testkit/tamper package is proven by TestSymbolAlwaysChangesTheDecodedBytes (every MAC length from 1 to 33 bytes and every byte value), and the test passes 5 of 5 runs with -count=5.
 
 ### BUG-1536
 
@@ -17549,33 +17596,36 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1537
 
-**owletly seed is not idempotent: a second run adds low-stock flags and outbox/audit rows** · 2026-12-26 · stock (seed / low-stock evaluation), platform/seed · **S4** · Open
+**owletly seed is not idempotent: a second run adds low-stock flags and outbox/audit rows** · 2026-12-26 · stock (seed / low-stock evaluation), platform/seed · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** Running seed.Run twice on the demo tenant changes the data. stock.low_stock_flags goes from 1 to 6 rows (one product flagged twice), a reorder rule's triggered flips, platform.outbox gets +5 rows and platform.audit_log +2. The platform/seed package doc says 'Running it twice changes nothing'.
 * **Root cause:** Not investigated beyond the data: on a second run some stock seeding step (opening stock, operations or reorder evaluation) re-runs low-stock and reorder evaluation and publishes again. TestSeedData pins the current behaviour under '# after a second seed.Run, the tables it changed'.
 * **Fix:** Make the stock seeder's second pass skip the moves and evaluations it already made (keyed by its op refs), then regenerate seeddata.txt; its second-run section should then be empty.
 * **Links:** module `stock (seed / low-stock evaluation), platform/seed`
+* **Note (2026-12-27):** A second seed.Run now changes nothing. The stock seeder evaluates reorder and season alerts only on a pass that wrote stock data, books' seeder provisions without an audit row when nothing changed (provisionBooks quiet, while the action still audits every run), and edu's seeder skips an installed starter version. TestSeedData now fails on any table a second run changes; seeddata.txt lost only its second-run section.
 
 ### BUG-1538
 
-**TestSimulatorWebhookSecurity is flaky: a forged simulator token with the last two characters changed sometimes verifies** · 2026-12-26 · payments (security_test.go) / integrations/payment simulator token · **S4** · Open
+**TestSimulatorWebhookSecurity is flaky: a forged simulator token with the last two characters changed sometimes verifies** · 2026-12-26 · payments (security_test.go) / integrations/payment simulator token · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** In the full suite run on 2026-12-26 (feat/compaction, K3 review), payments TestSimulatorWebhookSecurity failed at security_test.go:268: `GET /public/v1/payments/sim/<tok[:len-2]+"xx">` answered 200 instead of 404. A rerun passed. The failing token's signature ended in "...uxw".
 * **Root cause:** The simulator token's signature is base64.RawURLEncoding of a 16-byte HMAC, which is 22 characters; the last character carries only 2 significant bits. parseToken (integrations/payment/simulator.go:467) decodes with the lenient RawURLEncoding, which ignores the unused low bits. When the real signature already ends in 'x' plus one of w/x/y/z, replacing the last two characters with "xx" decodes to the same MAC, so the 'forged' token verifies. The chance is about 1 in 1,024 runs, depending on the random token. This is a test flake: signature malleability, not a MAC forgery.
 * **Fix:** In the test, tamper a character that carries full bits: one in the middle of the signature, or one in the payload. Optionally also decode with base64.RawURLEncoding.Strict() in parseToken so non-canonical encodings are refused (they would still answer 404).
 * **Links:** module `payments (security_test.go) / integrations/payment simulator token`
+* **Note (2026-12-27):** TestSimulatorWebhookSecurity (payments/security_test.go) and integrations/payment simulator_test.go tamper with tamper.Symbol instead of rewriting the last two characters. The same pattern was fixed in the Stripe link-state test, pilot's approval and stop link tests, notify's unsubscribe test and checkout's link test. Passes 5 of 5 runs with -count=5.
 
 ### BUG-1539
 
-**Console Settings page shows an empty Plan for the workspace** · 2026-12-26 · apps/console (SettingsPage) / identity · **S4** · Open
+**Console Settings page shows an empty Plan for the workspace** · 2026-12-26 · apps/console (SettingsPage) / identity · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** Settings → Workspace shows a 'Plan' row, but it is always blank.
 * **Root cause:** apps/console/src/pages/SettingsPage.tsx:80 reads me.data.tenant.plan. GET /v1/identity/me answers tenant as identity.TenantInfo, which has no plan field. The hand-written SDK type Tenant claimed plan?/status?, so the compiler never caught it. Found when the generated type dropped the field; identity's Tenant was kept hand-written in K4 so the console is unchanged.
 * **Fix:** Either add the plan to TenantInfo in /me, or read it from billing's subscription in the console. Then let identity Tenant be generated from TenantInfo.
 * **Links:** module `apps/console (SettingsPage) / identity`
+* **Note (2026-12-27):** The Settings page reads the plan from billing's subscription (plan_name), and only for the roles that can see billing (canReadBilling); a role without billing sees no Plan row and sends no billing request. Proven by the two new cases in apps/console/src/pages/SettingsPage.test.tsx.
 
 ### BUG-1540
 
@@ -17589,13 +17639,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1541
 
-**Payments provider SDK union omits 'nagad' although payments can still answer it; Go comment misstates the enum** · 2026-12-26 · services/core/internal/contracts (billing.go) / packages/sdk payments · **S4** · Open
+**Payments provider SDK union omits 'nagad' although payments can still answer it; Go comment misstates the enum** · 2026-12-26 · services/core/internal/contracts (billing.go) / packages/sdk payments · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** The generated payments PaymentProviderName is 'bkash' \| 'stripe'. A payment or refund row of a Nagad payment that was started before can carry provider "nagad". The Go comment says PaymentProviderName is "one of the constants below", but AccountNagad is left untyped on purpose so it stays out of the union.
 * **Root cause:** In K4, AccountNagad was left untyped so that the generated union matches the old hand-written PaymentProviderName. The payments Provider fields reuse billing's settlement-account constants as their enum.
 * **Fix:** Either type Provider fields as AnyPaymentProvider (or add 'nagad' to the payments union where in-flight Nagad rows can appear), or at least change the Go comment to say why Nagad is left out. Consider giving payments its own provider constants rather than reusing contracts.Account*.
 * **Links:** module `services/core/internal/contracts (billing.go) / packages/sdk payments`
+* **Note (2026-12-27):** Flow B now has its own constants, contracts.PaymentProviderBkash, Nagad and Stripe, with a comment that says why SSLCommerz stays apart. The generated PaymentProviderName is 'bkash' | 'nagad' | 'stripe' (payments.generated.ts and api-surface.txt regenerated; TestGeneratedSDKIsCurrent and api-surface.test.ts pass), and the billing settlement accounts are plain strings.
 
 ### BUG-1542
 
@@ -17629,13 +17680,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1545
 
-**Console permission checks disagree with each other and with the server about `*.read`** · 2026-12-26 · apps/console (src/lib/me.ts; crm, sales, closer and books screens) · **S3** · Open
+**Console permission checks disagree with each other and with the server about `*.read`** · 2026-12-26 · apps/console (src/lib/me.ts; crm, sales, closer and books screens) · **S3** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** A role holding `*.read` sees read-gated controls in stock, shield, pulse, payments and connect, but not in crm, sales, closer or books. Everywhere, the console grants `*.read` only for two-part keys (`books.read`). The server's rbac.Match grants it for any key ending in `.read` (`books.reports.read`).
 * **Root cause:** There were 11 copies of hasPermission, three of them without the `*.read` rule, and none of them matched platform/rbac Match.
 * **Fix:** Not changed (no behaviour change in K5): the two behaviours are kept explicitly as `usePermissions({ anyRead: false })`. Suggested: decide one rule matching rbac.Match and drop the option.
 * **Links:** module `apps/console (src/lib/me.ts; crm, sales, closer and books screens)`
+* **Note (2026-12-27):** hasPermission is now exactly rbac.Match (matchPermission) on every screen, and the anyRead option is gone. The shared case table services/core/internal/platform/rbac/testdata/match.json is run by Go's TestMatchCases and by apps/console/src/lib/me.test.ts, which also checks every role in roles.txt against every declared permission in manifests.json.
 
 ### BUG-1546
 
@@ -17646,6 +17698,7 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** golangci-lint v1.64.8 is built on golang.org/x/tools v0.31. That version cannot read the export data that the Go 1.27 compiler produces, so every imported package looks missing. A build against newer x/tools could not be done offline: a dependency, purego v0.8.2, is not in the module cache.
 * **Fix:** Run unused as `staticcheck -checks U1000` (honnef.co/go/tools v0.8.2), and run golangci-lint with the syntax-only linters dupl and gocyclo. Move to golangci-lint v2 once it is available, then fold unused back in.
 * **Links:** module `tooling (CI lint)`
+* **Note (2026-12-27):** This is a limit of the tool: golangci-lint 1.64.8 cannot read Go 1.27 export data, and v2 cannot be installed offline. unused runs as staticcheck -checks U1000 (CI), as written in compaction.md §10.5 and §12 and in ADR-0033.
 
 ### BUG-1547
 
@@ -17659,33 +17712,36 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1548
 
-**checkout imports lucide-react without listing it, and three apps import @owletly/demo without listing it** · 2026-12-26 · apps/checkout, apps/console, apps/ops (package.json) · **S4** · Open
+**checkout imports lucide-react without listing it, and three apps import @owletly/demo without listing it** · 2026-12-26 · apps/checkout, apps/console, apps/ops (package.json) · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** knip reports 23 unlisted dependencies: lucide-react in 16 checkout files, @owletly/demo in the main.tsx of console, ops and checkout, and the n8n and Zapier imports of the integration apps. The build only works because npm hoists these packages in the workspace.
 * **Root cause:** The dependencies are missing from the apps' package.json files. I did not add them, because that would change package-lock.json.
 * **Fix:** Add lucide-react to apps/checkout/package.json and @owletly/demo to console, ops and checkout as dev or optional dependencies, then lower `knip unlisted` in scripts/compaction/budget.txt.
 * **Links:** module `apps/checkout, apps/console, apps/ops (package.json)`
+* **Note (2026-12-27):** This is the same fix as BUG-1532: lucide-react is listed in checkout, @owletly/demo is an optional peer of the three apps, and the n8n and Zapier apps are knip workspaces, so their own package.json counts. knip unlisted is 0 and its budget went from 23 to 0.
 
 ### BUG-1549
 
-**kb/product/tools/name_casing_scan.py is not `ruff format` clean** · 2026-12-26 · kb/product/tools · **S4** · Open
+**kb/product/tools/name_casing_scan.py is not `ruff format` clean** · 2026-12-26 · kb/product/tools · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** `services/brain/.venv/bin/ruff format --check kb/product/tools` wants to reformat line 370. The prd_docx docstring says both tools are format clean.
 * **Root cause:** A long boolean expression was committed unformatted, already at HEAD.
 * **Fix:** Run `ruff format kb/product/tools/name_casing_scan.py`. I left it alone because it is outside this batch.
 * **Links:** module `kb/product/tools`
+* **Note (2026-12-27):** name_casing_scan.py is formatted with ruff. The brain's make lint and fmt targets, which CI runs, now include ../../kb/product/tools, so ruff check and ruff format --check cover the kb tools.
 
 ### BUG-1550
 
-**Six code comments still name a split file's old location for a moved symbol** · 2026-12-26 · billing, closer, play (core); console connect lib test; demo scripts · **S4** · Open
+**Six code comments still name a split file's old location for a moved symbol** · 2026-12-26 · billing, closer, play (core); console connect lib test; demo scripts · **S4** · Fixed
 
 * **Found by:** beta phase 6 builders and reviewers
 * **Symptom:** The comments point readers to the wrong file: billing/legal_footer.go:16 (lifecycle.go ensureCustomer), closer/media.go:29 (agent.go transcribe), closer/seed.go:302 (reply.py _STATUS_TEXT), play/module.go:6 (domain.go DrawPrize), apps/console/src/modules/connect/lib/lib.test.ts:99 (service.go shopifyShop), apps/demo/scripts/record.ts:526 (lib/crawl.ts keyFor).
 * **Root cause:** K6 moved the declarations into sibling files (lifecycle_stripe.go, agent_decide.go, reply_facts.py, draw.go, connect_flow.go, capture.ts). The pointer pass covered the KB docs but not cross-references in code comments.
 * **Fix:** Repoint each comment to the new file: lifecycle_stripe.go, agent_decide.go, reply_facts.py, draw.go, connect_flow.go, lib/capture.ts.
 * **Links:** module `billing, closer, play (core); console connect lib test; demo scripts`
+* **Note (2026-12-27):** The six comments now name the new files: lifecycle_stripe.go ensureCustomer, agent_decide.go transcribe, reply_facts.py _STATUS_TEXT, draw.go DrawPrize, connect_flow.go shopifyShop and lib/capture.ts keyFor. A scan of every file.go/.ts Symbol pointer in the code comments finds no other stale one.
 
 ### BUG-1551
 
@@ -17696,6 +17752,438 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** duration_ms is how long a migration took on the machine, a timing, and the dump hashed every column.
 * **Fix:** The dump leaves duration_ms out of that table; only that line of seeddata.txt changed; three repeat runs pass.
 * **Links:** module `core/internal/modules/all (TestSeedData)`
+
+### BUG-1552
+
+**knip checked no export of the console's .tsx files: frames.test.ts globbed them with import.meta.glob** · 2026-12-27 · apps/console (src/frames.test.ts) / tooling (knip) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** An unused export planted in any of the console's 353 .tsx files was not reported by knip. 115 exports and types that were used only in their own file went unnoticed, and budget.txt's 'knip exports 0' did not hold for the console's components and pages.
+* **Root cause:** frames.test.ts read the sources with import.meta.glob(['./**/*.tsx'], { query: '?raw' }). knip resolves that glob as an import of every module whole, so it counted every export of those files as used.
+* **Fix:** The test reads the files from disk (readdirSync recursive plus readFileSync) with the same three assertions. knip --fix removed the export keyword from the 115 in-file-only exports and types; typecheck, lint and all 1021 console tests pass.
+* **Links:** module `apps/console (src/frames.test.ts) / tooling (knip)`
+
+### BUG-1553
+
+**Four more tamper tests could leave a token unchanged (the same flake as BUG-1535 and BUG-1538)** · 2026-12-27 · payments (connect_link_test.go), integrations/payment (simulator_test.go), pilot (approvals_integration_test.go, safety_integration_test.go) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** These tests write over the last two characters of a token: the Stripe link state with "AA", the simulator token with "AA", the approval link with "AA"/"BB" and the stop link with "zz". The result decodes to the same bytes when the original already matches, or differs only in the ignored padding bits. Roughly one run in a thousand to one in four thousand would accept the 'tampered' token.
+* **Root cause:** Unpadded base64's last character carries only 2 or 4 bits of the MAC, and Go's lenient decoder ignores the rest. Writing a fixed suffix also changes nothing when the token already ends in it.
+* **Fix:** Every such test uses tamper.Symbol (internal/platform/testkit/tamper), which changes the second-to-last character, always a full six-bit symbol. notify's and checkout's inline copies of the same idea use it too.
+* **Links:** module `payments (connect_link_test.go), integrations/payment (simulator_test.go), pilot (approvals_integration_test.go, safety_integration_test.go)`
+
+### BUG-1554
+
+**Several link-token parsers accept non-canonical base64 spellings of a valid token** · 2026-12-27 · billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** A token whose last character has different padding bits (for example ...A versus ...B where only the top bits count) verifies as the same token. Harmless, because the MAC is identical, but each token has a few aliases. platform/linktoken refuses them already (Strict decoding, with a test).
+* **Root cause:** These parsers decode with base64.RawURLEncoding rather than RawURLEncoding.Strict().
+* **Fix:** Not changed in F4, because the compaction allows no behaviour change; the tests were fixed instead. Suggested: decode with .Strict() (an alias would answer 404), with a test like linktoken's alias case.
+* **Links:** module `billing (token.go parseLink), integrations/payment (simulator.go parseToken), pilot (decide.go parseSigned), payments (connect_link.go parseLinkState)`
+* **Note (2026-12-27):** Every signed-token parser (billing parseLink, payments return token and Stripe link state, pilot parseSigned, notify unsubscribe, shield advance token, the payment simulator) decodes with base64.RawURLEncoding.Strict(), and shield's advance signature is compared as the exact lower-case hex: tamper.Alias/Aliases (checked in TestSymbolAlwaysChangesTheDecodedBytes) drive alias cases in TestDecideTokenSignedRotatedAndExpiring, TestReturnTokens, TestLinkTokens, TestUnsubscribeTokens, TestSimulatorPaymentApprove and TestAdvanceTokenHasOneSpelling, each failing on the lenient decoder.
+
+### BUG-1555
+
+**The SDK's NagadProviderName doc still called Nagad a first-class, default-enabled shopper rail** · 2026-12-27 · packages/sdk (src/modules/payments.ts) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The comment said 'first-class next to bKash, enabled by default'. Since the founders' decision of 2026-12-07, Nagad collects only Owletly's own invoices; only the rows of earlier merchant payments carry it.
+* **Root cause:** The comment was not updated when the checkout rail changed (countrypack BD: CheckoutPaymentProviders bkash only).
+* **Fix:** The comment now states the current position and that Nagad is part of PaymentProviderName since BUG-1541. Doc comments only, so the SDK surface is unchanged by it.
+* **Links:** module `packages/sdk (src/modules/payments.ts)`
+
+### BUG-1556
+
+**Console: three comments still say a symbol is exported for the tests after knip --fix made it file-local** · 2026-12-27 · apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The doc comments of signInMessage, resetProblem and SignupProblem say they are exported for the tests, but none is exported any more and no test imports them.
+* **Root cause:** F4 removed the export keyword from 115 symbols used only in their own file (knip --fix) and left these comments as they were.
+* **Fix:** Drop 'Exported for the tests' / '(exported for the tests)' from the three comments.
+* **Links:** module `apps/console (pages/LoginPage.tsx, pages/ResetPage.tsx, pages/SignupPage.tsx)`
+* **Note (2026-12-27):** The stale 'exported for the tests' comments of signInMessage, resetProblem and SignupProblem are gone (F4 made those symbols file-local). recoveryMessage's comment went too, but not because it was false: the function is exported for the sign-up, reset and verify pages and is also imported and tested by ForgotPage.test.tsx (line 8, line 49), so 'for the tests' was only part of the reason, and the export speaks for itself. Comments only; console typecheck, lint and tests green.
+
+### BUG-1557
+
+**Books seeder's quiet provision skips the audit row even when it adds a new fiscal year's periods** · 2026-12-27 · books (admin.go provisionBooks) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** provisionBooks(quiet=true) leaves out the audit row when no company was created or renamed and no accounts, taxes or journals were created. Periods inserted by ensurePeriods are not counted, so a seed pass that only adds a new fiscal year's periods writes no audit row.
+* **Root cause:** The quiet condition checks created, renamed and res.Accounts+res.Taxes+res.Journals, but not whether ensurePeriods inserted anything.
+* **Fix:** Have ensurePeriods report how many periods it inserted, and include that count in the quiet check, or accept the gap and document it.
+* **Links:** module `books (admin.go provisionBooks)`
+* **Note (2026-12-27):** ensurePeriods is addPeriods, which counts the periods it inserted, and provisionBooks(quiet) audits whenever that count is not zero: books TestQuietProvisionAuditsWhatItWrote (no row for a pass that changes nothing, one for a pass that only opens the next fiscal year; fails without the fix).
+
+### BUG-1558
+
+**checkout test fake catalog: the missing map was never written** · 2026-12-27 · checkout (tests) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The checkout test fake's GetProduct checked a missing map meant to fake a product that cannot be found, but no test ever set it, so it never triggered.
+* **Root cause:** A test-only setting left over in services/core/internal/modules/checkout/fakes_test.go: it was declared and initialised but never set.
+* **Fix:** Removed it when the fake moved onto testkit.Catalog. The checkout fake now uses testkit's GetProduct, which behaves the same for every product that exists.
+* **Links:** module `checkout (tests)`
+
+### BUG-1559
+
+**play test fake contacts: the merged-contact alias map was never written** · 2026-12-27 · play (tests) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The play test fake's GetContact looked up merged contacts in an alias map that no test ever filled.
+* **Root cause:** A test-only map in services/core/internal/modules/play/helpers_test.go that nothing wrote to.
+* **Fix:** The fake now embeds testkit.Contacts, whose Merged map does the same job. try's tests already fill that map, through h.crm.Merged.
+* **Links:** module `play (tests)`
+
+### BUG-1560
+
+**Courier adapters treat an answer whose body could not be read as an empty success** · 2026-12-27 · integrations/courier (shield) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** A 2xx answer whose body read fails part way (the connection drops mid-body) with nothing read reaches the adapter as an empty success. Steadfast's CreateParcel then refuses with 'courier_rejected: steadfast: no detail', and Track returns a Tracking with an empty status. It should be a retryable outage.
+* **Root cause:** courier.call ignores the read error (now Response.ReadErr) and returns nil when the body is empty, before any decode. The wallet kind treats an unreadable 2xx as a sent outage.
+* **Fix:** In courier.call, return ikit.Unavailable(provider, resp.ReadErr) when ReadErr is set, before the empty-body check, and add the case to wire_courier_test.go. Fixed in compaction F5 (commit on feat/compaction-2).
+* **Links:** module `integrations/courier (shield)`
+
+### BUG-1561
+
+**liveSend wraps the request-build error, so a malformed Daraz base URL logs the seller's access_token** · 2026-12-27 · integrations/commerce (connect) · **S3** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Suppose Config.BaseURL for Daraz is malformed, for example it contains a space or a bad percent-escape. Every call then fails with apperr.Internal, and its Error() text is `daraz: build request: parse "https://.../rest/...?access_token=<token>&sign=...": ...`. That text reaches the logs, and wherever else err.Error() is recorded.
+* **Root cause:** R2's liveSend (commerce/shopify_common.go) does apperr.Internal(fmt.Errorf("%s: build request: %w", platform, err)). The *url.Error from http.NewRequestWithContext prints the full URL. Before R2, each call site used a fixed text with no cause ("daraz: build request").
+* **Fix:** Use fmt.Errorf("%s: build request", platform), or wrap ikit.RedactURL(err). Add a Daraz test with a malformed base URL that asserts the token never appears in err.Error(). Correct compaction.md §14.2's claim that the cause is generic. Fixed in compaction F5 (commit on feat/compaction-2).
+* **Links:** module `integrations/commerce (connect)`
+
+### BUG-1562
+
+**Alpha SMS status poll writes the API key into the logs on a transport error** · 2026-12-27 · integrations/messaging (notify) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** When the Alpha SMS report call fails at the transport level, the error text is the client's *url.Error, for example: alphasms: Get "https://api.sms.net.bd/report/request/1234567/?api_key=…": connection reset by peer. notify/receipts.go logs it at warn level, so the account's API key lands in the logs. The wire golden messaging-alphasms.txt, 'GET transport error', pins the current text.
+* **Root cause:** AlphaSMS.Poll puts api_key in the query string, and the route's transport error wraps the client error, which prints the URL. Send is not affected, because there the key is in the form body.
+* **Fix:** Pass a failed func to do in Poll that drops the URL (ikit.RedactURL, or a fixed 'alphasms: request failed' as the chat forwarders use). Regenerate messaging-alphasms.txt on purpose and add an assertion that the key is absent. Fixed in compaction F5 (commit on feat/compaction-2).
+* **Links:** module `integrations/messaging (notify)`
+
+### BUG-1563
+
+**WhatsApp FetchMedia wire scenarios never reach the media download they claim to pin** · 2026-12-27 · integrations (channel wire tests) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** In testdata/wire/channel-whatsapp.txt, the six scenarios 'FetchMedia transport error', 'cut off', 'error cut off', 'error past 64 KiB', 'too large' and 'at the limit' all record the same successful exchange: 200 metadata, then 200 OggS-voice-bytes. The result is content_type audio/ogg, or '= 16' for 'at the limit'. So WhatsApp's authenticated media download path (ikit.Do, ReadErr, the 64 KiB error cut and the MaxMediaBytes+1 limit) is not pinned.
+* **Root cause:** wire_meta_test.go queues the scripted answers (broken, cutOff, once) on GET /cdn/, which is the at.URL host. WhatsApp's FetchMedia ignores at.URL: it resolves the media by at.ID and downloads from the lookaside URL (/whatsapp_business/attachments/), so the queued answers never fire.
+* **Fix:** For WhatsApp, queue the scenarios' answers on /whatsapp_business/attachments/ (choose the path per adapter). Record them on the old FetchMedia, regenerate channel-whatsapp.txt on purpose, and correct compaction.md §14.1. Fixed in compaction R2 (commit on feat/compaction-2).
+* **Links:** module `integrations (channel wire tests)`
+
+### BUG-1564
+
+**bKash v1, Nagad and the couriers read a 2xx whose body never arrived as an empty answer (a bKash v1 refund the wallet may have executed reads as failed)** · 2026-12-27 · integrations/wallet (bKash v1.2.0-beta and Nagad, through wallet.call) and integrations/courier (shield) · **S3** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The connection drops after the headers of a 2xx, so nothing of the body is read. What each adapter does, as the wire golden files now pin it: - Steadfast CreateParcel refuses with 'courier_rejected: steadfast: no detail', and Track returns a Tracking with an empty status. - bKash v1 Refund returns a refund with status "failed" and no id. It should be refund_outcome_unknown (a sent outage, BUG-1002), because the wallet may have executed it. - Nagad Verify returns status "failed" for a payment it could not read. Not affected: - bKash v2: bkashV2.post decodes every 2xx, so an empty body is already refund_outcome_unknown. - Any adapter where part of the body arrived: the decode fails and the adapter reports an outage (a sent one for the wallets). Same class: messaging's Twilio and Android routes ignore their decode errors, so a 2xx cut off part way is reported as accepted (Twilio with an empty SID).
+* **Root cause:** courier.call (courier/httpjson.go) and wallet.call (wallet/httpjson.go) ignore ikit.Response.ReadErr and return nil when the body is empty, before any decode.
+* **Fix:** courier.call: return ikit.Unavailable(provider, resp.ReadErr) when ReadErr is set, before the empty-body check. wallet.call: return sentErr{ikit.Unavailable(provider, resp.ReadErr)} at the same point. Then regenerate on purpose the scenarios that pin today's behaviour: - courier-steadfast.txt: 'CreateParcel answer cut off before its body' and 'Track answer cut off before its body'. - wallet-bkash.txt: 'Refund answer cut off before its body'. - wallet-nagad.txt: 'Verify answer cut off before its body'. Fixed in compaction F5 (commit on feat/compaction-2).
+* **Links:** module `integrations/wallet (bKash v1.2.0-beta and Nagad, through wallet.call) and integrations/courier (shield)`
+
+### BUG-1565
+
+**A courier booking whose answer is lost has no way to be settled** · 2026-12-27 · integrations/courier + shield (dispatch.go) · **S3** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** When a Steadfast, Pathao or RedX booking's 2xx answer is lost (transport error after sending, cut off, empty), shield's booking fails with a retryable 503. If the courier did book the parcel, a retry with the same merchant ref is refused by Steadfast ('invoice has already been taken'), and at the other couriers it may create a second parcel. Owletly never learns the first parcel's tracking id.
+* **Root cause:** courier.Provider has no lookup by merchant ref, so an unknown booking outcome cannot be settled by a query as wallet payments are.
+* **Fix:** Add a lookup by merchant ref (Steadfast status_by_invoice, Pathao and RedX equivalents) and have shield's booking try it on ikit.ErrUnavailable before failing or re-booking.
+* **Links:** module `integrations/courier + shield (dispatch.go)`
+* **Note (2026-12-27):** A courier booking whose request may have reached the courier but whose answer was lost (courier.BookingUnknown) is recorded as a shipment holding the order's place (booked, no tracking, courier status booking_unknown, needs attention), never booked under another ref, and settled by courier.ParcelFinder (simulator, Steadfast status_by_invoice) from a settle job or the next booking, or by an operator's cancel where the courier cannot tell: shield TestBookingWhoseAnswerWasLostIsSettledByTheCourier (booked and not booked) and TestBookingWhoseOutcomeIsUnknownIsSettledByAnOperator, courier TestBookingUnknownOnlyWhenTheRequestMayHaveReachedTheCourier, golden courier-steadfast/pathao/redx re-recorded. After review: the settling write locks the shipment row (shield claimBooking), so overlapping settlements settle it once, and a settlement that finds the row settled with another parcel, or cancelled by an operator meanwhile, writes nothing and cancels its parcel at the courier (before, it turned the cancelled shipment back into a booked one). A parcel booked at settlement (the courier had none) collects the COD due now, which is also written to the row; a parcel found keeps the COD it was booked with. The operator's cancel clears needs_attention. The settle job is queued only for a courier with a lookup. New tests, each failing on the code before the review fixes except the first, which covers the Steadfast branch: TestBookingTheCourierFindsWithoutItsTrackingCodeIsLeftToAnOperator (note once, job done, attention queue emptied by the cancel), TestSettledBookingCollectsTheCODOfItsParcel (found / booked now), TestOverlappingSettlementsSettleTheBookingOnce (8 concurrent bookings), TestBookingCancelledWhileItIsSettledStaysCancelled. Second review: an order cancelled while its booking is unknown no longer closes it silently (abortOnCancel took the booking_unknown row as an ordinary booked shipment, cancelled it with no courier call and cleared needs_attention): shield closeUnknownBooking runs the courier's lookup and cancels the shipment when there is no parcel, cancels a parcel found with its tracking id at the courier and then the shipment, and otherwise leaves the shipment booked and in the attention queue with a note for the operator. A settlement whose booking write fails no longer cancels a parcel the next settlement will find (it could cancel the parcel it only found, after which the next settlement recorded a cancelled parcel as booked), and no longer answers success for that failed write (a fall-through the new test exposed). A booking under the ref that fails at settlement is looked up once more, so a settlement that Steadfast refuses because another settlement took the ref answers that parcel instead of 422 courier_rejected. A courier the merchant has disabled since is never asked (a note for the operator). New tests, each failing without its fix: TestCancelledOrderClosesItsUnknownBooking (no parcel / booked / lookup down / courier will not cancel), TestSettlementWhoseWriteFailsKeepsTheParcelItFound, TestSettlementRefusedAfterAnotherBookedTheRefAnswersThatParcel, TestUnknownBookingWithADisabledCourierIsLeftToAnOperator; TestOverlappingSettlementsSettleTheBookingOnce now also runs the booked-now cases, with the simulator answering a taken ref and refusing it (courier.Simulator RefuseTakenRefs; BeforeFind became Before(op)). Third review: two races that left a live COD parcel at the courier for a cancelled order and shipment, with no note and needs_attention cleared, are closed. (A) A settlement whose write fails now takes its parcel back unless a settlement follows (shield settlementFollows: the booking still unknown and the order not cancelled, or the row settled with this very parcel), because a cancelled order is settled by nobody and its cancel may have asked the courier before the parcel existed: TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack drives the interleaving with the simulator's Before(create) and new After(find) hooks and fails without the fix. (B) cancelShipment starts again when, under the row lock, the shipment has a tracking code it did not read, so the parcel a settlement recorded meanwhile is cancelled at the courier too: TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier (the cancel waits on the settlement's row lock, driven from the fake sales' AttachTracking inside the settlement's transaction) fails without the fix. Also: the settle job carries the booking it settles (bookJob.settles), books nothing once that booking is settled or cancelled, and notes a courier disabled since on the shipment instead of ending as a permanent failure (TestUnknownBookingWithADisabledCourierIsLeftToAnOperator, now for a booking by hand and for the settle job); a parcel the lookup finds cancelled at the courier is never recorded as booked (TestUnknownBookingWhoseParcelIsCancelledAtTheCourierIsLeftToAnOperator); TestCancelledOrderClosesItsUnknownBooking gained Steadfast's lookup that answers without a tracking code; shield.md says what a 201 with a cancelled shipment means. Fourth review: Steadfast, the one live courier with a lookup and so the one where a settlement books a parcel, has no cancel API, so the take-backs of (A), of an orphan and the retried cancel of (B) were only a Warn log line there. A parcel Owletly booked and cannot take back at the courier (ErrUnsupported or any refusal) is now never only logged (shield noteLiveParcel / leaveLiveParcel): the booking goes to the needs_attention queue with a note naming the parcel and its merchant ref, audited as shield.parcel.not_cancelled; a booking still unknown records the parcel as its own tracking code, so the concurrent cancel neither clears its attention nor misses the parcel; a cancelled booking or one settled with another parcel keeps its own; a new booking whose write failed has no row, so the audit row goes under the order. The retried cancel of (B) that the courier cannot cancel leaves the cancelled shipment in the attention queue with the same note. A courier disabled since is now checked before its adapter is resolved, so the note is written when its credentials are gone too. The simulator's lost-answer switch now loses the answer for a taken ref too. Tests failing without their fix: the 'the courier cannot cancel it' subtests of TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier and TestBookingCancelledWhileItIsSettledStaysCancelled, the new TestBookingWhoseWriteFailsTakesItsParcelBack, TestUnknownBookingWithADisabledCourierIsLeftToAnOperator (credentials removed with shield.UnresolveCourierForTest) and courier TestSimulatorDeterminism (lost answer for a taken ref).
+
+### BUG-1566
+
+**The SMS routes ignore a cut-off answer body** · 2026-12-27 · integrations/messaging (sms.go do) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** `do` drops the error from io.ReadAll. A 2xx send answer cut off part way reads as 'unreadable answer' (a temporary error, retried), and the gateway may already have sent the SMS: a duplicate SMS. A cut-off answer that still parses is taken as an answer.
+* **Root cause:** messaging's `do` reads the body with io.ReadAll and ignores the read error.
+* **Fix:** Return the read error and treat a sent-but-unreadable SMS as delivered-unknown (a status poll or receipt settles it) rather than retrying the send.
+* **Links:** module `integrations/messaging (sms.go do)`
+* **Note (2026-12-27):** messaging's do returns the read error: a 2xx whose answer cannot be read is answerLost, and every SMS route answers it as accepted with NoteAnswerLost (never retried, never sent on the next route), a chat post as posted: notify TestSMSWhoseAnswerWasLostIsSentOnce (before, the next route sent the SMS again) and new golden scenarios in messaging-sslwireless/alphasms/twilio/android/chat.
+
+### BUG-1567
+
+**Stripe and SSLCommerz accept a 2xx whose body arrived cut off** · 2026-12-27 · integrations/payment (stripe.go call, sslcommerz_transport.go call) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Neither checks Response.ReadErr. A truncated answer that still decodes as JSON is taken as complete. One that does not decode is a retryable outage, which is safe for Stripe (idempotency keys) but not clearly so for SSLCommerz refunds.
+* **Root cause:** The read error from ikit.Do is not checked on these money paths.
+* **Fix:** Apply resp.Unreadable() on their 2xx paths. For an SSLCommerz refund, map an unreadable answer to provider_outcome_unknown, as bKash's is.
+* **Links:** module `integrations/payment (stripe.go call, sslcommerz_transport.go call)`
+* **Note (2026-12-27):** Stripe's and SSLCommerz's call apply ikit.Response.Unreadable on 2xx answers (Stripe: retryable outage under its idempotency key; an SSLCommerz refund becomes pending provider_outcome_unknown, which payments hands to the merchant as it does bKash's): payments TestSSLCommerzRefundWhoseAnswerCannotBeReadIsNeverSentAgain (cut and empty) and new golden scenarios in payment-stripe and payment-sslcommerz (a cut-off Stripe refund was read as succeeded, a cut-off SSLCommerz refund as failed).
+
+### BUG-1568
+
+**An SMTP/POP3 URL whose password has an unescaped '/', '?' or '#' still prints the password when it fails to parse** · 2026-12-27 · integrations/ikit (SafeURL, SafeURLError) + integrations/messaging (config.go ParseServerURL) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** OWLETLY SMTP or bounce URL set to e.g. smtp://owletly:pa/ss@mail.test:587 makes Validate fail at boot with 'parse "smtp://owletly:pa/ss@mail.test:587": invalid port ":pa" after host': the password is in the log in full. With '?' or '#' in the password, its start and the username leak (smtp://owletly:p?REDACTED, invalid port ":p").
+* **Root cause:** SafeURL cuts at the first '#' and '?' and at the first '/' after '://' before it looks for the userinfo '@', so the userinfo is never recognised. SafeURLError copies url.Error.Err unmasked, and Go's parse error quotes part of the authority (invalid port ":pa").
+* **Fix:** ParseServerURL should return a generic 'not a URL (percent-encode the password)' error without the url.Error. In the kit, mask everything between '://' and the last '@' of the raw string, and drop Err's text for Op "parse". Add '/', '?' and '#' password cases to TestSafeURL and TestAlphaSMSPollErrorNeverCarriesTheAPIKey.
+* **Links:** module `integrations/ikit (SafeURL, SafeURLError) + integrations/messaging (config.go ParseServerURL)`
+* **Note (2026-12-27):** Fixed in F5: ParseServerURL returns errNotAServerURL without quoting the URL or the parser detail, and SafeURLError keeps only the scheme for a parse error (TestSafeURL, TestAlphaSMSPollErrorNeverCarriesTheAPIKey).
+
+### BUG-1569
+
+**ParseServerURL's 'bad port' error quotes the numeric start of an SMTP/POP3 password** · 2026-12-27 · integrations/messaging (config.go ParseServerURL) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Take OWLETLY_SMTP_URL=smtp://user:1234567/rest@mail:587, a password that starts with digits followed by an unescaped '/', '?' or '#'. Validate's error, which goes to the startup log, reads 'OWLETLY_SMTP_URL: bad port "1234567"', which is the start of the password. When the digits are 65535 or less, there is no error and the URL is silently read as host=user, port=password prefix.
+* **Root cause:** url.Parse reads the part of the password before the '/' as host:port, so ParseServerURL never reaches its errNotAServerURL path. The later port check then quotes u.Port() with %q.
+* **Fix:** Don't quote the port, for example errors.New("bad port (percent-encode any '/', '?', '#' or '@' in the user name or password)"). Consider also rejecting a URL that has no userinfo but whose path contains '@'. Add a numeric-prefix password case to TestAlphaSMSPollErrorNeverCarriesTheAPIKey.
+* **Links:** module `integrations/messaging (config.go ParseServerURL)`
+* **Note (2026-12-27):** Fixed in F5: the port error quotes nothing ('bad port (want 1-65535)'); TestAlphaSMSPollErrorNeverCarriesTheAPIKey.
+
+### BUG-1570
+
+**An empty 2xx to RedX CancelParcel and to courier CustomerHistory is now an outage** · 2026-12-27 · integrations/courier (httpjson.go call, redx.go CancelParcel, steadfast/pathao CustomerHistory) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** A RedX PATCH /parcels cancel answered with 204 or an empty 200 used to be a successful cancel. Since F5 it is ikit.ErrUnavailable, so shield answers 503. An empty fraud-check answer used to be zero history and is now an outage.
+* **Root cause:** F5 made courier.call apply resp.Unreadable() to every 2xx with out != nil. RedX's cancel passes an out map that it never reads, so its answer is not actually required.
+* **Fix:** Pass out=nil from redx CancelParcel, which ignores the body anyway. Alternatively, keep the outage and record the change in compaction.md §15 with a golden scenario.
+* **Links:** module `integrations/courier (httpjson.go call, redx.go CancelParcel, steadfast/pathao CustomerHistory)`
+* **Note (2026-12-27):** Fixed in F5: RedX CancelParcel reads no answer (out=nil), so an empty 2xx is a cancel again; CustomerHistory's outage is deliberate (shield shows it degraded and caches nothing); TestEmptyAnswerOnlyFailsCallsThatReadIt.
+
+### BUG-1571
+
+**ParseServerURL silently misreads an SMTP or POP3 URL whose user name contains '@' and whose password starts with digits before an unescaped '/', '?' or '#'** · 2026-12-27 · integrations/messaging (config.go ParseServerURL) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** OWLETLY_SMTP_URL=smtp://noreply@owletly.com:1234/ab@smtp.gmail.com passes Validate. The mailer connects to owletly.com:1234 as user 'noreply' with no password. Dial errors quote 'owletly.com:1234', which is the start of the password.
+* **Root cause:** The F5 guard refuses a stray '@' only when u.User == nil. When the user name itself has an '@', url.Parse sets u.User from the authority, so an '@' left in the path, query or fragment goes unnoticed.
+* **Fix:** Refuse any '@' outside the authority, for example in u.Opaque, u.Path, u.RawQuery or the fragment, whether or not u.User is set. Pin the 'user@domain' cases in TestAlphaSMSPollErrorNeverCarriesTheAPIKey. Correct the KB §15 text.
+* **Links:** module `integrations/messaging (config.go ParseServerURL)`
+* **Note (2026-12-27):** Fixed in F5's follow-up: an '@' outside the authority is refused (errMisreadUserinfo); the e-mail user-name cases in TestAlphaSMSPollErrorNeverCarriesTheAPIKey fail without the check.
+
+### BUG-1572
+
+**Charts stop tracking their width after the 'Show as table' toggle** · 2026-12-27 · console checkout (components/Charts.tsx DailyChart), pulse (components/charts.tsx useWidth), shield (components/Charts.tsx useWidth) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Switch a chart to its table view and back, then resize the window. The chart keeps the width it had before the switch, so it stays too wide or too narrow until the page reloads.
+* **Root cause:** Each width hook attaches its ResizeObserver once, on mount (deps [] or [min]). When the table view is shown, the chart's wrapper element is unmounted; switching back renders a new wrapper that nothing observes. billing's TokenUsageChart avoids this by re-running its effect on [table].
+* **Fix:** Observe whichever element is current: a callback ref, or re-running the effect when the view toggles (as TokenUsageChart does). Best done when the chart frame is shared, which R3 left for a later round.
+* **Links:** module `console checkout (components/Charts.tsx DailyChart), pulse (components/charts.tsx useWidth), shield (components/Charts.tsx useWidth)`
+* **Note (2026-12-27):** Fixed in R4: the three charts pass watch: table to useChartWidth; apps/console/src/lib/chartWidth.test.tsx fails on the code before the fix.
+
+### BUG-1573
+
+**Charts stop following the page width after the table view and back** · 2026-12-27 · console (checkout, pulse, shield daily charts; apps/console/src/lib/chart.tsx useChartWidth) · **S4** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** Open the checkout, pulse or shield daily chart, click "Show as table" and then "Show chart". The chart keeps the width it had and no longer follows the window until the page remounts.
+* **Root cause:** The chart's wrapper is a new element after the table view, but the ResizeObserver effect runs only on mount, so it still watches the detached old element. Billing's token chart already re-observes on the toggle. The other three did not before R3 either, and R3 kept their behaviour exactly.
+* **Fix:** Pass `watch: table` to useChartWidth at the three call sites: checkout/components/Charts.tsx, pulse/components/charts.tsx and shield/components/Charts.tsx. Add a test that the chart follows a resize after the table view.
+* **Links:** module `console (checkout, pulse, shield daily charts; apps/console/src/lib/chart.tsx useChartWidth)`
+* **Note (2026-12-27):** Fixed in R4 (same as the chart-width bug above); chartWidth.test.tsx.
+
+### BUG-1574
+
+**The golangci-lint in ~/go/bin cannot lint Go 1.27 code** · 2026-12-27 · tooling (local dev environment) · **S4** · Open
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** `~/go/bin/golangci-lint run ./...` in services/core fails with "the Go language version (go1.26) used to build golangci-lint is lower than the targeted Go version (1.27.5)". Offline, `go run ...@v1.64.8` also fails with GOPROXY=off (the deprecation lookup) and only works with GOPROXY=file://$GOMODCACHE/cache/download GOSUMDB=off.
+* **Root cause:** The installed binary was built with Go 1.26. CI runs it through `go run` with the current toolchain, so CI is not affected.
+* **Fix:** Not fixed (outside the batch). Rebuild ~/go/bin/golangci-lint with Go 1.27, or document the GOPROXY=file:// command in compaction.md §10.5.
+* **Links:** module `tooling (local dev environment)`
+* **Note (2026-12-27):** Not in F6's scope (local tooling, not code): ~/go/bin/golangci-lint is still v1.64.8 built with go1.26.5 and refuses the go1.27 module. F6 did not rebuild it, because replacing a tool binary in the shared environment is not a code change. CI is unaffected, since it runs the linter through go run. F6 checked its own packages with gofmt, go vet and staticcheck instead.
+
+### BUG-1575
+
+**packages/ui tests are 1.9 % over their budget, close to the 2 % margin** · 2026-12-27 · packages/ui · **S4** · Open
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** budget.sh reports ts packages/ui tests at 2,899 against a budget of 2,846. The margin allows up to 2,903, so 4 more test lines in the UI kit would fail CI.
+* **Root cause:** R3's kits added their own tests to the UI kit. Budgets only go down, so the row stays at K6's figure.
+* **Fix:** Not a defect in the code. The next change that adds tests to the UI kit has to take as many test lines out, or raise the budget in a reviewed change. Written up in compaction.md §17.4.
+* **Links:** module `packages/ui`
+* **Note (2026-12-27):** Not exceeded: F6 changed no packages/ui test, so budget.sh still reports ts packages/ui tests at 2,899 against 2,846 (within the 2 % margin of 2,903); no action, as compaction.md §17.4 says.
+
+### BUG-1576
+
+**TestSeedData is flaky under parallel load: schema_migrations.applied_at escapes the time mask** · 2026-12-27 · services/core/internal/modules/all (snapshot tool seeddata_integration_test.go) · **S3** · Fixed
+
+* **Found by:** compaction round 2 builders and reviewers
+* **Symptom:** The failure: in `golock.sh test -p 2 -count=1 ./...`, TestSeedData failed with `- platform.schema_migrations rows=177 sha256=a5b829293913e195 / + ... sha256=1f9334cc593e2423`. It passed when re-run alone. The failure message tells a batch to fix the code, so the next batch could chase a behaviour change that is not there. What I measured: in a kept test database, the 177 migrations' applied_at values spanned 0.69 s. Under load the migrations, InitModules and the gap before `start := time.Now()` take longer than the 1 s slack.
+* **Root cause:** The migrations stamp applied_at with now() in testkit.NewDB, before the test's `start := time.Now()`. seedDataDump masks a timestamp only when it falls inside [start-1s, end+1s], and schema_migrations (more than 40 rows) is hashed. When migrating takes longer than about 1 s, real wall-clock applied_at values enter the hash. This has been present since the snapshot was introduced; R4 did not cause it.
+* **Fix:** Treat applied_at like duration_ms: select `to_jsonb(t) - 'duration_ms' - 'applied_at'` for platform.schema_migrations. Alternatively, take `start` before testkit.NewDB. Either way this is a fix to the snapshot tool itself, and should be said so explicitly. The snapshot file only needs regenerating if it was written from a run whose mask was wrong.
+* **Links:** module `services/core/internal/modules/all (snapshot tool seeddata_integration_test.go)`
+* **Note (2026-12-27):** Fixed in 986c161: the masking window opens before testkit.NewDB; reproduced with a three-second pause after the build (fails before, passes after).
+
+### BUG-1577
+
+**A failed take-back of a settlement's parcel is only logged** · 2026-12-27 · shield (dispatch.go bookParcel) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A take-back can fail after a settlement has created a parcel (an orphan, or now a failed write with no settlement to follow). The courier refuses the cancel, or it has no cancel API: Steadfast and Pathao. Then the parcel stays live with its COD and the only trace is a Warn log line; the shipment gets no note and needs_attention is not set.
+* **Root cause:** bookParcel's take-back only logs a CancelParcel error. A note written on a row that is still unknown would also be cleared by the concurrent cancelShipment that clears needs_attention.
+* **Fix:** Fixed in F6's last round: noteLiveParcel and leaveLiveParcel put the booking in the attention queue with a note naming the parcel, audited shield.parcel.not_cancelled (TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, 'the courier cannot cancel it').
+* **Links:** module `shield (dispatch.go bookParcel)`
+
+### BUG-1578
+
+**BUG-1565 race fixes do nothing in production: Steadfast, the only courier whose settlements book parcels, has no cancel API** · 2026-12-27 · shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Race A: the order is cancelled while a Steadfast settlement books the ref its lookup had no parcel under. The settlement's write fails, the take-back CancelParcel answers ErrUnsupported and is only logged, and the order's cancel then cancels the shipment and clears needs_attention. The parcel stays live and collects COD on a cancelled order, and nothing records it. Race B: the retried cancel's CancelParcel answers ErrUnsupported, which isUnsupported() swallows, so the shipment is cancelled only in Owletly. The tests miss this because the simulator, registered as "steadfast", supports cancel.
+* **Root cause:** The take-back and the cancel retry both assume the courier can cancel. Only Steadfast (and the simulator) implements courier.ParcelFinder, and Steadfast.CancelParcel returns ErrUnsupported. A failed or unsupported cancel leaves no durable trace, and cancelShipmentOnce clears needs_attention on the unknown row.
+* **Fix:** Fixed in F6's last round: a parcel the courier cannot take back (ErrUnsupported or a refusal) is always recorded on the shipment with needs_attention and an audit row; the race tests run with cancel unsupported (three 'the courier cannot cancel it' subtests).
+* **Links:** module `shield (dispatch.go bookParcel take-back, cancelShipmentOnce retry)`
+
+### BUG-1579
+
+**A settle job for a courier disabled since the booking ends Permanent with no note when its credentials are gone** · 2026-12-27 · shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A merchant disables a courier and removes its credentials while one of its bookings is unknown. s.d.Integr.Courier fails with integration_not_configured before settleBooking's disabled-courier check, so runBookParcel ends the settle job as Permanent with only a Warn log. The 'no longer enabled' note is never written on the shipment, and an HTTP booking returns integration_not_configured.
+* **Root cause:** bookParcel resolves the provider for existing.Courier before settleBooking checks cfg.EnabledCouriers.
+* **Fix:** Fixed in F6's last round: bookParcel checks the courier is enabled before resolving the adapter, so the note is written even without credentials (TestUnknownBookingWithADisabledCourierIsLeftToAnOperator).
+* **Links:** module `shield (dispatch.go bookParcel / dispatch_unknown.go settleBooking)`
+
+### BUG-1580
+
+**A cancelled shipment's needs_attention has no way to be cleared** · 2026-12-27 · shield (dispatch.go applyTracking, noteLiveParcel) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A cancelled shipment with needs_attention stays in the attention queue for good. This already happened to a parcel the courier cancelled (applyTracking) and now also to a cancelled shipment holding a live parcel the courier would not cancel. The cancel endpoint returns early for an already-cancelled shipment, and no endpoint acknowledges an attention item.
+* **Root cause:** needs_attention is cleared only by cancelling an unknown booking. There is no resolve or acknowledge action.
+* **Fix:** Not fixed (it is older than F6). Suggested: an operator action that acknowledges an attention item, audited.
+* **Links:** module `shield (dispatch.go applyTracking, noteLiveParcel)`
+
+### BUG-1581
+
+**When an order cancel retries and the courier refuses to cancel a parcel a settlement recorded, it is only logged** · 2026-12-27 · shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Start: an order is cancelled while its booking is unknown, and a settlement records the parcel between the cancel's read and its lock. The cancel runs again, and on that run the courier refuses or is down (any error other than ErrUnsupported). Result: cancelShipment returns the error, abortOnCancel logs a Warn, and the shipment stays booked and settled without needs_attention while the order is cancelled and the parcel is live with its COD. This is latent: no live courier has both a lookup and a cancel API today.
+* **Root cause:** live is set only when isUnsupported(err) on the again run. Any other CancelParcel error returns before the transaction, and abortOnCancel swallows it.
+* **Fix:** On the again run, when CancelParcel fails with an error other than ErrUnsupported, note the shipment through leaveLiveParcel (attention, note, audit) before returning the error. Or have abortOnCancel note it.
+* **Links:** module `shield (dispatch.go cancelShipmentOnce, verification.go abortOnCancel)`
+
+### BUG-1582
+
+**A concurrent booking that loses never takes back or records its own parcel** · 2026-12-27 · shield (dispatch.go bookParcel, claimBooking with settles=false) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** Two non-settlement bookings of the same order run at once and both get a parcel from the courier. The loser takes the winner's shipment and leaves its own parcel live with no cancel, no note and no audit. This is harmless only where the courier deduplicates the merchant ref.
+* **Root cause:** claimBooking returns write=false and orphan=false when an active shipment exists, so the take-back branch never runs for the loser's parcel. This is older than F6.
+* **Fix:** Mark it an orphan when the winner's tracking code differs from the loser's parcel.TrackingID, so the existing take-back and noteLiveParcel path runs.
+* **Links:** module `shield (dispatch.go bookParcel, claimBooking with settles=false)`
+
+### BUG-1583
+
+**A manual courier booking during a courier outage answers 500 internal** · 2026-12-27 · shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** POST /v1/shield/shipments while the courier is down, or after its answer was lost, answers 500 internal error, not a retryable 503. The console therefore cannot tell 'try again later' from a server fault.
+* **Root cause:** ikit.Unavailable is a plain wrapped error (ErrUnavailable), not an apperr, so httpx maps it to 500 internal. Shield's booking route returns it unchanged. The auto-dispatch job retries anyway, so only the manual route is affected.
+* **Fix:** Map ikit.ErrUnavailable to a 503 problem (e.g. integration_unavailable) at the shield boundary or in apperr.From. This changes handlers.txt and errors.txt, so it needs its own reviewed change. Not done in F6, which had to keep the API-shape snapshots unchanged; F6's tests expect the existing 500.
+* **Links:** module `shield (dispatch.go bookParcel, http.go) / integrations/ikit (ErrUnavailable)`
+
+### BUG-1584
+
+**Steadfast's lookup cannot give a found parcel's tracking code** · 2026-12-27 · integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** When a Steadfast booking's answer was lost and status_by_invoice shows the parcel exists, shield cannot complete the shipment. It stays booking_unknown (needs attention, with an event note), and an operator must cancel the parcel in the Steadfast panel and in Owletly, then book again. There is no API to attach a tracking code by hand.
+* **Root cause:** Steadfast's status_by_invoice answers only {status, delivery_status}. Webhooks route only by courier-issued ids, which Owletly does not have for this parcel. Adding a manual 'attach tracking code' route would change the API shape.
+* **Fix:** A reviewed API change: an operator route to attach a tracking code to a booking_unknown shipment, or tracking by invoice for Steadfast. Also confirm whether Pathao and RedX offer a lookup by merchant order id, which their documentation as recorded here does not show.
+* **Links:** module `integrations/courier (steadfast.go FindParcel), shield (dispatch_unknown.go)`
+
+### BUG-1585
+
+**A cancelled order can leave a booking_unknown shipment and an orphaned parcel at the courier** · 2026-12-27 · shield (dispatch_unknown.go, runBookParcel) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** If an order is cancelled while its booking is unknown, the settle job stops (not_ready_for_dispatch) and the shipment stays booked with no tracking code. A parcel the courier did book is never cancelled automatically.
+* **Root cause:** The settle path runs only through bookParcel, which refuses orders that are no longer ready for dispatch.
+* **Fix:** On sales.order.cancelled, close a booking_unknown shipment: look it up and cancel the parcel found, or cancel the shipment and leave it flagged for an operator.
+* **Links:** module `shield (dispatch_unknown.go, runBookParcel)`
+* **Note (2026-12-27):** Fixed in F6: cancelling the order runs closeUnknownBooking (dispatch_unknown.go), which looks the parcel up and cancels it, or leaves the shipment in the attention queue with a note; TestCancelledOrderClosesItsUnknownBooking.
+
+### BUG-1586
+
+**Settling an unknown courier booking that was never made books the parcel with the COD of the lost attempt** · 2026-12-27 · shield (dispatch.go bookParcel, dispatch_unknown.go) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An order whose booking answer was lost gets settled later. The courier's lookup says no parcel exists (ErrNoParcel), and the parcel is booked now under the same ref with the COD computed at the lost attempt. If the order was paid online, or its advance refunded, in between, the courier collects the wrong cash on delivery.
+* **Root cause:** In the unknown branch bookParcel overwrites req.CODAmountMinor and cod with existing.CODAmountMinor before settleBooking. That value is right only when the parcel already exists at the courier. When settleBooking falls through to CreateParcel, the freshly computed codDue(o, advPaid, advHeld) is thrown away.
+* **Fix:** Keep existing.CODAmountMinor only for a parcel FindParcel found. When the lookup answers ErrNoParcel, book with the current codDue and store that COD on the settled row (updateShipment does not write cod_amount_minor today). Add a shield test that changes the order's payments between the lost booking and the settlement.
+* **Links:** module `shield (dispatch.go bookParcel, dispatch_unknown.go)`
+* **Note (2026-12-27):** Fixed in F6: a parcel booked at settlement collects the COD due now, also written to the row, while a found parcel keeps its own; TestSettledBookingCollectsTheCODOfItsParcel.
+
+### BUG-1587
+
+**An operator-cancelled booking_unknown shipment stays flagged needs_attention** · 2026-12-27 · shield (dispatch.go cancelShipment, dispatch_unknown.go) · **S4** · Open
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** After an operator settles an unknown booking by cancelling it (POST /v1/shield/shipments/{id}/cancel), the cancelled row keeps needs_attention=true. The needs-attention list keeps showing it after it has been dealt with.
+* **Root cause:** recordUnknownBooking sets NeedsAttention=true. cancelShipment does not clear it, and nothing else in shield ever clears the flag.
+* **Fix:** Clear needs_attention when an operator cancels a booking_unknown shipment (cancelShipment), and assert it in TestBookingWhoseOutcomeIsUnknownIsSettledByAnOperator.
+* **Links:** module `shield (dispatch.go cancelShipment, dispatch_unknown.go)`
+
+### BUG-1588
+
+**Concurrent settlements of an unknown courier booking are not serialised** · 2026-12-27 · shield (dispatch.go bookParcel final tx) · **S4** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** The settle job, an auto-dispatch retry and a manual booking can overlap (auto retries at about 62s, settle job at 60s). They can then both update the same shipment and both publish shield.parcel.booked, AttachTracking and audit. If the second tx fails on the stale order status, its orphan path cancels at the courier the parcel the first tx recorded. Latent today, because only the simulator's FindParcel returns a tracking id.
+* **Root cause:** The settle path re-checks the row with activeShipment, which has no FOR UPDATE, and then UPDATEs it. The old insert path had the shipments_one_active unique index as a guard; the update path has nothing equivalent.
+* **Fix:** In the settle branch, lock the row (s.st.shipment(ctx, tx, existing.ID, true)), re-check bookingUnknown under the lock, and treat a row settled meanwhile as 'a concurrent settlement won' without calling CancelParcel.
+* **Links:** module `shield (dispatch.go bookParcel final tx)`
+* **Note (2026-12-27):** Fixed in F6: the settling write locks the shipment row and claimBooking decides under the lock; TestOverlappingSettlementsSettleTheBookingOnce.
+
+### BUG-1589
+
+**Cancelling the order of an unknown courier booking auto-cancels the shipment and clears its attention flag, orphaning a possibly live COD parcel** · 2026-12-27 · shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** After a booking whose answer was lost (booking_unknown, needs_attention), cancelling the order (sales.order.cancelled) cancels the shipment and takes it out of the needs_attention queue, with no courier lookup or cancel and no note. If the courier did book the parcel, it is picked up and delivered with COD for a cancelled order, and nobody is told.
+* **Root cause:** abortOnCancel cancels any active booked shipment through cancelShipment. That makes no courier call when tracking_code is NULL, and since F6 review fix (4) it sets needs_attention=false for every bookingUnknown row, whoever the caller is.
+* **Fix:** In abortOnCancel, handle booking_unknown separately. Where the courier implements courier.ParcelFinder, look the parcel up and cancel it, or note it. Otherwise cancel the shipment but keep needs_attention true, with an event telling the operator to check the courier panel. Clear needs_attention only on the operator's manual cancel route. Add an integration test: unknown booking, then order cancelled, then the shipment is still flagged or its parcel was looked up.
+* **Links:** module `shield (verification.go abortOnCancel, dispatch.go cancelShipment, dispatch_unknown.go)`
+* **Note (2026-12-27):** Fixed in F6: abortOnCancel no longer cancels an unknown booking blindly; closeUnknownBooking keeps it in the attention queue unless the lookup proves no parcel or the parcel is cancelled at the courier; TestCancelledOrderClosesItsUnknownBooking, TestUnknownBookingWhoseParcelIsCancelledAtTheCourierIsLeftToAnOperator.
+
+### BUG-1590
+
+**A failed settlement write cancels the courier's original parcel that the lookup found** · 2026-12-27 · shield (dispatch.go bookParcel orphan branch) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** A settlement finds the original parcel through FindParcel (RedX or simulator style, with a tracking id), but the booking transaction fails, for example on a transient DB error or an order transition error. The `err != nil \|\| orphan` branch then calls CancelParcel on that parcel. The shipment stays booking_unknown, and a later settlement can record the now-cancelled parcel as booked.
+* **Root cause:** The orphan-cancel branch written for parcels created in the same call now also runs for parcels that were only found by the lookup.
+* **Fix:** On the settle path, cancel only a parcel this call created (not a found one), or only when the transaction proved the order had moved on (for example not_ready_for_dispatch). Add a test with a failing transaction after a found parcel.
+* **Links:** module `shield (dispatch.go bookParcel orphan branch)`
+* **Note (2026-12-27):** Fixed in F6: a settlement whose write fails keeps the parcel its lookup found (the next settlement finds it again); TestSettlementWhoseWriteFailsKeepsTheParcelItFound.
+
+### BUG-1591
+
+**A settlement write that fails because the order was cancelled leaves its newly created courier parcel live** · 2026-12-27 · shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking) · **S2** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An order is cancelled while a settlement of its unknown booking runs. The courier keeps a live COD parcel, while the shipment is cancelled, needs_attention is cleared and no note is left.
+* **Root cause:** `if err != nil && !unknown \|\| orphan` never takes back the parcel when a settlement write fails. When the failure is Transition(dispatched) on a cancelled order, no later settlement runs (not_ready_for_dispatch), and the cancel's FindParcel may have run before CreateParcel.
+* **Fix:** Take the parcel back when this settlement created it (ErrNoParcel then CreateParcel) and the write failed, or when the order is no longer bookable. Or decide closeUnknownBooking's no-parcel outcome under the row lock. Add a deterministic test with sim.Before("create") cancelling the order and running abortOnCancel.
+* **Links:** module `shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking)`
+* **Note (2026-12-27):** Fixed in F6 (race A): a parcel this settlement created is taken back when its write fails or the order is no longer bookable, and recorded when the courier cannot cancel it; TestSettlementBookingTheRefOfACancelledOrderTakesItsParcelBack, TestBookingWhoseWriteFailsTakesItsParcelBack.
+
+### BUG-1592
+
+**cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock** · 2026-12-27 · shield (dispatch.go cancelShipment) · **S3** · Fixed
+
+* **Found by:** compaction F6 builders and reviewers
+* **Symptom:** An operator cancels (or the order's cancel closes) an unknown booking while a settlement commits. The shipment is cancelled in Owletly, but the parcel just recorded stays live at the courier.
+* **Root cause:** The decision to call prov.CancelParcel uses the tracking code read before the tx. Under the lock, cur.TrackingCode is not checked again, and with F6 a booked row can go from no tracking code to tracked.
+* **Fix:** Inside the tx, if cur.TrackingCode != nil and the read copy had none, cancel at the courier first (or retry, or answer a conflict). Add a test with the settlement committing between the read and the lock.
+* **Links:** module `shield (dispatch.go cancelShipment)`
+* **Note (2026-12-27):** Fixed in F6 (race B): cancelShipment re-reads the tracking code under the row lock and cancels at the courier (or records the live parcel) before cancelling the row; TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier, TestBookingCancelledWhileItIsSettledStaysCancelled.
 
 ---
 

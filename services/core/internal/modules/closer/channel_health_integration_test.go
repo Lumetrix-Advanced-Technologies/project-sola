@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type channelHealth struct {
@@ -31,9 +32,7 @@ func healthDetail[T any](t *testing.T, h *harness, key string) (module.Health, T
 	hl := h.mod.(module.HealthChecker).Health(h.ctx)
 	var out T
 	raw, err := json.Marshal(hl.Details[key])
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatalf("%s: %v (%s)", key, err, raw)
 	}
@@ -45,9 +44,7 @@ func healthDetail[T any](t *testing.T, h *harness, key string) (module.Health, T
 // connected channel account per workspace (ids and counts only).
 func TestHealthCountsConnectedChannelsBeyondOneClickAssets(t *testing.T) {
 	h := newHarness(t)
-	if err := h.mod.(module.Seeder).Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.mod.(module.Seeder).Seed(h.ctx, h.env.Deps, h.env.Tenant))
 	hl, ch := healthDetail[channelHealth](t, h, "channels")
 	if hl.Status == module.HealthDown || ch.Error != "" || len(ch.Workspaces) != 1 {
 		t.Fatalf("health %s, channels %+v", hl.Status, ch)
@@ -70,9 +67,7 @@ func TestHealthCountsConnectedChannelsBeyondOneClickAssets(t *testing.T) {
 	}
 
 	// a disconnected channel no longer counts
-	accts := testkit.JSON[struct {
-		Data []closer.ChannelAccount `json:"data"`
-	}](t, h.env.Do(t, "GET", "/v1/closer/channel-accounts", h.env.Token(t, "viewer"), nil)).Data
+	accts := testkit.Data[closer.ChannelAccount](t, h.env.Do(t, "GET", "/v1/closer/channel-accounts", h.env.Token(t, "viewer"), nil))
 	for _, a := range accts {
 		if a.Channel == "whatsapp" {
 			testkit.Status(t, h.env.Do(t, "DELETE", "/v1/closer/channel-accounts/"+a.ID.String(), h.env.Token(t, "admin"), nil), 200)
@@ -96,8 +91,7 @@ func TestHealthListsSayWhenTruncated(t *testing.T) {
 	}
 	tok := h.env.TokenFor(t, other, ids.New(), "admin")
 	for _, ch := range []string{"messenger", "instagram"} {
-		rec := h.env.Do(t, "POST", "/v1/closer/channel-accounts", tok, map[string]any{"channel": ch, "account_id": "cap-other-" + ch, "name": "Other " + ch})
-		testkit.Status(t, rec, 201)
+		h.env.Expect(t, "POST", "/v1/closer/channel-accounts", tok, map[string]any{"channel": ch, "account_id": "cap-other-" + ch, "name": "Other " + ch}, 201)
 	}
 	// the list is ordered by workspace id
 	first, second, firstRows := h.env.Tenant, other, 3
@@ -120,13 +114,11 @@ func TestHealthListsSayWhenTruncated(t *testing.T) {
 
 	// meta_connect: both workspaces have Conversions API events in the last 24 h
 	for _, tid := range []uuid.UUID{h.env.Tenant, other} {
-		if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error {
 			_, err := tx.Exec(h.ctx, `INSERT INTO closer.capi_events (id, tenant_id, event_id, event_name, event_time, status, last_attempt_at)
 				VALUES ($1, $2, 'cap-1', 'Purchase', $3, 'sent', $3)`, ids.New(), tid, h.env.Clock.Now())
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 	}
 	type metaHealth struct {
 		Workspaces []struct {

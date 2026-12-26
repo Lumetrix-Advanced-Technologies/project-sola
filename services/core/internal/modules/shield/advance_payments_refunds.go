@@ -20,6 +20,27 @@ import (
 
 // --- refunds -------------------------------------------------------------------------------------
 
+// inLockedAdvance runs fn in a transaction of tenantID with advance id locked (FOR UPDATE) as cur.
+func (s *service) inLockedAdvance(ctx context.Context, tenantID, id uuid.UUID, fn func(tx pgx.Tx, cur AdvancePayment) error) error {
+	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		cur, err := s.st.advance(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		return fn(tx, cur)
+	})
+}
+
+// refundable is the advance, locked, when it can be refunded: paid (or partly refunded) with money left, 409
+// not_refundable otherwise.
+func (s *service) refundable(ctx context.Context, tx pgx.Tx, advanceID uuid.UUID) (AdvancePayment, error) {
+	cur, err := s.st.advance(ctx, tx, advanceID, true)
+	if err == nil && ((cur.Status != PayPaid && cur.Status != PayRefunded) || cur.NetPaid() <= 0) {
+		return cur, apperr.Conflict("not_refundable", "only paid advances with money left can be refunded")
+	}
+	return cur, err
+}
+
 // refundViaPayments refunds (part of) a paid advance through contracts.Payments, to the original payment (never
 // another channel, never store credit; legal §5 A7, A10). One refund in flight per advance (claim); the outcome
 // also arrives as payments.payment.refunded, applied idempotently by applyRefundTx.
@@ -29,12 +50,9 @@ func (s *service) refundViaPayments(ctx context.Context, tenantID uuid.UUID, cfg
 	var adv AdvancePayment
 	var amount int64
 	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, advanceID, true)
+		cur, err := s.refundable(ctx, tx, advanceID)
 		if err != nil {
 			return err
-		}
-		if (cur.Status != PayPaid && cur.Status != PayRefunded) || cur.NetPaid() <= 0 {
-			return apperr.Conflict("not_refundable", "only paid advances with money left can be refunded")
 		}
 		if cur.PaymentAttemptID == nil {
 			// paid, but not through a payments attempt Owletly holds (the demo seed's historical advances, BUG-0523):

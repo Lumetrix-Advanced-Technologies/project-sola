@@ -5,8 +5,8 @@ import type { LiveClaim } from '@owletly/sdk/modules/live'
 import { CopyButton, EmptyState, IconButton, Money, Tooltip, cn } from '@owletly/ui'
 import { CLAIM_STATUS, reasonLabel } from '../lib/labels'
 import { clock, dhakaTime, holdProgress, qty } from '../lib/format'
-import { useNow } from '../lib/time'
 import { Bn, HoldRing, StateBadge } from './bits'
+import { useNow } from '../../../lib/hooks'
 
 const HoldRow = memo(function HoldRow({
   claim: c,

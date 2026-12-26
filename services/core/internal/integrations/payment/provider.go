@@ -628,22 +628,62 @@ func notSupported(provider, op string) error {
 	return ErrNotSupported.WithMessage("%s does not support %s", provider, op)
 }
 
+// oneOff is the Flow A side and the settlement reports of a rail that takes one-off payments only (bKash, Nagad,
+// SSLCommerz): embedded in the adapter, each method answers ErrNotSupported naming the provider.
+type oneOff string
+
+func (p oneOff) ListSettlements(context.Context, SettlementQuery) ([]Settlement, error) {
+	return nil, notSupported(string(p), "settlement reports")
+}
+func (p oneOff) CreateCustomer(context.Context, CustomerRequest) (Customer, error) {
+	return Customer{}, notSupported(string(p), "customers")
+}
+func (p oneOff) UpdateCustomer(context.Context, UpdateCustomerRequest) (Customer, error) {
+	return Customer{}, notSupported(string(p), "customers")
+}
+func (p oneOff) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
+	return Attempt{}, notSupported(string(p), "subscriptions")
+}
+func (p oneOff) RetrieveSubscription(context.Context, string) (Subscription, error) {
+	return Subscription{}, notSupported(string(p), "subscriptions")
+}
+func (p oneOff) CancelSubscription(context.Context, CancelSubscriptionRequest) (Subscription, error) {
+	return Subscription{}, notSupported(string(p), "subscriptions")
+}
+func (p oneOff) CustomerPortal(context.Context, PortalRequest) (PortalSession, error) {
+	return PortalSession{}, notSupported(string(p), "customer portal")
+}
+
+// railMode is a rail's mode from its credentials: test (the default; "sandbox" too) or live, which needs
+// live_enabled (ErrLiveGated, ADR-0021).
+func railMode(provider string, c Credentials) (string, error) {
+	switch c.Mode {
+	case "", ModeTest, "sandbox":
+		return ModeTest, nil
+	case ModeLive:
+		if !c.LiveEnabled {
+			return "", ErrLiveGated
+		}
+		return ModeLive, nil
+	}
+	return "", ikit.NotConfigured(provider, "mode must be test or live")
+}
+
+// railBase is a rail's endpoint: base_url, else the Config's override, else its sandbox or production URL by mode.
+func railBase(c Credentials, cfg ikit.Config, mode, sandbox, production string) string {
+	if base := orStr(c.BaseURL, strings.TrimRight(cfg.BaseURL, "/")); base != "" {
+		return base
+	}
+	if mode == ModeLive {
+		return production
+	}
+	return sandbox
+}
+
 // --- registry ------------------------------------------------------------------------------------------------
 
 // Factory builds an adapter.
-type Factory func(cfg ikit.Config) (Provider, error)
+type Factory = ikit.Factory[Provider]
 
-var registry ikit.Registry[Factory]
-
-// Register adds an adapter factory (live adapters call it in init()).
-func Register(name string, f Factory) { registry.Register(name, f) }
-
-// Lookup finds an adapter factory.
-func Lookup(name string) (Factory, bool) { return registry.Lookup(name) }
-
-// Names lists registered adapters.
-func Names() []string { return registry.Names() }
-
-func init() {
-	Register(ikit.SimulatorName, func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg, SimOptions{}), nil })
-}
+// Adapters are the kind's adapter factories by name (ikit.NewRegistry).
+var Adapters = ikit.NewRegistry[Factory](func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg, SimOptions{}), nil })

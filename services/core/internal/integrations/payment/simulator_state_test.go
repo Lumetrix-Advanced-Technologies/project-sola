@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Every read-only section (rLock) of a simulator with a state file checks that it changed nothing it did not report
@@ -39,9 +40,7 @@ func stateJSON(t *testing.T, s *Simulator) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := json.Marshal(s.snapshot())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }
 
@@ -63,9 +62,7 @@ func TestSimulatorStateSurvivesRestart(t *testing.T) {
 	clk := clock.NewFixed(time.Date(2026, 12, 7, 4, 0, 0, 0, time.UTC))
 	s1, _ := stateSim(t, NameBkash, dir, clk)
 	paid, err := s1.CreatePayment(ctx, payReq(t, "adv-1", 50000, "BDT"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if v, err := s1.Complete(ctx, tokenOf(t, paid), OutcomeApprove); err != nil || v.Status != StatusAuthorised {
 		t.Fatalf("approve %+v %v", v, err)
 	}
@@ -73,9 +70,7 @@ func TestSimulatorStateSurvivesRestart(t *testing.T) {
 		t.Fatalf("capture %+v %v", c, err)
 	}
 	open, err := s1.CreatePayment(ctx, payReq(t, "adv-2", 30000, "BDT"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if s1.StateFile() != filepath.Join(dir, "payment", NameBkash+".json") {
 		t.Fatalf("state file %q", s1.StateFile())
 	}
@@ -125,9 +120,7 @@ func TestSimulatorStateSurvivesRestart(t *testing.T) {
 	}
 	// the payer's name and number are never written (only the last four digits the TEST method shows)
 	b, err := os.ReadFile(s3.StateFile())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if strings.Contains(string(b), "Rahim") || strings.Contains(string(b), "1712345678") {
 		t.Fatalf("payer details in the state file: %s", b)
 	}
@@ -400,9 +393,7 @@ func TestSimulatorWithoutStateDirStaysInMemory(t *testing.T) {
 		t.Fatalf("state file without a directory: %q", s.StateFile())
 	}
 	a, _ := s.CreatePayment(ctx, payReq(t, "m1", 1000, "USD"))
-	if err := s.Flush(); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Flush())
 	other := NewSimulator(ikit.Config{Name: NameStripe, Clock: clk, WebhookSecret: testSecret}, SimOptions{})
 	if _, err := other.Retrieve(ctx, a.ID); !apperr.IsNotFound(err) {
 		t.Fatalf("another process without a directory does not know it: %v", err)
@@ -413,9 +404,8 @@ func TestSimulatorWithoutStateDirStaysInMemory(t *testing.T) {
 	if odd.StateFile() != "" {
 		t.Fatalf("unsafe name got a state file %q", odd.StateFile())
 	}
-	if _, err := odd.CreatePayment(ctx, payReq(t, "m2", 1000, "USD")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := odd.CreatePayment(ctx, payReq(t, "m2", 1000, "USD"))
+	must.NoErr(t, err)
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("files written for an unsafe name: %v", entries)
 	}
@@ -434,9 +424,7 @@ func TestSimulatorStateFileRecovery(t *testing.T) {
 	}
 	_ = s0.Close()
 	// an unreadable file is ignored (a warning) and replaced on the next change
-	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(path, []byte("{not json"), 0o600))
 	s1, _ := stateSim(t, NameStripe, dir, clk)
 	if len(s1.Sessions()) != 0 {
 		t.Fatal("unreadable state loaded")
@@ -447,9 +435,7 @@ func TestSimulatorStateFileRecovery(t *testing.T) {
 		t.Fatalf("state rewritten: %+v %v", st, err)
 	}
 	// another provider's file is never read as this one's
-	if err := os.WriteFile(filepath.Join(dir, "payment", NameBkash+".json"), mustRead(t, path), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.WriteFile(filepath.Join(dir, "payment", NameBkash+".json"), mustRead(t, path), 0o600))
 	bk, _ := stateSim(t, NameBkash, dir, clk)
 	if len(bk.Sessions()) != 0 {
 		t.Fatal("stripe's state loaded by the bkash simulator")
@@ -457,9 +443,7 @@ func TestSimulatorStateFileRecovery(t *testing.T) {
 	// BUG-0997: the directory emptied under a running process (alpha graduation, a dev reset) is a purge: neither a read
 	// nor a refused change writes the old state back (before, any section rewrote the whole copy), the purged session is
 	// gone, and the next change writes only what is new; the process locks the lock file now at the path
-	if err := os.RemoveAll(filepath.Join(dir, "payment")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, os.RemoveAll(filepath.Join(dir, "payment")))
 	if _, err := s1.Retrieve(ctx, a.ID); !apperr.IsNotFound(err) {
 		t.Fatalf("a purged session is still retrieved: %v", err)
 	}
@@ -470,12 +454,11 @@ func TestSimulatorStateFileRecovery(t *testing.T) {
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a read or a refused change wrote the purged state again: %v", err)
 	}
-	if !sameFile(s1.store.lock, filepath.Join(dir, "payment", NameStripe+".lock")) {
+	if !s1.store.lock.Is(filepath.Join(dir, "payment", NameStripe+".lock")) {
 		t.Fatal("the process still locks the deleted lock file")
 	}
-	if _, err := s1.CreatePayment(ctx, payReq(t, "r1b", 1000, "USD")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := s1.CreatePayment(ctx, payReq(t, "r1b", 1000, "USD"))
+	must.NoErr(t, err)
 	var after simState
 	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &after) != nil || len(after.Sessions) != 1 || after.Sessions[0].At.Reference != "r1b" {
 		t.Fatalf("state after the purge: %+v %v", after, err)
@@ -488,9 +471,8 @@ func TestSimulatorStateFileRecovery(t *testing.T) {
 		t.Fatalf("close %v %q", err, s1.StateFile())
 	}
 	before := mustRead(t, path)
-	if _, err := s1.CreatePayment(ctx, payReq(t, "r2", 1000, "USD")); err != nil {
-		t.Fatal(err)
-	}
+	_, err = s1.CreatePayment(ctx, payReq(t, "r2", 1000, "USD"))
+	must.NoErr(t, err)
 	if string(mustRead(t, path)) != string(before) {
 		t.Fatal("written after Close")
 	}
@@ -506,12 +488,8 @@ func TestSimulatorStateLockSurvivesPurge(t *testing.T) {
 	clk := clock.NewFixed(time.Date(2026, 12, 7, 4, 0, 0, 0, time.UTC))
 	api, _ := stateSim(t, ikit.SimulatorName, dir, clk)
 	old, err := api.CreatePayment(ctx, payReq(t, "before-purge", 1000, "BDT"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(filepath.Join(dir, "payment")); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, os.RemoveAll(filepath.Join(dir, "payment")))
 	cli, _ := stateSim(t, ikit.SimulatorName, dir, clk) // started after the purge: a new lock file
 	const each = 30
 	var wg sync.WaitGroup
@@ -548,8 +526,6 @@ func TestSimulatorStateLockSurvivesPurge(t *testing.T) {
 func mustRead(t *testing.T, path string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return b
 }

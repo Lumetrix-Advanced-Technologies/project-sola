@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"reflect"
 	"testing"
 )
@@ -71,9 +72,7 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("defaults\n got %s\nwant %s", jsonText(t, defaults), jsonText(t, wantDefaults))
 	}
 	// the defaults satisfy the schema, as Register requires
-	if err := NewStore(nil, nil, 0).Register("described", schema, defaults); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, NewStore(nil, nil, 0).Register("described", schema, defaults))
 }
 
 func TestDescribeOptions(t *testing.T) {
@@ -153,8 +152,6 @@ func TestDescribeRefusesWhatItCannotSay(t *testing.T) {
 func jsonText(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return string(b)
 }

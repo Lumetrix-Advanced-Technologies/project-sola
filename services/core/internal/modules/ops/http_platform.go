@@ -20,15 +20,7 @@ import (
 // --- jobs --------------------------------------------------------------------
 
 func (m *Module) listJobs(w http.ResponseWriter, r *http.Request) error {
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	before, err := decodeIDCursor(cur)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
+	limit, before, tid, err := jobPage(r)
 	if err != nil {
 		return err
 	}
@@ -133,11 +125,7 @@ func (m *Module) replay(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) recentEvents(w http.ResponseWriter, r *http.Request) error {
-	limit, after, err := keyset(r)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
+	limit, after, tid, err := tenantKeyset(r)
 	if err != nil {
 		return err
 	}
@@ -220,11 +208,7 @@ func auditFilter(q map[string][]string, tid *uuid.UUID, limit int, cur string) a
 // --- incidents ---------------------------------------------------------------
 
 func (m *Module) listIncidents(w http.ResponseWriter, r *http.Request) error {
-	limit, after, err := keyset(r)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
+	limit, after, tid, err := tenantKeyset(r)
 	if err != nil {
 		return err
 	}

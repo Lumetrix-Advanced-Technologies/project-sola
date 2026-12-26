@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type policiesView struct {
@@ -60,10 +61,9 @@ func (w *world) put(token, action string, body map[string]any, want int, code st
 // plan puts the workspace on a billing plan (alpha: owlERP's top plan tier, so "act" is available).
 func (w *world) plan(code string) {
 	w.t.Helper()
-	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: "billing.set_plan", TenantID: &w.tid,
-		Input: json.RawMessage(`{"plan_code":"` + code + `","reason":"pilot test"}`), Actor: audit.System("test"), Confirm: true}, nil); err != nil {
-		w.t.Fatal(err)
-	}
+	_, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: "billing.set_plan", TenantID: &w.tid,
+		Input: json.RawMessage(`{"plan_code":"` + code + `","reason":"pilot test"}`), Actor: audit.System("test"), Confirm: true}, nil)
+	must.NoErr(w.t, err)
 }
 
 func (w *world) agentView() pilot.AgentView {
@@ -74,22 +74,16 @@ func (w *world) agentView() pilot.AgentView {
 func (w *world) auditCount(action string) int {
 	w.t.Helper()
 	n := 0
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(w.t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(w.ctx, `SELECT count(*) FROM platform.audit_log WHERE tenant_id=$1 AND action=$2`, w.tid, action).Scan(&n)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	}))
 	return n
 }
 
 // signIn gives the owner a fresh session (after the clock moved past the last one).
 func (w *world) signIn() {
 	w.t.Helper()
-	rec := w.env.Do(w.t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@pilot.test", "password": "long-enough-pass"})
-	testkit.Status(w.t, rec, 200)
-	w.owner = testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](w.t, rec).AccessToken
+	w.owner = w.env.Login(w.t, "owner@pilot.test", "long-enough-pass")
 }
 
 // member invites a member with roles (and branches) and signs them in.
@@ -105,20 +99,15 @@ func (w *world) member(email string, roles []string, branches ...uuid.UUID) (str
 		} `json:"member"`
 	}](w.t, w.env.Do(w.t, "POST", "/v1/identity/users", w.owner, body))
 	rec := w.env.Do(w.t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": "a-strong-password"})
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[struct {
+	return testkit.StatusJSON[struct {
 		AccessToken string `json:"access_token"`
-	}](w.t, rec).AccessToken, inv.Member.UserID
+	}](w.t, rec, 200).AccessToken, inv.Member.UserID
 }
 
 // login signs a member in again (after the clock moved past their session).
 func (w *world) login(email, password string) string {
 	w.t.Helper()
-	rec := w.env.Do(w.t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": password})
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](w.t, rec).AccessToken
+	return w.env.Login(w.t, email, password)
 }
 
 // effective is the mode a listed policy runs at (the workspace's, or a branch's held to it).
@@ -297,9 +286,7 @@ func TestRolledBackSyncPutsBackTheGiverUnderTheLock(t *testing.T) {
 	}
 	// no principal before: the one the refused change made keeps no permission
 	reconcile, err := w.pilot.RolledBackSync(w.ctx, w.tid, w.ownerID, confirm)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a := agent(); !slices.Equal(a.Permissions, []string{"sales.order.manage"}) {
 		t.Fatalf("the refused change's sync %v", a.Permissions)
 	}
@@ -481,25 +468,21 @@ func TestPoliciesRowLevelSecurity(t *testing.T) {
 	other := testkit.NewTenant(t, w.env.DB)
 	count := func(tenant uuid.UUID) int {
 		n := -1
-		if err := w.env.DB.InTenantReadTx(w.ctx, tenant, func(tx pgx.Tx) error {
+		must.NoErr(t, w.env.DB.InTenantReadTx(w.ctx, tenant, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT count(*) FROM pilot.policies`).Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return n
 	}
 	if n := count(other); n != 0 {
 		t.Fatalf("another workspace sees %d policies", n)
 	}
-	if err := w.env.DB.InTenantTx(w.ctx, other, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, other, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(w.ctx, `UPDATE pilot.policies SET mode='act' WHERE tenant_id=$1`, w.tid)
 		if err == nil && tag.RowsAffected() != 0 {
 			t.Errorf("another workspace updated %d policies", tag.RowsAffected())
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	err := w.env.DB.InTenantTx(w.ctx, other, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `INSERT INTO pilot.policies (id, tenant_id, action, mode, currency, created_at, updated_at)
 			VALUES ($1, $2, 'shield.order.hold', 'act', 'BDT', now(), now())`, ids.New(), w.tid)

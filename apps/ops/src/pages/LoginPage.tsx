@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router'
 import { Eye, EyeOff, TriangleAlert } from 'lucide-react'
 import { ProblemError, identity, needsSecondStep, type AuthResult } from '@owletly/sdk'
 import { useAuthStore, useOwletlyClient, useSession } from '@owletly/sdk/react'
-import { AuthLayout, Button, Field, IconButton, Input, NewPasswordForm, TwoStepCodeForm } from '@owletly/ui'
+import { AuthLayout, Button, Field, IconButton, Input, NewPasswordForm, TextField, TwoStepCodeForm } from '@owletly/ui'
 import { isOperatorToken, needsEnrolment, opsSignInMessage, withToken } from '../app/auth'
 import { TwoStepEnrol } from './TwoStepEnrol'
 
@@ -170,9 +170,7 @@ export function LoginPage() {
           <p className="mt-1.5 text-base text-fg-muted">Operator accounts only. Two-step login is required.</p>
 
           <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4" noValidate>
-            <Field label="Email" required>
-              <Input type="email" size="lg" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-            </Field>
+            <TextField label="Email" required type="email" size="lg" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
             <Field label="Password" required>
               <Input
                 type={reveal ? 'text' : 'password'}

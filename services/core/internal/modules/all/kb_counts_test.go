@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	platformmigrations "github.com/patihash/owletly/core/internal/platform/migrations"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The architecture overview's §10.2 module table counts what each manifest declares: permissions, settings (the
@@ -95,9 +96,7 @@ func sqlFiles(t *testing.T, fsys fs.FS) []string {
 		out = append(out, string(b))
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 

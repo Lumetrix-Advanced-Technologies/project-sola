@@ -15,6 +15,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 const testSecret = "dev-only-insecure-link-secret-change-me-000"
@@ -93,9 +95,7 @@ func TestSimulatorPaymentApprove(t *testing.T) {
 	s, h, _ := newSim(t, NameStripe)
 	req := payReq(t, "order-1", 125000, "usd")
 	a, err := s.CreatePayment(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if a.Status != StatusRequiresAction || a.Amount != money.New(125000, "USD") || a.Mode != ModeSimulator || a.Reference != "order-1" ||
 		!strings.HasPrefix(a.NextAction.URL, "https://pay.owletly.test/pay/sim/sim_") || a.Metadata[MetaTenant] != tenantA.String() || a.ExpiresAt == nil {
 		t.Fatalf("attempt %+v", a)
@@ -118,8 +118,17 @@ func TestSimulatorPaymentApprove(t *testing.T) {
 	if _, err := ParseSimToken("another-secret", tok); !apperr.IsNotFound(err) {
 		t.Fatal("token verified with the wrong secret")
 	}
-	if _, err := ParseSimToken(testSecret, tok[:len(tok)-2]+"AA"); !apperr.IsNotFound(err) {
+	if _, err := ParseSimToken(testSecret, tamper.Symbol(tok)); !apperr.IsNotFound(err) {
 		t.Fatal("tampered token accepted")
+	}
+	aliases := tamper.Aliases(tok) // the same bytes spelled otherwise: a token has one spelling (BUG-1554)
+	if len(aliases) == 0 {
+		t.Fatalf("no alias of %q", tok)
+	}
+	for _, alias := range aliases {
+		if _, err := ParseSimToken(testSecret, alias); !apperr.IsNotFound(err) {
+			t.Fatalf("alias %q accepted: %v", alias, err)
+		}
 	}
 	view, err := s.Session(tok)
 	if err != nil || !view.Test || view.Status != StatusRequiresAction || view.Amount.Minor != 125000 || view.RedirectURL != "" || view.Description != "Order order-1" {
@@ -302,9 +311,7 @@ func TestSimulatorBkashMimicsBkash(t *testing.T) {
 	req := payReq(t, "b1", 49900, "BDT")
 	req.ReturnURL = "https://core.test/hooks/payments/bkash/callback?attempt=b1"
 	a, err := s.CreatePayment(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	v, _ := s.Complete(ctx, tokenOf(t, a), OutcomeApprove)
 	if v.Status != StatusAuthorised {
 		t.Fatalf("approved bkash payment must await execute: %s", v.Status)
@@ -333,9 +340,8 @@ func TestSimulatorBkashMimicsBkash(t *testing.T) {
 	}
 	// unsupported on bKash
 	part := money.New(100, "BDT")
-	if _, err := s.Capture(ctx, CaptureRequest{ID: a.ID, Amount: &part, IdempotencyKey: key(t, PurposeOrderPrepayment, "b1", 1, "x")}); err != nil {
-		t.Fatalf("capture of a captured payment is idempotent even with an amount: %v", err)
-	}
+	_, err = s.Capture(ctx, CaptureRequest{ID: a.ID, Amount: &part, IdempotencyKey: key(t, PurposeOrderPrepayment, "b1", 1, "x")})
+	must.NoErr(t, err, "capture of a captured payment is idempotent even with an amount")
 	if _, err := s.Void(ctx, VoidRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, "b1", 1, "void")}); !errors.Is(err, ErrNotSupported) {
 		t.Fatalf("void: %v", err)
 	}
@@ -373,9 +379,7 @@ func TestSimulatorNagadMimicsNagad(t *testing.T) {
 	req := payReq(t, "n1", 12000, "BDT")
 	req.ReturnURL = "https://core.test/public/v1/payments/return/tok"
 	a, err := s.CreatePayment(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	v, _ := s.Complete(ctx, tokenOf(t, a), OutcomeApprove)
 	if v.Status != StatusCaptured {
 		t.Fatalf("approved nagad payment is captured at once (no execute): %s", v.Status)
@@ -474,9 +478,7 @@ func TestSimulatorWebhooksAreVerified(t *testing.T) {
 	}
 	// redelivery re-signs with a fresh timestamp
 	h.fail = nil
-	if err := s.Redeliver(ctx, d[0].ID); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Redeliver(ctx, d[0].ID))
 	if d := s.Deliveries(); d[0].Status != DeliveryDelivered || d[0].Attempts != 2 || len(h.types()) != 1 {
 		t.Fatalf("redelivered %+v", d[0])
 	}
@@ -533,9 +535,8 @@ func TestSimulatorFailWith(t *testing.T) {
 		t.Fatalf("injected failure: %v", err)
 	}
 	s.FailWith("create", nil)
-	if _, err := s.CreatePayment(ctx, payReq(t, "f1", 100, "BDT")); err != nil {
-		t.Fatal(err)
-	}
+	_, err := s.CreatePayment(ctx, payReq(t, "f1", 100, "BDT"))
+	must.NoErr(t, err)
 	if s.Mode() != ModeSimulator || s.Name() != ikit.SimulatorName || !s.Capabilities().Recurring || !s.Capabilities().AuthCapture {
 		t.Fatal("generic simulator has every capability")
 	}
@@ -553,9 +554,7 @@ func TestSimulatorDisputeOutcomesAndSettlementLines(t *testing.T) {
 	s, h, _ := newSim(t, NameStripe)
 	pay := func(ref string) Attempt {
 		a, err := s.CreatePayment(ctx, payReq(t, ref, 10000, "USD"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if _, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove); err != nil {
 			t.Fatal(err)
 		}
@@ -563,13 +562,11 @@ func TestSimulatorDisputeOutcomesAndSettlementLines(t *testing.T) {
 	}
 	won, lost := pay("dw"), pay("dl")
 	for _, a := range []Attempt{won, lost} {
-		if _, err := s.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(2500, "USD"),
-			IdempotencyKey: key(t, PurposeOrderPrepayment, a.Reference, 1, "refund-1")}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.Dispute(ctx, a.ID); err != nil {
-			t.Fatal(err)
-		}
+		_, err := s.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(2500, "USD"),
+			IdempotencyKey: key(t, PurposeOrderPrepayment, a.Reference, 1, "refund-1")})
+		must.NoErr(t, err)
+		_, err = s.Dispute(ctx, a.ID)
+		must.NoErr(t, err)
 	}
 	w, _ := s.ResolveDispute(ctx, won.ID, true)
 	if w.Status != StatusPartiallyRefunded || w.AmountRefunded.Minor != 2500 || h.last().Status != "won" {

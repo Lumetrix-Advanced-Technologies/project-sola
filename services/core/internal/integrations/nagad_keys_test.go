@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/wallet"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // config.PlatformCredentials.Validate must accept a Nagad key pair exactly when the Nagad adapter (wallet keyDER,
@@ -23,9 +24,7 @@ import (
 // module shield's, so this test is what holds the contract when either side changes).
 func TestPlatformNagadKeysParseAsTheAdapterDoes(t *testing.T) {
 	k, err := rsa.GenerateKey(rand.Reader, 1024) // a throwaway pair, never a real key
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	privDER, _ := x509.MarshalPKCS8PrivateKey(k)
 	pubDER, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
 	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -60,7 +59,7 @@ func TestPlatformNagadKeysParseAsTheAdapterDoes(t *testing.T) {
 		"too short":                        {"QUJDREVG", pub},
 		"empty public key":                 {priv, ""},
 	}
-	factory, ok := wallet.Lookup("nagad")
+	factory, ok := wallet.Adapters.Lookup("nagad")
 	if !ok {
 		t.Fatal("nagad adapter not registered")
 	}

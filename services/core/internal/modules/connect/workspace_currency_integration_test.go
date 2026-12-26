@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // auWorkspace is identity's contracts.Workspace for an Australian workspace (owners unchanged).
@@ -32,15 +33,11 @@ func TestSourcedProductsTakeTheWorkspaceCurrency(t *testing.T) {
 	ae := w.connectPlatform(commerce.PlatformAliExpress)
 	w.settle()
 	// a live AliExpress connection quotes its offers in USD (the simulator's follows the workspace)
-	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+	must.NoErr(t, w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE connect.connections SET currency='USD' WHERE id=$1`, ae)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	offers := testkit.JSON[struct {
-		Data []commerce.SourcingOffer `json:"data"`
-	}](t, w.call("GET", "/v1/connect/sourcing/offers?connection_id="+ae.String()+"&q=saree", nil, 200)).Data
+	}))
+	offers := testkit.Data[commerce.SourcingOffer](t, w.call("GET", "/v1/connect/sourcing/offers?connection_id="+ae.String()+"&q=saree", nil, 200))
 	if len(offers) == 0 {
 		t.Fatal("no offers")
 	}
@@ -62,9 +59,7 @@ func TestSourcedProductsTakeTheWorkspaceCurrency(t *testing.T) {
 		t.Fatalf("selling price in the currency the owner named: %+v", p.BasePrice)
 	}
 	ident, err := ports.Get[contracts.Workspace](w.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ports.Replace[contracts.Workspace](w.env.Deps.Ports, auWorkspace{ident})
 	if p := imp("AE-AU-1", nil); p.BasePrice.Currency != "AUD" {
 		t.Fatalf("AU selling price: %+v", p.BasePrice)

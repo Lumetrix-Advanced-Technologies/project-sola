@@ -2,7 +2,9 @@ package testkit
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Env is a ready-to-use module test environment.
@@ -102,6 +105,91 @@ func (e *Env) Do(t testing.TB, method, path, token string, body any, headers ...
 	return Do(t, e.Handler, method, path, token, body, headers...)
 }
 
+// Expect is Do that fails the test unless the answer has status want.
+func (e *Env) Expect(t testing.TB, method, path, token string, body any, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := e.Do(t, method, path, token, body)
+	if rec.Code != want {
+		t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, want, rec.Body.String())
+	}
+	return rec
+}
+
+// SignUp signs a workspace up through identity's public endpoint (201; identity must be registered) and returns it
+// with its owner's access token: a real workspace with a real owner, for the flows that need identity's users.
+func (e *Env) SignUp(t testing.TB, body map[string]string) (tenant uuid.UUID, token string) {
+	t.Helper()
+	rec := e.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
+	Status(t, rec, http.StatusCreated)
+	s := JSON[struct {
+		AccessToken string `json:"access_token"`
+		Tenant      struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"tenant"`
+	}](t, rec)
+	return s.Tenant.ID, s.AccessToken
+}
+
+// Settle delivers events and runs due jobs until a round moves nothing, at most rounds times.
+func (e *Env) Settle(t testing.TB, rounds int) {
+	t.Helper()
+	for i := 0; i < rounds; i++ {
+		if e.Drain(t)+e.RunJobs(t) == 0 {
+			return
+		}
+	}
+}
+
+// Login signs email in through identity's public endpoint (200; identity must be registered): the access token.
+func (e *Env) Login(t testing.TB, email, password string) string {
+	t.Helper()
+	rec := e.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": password})
+	Status(t, rec, http.StatusOK)
+	return JSON[struct {
+		AccessToken string `json:"access_token"`
+	}](t, rec).AccessToken
+}
+
+// Seed runs the dev seed (seed.Run: the demo workspace Dhaka Threads and its users) over the env's modules.
+func (e *Env) Seed(t testing.TB) seed.Result {
+	t.Helper()
+	res, err := seed.Run(context.Background(), e.Deps)
+	if err != nil {
+		t.Fatalf("testkit: seed: %v", err)
+	}
+	return res
+}
+
+// DeliverPaymentHooks hands the payment simulators' webhooks to the router in-process, as a running server posts
+// them to itself; a hook answered with anything but 2xx is the delivery's error.
+func (e *Env) DeliverPaymentHooks() {
+	e.Deps.Integr.SetPaymentDeliverer(func(_ context.Context, owner string, body []byte, hdr http.Header) error {
+		req := httptest.NewRequest(http.MethodPost, "/hooks/"+owner+"/simulator", bytes.NewReader(body))
+		req.Header = hdr.Clone()
+		rec := httptest.NewRecorder()
+		e.Handler.ServeHTTP(rec, req)
+		if rec.Code >= 300 {
+			return fmt.Errorf("hook %s: HTTP %d %s", owner, rec.Code, rec.Body.String())
+		}
+		return nil
+	})
+}
+
+// MergeSettings sets kv in tenant's own settings layer of moduleID, over what the layer already holds.
+func (e *Env) MergeSettings(t testing.TB, tenant uuid.UUID, moduleID string, kv map[string]any) {
+	t.Helper()
+	cur, err := e.Deps.Settings.Get(context.Background(), &tenant, moduleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range kv {
+		cur[k] = v
+	}
+	if _, err := e.Deps.Settings.Set(context.Background(), &tenant, moduleID, cur, "test"); err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+}
+
 // Drain delivers outbox events synchronously (see DrainOutbox).
 func (e *Env) Drain(t testing.TB) int { t.Helper(); return DrainOutbox(t, e.Deps) }
 
@@ -159,6 +247,39 @@ func JSON[T any](t testing.TB, rec *httptest.ResponseRecorder) T {
 		t.Fatalf("testkit: decode %q: %v", rec.Body.String(), err)
 	}
 	return v
+}
+
+// StatusJSON is JSON of an answer that must have status want (Status first).
+func StatusJSON[T any](t testing.TB, rec *httptest.ResponseRecorder, want int) T {
+	t.Helper()
+	Status(t, rec, want)
+	return JSON[T](t, rec)
+}
+
+// Data is the list of a list answer, {"data": [...]}, decoded as JSON does.
+func Data[T any](t testing.TB, rec *httptest.ResponseRecorder) []T {
+	t.Helper()
+	return JSON[struct {
+		Data []T `json:"data"`
+	}](t, rec).Data
+}
+
+// Problem fails the test unless rec answered status with a problem+json body of code.
+func Problem(t testing.TB, rec *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	Status(t, rec, status)
+	if got := ProblemCode(rec); got != code {
+		t.Fatalf("problem code = %q, want %q; body: %s", got, code, rec.Body.String())
+	}
+}
+
+// ExpectProblem is Do that fails the test unless the answer is status with a problem+json body of code ("" for any).
+func (e *Env) ExpectProblem(t testing.TB, method, path, token string, body any, status int, code string) {
+	t.Helper()
+	rec := e.Do(t, method, path, token, body)
+	if rec.Code != status || (code != "" && ProblemCode(rec) != code) {
+		t.Fatalf("%s %s = %d %q, want %d %q: %s", method, path, rec.Code, ProblemCode(rec), status, code, rec.Body)
+	}
 }
 
 // ProblemCode returns the "code" member of a problem+json body ("" if none).

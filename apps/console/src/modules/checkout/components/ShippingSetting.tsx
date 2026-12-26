@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ProblemError } from '@owletly/sdk'
 import { sales, salesKeys, type ShippingSettings, type ShippingSettingsUpdate } from '@owletly/sdk/modules/sales'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, Field, Input, Money, Switch, TagInput, Textarea, minorExponent, parseMoneyInput } from '@owletly/ui'
+import { Button, Field, Input, Money, Switch, TagInput, TextareaField, minorExponent, parseMoneyInput } from '@owletly/ui'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 
 /**
@@ -25,7 +25,7 @@ export function ShippingSetting({ canChange }: { canChange: boolean }) {
 }
 
 /** Minor units as the amount a merchant types ("9.95"); '' for zero when zero means "off". */
-export function amountText(minor: number, currency: string, blankZero = false): string {
+function amountText(minor: number, currency: string, blankZero = false): string {
   if (blankZero && minor === 0) return ''
   const exp = minorExponent(currency)
   return exp === 0 ? String(minor) : (minor / 10 ** exp).toFixed(exp)
@@ -48,7 +48,7 @@ export function shippingUpdate(d: Draft, currency: string): { update: ShippingSe
   }
 }
 
-export interface Draft {
+interface Draft {
   flat: string
   freeOver: string
   pickup: boolean
@@ -115,9 +115,7 @@ function ShippingForm({ saved, canChange }: { saved: ShippingSettings; canChange
         </label>
       </div>
       {d.pickup ? (
-        <Field label="Where and when to pick up" help="Shown at checkout. Up to 300 characters.">
-          <Textarea rows={2} maxLength={300} value={d.instructions} onChange={(e) => set({ instructions: e.target.value })} disabled={disabled} />
-        </Field>
+        <TextareaField label="Where and when to pick up" help="Shown at checkout. Up to 300 characters." rows={2} maxLength={300} value={d.instructions} onChange={(e) => set({ instructions: e.target.value })} disabled={disabled} />
       ) : null}
       <Field label="Also ship to" help={`Country codes, like NZ, US. ${saved.country} is always included.`}>
         <TagInput value={d.countries} onChange={(v) => set({ countries: v.map((c) => String(c).trim().toUpperCase()).filter(Boolean) })} disabled={disabled} placeholder="NZ" />

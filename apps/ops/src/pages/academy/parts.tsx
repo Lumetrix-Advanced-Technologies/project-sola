@@ -5,7 +5,7 @@ import { CircleDashed, CircleCheck } from 'lucide-react'
 import { ProblemError, type OwletlyClient } from '@owletly/sdk'
 import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyCourseInput, type ContentStatus, type Difficulty, type EduProduct } from '@owletly/sdk/modules/edu'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Badge, Button, Dialog, EmptyState, Field, Input, OwlDot, PageContainer, PageHeader, Select, Skeleton, Textarea, Wordmark, buttonClass, cn, markColor, useToast } from '@owletly/ui'
+import { Badge, EmptyState, Field, FormDialog, Input, OwlDot, PageContainer, PageHeader, Select, SelectField, Skeleton, TextField, TextareaField, Wordmark, buttonClass, cn, markColor, useToast } from '@owletly/ui'
 import { PageSkeleton, ProblemNotice } from '../../components/QueryState'
 import { DIFFICULTIES, EDU_PRODUCTS, LIMITS, SLUG_RE, brandOf, productLabel, reorderIds, slugFrom, suggestedMinutes } from '../../lib/academy'
 import { useFlip } from '../../lib/useFlip'
@@ -198,65 +198,46 @@ export function NewCourseDialog({ open, onClose }: { open: boolean; onClose: () 
   const shown = ['product', 'difficulty', 'title_en', 'title_bn', 'summary_en', 'summary_bn', 'slug']
 
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={onClose}
       size="lg"
       title="New course"
       description="A course groups lessons about one product. It stays a draft, invisible to workspaces, until you publish it."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={create.isPending} disabled={!ready} onClick={() => create.mutate({ ...form, slug, status: 'draft' })}>
-            Create course
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      submitLabel="Create course"
+      pending={create.isPending}
+      submitDisabled={!ready}
+      onSubmit={() => {
+        if (ready) create.mutate({ ...form, slug, status: 'draft' })
+      }}
     >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (ready) create.mutate({ ...form, slug, status: 'draft' })
-        }}
-      >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Product" error={fe.product} help={EDU_PRODUCTS.find((p) => p.value === form.product)?.hint}>
-            <Select value={form.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
-          </Field>
-          <Field label="Level" error={fe.difficulty}>
-            <Select value={form.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
-          </Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Title in Bangla" required error={fe.title_bn}>
-            <Input lang="bn" className="font-bengali" value={form.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
-          </Field>
-          <Field label="Title in English" required error={fe.title_en}>
-            <Input value={form.title_en} maxLength={LIMITS.title} autoFocus onChange={(e) => set('title_en', e.target.value)} />
-          </Field>
-          <Field label="Summary in Bangla" error={fe.summary_bn}>
-            <Textarea lang="bn" className="font-bengali" rows={2} value={form.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
-          </Field>
-          <Field label="Summary in English" error={fe.summary_en}>
-            <Textarea rows={2} value={form.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
-          </Field>
-        </div>
-        <Field label="Slug" help="The course's address in the academy. Lowercase letters, digits and dashes." error={fe.slug ?? (slug && !SLUG_RE.test(slug) ? 'Use 2-80 lowercase letters, digits and dashes' : undefined)}>
-          <Input
-            className="font-mono"
-            value={slug}
-            onChange={(e) => {
-              setSlugEdited(true)
-              set('slug', e.target.value.toLowerCase())
-            }}
-          />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Product" error={fe.product} help={EDU_PRODUCTS.find((p) => p.value === form.product)?.hint}>
+          <Select value={form.product} onChange={(e) => set('product', e.target.value as EduProduct)} options={EDU_PRODUCTS.map((p) => ({ value: p.value, label: p.label }))} />
         </Field>
-        {create.error ? <ProblemNotice error={create.error} compact shownOnFields={shown} /> : null}
-      </form>
-    </Dialog>
+        <SelectField label="Level" error={fe.difficulty} value={form.difficulty} onChange={(e) => set('difficulty', e.target.value as Difficulty)} options={DIFFICULTIES} />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField label="Title in Bangla" required error={fe.title_bn} lang="bn" className="font-bengali" value={form.title_bn} maxLength={LIMITS.title} onChange={(e) => set('title_bn', e.target.value)} />
+        <TextField label="Title in English" required error={fe.title_en} value={form.title_en} maxLength={LIMITS.title} autoFocus onChange={(e) => set('title_en', e.target.value)} />
+        <TextareaField label="Summary in Bangla" error={fe.summary_bn} lang="bn" className="font-bengali" rows={2} value={form.summary_bn} maxLength={LIMITS.summary} onChange={(e) => set('summary_bn', e.target.value)} />
+        <TextareaField label="Summary in English" error={fe.summary_en} rows={2} value={form.summary_en} maxLength={LIMITS.summary} onChange={(e) => set('summary_en', e.target.value)} />
+      </div>
+      <TextField
+        label="Slug"
+        help="The course's address in the academy. Lowercase letters, digits and dashes."
+        error={fe.slug ?? (slug && !SLUG_RE.test(slug) ? 'Use 2-80 lowercase letters, digits and dashes' : undefined)}
+        className="font-mono"
+        value={slug}
+        onChange={(e) => {
+          setSlugEdited(true)
+          set('slug', e.target.value.toLowerCase())
+        }}
+      />
+      {create.error ? <ProblemNotice error={create.error} compact shownOnFields={shown} /> : null}
+    </FormDialog>
   )
 }
 
@@ -298,37 +279,25 @@ export function NewLessonDialog({ course, open, onClose }: { course: AcademyCour
   const fe = serverFieldErrors(create.error)
   const ready = titleEn.trim() && titleBn.trim() && SLUG_RE.test(slugFrom(titleEn))
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={onClose}
       title="New lesson"
       description={`Added at the end of “${course.title_en}” as a draft. Lessons take 3 to 7 minutes.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={create.isPending} disabled={!ready} onClick={() => create.mutate()}>
-            Create and write
-          </Button>
-        </>
-      }
+      lockCancel={false}
+      form="detached"
+      submitLabel="Create and write"
+      pending={create.isPending}
+      submitDisabled={!ready}
+      onSubmit={() => {
+        if (ready) create.mutate()
+      }}
     >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (ready) create.mutate()
-        }}
-      >
-        <Field label="Title in Bangla" required error={fe.title_bn}>
-          <Input lang="bn" className="font-bengali" value={titleBn} maxLength={LIMITS.title} onChange={(e) => setTitleBn(e.target.value)} />
-        </Field>
-        <Field label="Title in English" required error={fe.title_en ?? fe.slug} help={titleEn ? `Slug: ${slugFrom(titleEn) || '—'}` : undefined}>
-          <Input value={titleEn} maxLength={LIMITS.title} autoFocus onChange={(e) => setTitleEn(e.target.value)} />
-        </Field>
-        {create.error ? <ProblemNotice error={create.error} compact shownOnFields={['title_en', 'title_bn', 'slug']} /> : null}
-      </form>
-    </Dialog>
+      <TextField label="Title in Bangla" required error={fe.title_bn} lang="bn" className="font-bengali" value={titleBn} maxLength={LIMITS.title} onChange={(e) => setTitleBn(e.target.value)} />
+      <Field label="Title in English" required error={fe.title_en ?? fe.slug} help={titleEn ? `Slug: ${slugFrom(titleEn) || '—'}` : undefined}>
+        <Input value={titleEn} maxLength={LIMITS.title} autoFocus onChange={(e) => setTitleEn(e.target.value)} />
+      </Field>
+      {create.error ? <ProblemNotice error={create.error} compact shownOnFields={['title_en', 'title_bn', 'slug']} /> : null}
+    </FormDialog>
   )
 }

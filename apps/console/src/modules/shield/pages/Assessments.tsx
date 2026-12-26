@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { FlaskConical, PenLine, X } from 'lucide-react'
 import { shield, shieldKeys, type Assessment, type AssessmentListParams, type Decision, type DecisionBasis } from '@owletly/sdk/modules/shield'
-import { Badge, Button, DataTable, DateTime, EmptyState, Field, Input, Money, Select, Tooltip, buttonClass, type Column } from '@owletly/ui'
+import { Badge, Button, DataTable, DateTime, EmptyState, Field, Money, Select, TextField, Tooltip, buttonClass, type Column } from '@owletly/ui'
 import { pagingProps, usePagedRows } from '@owletly/ui/query'
 import { ShieldPage } from '../components/ShieldPage'
 import { DecisionBadge, FilterBar, OrderCell, ScoreChip } from '../components/bits'
@@ -184,36 +184,10 @@ export function Component() {
             options={(Object.keys(BASIS) as DecisionBasis[]).map((b) => ({ value: b, label: BASIS[b].charAt(0).toUpperCase() + BASIS[b].slice(1) }))}
           />
         </Field>
-        <Field label="Score from" className="w-24">
-          <Input
-            size="sm"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={100}
-            value={params.get('min') ?? ''}
-            onChange={(e) => set('min', e.target.value)}
-            placeholder="0"
-          />
-        </Field>
-        <Field label="to" className="w-24">
-          <Input
-            size="sm"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={100}
-            value={params.get('max') ?? ''}
-            onChange={(e) => set('max', e.target.value)}
-            placeholder="100"
-          />
-        </Field>
-        <Field label="From day" className="w-40">
-          <Input size="sm" type="date" value={filter.from ?? ''} onChange={(e) => set('from', e.target.value)} />
-        </Field>
-        <Field label="To day" className="w-40">
-          <Input size="sm" type="date" value={filter.to ?? ''} onChange={(e) => set('to', e.target.value)} />
-        </Field>
+        <TextField label="Score from" fieldClassName="w-24" size="sm" type="number" inputMode="numeric" min={0} max={100} value={params.get('min') ?? ''} onChange={(e) => set('min', e.target.value)} placeholder="0" />
+        <TextField label="to" fieldClassName="w-24" size="sm" type="number" inputMode="numeric" min={0} max={100} value={params.get('max') ?? ''} onChange={(e) => set('max', e.target.value)} placeholder="100" />
+        <TextField label="From day" fieldClassName="w-40" size="sm" type="date" value={filter.from ?? ''} onChange={(e) => set('from', e.target.value)} />
+        <TextField label="To day" fieldClassName="w-40" size="sm" type="date" value={filter.to ?? ''} onChange={(e) => set('to', e.target.value)} />
       </FilterBar>
 
       {list.error ? <ProblemNotice error={list.error} title="Assessments did not load" onRetry={() => void list.refetch()} /> : null}

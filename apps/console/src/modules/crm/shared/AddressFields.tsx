@@ -1,4 +1,4 @@
-import { Field, Input, Money, Select } from '@owletly/ui'
+import { Field, Input, Money, Select, TextField } from '@owletly/ui'
 import { fieldError } from './problem'
 import { BD_DISTRICTS, DISTRICT_DIVISION, isInsideDhaka } from './format'
 import { Bn } from './ui'
@@ -20,7 +20,7 @@ export interface AddressValue {
 
 export const EMPTY_ADDRESS: AddressValue = { line1: '', area: '', district: '', post_code: '' }
 
-export interface DeliveryRates {
+interface DeliveryRates {
   insideDistricts: readonly string[]
   insideMinor: number
   outsideMinor: number
@@ -59,9 +59,7 @@ export function AddressFields({
   return (
     <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
       {showLabel ? (
-        <Field label="Label" help="Home, office, shop…" className="sm:col-span-2">
-          <Input value={value.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="Home" disabled={disabled} maxLength={40} />
-        </Field>
+        <TextField label="Label" help="Home, office, shop…" fieldClassName="sm:col-span-2" value={value.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="Home" disabled={disabled} maxLength={40} />
       ) : null}
       <Field label="House, road" required={required} error={fieldError(error, `${errorPrefix}.line1`)} className="sm:col-span-2">
         <Input
@@ -127,7 +125,7 @@ export function AddressFields({
 }
 
 /** An address outside Bangladesh (the international address: a city, not a district). */
-export function isInternationalAddress(a: AddressValue | null | undefined): boolean {
+function isInternationalAddress(a: AddressValue | null | undefined): boolean {
   const c = a?.country?.trim().toUpperCase()
   return Boolean(a && ((c && c !== 'BD') || a.city?.trim()))
 }

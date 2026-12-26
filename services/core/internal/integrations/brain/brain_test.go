@@ -3,6 +3,7 @@ package brain
 import (
 	"context"
 	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,9 +52,7 @@ func TestHeuristicUnderstandTable(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			u, err := h.Understand(ctx, UnderstandRequest{Text: c.text, Context: c.context})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			if c.intent != "" && u.Intent != c.intent {
 				t.Errorf("intent = %s, want %s", u.Intent, c.intent)
 			}
@@ -141,9 +140,7 @@ func TestHeuristicConfirmOrderBeforeVerification(t *testing.T) {
 		t.Helper()
 		r, err := h.Reply(context.Background(), ReplyRequest{Intent: IntentConfirmOrder, Language: lang, Facts: map[string]any{
 			"order": map[string]any{"number": "SO-1042", "status": status, "total_minor": 176000}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		if !strings.Contains(r.Text, "SO-1042") || !strings.Contains(r.Text, "৳1,760") {
 			t.Fatalf("%s/%s lost the order number or total: %q", lang, status, r.Text)
 		}
@@ -226,9 +223,7 @@ func TestHTTPClientSTTAndVoiceTurns(t *testing.T) {
 // customer's 3 never means "change the address" on one call and "a person" on the next.
 func TestFallbackVoiceScriptKeysMatchTheBrains(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "brain", "src", "owletly_brain", "voice.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	brainPy := string(src)
 	if !strings.Contains(brainPy, `DTMF = {"1": "yes", "2": "no", "3": "agent"}`) {
 		t.Fatal("owletly-brain's DTMF map moved: align core's fallback script with it")

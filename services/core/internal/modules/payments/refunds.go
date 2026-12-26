@@ -110,12 +110,7 @@ var errNotManualRefund = apperr.Conflict("refund_not_manual_pending", "only a pe
 // manualRefund reads a refund for confirm / cancel: it must be a manual refund; pending, or already in the state the
 // caller asks for (idempotent replay → done true).
 func (s *service) manualRefund(ctx context.Context, tenantID, refundID uuid.UUID, want string) (Refund, bool, error) {
-	var r Refund
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		r, err = getRefund(ctx, tx, refundID, false)
-		return err
-	})
+	r, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Refund, error) { return getRefund(ctx, tx, refundID, false) })
 	if err != nil {
 		return Refund{}, false, err
 	}

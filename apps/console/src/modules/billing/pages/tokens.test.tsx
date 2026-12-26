@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Catalog, Subscription, TokenStatement, TokenUsage, TokensView } from '@owletly/sdk/modules/billing'
-import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { TokenBanner } from '../components/TokenBanner'
 import { Component as Tokens } from './Tokens'
 import { Component as Products } from './Products'
@@ -127,7 +127,6 @@ const sub = {
   ],
 } as unknown as Subscription
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const ACCOUNTANT = { roles: ['accountant'], permissions: ['*.read', 'billing.read'] }
 const AGENT = { roles: ['agent'], permissions: ['*.read'] }
 

@@ -619,26 +619,6 @@ func badArg(field, msg string) error {
 	return &toolErr{Status: 400, Code: "invalid_arguments", Message: msg, Fields: []apperr.FieldError{apperr.Field(field, "invalid", msg)}}
 }
 
-// memWriter is an in-memory http.ResponseWriter for in-process calls.
-type memWriter struct {
-	h      http.Header
-	status int
-	buf    bytes.Buffer
-}
-
-func (w *memWriter) Header() http.Header { return w.h }
-func (w *memWriter) WriteHeader(s int) {
-	if w.status == 0 {
-		w.status = s
-	}
-}
-func (w *memWriter) Write(b []byte) (int, error) {
-	if w.status == 0 {
-		w.status = http.StatusOK
-	}
-	return w.buf.Write(b)
-}
-
 // mcpCall is one tool invocation.
 type mcpCall struct {
 	sess    *mcpSession
@@ -686,19 +666,19 @@ func (c *mcpCall) rest(method, path string, body any, out any) error {
 	if c.idemKey != "" && method == http.MethodPost {
 		req.Header.Set(httpx.HeaderIdempotencyKey, "mcp:"+c.tool.Name+":"+c.idemKey)
 	}
-	w := &memWriter{h: http.Header{}}
+	w := httpx.NewMemWriter()
 	c.sess.op.self().ServeHTTP(w, req)
-	if w.status == 0 {
-		w.status = http.StatusOK
+	if w.Status == 0 {
+		w.Status = http.StatusOK
 	}
-	if w.status >= 300 {
+	if w.Status >= 300 {
 		var prob struct {
 			Code   string              `json:"code"`
 			Detail string              `json:"detail"`
 			Title  string              `json:"title"`
 			Errors []apperr.FieldError `json:"errors"`
 		}
-		_ = json.Unmarshal(w.buf.Bytes(), &prob)
+		_ = json.Unmarshal(w.Body.Bytes(), &prob)
 		if prob.Code == "" {
 			prob.Code = "error"
 		}
@@ -706,13 +686,13 @@ func (c *mcpCall) rest(method, path string, body any, out any) error {
 		if msg == "" {
 			msg = prob.Title
 		}
-		if w.status >= 500 && w.status != http.StatusServiceUnavailable && w.status != http.StatusBadGateway {
+		if w.Status >= 500 && w.Status != http.StatusServiceUnavailable && w.Status != http.StatusBadGateway {
 			msg = "Owletly could not complete the call; try again later"
 		}
-		return &toolErr{Status: w.status, Code: prob.Code, Message: msg, Fields: prob.Errors}
+		return &toolErr{Status: w.Status, Code: prob.Code, Message: msg, Fields: prob.Errors}
 	}
-	if out == nil || w.buf.Len() == 0 {
+	if out == nil || w.Body.Len() == 0 {
 		return nil
 	}
-	return json.Unmarshal(w.buf.Bytes(), out)
+	return json.Unmarshal(w.Body.Bytes(), out)
 }

@@ -38,7 +38,7 @@ func TestVisitLifecycle(t *testing.T) {
 	if !v.Recorded || !v.Started || v.SessionID == nil {
 		t.Fatalf("view = %+v", v)
 	}
-	got := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200)
+	got := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200)
 	if got.ViewsCount != 1 || got.OpenedAt == nil || got.LastViewedAt == nil || !got.OpenedAt.Equal(h.env.Clock.Now()) {
 		t.Fatalf("link after view = %+v", got)
 	}
@@ -72,7 +72,7 @@ func TestVisitLifecycle(t *testing.T) {
 	if s = sessionByID(t, h, v.SessionID); s.DurationMS != 15000 {
 		t.Fatalf("duration = %d, want 15000 (clamped)", s.DurationMS)
 	}
-	if got := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200); got.ViewsCount != 1 {
+	if got := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200); got.ViewsCount != 1 {
 		t.Fatalf("views_count = %d: only the start of a visit counts", got.ViewsCount)
 	}
 }
@@ -121,7 +121,7 @@ func TestVisitRejectsForeignAndInvalidEvents(t *testing.T) {
 	// a session id of another link (or an unknown one) is "not found": one customer cannot write into another's visit
 	for _, sid := range []uuid.UUID{*mine.SessionID, uuid.New()} {
 		rec := h.pub(t, "POST", "/experiences/"+b.Token+"/events", map[string]any{"type": "rotate", "session_id": sid}, "User-Agent", uaIPhone)
-		wantProblem(t, rec, 404, "session_not_found")
+		testkit.Problem(t, rec, 404, "session_not_found")
 	}
 	if s := sessionByID(t, h, mine.SessionID); s.Rotations != 0 {
 		t.Fatal("a foreign event changed the visit")
@@ -189,16 +189,16 @@ func TestVisitBotsAreNotCustomers(t *testing.T) {
 	if n := len(h.sessions(t)); n != 0 {
 		t.Fatalf("a link-preview fetch created %d sessions", n)
 	}
-	if got := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200); got.ViewsCount != 0 || got.OpenedAt != nil {
+	if got := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200); got.ViewsCount != 0 || got.OpenedAt != nil {
 		t.Fatalf("a link-preview fetch opened the link: %+v", got)
 	}
 	// bots cannot mint cart links either
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaBot), 403, "not_available")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaBot), 403, "not_available")
 	if h.links.count() != 0 {
 		t.Fatal("a bot got a cart link")
 	}
 	// an invalid token is still 404 for a bot: events are checked for the link first
-	wantProblem(t, h.pub(t, "POST", "/experiences/nope/events", map[string]any{"type": "view"}, "User-Agent", uaBot), 404, "link_not_found")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/nope/events", map[string]any{"type": "view"}, "User-Agent", uaBot), 404, "link_not_found")
 }
 
 func TestVisitRateLimits(t *testing.T) {
@@ -210,11 +210,11 @@ func TestVisitRateLimits(t *testing.T) {
 	h.visit(t, l.Token, map[string]any{"type": "view"}, uaIPhone)
 	h.visit(t, l.Token, map[string]any{"type": "view"}, uaIPhone) // second visit: allowed
 	rec := h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}, "User-Agent", uaIPhone)
-	wantProblem(t, rec, 429, "rate_limited") // third visit within the hour on one link
+	testkit.Problem(t, rec, 429, "rate_limited") // third visit within the hour on one link
 	h.visit(t, l.Token, map[string]any{"type": "rotate"}, uaIPhone)
 	// the 5th event of the hour on this link is refused, whatever it is
 	rec = h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "rotate"}, "User-Agent", uaIPhone)
-	wantProblem(t, rec, 429, "rate_limited")
+	testkit.Problem(t, rec, 429, "rate_limited")
 	// the budget is per link: another link is unaffected
 	testkit.Status(t, h.pub(t, "POST", "/experiences/"+other.Token+"/events", map[string]any{"type": "view"}, "User-Agent", uaIPhone), 200)
 	// 0 switches the limit off
@@ -229,8 +229,8 @@ func TestVisitOnExpiredLink(t *testing.T) {
 	l := h.shareLink(t, h.hoodie.ID, map[string]any{"ttl_hours": 1})
 	h.visit(t, l.Token, map[string]any{"type": "view"}, uaIPhone)
 	h.advance(61 * time.Minute)
-	wantProblem(t, h.experience(t, l.Token), 404, "link_expired")
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "rotate"}, "User-Agent", uaIPhone), 404, "link_expired")
+	testkit.Problem(t, h.experience(t, l.Token), 404, "link_expired")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "rotate"}, "User-Agent", uaIPhone), 404, "link_expired")
 	// the history of the visit is kept for the merchant
 	if n := len(h.sessions(t)); n != 1 {
 		t.Fatalf("sessions = %d", n)
@@ -241,11 +241,11 @@ func TestCheckoutAndConversion(t *testing.T) {
 	h := setup(t)
 	h.set(t, map[string]any{"cta_prefetch": false})
 	c := h.crm.add("Nusrat Jahan", "+8801712345678")
-	l := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID}), 201)
+	l := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID}), 201)
 
 	v := h.visit(t, l.Token, map[string]any{"type": "view"}, uaIPhone)
 	h.visit(t, l.Token, map[string]any{"type": "ar_launch", "session_id": v.SessionID}, uaIPhone)
-	res := jsonOf[try.CheckoutResult](t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", map[string]any{"session_id": v.SessionID}, "User-Agent", uaIPhone), 200)
+	res := testkit.StatusJSON[try.CheckoutResult](t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", map[string]any{"session_id": v.SessionID}, "User-Agent", uaIPhone), 200)
 	if res.URL != "https://shop.example.test/o/cart-token-1" || res.SessionID == nil || *res.SessionID != *v.SessionID {
 		t.Fatalf("checkout = %+v", res)
 	}
@@ -283,7 +283,7 @@ func TestCheckoutAndConversion(t *testing.T) {
 	if n := len(h.events(t, "try.session.converted")); n != 1 {
 		t.Fatalf("converted events after a redelivery = %d, want 1", n)
 	}
-	an := jsonOf[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics", nil), 200)
+	an := testkit.StatusJSON[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics", nil), 200)
 	if an.Totals.Conversions != 1 {
 		t.Fatalf("conversions = %d", an.Totals.Conversions)
 	}
@@ -349,14 +349,14 @@ func TestCheckoutRefusals(t *testing.T) {
 	l := h.shareLink(t, h.hoodie.ID, nil)
 
 	h.set(t, map[string]any{"cta_enabled": false})
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 422, "cta_disabled")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 422, "cta_disabled")
 	h.set(t, map[string]any{"cta_enabled": true})
 
 	// a product that stopped being sellable gets no cart link, and no tap is recorded for it
-	h.cat.setQuote(h.hoodie.ID, contracts.Quote{Price: h.hoodie.BasePrice, ListPrice: h.hoodie.BasePrice, Rule: "off_season", Available: false})
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 422, "product_unavailable")
+	h.cat.SetQuote(h.hoodie.ID, contracts.Quote{Price: h.hoodie.BasePrice, ListPrice: h.hoodie.BasePrice, Rule: "off_season", Available: false})
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 422, "product_unavailable")
 	h.cat.archive(h.hoodie.ID)
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 422, "product_unavailable")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 422, "product_unavailable")
 	if h.links.count() != 0 {
 		t.Fatal("cart links were issued for an unsellable product")
 	}
@@ -374,8 +374,8 @@ func TestCheckoutRefusals(t *testing.T) {
 	// a session id of someone else's visit is refused
 	other := h2.shareLink(t, h2.hoodie.ID, nil)
 	ov := h2.visit(t, other.Token, map[string]any{"type": "view"}, uaIPhone)
-	wantProblem(t, h2.pub(t, "POST", "/experiences/"+l2.Token+"/checkout", map[string]any{"session_id": ov.SessionID}, "User-Agent", uaIPhone), 404, "session_not_found")
-	wantProblem(t, h2.pub(t, "POST", "/experiences/"+l2.Token+"/checkout", map[string]any{"bogus": 1}, "User-Agent", uaIPhone), 400, "validation_failed")
+	testkit.Problem(t, h2.pub(t, "POST", "/experiences/"+l2.Token+"/checkout", map[string]any{"session_id": ov.SessionID}, "User-Agent", uaIPhone), 404, "session_not_found")
+	testkit.Problem(t, h2.pub(t, "POST", "/experiences/"+l2.Token+"/checkout", map[string]any{"bogus": 1}, "User-Agent", uaIPhone), 400, "validation_failed")
 }
 
 func TestConsumersProductArchivedRevokesLinks(t *testing.T) {
@@ -392,10 +392,10 @@ func TestConsumersProductArchivedRevokesLinks(t *testing.T) {
 	h.publish(t, "stock.product.archived", data) // redelivery
 	h.env.Drain(t)
 
-	wantProblem(t, h.experience(t, a.Token), 404, "link_revoked")
+	testkit.Problem(t, h.experience(t, a.Token), 404, "link_revoked")
 	testkit.Status(t, h.experience(t, keep.Token), 200)
-	ga := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+a.ID.String(), nil), 200)
-	gb := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+b.ID.String(), nil), 200)
+	ga := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+a.ID.String(), nil), 200)
+	gb := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+b.ID.String(), nil), 200)
 	if ga.State != try.LinkRevoked || ga.RevokedReason != "product_archived" || gb.RevokedReason != "mine" {
 		t.Fatalf("a = %s/%q b = %s/%q", ga.State, ga.RevokedReason, gb.State, gb.RevokedReason)
 	}
@@ -417,23 +417,23 @@ func TestConsumersContactMergedAndErased(t *testing.T) {
 	dup1, dup2 := uuid.New(), uuid.New()
 	// links created for duplicate contacts before the merge (the fake resolves ids, so insert them directly)
 	mk := func(contact uuid.UUID) try.ShareLink {
-		h.crm.mu.Lock()
-		h.crm.contacts[contact] = contracts.Contact{ID: contact, Name: "dup"}
-		h.crm.mu.Unlock()
-		return jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": contact, "label": "for " + contact.String()[:4]}), 201)
+		h.crm.Mu.Lock()
+		h.crm.ByID[contact] = contracts.Contact{ID: contact, Name: "dup"}
+		h.crm.Mu.Unlock()
+		return testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": contact, "label": "for " + contact.String()[:4]}), 201)
 	}
 	l1, l2 := mk(dup1), mk(dup2)
 
 	h.publish(t, "crm.contact.merged", map[string]any{"winner_id": winner.ID, "merged_ids": []uuid.UUID{dup1, dup2}})
 	h.env.Drain(t)
 	for _, id := range []uuid.UUID{l1.ID, l2.ID} {
-		g := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+id.String(), nil), 200)
+		g := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+id.String(), nil), 200)
 		if g.ContactID == nil || *g.ContactID != winner.ID {
 			t.Fatalf("link %s contact = %v, want the survivor", id, g.ContactID)
 		}
 	}
 	// the survivor's links are found by the survivor's id now
-	byContact := jsonOf[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links?contact_id="+winner.ID.String(), nil), 200)
+	byContact := testkit.StatusJSON[httpx.Page[try.ShareLink]](t, h.api(t, "admin", "GET", "/share-links?contact_id="+winner.ID.String(), nil), 200)
 	if len(byContact.Data) != 2 {
 		t.Fatalf("links of the survivor = %d, want 2", len(byContact.Data))
 	}
@@ -441,18 +441,18 @@ func TestConsumersContactMergedAndErased(t *testing.T) {
 	// a plain archive keeps the links
 	h.publish(t, "crm.contact.archived", map[string]any{"contact_id": winner.ID, "reason": "archived"})
 	h.env.Drain(t)
-	if g := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l1.ID.String(), nil), 200); g.State != try.LinkActive || g.ContactID == nil {
+	if g := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l1.ID.String(), nil), 200); g.State != try.LinkActive || g.ContactID == nil {
 		t.Fatalf("an archive must not touch the links: %+v", g)
 	}
 	// erasure (data-subject request): no contact reference, no free-text label, and the link stops working
 	h.publish(t, "crm.contact.archived", map[string]any{"contact_id": winner.ID, "reason": "erasure"})
 	h.env.Drain(t)
 	for _, l := range []try.ShareLink{l1, l2} {
-		g := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200)
+		g := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200)
 		if g.ContactID != nil || g.Label != "" || g.State != try.LinkRevoked || g.RevokedReason != "contact_erased" {
 			t.Fatalf("after erasure: %+v", g)
 		}
-		wantProblem(t, h.experience(t, l.Token), 404, "link_revoked")
+		testkit.Problem(t, h.experience(t, l.Token), 404, "link_revoked")
 	}
 }
 
@@ -477,7 +477,7 @@ func TestAnalytics(t *testing.T) {
 		"conversation_id": "try:" + la.ID.String() + ":" + s1.SessionID.String()})
 	h.env.Drain(t)
 
-	an := jsonOf[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics", nil), 200)
+	an := testkit.StatusJSON[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics", nil), 200)
 	tot := an.Totals
 	if tot.Views != 4 || tot.Links != 2 || tot.ARSessions != 1 || tot.ARLaunches != 1 || tot.CTASessions != 2 || tot.CTAClicks != 2 || tot.Conversions != 1 {
 		t.Fatalf("totals = %+v", tot)
@@ -509,20 +509,20 @@ func TestAnalytics(t *testing.T) {
 	}
 
 	// product filter and ranges
-	af := jsonOf[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?product_id="+h.jacket.ID.String(), nil), 200)
+	af := testkit.StatusJSON[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?product_id="+h.jacket.ID.String(), nil), 200)
 	if af.Totals.Views != 1 || len(af.Products) != 1 || af.Totals.CTASessions != 1 {
 		t.Fatalf("product filter = %+v", af.Totals)
 	}
-	past := jsonOf[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?from=2026-10-01&to=2026-10-31", nil), 200)
+	past := testkit.StatusJSON[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?from=2026-10-01&to=2026-10-31", nil), 200)
 	if past.Totals.Views != 0 || len(past.Daily) != 31 || past.Totals.ARRateBP != 0 {
 		t.Fatalf("empty range = %+v daily %d", past.Totals, len(past.Daily))
 	}
 	// the whole of today counts when `to` is a date
-	today := jsonOf[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?from=2026-11-18&to=2026-11-18", nil), 200)
+	today := testkit.StatusJSON[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?from=2026-11-18&to=2026-11-18", nil), 200)
 	if today.Totals.Views != 4 || len(today.Daily) != 1 {
 		t.Fatalf("one-day range = %+v", today.Totals)
 	}
-	if lim := jsonOf[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?limit=1", nil), 200); len(lim.Products) != 1 {
+	if lim := testkit.StatusJSON[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics?limit=1", nil), 200); len(lim.Products) != 1 {
 		t.Fatalf("limit=1 -> %d products", len(lim.Products))
 	}
 	for _, bad := range []string{"?from=yesterday", "?from=2026-11-05&to=2026-11-01", "?from=2024-01-01&to=2026-11-01", "?limit=0", "?limit=101", "?product_id=x"} {
@@ -532,7 +532,7 @@ func TestAnalytics(t *testing.T) {
 	}
 	// product names are best effort: a catalog outage leaves them blank, the numbers stay
 	h.cat.getErr = errors.New("down")
-	blank := jsonOf[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics", nil), 200)
+	blank := testkit.StatusJSON[try.Analytics](t, h.api(t, "viewer", "GET", "/analytics", nil), 200)
 	if blank.Totals.Views != 4 || blank.Products[0].Name != "" {
 		t.Fatalf("catalog outage = %+v", blank.Products[0])
 	}
@@ -541,7 +541,7 @@ func TestAnalytics(t *testing.T) {
 func TestSessionList(t *testing.T) {
 	h := setup(t)
 	c := h.crm.add("Rahim", "+8801812345678")
-	la := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID}), 201)
+	la := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID}), 201)
 	lb := h.shareLink(t, h.jacket.ID, nil)
 	s1 := h.visit(t, la.Token, map[string]any{"type": "view"}, uaIPhone)
 	h.advance(time.Minute)
@@ -552,7 +552,7 @@ func TestSessionList(t *testing.T) {
 	h.env.Drain(t)
 
 	list := func(q string) []try.Session {
-		return jsonOf[httpx.Page[try.Session]](t, h.api(t, "viewer", "GET", "/sessions"+q, nil), 200).Data
+		return testkit.StatusJSON[httpx.Page[try.Session]](t, h.api(t, "viewer", "GET", "/sessions"+q, nil), 200).Data
 	}
 	all := list("")
 	if len(all) != 2 || all[0].LinkID != lb.ID {

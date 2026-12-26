@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { Eye, EyeOff, Info, LockKeyhole, TriangleAlert } from 'lucide-react'
 import { ProblemError, describeError, identity, needsSecondStep, suspendedSignIn, type AuthResult, type SuspendedSignIn } from '@owletly/sdk'
 import { useAuthStore, useOwletlyClient, useSession, useOwletlyMutation } from '@owletly/sdk/react'
-import { AuthLayout, Button, Field, IconButton, Input, NewPasswordForm, OwlMark, TwoStepCodeForm } from '@owletly/ui'
+import { AuthLayout, Button, Field, IconButton, Input, NewPasswordForm, OwlMark, TextField, TwoStepCodeForm } from '@owletly/ui'
 import { ALPHA, SUPPORT_EMAIL, testerAgreementUrl } from '../app/alpha'
 import { takeSignOutReason } from '../app/signout'
 import { SuspendedWorkspacePanel } from '../shell/SuspendedWorkspace'
@@ -23,9 +23,9 @@ function safeFrom(state: unknown): string {
 
 /**
  * What a sign-in problem means for the person (A-14: the alpha admits only allow-listed testers; two-step login;
- * rate limits). Exported for the tests.
+ * rate limits).
  */
-export function signInMessage(err: unknown): ReactNode {
+function signInMessage(err: unknown): ReactNode {
   if (!(err instanceof ProblemError)) return err ? describeError(err) : null
   if (err.code === 'access_not_allowlisted') return null // the invite-only panel says it
   if (err.code === 'email_unverified') return null // the verify page says it (beta E1)
@@ -242,18 +242,7 @@ export function LoginPage() {
           </div>
 
           <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-4" noValidate>
-            <Field label="Work email" required>
-              <Input
-                type="email"
-                size="lg"
-                autoComplete="username"
-                inputMode="email"
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-              />
-            </Field>
+            <TextField label="Work email" required type="email" size="lg" autoComplete="username" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
             <Field label="Password" required>
               <Input
                 type={reveal ? 'text' : 'password'}
@@ -347,7 +336,7 @@ function NewPassword({ currentPassword, session, onDone }: { currentPassword: st
 }
 
 /** A refused new password: the server's own words under the field when it is about the password. */
-export function passwordProblem(err: unknown): { message: string; field?: boolean } {
+function passwordProblem(err: unknown): { message: string; field?: boolean } {
   const f = err instanceof ProblemError ? err.errors.find((e) => e.field === 'new_password') : undefined
   if (f) return { message: f.message, field: true }
   return { message: String(signInMessage(err) ?? 'Could not save the password.') }

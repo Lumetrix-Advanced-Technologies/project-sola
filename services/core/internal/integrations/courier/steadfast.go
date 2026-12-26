@@ -5,6 +5,7 @@ package courier
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,7 +29,7 @@ type steadfast struct {
 }
 
 func init() {
-	Register("steadfast", func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register("steadfast", func(cfg ikit.Config) (Provider, error) {
 		key, err := cfg.Cred("api_key")
 		if err != nil {
 			return nil, err
@@ -37,11 +38,8 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
-		return &steadfast{cfg: cfg, base: baseURL(cfg, "https://portal.packzy.com/api/v1"), key: key, secret: secret, clk: clk}, nil
+		clk := cfg.ClockOrReal()
+		return &steadfast{cfg: cfg, base: cfg.BaseOr("https://portal.packzy.com/api/v1"), key: key, secret: secret, clk: clk}, nil
 	})
 }
 
@@ -95,6 +93,28 @@ func (s *steadfast) CreateParcel(ctx context.Context, req ParcelRequest) (Parcel
 	return Parcel{Provider: "steadfast", MerchantRef: req.MerchantRef, TrackingID: out.Consignment.TrackingCode,
 		ConsignmentID: idString(out.Consignment.ConsignmentID), Status: orStatus(steadfastStatus(out.Consignment.Status), StatusPending),
 		Currency: "BDT", CreatedAt: parseTime(out.Consignment.CreatedAt, now)}, nil
+}
+
+// FindParcel implements ParcelFinder with GET /status_by_invoice/{invoice}: Steadfast answers the delivery status of
+// the parcel booked under the invoice (the merchant ref), not its tracking code, so the parcel found has TrackingID "".
+// An unknown invoice is a 404 (BUG-1565).
+func (s *steadfast) FindParcel(ctx context.Context, req ParcelRequest) (Parcel, error) {
+	var out struct {
+		Status         int    `json:"status"`
+		DeliveryStatus string `json:"delivery_status"`
+	}
+	err := call(ctx, s.cfg.HTTP, "steadfast", http.MethodGet, s.base+"/status_by_invoice/"+url.PathEscape(req.MerchantRef), s.hdr(), nil, &out)
+	if apperr.IsNotFound(err) || err == nil && out.Status == http.StatusNotFound {
+		return Parcel{}, ErrNoParcel
+	}
+	if err != nil {
+		return Parcel{}, err
+	}
+	if out.Status != http.StatusOK {
+		return Parcel{}, ikit.Unavailable("steadfast", fmt.Errorf("status_by_invoice answered status %d", out.Status))
+	}
+	return Parcel{Provider: "steadfast", MerchantRef: req.MerchantRef, Status: orStatus(steadfastStatus(out.DeliveryStatus), StatusPending),
+		Currency: "BDT"}, nil
 }
 
 func (s *steadfast) Track(ctx context.Context, trackingID string) (Tracking, error) {
@@ -166,7 +186,7 @@ func (s *steadfast) ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate
 		ref = idString(in.ConsignmentID)
 	}
 	return StatusUpdate{TrackingID: ref, MerchantRef: in.Invoice, Status: steadfastStatus(in.Status),
-		At: parseTime(in.UpdatedAt, s.clk.Now()), CODCollectedMinor: minorOf(in.CODAmount)}, nil
+		At: parseTime(in.UpdatedAt, s.clk.Now()), CODCollectedMinor: ikit.TakaMinor(in.CODAmount)}, nil
 }
 
 func orDash(s string) string {

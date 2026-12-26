@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/deid"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -300,19 +301,9 @@ func (s *service) collectTraining(ctx context.Context, m *TrainingManifest, pepp
 	if policy, err := ports.Get[contracts.TrainingPolicy](s.d.Ports); err == nil && len(sources) > 0 {
 		var active []uuid.UUID
 		if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `SELECT id FROM platform.tenants WHERE status = 'active' ORDER BY id`)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				if err := rows.Scan(&id); err != nil {
-					return err
-				}
-				active = append(active, id)
-			}
-			return rows.Err()
+			var err error
+			active, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT id FROM platform.tenants WHERE status = 'active' ORDER BY id`)
+			return err
 		}); err != nil {
 			return nil, nil, err
 		}

@@ -1,0 +1,88 @@
+# TestWhopOAuthPKCEAndRotation: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /api/v1/accounts?first=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/accounts?first=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/accounts?first=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/accounts?first=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> GET /api/v1/accounts?first=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Api-Version-Date: 2026-12-04-1
+>   Authorization: Bearer whop-access-1
+>   User-Agent: Go-http-client/1.1
+> POST /oauth/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 114
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [114 bytes] {"client_id":"app_owletlyTest","code":"c","code_verifier":"v","grant_type":"authorization_code","redirect_uri":""}
+> POST /oauth/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 127
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [127 bytes] {"client_id":"app_owletlyTest","company_id":"biz_DhakaThreads01","grant_type":"refresh_token","refresh_token":"whop-refresh-1"}
+> POST /oauth/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 127
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [127 bytes] {"client_id":"app_owletlyTest","company_id":"biz_DhakaThreads01","grant_type":"refresh_token","refresh_token":"whop-refresh-1"}
+> POST /oauth/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 127
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [127 bytes] {"client_id":"app_owletlyTest","company_id":"biz_DhakaThreads01","grant_type":"refresh_token","refresh_token":"whop-refresh-1"}
+> POST /oauth/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 154
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [154 bytes] {"client_id":"app_owletlyTest","code":"code-1","code_verifier":"verifier-1","grant_type":"authorization_code","redirect_uri":"https://app.owletly.com/cb"}
+> POST /oauth/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 154
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [154 bytes] {"client_id":"app_owletlyTest","code":"code-1","code_verifier":"verifier-1","grant_type":"authorization_code","redirect_uri":"https://app.owletly.com/cb"}
+> POST /oauth/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 154
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [154 bytes] {"client_id":"app_owletlyTest","code":"code-1","code_verifier":"verifier-1","grant_type":"authorization_code","redirect_uri":"https://app.owletly.com/cb"}
+> POST /oauth/token
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 154
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [154 bytes] {"client_id":"app_owletlyTest","code":"code-1","code_verifier":"verifier-1","grant_type":"authorization_code","redirect_uri":"https://app.owletly.com/cb"}

@@ -218,13 +218,9 @@ func (a *App) addProbes() {
 // SchemaAhead lists the applied migrations this binary does not embed (migrate.Unknown): non-empty when a newer
 // release has migrated the database (BUG-0657).
 func (a *App) SchemaAhead(ctx context.Context) ([]string, error) {
-	var out []string
-	err := a.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		out, err = migrate.Unknown(ctx, tx, migrate.Sources(a.Registry.Modules()))
-		return err
+	return db.PlatformRead(ctx, a.DB, func(tx pgx.Tx) ([]string, error) {
+		return migrate.Unknown(ctx, tx, migrate.Sources(a.Registry.Modules()))
 	})
-	return out, err
 }
 
 func errSchemaAhead(ahead []string) error {

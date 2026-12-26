@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Archive, CalendarClock, Pencil, Plus, Trophy } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { crm, crmKeys, type Contact, type Deal, type Pipeline, type Stage } from '@owletly/sdk/modules/crm'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, ConfirmDialog, DateTime, Dialog, Drawer, Field, Input, KeyValue, Money, Select, Skeleton, Textarea, cn, useToast } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, DateTime, Drawer, Field, FormDialog, Input, KeyValue, Money, Select, SelectField, Skeleton, TextField, TextareaField, cn, useToast } from '@owletly/ui'
 import { ContactPicker } from '../shared/ContactPicker'
 import { formatPhone, minorToTaka, shortDay, takaToMinor } from '../shared/format'
 import { NO_PERMISSION, PERM, usePermissions, useTeam, useUserName } from '../shared/permissions'
@@ -13,7 +13,7 @@ import { Bn } from '../shared/ui'
 import { useWorkspaceZone, zonePlace } from '../../../lib/zone'
 import { ACTIVITY_TYPE, ActivityDialog } from './ActivityDialog'
 
-export const LOST_REASONS = ['Price too high', 'Went with another supplier', 'No reply', 'Timeline did not work', 'Out of stock']
+const LOST_REASONS = ['Price too high', 'Went with another supplier', 'No reply', 'Timeline did not work', 'Out of stock']
 
 export function usePipelines() {
   return useOwletlyQuery(crmKeys.pipelines(), (c, { signal }) => crm.listPipelines(c, undefined, { signal }), { staleTime: 5 * 60_000 })
@@ -27,7 +27,7 @@ export function DealStatusBadge({ deal }: { deal: Pick<Deal, 'status' | 'is_stal
 }
 
 /** After any deal write: refresh the boards, lists, the deal and the contact's timeline. */
-export function useDealWritten() {
+function useDealWritten() {
   const qc = useQueryClient()
   return (d: Deal) => {
     qc.setQueryData(crmKeys.deal(d.id), d)
@@ -105,129 +105,98 @@ function DealBody({ onClose, deal, contact, pipelineId, stageId, onSaved }: { on
   )
 
   const valid = Boolean(title.trim() && chosen && valueMinor !== null)
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (valid) save.mutate()
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       size="md"
       onClose={() => !save.isPending && onClose()}
       title={deal ? 'Edit deal' : 'New deal'}
       description={deal ? undefined : 'Wholesale orders, corporate gifts, bulk pre-orders: anything that takes more than one conversation.'}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="deal-form" variant="primary" loading={save.isPending} disabled={!valid}>
-            {deal ? 'Save deal' : 'Add deal'}
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel={deal ? 'Save deal' : 'Add deal'}
+      pending={save.isPending}
+      submitDisabled={!valid}
+      onSubmit={submit}
     >
-      <form id="deal-form" onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Contact" required error={fieldError(save.error, 'contact_id')}>
-          {deal && picked === undefined && !contact && linked.isPending ? (
-            <Skeleton className="h-12" />
-          ) : (
-            <ContactPicker value={chosen} onChange={setPicked} placeholder="Company or person, by name or phone" />
-          )}
+      <Field label="Contact" required error={fieldError(save.error, 'contact_id')}>
+        {deal && picked === undefined && !contact && linked.isPending ? (
+          <Skeleton className="h-12" />
+        ) : (
+          <ContactPicker value={chosen} onChange={setPicked} placeholder="Company or person, by name or phone" />
+        )}
+      </Field>
+      <TextField label="Title" required error={fieldError(save.error, 'title')} value={title} onChange={(e) => setTitle(e.target.value)} lang="bn" placeholder="200 Eid panjabis for Aarong Traders" maxLength={200} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Value (৳)" error={fieldError(save.error, 'value_minor') ?? (valueMinor === null ? 'Enter an amount in taka' : undefined)}>
+          <Input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="1,80,000" />
         </Field>
-        <Field label="Title" required error={fieldError(save.error, 'title')}>
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} lang="bn" placeholder="200 Eid panjabis for Aarong Traders" maxLength={200} />
+        <TextField label="Expected close" help={`${place} date`} error={fieldError(save.error, 'expected_close')} type="date" value={close} onChange={(e) => setClose(e.target.value)} />
+        {!deal ? (
+          <>
+            <SelectField
+              label="Pipeline"
+              value={effectivePid}
+              onChange={(e) => {
+                setPid(e.target.value)
+                setSid('')
+              }}
+              options={(pipelines.data?.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+            />
+            <SelectField label="Stage" value={sid || openStages[0]?.id || ''} onChange={(e) => setSid(e.target.value)} options={openStages.map((s) => ({ value: s.id, label: `${s.name} (${s.probability}%)` }))} />
+          </>
+        ) : null}
+        <Field label="Owner">
+          <Select value={owner} onChange={(e) => setOwner(e.target.value)} options={[{ value: '', label: 'Nobody (team)' }, ...(team.data ?? []).map((u) => ({ value: u.id, label: u.id === me ? `${u.name} (me)` : u.name }))]} />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Value (৳)" error={fieldError(save.error, 'value_minor') ?? (valueMinor === null ? 'Enter an amount in taka' : undefined)}>
-            <Input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="1,80,000" />
-          </Field>
-          <Field label="Expected close" help={`${place} date`} error={fieldError(save.error, 'expected_close')}>
-            <Input type="date" value={close} onChange={(e) => setClose(e.target.value)} />
-          </Field>
-          {!deal ? (
-            <>
-              <Field label="Pipeline">
-                <Select
-                  value={effectivePid}
-                  onChange={(e) => {
-                    setPid(e.target.value)
-                    setSid('')
-                  }}
-                  options={(pipelines.data?.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
-                />
-              </Field>
-              <Field label="Stage">
-                <Select value={sid || openStages[0]?.id || ''} onChange={(e) => setSid(e.target.value)} options={openStages.map((s) => ({ value: s.id, label: `${s.name} (${s.probability}%)` }))} />
-              </Field>
-            </>
-          ) : null}
-          <Field label="Owner">
-            <Select value={owner} onChange={(e) => setOwner(e.target.value)} options={[{ value: '', label: 'Nobody (team)' }, ...(team.data ?? []).map((u) => ({ value: u.id, label: u.id === me ? `${u.name} (me)` : u.name }))]} />
-          </Field>
-        </div>
-        <Field label="Notes">
-          <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} lang="bn" />
-        </Field>
-        {save.error ? <ProblemNotice error={save.error} compact /> : null}
-      </form>
-    </Dialog>
+      </div>
+      <TextareaField label="Notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} lang="bn" />
+      {save.error ? <ProblemNotice error={save.error} compact /> : null}
+    </FormDialog>
   )
 }
 
 // ───────────────────────── move with a reason ─────────────────────────
 
 /** Asks why a deal was lost (required when the require_lost_reason setting is on; always offered). */
-export function LostReasonDialog({ deal, stage, onClose, onConfirm, pending, error }: { deal: Deal | null; stage: Stage | null; onClose: () => void; onConfirm: (reason: string) => void; pending: boolean; error: unknown }) {
+function LostReasonDialog({ deal, stage, onClose, onConfirm, pending, error }: { deal: Deal | null; stage: Stage | null; onClose: () => void; onConfirm: (reason: string) => void; pending: boolean; error: unknown }) {
   const [preset, setPreset] = useState(LOST_REASONS[0]!)
   const [text, setText] = useState('')
   if (!deal || !stage) return null
   const reason = preset === 'other' ? text.trim() : preset
   return (
-    <Dialog
-      open
+    <FormDialog
       size="sm"
       onClose={() => !pending && onClose()}
       title={`Mark “${deal.title}” as lost`}
       description={`It moves to ${stage.name}. You can reopen it later by moving it back.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={pending}>
-            Keep it open
-          </Button>
-          <Button type="submit" form="lost-form" variant="danger" loading={pending} disabled={!reason}>
-            Mark as lost
-          </Button>
-        </>
-      }
+      tone="danger"
+      cancelLabel="Keep it open"
+      onCancel={onClose}
+      submitLabel="Mark as lost"
+      pending={pending}
+      submitDisabled={!reason}
+      onSubmit={() => {
+        if (reason) onConfirm(reason)
+      }}
     >
-      <form
-        id="lost-form"
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (reason) onConfirm(reason)
-        }}
-      >
-        <Field label="Why was it lost?">
-          <Select value={preset} onChange={(e) => setPreset(e.target.value)}>
-            {LOST_REASONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-            <option value="other">Something else</option>
-          </Select>
-        </Field>
-        {preset === 'other' ? (
-          <Field label="In your words" required>
-            <Input value={text} onChange={(e) => setText(e.target.value)} autoFocus />
-          </Field>
-        ) : null}
-        {error ? <ProblemNotice error={error} compact /> : null}
-      </form>
-    </Dialog>
+      <Field label="Why was it lost?">
+        <Select value={preset} onChange={(e) => setPreset(e.target.value)}>
+          {LOST_REASONS.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+          <option value="other">Something else</option>
+        </Select>
+      </Field>
+      {preset === 'other' ? (
+        <TextField label="In your words" required value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+      ) : null}
+      {error ? <ProblemNotice error={error} compact /> : null}
+    </FormDialog>
   )
 }
 

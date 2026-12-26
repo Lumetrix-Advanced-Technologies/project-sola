@@ -2,11 +2,11 @@ package notify
 
 import (
 	"context"
-	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 )
@@ -107,7 +107,7 @@ func (s *service) consoleURL(cfg Settings) string {
 	if u := strings.TrimRight(cfg.ConsoleURL, "/"); u != "" {
 		return u
 	}
-	return deriveHost(s.d.Config.PublicBaseURL, "app", "http://localhost:5173")
+	return config.DeriveHost(s.d.Config.PublicBaseURL, "app", "http://localhost:5173")
 }
 
 // opsURL is the ops console's origin.
@@ -115,27 +115,5 @@ func (s *service) opsURL(cfg Settings) string {
 	if u := strings.TrimRight(cfg.OpsURL, "/"); u != "" {
 		return u
 	}
-	return deriveHost(s.d.Config.PublicBaseURL, "ops", "http://localhost:5174")
-}
-
-// deriveHost swaps the first label of base's host ("pay") for label; local or unparsable bases give fallback.
-func deriveHost(base, label, fallback string) string {
-	u, err := url.Parse(base)
-	if err != nil || u.Host == "" {
-		return fallback
-	}
-	host := u.Hostname()
-	if host == "localhost" || host == "127.0.0.1" || !strings.Contains(host, ".") {
-		return fallback
-	}
-	parts := strings.SplitN(host, ".", 2)
-	if parts[0] == "pay" || parts[0] == "api" || parts[0] == "app" || parts[0] == "ops" {
-		host = label + "." + parts[1]
-	} else {
-		host = label + "." + host
-	}
-	if p := u.Port(); p != "" {
-		host += ":" + p
-	}
-	return u.Scheme + "://" + host
+	return config.DeriveHost(s.d.Config.PublicBaseURL, "ops", "http://localhost:5174")
 }

@@ -10,15 +10,15 @@ import { KIND } from '../lib/labels'
  * (script-src) and the merchant's asset hosts (connect-src / img-src); when it does not, the browser blocks the load
  * and we say so instead of spinning forever.
  */
-export const MODEL_VIEWER_SRC = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@4.4.0/dist/model-viewer.min.js'
+const MODEL_VIEWER_SRC = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@4.4.0/dist/model-viewer.min.js'
 const MODEL_VIEWER_SRI = 'sha384-wjsPzEO+lXOf7d9csIDfAQpPt2OKuUU3m0K9qsdKIuzX4N8czSF6hdh23eAbZa3p'
 
-export type LoadFailure = 'csp' | 'network' | 'timeout'
+type LoadFailure = 'csp' | 'network' | 'timeout'
 
 let loading: Promise<void> | null = null
 
 /** Resolves once `<model-viewer>` is defined; rejects with the reason the script could not run. */
-export function loadModelViewer(timeoutMs = 20_000): Promise<void> {
+function loadModelViewer(timeoutMs = 20_000): Promise<void> {
   if (typeof window === 'undefined') return Promise.reject(new Error('network'))
   if (customElements.get('model-viewer')) return Promise.resolve()
   if (loading) return loading

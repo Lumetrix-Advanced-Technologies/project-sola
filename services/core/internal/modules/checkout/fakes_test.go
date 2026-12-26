@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Fakes embed the port interface and override only what checkout calls, so a provider adding methods
@@ -20,97 +21,36 @@ import (
 
 // --- catalog ------------------------------------------------------------------------------------
 
-type fakeCatalog struct {
-	contracts.Catalog
-	mu       sync.Mutex
-	products map[uuid.UUID]contracts.Product
-	quotes   map[uuid.UUID]contracts.Quote
-	missing  map[uuid.UUID]bool // GetProduct → not found
-}
+type fakeCatalog struct{ *testkit.Catalog }
 
-func newFakeCatalog() *fakeCatalog {
-	return &fakeCatalog{products: map[uuid.UUID]contracts.Product{}, quotes: map[uuid.UUID]contracts.Quote{}, missing: map[uuid.UUID]bool{}}
-}
+func newFakeCatalog() *fakeCatalog { return &fakeCatalog{testkit.NewCatalog()} }
 
 func (c *fakeCatalog) add(sku, name string, priceMinor int64) contracts.Product {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p := contracts.Product{ID: uuid.New(), SKU: sku, Name: name, NameBN: name + " (bn)", Unit: "pcs", BasePrice: money.BDT(priceMinor), Tracked: true, Active: true,
-		Images: []string{"https://cdn.example.test/" + sku + ".jpg"}, Attributes: map[string]string{"size": "M"}, Type: contracts.ProductStockable}
-	c.products[p.ID] = p
-	return p
+	return c.Put(contracts.Product{SKU: sku, Name: name, NameBN: name + " (bn)", Unit: "pcs", BasePrice: money.BDT(priceMinor), Tracked: true, Active: true,
+		Images: []string{"https://cdn.example.test/" + sku + ".jpg"}, Attributes: map[string]string{"size": "M"}, Type: contracts.ProductStockable})
 }
 
 // addTemplate adds a template with variants (stock models variants as products with a ParentID).
 func (c *fakeCatalog) addTemplate(sku, name string, priceMinor int64, sizes ...string) (contracts.Product, []contracts.Product) {
-	tpl := c.add(sku, name, priceMinor)
-	var vs []contracts.Product
-	for _, sz := range sizes {
-		v := c.add(sku+"-"+sz, name+" "+sz, priceMinor)
-		c.mu.Lock()
-		v.ParentID, v.Attributes = &tpl.ID, map[string]string{"size": sz}
-		c.products[v.ID] = v
-		c.mu.Unlock()
-		vs = append(vs, v)
-	}
-	c.mu.Lock()
-	tpl.VariantCount = len(vs)
-	c.products[tpl.ID] = tpl
-	c.mu.Unlock()
-	return tpl, vs
+	return c.AddVariants(c.add(sku, name, priceMinor), func(sku, name string) contracts.Product { return c.add(sku, name, priceMinor) }, sizes...)
 }
 
-func (c *fakeCatalog) setQuote(id uuid.UUID, q contracts.Quote) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	q.ProductID = id
-	c.quotes[id] = q
-}
-
-func (c *fakeCatalog) GetProduct(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.Product, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p, ok := c.products[id]
-	if !ok || c.missing[id] {
-		return contracts.Product{}, contracts.ErrProductNotFound
+// QuotePrice is testkit's, with an explicit quote's list price defaulting to the base price.
+func (c *fakeCatalog) QuotePrice(ctx context.Context, tid uuid.UUID, id uuid.UUID, at time.Time) (contracts.Quote, error) {
+	q, err := c.Catalog.QuotePrice(ctx, tid, id, at)
+	if err == nil && q.ListPrice.Minor == 0 {
+		c.Mu.Lock()
+		q.ListPrice = c.Products[id].BasePrice
+		c.Mu.Unlock()
 	}
-	return p, nil
-}
-
-func (c *fakeCatalog) QuotePrice(_ context.Context, _ uuid.UUID, id uuid.UUID, at time.Time) (contracts.Quote, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	p, ok := c.products[id]
-	if !ok {
-		return contracts.Quote{}, contracts.ErrProductNotFound
-	}
-	if q, ok := c.quotes[id]; ok {
-		if q.ListPrice.Minor == 0 {
-			q.ListPrice = p.BasePrice
-		}
-		q.At = at
-		return q, nil
-	}
-	return contracts.Quote{ProductID: id, Price: p.BasePrice, ListPrice: p.BasePrice, Rule: contracts.RuleBase, Available: true, At: at}, nil
-}
-
-func (c *fakeCatalog) ListVariants(_ context.Context, _ uuid.UUID, id uuid.UUID) ([]contracts.Product, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	var out []contracts.Product
-	for _, p := range c.products {
-		if p.ParentID != nil && *p.ParentID == id {
-			out = append(out, p)
-		}
-	}
-	return out, nil
+	return q, err
 }
 
 func (c *fakeCatalog) SearchProducts(_ context.Context, _ uuid.UUID, _ string, limit int) ([]contracts.Product, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.Mu.Lock()
+	defer c.Mu.Unlock()
 	var out []contracts.Product
-	for _, p := range c.products {
+	for _, p := range c.Products {
 		if p.VariantCount == 0 {
 			out = append(out, p)
 		}

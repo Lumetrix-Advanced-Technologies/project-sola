@@ -13,24 +13,19 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(m))
 	sch, err := jsonschemax.Compile("settings/live", m.Settings.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	// round-trip through JSON like the settings store does
 	b, _ := json.Marshal(m.Settings.Defaults)
 	var defaults map[string]any
 	_ = json.Unmarshal(b, &defaults)
-	if err := sch.Validate(defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
+	must.NoErr(t, sch.Validate(defaults), "defaults do not satisfy the schema")
 	// every schema property has a default (the ops console renders them all)
 	props := m.Settings.Schema["properties"].(map[string]any)
 	for k := range props {
@@ -78,9 +73,7 @@ func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 func TestDefaultTemplatesRender(t *testing.T) {
 	var cfg Settings
 	b, _ := json.Marshal(settingsSpec().Defaults)
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &cfg))
 	for _, kind := range []string{ReplyClaimed, ReplyClaimedNoURL, ReplyDuplicate, ReplyOutOfStock, ReplyPrice, ReplyNeedsVariant, ReplyUnknownCode, "public"} {
 		for _, lang := range []string{"bn", "en"} {
 			if cfg.template(kind, lang) == "" {
@@ -97,9 +90,7 @@ func testSettings(t *testing.T) Settings {
 	t.Helper()
 	var cfg Settings
 	b, _ := json.Marshal(settingsSpec().Defaults)
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &cfg))
 	return cfg
 }
 

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func forbidden(t *testing.T, err error, meta string) {
@@ -51,9 +52,7 @@ func TestBranchScope(t *testing.T) {
 	if s.Unscoped() || !s.Allows(a) || !s.Allows(b) || s.Allows(c) || len(s.IDs()) != 2 {
 		t.Fatalf("scope = %+v", s)
 	}
-	if err := s.Check(a); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.Check(a))
 	forbidden(t, s.Check(c), "branch_id")
 	if ids, err := s.Narrow(nil); err != nil || len(ids) != 2 {
 		t.Fatalf("Narrow(nil) = %v, %v", ids, err)

@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // legacyTax is the tax setting before the founders' answers of 2026-12-07 (BD VAT15, USD prices tax-exclusive), with
@@ -35,8 +36,7 @@ func (h *harness) pinLegacyTaxDefaults() {
 func (h *harness) buyModules(tid uuid.UUID, body map[string]any) ModulesResult {
 	h.t.Helper()
 	rec := h.do("POST", "/v1/billing/subscription/modules", h.token(tid), body)
-	testkit.Status(h.t, rec, 200)
-	res := testkit.JSON[ModulesResult](h.t, rec)
+	res := testkit.StatusJSON[ModulesResult](h.t, rec, 200)
 	if res.NextAction.Type == NextRedirect {
 		h.complete(payment.NameBkash, res.NextAction.URL, payment.OutcomeApprove)
 	}
@@ -53,9 +53,7 @@ func (h *harness) items(tid uuid.UUID) map[string]Item {
 		}
 		return err
 	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return out
 }
 
@@ -64,8 +62,7 @@ func TestBuyModulesOnTheBangladeshRail(t *testing.T) {
 	tid := h.env.Tenant
 	// the quote previews a purchase, tax-inclusive, VAT 5 % (P1-03)
 	rec := h.do("POST", "/v1/billing/quote", h.token(tid), map[string]any{"modules": []string{"closer"}})
-	testkit.Status(t, rec, 200)
-	pq := testkit.JSON[TenantQuoteResult](t, rec)
+	pq := testkit.StatusJSON[TenantQuoteResult](t, rec, 200)
 	if pq.Preview.Kind != ChangePurchase || pq.Quote.TotalMinor != 149_000+99_000+299_000 || pq.Quote.Tax.Code != "VAT5" ||
 		!pq.Quote.Tax.Inclusive || pq.Quote.Country != "BD" {
 		t.Fatalf("quote %+v", pq)
@@ -174,8 +171,7 @@ func TestUnpaidUpgradeAddsNothingAndExpires(t *testing.T) {
 	h.buyModules(tid, map[string]any{"modules": []string{"shield"}})
 	h.env.Clock.Set(h.sub(tid).CurrentPeriodStart.Add(24 * time.Hour))
 	rec := h.do("POST", "/v1/billing/subscription/modules", h.token(tid), map[string]any{"modules": []string{"shield", "pulse"}})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[ModulesResult](t, rec)
+	res := testkit.StatusJSON[ModulesResult](t, rec, 200)
 	if res.Invoice == nil || res.Invoice.Kind != KindUpgrade {
 		t.Fatalf("upgrade invoice %+v", res)
 	}
@@ -209,9 +205,7 @@ func TestFreeModuleSwitchOffAndOwnerOnly(t *testing.T) {
 		t.Fatalf("switch off %+v", res.Change)
 	}
 	mods, err := h.env.Deps.Platform.Tenancy.Modules(h.ctx, tid)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if mods["edu"] {
 		t.Fatal("edu still enabled after the owner switched it off")
 	}
@@ -282,16 +276,13 @@ func TestMigrateLadderPlansAction(t *testing.T) {
 	other := h.tenant("BD", "BDT")
 	h.view(other) // trialing: not paying, the owner chooses
 	out, err := h.mod.RunAction(h.ctx, actionCall(ActionMigrateToModules, nil, `{"dry_run":true}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rep := out.(map[string]any)
 	if rep["counts"].(map[string]int)["would_schedule"] != 1 || h.sub(tid).PendingPlanCode != "" {
 		t.Fatalf("dry run %+v", rep)
 	}
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionMigrateToModules, nil, `{}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionMigrateToModules, nil, `{}`))
+	must.NoErr(t, err)
 	sub := h.sub(tid)
 	items := h.items(tid)
 	if sub.PendingPlanCode != PlanModules || len(items) != 8 || items["live"].Status != ItemScheduled || items["live"].Source != SourceMigration {
@@ -308,9 +299,8 @@ func TestMigrateLadderPlansAction(t *testing.T) {
 func TestPilotIsFreeUntilChargingAndOperatorActions(t *testing.T) {
 	h := newHarness(t)
 	tid := h.env.Tenant
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionEnrolPilot, &tid, `{"modules":["closer","shield"],"reason":"design partner"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionEnrolPilot, &tid, `{"modules":["closer","shield"],"reason":"design partner"}`))
+	must.NoErr(t, err)
 	sub := h.sub(tid)
 	if sub.PilotUntil == nil || sub.PlanCode != PlanModules || sub.AmountMinor != 0 || sub.Status != StatusActive {
 		t.Fatalf("pilot %+v", sub)
@@ -333,9 +323,8 @@ func TestPilotIsFreeUntilChargingAndOperatorActions(t *testing.T) {
 	if inv.AmountMinor != (149_000+479_000)/2 || inv.Kind != KindRenewal {
 		t.Fatalf("pilot renewal at 50 %%: %+v", inv)
 	}
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionEndPilot, &tid, `{"reason":"pilot over"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionEndPilot, &tid, `{"reason":"pilot over"}`))
+	must.NoErr(t, err)
 	if s := h.sub(tid); s.PilotUntil == nil || s.PilotUntil.After(h.env.Clock.Now()) {
 		t.Fatalf("pilot not ended %+v", s.PilotUntil)
 	}
@@ -355,9 +344,8 @@ func TestAlphaPlanAndModularPlanGuards(t *testing.T) {
 	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &tid, `{"plan_code":"modules"}`)); err == nil {
 		t.Fatal("set_plan to modules accepted")
 	}
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &tid, `{"plan_code":"alpha"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &tid, `{"plan_code":"alpha"}`))
+	must.NoErr(t, err)
 	rec = h.do("POST", "/v1/billing/subscription/modules", h.token(tid), map[string]any{"modules": []string{"shield"}})
 	testkit.Status(t, rec, 409)
 	if !strings.Contains(rec.Body.String(), "plan_managed_by_owletly") {
@@ -378,22 +366,19 @@ func TestAlphaPlanAndModularPlanGuards(t *testing.T) {
 func TestPublicCatalogAndQuote(t *testing.T) {
 	h := newHarness(t)
 	rec := h.do("GET", "/public/v1/billing/catalog?country=AU", "", nil)
-	testkit.Status(t, rec, 200)
-	cat := testkit.JSON[CatalogView](t, rec)
+	cat := testkit.StatusJSON[CatalogView](t, rec, 200)
 	if cat.Currency != "AUD" || cat.Country != "AU" || !cat.TaxInclusive || !strings.Contains(cat.TaxLabel, "GST") || len(cat.Bundles) != 3 ||
 		cat.Status != CatalogProposal {
 		t.Fatalf("AU catalogue %+v", cat)
 	}
 	rec = h.do("GET", "/public/v1/billing/quote?modules=closer,shield&country=AU", "", nil)
-	testkit.Status(t, rec, 200)
-	q := testkit.JSON[TaxedQuote](t, rec)
+	q := testkit.StatusJSON[TaxedQuote](t, rec, 200)
 	// base A$29 + social seller A$89, GST 10 % inclusive (1/11 per document)
 	if q.TotalMinor != 11_800 || q.Tax.Code != "GST10" || q.TaxMinor != 1_073 || q.Bundle == nil {
 		t.Fatalf("AU quote %+v", q)
 	}
 	rec = h.do("POST", "/public/v1/billing/quote", "", map[string]any{"modules": []string{"shield"}, "country": "US", "interval": "year"})
-	testkit.Status(t, rec, 200)
-	q = testkit.JSON[TaxedQuote](t, rec)
+	q = testkit.StatusJSON[TaxedQuote](t, rec, 200)
 	if q.Currency != "USD" || q.TaxMinor != 0 || q.Tax.Code != "GST_EXPORT" || q.TotalMinor != (1_900+2_500)*10 || q.MonthlyMinor != 3_667 {
 		t.Fatalf("US yearly quote %+v", q)
 	}

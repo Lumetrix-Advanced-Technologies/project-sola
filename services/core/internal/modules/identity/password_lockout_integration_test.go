@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Beta E6 (security.md §9): wrong passwords count per account in the database. The 10th within 15 minutes locks
@@ -41,12 +42,10 @@ func TestPasswordSignInLocksAfterRepeatedWrongPasswords(t *testing.T) {
 	}
 	state := func() (n int, locked bool) {
 		t.Helper()
-		if err := env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+		must.NoErr(t, env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
 			return tx.QueryRow(context.Background(), `SELECT password_failures, password_locked_until IS NOT NULL AND password_locked_until > $2
 				FROM identity.users WHERE id=$1`, uid, env.Clock.Now()).Scan(&n, &locked)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return n, locked
 	}
 
@@ -129,9 +128,7 @@ func TestPasswordSignInLocksAfterRepeatedWrongPasswords(t *testing.T) {
 		t.Fatalf("before the reset: %d failures, locked %v", n, locked)
 	}
 	out, err := invoke(t, env, "identity.reset_password", map[string]string{"email": email})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if n, locked := state(); n != 0 || locked {
 		t.Fatalf("after the reset: %d failures, locked %v", n, locked)
 	}

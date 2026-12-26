@@ -79,12 +79,9 @@ func (m *Module) deleteShopPolicy(w http.ResponseWriter, r *http.Request) error 
 // putSettings changes the checkout settings a workspace owns (merchantSettingKeys); every other key stays with
 // the operator (403 setting_operator_only). Answers with the effective settings.
 func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var patch map[string]any
-	if err := httpx.Decode(r, &patch); err != nil {
+	tid, err := httpx.TenantAndBody(r, &patch)
+	if err != nil {
 		return err
 	}
 	cfg, err := m.svc.UpdateMerchantSettings(r.Context(), tid, patch)
@@ -286,14 +283,11 @@ func (m *Module) createLink(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) revokeLink(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	l, err := m.svc.RevokeOne(r.Context(), tid, id, strings.TrimSpace(in.Reason))

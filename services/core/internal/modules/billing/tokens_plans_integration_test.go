@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestTokensPlanPeriodsUpgradeTopUpAndAlphaGrant(t *testing.T) {
@@ -41,9 +42,7 @@ func TestTokensPlanPeriodsUpgradeTopUpAndAlphaGrant(t *testing.T) {
 	// an upgrade half way through the period tops up the prorated difference, rounded up; the period is kept
 	h.env.Clock.Set(start.Add(start.AddDate(0, 1, 0).Sub(start) / 2))
 	out, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper_pro"}, "reason": "upgrade"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ch := out.(map[string]any)["changes"].([]TierChange)
 	if len(ch) != 1 || ch[0].From != "keeper" || ch[0].TopUp != 17_250 {
 		t.Fatalf("upgrade %+v", ch)
@@ -53,9 +52,7 @@ func TestTokensPlanPeriodsUpgradeTopUpAndAlphaGrant(t *testing.T) {
 	}
 	// the next period starts with keeper_pro's full allowance
 	h.env.Clock.Set(start.AddDate(0, 1, 0).Add(time.Minute))
-	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil { // idempotent
 		t.Fatal(err)
 	}
@@ -74,9 +71,7 @@ func TestTokensPlanPeriodsUpgradeTopUpAndAlphaGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 	}
 	var alphaTokens int64
 	tiers := map[string]string{}
@@ -85,15 +80,13 @@ func TestTokensPlanPeriodsUpgradeTopUpAndAlphaGrant(t *testing.T) {
 			alphaTokens += b.TokensGranted
 		}
 	}
-	if err := h.env.DB.InTenantReadTx(h.ctx, alpha, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, alpha, func(tx pgx.Tx) error {
 		ts, err := h.s.st.tiers(h.ctx, tx, alpha, false)
 		for _, t := range ts {
 			tiers[t.Product] = t.Tier
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if alphaTokens != 100_000 || tiers["keeper"] != "keeper_pro" || tiers["erp"] != "erp_pro" {
 		t.Fatalf("alpha grant %d tiers %v", alphaTokens, tiers)
 	}
@@ -117,9 +110,7 @@ func TestTokensPlanDowngradeInsideAPeriodGrantsNothing(t *testing.T) {
 	setTiers := func(tier string) []TierChange {
 		t.Helper()
 		out, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{tier}, "reason": "plan change"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return out.(map[string]any)["changes"].([]TierChange)
 	}
 	planTokens := func(periodStart time.Time) (n int64) {
@@ -154,9 +145,7 @@ func TestTokensPlanDowngradeInsideAPeriodGrantsNothing(t *testing.T) {
 	}
 	// the next period starts with the lower plan's allowance
 	h.env.Clock.Set(start.AddDate(0, 1, 0).Add(time.Minute))
-	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 	if got := planTokens(start.AddDate(0, 1, 0)); got != 16_500 {
 		t.Fatalf("the next period is keeper's: %d", got)
 	}
@@ -170,23 +159,18 @@ func TestTokensLapsedPilotStopsPlanGrantsAndResyncDrains(t *testing.T) {
 	h := newHarness(t)
 	tid := h.tenant("BD", "BDT")
 	h.tokenMode(nil, contracts.TokenModeShadow)
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionEnrolPilot, &tid, `{"modules":["closer","shield"],"months":1,"reason":"friendly pilot shop"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.mod.RunAction(h.ctx, actionCall(ActionEnrolPilot, &tid, `{"modules":["closer","shield"],"months":1,"reason":"friendly pilot shop"}`))
+	must.NoErr(t, err)
+	must.NoErr(t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 	tiers := func() map[string]WorkspaceTier {
 		out := map[string]WorkspaceTier{}
-		if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
 			ts, err := h.s.st.tiers(h.ctx, tx, tid, false)
 			for _, t := range ts {
 				out[t.Product] = t
 			}
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return out
 	}
 	k := tiers()["keeper"]
@@ -197,22 +181,17 @@ func TestTokensLapsedPilotStopsPlanGrantsAndResyncDrains(t *testing.T) {
 	candidates := func() []uuid.UUID {
 		t.Helper()
 		resync, _, _, err := h.s.tokenJobTenants(h.ctx, h.env.Clock.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return resync
 	}
 	// a subscription write that changes no tier (here a reason-only pilot re-enrolment) is re-derived once, then drains
 	h.env.Clock.Set(h.env.Clock.Now().Add(time.Hour))
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionEnrolPilot, &tid, `{"months":1,"reason":"pilot extended by a day"}`)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.mod.RunAction(h.ctx, actionCall(ActionEnrolPilot, &tid, `{"months":1,"reason":"pilot extended by a day"}`))
+	must.NoErr(t, err)
 	if !slices.Contains(candidates(), tid) {
 		t.Fatal("a changed subscription is re-derived")
 	}
-	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 	if slices.Contains(candidates(), tid) {
 		t.Fatal("re-derived without a change, the workspace stays in the resync set")
 	}
@@ -222,9 +201,7 @@ func TestTokensLapsedPilotStopsPlanGrantsAndResyncDrains(t *testing.T) {
 	if !slices.Contains(candidates(), tid) {
 		t.Fatal("a lapsed pilot is re-derived")
 	}
-	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 	if k := tiers()["keeper"]; k.Kind == TierPlan {
 		t.Fatalf("the lapsed pilot keeps its plan: %+v", k)
 	}
@@ -247,16 +224,13 @@ func TestTokensPeriodRolledOverWhilePausedIsGrantedOnResume(t *testing.T) {
 	h.tokenMode(nil, contracts.TokenModeShadow)
 	start := h.env.Clock.Now()
 	h.mustCharge(tid, contracts.ActionAIChat, "msg:warm", 1) // every product's tiers derived (the job below changes none)
-	if _, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper"}, "reason": "pilot shop on a plan"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper"}, "reason": "pilot shop on a plan"})
+	must.NoErr(t, err)
 	h.mustCharge(tid, contracts.ActionAIChat, "msg:before", 1) // the workspace is now cached as known
 	h.setFlag(nil, FlagTokensMetering, false)                  // an incident: metering paused
 	next := start.AddDate(0, 1, 0)
 	h.env.Clock.Set(next.Add(time.Minute))
-	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 	h.setFlag(nil, FlagTokensMetering, true)
 	h.mustCharge(tid, contracts.ActionAIChat, "msg:after", 1)
 	var granted int64
@@ -283,9 +257,7 @@ func TestTokensShieldCheckMeteredFromItsEvent(t *testing.T) {
 	assessed := func(order uuid.UUID, decision contracts.Decision, trigger string) {
 		t.Helper()
 		data, _ := json.Marshal(map[string]any{"assessment_id": uuid.New(), "order_id": order, "decision": decision, "trigger": trigger})
-		if err := h.s.onShieldAssessed(h.ctx, events.Event{TenantID: tid, Type: eventShieldAssessed, Data: data}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.s.onShieldAssessed(h.ctx, events.Event{TenantID: tid, Type: eventShieldAssessed, Data: data}))
 	}
 	shieldRows := func() []LedgerEntry { return h.ledgerRows(tid, LedgerConsume, contracts.ActionShieldFullCheck) }
 	// Free start (keeper_free, erp_free): the basic check only, never charged, whatever Shield decided
@@ -299,9 +271,8 @@ func TestTokensShieldCheckMeteredFromItsEvent(t *testing.T) {
 		t.Fatalf("an order on Free start costs no tokens: %+v %+v", rows, h.bal(tid))
 	}
 	// Pay as you go: the full check is sold per order
-	if _, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper_payg"}, "reason": "pay as you go"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper_payg"}, "reason": "pay as you go"})
+	must.NoErr(t, err)
 	approved, routed := uuid.New(), uuid.New()
 	assessed(approved, contracts.DecisionAutoApprove, "order")
 	assessed(routed, contracts.DecisionVoiceConfirm, "order")
@@ -314,9 +285,8 @@ func TestTokensShieldCheckMeteredFromItsEvent(t *testing.T) {
 		t.Fatalf("one routed order is charged once: %+v", rows)
 	}
 	// a plan with full_shield includes it
-	if _, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper"}, "reason": "plan"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper"}, "reason": "plan"})
+	must.NoErr(t, err)
 	assessed(uuid.New(), contracts.DecisionAdvanceFee, "order")
 	if rows := shieldRows(); len(rows) != 1 {
 		t.Fatalf("included with full_shield: %+v", rows)
@@ -335,9 +305,7 @@ func TestTokensLiveSessionMeteredFromItsEvent(t *testing.T) {
 	h.grantTokens(tid, 400)
 	started := func(id uuid.UUID) {
 		data, _ := json.Marshal(map[string]any{"session_id": id, "platform": "facebook"})
-		if err := h.s.onLiveStarted(h.ctx, events.Event{TenantID: tid, Type: eventLiveStarted, Data: data}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.s.onLiveStarted(h.ctx, events.Event{TenantID: tid, Type: eventLiveStarted, Data: data}))
 	}
 	first, second, third := uuid.New(), uuid.New(), uuid.New()
 	started(first)
@@ -369,9 +337,8 @@ func TestTokensLiveSessionMeteredFromItsEvent(t *testing.T) {
 		t.Fatalf("debt repaid: %+v", b)
 	}
 	// the Live plan includes sessions
-	if _, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"live"}, "reason": "plan"}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"live"}, "reason": "plan"})
+	must.NoErr(t, err)
 	consumed := len(h.ledgerRows(tid, LedgerConsume, contracts.ActionLiveSession))
 	started(uuid.New())
 	started(uuid.New())
@@ -386,12 +353,9 @@ func TestTokensLiveSessionMeteredFromItsEvent(t *testing.T) {
 func TestTokensGrantsStartWhenMeteringDoes(t *testing.T) {
 	h := newHarness(t)
 	tid := h.tenant("BD", "BDT")
-	if _, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper"}, "reason": "pilot on a plan"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.s.runTokensGrantJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := h.runAs("op-ana", ActionSetTiers, &tid, map[string]any{"tiers": []string{"keeper"}, "reason": "pilot on a plan"})
+	must.NoErr(t, err)
+	must.NoErr(t, h.s.runTokensGrantJob(h.ctx, jobs.Job{}))
 	if bs := h.bucketsOf(tid); len(bs) != 0 {
 		t.Fatalf("mode off grants nothing: %+v", bs)
 	}
@@ -432,12 +396,7 @@ func TestTokensFailOpenQueuesTheCharge(t *testing.T) {
 	if err != nil || !r.FailOpen || r.Reason != contracts.TokenReasonFailOpen {
 		t.Fatalf("fail open %+v %v", r, err)
 	}
-	var queued int
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(h.ctx, `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2`, JobTokensRetry, tid).Scan(&queued)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	queued := testkit.PlatformScalar[int](t, h.env.DB, `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2`, JobTokensRetry, tid)
 	if queued != 1 {
 		t.Fatalf("queued retries %d", queued)
 	}
@@ -451,14 +410,11 @@ func TestTokensFailOpenQueuesTheCharge(t *testing.T) {
 	}
 	// fixed: the retry job applies the queued charge (once)
 	cur["pricing"] = pricingDefaults()
-	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, cur, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.env.Deps.Settings.Set(h.ctx, nil, ModuleID, cur, "test")
+	must.NoErr(t, err)
 	payload, _ := json.Marshal(retryPayload{Op: "charge", Action: contracts.ActionAIChat, ActionID: "msg:x"})
 	for i := 0; i < 2; i++ {
-		if err := h.s.runTokensRetry(h.ctx, jobs.Job{TenantID: &tid, Payload: payload}); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, h.s.runTokensRetry(h.ctx, jobs.Job{TenantID: &tid, Payload: payload}))
 	}
 	if rows := h.ledgerRows(tid, LedgerConsume, ""); len(rows) != 2 {
 		t.Fatalf("the queued charge applied once: %+v", rows)
@@ -474,9 +430,7 @@ func TestTokensLowAndEmptyNotices(t *testing.T) {
 		t.Fatalf("low notices %d", n)
 	}
 	h.mustCharge(tid, contracts.ActionAIChat, "b", 1)
-	if err := h.s.runTokensLowJob(h.ctx, jobs.Job{}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.s.runTokensLowJob(h.ctx, jobs.Job{}))
 	if n := len(h.notices(tid, "tokens_low")); n != 1 {
 		t.Fatalf("one low notice per level and newest bucket: %d", n)
 	}
@@ -493,21 +447,18 @@ func TestTokensQuotesAndCatalogueShowTiers(t *testing.T) {
 	h := newHarness(t)
 	tid := h.tenant("BD", "BDT")
 	rec := h.do("POST", "/v1/billing/quote", h.token(tid, rbac.Accountant), map[string]any{"tiers": []string{"keeper", "erp", "connect"}})
-	testkit.Status(t, rec, 200)
-	q := testkit.JSON[TenantQuoteResult](t, rec)
+	q := testkit.StatusJSON[TenantQuoteResult](t, rec, 200)
 	if q.Quote.Tiers == nil || q.Quote.Bundle == nil || q.Quote.Bundle.Code != "business" || q.Quote.TotalMinor != 299_000 ||
 		q.Quote.TaxMinor <= 0 || q.Quote.Tiers.TokensPerPeriod != 20_500 || !q.Quote.Tiers.Purchasable {
 		t.Fatalf("tier quote %+v", q.Quote)
 	}
 	rec = h.do("GET", "/public/v1/billing/quote?country=AU&tiers=keeper_pro", "", nil)
-	testkit.Status(t, rec, 200)
-	pq := testkit.JSON[TaxedQuote](t, rec)
+	pq := testkit.StatusJSON[TaxedQuote](t, rec, 200)
 	if pq.Currency != "AUD" || pq.TotalMinor != 25_900 || pq.Tiers == nil || pq.Tiers.Seats != 5 {
 		t.Fatalf("public tier quote %+v", pq)
 	}
 	rec = h.do("GET", "/public/v1/billing/catalog?country=BD", "", nil)
-	testkit.Status(t, rec, 200)
-	cv := testkit.JSON[CatalogView](t, rec)
+	cv := testkit.StatusJSON[CatalogView](t, rec, 200)
 	if cv.PricingStatus != CatalogApproved || len(cv.Products) != 7 || len(cv.Packs) != 6 || len(cv.Actions) == 0 || cv.Token == nil ||
 		cv.Token.ListPricePer1000 != 10_000 || len(cv.Modules) == 0 {
 		t.Fatalf("public catalogue %+v", cv)

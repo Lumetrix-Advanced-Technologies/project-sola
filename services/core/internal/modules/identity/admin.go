@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -146,24 +147,13 @@ func (s *service) CreatePlatformAdmin(ctx context.Context, in AdminInput) (Admin
 
 // ListPlatformAdmins returns every platform operator (enabled first, oldest first).
 func (s *service) ListPlatformAdmins(ctx context.Context) ([]AdminView, error) {
-	out := []AdminView{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, email::text, name, totp_enabled_at IS NOT NULL, disabled_at IS NOT NULL, created_at, last_login_at
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]AdminView, error) {
+		return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (a AdminView, err error) {
+			err = row.Scan(&a.UserID, &a.Email, &a.Name, &a.TwoStepEnabled, &a.Disabled, &a.CreatedAt, &a.LastLoginAt)
+			return a, err
+		}, `SELECT id, email::text, name, totp_enabled_at IS NOT NULL, disabled_at IS NOT NULL, created_at, last_login_at
 			FROM identity.users WHERE is_platform_admin ORDER BY disabled_at IS NOT NULL, created_at, id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var a AdminView
-			if err := rows.Scan(&a.UserID, &a.Email, &a.Name, &a.TwoStepEnabled, &a.Disabled, &a.CreatedAt, &a.LastLoginAt); err != nil {
-				return err
-			}
-			out = append(out, a)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // ResetTwoStep clears a person's two-step login (an operator's action after a lost phone): they sign in with their

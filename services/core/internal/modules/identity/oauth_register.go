@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -277,11 +278,8 @@ func (s *service) client(ctx context.Context, id string) (oauthClient, error) {
 	if id == "" || len(id) > 512 {
 		return oauthClient{}, errUnknownClient
 	}
-	var c oauthClient
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		c, err = scanClient(tx.QueryRow(ctx, `SELECT `+clientCols+` FROM identity.oauth_clients WHERE client_id=$1`, id))
-		return err
+	c, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) (oauthClient, error) {
+		return scanClient(tx.QueryRow(ctx, `SELECT `+clientCols+` FROM identity.oauth_clients WHERE client_id=$1`, id))
 	})
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

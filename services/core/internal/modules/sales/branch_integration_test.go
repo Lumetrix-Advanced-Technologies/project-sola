@@ -128,8 +128,7 @@ func TestOrdersCarryTheirBranch(t *testing.T) {
 
 	// the filter
 	rec = h.do(t, "GET", "/orders?branch_id="+ctg.ID.String(), "sales", nil)
-	testkit.Status(t, rec, 200)
-	page := testkit.JSON[struct{ Data []sales.Order }](t, rec)
+	page := testkit.StatusJSON[struct{ Data []sales.Order }](t, rec, 200)
 	if len(page.Data) != 2 {
 		t.Fatalf("CTG orders = %d, want 2", len(page.Data))
 	}
@@ -139,8 +138,7 @@ func TestOrdersCarryTheirBranch(t *testing.T) {
 		}
 	}
 	rec = h.do(t, "GET", "/orders?branch_id="+def.String(), "sales", nil)
-	testkit.Status(t, rec, 200)
-	if n := len(testkit.JSON[struct{ Data []sales.Order }](t, rec).Data); n != 2 {
+	if n := len(testkit.StatusJSON[struct{ Data []sales.Order }](t, rec, 200).Data); n != 2 {
 		t.Fatalf("default-branch orders = %d, want 2", n)
 	}
 	rec = h.do(t, "GET", "/orders?branch_id=nope", "sales", nil)
@@ -148,8 +146,7 @@ func TestOrdersCarryTheirBranch(t *testing.T) {
 
 	// replacing the lines of a branch order keeps shipping them from the branch
 	rec = h.do(t, "PUT", "/orders/"+o2.ID.String()+"/lines", "sales", map[string]any{"lines": []any{ln(h.panjabi.ID, "1")}, "version": o2.Version})
-	testkit.Status(t, rec, 200)
-	o2b := testkit.JSON[sales.Order](t, rec)
+	o2b := testkit.StatusJSON[sales.Order](t, rec, 200)
 	if o2b.Lines[0].WarehouseID == nil || *o2b.Lines[0].WarehouseID != ctgWH {
 		t.Fatalf("replaced line ships from %v, want %s", o2b.Lines[0].WarehouseID, ctgWH)
 	}

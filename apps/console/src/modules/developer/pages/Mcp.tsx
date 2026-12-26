@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import { Bot, Eye, KeyRound, Lock, PencilLine, Plus } from 'lucide-react'
 import { useOwletlyClient } from '@owletly/sdk/react'
 import type { McpTool, ScopedApiKey } from '@owletly/sdk/modules/developer'
-import { Badge, Button, Card, CardBody, CardHeader, CodeBlock, CopyButton, DateTime, Field, Select, Skeleton, TabList, TabPanel, Tabs, cn } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, CodeBlock, CopyButton, DateTime, Field, SectionCard, Select, Skeleton, TabList, TabPanel, Tabs, cn } from '@owletly/ui'
 import { CreateKeyDialog } from '../components/CreateKeyDialog'
 import { McpConfirmations } from '../components/McpConfirmations'
 import { DeveloperPage } from '../components/DeveloperPage'
@@ -77,40 +77,37 @@ export function Component() {
 
       <McpConfirmations />
 
-      <Card>
-        <CardHeader title="1. Choose the key your assistant uses" description="An assistant key works only on the MCP server, never on the rest of the API." />
-        <CardBody className="flex flex-col gap-3 pt-0">
-          {!access.loading && !access.canReadKeys ? (
-            <p className="text-sm text-fg-muted">Only the owner or an admin can see keys. Ask them for an assistant key.</p>
-          ) : keys.isError ? (
-            <ProblemNotice error={keys.error} title="Keys could not be loaded" onRetry={() => void keys.refetch()} />
-          ) : keys.isPending ? (
-            <Skeleton className="h-9 max-w-sm" />
-          ) : keys.mcp.length === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-line-strong px-4 py-3">
-              <p className="text-sm text-fg-muted">No assistant key yet. Create one with “AI assistant” access; its secret is shown once.</p>
-              <Button variant="primary" icon={<Plus />} disabled={!access.canManageKeys} title={access.canManageKeys ? undefined : NO_PERMISSION} onClick={() => setCreating(true)}>
-                Create an assistant key
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-end gap-3">
-              <Field label="Key" className="min-w-0 flex-1 basis-64 sm:max-w-sm">
-                <Select
-                  value={picked?.id ?? ''}
-                  onChange={(e) => pick(e.target.value)}
-                  placeholder={picked ? undefined : 'Choose a key'}
-                  options={keys.mcp.map((k) => ({ value: k.id, label: `${k.name} (${keyHint(k.prefix)})` }))}
-                />
-              </Field>
-              <Button variant="ghost" icon={<Plus />} disabled={!access.canManageKeys} title={access.canManageKeys ? undefined : NO_PERMISSION} onClick={() => setCreating(true)}>
-                New assistant key
-              </Button>
-            </div>
-          )}
-          {picked ? <KeyFacts k={picked} /> : null}
-        </CardBody>
-      </Card>
+      <SectionCard title="1. Choose the key your assistant uses" description="An assistant key works only on the MCP server, never on the rest of the API." bodyClassName="flex flex-col gap-3 pt-0">
+        {!access.loading && !access.canReadKeys ? (
+          <p className="text-sm text-fg-muted">Only the owner or an admin can see keys. Ask them for an assistant key.</p>
+        ) : keys.isError ? (
+          <ProblemNotice error={keys.error} title="Keys could not be loaded" onRetry={() => void keys.refetch()} />
+        ) : keys.isPending ? (
+          <Skeleton className="h-9 max-w-sm" />
+        ) : keys.mcp.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-line-strong px-4 py-3">
+            <p className="text-sm text-fg-muted">No assistant key yet. Create one with “AI assistant” access; its secret is shown once.</p>
+            <Button variant="primary" icon={<Plus />} disabled={!access.canManageKeys} title={access.canManageKeys ? undefined : NO_PERMISSION} onClick={() => setCreating(true)}>
+              Create an assistant key
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Key" className="min-w-0 flex-1 basis-64 sm:max-w-sm">
+              <Select
+                value={picked?.id ?? ''}
+                onChange={(e) => pick(e.target.value)}
+                placeholder={picked ? undefined : 'Choose a key'}
+                options={keys.mcp.map((k) => ({ value: k.id, label: `${k.name} (${keyHint(k.prefix)})` }))}
+              />
+            </Field>
+            <Button variant="ghost" icon={<Plus />} disabled={!access.canManageKeys} title={access.canManageKeys ? undefined : NO_PERMISSION} onClick={() => setCreating(true)}>
+              New assistant key
+            </Button>
+          </div>
+        )}
+        {picked ? <KeyFacts k={picked} /> : null}
+      </SectionCard>
 
       <Card>
         <CardHeader title="2. Add Owletly to your assistant" description="Keep the key’s secret in the OWLETLY_API_KEY environment variable (or where the setup says), never in a shared file." />

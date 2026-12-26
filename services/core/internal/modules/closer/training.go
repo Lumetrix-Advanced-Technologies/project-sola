@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/deid"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
@@ -91,57 +92,46 @@ func (p trainingPort) TrainingOptIn(ctx context.Context, tenantID uuid.UUID) boo
 	return on
 }
 
-// maxTrainingPage bounds one TrainingRecords call.
-const maxTrainingPage = 1000
-
 // TrainingRecords implements contracts.TrainingSource: the workspace's consented first-party chat messages (the
 // sandbox's), text only, with the customer's name, phone and address as the conversation holds them removed.
 func (p trainingPort) TrainingRecords(ctx context.Context, tenantID uuid.UUID, q contracts.TrainingQuery) ([]contracts.TrainingRecord, error) {
-	if q.Limit <= 0 || q.Limit > maxTrainingPage {
-		q.Limit = maxTrainingPage
-	}
 	if !p.TrainingOptIn(ctx, tenantID) {
 		return nil, nil
 	}
-	var out []contracts.TrainingRecord
-	err := p.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT m.id, m.conversation_id, m.created_at, m.sender, m.direction, m.type, m.body,
+	return db.TenantRead(ctx, p.s.d.DB, tenantID, func(tx pgx.Tx) ([]contracts.TrainingRecord, error) {
+		return db.All(ctx, tx, scanTrainingMessage, `SELECT m.id, m.conversation_id, m.created_at, m.sender, m.direction, m.type, m.body,
 				coalesce(m.language, ''), coalesce(m.intent, ''), m.provenance, m.training_consent, c.customer_name, c.context
 			  FROM closer.messages m
 			  JOIN closer.conversations c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id
 			 WHERE m.training_consent = 'granted' AND m.provenance = 'owletly' AND c.provenance = 'owletly' AND c.sandbox
 			   AND m.type IN ('text', 'buttons') AND m.body <> ''
 			   AND m.created_at >= $1 AND m.created_at < $2 AND (m.created_at, m.id) > ($3, $4)
-			 ORDER BY m.created_at, m.id LIMIT $5`, q.Since, q.Until, q.AfterAt, q.AfterID, q.Limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var (
-				r                                    contracts.TrainingRecord
-				sender, dir, typ, body, lang, intent string
-				name                                 string
-				rawCtx                               []byte
-			)
-			if err := rows.Scan(&r.ID, &r.GroupID, &r.CreatedAt, &sender, &dir, &typ, &body, &lang, &intent, &r.Provenance, &r.Consent,
-				&name, &rawCtx); err != nil {
-				return err
-			}
-			var cc ConvContext
-			_ = json.Unmarshal(rawCtx, &cc)
-			known := []string{name, cc.Name, cc.Phone}
-			if cc.Address != nil {
-				known = append(known, cc.Address.Line1, cc.Address.Line2)
-			}
-			r.Kind = contracts.TrainingKindMessage
-			r.Fields = map[string]any{"sender": sender, "direction": dir, "type": typ, "language": lang, "intent": intent,
-				"text": deid.Text(body, known...)}
-			out = append(out, r)
-		}
-		return rows.Err()
+			 ORDER BY m.created_at, m.id LIMIT $5`, q.Args()...)
 	})
-	return out, err
+}
+
+// scanTrainingMessage scans a training record of a sandbox chat message (TrainingRecords).
+func scanTrainingMessage(row pgx.Row) (contracts.TrainingRecord, error) {
+	var (
+		r                                    contracts.TrainingRecord
+		sender, dir, typ, body, lang, intent string
+		name                                 string
+		rawCtx                               []byte
+	)
+	if err := row.Scan(&r.ID, &r.GroupID, &r.CreatedAt, &sender, &dir, &typ, &body, &lang, &intent, &r.Provenance, &r.Consent,
+		&name, &rawCtx); err != nil {
+		return r, err
+	}
+	var cc ConvContext
+	_ = json.Unmarshal(rawCtx, &cc)
+	known := []string{name, cc.Name, cc.Phone}
+	if cc.Address != nil {
+		known = append(known, cc.Address.Line1, cc.Address.Line2)
+	}
+	r.Kind = contracts.TrainingKindMessage
+	r.Fields = map[string]any{"sender": sender, "direction": dir, "type": typ, "language": lang, "intent": intent,
+		"text": deid.Text(body, known...)}
+	return r, nil
 }
 
 // TrainingConsentView is GET/PUT /v1/closer/training-consent.

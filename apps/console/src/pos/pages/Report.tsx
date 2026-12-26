@@ -4,7 +4,7 @@ import { Printer } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { pos, posKeys } from '@owletly/sdk/modules/pos'
-import { Badge, Button, Dialog, EmptyState, Field, Input, OwlLoader, Select, formatDateTime, formatMoney } from '@owletly/ui'
+import { Badge, Button, EmptyState, Field, FormDialog, OwlLoader, SelectField, TextField, formatDateTime, formatMoney } from '@owletly/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { MoneyInput } from '../../lib/MoneyInput'
 import { parseAmount } from '../../lib/money'
@@ -163,33 +163,24 @@ function CashMovement({ sessionId, currency, onClose }: { sessionId: string; cur
     }
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={onClose}
       title={c.cashInOut}
-      footer={
-        <>
-          <Button onClick={onClose}>{copy.common.cancel}</Button>
-          <Button variant="accent" disabled={!v || !reason.trim()} onClick={() => void save()}>
-            {c.record}
-          </Button>
-        </>
-      }
+      tone="accent"
+      cancelLabel={copy.common.cancel}
+      cancelTone="secondary"
+      form={false}
+      bodyClassName="space-y-3"
+      submitLabel={c.record}
+      submitDisabled={!v || !reason.trim()}
+      onSubmit={() => void save()}
     >
-      <div className="space-y-3">
-        <Field label={c.kind}>
-          <Select value={kind} onChange={(e) => setKind(e.target.value as 'in' | 'out')} options={[{ value: 'out', label: c.paidOutOf }, { value: 'in', label: c.paidInto }]} />
-        </Field>
-        <Field label={c.amount} error={error || undefined}>
-          <MoneyInput currency={currency} value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
-        </Field>
-        <Field label={c.reason} required>
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-        <Field label={c.account} help={c.accountHelp}>
-          <Input value={account} onChange={(e) => setAccount(e.target.value)} inputMode="numeric" placeholder="1110" />
-        </Field>
-      </div>
-    </Dialog>
+      <SelectField label={c.kind} value={kind} onChange={(e) => setKind(e.target.value as 'in' | 'out')} options={[{ value: 'out', label: c.paidOutOf }, { value: 'in', label: c.paidInto }]} />
+      <Field label={c.amount} error={error || undefined}>
+        <MoneyInput currency={currency} value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+      </Field>
+      <TextField label={c.reason} required value={reason} onChange={(e) => setReason(e.target.value)} />
+      <TextField label={c.account} help={c.accountHelp} value={account} onChange={(e) => setAccount(e.target.value)} inputMode="numeric" placeholder="1110" />
+    </FormDialog>
   )
 }

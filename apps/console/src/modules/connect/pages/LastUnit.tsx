@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ArrowLeft, Ban, CheckCheck, PackageX, ShieldHalf } from 'lucide-react'
+import { Ban, CheckCheck, PackageX, ShieldHalf } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type LastUnitDecision } from '@owletly/sdk/modules/connect'
-import { Badge, Button, DateTime, Dialog, EmptyState, Field, Skeleton, TabList, Tabs, Textarea, useToast } from '@owletly/ui'
+import { Badge, Button, DateTime, EmptyState, FormDialog, Skeleton, TabList, Tabs, TextareaField, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useConnectAccess } from '../lib/access'
 import { LAST_UNIT_RULE, LAST_UNIT_STATUS, lastUnitOrders, lastUnitOutcome } from '../lib/decisions'
 import { infoOf } from '../lib/platforms'
@@ -12,6 +12,7 @@ import { problemMessage, ProblemNotice } from '../lib/problem'
 import { productLabel, useCatalog } from '../lib/queries'
 import { ConnectPage, PlatformTile } from '../components/bits'
 import { SafetyBufferDialog } from '../components/SafetyBufferDialog'
+import { BackLink } from '../../../shell/AreaFrame'
 
 type View = 'waiting' | 'all'
 
@@ -38,7 +39,7 @@ export function Component() {
   return (
     <Tabs value={view} onValueChange={(v) => setParams(v === 'all' ? { view: 'all' } : {}, { replace: true })} className="contents">
       <ConnectPage
-        crumbs={<Back />}
+        crumbs={<BackLink to="/apps" look="quiet">Apps & channels</BackLink>}
         actions={
           <Button variant="secondary" icon={<ShieldHalf />} onClick={() => setBuffers(true)}>
             Safety buffers
@@ -94,15 +95,6 @@ export function Component() {
         <SafetyBufferDialog open={buffers} onClose={() => setBuffers(false)} canManage={access.canManage} />
       </ConnectPage>
     </Tabs>
-  )
-}
-
-function Back() {
-  return (
-    <Link to="/apps" className="inline-flex items-center gap-1 text-sm text-fg-subtle outline-none hover:text-fg focus-visible:rounded-xs focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-3.5" aria-hidden="true" />
-      Apps & channels
-    </Link>
   )
 }
 
@@ -186,8 +178,7 @@ function DecideDialog({ d, kind, onClose }: { d: LastUnitDecision; kind: 'cancel
   })
   const noteMissing = kind === 'keep' && touched && !note.trim()
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !m.isPending && onClose()}
       title={kind === 'cancel' ? `Cancel ${orders.loser}?` : 'Keep both orders?'}
       description={
@@ -195,36 +186,30 @@ function DecideDialog({ d, kind, onClose }: { d: LastUnitDecision; kind: 'cancel
           ? `Owletly cancels it on ${ch} and in your order list. ${ch} may count a seller cancellation against your rating.`
           : `${orders.loser} and ${orders.winner ?? 'the order that kept the unit'} both stay. You need a second unit to fulfil both: say how, so your team knows.`
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={m.isPending}>
-            Not now
-          </Button>
-          <Button
-            variant={kind === 'cancel' ? 'danger' : 'primary'}
-            icon={kind === 'cancel' ? <PackageX /> : undefined}
-            loading={m.isPending}
-            onClick={() => {
-              setTouched(true)
-              if (kind === 'keep' && !note.trim()) return
-              m.mutate()
-            }}
-          >
-            {kind === 'cancel' ? `Cancel on ${ch}` : 'Keep both'}
-          </Button>
-        </>
-      }
+      tone={kind === 'cancel' ? 'danger' : 'primary'}
+      cancelLabel="Not now"
+      onCancel={onClose}
+      form={false}
+      bodyClassName="flex flex-col gap-3 pb-2"
+      submitLabel={kind === 'cancel' ? `Cancel on ${ch}` : 'Keep both'}
+      submitIcon={kind === 'cancel' ? <PackageX /> : undefined}
+      pending={m.isPending}
+      onSubmit={() => {
+        setTouched(true)
+        if (kind === 'keep' && !note.trim()) return
+        m.mutate()
+      }}
     >
-      <div className="flex flex-col gap-3 pb-2">
-        <Field
-          label={kind === 'keep' ? 'How both are fulfilled' : 'Note (optional)'}
-          required={kind === 'keep'}
-          error={noteMissing ? 'Say how both orders will be fulfilled, for example “one more unit arrives Tuesday”.' : undefined}
-        >
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={500} />
-        </Field>
-        {m.error && m.error.code !== 'decision_closed' ? <ProblemNotice error={m.error} compact /> : null}
-      </div>
-    </Dialog>
+      <TextareaField
+        label={kind === 'keep' ? 'How both are fulfilled' : 'Note (optional)'}
+        required={kind === 'keep'}
+        error={noteMissing ? 'Say how both orders will be fulfilled, for example “one more unit arrives Tuesday”.' : undefined}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        rows={3}
+        maxLength={500}
+      />
+      {m.error && m.error.code !== 'decision_closed' ? <ProblemNotice error={m.error} compact /> : null}
+    </FormDialog>
   )
 }

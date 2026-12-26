@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowDownLeft, ArrowUpRight, Ban, Link2, Plus, Search, Undo2, X } from 'lucide-react'
 import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
@@ -8,23 +8,25 @@ import {
   Button,
   DataTable,
   DateTime,
-  Dialog,
   Drawer,
   EmptyState,
   Field,
+  FormDialog,
   Input,
   KeyValue,
   Money,
   Select,
+  SelectField,
   Skeleton,
-  Textarea,
+  TextField,
+  TextareaField,
   cn,
   productOf,
   useToast,
   type Column,
 } from '@owletly/ui'
 import { pagingProps } from '@owletly/ui/query'
-import { DateRange } from '../components/controls'
+import { DateRange, FilterCell } from '../components/controls'
 import { BooksPage, DocNumber, GatedButton, Note, SectionTitle } from '../components/ui'
 import { amountToMinor, minorToInput } from '../lib/amounts'
 import { formatBizDate, isDateString, todayDhaka } from '../lib/dates'
@@ -149,10 +151,7 @@ export function Component() {
       }
     >
       <div className="mb-4 flex flex-wrap items-end gap-2">
-        <div className="min-w-[16rem] flex-1 basis-60">
-          <label htmlFor="pay-q" className="mb-1 block text-xs font-medium text-fg-muted">
-            Search
-          </label>
+        <FilterCell id="pay-q" label="Search" className="min-w-[16rem] flex-1 basis-60">
           <Input
             id="pay-q"
             type="search"
@@ -163,11 +162,8 @@ export function Component() {
             autoComplete="off"
             spellCheck={false}
           />
-        </div>
-        <div className="w-full min-[480px]:w-auto">
-          <label htmlFor="pay-method" className="mb-1 block text-xs font-medium text-fg-muted">
-            Method
-          </label>
+        </FilterCell>
+        <FilterCell id="pay-method" label="Method" className="w-full min-[480px]:w-auto">
           <Select
             id="pay-method"
             value={method}
@@ -181,11 +177,8 @@ export function Component() {
               })),
             ]}
           />
-        </div>
-        <div className="w-full min-[480px]:w-auto">
-          <label htmlFor="pay-dir" className="mb-1 block text-xs font-medium text-fg-muted">
-            Direction
-          </label>
+        </FilterCell>
+        <FilterCell id="pay-dir" label="Direction" className="w-full min-[480px]:w-auto">
           <Select
             id="pay-dir"
             value={direction}
@@ -197,7 +190,7 @@ export function Component() {
               { value: 'outbound', label: DIRECTION.outbound },
             ]}
           />
-        </div>
+        </FilterCell>
         <DateRange idPrefix="pay" allowEmpty from={from} to={to} onChange={(f, t) => setParams({ from: f, to: t })} />
         {filtered ? (
           <Button
@@ -421,8 +414,7 @@ function ApplyDialog({ payment: p, onClose }: { payment: Payment; onClose: () =>
   )
   const tooMuch = minor !== null && minor > max
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !apply.isPending && onClose()}
       size="lg"
       title="Apply to an invoice"
@@ -431,76 +423,65 @@ function ApplyDialog({ payment: p, onClose }: { payment: Payment; onClose: () =>
           <Money minor={p.amount_unapplied_minor} currency={p.currency} className="font-medium text-fg" /> of {p.number} is not applied yet.
         </>
       }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={apply.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={() => apply.mutate()} loading={apply.isPending} disabled={!picked || !minor || tooMuch}>
-            Apply payment
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form={false}
+      submitLabel="Apply payment"
+      pending={apply.isPending}
+      submitDisabled={!picked || !minor || tooMuch}
+      onSubmit={() => apply.mutate()}
     >
-      <div className="flex flex-col gap-4">
-        {apply.error ? <ProblemNotice error={apply.error} compact /> : null}
-        <Field label="Find the invoice">
-          <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} leading={<Search />} placeholder="Customer or invoice number" />
-        </Field>
-        {open.isError ? (
-          <ProblemNotice error={open.error} compact />
-        ) : (
-          <ul className="max-h-72 overflow-y-auto rounded-md border border-line" role="listbox" aria-label="Open invoices">
-            {open.isPending ? (
-              <li className="p-3">
-                <Skeleton className="h-4 w-2/3" />
-              </li>
-            ) : open.data?.data.length ? (
-              open.data.data.map((inv) => (
-                <li key={inv.id} role="option" aria-selected={picked?.id === inv.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPicked(inv)
-                      setAmount('')
-                    }}
-                    className={cn(
-                      'flex w-full items-baseline justify-between gap-3 border-b border-line px-3 py-2 text-left text-sm outline-none last:border-0 hover:bg-surface-2 focus-visible:bg-surface-2',
-                      picked?.id === inv.id && 'bg-product-soft',
-                    )}
-                  >
-                    <span className="min-w-0">
-                      <DocNumber value={inv.number} />
-                      <span className="block truncate text-xs text-fg-subtle">
-                        {inv.partner_name}, due {formatBizDate(inv.due_date)}
-                      </span>
+      {apply.error ? <ProblemNotice error={apply.error} compact /> : null}
+      <TextField label="Find the invoice" type="search" value={q} onChange={(e) => setQ(e.target.value)} leading={<Search />} placeholder="Customer or invoice number" />
+      {open.isError ? (
+        <ProblemNotice error={open.error} compact />
+      ) : (
+        <ul className="max-h-72 overflow-y-auto rounded-md border border-line" role="listbox" aria-label="Open invoices">
+          {open.isPending ? (
+            <li className="p-3">
+              <Skeleton className="h-4 w-2/3" />
+            </li>
+          ) : open.data?.data.length ? (
+            open.data.data.map((inv) => (
+              <li key={inv.id} role="option" aria-selected={picked?.id === inv.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPicked(inv)
+                    setAmount('')
+                  }}
+                  className={cn(
+                    'flex w-full items-baseline justify-between gap-3 border-b border-line px-3 py-2 text-left text-sm outline-none last:border-0 hover:bg-surface-2 focus-visible:bg-surface-2',
+                    picked?.id === inv.id && 'bg-product-soft',
+                  )}
+                >
+                  <span className="min-w-0">
+                    <DocNumber value={inv.number} />
+                    <span className="block truncate text-xs text-fg-subtle">
+                      {inv.partner_name}, due {formatBizDate(inv.due_date)}
                     </span>
-                    <Money minor={inv.amount_due_minor} currency={inv.currency} />
-                  </button>
-                </li>
-              ))
-            ) : (
-              <li className="p-3 text-sm text-fg-muted">No open invoices match.</li>
-            )}
-          </ul>
-        )}
-        {picked ? (
-          <Field
-            label="Amount to apply"
-            help={`Up to ${minorToInput(max)}`}
-            error={tooMuch ? 'More than the invoice or the payment allows.' : fieldError(apply.error, 'amount_minor')}
-          >
-            <Input
-              inputMode="decimal"
-              value={amount}
-              placeholder={minorToInput(max)}
-              onChange={(e) => setAmount(e.target.value)}
-              className="text-right tabular-nums"
-            />
-          </Field>
-        ) : null}
-      </div>
-    </Dialog>
+                  </span>
+                  <Money minor={inv.amount_due_minor} currency={inv.currency} />
+                </button>
+              </li>
+            ))
+          ) : (
+            <li className="p-3 text-sm text-fg-muted">No open invoices match.</li>
+          )}
+        </ul>
+      )}
+      {picked ? (
+        <TextField
+          label="Amount to apply"
+          help={`Up to ${minorToInput(max)}`}
+          error={tooMuch ? 'More than the invoice or the payment allows.' : fieldError(apply.error, 'amount_minor')}
+          inputMode="decimal"
+          value={amount}
+          placeholder={minorToInput(max)}
+          onChange={(e) => setAmount(e.target.value)}
+          className="text-right tabular-nums"
+        />
+      ) : null}
+    </FormDialog>
   )
 }
 
@@ -534,35 +515,22 @@ function RefundDialog({ payment: p, onClose }: { payment: Payment; onClose: () =
   )
   const tooMuch = minor !== null && minor > p.amount_unapplied_minor
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !refund.isPending && onClose()}
       title="Refund the unapplied amount"
       description="Records money going back to the customer from the same account. Send the money itself from your bKash, Nagad or bank app."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={refund.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={() => refund.mutate()} loading={refund.isPending} disabled={!minor || tooMuch}>
-            Record refund
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form={false}
+      submitLabel="Record refund"
+      pending={refund.isPending}
+      submitDisabled={!minor || tooMuch}
+      onSubmit={() => refund.mutate()}
     >
-      <div className="flex flex-col gap-4">
-        {refund.error ? <ProblemNotice error={refund.error} compact /> : null}
-        <Field label="Amount" error={tooMuch ? 'More than is unapplied.' : fieldError(refund.error, 'amount_minor')}>
-          <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" />
-        </Field>
-        <Field label="Reference" help="The TrxID of the money you sent back">
-          <Input value={ref} onChange={(e) => setRef(e.target.value)} className="font-mono text-xs" />
-        </Field>
-        <Field label="Reason">
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Order cancelled before dispatch" />
-        </Field>
-      </div>
-    </Dialog>
+      {refund.error ? <ProblemNotice error={refund.error} compact /> : null}
+      <TextField label="Amount" error={tooMuch ? 'More than is unapplied.' : fieldError(refund.error, 'amount_minor')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" />
+      <TextField label="Reference" help="The TrxID of the money you sent back" value={ref} onChange={(e) => setRef(e.target.value)} className="font-mono text-xs" />
+      <TextField label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Order cancelled before dispatch" />
+    </FormDialog>
   )
 }
 
@@ -578,29 +546,22 @@ function CancelPaymentDialog({ payment: p, onClose }: { payment: Payment; onClos
     },
   })
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !cancel.isPending && onClose()}
       title={`Cancel ${p.number}?`}
       description="Its journal entry is reversed and any invoices it paid become due again. Use this for a payment recorded by mistake, not for a refund. This cannot be undone."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={cancel.isPending}>
-            Keep it
-          </Button>
-          <Button variant="danger" onClick={() => cancel.mutate()} loading={cancel.isPending} disabled={!reason.trim()}>
-            Cancel payment
-          </Button>
-        </>
-      }
+      tone="danger"
+      cancelLabel="Keep it"
+      onCancel={onClose}
+      form={false}
+      submitLabel="Cancel payment"
+      pending={cancel.isPending}
+      submitDisabled={!reason.trim()}
+      onSubmit={() => cancel.mutate()}
     >
-      <div className="flex flex-col gap-4">
-        {cancel.error ? <ProblemNotice error={cancel.error} compact /> : null}
-        <Field label="Reason" required>
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Recorded twice" />
-        </Field>
-      </div>
-    </Dialog>
+      {cancel.error ? <ProblemNotice error={cancel.error} compact /> : null}
+      <TextareaField label="Reason" required rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Recorded twice" />
+    </FormDialog>
   )
 }
 
@@ -644,67 +605,49 @@ function RecordPaymentDialog({ onClose, onRecorded }: { onClose: () => void; onR
       },
     },
   )
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (minor && !rec.isPending) rec.mutate()
   }
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !rec.isPending && onClose()}
       title="Record a payment"
       description="For money not tied to one invoice yet. To pay a specific invoice or bill, open it and use Register payment."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={rec.isPending}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="record-form" loading={rec.isPending} disabled={!minor}>
-            Record payment
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      submitLabel="Record payment"
+      pending={rec.isPending}
+      submitDisabled={!minor}
+      onSubmit={submit}
     >
-      <form id="record-form" onSubmit={submit} className="flex flex-col gap-4">
-        {rec.error ? <ProblemNotice error={rec.error} compact /> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Direction">
-            <Select
-              value={direction}
-              onChange={(e) => setDirection(e.target.value as PaymentDirection)}
-              options={[
-                { value: 'inbound', label: 'Money in (customer advance)' },
-                { value: 'outbound', label: 'Money out (to a supplier)' },
-              ]}
-            />
-          </Field>
-          <Field label="Method" error={fieldError(rec.error, 'method')}>
-            <Select
-              value={method}
-              onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-              options={PAYMENT_METHODS.map((m) => ({
-                value: m,
-                label: PAYMENT_METHOD[m],
-              }))}
-            />
-          </Field>
-          <Field label="Amount" required error={amount.trim() && !minor ? 'Enter an amount above zero.' : fieldError(rec.error, 'amount_minor')}>
-            <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" placeholder="1,450" />
-          </Field>
-          <Field label="Date" error={fieldError(rec.error, 'date')}>
-            <Input type="date" value={date} max={todayDhaka()} onChange={(e) => setDate(e.target.value)} />
-          </Field>
-          <Field label={direction === 'inbound' ? 'Customer' : 'Supplier'} error={fieldError(rec.error, 'partner_name')}>
-            <Input value={partner} onChange={(e) => setPartner(e.target.value)} />
-          </Field>
-          <Field label="Reference" help="TrxID or bank reference" error={fieldError(rec.error, 'ref')}>
-            <Input value={ref} onChange={(e) => setRef(e.target.value)} className="font-mono text-xs" spellCheck={false} />
-          </Field>
-        </div>
-        <Field label="Note">
-          <Input value={memo} onChange={(e) => setMemo(e.target.value)} />
+      {rec.error ? <ProblemNotice error={rec.error} compact /> : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <SelectField
+          label="Direction"
+          value={direction}
+          onChange={(e) => setDirection(e.target.value as PaymentDirection)}
+          options={[
+            { value: 'inbound', label: 'Money in (customer advance)' },
+            { value: 'outbound', label: 'Money out (to a supplier)' },
+          ]}
+        />
+        <Field label="Method" error={fieldError(rec.error, 'method')}>
+          <Select
+            value={method}
+            onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+            options={PAYMENT_METHODS.map((m) => ({
+              value: m,
+              label: PAYMENT_METHOD[m],
+            }))}
+          />
         </Field>
-      </form>
-    </Dialog>
+        <Field label="Amount" required error={amount.trim() && !minor ? 'Enter an amount above zero.' : fieldError(rec.error, 'amount_minor')}>
+          <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right tabular-nums" placeholder="1,450" />
+        </Field>
+        <TextField label="Date" error={fieldError(rec.error, 'date')} type="date" value={date} max={todayDhaka()} onChange={(e) => setDate(e.target.value)} />
+        <TextField label={direction === 'inbound' ? 'Customer' : 'Supplier'} error={fieldError(rec.error, 'partner_name')} value={partner} onChange={(e) => setPartner(e.target.value)} />
+        <TextField label="Reference" help="TrxID or bank reference" error={fieldError(rec.error, 'ref')} value={ref} onChange={(e) => setRef(e.target.value)} className="font-mono text-xs" spellCheck={false} />
+      </div>
+      <TextField label="Note" value={memo} onChange={(e) => setMemo(e.target.value)} />
+    </FormDialog>
   )
 }

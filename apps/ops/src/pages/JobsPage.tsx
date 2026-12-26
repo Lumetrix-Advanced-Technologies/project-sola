@@ -4,7 +4,7 @@ import { useOwletlyQuery } from '@owletly/sdk/react'
 import { DataTable, Input, PageContainer, PageHeader, Select, StatTile, type Column } from '@owletly/ui'
 import { JobsTable } from '../components/JobsTable'
 import { ModuleName } from '../components/ModuleName'
-import { ProblemNotice, SectionTitle } from '../components/QueryState'
+import { ProblemNotice, TitledSection } from '../components/QueryState'
 import { RefreshRead } from '../components/RefreshRead'
 import { ScopePicker } from '../components/ScopePicker'
 import { useAuditedPaged } from '../lib/paged'
@@ -84,10 +84,7 @@ export function JobsPage() {
         <StatTile label="Done" value={count(by.done ?? 0)} loading={stats.isPending} className="col-span-2 md:col-span-1" />
       </div>
 
-      <section aria-labelledby="kinds-h" className="mb-8">
-        <SectionTitle id="kinds-h" description="Every registered job kind and what is queued for it. Click one to list its jobs.">
-          By kind
-        </SectionTitle>
+      <TitledSection id="kinds-h" className="mb-8" title="By kind" description="Every registered job kind and what is queued for it. Click one to list its jobs.">
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
           <DataTable
             columns={kindColumns}
@@ -102,22 +99,20 @@ export function JobsPage() {
             caption="Job kinds"
           />
         </div>
-      </section>
+      </TitledSection>
 
-      <section aria-labelledby="list-h">
-        <SectionTitle
-          id="list-h"
-          aside={
-            <>
-              <RefreshRead label="Refresh jobs" onRefresh={list.refresh} refreshing={list.isFetching && !list.isFetchingNextPage} audited={Boolean(tenantId)} />
-              <ScopePicker value={tenantId} onChange={(v) => set('tenant', v)} label="Tenant" />
-              <Select aria-label="Job status" size="sm" value={status} onChange={(e) => set('status', e.target.value || null)} options={[{ value: '', label: 'Any status' }, ...JOB_STATUSES.map((st) => ({ value: st, label: jobStatusLabel(st) }))]} />
-              <Input aria-label="Job kind" size="sm" placeholder="kind, e.g. shield.book_parcel" value={kind} onChange={(e) => set('kind', e.target.value.trim() || null)} className="w-full sm:w-60" />
-            </>
-          }
-        >
-          Jobs
-        </SectionTitle>
+      <TitledSection
+        id="list-h"
+        title="Jobs"
+        aside={
+          <>
+            <RefreshRead label="Refresh jobs" onRefresh={list.refresh} refreshing={list.isFetching && !list.isFetchingNextPage} audited={Boolean(tenantId)} />
+            <ScopePicker value={tenantId} onChange={(v) => set('tenant', v)} label="Tenant" />
+            <Select aria-label="Job status" size="sm" value={status} onChange={(e) => set('status', e.target.value || null)} options={[{ value: '', label: 'Any status' }, ...JOB_STATUSES.map((st) => ({ value: st, label: jobStatusLabel(st) }))]} />
+            <Input aria-label="Job kind" size="sm" placeholder="kind, e.g. shield.book_parcel" value={kind} onChange={(e) => set('kind', e.target.value.trim() || null)} className="w-full sm:w-60" />
+          </>
+        }
+      >
         {tenantId ? <p className="mb-3 text-xs text-fg-subtle">Listing one tenant’s jobs is recorded in its audit log.</p> : null}
         {list.isError ? <ProblemNotice error={list.error} onRetry={() => void list.refetch()} className="mb-3" /> : null}
         <div className="relative overflow-hidden rounded-lg border border-line bg-surface">
@@ -130,7 +125,7 @@ export function JobsPage() {
             empty={status === 'dead' ? 'No dead jobs. Nothing needs a manual retry.' : 'No jobs match these filters.'}
           />
         </div>
-      </section>
+      </TitledSection>
     </PageContainer>
   )
 }

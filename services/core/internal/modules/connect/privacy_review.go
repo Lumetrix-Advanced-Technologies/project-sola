@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
@@ -86,19 +87,12 @@ func (p metaCatalogReviewPort) FlagMetaCatalogUser(ctx context.Context, userHash
 	var out []contracts.ConnectionRef
 	now := s.now()
 	if err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id, connection_id FROM connect.flag_meta_user($1, $2, $3)`, userHash, ref, now)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r contracts.ConnectionRef
-			if err := rows.Scan(&r.TenantID, &r.ConnectionID); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		var err error
+		out, err = db.All(ctx, tx, func(row pgx.Row) (r contracts.ConnectionRef, err error) {
+			err = row.Scan(&r.TenantID, &r.ConnectionID)
+			return r, err
+		}, `SELECT tenant_id, connection_id FROM connect.flag_meta_user($1, $2, $3)`, userHash, ref, now)
+		return err
 	}); err != nil {
 		return nil, err
 	}

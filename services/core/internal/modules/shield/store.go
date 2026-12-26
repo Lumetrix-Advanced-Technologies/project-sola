@@ -141,12 +141,7 @@ func (store) listAssessments(ctx context.Context, tx pgx.Tx, f assessmentFilter)
 	if f.To != nil {
 		add("created_at < $%d", *f.To)
 	}
-	if f.AfterAt != nil {
-		args = append(args, *f.AfterAt, f.AfterID)
-		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, f.Limit)
-	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	q, args = newestFirst(q, args, f.AfterAt, f.AfterID, f.Limit)
 	return db.AllOrEmpty(ctx, tx, scanAssessment, q, args...)
 }
 
@@ -334,12 +329,7 @@ func filteredList(cols, table string, orderID *uuid.UUID, status string, branche
 		args = append(args, status)
 		q += fmt.Sprintf(" AND status = $%d", len(args))
 	}
-	if afterAt != nil {
-		args = append(args, *afterAt, afterID)
-		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, limit)
-	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	q, args = newestFirst(q, args, afterAt, afterID, limit)
 	return q, args
 }
 
@@ -371,11 +361,11 @@ func scanShipment(row pgx.Row) (Shipment, error) {
 func (store) insertShipment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, s Shipment) error {
 	_, err := tx.Exec(ctx, `INSERT INTO shield.shipments (id, tenant_id, order_id, attempt, courier, merchant_ref, consignment_id,
 		tracking_code, status, courier_status, cod_amount_minor, delivery_fee_minor, return_fee_minor, cod_collected_minor, currency,
-		events, source, booked_by, booked_at, picked_up_at, delivered_at, returned_at, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23)`,
+		events, source, booked_by, booked_at, picked_up_at, delivered_at, returned_at, created_at, updated_at, needs_attention)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23,$24)`,
 		s.ID, tenantID, s.OrderID, s.Attempt, s.Courier, s.MerchantRef, s.ConsignmentID, s.TrackingCode, s.Status, s.CourierStatus,
 		s.CODAmountMinor, s.DeliveryFeeMinor, s.ReturnFeeMinor, s.CODCollectedMinor, s.Currency, jsonb(s.Events), s.Source, s.BookedBy,
-		s.BookedAt, s.PickedUpAt, s.DeliveredAt, s.ReturnedAt, s.CreatedAt)
+		s.BookedAt, s.PickedUpAt, s.DeliveredAt, s.ReturnedAt, s.CreatedAt, s.NeedsAttention)
 	return err
 }
 
@@ -465,12 +455,7 @@ func (store) listShipments(ctx context.Context, tx pgx.Tx, f shipmentFilter) ([]
 	if f.NeedsAttention != nil {
 		add("needs_attention = $%d", *f.NeedsAttention)
 	}
-	if f.AfterAt != nil {
-		args = append(args, *f.AfterAt, f.AfterID)
-		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, f.Limit)
-	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	q, args = newestFirst(q, args, f.AfterAt, f.AfterID, f.Limit)
 	return db.AllOrEmpty(ctx, tx, scanShipment, q, args...)
 }
 
@@ -566,4 +551,15 @@ func (store) phonesOfContact(ctx context.Context, tx pgx.Tx, contactID uuid.UUID
 	return db.All(ctx, tx, db.Column[string], `SELECT phone_hmac FROM shield.assessments WHERE contact_id=$1 AND phone_hmac IS NOT NULL
 		UNION SELECT phone_hmac FROM shield.local_outcomes WHERE contact_id=$1
 		UNION SELECT phone_hmac FROM shield.blacklist_reports WHERE contact_id=$1`, contactID)
+}
+
+// newestFirst ends a list query q over args: rows before the cursor (at, id) when there is one, newest first, at most
+// limit of them.
+func newestFirst(q string, args []any, at *time.Time, id uuid.UUID, limit int) (string, []any) {
+	if at != nil {
+		args = append(args, *at, id)
+		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
+	}
+	args = append(args, limit)
+	return q + fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args)), args
 }

@@ -48,6 +48,34 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.7 Compaction, round 2 — 2026-12-27
+
+The second round of the code reduction (D-1695, [compaction.md](architecture/compaction.md) §12 to §17), one batch at
+a time against the same API-shape snapshots, plus the defects it found. Decisions D-2172 to D-2233; bugs BUG-1552 to
+BUG-1592.
+
+**Result:** 375,307 → 371,460 hand-written code lines outside the tests in this round (370,953 after R4, then +507
+for F6's money fixes); 390,046 → 371,460 against the K0 baseline (−4.8 %); with the tests 569,276 → 553,842 (−2.7 %). The 25-35 % target is not reachable without removing
+features: compaction.md §16.4 and §17 measure what sharing can still save.
+
+### Changed
+* (core) jscpd's Go clone families folded into typed helpers (916 → 491 clones, 7,824 → 3,541 duplicated lines); the
+  integration tests' repeated setup in testkit (`must`, `Env.Expect`, `testkit.Data`; Go tests −3,706 lines).
+* (integrations) Wire-level golden transcripts of every adapter's requests and answers, and a first adapter kit.
+* (console, ops) Form, dialog, section-card and chart kits; one console test harness.
+* (ci) Every code budget lowered to the new numbers.
+
+### Fixed
+* (payments, integrations) A 2xx whose body never arrived is an unknown outcome, never a success or a failure: a
+  bKash v1 refund that may have been executed is recorded for a manual check and never sent twice; Stripe, SSLCommerz,
+  Nagad and the SMS routes the same.
+* (shield) A courier booking whose answer is lost is recorded as unknown, never booked twice, and settled by the
+  courier's lookup or an operator; a parcel the courier cannot take back is always put in the attention queue and
+  audited (`shield.parcel.not_cancelled`).
+* (integrations) Errors never quote a secret from a URL (a seller's access token, an SMS key, an SMTP password).
+* (console) Permission checks follow the server's rule exactly; (core) `owletly seed` is idempotent; signed tokens
+  decode strictly; flaky token-tamper tests made deterministic.
+
 ## v0.8.0-beta.6 Compaction, round 1 — 2026-12-26
 
 The first round of the code reduction the founders asked for (D-1695, [ADR-0033](adr/0033-compaction-and-code-budgets.md),

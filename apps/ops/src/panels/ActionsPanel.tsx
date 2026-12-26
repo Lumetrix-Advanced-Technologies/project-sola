@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { Play, TriangleAlert } from 'lucide-react'
 import { ProblemError, describeError } from '@owletly/sdk'
 import type { ActionResult, ActionView, RunActionInput } from '@owletly/sdk/modules/ops'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, EmptyState, Field, JsonViewer, SchemaForm, Textarea, type JSONSchema } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, EmptyState, JsonViewer, SchemaForm, TextareaField, type JSONSchema } from '@owletly/ui'
 import { ProblemNotice } from '../components/QueryState'
 import { hasInputFields, markSecrets } from '../lib/schema'
 
@@ -177,9 +177,7 @@ function ActionCard({ moduleId, action, scope, onRun, readOnly, readOnlyReason }
       >
         <div className="flex flex-col gap-4">
           {pendingInput?.input !== undefined ? <JsonViewer value={pendingInput.input} maxHeight={200} copyable={false} /> : null}
-          <Field label="Reason" required help="Recorded in the audit log.">
-            <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-          </Field>
+          <TextareaField label="Reason" required help="Recorded in the audit log." rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
         </div>
       </ConfirmDialog>
     </Card>

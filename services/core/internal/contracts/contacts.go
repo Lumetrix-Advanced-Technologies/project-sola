@@ -98,3 +98,11 @@ type Contacts interface {
 	// spaces → "-"). Removing a tag the contact lacks is a no-op.
 	TagContact(ctx context.Context, tenantID, contactID uuid.UUID, add, remove []string) (Contact, error)
 }
+
+// ContactArchived is what crm.contact.archived tells the modules that keep a contact's traces: the contact, and the
+// reason ("erasure" for a data subject's erasure request, security.md §6.5, which they act on; a plain archive keeps
+// their rows).
+type ContactArchived struct {
+	ContactID uuid.UUID `json:"contact_id"`
+	Reason    string    `json:"reason"`
+}

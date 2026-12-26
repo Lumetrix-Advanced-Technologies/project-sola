@@ -4,7 +4,7 @@ import { ArrowRight, Bell, Blocks, CalendarClock, CreditCard, ExternalLink, Gift
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { billing, billingKeys, isModular, returnResult, type BillingProvider, type CheckoutReturnResult, type Invoice, type Subscription } from '@owletly/sdk/modules/billing'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, Skeleton, SuccessBurst, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, SectionCard, Skeleton, SuccessBurst, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
 import { BillingPage, IncludedProducts, PlanName, SubscriptionStatusPill } from '../components/bits'
 import { InvoiceTable } from '../components/InvoiceTable'
 import { TaxDetails } from '../components/TaxDetails'
@@ -333,58 +333,56 @@ function Loaded({ sub }: { sub: Subscription }) {
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader
-            title={tiered ? 'Your plans' : modular ? 'Your modules' : 'What your plan includes'}
-            actions={
-              <Link to={tiered ? '/billing/products' : '/billing/modules'} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
-                {modular ? 'Change' : 'See modules'} <ArrowRight aria-hidden="true" />
-              </Link>
-            }
-          />
-          <CardBody className="flex flex-col gap-4">
-            {sub.pilot ? (
-              <p className="flex items-start gap-2 rounded-md bg-ok/8 px-3 py-2 text-sm text-fg">
-                <Gift className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
-                {sub.pilot.charging
-                  ? `Pilot: ${Math.round(sub.pilot.discount_bps / 100)}% off until ${fmt(sub.pilot.until)}.`
-                  : `Pilot: free until ${fmt(sub.pilot.until)}.`}
-              </p>
-            ) : null}
-            {modular && sub.items?.length ? (
-              <ul className="flex flex-col divide-y divide-line" aria-label={tiered ? 'Plans you pay for' : 'Modules in your plan'}>
-                {sub.items.map((i) => {
-                  const st = ITEM_STATUS[i.status]
-                  return (
-                    <li key={i.code} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                      <span className="min-w-0 text-fg">{moduleName(i.code, i.quantity ?? 1)}</span>
-                      <span className="flex items-center gap-2">
-                        <Money minor={i.unit_amount_minor} currency={i.currency} fraction="auto" className="text-fg-muted" />
-                        <Badge tone={st.tone}>{i.status === 'removing' && i.remove_at ? `Ends ${fmt(i.remove_at)}` : st.label}</Badge>
-                      </span>
-                    </li>
-                  )
-                })}
-                {(sub.switched_off ?? []).map((code) => (
-                  <li key={code} className="flex items-center justify-between gap-2 py-2 text-sm">
-                    <span className="text-fg-muted">{moduleName(code)}</span>
-                    <Badge tone="neutral">Switched off (free)</Badge>
+        <SectionCard
+          title={tiered ? 'Your plans' : modular ? 'Your modules' : 'What your plan includes'}
+          actions={
+            <Link to={tiered ? '/billing/products' : '/billing/modules'} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+              {modular ? 'Change' : 'See modules'} <ArrowRight aria-hidden="true" />
+            </Link>
+          }
+          bodyClassName="flex flex-col gap-4"
+        >
+          {sub.pilot ? (
+            <p className="flex items-start gap-2 rounded-md bg-ok/8 px-3 py-2 text-sm text-fg">
+              <Gift className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
+              {sub.pilot.charging
+                ? `Pilot: ${Math.round(sub.pilot.discount_bps / 100)}% off until ${fmt(sub.pilot.until)}.`
+                : `Pilot: free until ${fmt(sub.pilot.until)}.`}
+            </p>
+          ) : null}
+          {modular && sub.items?.length ? (
+            <ul className="flex flex-col divide-y divide-line" aria-label={tiered ? 'Plans you pay for' : 'Modules in your plan'}>
+              {sub.items.map((i) => {
+                const st = ITEM_STATUS[i.status]
+                return (
+                  <li key={i.code} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                    <span className="min-w-0 text-fg">{moduleName(i.code, i.quantity ?? 1)}</span>
+                    <span className="flex items-center gap-2">
+                      <Money minor={i.unit_amount_minor} currency={i.currency} fraction="auto" className="text-fg-muted" />
+                      <Badge tone={st.tone}>{i.status === 'removing' && i.remove_at ? `Ends ${fmt(i.remove_at)}` : st.label}</Badge>
+                    </span>
                   </li>
-                ))}
-              </ul>
-            ) : (
-              <IncludedProducts modules={sub.entitlements.modules} />
-            )}
-            <dl className="grid grid-cols-2 gap-3">
-              {limitRows(sub.entitlements.limits).map((l) => (
-                <div key={l.key} className="rounded-md bg-surface-2 px-3 py-2">
-                  <dt className="text-xs text-fg-subtle">{l.label}</dt>
-                  <dd className="font-display text-md font-semibold text-fg tabular-nums">{l.value === null ? 'Unlimited' : l.value.toLocaleString('en-US')}</dd>
-                </div>
+                )
+              })}
+              {(sub.switched_off ?? []).map((code) => (
+                <li key={code} className="flex items-center justify-between gap-2 py-2 text-sm">
+                  <span className="text-fg-muted">{moduleName(code)}</span>
+                  <Badge tone="neutral">Switched off (free)</Badge>
+                </li>
               ))}
-            </dl>
-          </CardBody>
-        </Card>
+            </ul>
+          ) : (
+            <IncludedProducts modules={sub.entitlements.modules} />
+          )}
+          <dl className="grid grid-cols-2 gap-3">
+            {limitRows(sub.entitlements.limits).map((l) => (
+              <div key={l.key} className="rounded-md bg-surface-2 px-3 py-2">
+                <dt className="text-xs text-fg-subtle">{l.label}</dt>
+                <dd className="font-display text-md font-semibold text-fg tabular-nums">{l.value === null ? 'Unlimited' : l.value.toLocaleString('en-US')}</dd>
+              </div>
+            ))}
+          </dl>
+        </SectionCard>
         <Notices sub={sub} />
       </div>
 
@@ -411,19 +409,16 @@ function Loaded({ sub }: { sub: Subscription }) {
       <TaxDetails owner={owner} />
 
       {dunning.data && dunning.data.length ? (
-        <Card>
-          <CardHeader title="Reminders and account changes" description="What Owletly did about unpaid invoices, newest first." />
-          <CardBody>
-            <ul className="divide-y divide-line">
-              {dunning.data.slice(0, 10).map((d) => (
-                <li key={d.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
-                  <span className="text-fg">{DUNNING_TEXT[d.kind] ?? d.kind}</span>
-                  <When value={d.occurred_at} timeZone={ws.timeZone} className="whitespace-nowrap text-xs text-fg-subtle" />
-                </li>
-              ))}
-            </ul>
-          </CardBody>
-        </Card>
+        <SectionCard title="Reminders and account changes" description="What Owletly did about unpaid invoices, newest first.">
+          <ul className="divide-y divide-line">
+            {dunning.data.slice(0, 10).map((d) => (
+              <li key={d.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                <span className="text-fg">{DUNNING_TEXT[d.kind] ?? d.kind}</span>
+                <When value={d.occurred_at} timeZone={ws.timeZone} className="whitespace-nowrap text-xs text-fg-subtle" />
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
       ) : null}
 
       <ConfirmDialog
@@ -466,46 +461,40 @@ function Refunds({ timeZone }: { timeZone: string }) {
   const rows = refunds.data ?? []
   if (!rows.length) return null
   return (
-    <Card>
-      <CardHeader
-        title="Refunds"
-        description="Money you paid twice goes back to the wallet or card that paid it. Prefer a credit on your next invoice? Ask Owletly support in writing."
-      />
-      <CardBody>
-        <ul className="divide-y divide-line">
-          {rows.map((r) => {
-            const st = REFUND_STATUS[r.status] ?? { tone: 'neutral' as const, label: r.status, text: '' }
-            return (
-              <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <Undo2 className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <p className="font-medium text-fg">{refundReasonText(r.reason)}</p>
-                    <p className="text-fg-muted">{st.text}</p>
-                    <p className="text-xs text-fg-subtle">
-                      {r.provider === 'simulator' ? 'Test payment' : r.provider === 'stripe' ? 'Card' : r.provider === 'nagad' ? 'Nagad' : 'bKash'} ·{' '}
-                      <When value={r.created_at} timeZone={timeZone} format="date" />
-                      {r.invoice_id ? (
-                        <>
-                          {' · '}
-                          <Link to={`/billing/invoices/${r.invoice_id}`} className="underline underline-offset-4">
-                            invoice
-                          </Link>
-                        </>
-                      ) : null}
-                    </p>
-                  </div>
+    <SectionCard title="Refunds" description="Money you paid twice goes back to the wallet or card that paid it. Prefer a credit on your next invoice? Ask Owletly support in writing.">
+      <ul className="divide-y divide-line">
+        {rows.map((r) => {
+          const st = REFUND_STATUS[r.status] ?? { tone: 'neutral' as const, label: r.status, text: '' }
+          return (
+            <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <Undo2 className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="font-medium text-fg">{refundReasonText(r.reason)}</p>
+                  <p className="text-fg-muted">{st.text}</p>
+                  <p className="text-xs text-fg-subtle">
+                    {r.provider === 'simulator' ? 'Test payment' : r.provider === 'stripe' ? 'Card' : r.provider === 'nagad' ? 'Nagad' : 'bKash'} ·{' '}
+                    <When value={r.created_at} timeZone={timeZone} format="date" />
+                    {r.invoice_id ? (
+                      <>
+                        {' · '}
+                        <Link to={`/billing/invoices/${r.invoice_id}`} className="underline underline-offset-4">
+                          invoice
+                        </Link>
+                      </>
+                    ) : null}
+                  </p>
                 </div>
-                <span className="flex items-center gap-2">
-                  <Money minor={r.amount_minor} currency={r.currency} fraction="auto" className="font-medium text-fg" />
-                  <Badge tone={st.tone}>{st.label}</Badge>
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      </CardBody>
-    </Card>
+              </div>
+              <span className="flex items-center gap-2">
+                <Money minor={r.amount_minor} currency={r.currency} fraction="auto" className="font-medium text-fg" />
+                <Badge tone={st.tone}>{st.label}</Badge>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </SectionCard>
   )
 }
 

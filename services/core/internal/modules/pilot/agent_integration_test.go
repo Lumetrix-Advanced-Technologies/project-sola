@@ -14,10 +14,12 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pilot"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // world is a workspace on every registered module, signed up by its owner, with the autopilot's flag on.
@@ -36,30 +38,22 @@ func newWorld(t *testing.T) *world {
 	env := testkit.NewWith(t, all.Modules(), nil)
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Pilot Test Ltd.", "slug": "pilot-test",
 		"email": "owner@pilot.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, rec, 201)
-	sess := testkit.JSON[struct {
+	sess := testkit.StatusJSON[struct {
 		AccessToken string `json:"access_token"`
 		Tenant      struct {
 			ID uuid.UUID `json:"id"`
 		} `json:"tenant"`
-	}](t, rec)
+	}](t, rec, 201)
 	w := &world{t: t, env: env, ctx: context.Background(), tid: sess.Tenant.ID, owner: sess.AccessToken}
 	// with notify registered a new owner confirms the address first (E1): done here, before any signed-in request
-	if err := env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(w.ctx, `UPDATE identity.users SET email_verified_at=now() WHERE email='owner@pilot.test' RETURNING id`).Scan(&w.ownerID)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if w.owner == "" { // no session at signup while the address is unconfirmed: sign in now
-		rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@pilot.test", "password": "long-enough-pass"})
-		testkit.Status(t, rec, 200)
-		w.owner = testkit.JSON[struct {
-			AccessToken string `json:"access_token"`
-		}](t, rec).AccessToken
+		w.owner = env.Login(t, "owner@pilot.test", "long-enough-pass")
 	}
-	if _, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil)
+	must.NoErr(t, err)
 	for _, m := range env.Deps.Platform.Registry.Modules() {
 		if p, ok := m.(*pilot.Module); ok {
 			w.pilot = p
@@ -71,9 +65,7 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) flag(on bool) {
 	w.t.Helper()
-	if err := w.env.Deps.Flags.Set(w.ctx, &w.tid, pilot.FlagEnabled, on, "test"); err != nil {
-		w.t.Fatal(err)
-	}
+	must.NoErr(w.t, w.env.Deps.Flags.Set(w.ctx, &w.tid, pilot.FlagEnabled, on, "test"))
 }
 
 func (w *world) call(method, path string, body any, want int) []byte {
@@ -109,8 +101,7 @@ func (w *world) draftOrder(pid uuid.UUID) uuid.UUID {
 		"customer":         map[string]any{"name": "Rahima Khatun", "phone": "01712345678"},
 		"shipping_address": map[string]any{"line1": "House 12, Road 5", "area": "Dhanmondi", "district": "Dhaka"},
 		"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
-	testkit.Status(w.t, rec, 201)
-	return testkit.JSON[idOnly](w.t, rec).ID
+	return testkit.StatusJSON[idOnly](w.t, rec, 201).ID
 }
 
 func (w *world) order(id uuid.UUID) idOnly {
@@ -145,24 +136,15 @@ type auditRow struct{ actorType, actorID, action, resource string }
 func (w *world) auditOf(proposal uuid.UUID) []auditRow {
 	w.t.Helper()
 	var out []auditRow
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(w.ctx, `SELECT actor_type, actor_id, action, resource FROM platform.audit_log WHERE tenant_id=$1 AND request_id=$2
+	must.NoErr(w.t, w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+		var err error
+		out, err = db.All(w.ctx, tx, func(row pgx.Row) (r auditRow, err error) {
+			err = row.Scan(&r.actorType, &r.actorID, &r.action, &r.resource)
+			return r, err
+		}, `SELECT actor_type, actor_id, action, resource FROM platform.audit_log WHERE tenant_id=$1 AND request_id=$2
 			ORDER BY at, id`, w.tid, pilot.RequestIDOf(proposal))
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r auditRow
-			if err := rows.Scan(&r.actorType, &r.actorID, &r.action, &r.resource); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+		return err
+	}))
 	return out
 }
 
@@ -339,9 +321,7 @@ func TestCatalogueActionsRunAsTheAgent(t *testing.T) {
 		w.enable(code)
 		out, _ := w.run(code, inputs[code])
 		path, body, err := a.Request(inputs[code])
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		person := w.env.Do(t, a.Method, path, w.owner, body)
 		if out.Status != person.Code || out.Error == nil || out.Error.Code != testkit.ProblemCode(person) || out.Error.Code == "permission_denied" {
 			t.Errorf("%s: the agent got %d %+v, the owner %d %s", code, out.Status, out.Error, person.Code, person.Body)
@@ -400,26 +380,22 @@ func TestCatalogueActionsRunAsTheAgent(t *testing.T) {
 	w.flag(true)
 	// the kill switches apply: pilot's own refuses before any call, the command's module's is the router's guard
 	ten := w.env.Deps.Platform.Tenancy
-	if _, err := ten.Kill(w.ctx, pilot.ModuleID, &w.tid, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ten.Kill(w.ctx, pilot.ModuleID, &w.tid, "test", "test")
+	must.NoErr(t, err)
 	if _, err := w.pilot.Execute(w.ctx, w.tid, pilot.ExecRequest{ProposalID: ids.New(), Action: "sales.order.confirm",
 		Input: map[string]any{"order_id": order2.String()}}); err == nil || !strings.Contains(err.Error(), "module_killed") {
 		t.Fatalf("pilot killed: %v", err)
 	}
-	if _, err := ten.Revive(w.ctx, pilot.ModuleID, &w.tid); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ten.Kill(w.ctx, "sales", &w.tid, "test", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ten.Revive(w.ctx, pilot.ModuleID, &w.tid)
+	must.NoErr(t, err)
+	_, err = ten.Kill(w.ctx, "sales", &w.tid, "test", "test")
+	must.NoErr(t, err)
 	if out, _ := w.run("sales.order.confirm", map[string]any{"order_id": order2.String()}); out.OK || out.Status != http.StatusServiceUnavailable ||
 		out.Error.Code != "module_killed" {
 		t.Fatalf("sales killed: %+v %+v", out, out.Error)
 	}
-	if _, err := ten.Revive(w.ctx, "sales", &w.tid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ten.Revive(w.ctx, "sales", &w.tid)
+	must.NoErr(t, err)
 	// unknown actions and inputs outside the schema never reach a command
 	for _, req := range []pilot.ExecRequest{
 		{ProposalID: ids.New(), Action: "books.payment.refund", Input: map[string]any{}},
@@ -511,8 +487,7 @@ func TestAgentStaysInItsGiversBranches(t *testing.T) {
 		"customer":         map[string]any{"name": "Karim Uddin", "phone": "01812345678"},
 		"shipping_address": map[string]any{"line1": "House 3, Road 1", "area": "Agrabad", "district": "Chattogram"},
 		"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
-	testkit.Status(t, rec, 201)
-	ctgOrder := testkit.JSON[idOnly](t, rec).ID
+	ctgOrder := testkit.StatusJSON[idOnly](t, rec, 201).ID
 
 	inv := testkit.JSON[struct {
 		Member struct {

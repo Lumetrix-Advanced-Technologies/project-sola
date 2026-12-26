@@ -18,11 +18,12 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/modules/notify"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // "Export my workspace" (E7): one export a day, a job that streams every tenant table into a ZIP, a signed 24-hour
@@ -53,9 +54,7 @@ func privacyEnv(t *testing.T, mods ...module.Module) (*testkit.Env, module.Modul
 	t.Helper()
 	mod := identity.New()
 	env := testkit.New(t, append([]module.Module{mod}, mods...)...)
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	notes := &recordingNotifier{}
 	ports.ProvideAs[contracts.Notifier](env.Deps.Ports, "notify-test", notes)
 	return env, mod, notes
@@ -78,17 +77,14 @@ func otherTenant(t *testing.T, env *testkit.Env) (uuid.UUID, uuid.UUID, string) 
 			ids.New(), tid, uid, now)
 		return err
 	})
-	if err != nil {
-		t.Fatalf("other tenant: %v", err)
-	}
+	must.NoErr(t, err, "other tenant")
 	return tid, uid, env.TokenFor(t, tid, uid, "owner")
 }
 
 func privacyOf(t *testing.T, env *testkit.Env, token string) privacyView {
 	t.Helper()
 	rec := env.Do(t, "GET", "/v1/identity/privacy", token, nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[privacyView](t, rec)
+	return testkit.StatusJSON[privacyView](t, rec, 200)
 }
 
 func TestWorkspaceExportFlow(t *testing.T) {
@@ -98,15 +94,12 @@ func TestWorkspaceExportFlow(t *testing.T) {
 	accounts := login(t, env, "accounts@dhakathreads.test", pw)
 	_, otherUser, otherToken := otherTenant(t, env)
 	var ownerID uuid.UUID
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT id FROM identity.users WHERE email = 'owner@dhakathreads.test'`).Scan(&ownerID)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	// only a signed-in owner asks for an export
-	rec := env.Do(t, "POST", "/v1/identity/privacy/exports", accounts.AccessToken, nil)
-	testkit.Status(t, rec, 403)
+	rec := env.Expect(t, "POST", "/v1/identity/privacy/exports", accounts.AccessToken, nil, 403)
 	if testkit.ProblemCode(rec) != "owner_required" {
 		t.Fatalf("code %s", testkit.ProblemCode(rec))
 	}
@@ -115,11 +108,9 @@ func TestWorkspaceExportFlow(t *testing.T) {
 		t.Fatalf("empty privacy view = %+v", before)
 	}
 
-	rec = env.Do(t, "POST", "/v1/identity/privacy/exports", owner.AccessToken, nil)
-	testkit.Status(t, rec, 202)
+	env.Expect(t, "POST", "/v1/identity/privacy/exports", owner.AccessToken, nil, 202)
 	// one a day
-	rec = env.Do(t, "POST", "/v1/identity/privacy/exports", owner.AccessToken, nil)
-	testkit.Status(t, rec, 409)
+	rec = env.Expect(t, "POST", "/v1/identity/privacy/exports", owner.AccessToken, nil, 409)
 	if testkit.ProblemCode(rec) != "export_too_soon" {
 		t.Fatalf("code %s", testkit.ProblemCode(rec))
 	}
@@ -145,11 +136,8 @@ func TestWorkspaceExportFlow(t *testing.T) {
 
 	// the link is the capability: no session, the archive streams
 	u, err := url.Parse(v.Export.DownloadURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec = env.Do(t, "GET", u.Path+"?"+u.RawQuery, "", nil)
-	testkit.Status(t, rec, 200)
+	must.NoErr(t, err)
+	rec = env.Expect(t, "GET", u.Path+"?"+u.RawQuery, "", nil, 200)
 	if ct := rec.Header().Get("Content-Type"); ct != "application/zip" {
 		t.Fatalf("content type %q", ct)
 	}
@@ -158,15 +146,11 @@ func TestWorkspaceExportFlow(t *testing.T) {
 		t.Fatalf("size %d, reported %d", len(body), v.Export.SizeBytes)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
-	if err != nil {
-		t.Fatalf("zip: %v", err)
-	}
+	must.NoErr(t, err, "zip")
 	files := map[string][]byte{}
 	for _, f := range zr.File {
 		r, err := f.Open()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		b, _ := io.ReadAll(r)
 		_ = r.Close()
 		files[f.Name] = b
@@ -209,58 +193,38 @@ func TestWorkspaceExportFlow(t *testing.T) {
 	// the same 404 for every refusal: a tampered signature, an unknown id, a link past its time
 	q := u.Query()
 	q.Set("sig", "AAAA"+q.Get("sig")[4:])
-	rec = env.Do(t, "GET", u.Path+"?"+q.Encode(), "", nil)
-	testkit.Status(t, rec, 404)
-	rec = env.Do(t, "GET", strings.Replace(u.Path, v.Export.ID.String(), uuid.New().String(), 1)+"?"+u.RawQuery, "", nil)
-	testkit.Status(t, rec, 404)
+	env.Expect(t, "GET", u.Path+"?"+q.Encode(), "", nil, 404)
+	env.Expect(t, "GET", strings.Replace(u.Path, v.Export.ID.String(), uuid.New().String(), 1)+"?"+u.RawQuery, "", nil, 404)
 	env.Clock.Advance(25 * time.Hour)
-	rec = env.Do(t, "GET", u.Path+"?"+u.RawQuery, "", nil)
-	testkit.Status(t, rec, 404)
+	env.Expect(t, "GET", u.Path+"?"+u.RawQuery, "", nil, 404)
 	owner = login(t, env, "owner@dhakathreads.test", pw) // the 12-hour session ended with the clock
 	if v := privacyOf(t, env, owner.AccessToken); v.Export.Status != "expired" || v.Export.DownloadURL != "" || v.ExportNextAllowedAt != nil {
 		t.Fatalf("expired view = %+v", v.Export)
 	}
 	// the hourly job frees the archive
-	if err := identity.RunExpireExports(ctx, mod); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, identity.RunExpireExports(ctx, mod))
 	var status string
 	var oid *uint32
 	var objects int
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT status, archive_oid FROM identity.workspace_exports WHERE id = $1`, v.Export.ID).Scan(&status, &oid); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT count(*) FROM pg_largeobject_metadata`).Scan(&objects)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if status != "expired" || oid != nil || objects != 0 {
 		t.Fatalf("after expiry: status %s oid %v objects %d", status, oid, objects)
 	}
 	// a day later the next export may be asked for
-	rec = env.Do(t, "POST", "/v1/identity/privacy/exports", owner.AccessToken, nil)
-	testkit.Status(t, rec, 202)
+	env.Expect(t, "POST", "/v1/identity/privacy/exports", owner.AccessToken, nil, 202)
 
 	// audited: the request, the archive, the download
 	var actions []string
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT action FROM platform.audit_log WHERE tenant_id = $1 AND action LIKE 'identity.workspace.export%' ORDER BY 1`, owner.Tenant.ID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var a string
-			if err := rows.Scan(&a); err != nil {
-				return err
-			}
-			actions = append(actions, a)
-		}
-		return rows.Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		actions, err = db.All(ctx, tx, db.Column[string], `SELECT DISTINCT action FROM platform.audit_log WHERE tenant_id = $1 AND action LIKE 'identity.workspace.export%' ORDER BY 1`, owner.Tenant.ID)
+		return err
+	}))
 	if strings.Join(actions, ",") != "identity.workspace.export_downloaded,identity.workspace.export_ready,identity.workspace.export_requested" {
 		t.Fatalf("audit actions %v", actions)
 	}
@@ -282,22 +246,18 @@ func TestWorkspaceExportLeavesStoredMessagesOut(t *testing.T) {
 	mod := identity.New()
 	env := testkit.New(t, mod, notify.NewWithConfig(messaging.Config{}))
 	ctx := context.Background()
-	if _, err := seed.Run(ctx, env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	owner := login(t, env, "owner@dhakathreads.test", pw)
 	tenant := owner.Tenant.ID
 	const planted = "https://console.owletly.test/privacy/closure/confirm?token=planted-secret-token-7f3a"
 	now := env.Clock.Now()
-	if err := env.DB.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO notify.messages (id, tenant_id, channel, template, category, locale, recipient, recipient_hash, subject,
 			body_text, body_html, status, created_at, updated_at, sent_at)
 			VALUES ($1, $2, 'email', 'generic_alert', 'privacy', 'en', 'owner@dhakathreads.test', 'h', 'Confirm closing your workspace', $3, $4, 'sent', $5, $5, $5)`,
 			ids.New(), tenant, "Confirm here: "+planted, `<a href="`+planted+`">Confirm</a>`, now)
 		return err
-	}); err != nil {
-		t.Fatalf("stored message: %v", err)
-	}
+	}), "stored message")
 
 	rec := env.Do(t, "POST", "/v1/identity/privacy/exports", owner.AccessToken, nil)
 	testkit.Status(t, rec, 202)
@@ -309,16 +269,11 @@ func TestWorkspaceExportLeavesStoredMessagesOut(t *testing.T) {
 		t.Fatalf("ready view = %+v", v)
 	}
 	u, err := url.Parse(v.Export.DownloadURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec = env.Do(t, "GET", u.Path+"?"+u.RawQuery, "", nil)
-	testkit.Status(t, rec, 200)
+	must.NoErr(t, err)
+	rec = env.Expect(t, "GET", u.Path+"?"+u.RawQuery, "", nil, 200)
 	body := rec.Body.Bytes()
 	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
-	if err != nil {
-		t.Fatalf("zip: %v", err)
-	}
+	must.NoErr(t, err, "zip")
 	var names []string
 	for _, f := range zr.File {
 		names = append(names, f.Name)
@@ -326,9 +281,7 @@ func TestWorkspaceExportLeavesStoredMessagesOut(t *testing.T) {
 			t.Fatalf("the stored emails are in the archive: %s", f.Name)
 		}
 		r, err := f.Open()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		b, _ := io.ReadAll(r)
 		_ = r.Close()
 		if bytes.Contains(b, []byte(planted)) || bytes.Contains(b, []byte("planted-secret-token")) {
@@ -344,26 +297,17 @@ func TestWorkspaceExportLeavesStoredMessagesOut(t *testing.T) {
 
 	// a built archive whose row cannot be recorded is unlinked again
 	oid, err := identity.BuildExportArchive(ctx, mod, tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var objects int
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM pg_largeobject_metadata WHERE oid = $1`, oid).Scan(&objects)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	objects := testkit.PlatformScalar[int](t, env.DB, `SELECT count(*) FROM pg_largeobject_metadata WHERE oid = $1`, oid)
 	if objects != 1 {
 		t.Fatalf("built archive objects = %d", objects)
 	}
 	if err := identity.RecordExport(ctx, mod, tenant, uuid.New(), oid); err == nil {
 		t.Fatal("recording on a row that does not exist must fail")
 	}
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM pg_largeobject_metadata WHERE oid = $1`, oid).Scan(&objects)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if objects != 0 {
 		t.Fatalf("the archive nobody recorded is still stored (%d)", objects)
 	}

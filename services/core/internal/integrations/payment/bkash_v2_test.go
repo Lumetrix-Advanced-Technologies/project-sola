@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0501: the payment kind's bKash adapter on api_version v2 (Auth & Capture, Void, Refund Status, IPN), driven
@@ -171,7 +172,7 @@ func newBkashV2Env(t *testing.T, extra map[string]string) (*fakeBkashV2Pay, *bka
 	f := &fakeBkashV2Pay{payments: map[string]*fakeV2Pay{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	factory, _ := Lookup(NameBkash)
+	factory, _ := Adapters.Lookup(NameBkash)
 	creds := map[string]string{CredAppKey: "app-key-v2", CredAppSecret: "app-secret-v2", CredUsername: "sandboxTokenizedUser02",
 		CredPassword: "pw-v2", CredBaseURL: srv.URL + "/v2/tokenized-checkout", CredAPIVersion: BkashAPIV2}
 	for k, v := range extra {
@@ -179,15 +180,13 @@ func newBkashV2Env(t *testing.T, extra map[string]string) (*fakeBkashV2Pay, *bka
 	}
 	p, err := factory(ikit.Config{Name: NameBkash, HTTP: srv.Client(), Clock: clock.NewFixed(time.Date(2026, 12, 18, 4, 0, 0, 0, time.UTC)),
 		Credentials: creds})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return f, p.(*bkashProvider)
 }
 
 // BUG-0501: api_version picks bKash's API and with it the capabilities; v1.2.0-beta stays the default.
 func TestBkashAPIVersions(t *testing.T) {
-	f, _ := Lookup(NameBkash)
+	f, _ := Adapters.Lookup(NameBkash)
 	full := map[string]string{CredAppKey: "k", CredAppSecret: "s", CredUsername: "u", CredPassword: "p"}
 	build := func(extra ...string) (Provider, error) {
 		m := map[string]string{}
@@ -222,9 +221,8 @@ func TestBkashAPIVersions(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	if _, err := build(CredIPNTopicARN, snsTestTopic); err != nil {
-		t.Fatalf("an SNS topic: %v", err)
-	}
+	_, err = build(CredIPNTopicARN, snsTestTopic)
+	must.NoErr(t, err, "an SNS topic")
 	// manual capture needs Auth & Capture: refused on v1 before anything is sent
 	v1, _ := build(CredBaseURL, "https://bkash.invalid")
 	req := bkashPayReq(t, "manual-v1")
@@ -385,9 +383,7 @@ func TestBkashV2LostRefund(t *testing.T) {
 			f.mu.Unlock()
 			r, err := p.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(10000, "BDT"), Reason: "size",
 				IdempotencyKey: key(t, PurposeOrderPrepayment, "refund-"+lost, 1, "refund-1")})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must.NoErr(t, err)
 			switch lost {
 			case "executed":
 				if r.Status != RefundSucceeded || r.ID != "RF2" || r.Amount != money.New(10000, "BDT") {
@@ -447,9 +443,8 @@ func TestBkashV2RefundCap(t *testing.T) {
 	ctx := context.Background()
 	a, _ := p.CreatePayment(ctx, bkashPayReq(t, "coupon-1"))
 	f.set(a.ID, func(p *fakeV2Pay) { p.approved, p.maxRefundable = true, "399.00" }) // a coupon paid 100 of 499
-	if _, err := p.Capture(ctx, CaptureRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, "coupon-1", 1, "capture"), ConfirmOnly: true}); err != nil {
-		t.Fatal(err)
-	}
+	_, err := p.Capture(ctx, CaptureRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, "coupon-1", 1, "capture"), ConfirmOnly: true})
+	must.NoErr(t, err)
 	refund := func(minor int64, seq int) (Refund, error) {
 		return p.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(minor, "BDT"), Reason: "return",
 			IdempotencyKey: key(t, PurposeOrderPrepayment, "coupon-1", 1, fmt.Sprintf("refund-%d", seq))})
@@ -481,16 +476,14 @@ func TestBkashV2RefundCap(t *testing.T) {
 func TestBkashIPN(t *testing.T) {
 	now := time.Date(2026, 12, 18, 4, 0, 0, 0, time.UTC)
 	tr := &snsTestTransport{}
-	factory, _ := Lookup(NameBkash)
+	factory, _ := Adapters.Lookup(NameBkash)
 	build := func(topic string) *bkashProvider {
 		creds := map[string]string{CredAppKey: "k", CredAppSecret: "s", CredUsername: "u", CredPassword: "p", CredAPIVersion: BkashAPIV2}
 		if topic != "" {
 			creds[CredIPNTopicARN] = topic
 		}
 		p, err := factory(ikit.Config{Name: NameBkash, HTTP: &http.Client{Transport: tr}, Clock: clock.NewFixed(now), Credentials: creds})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return p.(*bkashProvider)
 	}
 	p := build(snsTestTopic)
@@ -521,9 +514,7 @@ func TestBkashIPN(t *testing.T) {
 		t.Fatalf("subscription confirmation: %+v %v", ev, err)
 	}
 	var ws WebhookSubscriber = p
-	if err := ws.ConfirmWebhookSubscription(context.Background(), ev); err != nil {
-		t.Fatalf("confirm: %v", err)
-	}
+	must.NoErr(t, ws.ConfirmWebhookSubscription(context.Background(), ev), "confirm")
 	if last := tr.got[len(tr.got)-1]; !strings.Contains(last, "Action=ConfirmSubscription") {
 		t.Fatalf("confirmation GET %s", last)
 	}
@@ -551,9 +542,7 @@ func TestBkashIPN(t *testing.T) {
 	if err := build("arn:aws:sns:ap-southeast-1:111111111111:other").ConfirmWebhookSubscription(context.Background(), later); err == nil {
 		t.Fatal("a held confirmation was confirmed for another topic")
 	}
-	if err := p.ConfirmWebhookSubscription(context.Background(), later); err != nil {
-		t.Fatalf("a held confirmation once its topic is saved: %v", err)
-	}
+	must.NoErr(t, p.ConfirmWebhookSubscription(context.Background(), later), "a held confirmation once its topic is saved")
 	// the redirect callback is still a hint (unsigned, D-057)
 	hint, err := p.ParseWebhook(WebhookInput{Query: url.Values{"paymentID": {"TR0011p1"}, "status": {"success"}, "signature": {"s1"}}})
 	if err != nil || hint.Verified || hint.NextStep != NextStepCapture {

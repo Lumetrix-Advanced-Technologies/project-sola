@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -140,7 +141,7 @@ func (s *service) reduceImported(ctx context.Context, tenantID, id uuid.UUID, in
 						return nil, err
 					}
 					ref := fmt.Sprintf("%s:r%d", reservationRefFor(o.ID), o.Version+1)
-					rerr := savepoint(tctx, tx, func() error {
+					rerr := db.Savepoint(tctx, tx, func() error {
 						res, err := inv.Reserve(tctx, tenantID, contracts.ReserveRequest{Ref: ref, Lines: rl, TTL: 0})
 						if err == nil && res.Ref != "" {
 							ref = res.Ref

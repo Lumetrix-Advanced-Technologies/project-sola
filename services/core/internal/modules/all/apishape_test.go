@@ -29,6 +29,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/migrations"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The API-shape snapshot (kb/architecture/compaction.md, D-1695) is the proof that the line-of-code reduction changes
@@ -82,12 +83,8 @@ func checkSnapshot(t *testing.T, file, got string) {
 	t.Helper()
 	path := filepath.Join(apiShapeDir, file)
 	if *updateAPIShape {
-		if err := os.MkdirAll(apiShapeDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, os.MkdirAll(apiShapeDir, 0o755))
+		must.NoErr(t, os.WriteFile(path, []byte(got), 0o644))
 		return
 	}
 	want, err := os.ReadFile(path)
@@ -104,24 +101,16 @@ func checkSnapshot(t *testing.T, file, got string) {
 // never connects: Init must not touch the database, so the snapshot needs none and runs in every `go test ./...`.
 func apiShapeDeps(t *testing.T) *module.Deps {
 	reg, err := module.NewRegistry(Modules()...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pool, err := pgxpool.New(context.Background(), "postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	t.Cleanup(pool.Close)
 	cfg := config.Default()
 	cfg.Env, cfg.DatabaseURL = config.EnvTest, "postgres://apishape"
 	log := slog.New(slog.DiscardHandler)
 	d, err := app.BuildDeps(app.DepsOptions{Config: cfg, DB: db.Wrap(pool, "owletly_app", log), Registry: reg, Log: log})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.InitModules(context.Background(), d); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	must.NoErr(t, app.InitModules(context.Background(), d))
 	return d
 }
 
@@ -231,12 +220,10 @@ func shapeRoutes(t *testing.T, d *module.Deps) string {
 		t.Fatal("snapshot tool: app.NewHandler is no chi router")
 	}
 	inFull := map[routeKey]bool{}
-	if err := chi.Walk(full, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	must.NoErr(t, chi.Walk(full, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		inFull[routeKey{method, route}] = true
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	lines := map[routeKey]string{}
 	walk := func(id, mount, prefix string, register func(chi.Router)) {
@@ -253,9 +240,7 @@ func shapeRoutes(t *testing.T, d *module.Deps) string {
 			lines[k] = fmt.Sprintf("%s %s  module=%s mount=%s%s", k.method, k.path, id, mount, probeMiddleware(t, k, mws))
 			return nil
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	for _, m := range reg.Modules() {
 		id := m.Manifest().ID
@@ -406,9 +391,7 @@ func shapeManifests(t *testing.T, d *module.Deps) string {
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(out); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, enc.Encode(out))
 	return b.String()
 }
 
@@ -457,9 +440,7 @@ func shapeMigrations(t *testing.T, d *module.Deps) string {
 	n := 0
 	for _, src := range srcs {
 		files, err := migrate.Load(src)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		for _, f := range files {
 			n++
 			fmt.Fprintf(&b, "%s/%04d_%s.sql %s\n", f.Module, f.Version, f.Name, f.Checksum)

@@ -248,7 +248,7 @@ func (s *service) health(ctx context.Context) module.Health {
 			details["brain"] = "ok"
 		}
 		if !s.d.Integr.Simulated() {
-			details["channel_adapters"] = channel.Names()
+			details["channel_adapters"] = channel.Adapters.Names()
 		}
 	}
 	details["sandbox_provider"] = ikit.SimulatorName

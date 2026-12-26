@@ -3,13 +3,12 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Link } from '@owletly/sdk/modules/connect'
 import type { ListingDraft } from '@owletly/sdk/modules/developer'
-import { fakeApi, me, renderAt, type Handler } from '../test/harness'
+import { OWNER, fakeApi, me, renderAt, type Handler } from '../../../test/harness'
 import { conn } from '../test/fixtures'
 import { Component as Detail } from './ConnectionDetail'
 
 /** Apps & channels → a connection → Listings: the AI listing writer per product and in the publish dialog. */
 
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 const VIEWER = { roles: ['sales'], permissions: ['connect.read', 'sales.read'] }
 
 const LINK: Link = {

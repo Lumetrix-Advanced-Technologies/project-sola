@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // A customer browses, gets a QuotePrice price, picks size/colour, gives name,
@@ -143,9 +144,8 @@ func TestInChatOrderCarriesAdAttribution(t *testing.T) {
 		t.Fatalf("confirmation lacks the order number: %q", m.Body)
 	}
 	// a retried confirmation (same inbound) never creates a second order
-	if _, err := h.action(t, closer.ActionReprocess, map[string]any{"message_id": r.Inbound.ID}); err != nil {
-		t.Fatalf("reprocess: %v", err)
-	}
+	_, err := h.action(t, closer.ActionReprocess, map[string]any{"message_id": r.Inbound.ID})
+	must.NoErr(t, err, "reprocess")
 	if len(h.orders.creates) != 1 {
 		t.Fatalf("reprocess created another order: %d", len(h.orders.creates))
 	}
@@ -172,8 +172,7 @@ func TestHandoffStopsTheAgent(t *testing.T) {
 	// an agent turns autopilot back on: the agent answers again
 	rec := h.env.Do(t, "POST", "/v1/closer/conversations/"+r.Conversation.ID.String()+"/autopilot", h.env.Token(t, "sales"),
 		map[string]any{"enabled": true})
-	testkit.Status(t, rec, 200)
-	if c := testkit.JSON[closer.Conversation](t, rec); c.Stage != closer.StageBrowsing || !c.Autopilot {
+	if c := testkit.StatusJSON[closer.Conversation](t, rec, 200); c.Stage != closer.StageBrowsing || !c.Autopilot {
 		t.Fatalf("release: %+v", c)
 	}
 	if m := reply(t, h.sandbox(t, "whatsapp", "8801711500009", "A2 koto?")); !strings.Contains(m.Body, "৳1,850") {
@@ -217,9 +216,7 @@ func TestVoiceAndImageFallbacks(t *testing.T) {
 	}
 	// the flag switches transcription off (polite ask-to-type again)
 	tid := h.env.Tenant
-	if err := h.env.Deps.Flags.Set(h.ctx, &tid, closer.FlagVoiceNotes, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &tid, closer.FlagVoiceNotes, false, "test"))
 	if r := h.sandbox(t, "whatsapp", "8801911500004", "", audio); !r.Inbound.HasFlag(closer.FlagSTTUnavailable) {
 		t.Fatalf("voice flag off: %v", r.Inbound.Flags)
 	}
@@ -288,8 +285,7 @@ func TestAgentSwitchboardActions(t *testing.T) {
 		t.Fatalf("paused agent answered: %+v", r.Skipped)
 	}
 	rec := h.env.Do(t, "GET", "/v1/closer/overview", h.env.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	if ov := testkit.JSON[closer.Overview](t, rec); !ov.Agent.AutopilotPaused || ov.Agent.PausedReason != "price incident" {
+	if ov := testkit.StatusJSON[closer.Overview](t, rec, 200); !ov.Agent.AutopilotPaused || ov.Agent.PausedReason != "price incident" {
 		t.Fatalf("overview: %+v", ov.Agent)
 	}
 	if _, err := h.action(t, closer.ActionResumeAll, map[string]any{}); err != nil {
@@ -297,24 +293,18 @@ func TestAgentSwitchboardActions(t *testing.T) {
 	}
 	// the stored message can be answered now
 	res, err := h.action(t, closer.ActionReprocess, map[string]any{"message_id": r.Inbound.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if tr := res.(closer.TurnResult); len(tr.Replies) != 1 || !strings.Contains(tr.Replies[0].Body, "৳1,850") {
 		t.Fatalf("reprocess: %+v", tr)
 	}
 	// the flag switches the agent off too
 	tid := h.env.Tenant
-	if err := h.env.Deps.Flags.Set(h.ctx, &tid, closer.FlagAutopilot, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(h.ctx, &tid, closer.FlagAutopilot, false, "test"))
 	if r := h.sandbox(t, "messenger", "p2", "hi"); r.Skipped != "autopilot_flag_off" {
 		t.Fatalf("flag off: %q", r.Skipped)
 	}
 	out, err := h.action(t, closer.ActionTestChannel, map[string]any{"channel": "whatsapp", "recipient_id": "8801711500001"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if m := out.(map[string]any); m["ok"] != true || m["sent_message_id"] == "" {
 		t.Fatalf("test_channel: %+v", m)
 	}

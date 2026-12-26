@@ -5,7 +5,7 @@ import { KeyRound, SlidersHorizontal } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { PAYMENT_OVERRIDE_ACTIONS, ops, opsKeys, type OpsPaymentProvider, type OpsPaymentProviderOverride, type TenantDetail } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, DateTime, Field, Skeleton, Textarea, Tooltip, useToast } from '@owletly/ui'
+import { Badge, Button, Checkbox, ConfirmDialog, DateTime, Field, SectionCard, Skeleton, Textarea, Tooltip, useToast } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { runAction } from '../../lib/actions'
 import { useAuditedQuery } from '../../lib/audited'
@@ -29,43 +29,41 @@ export function PaymentProvidersCard({ t }: { t: TenantDetail }) {
   const providers = q.data?.payment_providers ?? []
 
   return (
-    <Card>
-      <CardHeader
-        title="Payment providers"
-        description={
-          <>
-            How shoppers pay this tenant online. Rails follow the country pack ({t.country}); cash on delivery needs no provider.
-          </>
-        }
-      />
-      <CardBody className="flex flex-col gap-4">
-        {t.modules.payments === false ? <p className="text-sm text-fg-muted">The payments module is off for this tenant: checkout offers cash on delivery only.</p> : null}
-        {q.isPending && t.modules.payments !== undefined ? <Skeleton className="h-28 w-full" /> : null}
-        {q.isError ? <ProblemNotice error={q.error} compact onRetry={() => void q.refetch()} /> : null}
-        {q.data && !providers.length ? <p className="text-sm text-fg-muted">No payment providers reported.</p> : null}
-        {providers.length ? (
-          <ul className="flex flex-col divide-y divide-line">
-            {providers.map((p) => (
-              <ProviderRow key={p.name} p={p} creds={merchantCredentials(q.data, p.name)} />
-            ))}
-          </ul>
+    <SectionCard
+      title="Payment providers"
+      description={
+        <>
+          How shoppers pay this tenant online. Rails follow the country pack ({t.country}); cash on delivery needs no provider.
+        </>
+      }
+      bodyClassName="flex flex-col gap-4"
+    >
+      {t.modules.payments === false ? <p className="text-sm text-fg-muted">The payments module is off for this tenant: checkout offers cash on delivery only.</p> : null}
+      {q.isPending && t.modules.payments !== undefined ? <Skeleton className="h-28 w-full" /> : null}
+      {q.isError ? <ProblemNotice error={q.error} compact onRetry={() => void q.refetch()} /> : null}
+      {q.data && !providers.length ? <p className="text-sm text-fg-muted">No payment providers reported.</p> : null}
+      {providers.length ? (
+        <ul className="flex flex-col divide-y divide-line">
+          {providers.map((p) => (
+            <ProviderRow key={p.name} p={p} creds={merchantCredentials(q.data, p.name)} />
+          ))}
+        </ul>
+      ) : null}
+      {q.data?.payment_provider_override ? <OverrideSection t={t} ov={q.data.payment_provider_override} /> : null}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <Link to={`/modules/payments?tab=settings&tenant=${t.id}`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
+          Payment settings
+        </Link>
+        <Link to={`/modules/payments?tab=flags&tenant=${t.id}`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
+          Provider kill switches
+        </Link>
+        {t.country?.toUpperCase() === 'BD' ? (
+          <Link to={`/payments/contingency?tenant=${t.id}`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
+            Bangladesh contingency
+          </Link>
         ) : null}
-        {q.data?.payment_provider_override ? <OverrideSection t={t} ov={q.data.payment_provider_override} /> : null}
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <Link to={`/modules/payments?tab=settings&tenant=${t.id}`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
-            Payment settings
-          </Link>
-          <Link to={`/modules/payments?tab=flags&tenant=${t.id}`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
-            Provider kill switches
-          </Link>
-          {t.country?.toUpperCase() === 'BD' ? (
-            <Link to={`/payments/contingency?tenant=${t.id}`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
-              Bangladesh contingency
-            </Link>
-          ) : null}
-        </div>
-      </CardBody>
-    </Card>
+      </div>
+    </SectionCard>
   )
 }
 

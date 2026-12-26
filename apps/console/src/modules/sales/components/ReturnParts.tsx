@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { CircleCheck, CircleDashed, CircleX, PackageCheck, Undo2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { sales, salesKeys, type Order, type ReturnState, type SalesReturn } from '@owletly/sdk/modules/sales'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Checkbox, DateTime, Dialog, Drawer, Field, Input, KeyValue, Money, Select, Skeleton, Textarea, useToast } from '@owletly/ui'
+import { Badge, Button, Checkbox, DateTime, Drawer, Field, FormDialog, Input, KeyValue, Money, Select, Skeleton, TextField, TextareaField, useToast } from '@owletly/ui'
 import { formatQty } from '../../crm/shared/format'
 import { NO_PERMISSION, PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice, fieldError } from '../../crm/shared/problem'
@@ -24,7 +24,7 @@ export function ReturnStatePill({ state }: { state: ReturnState }) {
   )
 }
 
-export const RETURN_REASONS = ['Size does not fit', 'Colour differs from the photo', 'Damaged on arrival', 'Wrong item sent', 'Changed their mind']
+const RETURN_REASONS = ['Size does not fit', 'Colour differs from the photo', 'Damaged on arrival', 'Wrong item sent', 'Changed their mind']
 
 function useReturnWritten() {
   const qc = useQueryClient()
@@ -90,106 +90,97 @@ function CreateReturnBody({ order, returns, onClose, onCreated }: { order: Order
     },
   )
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (picked.length && (!customRefund || refundMinor !== null)) create.mutate()
   }
 
   return (
-    <Dialog
-      open
+    <FormDialog
       size="lg"
       onClose={() => !create.isPending && onClose()}
       title={`Start a return for ${order.number}`}
       description="Only delivered orders can be returned. Stock goes back on the shelf when you mark the parcel received."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={create.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="create-return" variant="primary" icon={<Undo2 />} loading={create.isPending} disabled={!picked.length || (customRefund && refundMinor === null)}>
-            Start return
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      bodyClassName="flex flex-col gap-5"
+      submitLabel="Start return"
+      submitIcon={<Undo2 />}
+      pending={create.isPending}
+      submitDisabled={!picked.length || (customRefund && refundMinor === null)}
+      onSubmit={submit}
     >
-      <form id="create-return" onSubmit={submit} className="flex flex-col gap-5">
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-fg">Units coming back</legend>
-          <ul className="divide-y divide-line rounded-md border border-line">
-            {lines.map((l) => {
-              const max = left(l.id, l.qty)
-              return (
-                <li key={l.id} className="flex items-center gap-3 px-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <Bn className="block truncate text-sm text-fg">{l.name}</Bn>
-                    <span className="text-xs text-fg-subtle">
-                      <span className="font-mono">{l.sku}</span>, ordered {formatQty(l.qty)}
-                      {max < Number(l.qty) ? `, ${formatQty(Number(l.qty) - max)} already on a return` : ''}
-                    </span>
-                  </div>
-                  <label className="sr-only" htmlFor={`rq-${l.id}`}>
-                    Units of {l.name} to return
-                  </label>
-                  <Input
-                    id={`rq-${l.id}`}
-                    type="number"
-                    min={0}
-                    max={max}
-                    step={1}
-                    value={qty[l.id] ?? '0'}
-                    disabled={max === 0}
-                    onChange={(e) => {
-                      const v = Math.max(0, Math.min(max, Math.floor(Number(e.target.value) || 0)))
-                      setQty((q) => ({ ...q, [l.id]: String(v) }))
-                    }}
-                    className="w-20 text-right tabular-nums"
-                  />
-                  <span className="w-10 text-xs text-fg-subtle">of {formatQty(max)}</span>
-                </li>
-              )
-            })}
-          </ul>
-          {fieldError(create.error, 'lines') ? <p className="text-xs font-medium text-down">{fieldError(create.error, 'lines')}</p> : null}
-        </fieldset>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Reason">
-            <Select value={preset} onChange={(e) => setPreset(e.target.value)}>
-              {RETURN_REASONS.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-              <option value="other">Something else</option>
-            </Select>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium text-fg">Units coming back</legend>
+        <ul className="divide-y divide-line rounded-md border border-line">
+          {lines.map((l) => {
+            const max = left(l.id, l.qty)
+            return (
+              <li key={l.id} className="flex items-center gap-3 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <Bn className="block truncate text-sm text-fg">{l.name}</Bn>
+                  <span className="text-xs text-fg-subtle">
+                    <span className="font-mono">{l.sku}</span>, ordered {formatQty(l.qty)}
+                    {max < Number(l.qty) ? `, ${formatQty(Number(l.qty) - max)} already on a return` : ''}
+                  </span>
+                </div>
+                <label className="sr-only" htmlFor={`rq-${l.id}`}>
+                  Units of {l.name} to return
+                </label>
+                <Input
+                  id={`rq-${l.id}`}
+                  type="number"
+                  min={0}
+                  max={max}
+                  step={1}
+                  value={qty[l.id] ?? '0'}
+                  disabled={max === 0}
+                  onChange={(e) => {
+                    const v = Math.max(0, Math.min(max, Math.floor(Number(e.target.value) || 0)))
+                    setQty((q) => ({ ...q, [l.id]: String(v) }))
+                  }}
+                  className="w-20 text-right tabular-nums"
+                />
+                <span className="w-10 text-xs text-fg-subtle">of {formatQty(max)}</span>
+              </li>
+            )
+          })}
+        </ul>
+        {fieldError(create.error, 'lines') ? <p className="text-xs font-medium text-down">{fieldError(create.error, 'lines')}</p> : null}
+      </fieldset>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Reason">
+          <Select value={preset} onChange={(e) => setPreset(e.target.value)}>
+            {RETURN_REASONS.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+            <option value="other">Something else</option>
+          </Select>
+        </Field>
+        {preset === 'other' ? (
+          <TextField label="In your words" error={fieldError(create.error, 'reason')} value={reason} onChange={(e) => setReason(e.target.value)} lang="bn" />
+        ) : null}
+      </div>
+      <Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} label="Put the units back in stock" description="Untick for damaged goods." />
+      <div className="flex flex-col gap-2">
+        <Checkbox
+          checked={customRefund}
+          onChange={(e) => setCustomRefund(e.target.checked)}
+          label="Refund a different amount"
+          description="By default the customer gets back what they paid for these units, never more than the order total."
+        />
+        {customRefund ? (
+          <Field
+            label={`Refund (${currencyMark(order.currency)})`}
+            error={fieldError(create.error, 'refund_minor') ?? (refund && refundMinor === null ? `Enter an amount, ${amountExample(order.currency, 450)}` : undefined)}
+            className="max-w-48"
+          >
+            <Input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="0" />
           </Field>
-          {preset === 'other' ? (
-            <Field label="In your words" error={fieldError(create.error, 'reason')}>
-              <Input value={reason} onChange={(e) => setReason(e.target.value)} lang="bn" />
-            </Field>
-          ) : null}
-        </div>
-        <Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} label="Put the units back in stock" description="Untick for damaged goods." />
-        <div className="flex flex-col gap-2">
-          <Checkbox
-            checked={customRefund}
-            onChange={(e) => setCustomRefund(e.target.checked)}
-            label="Refund a different amount"
-            description="By default the customer gets back what they paid for these units, never more than the order total."
-          />
-          {customRefund ? (
-            <Field
-              label={`Refund (${currencyMark(order.currency)})`}
-              error={fieldError(create.error, 'refund_minor') ?? (refund && refundMinor === null ? `Enter an amount, ${amountExample(order.currency, 450)}` : undefined)}
-              className="max-w-48"
-            >
-              <Input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="0" />
-            </Field>
-          ) : null}
-        </div>
-        {create.error ? <ProblemNotice error={create.error} compact /> : null}
-      </form>
-    </Dialog>
+        ) : null}
+      </div>
+      {create.error ? <ProblemNotice error={create.error} compact /> : null}
+    </FormDialog>
   )
 }
 
@@ -321,47 +312,34 @@ function ReturnActionDialog({ ret, action, onClose }: { ret: SalesReturn; action
   const verb = action === 'receive' ? 'Mark received' : action === 'refund' ? 'Record refund' : 'Reject return'
   const invalid = (action === 'refund' && amountMinor === null) || (action === 'reject' && !reason.trim())
   return (
-    <Dialog
-      open
+    <FormDialog
       size="sm"
       onClose={() => !run.isPending && onClose()}
       title={title}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={run.isPending}>
-            Keep as is
-          </Button>
-          <Button type="submit" form="return-action" variant={action === 'reject' ? 'danger' : 'primary'} loading={run.isPending} disabled={invalid}>
-            {verb}
-          </Button>
-        </>
-      }
+      tone={action === 'reject' ? 'danger' : 'primary'}
+      cancelLabel="Keep as is"
+      onCancel={onClose}
+      submitLabel={verb}
+      pending={run.isPending}
+      submitDisabled={invalid}
+      onSubmit={() => {
+        if (!invalid) run.mutate()
+      }}
     >
-      <form
-        id="return-action"
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!invalid) run.mutate()
-        }}
-      >
-        {action === 'receive' ? <Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} label="Put the units back in stock" description="Untick if they arrived damaged." /> : null}
-        {action === 'refund' ? (
-          <Field
-            label={`Amount refunded (${currencyMark(ret.currency)})`}
-            help="What you paid back to the customer."
-            error={fieldError(run.error, 'refund_minor') ?? (amountMinor === null ? `Enter an amount, ${amountExample(ret.currency, 450)}` : undefined)}
-          >
-            <Input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" className="tabular-nums" autoFocus />
-          </Field>
-        ) : null}
-        {action === 'reject' ? (
-          <Field label="Reason" required help="Shown in the return's history." error={fieldError(run.error, 'reason')}>
-            <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Item was used" autoFocus />
-          </Field>
-        ) : null}
-        {run.error ? <ProblemNotice error={run.error} compact /> : null}
-      </form>
-    </Dialog>
+      {action === 'receive' ? <Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} label="Put the units back in stock" description="Untick if they arrived damaged." /> : null}
+      {action === 'refund' ? (
+        <Field
+          label={`Amount refunded (${currencyMark(ret.currency)})`}
+          help="What you paid back to the customer."
+          error={fieldError(run.error, 'refund_minor') ?? (amountMinor === null ? `Enter an amount, ${amountExample(ret.currency, 450)}` : undefined)}
+        >
+          <Input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" className="tabular-nums" autoFocus />
+        </Field>
+      ) : null}
+      {action === 'reject' ? (
+        <TextareaField label="Reason" required help="Shown in the return's history." error={fieldError(run.error, 'reason')} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Item was used" autoFocus />
+      ) : null}
+      {run.error ? <ProblemNotice error={run.error} compact /> : null}
+    </FormDialog>
   )
 }

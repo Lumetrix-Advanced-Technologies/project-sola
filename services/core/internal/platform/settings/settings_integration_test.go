@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/flags"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
@@ -24,13 +25,11 @@ func TestEffectiveLayeringAndFlags(t *testing.T) {
 	if err != nil || eff["greeting"] != "hello" {
 		t.Fatalf("defaults: %v %v", eff, err)
 	}
-	if _, err := st.Set(ctx, nil, testmod.ID, map[string]any{"greeting": "salam"}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = st.Set(ctx, nil, testmod.ID, map[string]any{"greeting": "salam"}, "test")
+	must.NoErr(t, err)
 	tid := env.Tenant
-	if _, err := st.Set(ctx, &tid, testmod.ID, map[string]any{"max_items": 5}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err = st.Set(ctx, &tid, testmod.ID, map[string]any{"max_items": 5}, "test")
+	must.NoErr(t, err)
 	var s testmod.Settings
 	if err := st.Decode(ctx, env.Tenant, testmod.ID, &s); err != nil || s.Greeting != "salam" || s.MaxItems != 5 {
 		t.Fatalf("tenant effective = %+v %v", s, err)
@@ -45,12 +44,8 @@ func TestEffectiveLayeringAndFlags(t *testing.T) {
 	if fl.Enabled(ctx, env.Tenant, testmod.FlagFancy) {
 		t.Fatal("flag default should be false")
 	}
-	if err := fl.Set(ctx, nil, testmod.FlagFancy, true, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if err := fl.Set(ctx, &tid, testmod.FlagFancy, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, fl.Set(ctx, nil, testmod.FlagFancy, true, "test"))
+	must.NoErr(t, fl.Set(ctx, &tid, testmod.FlagFancy, false, "test"))
 	if fl.Enabled(ctx, env.Tenant, testmod.FlagFancy) || !fl.Enabled(ctx, other, testmod.FlagFancy) {
 		t.Fatal("tenant override must beat global; other tenants see global")
 	}
@@ -68,15 +63,11 @@ func TestSettingsAndFlagsReadThroughTheCallersTransaction(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	one, err := db.Open(ctx, testkit.URL(base), db.Options{MaxConns: 1, AppName: "settings-ambient-test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer one.Close()
 	st := settings.NewStore(one, nil, time.Minute)
 	schema := map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}}
-	if err := st.Register("probe", schema, map[string]any{"n": 1}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, st.Register("probe", schema, map[string]any{"n": 1}))
 	fl := flags.NewStore(one, nil, nil, time.Minute)
 	fl.Register(flags.Def{Key: "probe.on", Default: true})
 
@@ -99,9 +90,7 @@ func TestSettingsAndFlagsReadThroughTheCallersTransaction(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("settings read inside a transaction on a 1-connection pool: %v", err)
-	}
+	must.NoErr(t, err, "settings read inside a transaction on a 1-connection pool")
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("reads inside the transaction waited %s for a second connection", d)
 	}

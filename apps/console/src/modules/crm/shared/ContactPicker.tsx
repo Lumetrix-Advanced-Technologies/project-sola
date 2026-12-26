@@ -7,7 +7,7 @@ import { useDebounced } from '../../../lib/hooks'
 import { formatPhone } from './format'
 import { Bn, LifecycleBadge, RiskBadge } from './ui'
 
-export interface ContactPickerProps {
+interface ContactPickerProps {
   value: Contact | null
   onChange: (contact: Contact | null) => void
   /** Offer "New contact" with the typed text (name or phone). */

@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // TestVerificationFlows drives the §10 state machine end to end against the simulators:
@@ -63,9 +64,7 @@ func TestVerificationFlows(t *testing.T) {
 		t.Fatalf("call not placed: %+v", v.Calls)
 	}
 	body, hdr, err := tel.ResultWebhook(*v.Calls[0].ProviderCallID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	rec := testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/telephony", "", jsonRaw(body), hdrPairs(hdr)...)
 	testkit.Status(t, rec, 200)
 	if st := h.orders.status(conf.ID); st != contracts.StatusReadyForDispatch {
@@ -183,8 +182,7 @@ func TestAdvanceFeeFlow(t *testing.T) {
 	}
 	token := (*adv.LinkURL)[strings.LastIndex(*adv.LinkURL, "/")+1:]
 	rec := h.env.Do(t, "GET", "/public/v1/shield/advance/"+token, "", nil)
-	testkit.Status(t, rec, 200)
-	pv := testkit.JSON[shield.AdvanceView](t, rec)
+	pv := testkit.StatusJSON[shield.AdvanceView](t, rec, 200)
 	if pv.AmountMinor != 13000 || pv.Status != "awaiting_payment" || pv.OrderNumber != o.Number {
 		t.Fatalf("public view %+v", pv)
 	}
@@ -192,8 +190,7 @@ func TestAdvanceFeeFlow(t *testing.T) {
 		t.Fatalf("forged token: %d", rec.Code)
 	}
 	rec = h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "nagad"})
-	testkit.Status(t, rec, 200)
-	start := testkit.JSON[shield.PayStart](t, rec)
+	start := testkit.StatusJSON[shield.PayStart](t, rec, 200)
 	u, err := url.Parse(start.RedirectURL)
 	if err != nil || start.Provider != "nagad" || u.Query().Get("paymentID") == "" {
 		t.Fatalf("pay start %+v", start)
@@ -211,9 +208,7 @@ func TestAdvanceFeeFlow(t *testing.T) {
 	// duplicate callback / IPN: no second event
 	h.env.Do(t, "GET", "/hooks/shield/nagad/callback?"+u.RawQuery, "", nil, "Accept", "application/json")
 	body, hdr, err := h.walletSim(t, "nagad").Webhook(start.PaymentID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	testkit.Status(t, testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/nagad", "", jsonRaw(body), hdrPairs(hdr)...), 200)
 	if n := len(h.outbox(t, h.env.Tenant, shield.EvAdvancePaid)); n != 1 {
 		t.Fatalf("duplicate paid events: %d", n)
@@ -236,8 +231,7 @@ func TestAdvanceFeeFlow(t *testing.T) {
 	}
 	rec = h.do(t, "POST", "/v1/shield/advance-payments/"+pid.String()+"/record-refund",
 		map[string]any{"reason": "customer cancelled after paying", "reference": "NGRF0003"})
-	testkit.Status(t, rec, 200)
-	if p := testkit.JSON[shield.AdvancePayment](t, rec); p.Status != shield.PayRefunded || p.RefundRef == nil || *p.RefundRef != "NGRF0003" {
+	if p := testkit.StatusJSON[shield.AdvancePayment](t, rec, 200); p.Status != shield.PayRefunded || p.RefundRef == nil || *p.RefundRef != "NGRF0003" {
 		t.Fatalf("refund %+v", p)
 	}
 	if rf := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefunded); len(rf) != 1 || rf[0]["amount_minor"].(float64) != 13000 || rf[0]["recorded_outside"] != true {
@@ -268,12 +262,10 @@ func TestAdvanceFeeFlow(t *testing.T) {
 	}
 	// a late payment of the expired attempt is kept as an unallocated advance (never dropped)
 	late := *v.Advances[0].ProviderPaymentID
-	if _, err := h.walletSim(t, "bkash").ExecutePayment(h.ctx, late); err != nil {
-		t.Fatal(err)
-	}
+	_, err = h.walletSim(t, "bkash").ExecutePayment(h.ctx, late)
+	must.NoErr(t, err)
 	rec = h.env.Do(t, "GET", "/hooks/shield/bkash/callback?paymentID="+late+"&status=success", "", nil, "Accept", "application/json")
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[map[string]string](t, rec); got["status"] != "unallocated" {
+	if got := testkit.StatusJSON[map[string]string](t, rec, 200); got["status"] != "unallocated" {
 		t.Fatalf("late payment: %+v", got)
 	}
 	// merchant reinstates with an override (advance already received → approve)
@@ -355,9 +347,7 @@ func TestOverridesAndPermissions(t *testing.T) {
 	tid := h.env.Tenant
 	o2 := h.newOrder(t, "+8801711000002", 150000, 12000)
 	res, err := mod.RunAction(h.ctx, actionCall(shield.ActReassess, &tid, map[string]any{"order_id": o2.ID}))
-	if err != nil {
-		t.Fatalf("reassess action: %v", err)
-	}
+	must.NoErr(t, err, "reassess action")
 	if a := res.(shield.Assessment); a.Trigger != "reassess" || a.Score != 6 {
 		t.Fatalf("reassess %+v", a)
 	}
@@ -369,18 +359,14 @@ func TestOverridesAndPermissions(t *testing.T) {
 	}
 	sim, err := mod.RunAction(h.ctx, actionCall(shield.ActSimulate, &tid, map[string]any{"phone": "01711000002", "amount_minor": 600000,
 		"evidence": map[string]any{"dc": 0, "rc": 0, "q": 0.8}}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	b := mustJSON(t, sim)
 	if !strings.Contains(b, `"HIGH_VALUE_NEW"`) || !strings.Contains(b, `"score":28`) {
 		t.Fatalf("simulate action: %s", b)
 	}
 	// the Risk port is provided
 	risk, err := ports.Get[contracts.Risk](h.env.Deps.Ports)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	cr, err := risk.CustomerRisk(h.ctx, tid, "+8801711000002")
 	if err != nil || cr.Decision != contracts.DecisionAutoApprove || cr.NewCustomer {
 		t.Fatalf("customer risk %+v %v", cr, err)
@@ -389,12 +375,10 @@ func TestOverridesAndPermissions(t *testing.T) {
 	if err != nil || latest.ModelVersion != "srs-2" {
 		t.Fatalf("latest %+v %v", latest, err)
 	}
-	if _, err := mod.RunAction(h.ctx, actionCall(shield.ActEraseNetworkPhn, nil, map[string]any{"phone": "+8801711000002"})); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := mod.RunAction(h.ctx, actionCall(shield.ActPurgeNetwork, nil, map[string]any{})); err != nil {
-		t.Fatal(err)
-	}
+	_, err = mod.RunAction(h.ctx, actionCall(shield.ActEraseNetworkPhn, nil, map[string]any{"phone": "+8801711000002"}))
+	must.NoErr(t, err)
+	_, err = mod.RunAction(h.ctx, actionCall(shield.ActPurgeNetwork, nil, map[string]any{}))
+	must.NoErr(t, err)
 	if hc := mod.(module.HealthChecker).Health(h.ctx); hc.Status != module.HealthOK {
 		t.Fatalf("health %+v", hc)
 	}

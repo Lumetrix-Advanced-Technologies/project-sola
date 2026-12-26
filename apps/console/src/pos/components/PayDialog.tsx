@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { Button, Dialog, Field, IconButton, Input, QrCode, formatMoney } from '@owletly/ui'
+import { Button, Dialog, Field, IconButton, QrCode, TextField, formatMoney } from '@owletly/ui'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient } from '@owletly/sdk/react'
 import { pos, type PosMethod, type Register, type TenderInput } from '@owletly/sdk/modules/pos'
@@ -136,9 +136,7 @@ export function PayDialog({ open, onClose, totalMinor, currency, register, onlin
                 <MoneyInput currency={currency} value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} autoFocus={i === 0} />
               </Field>
               {r.method !== 'cash' && (
-                <Field label={r.method === 'merchant_card_terminal' ? c.approval : c.trxid} required>
-                  <Input value={r.reference} onChange={(e) => set(i, { reference: e.target.value })} autoComplete="off" />
-                </Field>
+                <TextField label={r.method === 'merchant_card_terminal' ? c.approval : c.trxid} required value={r.reference} onChange={(e) => set(i, { reference: e.target.value })} autoComplete="off" />
               )}
             </div>
             {r.method === 'cash' && i === rows.length - 1 && (
@@ -191,9 +189,7 @@ export function PayDialog({ open, onClose, totalMinor, currency, register, onlin
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-          <Field label={c.phone} help={lookup.text || c.phoneHelp}>
-            <Input value={phone} onChange={(e) => changePhone(e.target.value)} inputMode="tel" autoComplete="off" />
-          </Field>
+          <TextField label={c.phone} help={lookup.text || c.phoneHelp} value={phone} onChange={(e) => changePhone(e.target.value)} inputMode="tel" autoComplete="off" />
           <Button type="button" disabled={!online || phone.trim().length < 6} onClick={() => void find()}>
             {c.find}
           </Button>

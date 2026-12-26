@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -24,32 +25,28 @@ const defaultBranchName = "Main branch"
 // ListBranches lists the branches a caller may see: every one for an unscoped caller, their own for a branch-scoped
 // member or key (httpx.BranchScope, public beta track B2); the console's switcher and pickers read this.
 func (s *service) ListBranches(ctx context.Context, tenantID uuid.UUID, includeArchived bool) ([]Branch, error) {
-	var out []Branch
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listBranches(ctx, tx, includeArchived)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Branch, error) { return s.st.listBranches(ctx, tx, includeArchived) })
 	if err != nil {
 		return nil, err
 	}
+	return inScope(ctx, out, func(b Branch) uuid.UUID { return b.ID })
+}
+
+// inScope keeps the rows of the branches the caller may see: every one for an unscoped caller (httpx.BranchScope);
+// a scope with no branch at all is refused, as every other list is.
+func inScope[T any](ctx context.Context, rows []T, branchOf func(T) uuid.UUID) ([]T, error) {
 	scope := httpx.BranchScopeFrom(ctx)
-	if _, err := scope.Narrow(nil); err != nil { // a scope with no branch at all is refused, as every other list is
+	if _, err := scope.Narrow(nil); err != nil {
 		return nil, err
 	}
 	if scope.Unscoped() {
-		return out, nil
+		return rows, nil
 	}
-	return slices.DeleteFunc(out, func(b Branch) bool { return !scope.Allows(b.ID) }), nil
+	return slices.DeleteFunc(rows, func(r T) bool { return !scope.Allows(branchOf(r)) }), nil
 }
 
 func (s *service) GetBranch(ctx context.Context, tenantID, id uuid.UUID) (Branch, error) {
-	var out Branch
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.getBranch(ctx, tx, id)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Branch, error) { return s.st.getBranch(ctx, tx, id) })
 	if err != nil {
 		return out, err
 	}
@@ -59,12 +56,7 @@ func (s *service) GetBranch(ctx context.Context, tenantID, id uuid.UUID) (Branch
 // DefaultBranch returns the tenant's default branch, provisioning the workspace (branch, warehouse, locations)
 // when it has none yet.
 func (s *service) DefaultBranch(ctx context.Context, tenantID uuid.UUID) (Branch, error) {
-	var out Branch
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.ensureDefaultBranch(ctx, tx, tenantID)
-		return err
-	})
+	out, err := db.TenantWrite(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Branch, error) { return s.ensureDefaultBranch(ctx, tx, tenantID) })
 	if err != nil {
 		return out, err
 	}

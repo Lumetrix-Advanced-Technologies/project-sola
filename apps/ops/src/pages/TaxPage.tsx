@@ -14,11 +14,10 @@ import {
   Badge,
   Button,
   Card,
-  CardBody,
-  CardHeader,
   EmptyState,
   PageContainer,
   PageHeader,
+  SectionCard,
   Skeleton,
   TabList,
   TabPanel,
@@ -31,7 +30,7 @@ import {
 import {
   PageSkeleton,
   ProblemNotice,
-  SectionTitle,
+  TitledSection,
 } from "../components/QueryState";
 import { TaxRateSchedule } from "../components/TaxRateSchedule";
 import { NO_PERMISSION, useCan } from "../lib/access";
@@ -109,21 +108,19 @@ export function TaxPage() {
         }
       />
       <div className="flex flex-col gap-10">
-        <section aria-labelledby="issuers-h">
-          <SectionTitle
-            id="issuers-h"
-            description="Who issues Owletly’s own subscription invoices and which regime applies to them. Edited in billing settings."
-            aside={
-              <Link
-                to="/modules/billing?tab=settings"
-                className={buttonClass({ variant: "link", size: "sm" })}
-              >
-                Billing settings
-              </Link>
-            }
-          >
-            Owletly’s invoicing entities
-          </SectionTitle>
+        <TitledSection
+          id="issuers-h"
+          title="Owletly’s invoicing entities"
+          description="Who issues Owletly’s own subscription invoices and which regime applies to them. Edited in billing settings."
+          aside={
+            <Link
+              to="/modules/billing?tab=settings"
+              className={buttonClass({ variant: "link", size: "sm" })}
+            >
+              Billing settings
+            </Link>
+          }
+        >
           {billing.isPending ? (
             <Skeleton className="h-40 rounded-lg" />
           ) : billing.isError ? (
@@ -143,15 +140,13 @@ export function TaxPage() {
               ))}
             </div>
           )}
-        </section>
+        </TitledSection>
 
-        <section aria-labelledby="regimes-h">
-          <SectionTitle
-            id="regimes-h"
-            description="The codes each country’s workspaces may use. Merchants pick among them; only operators change a rate, here, with a source."
-          >
-            Regimes
-          </SectionTitle>
+        <TitledSection
+          id="regimes-h"
+          title="Regimes"
+          description="The codes each country’s workspaces may use. Merchants pick among them; only operators change a rate, here, with a source."
+        >
           {books.isPending ? (
             <PageSkeleton tiles={0} />
           ) : books.isError ? (
@@ -195,7 +190,7 @@ export function TaxPage() {
               </TabPanel>
             </Tabs>
           )}
-        </section>
+        </TitledSection>
 
         {books.data ? <OverridesSection view={books.data} /> : null}
 
@@ -220,99 +215,97 @@ function IssuerCard({
     i.country === "BD" ? "BIN" : i.country === "AU" ? "ABN" : "Tax ID";
   const rule = i.rule;
   return (
-    <Card>
-      <CardHeader
-        title={`${holderTitle(i.holder, i.name)} · ${i.country === "BD" ? "Bangladesh rail" : "International rail"}`}
-        description={`Settled by ${i.accounts.map((a) => accountTitle(a, i.name)).join(", ")}. Lumetrix issues the tax invoices for every payment into them (ADR-0028).`}
-        actions={<CountryLock country={i.country} />}
-      />
-      <CardBody className="flex flex-col gap-4">
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-          <div>
-            <dt className="text-xs text-fg-subtle">Regime</dt>
-            <dd className="mt-0.5 text-fg">
-              {regime
-                ? `${regime.code}, ${countryName(i.country)}`
-                : i.country
-                  ? `None for ${i.country}: no tax`
-                  : "—"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-subtle">{idLabel}</dt>
-            <dd className="mt-0.5">
-              {i.registrationId ? (
-                <span className="font-mono text-[13px] text-fg">
-                  {i.registrationId}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-degraded">
-                  <CircleAlert className="size-3.5" aria-hidden="true" />
-                  Not entered
-                </span>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-subtle">Registered for tax</dt>
-            <dd className="mt-0.5 text-fg">
-              {i.taxRegistered
-                ? "Yes: invoices carry tax"
-                : "No: plain invoices, no tax"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-subtle">Customers at home</dt>
-            <dd className="mt-0.5 font-mono text-[13px] text-fg">
-              {rule?.domestic_code || "—"}
-            </dd>
-          </div>
-          {i.country === "BD" ? (
-            <div className="col-span-2">
-              <dt className="text-xs text-fg-subtle">Customers abroad</dt>
-              <dd className="mt-0.5 text-fg">
-                Refused: the Bangladesh rail bills Bangladeshi workspaces only
-                (bKash or Nagad, the payer’s choice).
-              </dd>
-            </div>
-          ) : (
-            <div className="col-span-2">
-              <dt className="text-xs text-fg-subtle">Customers abroad</dt>
-              <dd className="mt-0.5 text-fg">
-                <span className="font-mono text-[13px]">
-                  {rule?.foreign_code || "—"}
-                </span>{" "}
-                for a declared business with no local establishment, otherwise{" "}
-                <span className="font-mono text-[13px]">
-                  {rule?.foreign_fallback_code || "—"}
-                </span>
-                . Bangladeshi workspaces are refused.
-              </dd>
-            </div>
-          )}
-          {rule?.withholding_at_source ? (
-            <div className="col-span-2">
-              <dt className="text-xs text-fg-subtle">VAT deducted at source</dt>
-              <dd className="mt-0.5 text-fg">
-                Withholding customers pay net of VAT and send a Mushak-6.6
-                certificate.
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-        <div className="flex flex-wrap items-center gap-2">
-          <AdviserBadge verified={Boolean(rule?.verified_by_adviser)} />
-          {rule?.decision_required ? (
-            <Badge tone="degraded">Founders’ decision pending</Badge>
-          ) : null}
+    <SectionCard
+      title={`${holderTitle(i.holder, i.name)} · ${i.country === "BD" ? "Bangladesh rail" : "International rail"}`}
+      description={`Settled by ${i.accounts.map((a) => accountTitle(a, i.name)).join(", ")}. Lumetrix issues the tax invoices for every payment into them (ADR-0028).`}
+      actions={<CountryLock country={i.country} />}
+      bodyClassName="flex flex-col gap-4"
+    >
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+        <div>
+          <dt className="text-xs text-fg-subtle">Regime</dt>
+          <dd className="mt-0.5 text-fg">
+            {regime
+              ? `${regime.code}, ${countryName(i.country)}`
+              : i.country
+                ? `None for ${i.country}: no tax`
+                : "—"}
+          </dd>
         </div>
-        {rule?.note ? (
-          <p className="max-w-[80ch] text-xs leading-5 text-fg-muted">
-            {rule.note}
-          </p>
+        <div>
+          <dt className="text-xs text-fg-subtle">{idLabel}</dt>
+          <dd className="mt-0.5">
+            {i.registrationId ? (
+              <span className="font-mono text-[13px] text-fg">
+                {i.registrationId}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-degraded">
+                <CircleAlert className="size-3.5" aria-hidden="true" />
+                Not entered
+              </span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-fg-subtle">Registered for tax</dt>
+          <dd className="mt-0.5 text-fg">
+            {i.taxRegistered
+              ? "Yes: invoices carry tax"
+              : "No: plain invoices, no tax"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-fg-subtle">Customers at home</dt>
+          <dd className="mt-0.5 font-mono text-[13px] text-fg">
+            {rule?.domestic_code || "—"}
+          </dd>
+        </div>
+        {i.country === "BD" ? (
+          <div className="col-span-2">
+            <dt className="text-xs text-fg-subtle">Customers abroad</dt>
+            <dd className="mt-0.5 text-fg">
+              Refused: the Bangladesh rail bills Bangladeshi workspaces only
+              (bKash or Nagad, the payer’s choice).
+            </dd>
+          </div>
+        ) : (
+          <div className="col-span-2">
+            <dt className="text-xs text-fg-subtle">Customers abroad</dt>
+            <dd className="mt-0.5 text-fg">
+              <span className="font-mono text-[13px]">
+                {rule?.foreign_code || "—"}
+              </span>{" "}
+              for a declared business with no local establishment, otherwise{" "}
+              <span className="font-mono text-[13px]">
+                {rule?.foreign_fallback_code || "—"}
+              </span>
+              . Bangladeshi workspaces are refused.
+            </dd>
+          </div>
+        )}
+        {rule?.withholding_at_source ? (
+          <div className="col-span-2">
+            <dt className="text-xs text-fg-subtle">VAT deducted at source</dt>
+            <dd className="mt-0.5 text-fg">
+              Withholding customers pay net of VAT and send a Mushak-6.6
+              certificate.
+            </dd>
+          </div>
         ) : null}
-      </CardBody>
-    </Card>
+      </dl>
+      <div className="flex flex-wrap items-center gap-2">
+        <AdviserBadge verified={Boolean(rule?.verified_by_adviser)} />
+        {rule?.decision_required ? (
+          <Badge tone="degraded">Founders’ decision pending</Badge>
+        ) : null}
+      </div>
+      {rule?.note ? (
+        <p className="max-w-[80ch] text-xs leading-5 text-fg-muted">
+          {rule.note}
+        </p>
+      ) : null}
+    </SectionCard>
   );
 }
 
@@ -571,21 +564,19 @@ function OverridesSection({ view }: { view: SettingsView }) {
     Object.keys(codes ?? {}).map((code) => `${cc} ${code}`),
   );
   return (
-    <section aria-labelledby="overrides-h">
-      <SectionTitle
-        id="overrides-h"
-        description="A rate change needs a source URL or reference and an effective date (today for an immediate correction); it applies to new documents from that date. A country only lists its own codes; 0 % codes stay 0. Workspaces' stored codes and products move to the new rate on that date (books.tax_rate_switch, hourly)."
-        aside={
-          <Link
-            to="/modules/books?tab=settings"
-            className={buttonClass({ variant: "link", size: "sm" })}
-          >
-            All books settings
-          </Link>
-        }
-      >
-        Operator overrides
-      </SectionTitle>
+    <TitledSection
+      id="overrides-h"
+      title="Operator overrides"
+      description="A rate change needs a source URL or reference and an effective date (today for an immediate correction); it applies to new documents from that date. A country only lists its own codes; 0 % codes stay 0. Workspaces' stored codes and products move to the new rate on that date (books.tax_rate_switch, hourly)."
+      aside={
+        <Link
+          to="/modules/books?tab=settings"
+          className={buttonClass({ variant: "link", size: "sm" })}
+        >
+          All books settings
+        </Link>
+      }
+    >
       {!open ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-5 py-4">
           <p className="text-sm text-fg-muted">
@@ -650,6 +641,6 @@ function OverridesSection({ view }: { view: SettingsView }) {
           />
         </div>
       )}
-    </section>
+    </TitledSection>
   );
 }

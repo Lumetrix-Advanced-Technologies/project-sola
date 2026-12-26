@@ -19,8 +19,8 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Counter payments end to end (public beta B5, D-1679, D-587): the cashier records the method, the amount and the
@@ -45,21 +45,12 @@ func dayMethod(f contracts.POSDayFigures, method string) contracts.POSDayMethod 
 func TestPosDayReconcilesTheSeededDay(t *testing.T) {
 	env := testkit.New(t, identity.New(), books.New(), stock.New(), crm.New(), sales.New(), pos.New())
 	ctx := context.Background()
-	res, err := seed.Run(ctx, env.Deps)
-	if err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	login := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@dhakathreads.test",
-		"password": env.Deps.Config.SeedPassword})
-	testkit.Status(t, login, 200)
-	owner := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, login).AccessToken
+	res := env.Seed(t)
+	owner := env.Login(t, "owner@dhakathreads.test", env.Deps.Config.SeedPassword)
 	get := func(path string, want int) contracts.POSDay {
 		t.Helper()
 		rec := env.Do(t, "GET", path, owner, nil)
-		testkit.Status(t, rec, want)
-		return testkit.JSON[contracts.POSDay](t, rec)
+		return testkit.StatusJSON[contracts.POSDay](t, rec, want)
 	}
 	balance := func(code string) int64 {
 		t.Helper()
@@ -99,8 +90,7 @@ func TestPosDayReconcilesTheSeededDay(t *testing.T) {
 		t.Helper()
 		rec := env.Do(t, "POST", "/v1/books/bank-statements", owner, map[string]any{"account_code": account, "name": account + " " + day.Date,
 			"auto_match": true, "lines": lines})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[books.ImportResult](t, rec)
+		return testkit.StatusJSON[books.ImportResult](t, rec, 201)
 	}
 	reconcile := func(line uuid.UUID, counterpart string) {
 		t.Helper()
@@ -320,9 +310,7 @@ func TestNagadCounterRecordingIsBehindItsFlag(t *testing.T) {
 	}
 
 	tid := w.tid
-	if err := w.env.Deps.Flags.Set(w.ctx, &tid, pos.FlagNagadCounter, true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.env.Deps.Flags.Set(w.ctx, &tid, pos.FlagNagadCounter, true, "test"))
 	sale := testkit.JSON[pos.Sale](t, w.call("POST", path, w.owner, body, 201))
 	w.settle()
 	if len(sale.Payments) != 1 || sale.Payments[0].BooksMethod != contracts.PayNagad || w.balance("1151") != 30_000 {
@@ -337,9 +325,7 @@ func TestNagadCounterRecordingIsBehindItsFlag(t *testing.T) {
 	}
 
 	// off again: refused again, the recorded sale stays
-	if err := w.env.Deps.Flags.Set(w.ctx, &tid, pos.FlagNagadCounter, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, w.env.Deps.Flags.Set(w.ctx, &tid, pos.FlagNagadCounter, false, "test"))
 	body["client_id"], body["payments"] = "ng-2", []any{map[string]any{"method": "merchant_nagad", "amount_minor": 30_000, "reference": "NG0Q9W8E7R"}}
 	w.problem("POST", path, w.owner, body, 422, "method_unavailable")
 	if n := w.count(`SELECT count(*) FROM pos.sales`); n != 1 {

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeft, Check, ExternalLink } from 'lucide-react'
+import { Check, ExternalLink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { newIdempotencyKey } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
@@ -18,6 +18,7 @@ import { ModeBadge } from '../../payments/components/bits'
 import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
 import { formatWhen } from '../../payments/lib/time'
+import { BackLink } from '../../../shell/AreaFrame'
 
 /** Plan picker: the catalog in the workspace's billing currency; choosing a plan says what happens before it does. */
 export function Component() {
@@ -34,10 +35,7 @@ export function Component() {
   const preferCard = card && search.get('pay') === 'card'
 
   const crumbs = (
-    <Link to="/billing" className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-3.5" aria-hidden="true" />
-      Plan &amp; billing
-    </Link>
+    <BackLink to="/billing">Plan &amp; billing</BackLink>
   )
   // the per-module plan is chosen in the configurator (the API refuses it here: 422 choose_modules)
   const ladder = plans.data?.filter((p) => p.code !== 'modules')

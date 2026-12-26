@@ -119,9 +119,5 @@ func invEvent(i Invoice, reason string) InvoiceEvent {
 
 // publish writes one event to the outbox inside tx.
 func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ, subject string, data any) error {
-	evt, err := events.New(tenantID, typ, subject, data)
-	if err != nil {
-		return err
-	}
-	return s.d.Bus.PublishTx(ctx, tx, evt)
+	return events.Publish(ctx, s.d.Bus, tx, tenantID, typ, subject, data)
 }

@@ -158,11 +158,9 @@ func (s *service) stripeSelection(ctx context.Context, cfg Settings, sub Subscri
 	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, nil); err != nil {
 		return ModulesResult{}, err
 	}
-	var taxRates []string
-	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+	taxRates, err := s.providerTaxRates(ctx, p, sub.TenantID, dec)
+	if err != nil {
 		return ModulesResult{}, err
-	} else if id != "" {
-		taxRates = []string{id}
 	}
 	label := "Owletly modules: "
 	if anyTierItem(q.Codes()) {

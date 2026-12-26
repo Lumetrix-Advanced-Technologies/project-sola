@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // preOrder makes o an order with a pre-order line (sales' OrderSnapshot.HasPreOrder: no stock to ship yet).
@@ -41,7 +42,7 @@ func TestBUG1085OrderPrepaymentRefusedForAPreOrderInBangladesh(t *testing.T) {
 
 	o := h.orders.preOrder(h.orders.add(80000, "BDT"))
 	body := map[string]any{"ref_id": o.ID, "return_url": "https://shop.test/ok"}
-	problem(t, h.do(t, "POST", "/v1/payments/attempts", h.owner(t, bd), body), 422, "prepayment_not_for_pre_order")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts", h.owner(t, bd), body), 422, "prepayment_not_for_pre_order")
 	if n := h.attemptsOf(t, bd); n != 0 {
 		t.Fatalf("attempts opened for the pre-order: %d", n)
 	}
@@ -64,29 +65,25 @@ func TestBUG1100OrderPrepaymentRefusedWhileGoodsAreNotReadyToShip(t *testing.T) 
 	bd := h.tenant(t, "BD")
 	h.enable(t, bd, "bkash")
 	sp := shield.New().Manifest().Settings // shield's own key and default (ready); payments only reads it
-	if err := h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Settings.Register(shield.ModuleID, sp.Schema, sp.Defaults))
 	attest := func(ready bool) {
 		t.Helper()
-		if _, err := h.env.Deps.Settings.Set(context.Background(), &bd, shield.ModuleID,
-			map[string]any{"advance_fee_goods_ready_to_ship": ready}, "test"); err != nil {
-			t.Fatalf("shield settings: %v", err)
-		}
+		_, err := h.env.Deps.Settings.Set(context.Background(), &bd, shield.ModuleID,
+			map[string]any{"advance_fee_goods_ready_to_ship": ready}, "test")
+		must.NoErr(t, err, "shield settings")
 	}
 	o := h.orders.add(80000, "BDT")
 	body := map[string]any{"ref_id": o.ID, "return_url": "https://shop.test/ok"}
 	tok := h.owner(t, bd)
 
 	attest(false)
-	problem(t, h.do(t, "POST", "/v1/payments/attempts", tok, body), 422, "prepayment_not_for_goods_not_ready")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts", tok, body), 422, "prepayment_not_for_goods_not_ready")
 	if n := h.attemptsOf(t, bd); n != 0 {
 		t.Fatalf("attempts opened while the goods are not ready: %d", n)
 	}
 	attest(true)
 	rec := h.do(t, "POST", "/v1/payments/attempts", tok, body)
-	testkit.Status(t, rec, 201)
-	if a := testkit.JSON[payments.Attempt](t, rec); a.Amount.Minor != 80000 || a.Purpose != contracts.PaymentPurposeOrderPrepayment {
+	if a := testkit.StatusJSON[payments.Attempt](t, rec, 201); a.Amount.Minor != 80000 || a.Purpose != contracts.PaymentPurposeOrderPrepayment {
 		t.Fatalf("attempt once the goods are ready %+v", a)
 	}
 }

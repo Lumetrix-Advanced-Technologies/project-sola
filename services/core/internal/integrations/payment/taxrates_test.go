@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestPercentString(t *testing.T) {
@@ -74,20 +75,18 @@ func TestStripeTaxRatesOnSubscriptionCheckout(t *testing.T) {
 	sess["mode"], sess["customer"], sess["url"] = "subscription", "cus_1", "https://checkout.stripe.com/c/pay/cs_tax"
 	e.fake.reply(http.MethodPost, "/v1/checkout/sessions", 200, sess)
 	sk := key(t, PurposeSubscription, "tenant-a", 1, "")
-	if _, err := p.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: sk, TenantID: tenantA, Owner: OwnerBilling,
+	_, err = p.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: sk, TenantID: tenantA, Owner: OwnerBilling,
 		Reference: "chk_1", CustomerID: "cus_1", Price: Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(5900, "AUD"),
 			Interval: IntervalMonth}, SuccessURL: "https://console.test/b", CancelURL: "https://console.test/b",
-		TaxRateIDs: []string{"txr_gst10"}}); err != nil {
-		t.Fatal(err)
-	}
+		TaxRateIDs: []string{"txr_gst10"}})
+	must.NoErr(t, err)
 	assertForm(t, e.fake.last(), map[string]string{"line_items[0][tax_rates][0]": "txr_gst10", "line_items[0][tax_rates][1]": "",
 		"line_items[0][price_data][unit_amount]": "5900"})
 	// without tax rates no tax field is sent
-	if _, err := p.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 2, ""),
+	_, err = p.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 2, ""),
 		TenantID: tenantA, Owner: OwnerBilling, Reference: "chk_2", CustomerID: "cus_1", Price: Price{Code: "growth", Name: "Owletly Growth",
-			Amount: money.New(5900, "AUD"), Interval: IntervalMonth}, SuccessURL: "https://console.test/b", CancelURL: "https://console.test/b"}); err != nil {
-		t.Fatal(err)
-	}
+			Amount: money.New(5900, "AUD"), Interval: IntervalMonth}, SuccessURL: "https://console.test/b", CancelURL: "https://console.test/b"})
+	must.NoErr(t, err)
 	for k := range e.fake.last().Form {
 		if strings.Contains(k, "tax_rates") {
 			t.Fatalf("unexpected %s", k)
@@ -105,9 +104,7 @@ func TestStripeInvoiceWebhookCarriesTax(t *testing.T) {
 		"lines": map[string]any{"data": []any{map[string]any{"period": map[string]any{"start": stripeTestNowUTC, "end": stripeTestNowUTC + 86400*30}}}}}
 	now := time.Unix(stripeTestNowUTC, 0)
 	ev, err := p.ParseWebhook(signed(testStripeHook, now, stripeEvent(t, "evt_in_tax", "invoice.paid", "", inv)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	tx := ev.InvoiceTax
 	if ev.Type != EventInvoicePaid || ev.Amount == nil || ev.Amount.Minor != 6490 || tx == nil || tx.TaxMinor != 590 ||
 		tx.ExcludingTaxMinor != 5900 || len(tx.Lines) != 1 || tx.Lines[0].TaxRateID != "txr_gst10" || tx.Lines[0].AmountMinor != 590 ||
@@ -161,12 +158,9 @@ func TestSimulatorAppliesTaxRates(t *testing.T) {
 	chk.TaxRateIDs = []string{gst.ID}
 	chk.IdempotencyKey = key(t, PurposeSubscription, "tenant-a", 2, "")
 	a, err := s.CreateSubscriptionCheckout(ctx, chk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
+	_, err = s.Complete(ctx, tokenOf(t, a), OutcomeApprove)
+	must.NoErr(t, err)
 	inv := h.last()
 	if inv.Type != EventInvoicePaid || inv.Amount.Minor != 6490 || inv.InvoiceTax == nil || inv.InvoiceTax.TaxMinor != 590 ||
 		inv.InvoiceTax.ExcludingTaxMinor != 5900 || inv.InvoiceTax.Lines[0].TaxRateID != gst.ID {
@@ -176,9 +170,8 @@ func TestSimulatorAppliesTaxRates(t *testing.T) {
 		t.Fatalf("captured %v", got.AmountCaptured)
 	}
 	clk.Advance(31 * 24 * time.Hour)
-	if _, err := s.Renew(ctx, inv.SubscriptionID, RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = s.Renew(ctx, inv.SubscriptionID, RenewPaid)
+	must.NoErr(t, err)
 	var renewal Event
 	for _, e := range h.got {
 		if e.Type == EventInvoicePaid {

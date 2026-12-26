@@ -1,7 +1,6 @@
 package closer_test
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,18 +17,16 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/modules/closer"
-	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
-	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // --- live mode against a fake Graph API ----------------------------------------------------------------------------
@@ -146,22 +143,9 @@ func newFakeGraph(t *testing.T) *fakeGraph {
 
 func newLiveHarness(t *testing.T) *harness {
 	t.Helper()
-	mod := closer.New()
-	// testkit builds a simulator hub: swap in a live one before the modules initialise (Graph calls go to the fake)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database, testkit.WithConfig(func(c *config.Config) { c.IntegrationsMode = config.ModeLive }))
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, Clock: d.Clock, Log: testkit.Logger()})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: testkit.Clock(d), Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	cat := newFakeCatalog()
-	h := &harness{env: env, mod: mod, cat: cat, inv: &fakeInventory{out: map[uuid.UUID]bool{}}, contacts: newFakeContacts(),
-		orders: newFakeOrders(cat), links: &fakeLinks{}, ctx: context.Background()}
-	ports.Replace[contracts.Catalog](env.Deps.Ports, h.cat)
-	ports.Replace[contracts.Inventory](env.Deps.Ports, h.inv)
-	ports.Replace[contracts.Contacts](env.Deps.Ports, h.contacts)
-	ports.Replace[contracts.Orders](env.Deps.Ports, h.orders)
-	ports.Replace[contracts.Links](env.Deps.Ports, h.links)
-	h.setSettings(t, map[string]any{"business_hours": map[string]any{"enabled": false}, "autopilot_default": false})
+	// a live hub in place of testkit's simulator one (Graph calls go to the fake)
+	h := newHarness(t, testkit.WithIntegrationsMode(config.ModeLive))
+	h.setSettings(t, map[string]any{"autopilot_default": false})
 	return h
 }
 
@@ -175,9 +159,7 @@ func TestMetaConnectLiveGraph(t *testing.T) {
 	h.setMetaApp(t, liveAppID, liveAppSecret, "")
 	h.setGlobalSettings(t, map[string]any{"meta_login_config_id": "987654321012", "graph_api_base_url": f.srv.URL})
 	st, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: "facebook", ReturnURL: consoleReturn})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if st.Mode != "live" || st.ConsentURL != "" || st.AppID != liveAppID || st.ConfigID != "987654321012" || st.GraphVersion != "v26.0" ||
 		st.LoginOptions["config_id"] != "987654321012" || st.LoginOptions["response_type"] != "code" || st.LoginOptions["override_default_response_type"] != true {
 		t.Fatalf("live start %+v", st)
@@ -188,9 +170,7 @@ func TestMetaConnectLiveGraph(t *testing.T) {
 	}
 	st, _ = h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: "facebook"})
 	res, err := h.meta().CompleteFacebook(h.ctx, h.env.Tenant, contracts.MetaFacebookComplete{State: st.State, Code: "AQD-live-code"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if len(res.Assets) != 2 || res.Logins[0].ExternalID != "10220000000001" || res.Logins[0].ExpiresAt == nil {
 		t.Fatalf("live connect %+v", res)
 	}
@@ -202,18 +182,14 @@ func TestMetaConnectLiveGraph(t *testing.T) {
 		Text: "Hoodie ache?", Timestamp: h.env.Clock.Now()}
 	body, hdr := channel.NewSimulator(ikit.Config{Name: "messenger", Clock: h.env.Clock}).InboundWebhook(in, liveAppSecret)
 	rec := postHook(t, h, "/hooks/closer/meta", body, hdr)
-	testkit.Status(t, rec, 200)
-	if r := testkit.JSON[closer.HookResult](t, rec); r.Stored != 1 {
+	if r := testkit.StatusJSON[closer.HookResult](t, rec, 200); r.Stored != 1 {
 		t.Fatalf("hook %+v", r)
 	}
-	convs := testkit.JSON[struct {
-		Data []closer.Conversation `json:"data"`
-	}](t, h.env.Do(t, "GET", "/v1/closer/conversations", h.env.Token(t, "viewer"), nil)).Data
+	convs := testkit.Data[closer.Conversation](t, h.env.Do(t, "GET", "/v1/closer/conversations", h.env.Token(t, "viewer"), nil))
 	if len(convs) != 1 {
 		t.Fatalf("conversations %+v", convs)
 	}
-	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+convs[0].ID.String()+"/messages", h.env.Token(t, "sales"), map[string]any{"text": "Ji, ache!"})
-	testkit.Status(t, rec, 201)
+	h.env.Expect(t, "POST", "/v1/closer/conversations/"+convs[0].ID.String()+"/messages", h.env.Token(t, "sales"), map[string]any{"text": "Ji, ache!"}, 201)
 	// the Send API call carried the sealed page token of the connected page (no pasted token anywhere)
 	if len(f.sent) != 1 || f.sent[0]["recipient"].(map[string]any)["id"] != "PSID-live-1" {
 		t.Fatalf("sent %+v", f.sent)
@@ -229,13 +205,9 @@ func TestMetaConnectLiveGraph(t *testing.T) {
 func (h *harness) adsSim(t *testing.T) *ads.Simulator {
 	t.Helper()
 	p, err := h.env.Deps.Integr.Ads(ads.MetaName, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	s, err := ads.AsSimulator(p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return s
 }
 
@@ -273,9 +245,7 @@ func (h *harness) capiRows(t *testing.T) map[string]string {
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 

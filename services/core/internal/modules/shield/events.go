@@ -330,10 +330,7 @@ func (s *service) onContactMerged(ctx context.Context, e events.Event) error {
 // onContactArchived erases the contact's traces on erasure requests (security.md §6.5): local rows
 // and this merchant's own network contributions for the contact's phones.
 func (s *service) onContactArchived(ctx context.Context, e events.Event) error {
-	var p struct {
-		ContactID uuid.UUID `json:"contact_id"`
-		Reason    string    `json:"reason"`
-	}
+	var p contracts.ContactArchived
 	if err := e.Decode(&p); err != nil || p.ContactID == uuid.Nil {
 		return events.Permanent(fmt.Errorf("shield: bad crm.contact.archived payload: %v", err))
 	}

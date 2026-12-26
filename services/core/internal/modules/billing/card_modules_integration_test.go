@@ -27,8 +27,7 @@ func TestCardContingencySellsModules(t *testing.T) {
 
 	// the card quote: USD, the international issuer, a GST-free export (base Tk → US$19, shield US$25)
 	rec := h.do("POST", "/v1/billing/quote", owner, map[string]any{"modules": []string{"shield"}, "provider": "stripe"})
-	testkit.Status(t, rec, 200)
-	pq := testkit.JSON[TenantQuoteResult](t, rec)
+	pq := testkit.StatusJSON[TenantQuoteResult](t, rec, 200)
 	if pq.Quote.Currency != "USD" || pq.Quote.TotalMinor != 1_900+2_500 || pq.Quote.Issuer != "Lumetrix · Owletly team" ||
 		pq.Quote.Tax.Code != "GST_EXPORT" || pq.Quote.Tax.Held || pq.Preview.Kind != ChangePurchase || pq.Preview.RenewalMinor != 4_400 {
 		t.Fatalf("card quote %+v", pq)
@@ -39,8 +38,7 @@ func TestCardContingencySellsModules(t *testing.T) {
 	}
 
 	rec = h.do("POST", "/v1/billing/subscription/modules", owner, map[string]any{"modules": []string{"shield"}, "provider": "stripe"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[ModulesResult](t, rec)
+	res := testkit.StatusJSON[ModulesResult](t, rec, 200)
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice != nil ||
 		res.Change.Kind != ChangePurchase || !slices.Equal(res.Change.Added, []string{"base", "shield"}) || res.Change.RenewalMinor != 4_400 ||
 		res.Quote.Currency != "USD" || res.Quote.Tax.Code != "GST_EXPORT" || res.Quote.Issuer != "Lumetrix · Owletly team" {

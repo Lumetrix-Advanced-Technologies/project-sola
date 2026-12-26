@@ -11,36 +11,28 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
+// decodeDefaults decodes the defaults the way the settings store would.
 func decodeDefaults(t *testing.T) Settings {
 	t.Helper()
 	raw, err := json.Marshal(settingsSpec().Defaults)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var cfg Settings
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(raw, &cfg))
 	return cfg
 }
 
 func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
 	sch, err := jsonschemax.Compile("billing", settingsSpec().Schema)
-	if err != nil {
-		t.Fatalf("schema does not compile: %v", err)
-	}
-	if err := sch.Validate(settingsSpec().Defaults); err != nil {
-		t.Fatalf("defaults violate the schema: %v", err)
-	}
+	must.NoErr(t, err, "schema does not compile")
+	must.NoErr(t, sch.Validate(settingsSpec().Defaults), "defaults violate the schema")
 	cfg := decodeDefaults(t)
 	if err := cfg.validate(); err != nil {
 		t.Fatalf("defaults violate the rules: %v", apperr.From(err))
 	}
-	if err := module.ValidateManifest(New().Manifest()); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, module.ValidateManifest(New().Manifest()))
 
 	// PRD v2 §10 prices (BDT) and the placeholder international prices
 	want := map[string]int64{"free": 0, "closer": 149_000, "shield": 149_000, "books_stock": 149_000, "growth": 499_000, "scale": 1_499_000}
@@ -138,9 +130,7 @@ func TestSettingsRulesRejectBadCatalogs(t *testing.T) {
 
 func TestSettingsSchemaMarksSecretsAndRejectsTypos(t *testing.T) {
 	sch, err := jsonschemax.Compile("billing", settingsSpec().Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	props := settingsSpec().Schema["properties"].(map[string]any)
 	bk := props["credentials"].(map[string]any)["properties"].(map[string]any)["bkash"].(map[string]any)["properties"].(map[string]any)
 	for _, k := range []string{"app_key", "app_secret", "username", "password"} {

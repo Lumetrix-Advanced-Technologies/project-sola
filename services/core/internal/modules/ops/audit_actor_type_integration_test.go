@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The ops audit page filters by actor type (public beta, track C2): ?actor_type=agent lists only what the autopilot's
@@ -27,16 +28,14 @@ func TestAuditFiltersByActorType(t *testing.T) {
 			Resource: "sales.order", ResourceID: ids.New().String()},
 		{Actor: audit.System("sales"), Action: "sales.order.expired", Resource: "sales.order", ResourceID: ids.New().String()},
 	}
-	if err := h.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+	must.NoErr(t, h.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		for _, e := range rows {
 			if err := h.Deps.Audit.Record(ctx, tx, e); err != nil {
 				return err
 			}
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 
 	got := decode[httpx.Page[audit.Record]](t, h.do(t, "GET", "/ops/v1/audit?actor_type=agent&tenant_id="+tid.String()+"&reason=autopilot+review",
 		h.admin, nil, http.StatusOK))

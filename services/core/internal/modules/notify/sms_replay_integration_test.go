@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Phase-1 review gap (2026-12-07): the Android gateway's signed callbacks were accepted any number of times inside
@@ -81,9 +82,7 @@ func TestSMSCallbackReplayIsIgnored(t *testing.T) {
 	if code := simPost(); code != 204 {
 		t.Fatalf("sim stop %d", code)
 	}
-	if err := s.unsuppressOptOut(h.ctx, "+8801711000778"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, s.unsuppressOptOut(h.ctx, "+8801711000778"))
 	if code := simPost(); code != 204 {
 		t.Fatalf("sim replay %d", code)
 	}

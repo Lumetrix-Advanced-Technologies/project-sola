@@ -4,7 +4,7 @@ import { Archive, ShieldCheck } from 'lucide-react'
 import { privacy, privacyKeys, closureCancellable } from '@owletly/sdk/modules/privacy'
 import type { ClosureStatus, WorkspaceClosureView, WorkspaceExportView } from '@owletly/sdk/modules/privacy'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, DateTime, Field, PageContainer, PageHeader, Select, Textarea, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, ConfirmDialog, DataTable, DateTime, PageContainer, PageHeader, SectionCard, Select, TextareaField, useToast, type Column } from '@owletly/ui'
 import { ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { TenantRef, useTenantLookup } from '../../lib/tenants'
@@ -42,33 +42,31 @@ export function PrivacyPage() {
           <p className="mt-1 text-fg-muted">The hourly job tries again; the runbook (kb/runbooks/privacy.md) says what to do when it keeps waiting.</p>
         </div>
       ) : null}
-      <Card className="mb-6">
-        <CardHeader
-          title="Workspace closures"
-          description="Requested by an owner, confirmed from an email, deleted 30 days later. Owletly's invoices to the merchant stay (kept)."
-          actions={
-            <Select size="sm" value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Closure status" options={[
-              { value: 'open', label: 'In progress' },
-              { value: 'all', label: 'Everything' },
-              { value: 'pending_confirmation', label: 'Awaiting confirmation' },
-              { value: 'scheduled', label: 'Scheduled' },
-              { value: 'purging', label: 'Deleting' },
-              { value: 'done', label: 'Done' },
-              { value: 'cancelled', label: 'Cancelled' },
-            ]} />
-          }
+      <SectionCard
+        className="mb-6"
+        title="Workspace closures"
+        description="Requested by an owner, confirmed from an email, deleted 30 days later. Owletly's invoices to the merchant stay (kept)."
+        actions={
+          <Select size="sm" value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Closure status" options={[
+            { value: 'open', label: 'In progress' },
+            { value: 'all', label: 'Everything' },
+            { value: 'pending_confirmation', label: 'Awaiting confirmation' },
+            { value: 'scheduled', label: 'Scheduled' },
+            { value: 'purging', label: 'Deleting' },
+            { value: 'done', label: 'Done' },
+            { value: 'cancelled', label: 'Cancelled' },
+          ]} />
+        }
+      >
+        {closures.isError ? <ProblemNotice error={closures.error} onRetry={() => void closures.refetch()} /> : null}
+        <DataTable<WorkspaceClosureView>
+          columns={closureColumns(byId, can('ops.tenant.manage'))}
+          rows={closures.data?.data}
+          loading={closures.isPending}
+          getRowId={(r) => r.workspace_id}
+          empty={<p className="py-6 text-center text-sm text-fg-muted">No closure {status === 'open' ? 'in progress' : 'with this status'}.</p>}
         />
-        <CardBody>
-          {closures.isError ? <ProblemNotice error={closures.error} onRetry={() => void closures.refetch()} /> : null}
-          <DataTable<WorkspaceClosureView>
-            columns={closureColumns(byId, can('ops.tenant.manage'))}
-            rows={closures.data?.data}
-            loading={closures.isPending}
-            getRowId={(r) => r.workspace_id}
-            empty={<p className="py-6 text-center text-sm text-fg-muted">No closure {status === 'open' ? 'in progress' : 'with this status'}.</p>}
-          />
-        </CardBody>
-      </Card>
+      </SectionCard>
       <SectionTitle description="The most recent exports; the link is the owner's alone and never shown here.">
         <span className="inline-flex items-center gap-2">
           <Archive className="size-4" aria-hidden="true" /> Workspace exports
@@ -167,9 +165,7 @@ function CancelButton({ closure, canManage }: { closure: WorkspaceClosureView; c
           await cancel.mutateAsync({ reason: reason.trim() })
         }}
       >
-        <Field label="Reason (the ticket)" required>
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={500} placeholder="PRIV-12: owner wrote to privacy@ on 24 Dec" />
-        </Field>
+        <TextareaField label="Reason (the ticket)" required value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={500} placeholder="PRIV-12: owner wrote to privacy@ on 24 Dec" />
       </ConfirmDialog>
     </>
   )

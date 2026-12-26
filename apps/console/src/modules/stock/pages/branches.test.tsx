@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderAt } from '../../connect/test/harness'
+import { OWNER, renderAt } from '../../../test/harness'
 import { CTG, MAIN, stockApi } from '../test/branches'
 import { Component as Branches, hoursLabel } from './Branches'
 import { Component as Moves } from './Moves'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 describe('Branches (public beta, B1)', () => {
   it('reads opening hours for people', () => {

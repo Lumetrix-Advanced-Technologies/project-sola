@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // UpdateSubscription changes the single item's price in place (BUG-0571, P2-09): it reads the item and its product,
@@ -26,17 +27,13 @@ func TestStripeUpdateSubscriptionRequestShape(t *testing.T) {
 			"currency": "aud", "recurring": map[string]any{"interval": "month", "interval_count": 1}}}}}})
 	key := func(n int) string {
 		k, err := IdempotencyKey(uuid.MustParse("01a25018-688e-7821-8fc0-88eee548b666"), PurposeSubscription, "sub_1", n, "modules")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 		return k
 	}
 	ps, err := p.UpdateSubscription(context.Background(), SubscriptionUpdateRequest{ID: "sub_1", IdempotencyKey: key(3),
 		Price: Price{Code: "modules", Name: "Owletly modules", Amount: money.New(11300, "AUD"), Interval: "month"}, Proration: ProrationAlwaysInvoice,
 		Metadata: map[string]string{"owletly_modules": "base,shield,connect"}, TaxRateIDs: []string{"txr_1"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	c := e.fake.last()
 	f := c.Form
 	if c.Method != "POST" || f.Get("items[0][id]") != "si_1" || f.Get("items[0][price_data][product]") != "prod_owletly" ||
@@ -51,10 +48,9 @@ func TestStripeUpdateSubscriptionRequestShape(t *testing.T) {
 		t.Fatalf("mirrored %+v", ps)
 	}
 	// a downgrade never charges now and never sets a payment behaviour
-	if _, err := p.UpdateSubscription(context.Background(), SubscriptionUpdateRequest{ID: "sub_1", IdempotencyKey: key(4),
-		Price: Price{Code: "modules", Name: "Owletly modules", Amount: money.New(7400, "AUD"), Interval: "month"}, Proration: ProrationNone}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = p.UpdateSubscription(context.Background(), SubscriptionUpdateRequest{ID: "sub_1", IdempotencyKey: key(4),
+		Price: Price{Code: "modules", Name: "Owletly modules", Amount: money.New(7400, "AUD"), Interval: "month"}, Proration: ProrationNone})
+	must.NoErr(t, err)
 	if f := e.fake.last().Form; f.Get("proration_behavior") != "none" || f.Has("payment_behavior") {
 		t.Fatalf("downgrade form %v", f)
 	}
@@ -74,22 +70,16 @@ func TestSimulatorProrationInvoiceNamesTheNewPrice(t *testing.T) {
 	s, h, clk := newSim(t, NameStripe)
 	cust, err := s.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: key(t, PurposeCustomer, "tenant-a", 1, ""), TenantID: tenantA,
 		Reference: "tenant-a", Name: "Dhaka Threads", Email: "owner@shop.test"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	gst, err := s.EnsureTaxRate(ctx, TaxRateRequest{IdempotencyKey: key(t, PurposeTaxRate, "gst", 1, ""), TenantID: tenantA,
 		Key: "AU_GST:GST10:1000:exclusive", DisplayName: "GST", RateBps: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	a, err := s.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 1, ""),
 		TenantID: tenantA, Owner: OwnerBilling, Reference: "sub-1", CustomerID: cust.ID, TaxRateIDs: []string{gst.ID},
 		Metadata:   map[string]string{"owletly_plan": "growth"}, // as billing's checkout sets it
 		Price:      Price{Code: "growth", Name: "Owletly suite: Growth", Amount: money.New(5900, "AUD"), Interval: IntervalMonth},
 		SuccessURL: "https://console.test/billing?ok=1", CancelURL: "https://console.test/billing"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if _, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove); err != nil {
 		t.Fatal(err)
 	}
@@ -140,9 +130,7 @@ func TestStripeResumeSubscriptionRequestShape(t *testing.T) {
 	e.fake.reply("POST", "/v1/subscriptions/sub_1", 200, map[string]any{"id": "sub_1", "customer": "cus_1", "status": "active",
 		"cancel_at_period_end": false, "metadata": map[string]any{"owletly_plan": "growth"}})
 	k, err := IdempotencyKey(uuid.MustParse("01a25018-688e-7821-8fc0-88eee548b666"), PurposeSubscription, "sub_1", 7, "resume")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	ps, err := p.ResumeSubscription(context.Background(), ResumeSubscriptionRequest{ID: "sub_1", IdempotencyKey: k})
 	if err != nil || ps.ID != "sub_1" || ps.CancelAtPeriodEnd || ps.Status != SubscriptionActive {
 		t.Fatalf("resumed %+v %v", ps, err)
@@ -172,9 +160,7 @@ func TestStripeConnectOAuth(t *testing.T) {
 	p := e.provider(t, nil)
 	u, err := p.OAuthAuthorizeURL(OAuthLinkRequest{ClientID: "ca_abc", State: "state-0123456789abcdef", RedirectURI: "https://api.owletly.com/public/v1/payments/stripe/oauth",
 		Email: "o@example.test", Country: "au"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	pu, _ := url.Parse(u)
 	q := pu.Query()
 	if !strings.HasPrefix(u, e.srv.URL+"/oauth/authorize?") || q.Get("scope") != "read_write" || q.Get("client_id") != "ca_abc" ||

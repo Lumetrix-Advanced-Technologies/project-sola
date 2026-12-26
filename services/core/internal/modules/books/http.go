@@ -92,6 +92,26 @@ func (m *Module) routes(r chi.Router) {
 
 // --- helpers ------------------------------------------------------------------------------------------------------
 
+// queryDates reads a list's ?from= and ?to= (queryDate).
+func queryDates(r *http.Request, from, to *Date) (err error) {
+	if *from, err = queryDate(r, "from"); err != nil {
+		return err
+	}
+	*to, err = queryDate(r, "to")
+	return err
+}
+
+// queryParties reads a list of documents' ?contact_id= and ?order_id=, then its dates (queryDates).
+func queryParties(r *http.Request, contact, order **uuid.UUID, from, to *Date) (err error) {
+	if *contact, err = httpx.QueryUUID(r, "contact_id"); err != nil {
+		return err
+	}
+	if *order, err = httpx.QueryUUID(r, "order_id"); err != nil {
+		return err
+	}
+	return queryDates(r, from, to)
+}
+
 func queryDate(r *http.Request, name string) (Date, error) {
 	v := strings.TrimSpace(r.URL.Query().Get(name))
 	if v == "" {
@@ -142,11 +162,7 @@ func (m *Module) getTaxRegime(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listAccounts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	archived, err := httpx.QueryBool(r, "archived", false)
+	tid, archived, err := httpx.TenantAndQueryBool(r, "archived", false)
 	if err != nil {
 		return err
 	}
@@ -199,10 +215,7 @@ func (m *Module) listEntries(w http.ResponseWriter, r *http.Request) error {
 		if f.SourceID, err = httpx.QueryUUID(r, "source_id"); err != nil {
 			return nil, err
 		}
-		if f.From, err = queryDate(r, "from"); err != nil {
-			return nil, err
-		}
-		if f.To, err = queryDate(r, "to"); err != nil {
+		if err := queryDates(r, &f.From, &f.To); err != nil {
 			return nil, err
 		}
 		return m.svc.ListEntries(ctx, tid, f)
@@ -220,12 +233,9 @@ func (m *Module) postEntry(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) reverseEntry(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in ReverseInput
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	e, err := m.svc.Reverse(r.Context(), tid, id, in)
@@ -233,11 +243,7 @@ func (m *Module) reverseEntry(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listRejections(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 50)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 50)
 	if err != nil {
 		return err
 	}
@@ -260,16 +266,7 @@ func (m *Module) listInvoices(w http.ResponseWriter, r *http.Request) error {
 		if f.Open, err = httpx.QueryBool(r, "open", false); err != nil {
 			return nil, err
 		}
-		if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
-			return nil, err
-		}
-		if f.OrderID, err = httpx.QueryUUID(r, "order_id"); err != nil {
-			return nil, err
-		}
-		if f.From, err = queryDate(r, "from"); err != nil {
-			return nil, err
-		}
-		if f.To, err = queryDate(r, "to"); err != nil {
+		if err := queryParties(r, &f.ContactID, &f.OrderID, &f.From, &f.To); err != nil {
 			return nil, err
 		}
 		return m.svc.ListInvoices(ctx, tid, f)
@@ -298,12 +295,9 @@ type reasonBody struct {
 
 // withReason answers status with fn(ctx, tenant, id, reason): the actions that take an optional {"reason"} body.
 func withReason[T any](w http.ResponseWriter, r *http.Request, status int, fn func(ctx context.Context, tid, id uuid.UUID, reason string) (T, error)) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in reasonBody
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	v, err := fn(r.Context(), tid, id, in.Reason)
@@ -347,16 +341,7 @@ func (m *Module) listPayments(w http.ResponseWriter, r *http.Request) error {
 		if q(r, "method") != "" && f.Method == "" {
 			return nil, apperr.Invalid("invalid filter", apperr.Field("method", "invalid", "cash, bank, bkash, nagad, cod_courier or card"))
 		}
-		if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
-			return nil, err
-		}
-		if f.OrderID, err = httpx.QueryUUID(r, "order_id"); err != nil {
-			return nil, err
-		}
-		if f.From, err = queryDate(r, "from"); err != nil {
-			return nil, err
-		}
-		if f.To, err = queryDate(r, "to"); err != nil {
+		if err := queryParties(r, &f.ContactID, &f.OrderID, &f.From, &f.To); err != nil {
 			return nil, err
 		}
 		return m.svc.ListPayments(ctx, tid, f)
@@ -372,15 +357,12 @@ func (m *Module) getPayment(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) allocatePayment(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		InvoiceID   uuid.UUID `json:"invoice_id"`
 		AmountMinor int64     `json:"amount_minor"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.InvoiceID == uuid.Nil {
@@ -394,17 +376,14 @@ func (m *Module) allocatePayment(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) refundPayment(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		AmountMinor int64  `json:"amount_minor"`
 		Ref         string `json:"ref"`
 		Reason      string `json:"reason"`
 		Date        Date   `json:"date"`
 	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.AmountMinor < 0 {
@@ -421,11 +400,7 @@ func (m *Module) cancelPayment(w http.ResponseWriter, r *http.Request) error {
 // --- taxes, periods, fx ------------------------------------------------------------------------------------------------
 
 func (m *Module) listTaxes(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	archived, err := httpx.QueryBool(r, "archived", false)
+	tid, archived, err := httpx.TenantAndQueryBool(r, "archived", false)
 	if err != nil {
 		return err
 	}
@@ -462,14 +437,11 @@ func (m *Module) listPeriods(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) lockPeriods(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		ThroughDate Date `json:"through_date"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	res, err := m.svc.LockPeriod(r.Context(), tid, uuid.Nil, in.ThroughDate)
@@ -477,15 +449,12 @@ func (m *Module) lockPeriods(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) reopenPeriods(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		FromDate Date   `json:"from_date"`
 		Reason   string `json:"reason"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	res, err := m.svc.ReopenPeriod(r.Context(), tid, uuid.Nil, in.FromDate, in.Reason)
@@ -493,11 +462,7 @@ func (m *Module) reopenPeriods(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listFXRates(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 100)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 100)
 	if err != nil {
 		return err
 	}
@@ -512,11 +477,7 @@ func (m *Module) setFXRate(w http.ResponseWriter, r *http.Request) error {
 // --- bank statements ---------------------------------------------------------------------------------------------------
 
 func (m *Module) listStatements(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 50)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 50)
 	if err != nil {
 		return err
 	}

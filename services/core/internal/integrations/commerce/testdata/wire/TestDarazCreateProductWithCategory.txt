@@ -1,0 +1,32 @@
+# TestDarazCreateProductWithCategory: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&item_id=7007&sign=924BE974F85A032E4692F4E155BEDA952711E48AF05863C7B37D225F98FBF432&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&seller_sku=CUP-4&sign=37C5F10D695F8F229AC8F35135597546F45FF52EC64D46576CA29277DEB30826&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&seller_sku=X-1&sign=F15377681DFE5F8559C05C0E3D9286B3B02B61BC0DC8F6D9177368DDEDBBD563&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> GET /rest/product/item/get?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&seller_sku=X-1&sign=F15377681DFE5F8559C05C0E3D9286B3B02B61BC0DC8F6D9177368DDEDBBD563&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   User-Agent: Go-http-client/1.1
+> POST /rest/image/migrate?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=A8B81E8A62F3E2CEE8DB18531ED333CC6641C0F392ADE435462DCAC165C64214&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 182
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [182 bytes] payload=%3C%3Fxml+version%3D%221.0%22+encoding%3D%22UTF-8%22+%3F%3E%3CRequest%3E%3CImage%3E%3CUrl%3Ehttps%3A%2F%2Fcdn.owletly.test%2Fcup.jpg%3C%2FUrl%3E%3C%2FImage%3E%3C%2FRequest%3E
+> POST /rest/product/create?access_token=50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg&app_key=501234&sign=BCE0DCE15D79EA5036177A30692B053BCE8FC21F9FF37BB80CE53ACA35B377E3&sign_method=sha256&timestamp=1796364000000
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Content-Length: 821
+>   Content-Type: application/x-www-form-urlencoded;charset=utf-8
+>   User-Agent: Go-http-client/1.1
+>   [821 bytes] payload=%3C%3Fxml+version%3D%221.0%22+encoding%3D%22UTF-8%22+%3F%3E%3CRequest%3E%3CProduct%3E%3CPrimaryCategory%3E10002019%3C%2FPrimaryCategory%3E%3CImages%3E%3CImage%3Ehttps%3A%2F%2Fstatic-01.daraz.com.bd%2Fp%2Fa.jpg%3C%2FImage%3E%3C%2FImages%3E%3CAttributes%3E%3Cname%3EClay+cup+set%3C%2Fname%3E%3Cdescription%3EFour+%26lt%3Bcups%26gt%3B%3C%2Fdescription%3E%3Cbrand%3EDhaka+Clay%3C%2Fbrand%3E%3Cwarranty_type%3ENo+Warranty%3C%2Fwarranty_type%3E%3C%2FAttributes%3E%3CSkus%3E%3CSku%3E%3CSellerSku%3ECUP-4%3C%2FSellerSku%3E%3Cquantity%3E5%3C%2Fquantity%3E%3Cprice%3E780.00%3C%2Fprice%3E%3Cpackage_height%3E12%3C%2Fpackage_height%3E%3Cpackage_length%3E20%3C%2Fpackage_length%3E%3Cpackage_weight%3E1.2%3C%2Fpackage_weight%3E%3Cpackage_width%3E20%3C%2Fpackage_width%3E%3C%2FSku%3E%3C%2FSkus%3E%3C%2FProduct%3E%3C%2FRequest%3E

@@ -1,7 +1,6 @@
 package commerce
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -172,18 +171,8 @@ func (p *shopifyProvider) gql(ctx context.Context, query string, vars map[string
 	if err := p.preflight(); err != nil {
 		return err
 	}
-	b, err := json.Marshal(map[string]any{"query": query, "variables": vars})
-	if err != nil {
-		return apperr.Internal(fmt.Errorf("shopify: encode request: %w", err))
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint, bytes.NewReader(b))
-	if err != nil {
-		return apperr.Internal(fmt.Errorf("shopify: build request"))
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Shopify-Access-Token", p.token)
-	res, err := liveDo(p.http, req, PlatformShopify, p.now())
+	res, err := liveSend(ctx, p.http, PlatformShopify, p.now(), ikit.Request{Method: http.MethodPost, URL: p.endpoint,
+		JSON: map[string]any{"query": query, "variables": vars}, Accept: ikit.JSONType, Header: map[string]string{"X-Shopify-Access-Token": p.token}})
 	if err != nil {
 		return err
 	}

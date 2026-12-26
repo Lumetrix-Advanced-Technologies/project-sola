@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { crm, crmKeys, type ContactBrief, type Segment, type SegmentRules } from '@owletly/sdk/modules/crm'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, EmptyState, Field, Input, Money, PageContainer, PageHeader, Skeleton, Spinner, Textarea, buttonClass, cn, useToast, type Column } from '@owletly/ui'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, EmptyState, Field, Input, Money, PageContainer, PageHeader, SectionCard, Skeleton, Spinner, TextareaField, buttonClass, cn, useToast, type Column } from '@owletly/ui'
 import { pagingProps, useCursorList } from '@owletly/ui/query'
 import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
@@ -14,6 +14,7 @@ import { useDebounced } from '../../../lib/hooks'
 import { NO_PERMISSION, PERM, usePermissions } from '../shared/permissions'
 import { ProblemNotice, fieldError, problemMessage } from '../shared/problem'
 import { Bn, LifecycleBadge, TagChip } from '../shared/ui'
+import { BackLink } from '../../../shell/AreaFrame'
 
 const SAMPLE_COLUMNS: Column<ContactBrief>[] = [
   {
@@ -53,7 +54,7 @@ export function Component() {
       <PageContainer width="wide">
         {!isNew && q.isError ? (
           <>
-            <Back />
+            <BackLink to="/crm/segments" look="record">Segments</BackLink>
             {q.error.status === 404 ? (
               <EmptyState title="Segment not found" action={<Link to="/crm/segments" className={buttonClass({ variant: 'secondary' })}>All segments</Link>} />
             ) : (
@@ -62,7 +63,7 @@ export function Component() {
           </>
         ) : !isNew && !q.data ? (
           <>
-            <Back />
+            <BackLink to="/crm/segments" look="record">Segments</BackLink>
             <Skeleton className="mt-4 h-8 w-64" />
             <div className="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <Skeleton className="h-80" />
@@ -74,15 +75,6 @@ export function Component() {
         )}
       </PageContainer>
     </div>
-  )
-}
-
-function Back() {
-  return (
-    <Link to="/crm/segments" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
-      <ArrowLeft className="size-4" aria-hidden="true" />
-      Segments
-    </Link>
   )
 }
 
@@ -129,7 +121,7 @@ function Editor({ segment }: { segment?: Segment }) {
   return (
     <>
       <PageHeader
-        crumbs={<Back />}
+        crumbs={<BackLink to="/crm/segments" look="record">Segments</BackLink>}
         title={segment ? <Bn>{segment.name}</Bn> : 'New segment'}
         description={parts.length ? `Contacts who are ${parts.join(', ')}.` : 'Every active contact (no conditions yet).'}
         actions={
@@ -148,16 +140,12 @@ function Editor({ segment }: { segment?: Segment }) {
       <CrmNav />
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
-          <Card>
-            <CardBody className="grid gap-4">
-              <Field label="Name" required error={fieldError(save.error, 'name') ?? (save.error?.code === 'segment_exists' ? problemMessage(save.error) : undefined)}>
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Lapsed Dhaka customers" lang="bn" maxLength={100} disabled={!canManage} />
-              </Field>
-              <Field label="Description" help="What the list is for, so the team picks the right one for a campaign.">
-                <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} lang="bn" disabled={!canManage} />
-              </Field>
-            </CardBody>
-          </Card>
+          <SectionCard bodyClassName="grid gap-4">
+            <Field label="Name" required error={fieldError(save.error, 'name') ?? (save.error?.code === 'segment_exists' ? problemMessage(save.error) : undefined)}>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Lapsed Dhaka customers" lang="bn" maxLength={100} disabled={!canManage} />
+            </Field>
+            <TextareaField label="Description" help="What the list is for, so the team picks the right one for a campaign." rows={2} value={description} onChange={(e) => setDescription(e.target.value)} lang="bn" disabled={!canManage} />
+          </SectionCard>
           <Card>
             <CardHeader title="Who is in it" description="Every condition narrows the list. Archived, merged and erased contacts never match; blocked contacts only when Lifecycle lists Blocked." />
             <CardBody className="pt-0">
@@ -169,18 +157,16 @@ function Editor({ segment }: { segment?: Segment }) {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-20" aria-label="Preview">
-          <Card>
-            <CardBody className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-sm text-fg-muted">{dirty ? 'Would match now' : 'Members now'}</p>
-                <p className={cn('font-display text-4xl font-semibold tabular-nums text-fg transition-opacity', stale && 'opacity-50')} aria-live="polite">
-                  {preview.data ? preview.data.count.toLocaleString('en-IN') : preview.isError ? '—' : <Skeleton className="h-10 w-16" />}
-                </p>
-                <p className="text-xs text-fg-subtle">contacts</p>
-              </div>
-              {stale ? <Spinner className="size-5 text-fg-subtle" label="Counting" /> : null}
-            </CardBody>
-          </Card>
+          <SectionCard bodyClassName="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm text-fg-muted">{dirty ? 'Would match now' : 'Members now'}</p>
+              <p className={cn('font-display text-4xl font-semibold tabular-nums text-fg transition-opacity', stale && 'opacity-50')} aria-live="polite">
+                {preview.data ? preview.data.count.toLocaleString('en-IN') : preview.isError ? '—' : <Skeleton className="h-10 w-16" />}
+              </p>
+              <p className="text-xs text-fg-subtle">contacts</p>
+            </div>
+            {stale ? <Spinner className="size-5 text-fg-subtle" label="Counting" /> : null}
+          </SectionCard>
           {preview.isError ? (
             <ProblemNotice error={preview.error} title={preview.error.code === 'feature_disabled' ? 'Segments are turned off' : 'The preview failed'} compact />
           ) : null}

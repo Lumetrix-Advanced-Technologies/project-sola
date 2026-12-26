@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { CircleCheck, KeyRound, Plus, RefreshCcwDot, Settings2, ShieldCheck, Trash2, Undo2 } from 'lucide-react'
 import type { ActionView } from '@owletly/sdk/modules/ops'
-import { Badge, Button, Card, CardBody, CardHeader, CopyButton, DateTime, Dialog, Field, IconButton, Input, JsonViewer, Skeleton, SuccessBurst, Tooltip, buttonClass, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, CopyButton, DateTime, Field, FormDialog, IconButton, Input, JsonViewer, SectionCard, Skeleton, SuccessBurst, TextField, Tooltip, buttonClass, cn, useToast } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
-import { ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { ProblemNotice, TitledSection } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { PLATFORMS, PLATFORM_EXTRAS, extrasInput, isPlatform, parseRewrap, platformLook, rewrapClean, validateExtrasForm, type ExtrasForm, type RewrapResult } from '../../lib/connect'
 import { actorName } from '../../lib/connectJson'
@@ -39,13 +39,11 @@ export function AppCredentialsTab({ ctx }: { ctx: ConnectCtx }) {
         <RewrapCard ctx={ctx} action={rewrapAction} canRun={canRun} />
       </div>
 
-      <section aria-labelledby="cx-apps">
-        <SectionTitle
-          id="cx-apps"
-          description="One app per platform, shared by every workspace. The app’s id and secrets are set in the server environment (OWLETLY_<PLATFORM>_* in deploy/prod/.env, D-1676) and read once at start; change them in the file and restart owletly-core. Here you keep what is not a credential: the public extras and an API version override. Needed for live mode together with the platform’s gate and its flag."
-        >
-          Owletly’s app at each platform
-        </SectionTitle>
+      <TitledSection
+        id="cx-apps"
+        title="Owletly’s app at each platform"
+        description="One app per platform, shared by every workspace. The app’s id and secrets are set in the server environment (OWLETLY_<PLATFORM>_* in deploy/prod/.env, D-1676) and read once at start; change them in the file and restart owletly-core. Here you keep what is not a credential: the public extras and an API version override. Needed for live mode together with the platform’s gate and its flag."
+      >
         <div className="mb-3">
           <Provenance>From the server environment and connect’s extras. Secrets show as masked hints only, with the variable they come from; nothing of the app is in the database.</Provenance>
         </div>
@@ -55,7 +53,7 @@ export function AppCredentialsTab({ ctx }: { ctx: ConnectCtx }) {
             <AppCard key={p} platform={p} name={nameOf(p)} view={creds.data?.byPlatform.get(p) ?? null} loading={creds.isPending} live={live} canRun={canRun && !creds.isError} onEdit={() => setEditing(p)} />
           ))}
         </div>
-      </section>
+      </TitledSection>
 
       <AuditTrail title="App extras changes" filter={{ resource: 'action', action: 'connect.set_app_extras' }} limit={6} />
 
@@ -67,34 +65,32 @@ export function AppCredentialsTab({ ctx }: { ctx: ConnectCtx }) {
 function CallbackCard({ origin, live }: { origin: string; live: boolean }) {
   const local = /localhost|127\.0\.0\.1|\[::1\]/.test(origin)
   return (
-    <Card>
-      <CardHeader
-        title="What to register at each platform"
-        description="Built from connect’s callback origin (setting callback_base_url). Changing it re-registers Shopify and WooCommerce webhooks within about ten minutes."
-        actions={
-          <Link to="/modules/connect?tab=settings" className={buttonClass({ variant: 'ghost', size: 'sm' })}>
-            <Settings2 aria-hidden="true" />
-            Settings
-          </Link>
-        }
-      />
-      <CardBody className="flex flex-col gap-3">
-        {origin ? (
-          <>
-            <UrlLine label="OAuth redirect URI" value={`${origin}/public/v1/connect/oauth/callback`} />
-            <UrlLine label="Platform webhooks" value={`${origin}/hooks/connect/<platform>`} />
-            <UrlLine label="Catalog landing links" value={`${origin}/public/v1/connect/l/<slug>`} />
-            {local ? (
-              <p className={cn('text-xs', live ? 'text-down' : 'text-fg-subtle')}>
-                {live ? 'This is a local address: no platform can reach it. Set the public origin before switching a platform on.' : 'A local address: fine for the simulator; live platforms need the public HTTPS origin.'}
-              </p>
-            ) : null}
-          </>
-        ) : (
-          <p className="text-sm text-degraded">callback_base_url is not set: OAuth consent and platform webhooks cannot reach Owletly.</p>
-        )}
-      </CardBody>
-    </Card>
+    <SectionCard
+      title="What to register at each platform"
+      description="Built from connect’s callback origin (setting callback_base_url). Changing it re-registers Shopify and WooCommerce webhooks within about ten minutes."
+      actions={
+        <Link to="/modules/connect?tab=settings" className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+          <Settings2 aria-hidden="true" />
+          Settings
+        </Link>
+      }
+      bodyClassName="flex flex-col gap-3"
+    >
+      {origin ? (
+        <>
+          <UrlLine label="OAuth redirect URI" value={`${origin}/public/v1/connect/oauth/callback`} />
+          <UrlLine label="Platform webhooks" value={`${origin}/hooks/connect/<platform>`} />
+          <UrlLine label="Catalog landing links" value={`${origin}/public/v1/connect/l/<slug>`} />
+          {local ? (
+            <p className={cn('text-xs', live ? 'text-down' : 'text-fg-subtle')}>
+              {live ? 'This is a local address: no platform can reach it. Set the public origin before switching a platform on.' : 'A local address: fine for the simulator; live platforms need the public HTTPS origin.'}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <p className="text-sm text-degraded">callback_base_url is not set: OAuth consent and platform webhooks cannot reach Owletly.</p>
+      )}
+    </SectionCard>
   )
 }
 
@@ -356,99 +352,81 @@ function SetExtrasDialog({ platform, name, previous, onClose }: { platform: stri
 
   return (
     <>
-      <Dialog
+      <FormDialog
         open={review === null}
         onClose={onClose}
         size="lg"
         title={`Owletly’s ${name} app`}
         description={`The app’s id and secrets come from the server environment (${envPrefix} in deploy/prod/.env) and cannot be entered here. Only its public extras and the API version are kept in Owletly.`}
-        footer={
-          <>
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                const errs = validateExtrasForm(form)
-                setErrors(errs)
-                if (Object.keys(errs).length === 0) setReview(extrasInput(form))
-              }}
-            >
-              Review…
-            </Button>
-          </>
-        }
+        tone="danger"
+        form={false}
+        bodyClassName="grid grid-cols-1 gap-4 sm:grid-cols-2"
+        submitLabel="Review…"
+        onSubmit={() => {
+          const errs = validateExtrasForm(form)
+          setErrors(errs)
+          if (Object.keys(errs).length === 0) setReview(extrasInput(form))
+        }}
       >
-        <form
-          className="grid grid-cols-1 gap-4 sm:grid-cols-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-          }}
-        >
-          <dl className="sm:col-span-2">
-            <Fact label={platformLook(platform).clientIdLabel} value={<span className="break-all font-mono text-xs">{previous?.client_id ?? `not set (${envPrefix})`}</span>} />
-          </dl>
-          <Field label="API version override" error={errors.api_version} help="Empty uses the adapter’s pinned version. Saving replaces any earlier override." className="sm:col-span-2">
-            <Input value={form.api_version} maxLength={40} autoComplete="off" spellCheck={false} className="font-mono" onChange={(e) => set('api_version', e.target.value)} />
-          </Field>
+        <dl className="sm:col-span-2">
+          <Fact label={platformLook(platform).clientIdLabel} value={<span className="break-all font-mono text-xs">{previous?.client_id ?? `not set (${envPrefix})`}</span>} />
+        </dl>
+        <Field label="API version override" error={errors.api_version} help="Empty uses the adapter’s pinned version. Saving replaces any earlier override." className="sm:col-span-2">
+          <Input value={form.api_version} maxLength={40} autoComplete="off" spellCheck={false} className="font-mono" onChange={(e) => set('api_version', e.target.value)} />
+        </Field>
 
-          <fieldset className="flex flex-col gap-3 sm:col-span-2">
-            <legend className="mb-1 text-sm font-medium text-fg">Extras</legend>
-            {form.extras.length === 0 ? <p className="text-sm text-fg-subtle">This platform needs none. Add one only if its adapter document asks for it.</p> : null}
-            {form.extras.map((x, i) => {
-              const spec = label(x.key)
-              const stored = x.stored ? previous?.extras[x.key] : undefined
-              const update = (patch: Partial<ExtrasForm['extras'][number]>) => set('extras', form.extras.map((y, j) => (j === i ? { ...y, ...patch } : y)))
-              return (
-                <div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[200px_minmax(0,1fr)_auto] sm:items-start">
-                  {spec || x.stored ? (
-                    <span className="pt-2 font-mono text-xs text-fg">{x.key}</span>
-                  ) : (
-                    <Input size="sm" aria-label={`Extra ${i + 1} name`} value={x.key} className="font-mono" placeholder="name_in_snake_case" onChange={(e) => update({ key: e.target.value })} />
-                  )}
-                  <Field
-                    error={errors[`extras.${i}`]}
-                    help={
-                      x.remove
-                        ? 'Removed when you save.'
-                        : [spec ? `${spec.label}. ${spec.help ?? ''}`.trim() : '', stored ? `Stored (${stored.hint ?? 'set'}): empty keeps it.` : ''].filter(Boolean).join(' ') || undefined
-                    }
-                  >
-                    <Input
-                      size="sm"
-                      aria-label={spec?.label ?? `Extra ${x.key || i + 1} value`}
-                      value={x.value}
-                      maxLength={500}
-                      autoComplete="off"
-                      spellCheck={false}
-                      disabled={x.remove}
-                      placeholder={stored ? `${stored.hint ?? 'Stored'}: empty keeps it` : undefined}
-                      onChange={(e) => update({ value: e.target.value })}
-                    />
-                  </Field>
-                  {x.stored ? (
-                    <IconButton aria-label={x.remove ? `Keep extra ${x.key}` : `Remove extra ${x.key}`} size="sm" onClick={() => update({ remove: !x.remove, value: '' })}>
-                      {x.remove ? <Undo2 /> : <Trash2 />}
-                    </IconButton>
-                  ) : !spec ? (
-                    <IconButton aria-label={`Remove extra ${x.key || i + 1}`} size="sm" onClick={() => set('extras', form.extras.filter((_, j) => j !== i))}>
-                      <Trash2 />
-                    </IconButton>
-                  ) : (
-                    <span aria-hidden="true" />
-                  )}
-                </div>
-              )
-            })}
-            <div>
-              <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => set('extras', [...form.extras, { key: '', value: '' }])}>
-                Add an extra
-              </Button>
-            </div>
-          </fieldset>
-        </form>
-      </Dialog>
+        <fieldset className="flex flex-col gap-3 sm:col-span-2">
+          <legend className="mb-1 text-sm font-medium text-fg">Extras</legend>
+          {form.extras.length === 0 ? <p className="text-sm text-fg-subtle">This platform needs none. Add one only if its adapter document asks for it.</p> : null}
+          {form.extras.map((x, i) => {
+            const spec = label(x.key)
+            const stored = x.stored ? previous?.extras[x.key] : undefined
+            const update = (patch: Partial<ExtrasForm['extras'][number]>) => set('extras', form.extras.map((y, j) => (j === i ? { ...y, ...patch } : y)))
+            return (
+              <div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[200px_minmax(0,1fr)_auto] sm:items-start">
+                {spec || x.stored ? (
+                  <span className="pt-2 font-mono text-xs text-fg">{x.key}</span>
+                ) : (
+                  <Input size="sm" aria-label={`Extra ${i + 1} name`} value={x.key} className="font-mono" placeholder="name_in_snake_case" onChange={(e) => update({ key: e.target.value })} />
+                )}
+                <TextField
+                  error={errors[`extras.${i}`]}
+                  help={
+                    x.remove
+                      ? 'Removed when you save.'
+                      : [spec ? `${spec.label}. ${spec.help ?? ''}`.trim() : '', stored ? `Stored (${stored.hint ?? 'set'}): empty keeps it.` : ''].filter(Boolean).join(' ') || undefined
+                  }
+                  size="sm"
+                  aria-label={spec?.label ?? `Extra ${x.key || i + 1} value`}
+                  value={x.value}
+                  maxLength={500}
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={x.remove}
+                  placeholder={stored ? `${stored.hint ?? 'Stored'}: empty keeps it` : undefined}
+                  onChange={(e) => update({ value: e.target.value })}
+                />
+                {x.stored ? (
+                  <IconButton aria-label={x.remove ? `Keep extra ${x.key}` : `Remove extra ${x.key}`} size="sm" onClick={() => update({ remove: !x.remove, value: '' })}>
+                    {x.remove ? <Undo2 /> : <Trash2 />}
+                  </IconButton>
+                ) : !spec ? (
+                  <IconButton aria-label={`Remove extra ${x.key || i + 1}`} size="sm" onClick={() => set('extras', form.extras.filter((_, j) => j !== i))}>
+                    <Trash2 />
+                  </IconButton>
+                ) : (
+                  <span aria-hidden="true" />
+                )}
+              </div>
+            )
+          })}
+          <div>
+            <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => set('extras', [...form.extras, { key: '', value: '' }])}>
+              Add an extra
+            </Button>
+          </div>
+        </fieldset>
+      </FormDialog>
 
       <ReasonDialog
         open={review !== null}

@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -188,11 +189,8 @@ func (s *service) expiryReminders(ctx context.Context, tenantID uuid.UUID) error
 // empty gets the notice once per level and newest bucket (the charge path sends it at once when a charge crosses).
 func (s *service) runTokensLowJob(ctx context.Context, _ jobs.Job) error {
 	ctx = audit.WithActor(ctx, audit.System(JobTokensLow))
-	var tenants []uuid.UUID
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		tenants, err = scanIDs(tx.Query(ctx, `SELECT DISTINCT tenant_id FROM billing.token_buckets ORDER BY tenant_id LIMIT 20000`))
-		return err
+	tenants, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return scanIDs(tx.Query(ctx, `SELECT DISTINCT tenant_id FROM billing.token_buckets ORDER BY tenant_id LIMIT 20000`))
 	})
 	if err != nil {
 		return err
@@ -339,11 +337,7 @@ func (s *service) fullCheckSoldPerOrder(ctx context.Context, tenantID uuid.UUID)
 		return false, err
 	}
 	var feats map[string]bool
-	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		feats, err = s.tierFeatures(ctx, tx, tenantID, op.cfg.Pricing)
-		return err
-	})
+	feats, err = db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (map[string]bool, error) { return s.tierFeatures(ctx, tx, tenantID, op.cfg.Pricing) })
 	return feats[featureFullShieldPerCheck] || feats[featureFullShield], err
 }
 
@@ -392,10 +386,7 @@ func (s *service) freeLiveSession(ctx context.Context, tenantID uuid.UUID, actio
 	}
 	free := false
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.lockTokens(ctx, tx, tenantID); err != nil {
-			return err
-		}
-		if inc, err := s.included(ctx, tx, tenantID, op); err != nil || inc {
+		if inc, err := s.lockIncluded(ctx, tx, tenantID, op, nil); err != nil || inc {
 			return err
 		}
 		if _, err := s.st.reservation(ctx, tx, tenantID, contracts.ActionLiveSession, actionID, false); err == nil {

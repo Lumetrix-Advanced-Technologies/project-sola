@@ -33,6 +33,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // ---------------------------------------------------------------------------
@@ -274,9 +275,7 @@ func newHarnessWith(t *testing.T, cfg func(*config.Config), extra ...module.Modu
 func (h *harness) adminToken(t *testing.T, id uuid.UUID, email string) string {
 	t.Helper()
 	tok, _, err := h.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: id, PlatformAdmin: true, Name: email})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return tok
 }
 
@@ -335,9 +334,7 @@ func (h *harness) outboxEvents(t *testing.T, typ string) []map[string]any {
 		}
 		return rows.Err()
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return out
 }
 
@@ -345,9 +342,7 @@ func (h *harness) outboxEvents(t *testing.T, typ string) []map[string]any {
 func (h *harness) auditRows(t *testing.T, action string) []audit.Record {
 	t.Helper()
 	recs, _, err := h.Deps.Audit.Query(context.Background(), audit.Filter{ActionPrefix: action, Limit: 200})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var out []audit.Record
 	for _, r := range recs {
 		if r.Action == action {
@@ -363,9 +358,7 @@ func writeKBTree(t *testing.T) string {
 	base := t.TempDir()
 	root := filepath.Join(base, "kb")
 	must := func(err error) {
-		if err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, err)
 	}
 	for _, d := range []string{root, filepath.Join(root, "adr"), filepath.Join(root, "runbooks"), filepath.Join(root, ".git"), filepath.Join(base, "private")} {
 		must(os.MkdirAll(d, 0o755))

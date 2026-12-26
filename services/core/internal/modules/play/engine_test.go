@@ -15,6 +15,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/play"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type gameState struct {
@@ -31,8 +32,7 @@ type gameState struct {
 func (h *harness) game(token string, headers ...string) gameState {
 	h.t.Helper()
 	rec := h.publicGame(token, headers...)
-	testkit.Status(h.t, rec, 200)
-	return testkit.JSON[gameState](h.t, rec)
+	return testkit.StatusJSON[gameState](h.t, rec, 200)
 }
 
 func (h *harness) prizesOf(c campaignView) []play.Prize {
@@ -414,27 +414,21 @@ func TestKillSwitchAndModuleDisableStopPublicPlay(t *testing.T) {
 	c := h.liveCampaign(nil, amountOff("৳50 off", 5000, 1))
 	l := h.link(c.ID, h.person("Rina").ID)
 	tenancy := h.env.Deps.Platform.Tenancy
-	if err := tenancy.SetModuleEnabled(t.Context(), h.env.Tenant, "play", false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tenancy.SetModuleEnabled(t.Context(), h.env.Tenant, "play", false, "test"))
 	for _, rec := range []*httptest.ResponseRecorder{h.publicGame(l.Token), h.publicPlay(l.Token)} {
 		if rec.Code != 403 || testkit.ProblemCode(rec) != "module_disabled" {
 			t.Errorf("disabled: %d %s", rec.Code, rec.Body)
 		}
 	}
-	if err := tenancy.SetModuleEnabled(t.Context(), h.env.Tenant, "play", true, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, tenancy.SetModuleEnabled(t.Context(), h.env.Tenant, "play", true, "test"))
 	tid := h.env.Tenant
-	if _, err := tenancy.Kill(t.Context(), "play", &tid, "incident", "test"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := tenancy.Kill(t.Context(), "play", &tid, "incident", "test")
+	must.NoErr(t, err)
 	if rec := h.publicPlay(l.Token); rec.Code != 503 || testkit.ProblemCode(rec) != "module_killed" {
 		t.Errorf("killed: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := tenancy.Revive(t.Context(), "play", &tid); err != nil {
-		t.Fatal(err)
-	}
+	_, err = tenancy.Revive(t.Context(), "play", &tid)
+	must.NoErr(t, err)
 	h.mustPlay(l.Token)
 }
 
@@ -585,8 +579,7 @@ func TestPlaysAreIsolatedPerTenant(t *testing.T) {
 	tok := h.env.TokenFor(t, other, uuid.New(), "owner")
 	for _, path := range []string{"/v1/play/campaigns", "/v1/play/plays", "/v1/play/vouchers"} {
 		rec := h.do("GET", path, tok, nil)
-		testkit.Status(t, rec, 200)
-		if var_ := testkit.JSON[page[json.RawMessage]](t, rec); len(var_.Data) != 0 {
+		if var_ := testkit.StatusJSON[page[json.RawMessage]](t, rec, 200); len(var_.Data) != 0 {
 			t.Errorf("%s leaks %d rows across tenants", path, len(var_.Data))
 		}
 	}

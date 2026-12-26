@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/sales"
@@ -19,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 type harness struct {
@@ -45,11 +45,11 @@ func setup(t *testing.T) *harness {
 	h.cat.cost[h.panjabi.ID] = 140000
 	h.saree = h.cat.add("SR-JAM-01", "Jamdani Saree", 450000, true)
 	h.inv.stock(h.saree.ID, 3)
-	h.cat.setQuote(h.saree.ID, contracts.Quote{Price: money.BDT(405000), ListPrice: money.BDT(450000), Rule: "event:eid_2027", Available: true})
+	h.cat.SetQuote(h.saree.ID, contracts.Quote{Price: money.BDT(405000), ListPrice: money.BDT(450000), Rule: "event:eid_2027", Available: true})
 	h.shawl = h.cat.add("WS-SHAWL", "Winter Shawl", 120000, true) // off-season, hidden
-	h.cat.setQuote(h.shawl.ID, contracts.Quote{Price: money.BDT(120000), Rule: contracts.RuleOffSeason, Available: false})
+	h.cat.SetQuote(h.shawl.ID, contracts.Quote{Price: money.BDT(120000), Rule: contracts.RuleOffSeason, Available: false})
 	h.lehenga = h.cat.add("LH-EID-27", "Eid Lehenga", 800000, true) // pre-order only
-	h.cat.setQuote(h.lehenga.ID, contracts.Quote{Price: money.BDT(800000), Rule: contracts.RulePreOrder, PreOrder: true})
+	h.cat.SetQuote(h.lehenga.ID, contracts.Quote{Price: money.BDT(800000), Rule: contracts.RulePreOrder, PreOrder: true})
 	h.wrap = h.cat.add("GW-BOX", "Gift wrap", 5000, false) // not stock-tracked
 	return h
 }
@@ -57,9 +57,8 @@ func setup(t *testing.T) *harness {
 func (h *harness) setSettings(t *testing.T, values map[string]any) {
 	t.Helper()
 	tid := h.env.Tenant
-	if _, err := h.env.Deps.Settings.Set(context.Background(), &tid, "sales", values, "test"); err != nil {
-		t.Fatalf("settings: %v", err)
-	}
+	_, err := h.env.Deps.Settings.Set(context.Background(), &tid, "sales", values, "test")
+	must.NoErr(t, err, "settings")
 }
 
 func (h *harness) do(t *testing.T, method, path, role string, body any) *httptest.ResponseRecorder {
@@ -85,44 +84,15 @@ func ln(id uuid.UUID, q string) map[string]any { return map[string]any{"product_
 func (h *harness) create(t *testing.T, body map[string]any) sales.Order {
 	t.Helper()
 	rec := h.do(t, "POST", "/orders", "sales", body)
-	testkit.Status(t, rec, 201)
-	return testkit.JSON[sales.Order](t, rec)
+	return testkit.StatusJSON[sales.Order](t, rec, 201)
 }
 
-type outboxRow struct {
-	Type string
-	Data map[string]any
-}
-
-func (h *harness) events(t *testing.T, subject string) []outboxRow {
+func (h *harness) events(t *testing.T, subject string) []testkit.OutboxEvent {
 	t.Helper()
-	var out []outboxRow
-	err := h.env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(context.Background(), `SELECT type, data FROM platform.outbox WHERE subject = $1 ORDER BY created_at, occurred_at, id`, subject)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r outboxRow
-			var b []byte
-			if err := rows.Scan(&r.Type, &b); err != nil {
-				return err
-			}
-			if err := json.Unmarshal(b, &r.Data); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatalf("outbox: %v", err)
-	}
-	return out
+	return testkit.OutboxWhere(t, h.env.DB, `WHERE subject = $1 ORDER BY created_at, occurred_at, id`, subject)
 }
 
-func eventTypes(rows []outboxRow) []string {
+func eventTypes(rows []testkit.OutboxEvent) []string {
 	out := make([]string, len(rows))
 	for i, r := range rows {
 		out[i] = r.Type
@@ -144,8 +114,7 @@ func (h *harness) transition(t *testing.T, id uuid.UUID, to contracts.OrderStatu
 func TestQuoteDoesNotSaveAndPricesFromCatalog(t *testing.T) {
 	h := setup(t)
 	rec := h.do(t, "POST", "/quote", "sales", orderBody(ln(h.panjabi.ID, "2"), ln(h.saree.ID, "1")))
-	testkit.Status(t, rec, 200)
-	q := testkit.JSON[sales.Order](t, rec)
+	q := testkit.StatusJSON[sales.Order](t, rec, 200)
 	// 2 × 2500 + 4050 (Eid event price) = 9050 + ৳70 inside Dhaka
 	if q.ItemsTotalMinor != 905000 || q.DeliveryChargeMinor != 7000 || q.TotalMinor != 912000 || q.ID != uuid.Nil {
 		t.Fatalf("quote = items %d delivery %d total %d id %s", q.ItemsTotalMinor, q.DeliveryChargeMinor, q.TotalMinor, q.ID)
@@ -189,16 +158,14 @@ func TestOrderLifecycle(t *testing.T) {
 	// edit draft lines (re-quoted)
 	rec := h.do(t, "PUT", "/orders/"+o.ID.String()+"/lines", "sales", map[string]any{
 		"lines": []any{ln(h.panjabi.ID, "1"), ln(h.wrap.ID, "1")}, "version": 1})
-	testkit.Status(t, rec, 200)
-	o = testkit.JSON[sales.Order](t, rec)
+	o = testkit.StatusJSON[sales.Order](t, rec, 200)
 	if o.ItemsTotalMinor != 255000 || len(o.Lines) != 2 || o.Version != 2 {
 		t.Fatalf("lines edit: items %d lines %d v%d", o.ItemsTotalMinor, len(o.Lines), o.Version)
 	}
 
 	// confirm → pending_verification, stock reserved for the TTL
 	rec = h.do(t, "POST", "/orders/"+o.ID.String()+"/confirm", "sales", map[string]any{"version": 2})
-	testkit.Status(t, rec, 200)
-	o = testkit.JSON[sales.Order](t, rec)
+	o = testkit.StatusJSON[sales.Order](t, rec, 200)
 	ref := "order:" + o.ID.String()
 	if o.Status != contracts.StatusPendingVerification || o.ConfirmedAt == nil || o.ReservationRef != ref || o.ReservationStatus != "active" {
 		t.Fatalf("confirm: %s confirmed_at %v ref %q %s", o.Status, o.ConfirmedAt, o.ReservationRef, o.ReservationStatus)
@@ -236,8 +203,7 @@ func TestOrderLifecycle(t *testing.T) {
 		testkit.Status(t, h.transition(t, o.ID, step, nil), 200)
 	}
 	rec = h.transition(t, o.ID, contracts.StatusDispatched, map[string]any{"courier": "steadfast", "tracking_id": "SF123"})
-	testkit.Status(t, rec, 200)
-	o = testkit.JSON[sales.Order](t, rec)
+	o = testkit.StatusJSON[sales.Order](t, rec, 200)
 	if o.Courier != "steadfast" || o.TrackingID != "SF123" || o.DispatchedAt == nil || o.ReservationStatus != "committed" {
 		t.Fatalf("dispatch: %+v", o)
 	}
@@ -247,8 +213,7 @@ func TestOrderLifecycle(t *testing.T) {
 	// no-op transition to the current status
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDispatched, nil), 200)
 	rec = h.transition(t, o.ID, contracts.StatusDelivered, nil)
-	testkit.Status(t, rec, 200)
-	o = testkit.JSON[sales.Order](t, rec)
+	o = testkit.StatusJSON[sales.Order](t, rec, 200)
 	if o.DeliveredAt == nil || o.CODCollectedMinor != o.TotalMinor || len(o.AllowedTransitions) != 0 {
 		t.Fatalf("delivered: cod %d / %d allowed %v", o.CODCollectedMinor, o.TotalMinor, o.AllowedTransitions)
 	}
@@ -418,8 +383,7 @@ func TestCancelReleasesStockAndVoucher(t *testing.T) {
 		t.Fatal("voucher not redeemed on confirm")
 	}
 	rec = h.do(t, "POST", "/orders/"+o.ID.String()+"/cancel", "sales", map[string]any{"reason": "customer changed mind"})
-	testkit.Status(t, rec, 200)
-	o = testkit.JSON[sales.Order](t, rec)
+	o = testkit.StatusJSON[sales.Order](t, rec, 200)
 	if o.Status != contracts.StatusCancelled || o.CancelReason != "customer changed mind" || o.CancelledAt == nil {
 		t.Fatalf("cancel: %+v", o)
 	}
@@ -439,9 +403,7 @@ func TestCancelReleasesStockAndVoucher(t *testing.T) {
 	}
 	// flag off → vouchers rejected
 	tid := h.env.Tenant
-	if err := h.env.Deps.Flags.Set(context.Background(), &tid, sales.FlagVouchers, false, "test"); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, h.env.Deps.Flags.Set(context.Background(), &tid, sales.FlagVouchers, false, "test"))
 	if rec := h.do(t, "POST", "/quote", "sales", body); rec.Code != 422 || testkit.ProblemCode(rec) != "vouchers_unavailable" {
 		t.Fatalf("flag off: %d %s", rec.Code, rec.Body)
 	}
@@ -459,8 +421,7 @@ func TestRefusedReturnedAndCustomerReturns(t *testing.T) {
 	}
 	refused := mk()
 	rec := h.transition(t, refused.ID, contracts.StatusRefused, map[string]any{"reason": "customer refused at the door"})
-	testkit.Status(t, rec, 200)
-	if o := testkit.JSON[sales.Order](t, rec); o.RefusedAt == nil || o.CODCollectedMinor != 0 {
+	if o := testkit.StatusJSON[sales.Order](t, rec, 200); o.RefusedAt == nil || o.CODCollectedMinor != 0 {
 		t.Fatalf("refused: %+v", o)
 	}
 	returned := mk()
@@ -481,8 +442,7 @@ func TestRefusedReturnedAndCustomerReturns(t *testing.T) {
 	pjLine := delivered.Lines[0]
 	rec = h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": delivered.ID, "reason": "size too small",
 		"lines": []any{map[string]any{"order_line_id": pjLine.ID, "qty": "1"}}})
-	testkit.Status(t, rec, 201)
-	r := testkit.JSON[sales.Return](t, rec)
+	r := testkit.StatusJSON[sales.Return](t, rec, 201)
 	if r.Number != "RET-2026-000002" || r.State != "requested" || r.RefundMinor != 250000 || !r.Restock {
 		t.Fatalf("return: %+v", r)
 	}
@@ -497,8 +457,7 @@ func TestRefusedReturnedAndCustomerReturns(t *testing.T) {
 	}
 	testkit.Status(t, h.do(t, "POST", "/returns/"+r.ID.String()+"/receive", "sales", map[string]any{"restock": true}), 200)
 	rec = h.do(t, "POST", "/returns/"+r.ID.String()+"/refund", "sales", map[string]any{"refund_minor": 200000})
-	testkit.Status(t, rec, 200)
-	r = testkit.JSON[sales.Return](t, rec)
+	r = testkit.StatusJSON[sales.Return](t, rec, 200)
 	if r.State != "refunded" || r.RefundMinor != 200000 || r.RefundedAt == nil {
 		t.Fatalf("refunded: %+v", r)
 	}

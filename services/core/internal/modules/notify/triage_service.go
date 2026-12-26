@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -182,12 +183,7 @@ func (s *service) runTriageFeedback(ctx context.Context, j jobs.Job) error {
 		return jobs.Permanent(errors.New("notify: triage_feedback: bad payload"))
 	}
 	ctx = audit.WithActor(ctx, audit.System(JobTriageFeedback))
-	var f contracts.FeedbackItem
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		f, err = s.st.feedback(ctx, tx, p.FeedbackID, false)
-		return err
-	})
+	f, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) (contracts.FeedbackItem, error) { return s.st.feedback(ctx, tx, p.FeedbackID, false) })
 	if apperr.IsNotFound(err) {
 		return nil
 	}

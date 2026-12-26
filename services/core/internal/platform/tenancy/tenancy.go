@@ -137,13 +137,7 @@ func ValidSlug(slug string) bool { return slugRe.MatchString(slug) }
 
 // CreateTenant creates a tenant with all modules enabled.
 func (s *Store) CreateTenant(ctx context.Context, in NewTenant) (Tenant, error) {
-	var t Tenant
-	err := s.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		t, err = s.CreateTenantTx(ctx, tx, in)
-		return err
-	})
-	return t, err
+	return db.PlatformWrite(ctx, s.db, func(tx pgx.Tx) (Tenant, error) { return s.CreateTenantTx(ctx, tx, in) })
 }
 
 // CreateTenantTx is CreateTenant inside a platform transaction.
@@ -229,13 +223,9 @@ func (s *Store) GetTenant(ctx context.Context, id uuid.UUID) (Tenant, error) {
 
 // TenantBySlug loads a tenant by slug.
 func (s *Store) TenantBySlug(ctx context.Context, slug string) (Tenant, error) {
-	var t Tenant
-	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		t, err = scanTenant(tx.QueryRow(ctx, `SELECT `+tenantCols+` FROM platform.tenants WHERE slug=$1`, strings.ToLower(slug)))
-		return err
+	return db.PlatformRead(ctx, s.db, func(tx pgx.Tx) (Tenant, error) {
+		return scanTenant(tx.QueryRow(ctx, `SELECT `+tenantCols+` FROM platform.tenants WHERE slug=$1`, strings.ToLower(slug)))
 	})
-	return t, err
 }
 
 // ListTenants returns tenants ordered by creation (oldest first), with a
@@ -244,26 +234,12 @@ func (s *Store) ListTenants(ctx context.Context, q string, limit int, after uuid
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	var out []Tenant
-	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+tenantCols+` FROM platform.tenants
+	return db.PlatformRead(ctx, s.db, func(tx pgx.Tx) ([]Tenant, error) {
+		return db.All(ctx, tx, scanTenant, `SELECT `+tenantCols+` FROM platform.tenants
 			WHERE ($1 = '' OR slug::text ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%')
 			  AND id > $2
 			ORDER BY id LIMIT $3`, q, after, limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			t, err := scanTenant(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, t)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // TenantPatch updates selected tenant fields (nil = unchanged).
@@ -415,13 +391,7 @@ func (s *Store) EnablementCounts(ctx context.Context) (map[string]ModuleCount, e
 
 // Kill engages a kill switch (tenantID nil = global).
 func (s *Store) Kill(ctx context.Context, moduleID string, tenantID *uuid.UUID, reason, by string) (KillSwitch, error) {
-	var ks KillSwitch
-	err := s.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		ks, err = s.KillTx(ctx, tx, moduleID, tenantID, reason, by)
-		return err
-	})
-	return ks, err
+	return db.PlatformWrite(ctx, s.db, func(tx pgx.Tx) (KillSwitch, error) { return s.KillTx(ctx, tx, moduleID, tenantID, reason, by) })
 }
 
 // KillTx is Kill inside a platform transaction.
@@ -440,12 +410,7 @@ func (s *Store) KillTx(ctx context.Context, tx pgx.Tx, moduleID string, tenantID
 
 // Revive releases a kill switch (tenantID nil = global). Returns false if none was engaged.
 func (s *Store) Revive(ctx context.Context, moduleID string, tenantID *uuid.UUID) (bool, error) {
-	var n int64
-	err := s.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		n, err = s.ReviveTx(ctx, tx, moduleID, tenantID)
-		return err
-	})
+	n, err := db.PlatformWrite(ctx, s.db, func(tx pgx.Tx) (int64, error) { return s.ReviveTx(ctx, tx, moduleID, tenantID) })
 	return n > 0, err
 }
 
@@ -467,24 +432,13 @@ func (s *Store) ReviveTx(ctx context.Context, tx pgx.Tx, moduleID string, tenant
 
 // KillSwitches lists engaged switches (moduleID "" = all).
 func (s *Store) KillSwitches(ctx context.Context, moduleID string) ([]KillSwitch, error) {
-	var out []KillSwitch
-	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, module_id, tenant_id, reason, engaged_by, engaged_at FROM platform.kill_switches
+	return db.PlatformRead(ctx, s.db, func(tx pgx.Tx) ([]KillSwitch, error) {
+		return db.All(ctx, tx, func(row pgx.Row) (k KillSwitch, err error) {
+			err = row.Scan(&k.ID, &k.ModuleID, &k.TenantID, &k.Reason, &k.EngagedBy, &k.EngagedAt)
+			return k, err
+		}, `SELECT id, module_id, tenant_id, reason, engaged_by, engaged_at FROM platform.kill_switches
 			WHERE ($1 = '' OR module_id = $1) ORDER BY engaged_at DESC`, moduleID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var k KillSwitch
-			if err := rows.Scan(&k.ID, &k.ModuleID, &k.TenantID, &k.Reason, &k.EngagedBy, &k.EngagedAt); err != nil {
-				return err
-			}
-			out = append(out, k)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // Invalidate drops the guard snapshot (next check reloads) after a change this process made, and announces it.
@@ -582,13 +536,7 @@ func (s *Store) snap(ctx context.Context) (*snapshot, error) {
 	// ambient transaction instead of waiting for a second pool connection, which deadlocks the pool under load
 	// (db.Ambient; these platform tables have no RLS). A platform transaction may hold uncommitted switch
 	// changes: its reads are not cached.
-	cacheIt := true
-	var err error
-	if tx, platform, ok := db.Ambient(ctx); ok {
-		err, cacheIt = read(tx), !platform
-	} else {
-		err = s.db.InPlatformReadTx(ctx, read)
-	}
+	cacheIt, err := s.db.AmbientRead(ctx, read)
 	if err != nil {
 		return nil, err
 	}

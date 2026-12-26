@@ -7,7 +7,7 @@ import { connect, connectKeys } from '@owletly/sdk/modules/connect'
 import { developer, developerKeys } from '@owletly/sdk/modules/developer'
 import { pilot, pilotKeys, type PilotApprovalStatus, type PilotApprovalView } from '@owletly/sdk/modules/pilot'
 import { shield, shieldKeys } from '@owletly/sdk/modules/shield'
-import { Badge, Button, Card, CardBody, Dialog, EmptyState, Field, PageContainer, PageHeader, Select, Skeleton, Textarea, cn, useToast, type Tone } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, Dialog, EmptyState, PageContainer, PageHeader, SelectField, Skeleton, TextareaField, cn, useToast, type Tone } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { hasPermission, useMe } from '../../../lib/me'
 import { LangSwitch, PilotTabs } from '../components/LangSwitch'
@@ -63,17 +63,16 @@ export function Component() {
           }
         />
         <div className="mb-4 max-w-xs">
-          <Field label={t.show}>
-            <Select
-              value={filter}
-              onChange={(e) => setFilter(e.target.value as Filter)}
-              options={[
-                { value: 'pending', label: v && v.pending > 0 ? `${t.pending} (${digits(v.pending, lang)})` : t.pending },
-                { value: 'decided', label: t.decided },
-                { value: 'all', label: t.all },
-              ]}
-            />
-          </Field>
+          <SelectField
+            label={t.show}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as Filter)}
+            options={[
+              { value: 'pending', label: v && v.pending > 0 ? `${t.pending} (${digits(v.pending, lang)})` : t.pending },
+              { value: 'decided', label: t.decided },
+              { value: 'all', label: t.all },
+            ]}
+          />
         </div>
         {list.isError ? (
           <EmptyState title={t.loadFailed} description={PROBLEM_TEXT[lang][list.error.code] ?? list.error.message} />
@@ -193,9 +192,7 @@ function ApprovalCard({ a, lang, highlighted }: { a: PilotApprovalView; lang: Pi
           }
         >
           <div lang={lang}>
-            <Field label={t.reason}>
-              <Textarea value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} rows={3} />
-            </Field>
+            <TextareaField label={t.reason} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} rows={3} />
           </div>
         </Dialog>
       ) : null}

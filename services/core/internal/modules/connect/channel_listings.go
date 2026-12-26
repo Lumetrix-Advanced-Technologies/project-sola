@@ -149,11 +149,7 @@ func (s *service) SetChannelListing(ctx context.Context, tid, connID, productID 
 // --- routes -----------------------------------------------------------------------------------------------------
 
 func (m *Module) getChannelListing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -169,11 +165,7 @@ func (m *Module) getChannelListing(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) putChannelListing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}

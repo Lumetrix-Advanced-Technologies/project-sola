@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
@@ -131,6 +132,28 @@ type ShopSite interface {
 func FallbackMerchant(name string) PublicMerchant {
 	name = strings.TrimSpace(name)
 	return PublicMerchant{Name: name, Initials: MerchantInitials(name), ShowPoweredBy: true}
+}
+
+// MerchantOf is the seller header of a public page another module serves: checkout's (MerchantBrand), so the page
+// shows the same shop and the same "Powered by owletly" choice as the checkout its order button leads to; without
+// checkout, or when it fails (warn is told why), FallbackMerchant with the workspace's name.
+func MerchantOf(ctx context.Context, reg *ports.Registry, tenantID uuid.UUID, warn func(error)) PublicMerchant {
+	if lp, err := ports.Get[Links](reg); err == nil {
+		if mb, ok := lp.(MerchantBrand); ok {
+			m, err := mb.PublicMerchant(ctx, tenantID)
+			if err == nil {
+				return m
+			}
+			warn(err)
+		}
+	}
+	name := ""
+	if ws, err := ports.Get[Workspace](reg); err == nil {
+		if p, err := ws.Profile(ctx, tenantID); err == nil {
+			name = p.Name
+		}
+	}
+	return FallbackMerchant(name)
 }
 
 // MerchantInitials are the avatar letters of a seller: the first letter of each of the first two words, upper-cased

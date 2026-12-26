@@ -19,7 +19,6 @@ import (
 	"context"
 	"embed"
 	"io/fs"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -87,7 +86,7 @@ func (m *Module) Routes(r chi.Router) { m.routes(r) }
 func (m *Module) Health(ctx context.Context) module.Health {
 	d := m.deps
 	if d == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	details := map[string]any{
 		"branches":     ports.Has[contracts.Branches](d.Ports),
@@ -105,13 +104,9 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		"nagad_note":   "merchant_nagad is recorded only with the flag pos.nagad_counter (off, D-1679)",
 		"payment_note": "counter payments are recorded, never initiated (D-587)",
 	}
-	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if err := d.DB.Ping(pctx); err != nil {
-		details["db"] = err.Error()
+	if !module.PingDB(ctx, d.DB, details) {
 		return module.Health{Status: module.HealthDown, Details: details}
 	}
-	details["db"] = "ok"
 	for _, k := range []string{"branches", "orders", "invoicing", "inventory", "catalog"} {
 		if !details[k].(bool) {
 			details["note"] = "a port a counter sale needs is missing (" + k + "): registers cannot sell"

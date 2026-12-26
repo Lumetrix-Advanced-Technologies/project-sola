@@ -3,7 +3,7 @@ import { FilePlus, Search, X } from 'lucide-react'
 import { books, booksKeys, type Invoice, type InvoiceKind, type InvoiceListParams, type InvoiceState } from '@owletly/sdk/modules/books'
 import { Button, DataTable, EmptyState, Input, Money, Select, Switch, buttonClass, cn, type Column } from '@owletly/ui'
 import { pagingProps } from '@owletly/ui/query'
-import { DateRange } from '../components/controls'
+import { DateRange, FilterCell } from '../components/controls'
 import { BooksPage, DocNumber, InvoiceStateBadge } from '../components/ui'
 import { daysBetween, formatBizDate, isDateString, todayDhaka } from '../lib/dates'
 import { useFilterParams, useSearchBox } from '../../../lib/hooks'
@@ -158,10 +158,7 @@ export function Component() {
           })}
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[16rem] flex-1 basis-60">
-            <label htmlFor="inv-q" className="mb-1 block text-xs font-medium text-fg-muted">
-              Search
-            </label>
+          <FilterCell id="inv-q" label="Search" className="min-w-[16rem] flex-1 basis-60">
             <Input
               id="inv-q"
               type="search"
@@ -172,11 +169,8 @@ export function Component() {
               autoComplete="off"
               spellCheck={false}
             />
-          </div>
-          <div className="w-full min-[480px]:w-auto">
-            <label htmlFor="inv-state" className="mb-1 block text-xs font-medium text-fg-muted">
-              State
-            </label>
+          </FilterCell>
+          <FilterCell id="inv-state" label="State" className="w-full min-[480px]:w-auto">
             <Select
               id="inv-state"
               value={state}
@@ -190,7 +184,7 @@ export function Component() {
                 })),
               ]}
             />
-          </div>
+          </FilterCell>
           <DateRange idPrefix="inv" allowEmpty from={from} to={to} onChange={(f, t) => setParams({ from: f, to: t })} />
           <label className="flex h-8.5 items-center gap-2 px-1 text-sm text-fg-muted">
             <Switch checked={openOnly} onCheckedChange={(v) => setParams({ open: v ? '1' : '' })} tone="product" size="sm" />

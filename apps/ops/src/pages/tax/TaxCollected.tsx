@@ -13,10 +13,7 @@ import {
   cn,
   useToast,
 } from "@owletly/ui";
-import {
-  ProblemNotice,
-  SectionTitle,
-} from "../../components/QueryState";
+import { ProblemNotice, TitledSection } from "../../components/QueryState";
 import { count, plural } from "../../lib/format";
 import {
   PERIOD_OPTIONS,
@@ -81,24 +78,22 @@ export function TaxCollected() {
   }
 
   return (
-    <section aria-labelledby="collected-h">
-      <SectionTitle
-        id="collected-h"
-        description="VAT and GST on Owletly’s own invoices, per country and month. Filing support for the adviser, not a return."
-        aside={
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Download />}
-            loading={exporting}
-            onClick={() => void exportCsv()}
-          >
-            Export CSV
-          </Button>
-        }
-      >
-        Tax collected
-      </SectionTitle>
+    <TitledSection
+      id="collected-h"
+      title="Tax collected"
+      description="VAT and GST on Owletly’s own invoices, per country and month. Filing support for the adviser, not a return."
+      aside={
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<Download />}
+          loading={exporting}
+          onClick={() => void exportCsv()}
+        >
+          Export CSV
+        </Button>
+      }
+    >
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <Field label="Period" className="w-44">
           <Select
@@ -208,7 +203,7 @@ export function TaxCollected() {
           ) : null}
         </div>
       ) : null}
-    </section>
+    </TitledSection>
   );
 }
 

@@ -4,7 +4,7 @@ import { books, booksKeys, type EntryListParams, type EntryState, type JournalEn
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, DataTable, DateTime, EmptyState, Input, Money, Select, buttonClass, type Column } from '@owletly/ui'
 import { pagingProps } from '@owletly/ui/query'
-import { AccountSelect, DateRange } from '../components/controls'
+import { AccountSelect, DateRange, FilterCell } from '../components/controls'
 import { BooksPage, DocNumber, EntryStateBadge, FillCell, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate, isDateString } from '../lib/dates'
 import { useFilterParams, useSearchBox } from '../../../lib/hooks'
@@ -113,10 +113,7 @@ export function Component() {
       <Rejections />
       <div className="mb-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[16rem] flex-1 basis-64">
-            <label htmlFor="entries-q" className="mb-1 block text-xs font-medium text-fg-muted">
-              Search
-            </label>
+          <FilterCell id="entries-q" label="Search" className="min-w-[16rem] flex-1 basis-64">
             <Input
               id="entries-q"
               type="search"
@@ -127,11 +124,8 @@ export function Component() {
               autoComplete="off"
               spellCheck={false}
             />
-          </div>
-          <div className="w-full min-[480px]:w-auto">
-            <label htmlFor="entries-journal" className="mb-1 block text-xs font-medium text-fg-muted">
-              Journal
-            </label>
+          </FilterCell>
+          <FilterCell id="entries-journal" label="Journal" className="w-full min-[480px]:w-auto">
             <Select
               id="entries-journal"
               value={journal}
@@ -145,11 +139,8 @@ export function Component() {
                 })),
               ]}
             />
-          </div>
-          <div className="w-full min-[480px]:w-auto">
-            <label htmlFor="entries-source" className="mb-1 block text-xs font-medium text-fg-muted">
-              Source
-            </label>
+          </FilterCell>
+          <FilterCell id="entries-source" label="Source" className="w-full min-[480px]:w-auto">
             <Select
               id="entries-source"
               value={source}
@@ -163,11 +154,8 @@ export function Component() {
                 })),
               ]}
             />
-          </div>
-          <div className="w-full min-[480px]:w-auto">
-            <label htmlFor="entries-state" className="mb-1 block text-xs font-medium text-fg-muted">
-              State
-            </label>
+          </FilterCell>
+          <FilterCell id="entries-state" label="State" className="w-full min-[480px]:w-auto">
             <Select
               id="entries-state"
               value={state}
@@ -179,14 +167,11 @@ export function Component() {
                 { value: 'reversed', label: 'Reversed' },
               ]}
             />
-          </div>
+          </FilterCell>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <DateRange idPrefix="entries" allowEmpty from={from} to={to} onChange={(f, t) => setParams({ from: f, to: t })} />
-          <div className="w-full min-w-0 sm:w-72">
-            <label htmlFor="entries-account" className="mb-1 block text-xs font-medium text-fg-muted">
-              Account
-            </label>
+          <FilterCell id="entries-account" label="Account" className="w-full min-w-0 sm:w-72">
             <AccountSelect
               id="entries-account"
               accounts={accounts.data}
@@ -194,7 +179,7 @@ export function Component() {
               onValueChange={(v) => setParams({ account: v })}
               placeholder="Any account"
             />
-          </div>
+          </FilterCell>
           {filtered ? (
             <Button
               variant="ghost"

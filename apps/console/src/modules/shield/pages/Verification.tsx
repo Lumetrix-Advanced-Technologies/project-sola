@@ -42,8 +42,8 @@ import { ProblemNotice, problemMessage } from '../lib/problem'
 import { ADVANCE_MODE, ADVANCE_STATUS, CALL_STATUS, VERIFICATION_STATE, VOICE_OUTCOME, VOICE_STATES } from '../lib/labels'
 import { duration } from '../lib/format'
 import { useOrderLookup, useShieldSettings } from '../lib/queries'
-import { useNow } from '../lib/time'
 import { NO_PERMISSION, PERM, usePermissions } from '../lib/permissions'
+import { useNow } from '../../../lib/hooks'
 
 type Tab = 'voice' | 'advance' | 'review'
 
@@ -350,7 +350,7 @@ function AdvanceTab() {
   // the drawer follows the list: after a refund or a payment the refetched row replaces the snapshot
   const selected = picked ? (list.rows?.find((r) => r.id === picked.id) ?? picked) : null
   const orders = useOrderLookup(list.rows?.map((p) => p.order_id) ?? [])
-  const now = useNow()
+  const now = useNow(60_000)
   const columns: Column<AdvancePayment>[] = [
     { id: 'order', header: 'Order', cell: (p) => <OrderCell orderId={p.order_id} order={orders.get(p.order_id)} loading={orders.loading} link={false} /> },
     {

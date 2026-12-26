@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // runRefunds executes the queued refund jobs (billing.refund) like the worker.
@@ -27,9 +28,7 @@ func (h *harness) refunds(tid uuid.UUID) []PaymentRefund {
 		out, err = h.s.st.tenantRefunds(h.ctx, tx, tid)
 		return err
 	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	must.NoErr(h.t, err)
 	return out
 }
 
@@ -55,9 +54,7 @@ func TestDuplicateSubscriptionIsCancelledAndRefunded(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
 	// a cancelled workspace (no trial left) pays at once
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	a := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"}))
 	b := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "scale"}))
 	h.complete(payment.NameStripe, a.NextAction.URL, payment.OutcomeApprove)
@@ -96,9 +93,7 @@ func TestDuplicateSubscriptionIsCancelledAndRefunded(t *testing.T) {
 	}
 	// the refunded duplicate invoice carries a credit note; the owner was told
 	inv, err := h.s.readInvoice(h.ctx, au, *refs[0].InvoiceID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	var cnTotal int64
 	_ = h.env.DB.InTenantReadTx(h.ctx, au, func(tx pgx.Tx) error {
 		cns, err := h.s.st.creditNotes(h.ctx, tx, au, inv.ID)
@@ -131,9 +126,7 @@ func TestDuplicateSubscriptionIsCancelledAndRefunded(t *testing.T) {
 func TestModulesOnTheCardRail(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	res := testkit.JSON[ModulesResult](t, h.do("POST", "/v1/billing/subscription/modules", h.token(au), map[string]any{"modules": []string{"shield"}}))
 	if res.Change.Kind != ChangePurchase || res.NextAction.Type != NextRedirect || res.Quote.Tax.Code != "GST10" {
 		t.Fatalf("purchase %+v", res)
@@ -167,9 +160,8 @@ func TestModulesOnTheCardRail(t *testing.T) {
 		t.Fatalf("removing %+v amount %d", it, h.sub(au).AmountMinor)
 	}
 	// the renewal ends the removed module
-	if _, err := stripe.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
-		t.Fatal(err)
-	}
+	_, err := stripe.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid)
+	must.NoErr(t, err)
 	if _, ok := h.items(au)["shield"]; ok {
 		t.Fatal("shield kept after the period")
 	}
@@ -193,9 +185,7 @@ func TestLadderPlanToModulesProrationInvoiceIsModules(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
 	// a cancelled workspace (no trial left) pays at once
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	co := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"}))
 	h.complete(payment.NameStripe, co.NextAction.URL, payment.OutcomeApprove)
 	sub := h.sub(au)

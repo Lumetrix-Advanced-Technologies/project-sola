@@ -40,7 +40,7 @@ const NAV: AreaTab[] = [
 ]
 
 /** The books area's own tabs (the sidebar lists one "Accounts" entry). Underline in the books colour. */
-export function BooksNav({ aside }: { aside?: ReactNode }) {
+function BooksNav({ aside }: { aside?: ReactNode }) {
   return <AreaNav items={NAV} label="Books" aside={aside} linkClassName="focus-visible:underline" />
 }
 
@@ -49,7 +49,7 @@ export function BooksNav({ aside }: { aside?: ReactNode }) {
  * variable is resolved where it is defined (:root), so setting `--product` alone leaves the accent orange.
  * The master teal is used for non-text marks only (3.91:1 on cream, 3.67:1 on the darkest dark surface).
  */
-export const BOOKS_STYLE = {
+const BOOKS_STYLE = {
   // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
   ...productStyle('erp'),
 } as CSSProperties
@@ -80,7 +80,7 @@ export function BooksPage({
  * PageHeader's action box is max-content wide; on a phone four buttons would overflow sideways. Capping
  * the wrapper to the viewport lets them wrap instead.
  */
-export function HeaderActions({ children }: { children: ReactNode }) {
+function HeaderActions({ children }: { children: ReactNode }) {
   return <div className="flex max-w-[calc(100vw-2.5rem)] flex-wrap items-center gap-2 md:max-w-none">{children}</div>
 }
 

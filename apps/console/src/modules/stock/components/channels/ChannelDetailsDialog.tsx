@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type ChannelListing, type Connection } from '@owletly/sdk/modules/connect'
-import { Button, Dialog, Field, IconButton, Input, SkeletonText, useToast } from '@owletly/ui'
+import { Button, Dialog, IconButton, Input, SkeletonText, TextField, useToast } from '@owletly/ui'
 import { connectionName, infoOf } from '../../../connect/lib/platforms'
 import { ProblemNotice } from '../../../connect/lib/problem'
 
@@ -63,9 +63,7 @@ function DetailsForm({ connection: c, productId, initial, onClose }: { connectio
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-4">
       {save.error ? <ProblemNotice error={save.error} /> : null}
-      <Field label="Category" help={c.platform === 'daraz' ? 'Required on Daraz.' : 'Optional.'}>
-        <Input value={category} onChange={(e) => setCategory(e.target.value)} spellCheck={false} />
-      </Field>
+      <TextField label="Category" help={c.platform === 'daraz' ? 'Required on Daraz.' : 'Optional.'} value={category} onChange={(e) => setCategory(e.target.value)} spellCheck={false} />
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium text-fg">Attributes</legend>
         {rows.length === 0 ? <p className="text-sm text-fg-subtle">None yet.</p> : null}

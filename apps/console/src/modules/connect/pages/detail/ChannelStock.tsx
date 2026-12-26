@@ -3,7 +3,7 @@ import { History, PencilLine, RefreshCw, Warehouse } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type ChannelStockLine } from '@owletly/sdk/modules/connect'
-import { Badge, Button, Card, CardBody, CardHeader, DateTime, Dialog, Drawer, EmptyState, Field, Input, Skeleton, Textarea, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, DateTime, Drawer, EmptyState, FormDialog, Skeleton, TextField, TextareaField, useToast } from '@owletly/ui'
 import { NO_PERMISSION } from '../../lib/access'
 import { infoOf } from '../../lib/platforms'
 import { ProblemNotice } from '../../lib/problem'
@@ -126,39 +126,24 @@ function CorrectDialog({ connectionId, line, channel, onClose }: { connectionId:
     },
   })
   return (
-    <Dialog
-      open
+    <FormDialog
       onClose={() => !m.isPending && onClose()}
       title={`Correct the count at ${channel}`}
       description="Use the count in the channel’s own report. Your own warehouses do not change."
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={m.isPending}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            loading={m.isPending}
-            onClick={() => {
-              setTouched(true)
-              if (n !== null && reason.trim()) m.mutate()
-            }}
-          >
-            Save the count
-          </Button>
-        </>
-      }
+      onCancel={onClose}
+      form={false}
+      bodyClassName="flex flex-col gap-3 pb-2"
+      submitLabel="Save the count"
+      pending={m.isPending}
+      onSubmit={() => {
+        setTouched(true)
+        if (n !== null && reason.trim()) m.mutate()
+      }}
     >
-      <div className="flex flex-col gap-3 pb-2">
-        <Field label="Units at the channel" required error={touched && n === null ? 'A whole number, 0 or more.' : undefined}>
-          <Input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" className="max-w-32" autoFocus />
-        </Field>
-        <Field label="Reason" required error={touched && !reason.trim() ? 'Say why, for example “FBA inventory report, 7 Dec”.' : undefined}>
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} />
-        </Field>
-        {m.error ? <ProblemNotice error={m.error} compact /> : null}
-      </div>
-    </Dialog>
+      <TextField label="Units at the channel" required error={touched && n === null ? 'A whole number, 0 or more.' : undefined} value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" className="max-w-32" autoFocus />
+      <TextareaField label="Reason" required error={touched && !reason.trim() ? 'Say why, for example “FBA inventory report, 7 Dec”.' : undefined} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={300} />
+      {m.error ? <ProblemNotice error={m.error} compact /> : null}
+    </FormDialog>
   )
 }
 

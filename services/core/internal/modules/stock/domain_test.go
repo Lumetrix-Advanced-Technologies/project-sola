@@ -15,13 +15,12 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestManifestValidAndDefaultsPassSchema(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatalf("manifest: %v", err)
-	}
+	must.NoErr(t, module.ValidateManifest(m), "manifest")
 	// every published event follows <id>.<entity>.<verb> and every action is implemented by RunAction's switch
 	for _, e := range m.Publishes {
 		if !strings.HasPrefix(e, ModuleID+".") || strings.Count(e, ".") != 2 {
@@ -38,9 +37,7 @@ func TestManifestValidAndDefaultsPassSchema(t *testing.T) {
 	// Defaults decode into Settings with the documented values.
 	b, _ := json.Marshal(m.Settings.Defaults)
 	var s Settings
-	if err := json.Unmarshal(b, &s); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, json.Unmarshal(b, &s))
 	if s.ReservationTTLMinutes != 30 || s.AllowNegativeStock || s.SeasonAlertDaysBefore != 14 || s.PricingTimezone != "Asia/Dhaka" ||
 		s.SearchVectorWeight != 0.5 || s.DefaultWarehouseCode != "MAIN" {
 		t.Fatalf("defaults drifted from the spec: %+v", s)
@@ -244,9 +241,7 @@ func TestExpiryAndValidateReserve(t *testing.T) {
 		t.Fatal("negative ttl accepted")
 	}
 	pid := uuid.New()
-	if err := validateReserve(contracts.ReserveRequest{Ref: "order:1", Lines: []contracts.ReserveLine{{ProductID: pid, Qty: qty.Int(1)}}}); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, validateReserve(contracts.ReserveRequest{Ref: "order:1", Lines: []contracts.ReserveLine{{ProductID: pid, Qty: qty.Int(1)}}}))
 	for i, req := range []contracts.ReserveRequest{
 		{Ref: " ", Lines: []contracts.ReserveLine{{ProductID: pid, Qty: qty.Int(1)}}},
 		{Ref: "x"},

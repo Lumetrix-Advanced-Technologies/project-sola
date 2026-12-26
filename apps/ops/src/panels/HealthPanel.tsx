@@ -1,6 +1,6 @@
 import { RefreshCw } from 'lucide-react'
 import type { Health } from '@owletly/sdk/modules/ops'
-import { Card, CardBody, CardHeader, DateTime, IconButton, JsonViewer, KeyValue, StatusPill, Tooltip, type KeyValueItem } from '@owletly/ui'
+import { DateTime, IconButton, JsonViewer, KeyValue, SectionCard, StatusPill, Tooltip, type KeyValueItem } from '@owletly/ui'
 
 interface HealthPanelProps {
   health: Health | null | undefined
@@ -34,34 +34,32 @@ export function HealthPanel({ health, checkedAt, onRefresh, refreshing = false, 
   }
 
   return (
-    <Card>
-      <CardHeader
-        title="Health"
-        description={checkedAt ? <>Checked <DateTime value={checkedAt} format="relative" /></> : undefined}
-        actions={
-          onRefresh ? (
-            <Tooltip content="Check again">
-              <IconButton aria-label="Check health again" size="sm" loading={refreshing} onClick={onRefresh}>
-                <RefreshCw />
-              </IconButton>
-            </Tooltip>
-          ) : null
-        }
-      />
-      <CardBody className="flex flex-col gap-4">
-        <div className="flex items-start gap-3">
-          <StatusPill status={status} label={killed ? 'Killed' : undefined} />
-          <p className="text-sm text-fg-muted">
-            {killed
-              ? 'Stopped by a kill switch. Health checks resume when it is released.'
-              : health
-                ? SUMMARY[health.status]
-                : 'This module does not report health, or it has not been read yet.'}
-          </p>
-        </div>
-        {scalars.length ? <KeyValue items={scalars} /> : null}
-        {Object.keys(nested).length ? <JsonViewer value={nested} expandDepth={1} maxHeight={240} /> : null}
-      </CardBody>
-    </Card>
+    <SectionCard
+      title="Health"
+      description={checkedAt ? <>Checked <DateTime value={checkedAt} format="relative" /></> : undefined}
+      actions={
+        onRefresh ? (
+          <Tooltip content="Check again">
+            <IconButton aria-label="Check health again" size="sm" loading={refreshing} onClick={onRefresh}>
+              <RefreshCw />
+            </IconButton>
+          </Tooltip>
+        ) : null
+      }
+      bodyClassName="flex flex-col gap-4"
+    >
+      <div className="flex items-start gap-3">
+        <StatusPill status={status} label={killed ? 'Killed' : undefined} />
+        <p className="text-sm text-fg-muted">
+          {killed
+            ? 'Stopped by a kill switch. Health checks resume when it is released.'
+            : health
+              ? SUMMARY[health.status]
+              : 'This module does not report health, or it has not been read yet.'}
+        </p>
+      </div>
+      {scalars.length ? <KeyValue items={scalars} /> : null}
+      {Object.keys(nested).length ? <JsonViewer value={nested} expandDepth={1} maxHeight={240} /> : null}
+    </SectionCard>
   )
 }

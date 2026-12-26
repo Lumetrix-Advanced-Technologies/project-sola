@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // Fakes embed the port interface so providers adding methods never break this build; only the methods live
@@ -506,8 +507,6 @@ func (s *syncRecorder) String() string {
 func mustQty(t testing.TB, s string) qty.Qty {
 	t.Helper()
 	q, err := qty.Parse(s)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	return q
 }

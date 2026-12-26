@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
-	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // BUG-0094: checksum drift (an applied migration edited afterwards) was only a WARN line in `migrate up`, so a dev
@@ -17,23 +16,8 @@ import (
 func TestMigrateVerifyAndStrict(t *testing.T) {
 	ctx := context.Background()
 	database := testkit.NewDB(t) // the platform schema only: every module's files are pending, which is not drift
-	t.Setenv("OWLETLY_DATABASE_URL", testkit.URL(database))
-	t.Setenv("OWLETLY_MIGRATE_DATABASE_URL", "")
-	t.Setenv("OWLETLY_MIGRATE_STRICT", "")
-	t.Setenv("OWLETLY_ENV", "dev")
-	t.Setenv("OWLETLY_NATS_URL", "")
-	t.Setenv("OWLETLY_REDIS_URL", "")
-	t.Setenv("OWLETLY_LOG_LEVEL", "error")
-	cli := func(args ...string) (string, error) {
-		var out bytes.Buffer
-		err := run(args, &out)
-		return out.String(), err
-	}
-	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
+	cli := devCLI(t, database, "OWLETLY_MIGRATE_STRICT", "")
+	owner := testkit.OwnerDB(t, database)
 
 	if out, err := cli("migrate", "verify"); err != nil || !strings.Contains(out, "migrate verify: 0 changed or missing") {
 		t.Fatalf("verify on a clean database: %v\n%s", err, out)
@@ -60,9 +44,7 @@ func TestMigrateVerifyAndStrict(t *testing.T) {
 
 	applied := func() int {
 		var n int
-		if err := owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.schema_migrations WHERE module <> 'platform'`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.schema_migrations WHERE module <> 'platform'`).Scan(&n))
 		return n
 	}
 	if _, err := cli("migrate", "up", "--strict"); err == nil || !strings.Contains(err.Error(), "platform/0001_platform.sql") {

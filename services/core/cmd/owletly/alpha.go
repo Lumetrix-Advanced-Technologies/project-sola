@@ -89,10 +89,7 @@ func cmdAdmin(ctx context.Context, cfg config.Config, log *slog.Logger, args []s
 	over := fs.Bool("allow-over-limit", false, "create more operators than OWLETLY_OPS_MAX_ADMINS (default 3)")
 	reset := fs.Bool("reset-password", false, "give an existing account a new one-time password")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	a, err := newApp(ctx, cfg, log)
+	a, err := parseAndOpen(ctx, cfg, log, fs, args[1:])
 	if err != nil {
 		return err
 	}
@@ -264,10 +261,7 @@ func cmdWorkspace(ctx context.Context, cfg config.Config, log *slog.Logger, args
 	email := fs.String("email", "", "add-member: the person's email")
 	role := fs.String("role", "admin", "add-member: owner | admin | accountant | sales | warehouse | marketer | viewer")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	a, err := newApp(ctx, cfg, log)
+	a, err := parseAndOpen(ctx, cfg, log, fs, args[1:])
 	if err != nil {
 		return err
 	}

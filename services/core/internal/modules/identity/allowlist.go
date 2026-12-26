@@ -129,13 +129,7 @@ func (s *service) AllowlistRemove(ctx context.Context, emails []string) (int, er
 
 // AllowlistList returns the whole list (oldest first) and whether it gates sign-in now.
 func (s *service) AllowlistList(ctx context.Context) ([]AllowlistEntry, error) {
-	var out []AllowlistEntry
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		out, err = listAllowlist(ctx, tx, nil)
-		return err
-	})
-	return out, err
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]AllowlistEntry, error) { return listAllowlist(ctx, tx, nil) })
 }
 
 func listAllowlist(ctx context.Context, tx pgx.Tx, only []string) ([]AllowlistEntry, error) {

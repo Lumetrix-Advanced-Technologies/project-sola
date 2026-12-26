@@ -3,10 +3,8 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { RouterProvider, createMemoryRouter } from 'react-router'
 import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
 import { ToastProvider } from '@owletly/ui'
-import { fakeApi, fakeAuth, me } from '../../connect/test/harness'
+import { OWNER, fakeApi, fakeAuth, me } from '../../../test/harness'
 import { Component as ProductEdit } from './ProductEdit'
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 /** A new product's form in a workspace on `pack` (its leave-page guard needs a data router). */
 function renderNewProduct(pack: 'BD' | 'INTL') {

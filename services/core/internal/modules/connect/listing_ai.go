@@ -22,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -516,21 +517,11 @@ func bulletsHTML(bullets []string) string {
 func (s *service) ListDrafts(ctx context.Context, tid uuid.UUID, productID, connID *uuid.UUID, status string) ([]ListingDraft, error) {
 	out := []ListingDraft{}
 	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+draftCols+` FROM connect.listing_drafts
+		var err error
+		out, err = db.AllOrEmpty(ctx, tx, scanDraft, `SELECT `+draftCols+` FROM connect.listing_drafts
 			WHERE ($1::uuid IS NULL OR product_id = $1) AND ($2::uuid IS NULL OR connection_id = $2) AND ($3 = '' OR status = $3)
 			ORDER BY created_at DESC, id DESC LIMIT 200`, productID, connID, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			d, err := scanDraft(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, d)
-		}
-		return rows.Err()
+		return err
 	})
 	if err == nil {
 		s.markStale(ctx, tid, out)
@@ -555,12 +546,7 @@ func (s *service) markStale(ctx context.Context, tid uuid.UUID, ds []ListingDraf
 }
 
 func (s *service) GetDraft(ctx context.Context, tid, id uuid.UUID) (ListingDraft, error) {
-	var d ListingDraft
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		d, err = getDraft(ctx, tx, id, false)
-		return err
-	})
+	d, err := db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) (ListingDraft, error) { return getDraft(ctx, tx, id, false) })
 	if err == nil {
 		one := []ListingDraft{d}
 		s.markStale(ctx, tid, one)
@@ -732,22 +718,12 @@ func (w approvedDraftWriter) Draft(ctx context.Context, tid uuid.UUID, platform 
 	}
 	var found []ListingDraft
 	err = w.s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+draftCols+` FROM connect.listing_drafts d
+		var err error
+		found, err = db.All(ctx, tx, scanDraft, `SELECT `+draftCols+` FROM connect.listing_drafts d
 			WHERE d.platform = $1 AND d.product_id = $2 AND d.status IN ('approved','published')
 			  AND ($3 = '' OR EXISTS (SELECT 1 FROM connect.listing_links l WHERE l.connection_id = d.connection_id AND l.external_listing_id = $3))
 			ORDER BY d.approved_at DESC NULLS LAST LIMIT 2`, platform, pid, in.ExternalID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			d, err := scanDraft(rows)
-			if err != nil {
-				return err
-			}
-			found = append(found, d)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil || len(found) == 0 || (in.ExternalID == "" && len(found) > 1) {
 		return in, nil

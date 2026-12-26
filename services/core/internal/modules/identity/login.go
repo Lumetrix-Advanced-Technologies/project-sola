@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -73,12 +74,7 @@ func (s *service) passwordStep(ctx context.Context, in *LoginInput) error {
 		return apperr.RateLimited("too many login attempts; try again shortly").
 			WithMeta("retry_after", int(d.RetryAfter.Seconds())+1)
 	}
-	var u userRow
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		u, err = s.st.userByEmail(ctx, tx, email)
-		return err
-	})
+	u, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) (userRow, error) { return s.st.userByEmail(ctx, tx, email) })
 	if apperr.IsNotFound(err) {
 		auth.VerifyDummy(in.Password) // equalise timing
 		s.logins.WithLabelValues("invalid").Inc()

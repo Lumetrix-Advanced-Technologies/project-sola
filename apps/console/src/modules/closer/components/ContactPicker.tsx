@@ -7,7 +7,7 @@ import { useDebounced } from '../../../lib/hooks'
 import { formatBdPhone, langOf } from '../lib/text'
 import { ContactName } from './ContactName'
 
-export interface ContactPickerProps {
+interface ContactPickerProps {
   value: string[]
   onChange: (ids: string[]) => void
   multiple?: boolean

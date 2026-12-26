@@ -10,7 +10,7 @@ import { useWorkspaceFigures } from './WorkspaceFigures'
  * `*-product` utilities. `--shield-ink` is a text-safe, theme-aware shield blue built from tokens
  * (product mixed toward the text colour: 7.6:1 on cream, 5.1:1 on the darkest dark surface).
  */
-export const SHIELD_STYLE = {
+const SHIELD_STYLE = {
   // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
   ...productStyle('erp'),
   '--shield-ink': 'var(--color-p-erp-text)',

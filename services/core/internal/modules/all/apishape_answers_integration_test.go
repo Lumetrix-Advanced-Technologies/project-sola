@@ -22,8 +22,8 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/modules/stock"
-	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The answers the running server gives (testdata/apishape/answers.txt): the handlers' source (handlers.txt) gives a
@@ -47,33 +47,25 @@ func TestAPIShapeAnswers(t *testing.T) {
 	ctx := context.Background()
 
 	login := func(email, password string) string {
-		rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": password})
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[struct {
-			AccessToken string `json:"access_token"`
-		}](t, rec).AccessToken
+		return env.Login(t, email, password)
 	}
 
 	// the empty workspace: a sign-up, its address marked verified (what the emailed link does), its owner on /v1
 	testkit.Status(t, env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Answers Probe",
 		"slug": "answers-probe", "email": "owner@answers-probe.test", "password": "long-enough-pass", "name": "Probe Owner"}), 201)
-	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE identity.users SET email_verified_at = $1 WHERE email = 'owner@answers-probe.test'`, env.Clock.Now())
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	empty := login("owner@answers-probe.test", "long-enough-pass")
 
 	var routes []routeKey
-	if err := chi.Walk(env.Handler.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	must.NoErr(t, chi.Walk(env.Handler.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if method == http.MethodGet && !strings.Contains(route, "*") && strings.Count(route, "{") <= 1 {
 			routes = append(routes, routeKey{method, route})
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	sort.Slice(routes, func(i, j int) bool { return routes[i].path < routes[j].path })
 
 	ans := map[string]map[string]*answer{} // route → "<phase> <status> <type>" → merged skeleton
@@ -174,10 +166,7 @@ func TestAPIShapeAnswers(t *testing.T) {
 	runPhase("empty", empty, "")
 
 	// the demo shop: `owletly seed`, its owner and the platform operator
-	res, err := seed.Run(ctx, env.Deps)
-	if err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	res := env.Seed(t)
 	pw := env.Deps.Config.SeedPassword
 	owner := login("owner@dhakathreads.test", pw)
 	runPhase("seeded", owner, login(identity.PlatformAdminEmail, pw))
@@ -185,9 +174,7 @@ func TestAPIShapeAnswers(t *testing.T) {
 	// the demo shop with its branch features on (transfers and branch prices are off by default): the stock and POS
 	// routes again, the branch-scoped ones answering
 	for _, key := range []string{stock.FlagTransfers, stock.FlagBranchPricing} {
-		if err := env.Deps.Flags.Set(ctx, &res.TenantID, key, true, "apishape"); err != nil {
-			t.Fatal(err)
-		}
+		must.NoErr(t, env.Deps.Flags.Set(ctx, &res.TenantID, key, true, "apishape"))
 	}
 	runPhase("branches", owner, "", "/v1/stock/", "/v1/pos/")
 

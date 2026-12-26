@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
@@ -186,19 +187,8 @@ func (c gmcClient) call(ctx context.Context, method, path string, q url.Values, 
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req := lvRequest{Method: method, URL: u, Header: http.Header{"Authorization": {"Bearer " + c.token}}}
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		req.Body, req.ContentType = b, "application/json"
-	}
-	r, err := c.http.do(ctx, req)
-	if err != nil {
-		return err
-	}
-	if r.Status < 200 || r.Status > 299 {
+	req := ikit.Request{Method: method, URL: u, Header: map[string]string{"Authorization": "Bearer " + c.token}}
+	return c.http.doJSON(ctx, req, body, out, func(r liveResponse) error {
 		var e struct {
 			Error struct {
 				Code    int    `json:"code"`
@@ -211,11 +201,7 @@ func (c gmcClient) call(ctx context.Context, method, path string, q url.Values, 
 			r.Status = http.StatusTooManyRequests // daily quota answers 429 too; normalise any RESOURCE_EXHAUSTED
 		}
 		return lvStatusError(PlatformGoogleMerchant, r, c.http.now(), gmcQuotaWait, e.Error.Message)
-	}
-	if out == nil || len(r.Body) == 0 {
-		return nil
-	}
-	return lvDecode(PlatformGoogleMerchant, r.Body, out)
+	})
 }
 
 // ensureDataSource finds owletly's API primary product data source or creates it (no feed label or language set:
@@ -319,7 +305,7 @@ func (p *gmcProvider) Revoke(ctx context.Context) error {
 	if p.refresh == "" {
 		return ErrUnsupported
 	}
-	r, err := p.c.http.do(ctx, lvRequest{Method: http.MethodPost, URL: p.revokeURL, Body: []byte(url.Values{"token": {p.refresh}}.Encode()),
+	r, err := p.c.http.do(ctx, ikit.Request{Method: http.MethodPost, URL: p.revokeURL, Body: []byte(url.Values{"token": {p.refresh}}.Encode()),
 		ContentType: "application/x-www-form-urlencoded"})
 	if err != nil {
 		return err

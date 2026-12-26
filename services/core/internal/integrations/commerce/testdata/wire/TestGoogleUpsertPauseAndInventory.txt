@@ -1,0 +1,79 @@
+# TestGoogleUpsertPauseAndInventory: every request the test's fake platforms received, sorted (wire_record_test.go; regenerate with
+# go test ./internal/integrations/commerce -update-wire)
+> GET /datasources/v1/accounts/123456/dataSources?pageSize=100
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   User-Agent: Go-http-client/1.1
+> PATCH /products/v1/accounts/123456/productInputs/ZW5-R0J-RFQtU0NBUkYtUkVE?dataSource=accounts%2F123456%2FdataSources%2F10000001&updateMask=productAttributes.availability
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 107
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [107 bytes] {"name":"accounts/123456/productInputs/en~GB~DT-SCARF-RED","productAttributes":{"availability":"IN_STOCK"}}
+> PATCH /products/v1/accounts/123456/productInputs/ZW5-R0J-RFQtU0NBUkYtUkVE?dataSource=accounts%2F123456%2FdataSources%2F10000001&updateMask=productAttributes.availability
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 111
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [111 bytes] {"name":"accounts/123456/productInputs/en~GB~DT-SCARF-RED","productAttributes":{"availability":"OUT_OF_STOCK"}}
+> PATCH /products/v1/accounts/123456/productInputs/ZW5-R0J-RFQtU0NBUkYtUkVE?dataSource=accounts%2F123456%2FdataSources%2F10000001&updateMask=productAttributes.pause
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 82
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [82 bytes] {"name":"accounts/123456/productInputs/en~GB~DT-SCARF-RED","productAttributes":{}}
+> PATCH /products/v1/accounts/123456/productInputs/ZW5-R0J-RFQtU0NBUkYtUkVE?dataSource=accounts%2F123456%2FdataSources%2F10000001&updateMask=productAttributes.pause
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 95
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [95 bytes] {"name":"accounts/123456/productInputs/en~GB~DT-SCARF-RED","productAttributes":{"pause":"ALL"}}
+> POST /inventories/v1/accounts/123456/products/ZW5-R0J-RFQtU0NBUkYtUkVE/localInventories:insert
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 105
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [105 bytes] {"localInventoryAttributes":{"availability":"LIMITED_AVAILABILITY","quantity":"2"},"storeCode":"DHAKA-1"}
+> POST /products/v1/accounts/123456/productInputs:insert?dataSource=accounts%2F123456%2FdataSources%2F10000001
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 212
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [212 bytes] {"contentLanguage":"en","feedLabel":"GB","offerId":"A","productAttributes":{"title":"x","availability":"IN_STOCK","price":{"amountMicros":"10000","currencyCode":"GBP"},"condition":"NEW","identifierExists":false}}
+> POST /products/v1/accounts/123456/productInputs:insert?dataSource=accounts%2F123456%2FdataSources%2F10000001
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 212
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [212 bytes] {"contentLanguage":"en","feedLabel":"GB","offerId":"A","productAttributes":{"title":"x","availability":"IN_STOCK","price":{"amountMicros":"10000","currencyCode":"GBP"},"condition":"NEW","identifierExists":false}}
+> POST /products/v1/accounts/123456/productInputs:insert?dataSource=accounts%2F123456%2FdataSources%2F10000001
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 464
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [464 bytes] {"contentLanguage":"en","feedLabel":"GB","offerId":"DT-SCARF-RED","productAttributes":{"title":"Jamdani cotton scarf - Red","description":"Handwoven","link":"https://shop.owletly.com/dhaka-threads/p/scarf","imageLink":"https://cdn.example/1.jpg","additionalImageLinks":["https://cdn.example/2.jpg"],"availability":"IN_STOCK","price":{"amountMicros":"17490000","currencyCode":"GBP"},"gtins":["5012345678900"],"condition":"NEW","itemGroupId":"tmpl-1","color":"red"}}
+> POST /products/v1/accounts/123456/productInputs:insert?dataSource=accounts%2F123456%2FdataSources%2F10000001
+>   Accept: application/json
+>   Accept-Encoding: gzip
+>   Authorization: Bearer ya29.a0-test-access
+>   Content-Length: 531
+>   Content-Type: application/json
+>   User-Agent: Go-http-client/1.1
+>   [531 bytes] {"contentLanguage":"en","feedLabel":"GB","offerId":"DT-SCARF-BLUE","productAttributes":{"title":"Jamdani cotton scarf - Blue","description":"Handwoven","link":"https://shop.owletly.com/dhaka-threads/p/scarf","imageLink":"https://cdn.example/1.jpg","additionalImageLinks":["https://cdn.example/2.jpg"],"availability":"OUT_OF_STOCK","price":{"amountMicros":"19990000","currencyCode":"GBP"},"salePrice":{"amountMicros":"15990000","currencyCode":"GBP"},"condition":"NEW","itemGroupId":"tmpl-1","identifierExists":false,"color":"blue"}}

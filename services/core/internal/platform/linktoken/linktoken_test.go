@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 // The tests of checkout's and try's token.go (and play's link token tests) before the scheme moved here (compaction
@@ -67,9 +69,7 @@ func TestTokenRoundTrip(t *testing.T) {
 		t.Fatalf("token is not URL-safe: %q", tok)
 	}
 	got, err := s.Verify(tok, t0)
-	if err != nil {
-		t.Fatalf("verify: %v", err)
-	}
+	must.NoErr(t, err, "verify")
 	if got.LinkID != link || got.TenantID != tenant || !got.ExpiresAt.Equal(exp) {
 		t.Fatalf("parsed = %+v, want link %s tenant %s exp %s", got, link, tenant, exp)
 	}
@@ -85,9 +85,7 @@ func TestTokenHidesTenantAndOrder(t *testing.T) {
 	tenant, link := uuid.New(), uuid.New()
 	tok := s.Token(link, tenant, t0.Add(time.Hour))
 	raw, err := base64.RawURLEncoding.DecodeString(tok)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if bytes.Contains(raw, tenant[:]) {
 		t.Fatal("tenant id appears in clear in the token")
 	}
@@ -264,11 +262,12 @@ func TestTokenRejectsMalformed(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrBad", name, err)
 		}
 	}
-	// non-canonical base64 (the two padding bits of the last character set) decodes to the same bytes and must
-	// not be accepted as an alias of a valid token
-	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-	idx := strings.IndexByte(alphabet, tok[len(tok)-1])
-	alias := tok[:len(tok)-1] + string(alphabet[idx^1])
+	// non-canonical base64 (a padding bit of the last character set) decodes to the same bytes and must not be
+	// accepted as an alias of a valid token
+	alias, ok := tamper.Alias(tok)
+	if !ok {
+		t.Fatalf("no alias of %q", tok)
+	}
 	if _, err := s.Verify(alias, t0); err != ErrBad {
 		t.Errorf("a non-canonical alias of the token verified: %v", err)
 	}

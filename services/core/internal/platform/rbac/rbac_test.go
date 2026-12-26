@@ -1,6 +1,11 @@
 package rbac
 
-import "testing"
+import (
+	"encoding/json"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"os"
+	"testing"
+)
 
 func TestBuildRoleGrants(t *testing.T) {
 	m := Build([]string{
@@ -171,5 +176,25 @@ func TestBranchRoles(t *testing.T) {
 	}
 	if !BranchUnscoped([]string{Cashier, Admin}) || BranchUnscoped([]string{BranchManager, Cashier}) || BranchUnscoped(nil) {
 		t.Error("BranchUnscoped: owners and admins only")
+	}
+}
+
+// TestMatchCases runs the cases the console's permission rule is tested with too (testdata/match.json; apps/console
+// src/lib/me.test.ts), so the two cannot drift apart (BUG-1545).
+func TestMatchCases(t *testing.T) {
+	raw, err := os.ReadFile("testdata/match.json")
+	must.NoErr(t, err)
+	var file struct {
+		Cases [][3]any `json:"cases"`
+	}
+	must.NoErr(t, json.Unmarshal(raw, &file))
+	if len(file.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range file.Cases {
+		pattern, key, want := c[0].(string), c[1].(string), c[2].(bool)
+		if got := Match(pattern, key); got != want {
+			t.Errorf("Match(%q, %q) = %v, want %v", pattern, key, got, want)
+		}
 	}
 }

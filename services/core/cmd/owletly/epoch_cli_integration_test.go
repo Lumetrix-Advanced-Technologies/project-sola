@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -21,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 // The epoch marker of ADR-0026 §1 through the operator's commands: `owletly migrate up` writes it once (a second run
@@ -29,22 +29,7 @@ import (
 func TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd(t *testing.T) {
 	ctx := context.Background()
 	database := testkit.NewDB(t, all.Modules()...) // every file applied by the plain runner: no marker yet
-	t.Setenv("OWLETLY_DATABASE_URL", testkit.URL(database))
-	t.Setenv("OWLETLY_MIGRATE_DATABASE_URL", "")
-	t.Setenv("OWLETLY_MIGRATE_STRICT", "")
-	t.Setenv("OWLETLY_ENV", "dev")
-	t.Setenv("OWLETLY_INTEGRATIONS_MODE", "simulator")
-	t.Setenv("OWLETLY_NATS_URL", "")
-	t.Setenv("OWLETLY_REDIS_URL", "")
-	t.Setenv("OWLETLY_BRAIN_URL", "")
-	t.Setenv("OWLETLY_KB_DIR", "")
-	t.Setenv("OWLETLY_LOG_LEVEL", "error")
-	t.Setenv("OWLETLY_SIM_STATE_DIR", "")
-	cli := func(args ...string) (string, error) {
-		var out bytes.Buffer
-		err := run(args, &out)
-		return out.String(), err
-	}
+	cli := devCLI(t, database, "OWLETLY_MIGRATE_STRICT", "", "OWLETLY_SIM_STATE_DIR", "")
 
 	if e, err := alpha.ReadEpoch(ctx, database); err != nil || e != nil {
 		t.Fatalf("marker before the first migrate: %+v %v", e, err)
@@ -111,9 +96,8 @@ func TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd(t *testing.T) {
 	}
 	// the alpha's own production configuration migrates on
 	prod.IntegrationsMode, prod.Alpha = config.ModeSimulator, true
-	if _, err := app.Migrate(ctx, prod, all.Modules(), testkit.Logger()); err != nil {
-		t.Fatalf("the alpha's migrate on its own epoch: %v", err)
-	}
+	_, err = app.Migrate(ctx, prod, all.Modules(), testkit.Logger())
+	must.NoErr(t, err, "the alpha's migrate on its own epoch")
 
 	// a fresh data plane migrated in live mode is born live (deploy.md §9 step 5), and then refuses the simulators.
 	// It is an EMPTY database — what core-migrate meets after checklist §10 step 6 — not a testkit.NewDB one, whose
@@ -121,13 +105,10 @@ func TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd(t *testing.T) {
 	freshURL := emptyDatabase(t)
 	live := config.Default()
 	live.Env, live.IntegrationsMode, live.DatabaseURL, live.Version = config.EnvProd, config.ModeLive, freshURL, "v0.8.0"
-	if _, err := app.Migrate(ctx, live, all.Modules(), testkit.Logger()); err != nil {
-		t.Fatalf("the live epoch's first migrate: %v", err)
-	}
+	_, err = app.Migrate(ctx, live, all.Modules(), testkit.Logger())
+	must.NoErr(t, err, "the live epoch's first migrate")
 	fresh, err := db.Open(ctx, freshURL, db.Options{MaxConns: 2, AppName: "epoch-test", Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	defer fresh.Close()
 	if e, err := alpha.ReadEpoch(ctx, fresh); err != nil || e == nil || e.Mode != alpha.EpochLive || e.Version != "v0.8.0" || e.LiveAt != nil {
 		t.Fatalf("a fresh live data plane: %+v %v", e, err)
@@ -137,15 +118,13 @@ func TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd(t *testing.T) {
 	networkOff := func() bool {
 		t.Helper()
 		var on *bool
-		if err := fresh.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		must.NoErr(t, fresh.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 			err := tx.QueryRow(ctx, `SELECT enabled FROM platform.feature_flags WHERE key = 'shield.network_sharing' AND tenant_id IS NULL`).Scan(&on)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return on != nil && !*on
 	}
 	if !networkOff() {
@@ -170,9 +149,8 @@ func emptyDatabase(t *testing.T) string {
 		t.Fatalf("%s is not a URL", testkit.EnvDatabaseURL)
 	}
 	suffix := make([]byte, 6)
-	if _, err := rand.Read(suffix); err != nil {
-		t.Fatal(err)
-	}
+	_, err = rand.Read(suffix)
+	must.NoErr(t, err)
 	name := pgx.Identifier{"owletly_t_" + hex.EncodeToString(suffix)}.Sanitize()
 	exec := func(sql string) error {
 		var err error
@@ -192,9 +170,7 @@ func emptyDatabase(t *testing.T) string {
 		}
 		return err
 	}
-	if err := exec(`CREATE DATABASE ` + name + ` TEMPLATE template1`); err != nil {
-		t.Fatalf("create the empty database: %v", err)
-	}
+	must.NoErr(t, exec(`CREATE DATABASE `+name+` TEMPLATE template1`), "create the empty database")
 	t.Cleanup(func() {
 		if err := exec(`DROP DATABASE IF EXISTS ` + name + ` WITH (FORCE)`); err != nil {
 			t.Logf("drop %s: %v", name, err)

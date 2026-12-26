@@ -3,7 +3,7 @@ import { MapPin, Trash2 } from 'lucide-react'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { can, connect, type CatalogSource, type ChannelLocation, type Connection, type SettingsPatch, type SyncToggles } from '@owletly/sdk/modules/connect'
 import { stock } from '@owletly/sdk/modules/stock'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, IconButton, Input, Select, Skeleton, Switch, cn, useToast, useToastClearance } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Field, IconButton, Input, SectionCard, Select, SelectField, Skeleton, Switch, cn, useToast, useToastClearance } from '@owletly/ui'
 import { NO_PERMISSION } from '../../lib/access'
 import { infoOf } from '../../lib/platforms'
 import { fieldError, ProblemNotice } from '../../lib/problem'
@@ -174,14 +174,11 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-6">
       <fieldset disabled={ro} className="contents">
-        <Card>
-          <CardHeader title="Name" />
-          <CardBody>
-            <Field label="Name in Owletly" required error={!form.display_name.trim() ? 'Give the channel a name.' : fieldError(save.error, 'display_name')} className="max-w-md">
-              <Input value={form.display_name} onChange={(e) => set('display_name', e.target.value)} maxLength={80} />
-            </Field>
-          </CardBody>
-        </Card>
+        <SectionCard title="Name">
+          <Field label="Name in Owletly" required error={!form.display_name.trim() ? 'Give the channel a name.' : fieldError(save.error, 'display_name')} className="max-w-md">
+            <Input value={form.display_name} onChange={(e) => set('display_name', e.target.value)} maxLength={80} />
+          </Field>
+        </SectionCard>
 
         {syncRows.length ? (
           <Card>
@@ -211,27 +208,24 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
         ) : null}
 
         {can(c, 'orders.read') ? (
-          <Card>
-            <CardHeader title="Orders" />
-            <CardBody>
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-fg">Book the courier automatically</p>
-                  <p id="auto-courier-h" className="text-sm text-fg-muted">
-                    When a paid {name} order that you ship yourself arrives, Owletly books your default courier for it. Off by default, so no courier is booked, or
-                    charged, without you. Orders {name} ships itself are never booked.
-                  </p>
-                </div>
-                <Switch
-                  checked={form.auto_courier_booking}
-                  onCheckedChange={(v) => set('auto_courier_booking', v)}
-                  aria-label="Book the courier automatically"
-                  aria-describedby="auto-courier-h"
-                  disabled={ro}
-                />
+          <SectionCard title="Orders">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-fg">Book the courier automatically</p>
+                <p id="auto-courier-h" className="text-sm text-fg-muted">
+                  When a paid {name} order that you ship yourself arrives, Owletly books your default courier for it. Off by default, so no courier is booked, or
+                  charged, without you. Orders {name} ships itself are never booked.
+                </p>
               </div>
-            </CardBody>
-          </Card>
+              <Switch
+                checked={form.auto_courier_booking}
+                onCheckedChange={(v) => set('auto_courier_booking', v)}
+                aria-label="Book the courier automatically"
+                aria-describedby="auto-courier-h"
+                disabled={ro}
+              />
+            </div>
+          </SectionCard>
         ) : null}
 
         {can(c, 'sourcing') ? (
@@ -239,44 +233,41 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
         ) : null}
 
         {catalogCaps ? (
-          <Card>
-            <CardHeader title="Catalog" description="Who decides what is listed, at what price and with which photos." />
-            <CardBody className="flex flex-col gap-3">
-              <fieldset className="grid gap-2 sm:grid-cols-2">
-                <legend className="sr-only">Catalog led by</legend>
-                {(
-                  [
-                    { id: 'owletly', title: 'Owletly leads (recommended)', text: `You publish products from Owletly; edits in Owletly update ${name}.` },
-                    { id: 'channel', title: `${name} leads`, text: `Owletly reads ${name}’s listings and links them to your products. Publishing from Owletly is off.` },
-                  ] as const
-                ).map((o) => (
-                  <label
-                    key={o.id}
-                    className={cn(
-                      'flex cursor-pointer gap-2.5 rounded-lg border p-3 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus',
-                      form.catalog_source === o.id ? 'border-accent bg-accent-soft' : 'border-line hover:border-line-strong',
-                      ro && 'cursor-not-allowed opacity-70',
-                    )}
-                  >
-                    <input type="radio" name="catalog_source" checked={form.catalog_source === o.id} onChange={() => set('catalog_source', o.id)} className="mt-1 accent-[var(--color-accent-fill)]" />
-                    <span>
-                      <span className="block font-medium text-fg">{o.title}</span>
-                      <span className="text-fg-muted">{o.text}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-              {form.catalog_source === 'channel' ? (
-                <Checkbox
-                  label={`Create Owletly products for ${name} listings that match nothing`}
-                  description="Otherwise unmatched listings wait for you under Listings."
-                  checked={form.create_missing_products}
-                  onChange={(e) => set('create_missing_products', e.target.checked)}
-                />
-              ) : null}
-              <p className="text-xs text-fg-subtle">Stock is always led by Owletly: one pool, pushed to every channel.</p>
-            </CardBody>
-          </Card>
+          <SectionCard title="Catalog" description="Who decides what is listed, at what price and with which photos." bodyClassName="flex flex-col gap-3">
+            <fieldset className="grid gap-2 sm:grid-cols-2">
+              <legend className="sr-only">Catalog led by</legend>
+              {(
+                [
+                  { id: 'owletly', title: 'Owletly leads (recommended)', text: `You publish products from Owletly; edits in Owletly update ${name}.` },
+                  { id: 'channel', title: `${name} leads`, text: `Owletly reads ${name}’s listings and links them to your products. Publishing from Owletly is off.` },
+                ] as const
+              ).map((o) => (
+                <label
+                  key={o.id}
+                  className={cn(
+                    'flex cursor-pointer gap-2.5 rounded-lg border p-3 text-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus',
+                    form.catalog_source === o.id ? 'border-accent bg-accent-soft' : 'border-line hover:border-line-strong',
+                    ro && 'cursor-not-allowed opacity-70',
+                  )}
+                >
+                  <input type="radio" name="catalog_source" checked={form.catalog_source === o.id} onChange={() => set('catalog_source', o.id)} className="mt-1 accent-[var(--color-accent-fill)]" />
+                  <span>
+                    <span className="block font-medium text-fg">{o.title}</span>
+                    <span className="text-fg-muted">{o.text}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            {form.catalog_source === 'channel' ? (
+              <Checkbox
+                label={`Create Owletly products for ${name} listings that match nothing`}
+                description="Otherwise unmatched listings wait for you under Listings."
+                checked={form.create_missing_products}
+                onChange={(e) => set('create_missing_products', e.target.checked)}
+              />
+            ) : null}
+            <p className="text-xs text-fg-subtle">Stock is always led by Owletly: one pool, pushed to every channel.</p>
+          </SectionCard>
         ) : null}
 
         {can(c, 'inventory.write') ? (
@@ -300,21 +291,18 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
               <Field label="Stock from" help="The warehouse whose stock this channel sells." error={fieldError(save.error, 'warehouse_id')}>
                 <Select value={form.warehouse_id} onChange={(e) => set('warehouse_id', e.target.value)} options={[{ value: '', label: 'Every warehouse' }, ...whOptions]} />
               </Field>
-              <Field
+              <SelectField
                 label="Last units"
                 help="A product’s safety buffer holds its last units back from slower channels, so two channels never sell the same last unit. Set the buffer on each product’s Channels panel."
                 error={fieldError(save.error, 'withhold_safety_buffer')}
-              >
-                <Select
-                  value={form.withhold}
-                  onChange={(e) => set('withhold', e.target.value as FormState['withhold'])}
-                  options={[
-                    { value: 'default', label: `Default (${WITHHOLD_DEFAULT_PLATFORMS.has(c.platform) ? 'held back on marketplaces' : 'shown on your own store'})` },
-                    { value: 'on', label: 'Hold the last units back here' },
-                    { value: 'off', label: 'Show the last units here' },
-                  ]}
-                />
-              </Field>
+                value={form.withhold}
+                onChange={(e) => set('withhold', e.target.value as FormState['withhold'])}
+                options={[
+                  { value: 'default', label: `Default (${WITHHOLD_DEFAULT_PLATFORMS.has(c.platform) ? 'held back on marketplaces' : 'shown on your own store'})` },
+                  { value: 'on', label: 'Hold the last units back here' },
+                  { value: 'off', label: 'Show the last units here' },
+                ]}
+              />
             </CardBody>
             <LocationMapping
               connection={c}
@@ -332,24 +320,21 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
         ) : null}
 
         {specs.length ? (
-          <Card>
-            <CardHeader title={`${name} settings`} description={`Passed to ${name} on every call. Leave one empty to use ${name}’s default.`} />
-            <CardBody className="grid gap-4 md:grid-cols-2">
-              {specs.map((s) => (
-                <Field key={s.key} label={s.label} help={s.description} error={specErrs[s.key] ?? fieldError(save.error, `platform.${s.key}`, `settings.platform.${s.key}`)}>
-                  {s.enum ? (
-                    <Select
-                      value={form.platform[s.key] ?? ''}
-                      onChange={(e) => set('platform', { ...form.platform, [s.key]: e.target.value })}
-                      options={[{ value: '', label: 'Default' }, ...s.enum.map((x) => ({ value: x, label: x }))]}
-                    />
-                  ) : (
-                    <Input value={form.platform[s.key] ?? ''} onChange={(e) => set('platform', { ...form.platform, [s.key]: e.target.value })} placeholder={s.list ? 'Comma-separated' : undefined} spellCheck={false} />
-                  )}
-                </Field>
-              ))}
-            </CardBody>
-          </Card>
+          <SectionCard title={`${name} settings`} description={`Passed to ${name} on every call. Leave one empty to use ${name}’s default.`} bodyClassName="grid gap-4 md:grid-cols-2">
+            {specs.map((s) => (
+              <Field key={s.key} label={s.label} help={s.description} error={specErrs[s.key] ?? fieldError(save.error, `platform.${s.key}`, `settings.platform.${s.key}`)}>
+                {s.enum ? (
+                  <Select
+                    value={form.platform[s.key] ?? ''}
+                    onChange={(e) => set('platform', { ...form.platform, [s.key]: e.target.value })}
+                    options={[{ value: '', label: 'Default' }, ...s.enum.map((x) => ({ value: x, label: x }))]}
+                  />
+                ) : (
+                  <Input value={form.platform[s.key] ?? ''} onChange={(e) => set('platform', { ...form.platform, [s.key]: e.target.value })} placeholder={s.list ? 'Comma-separated' : undefined} spellCheck={false} />
+                )}
+              </Field>
+            ))}
+          </SectionCard>
         ) : null}
       </fieldset>
 
@@ -469,23 +454,20 @@ function LocationMapping({
         </ul>
       ) : null}
       {q.data?.supported && anyMapped && q.data.data.some((l) => !map[l.external_id]) ? (
-        <Field
+        <SelectField
           label="Unmapped locations"
           help={`One unmapped location can sell the stock no mapped location shows. Owletly never puts the same quantity at two locations, because ${name} would add them up and oversell.`}
           error={defaultError}
-          className="max-w-md"
-        >
-          <Select
-            value={defaultLocation}
-            onChange={(e) => onDefaultLocation(e.target.value)}
-            disabled={readOnly}
-            options={[
-              { value: '', label: `Leave them as they are on ${name}` },
-              ...q.data.data.filter((l) => !map[l.external_id]).map((l) => ({ value: l.external_id, label: `${l.name} gets the rest` })),
-              ...(defaultLocation && map[defaultLocation] ? [{ value: defaultLocation, label: 'A location that is now mapped' }] : []),
-            ]}
-          />
-        </Field>
+          fieldClassName="max-w-md"
+          value={defaultLocation}
+          onChange={(e) => onDefaultLocation(e.target.value)}
+          disabled={readOnly}
+          options={[
+            { value: '', label: `Leave them as they are on ${name}` },
+            ...q.data.data.filter((l) => !map[l.external_id]).map((l) => ({ value: l.external_id, label: `${l.name} gets the rest` })),
+            ...(defaultLocation && map[defaultLocation] ? [{ value: defaultLocation, label: 'A location that is now mapped' }] : []),
+          ]}
+        />
       ) : null}
       {orphans.length ? (
         <div className="flex flex-col gap-1.5">
@@ -529,46 +511,44 @@ function TrustedSuppliers({ value, onChange, readOnly, error }: { value: string[
     setDraft('')
   }
   return (
-    <Card>
-      <CardHeader
-        title="Trusted suppliers"
-        description="Orders for these suppliers are placed without asking you first, on your own AliExpress account. You still pay them there yourself: Owletly never pays a supplier for you."
-      />
-      <CardBody className="flex flex-col gap-3">
-        {value.length ? (
-          <ul className="flex flex-wrap gap-2" aria-label="Trusted suppliers">
-            {value.map((s) => (
-              <li key={s} className="flex items-center gap-1 rounded-full border border-line bg-surface-2 py-0.5 pl-3 pr-1 text-sm text-fg">
-                {s}
-                <IconButton aria-label={`Stop ordering from ${s} automatically`} size="sm" variant="ghost" disabled={readOnly} onClick={() => onChange(value.filter((x) => x !== s))}>
-                  <Trash2 />
-                </IconButton>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-fg-muted">None yet: every supplier order waits for your go under Supplier orders.</p>
-        )}
-        <div className="flex max-w-md items-end gap-2">
-          <Field label="Add a supplier" help="As it appears on the product’s supplier attribute." error={error} className="flex-1">
-            <Input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  add()
-                }
-              }}
-              maxLength={120}
-              disabled={readOnly}
-            />
-          </Field>
-          <Button variant="secondary" onClick={add} disabled={readOnly || !draft.trim()}>
-            Add
-          </Button>
-        </div>
-      </CardBody>
-    </Card>
+    <SectionCard
+      title="Trusted suppliers"
+      description="Orders for these suppliers are placed without asking you first, on your own AliExpress account. You still pay them there yourself: Owletly never pays a supplier for you."
+      bodyClassName="flex flex-col gap-3"
+    >
+      {value.length ? (
+        <ul className="flex flex-wrap gap-2" aria-label="Trusted suppliers">
+          {value.map((s) => (
+            <li key={s} className="flex items-center gap-1 rounded-full border border-line bg-surface-2 py-0.5 pl-3 pr-1 text-sm text-fg">
+              {s}
+              <IconButton aria-label={`Stop ordering from ${s} automatically`} size="sm" variant="ghost" disabled={readOnly} onClick={() => onChange(value.filter((x) => x !== s))}>
+                <Trash2 />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-fg-muted">None yet: every supplier order waits for your go under Supplier orders.</p>
+      )}
+      <div className="flex max-w-md items-end gap-2">
+        <Field label="Add a supplier" help="As it appears on the product’s supplier attribute." error={error} className="flex-1">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                add()
+              }
+            }}
+            maxLength={120}
+            disabled={readOnly}
+          />
+        </Field>
+        <Button variant="secondary" onClick={add} disabled={readOnly || !draft.trim()}>
+          Add
+        </Button>
+      </div>
+    </SectionCard>
   )
 }

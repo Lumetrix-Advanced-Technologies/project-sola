@@ -1,0 +1,338 @@
+# wallet-bkash-v2: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## CreatePayment authorization (with the token grant)
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/auth/grant-token
+>   Accept: application/json
+>   Content-Type: application/json
+>   Password: bk-pass
+>   Username: bk-user
+>   [45 bytes, length 45] {"app_key":"bk-app","app_secret":"bk-secret"}
+< 200 {"statusCode":"0000","statusMessage":"Successful","id_token":"v2-id-token","token_type":"Bearer","expires_in":"3600","refresh_token":"v2-refresh"}
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/payment/create
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [184 bytes, length 184] {"amount":"120.00","callbackURL":"https://pay.owletly.test/cb/bkash","currency":"BDT","intent":"authorization","merchantInvoiceNumber":"SO-42:advance:1","payerReference":"01712345678"}
+< 200 {"paymentId":"TR00117B1758111111111","bkashURL":"https://sandbox.payment.bkash.com/?paymentId=TR00117B1758111111111","amount":"120","intent":"authorization","currency":"BDT","transactionStatus":"Initiated","merchantInvoiceNumber":"SO-42:advance:1"}
+= {"provider":"bkash","id":"TR00117B1758111111111","merchant_ref":"SO-42:advance:1","status":"initiated","amount_minor":12000,"currency":"BDT","redirect_url":"https://sandbox.payment.bkash.com/?paymentId=TR00117B1758111111111","created_at":"2026-12-20T09:30:00Z","intent":"authorization"}
+
+## CreatePayment refused
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/payment/create
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [184 bytes, length 184] {"amount":"120.00","callbackURL":"https://pay.owletly.test/cb/bkash","currency":"BDT","intent":"authorization","merchantInvoiceNumber":"SO-42:advance:1","payerReference":"01712345678"}
+< 400 {"internalCode":"BIG-2004","externalCode":"2004","errorMessageEn":"Invalid Amount"}
+! wallet_rejected: bkash: Invalid Amount (code 2004): bkash: Invalid Amount (code 2004)
+!   problem 422 wallet_rejected "bkash: Invalid Amount (code 2004)" meta {"provider_code":"2004"}
+
+## ExecutePayment (a hold)
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/payment/execute
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Authorized","amount":"120","currency":"BDT","intent":"authorization","merchantInvoiceNumber":"SO-42:advance:1","payerAccount":"01712345678","verificationStatus":"Complete"}
+= {"provider":"bkash","id":"TR00117B1758111111111","merchant_ref":"SO-42:advance:1","status":"authorized","amount_minor":12000,"currency":"BDT","payer_phone":"01712345678","trx_id":"CIK10R1O5X","created_at":"2026-12-20T09:30:00Z","intent":"authorization"}
+
+## ExecutePayment already executed
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/payment/execute
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"externalCode":"2117","errorMessageEn":"Payment execution already been called before"}
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Completed","amount":"120","capturedAmount":"100","currency":"BDT","merchantInvoice":"SO-42:advance:1","maxRefundableAmount":"100","verificationStatus":"Complete"}
+= {"provider":"bkash","id":"TR00117B1758111111111","merchant_ref":"SO-42:advance:1","status":"completed","amount_minor":12000,"currency":"BDT","trx_id":"CIK10R1O5X","created_at":"2026-12-20T09:30:00Z","completed_at":"2026-12-20T09:30:00Z","captured_minor":10000,"max_refundable_minor":10000}
+
+## ExecutePayment unanswered (the query answers)
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/payment/execute
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 500 
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Completed","amount":"120","capturedAmount":"100","currency":"BDT","merchantInvoice":"SO-42:advance:1","maxRefundableAmount":"100","verificationStatus":"Complete"}
+= {"provider":"bkash","id":"TR00117B1758111111111","merchant_ref":"SO-42:advance:1","status":"completed","amount_minor":12000,"currency":"BDT","trx_id":"CIK10R1O5X","created_at":"2026-12-20T09:30:00Z","completed_at":"2026-12-20T09:30:00Z","captured_minor":10000,"max_refundable_minor":10000}
+
+## CapturePayment part
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/payment/capture
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [55 bytes, length 55] {"amount":"100.00","paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Completed","capturedAmount":"100","amount":"120"}
+= {"provider":"bkash","id":"TR00117B1758111111111","merchant_ref":"","status":"completed","amount_minor":12000,"currency":"BDT","trx_id":"CIK10R1O5X","created_at":"2026-12-20T09:30:00Z","completed_at":"2026-12-20T09:30:00Z","captured_minor":10000}
+
+## CapturePayment again
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/payment/capture
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"externalCode":"2119","errorMessageEn":"Already captured"}
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Completed","amount":"120","capturedAmount":"100","currency":"BDT","merchantInvoice":"SO-42:advance:1","maxRefundableAmount":"100","verificationStatus":"Complete"}
+= {"provider":"bkash","id":"TR00117B1758111111111","merchant_ref":"SO-42:advance:1","status":"completed","amount_minor":12000,"currency":"BDT","trx_id":"CIK10R1O5X","created_at":"2026-12-20T09:30:00Z","completed_at":"2026-12-20T09:30:00Z","captured_minor":10000,"max_refundable_minor":10000}
+
+## VoidPayment
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/payment/void
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","transactionStatus":"Voided","amount":"120"}
+= {"provider":"bkash","id":"TR00117B1758111111111","merchant_ref":"","status":"voided","amount_minor":12000,"currency":"BDT","created_at":"2026-12-20T09:30:00Z"}
+
+## Verify unknown payment
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"externalCode":"2002","errorMessageEn":"Invalid Payment ID"}
+! not_found: bkash payment not found
+!   problem 404 not_found "bkash payment not found" meta null
+
+## Verify during maintenance
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"externalCode":"503","errorMessageEn":"System is undergoing maintenance"}
+! bkash: integration unavailable: maintenance: System is undergoing maintenance
+!   unavailable (retryable)
+
+## Refund
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Completed","amount":"120","capturedAmount":"100","currency":"BDT","merchantInvoice":"SO-42:advance:1","maxRefundableAmount":"100","verificationStatus":"Complete"}
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/refund/payment/transaction
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [117 bytes, length 117] {"paymentId":"TR00117B1758111111111","reason":"returned","refundAmount":"50.00","sku":"advance","trxId":"CIK10R1O5X"}
+< 200 {"originalTrxId":"CIK10R1O5X","refundTrxId":"CIK20R2O5Y","refundTransactionStatus":"Completed","refundAmount":"50","completedTime":"2026-12-20T15:30:00:555 GMT+0600"}
+= {"id":"CIK20R2O5Y","payment_id":"TR00117B1758111111111","amount_minor":5000,"status":"completed","at":"2026-12-20T09:30:00Z"}
+
+## Refund refused
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Completed","amount":"120","capturedAmount":"100","currency":"BDT","merchantInvoice":"SO-42:advance:1","maxRefundableAmount":"100","verificationStatus":"Complete"}
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/refund/payment/transaction
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [115 bytes, length 115] {"paymentId":"TR00117B1758111111111","reason":"refund","refundAmount":"50.00","sku":"advance","trxId":"CIK10R1O5X"}
+< 200 {"externalCode":"2071","errorMessageEn":"Refund after 60 days not allowed"}
+! refund_window_closed: bkash: the payment is past bKash's 60-day refund window; refund the shopper outside Owletly and record it (kb/runbooks/payments.md, advance fee refunds)
+!   problem 422 refund_window_closed "bkash: the payment is past bKash's 60-day refund window; refund the shopper outside Owletly and record it (kb/runbooks/payments.md, advance fee refunds)" meta {"provider_code":"2071"}
+
+## Refund transport error after sending
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Completed","amount":"120","capturedAmount":"100","currency":"BDT","merchantInvoice":"SO-42:advance:1","maxRefundableAmount":"100","verificationStatus":"Complete"}
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/refund/payment/transaction
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [115 bytes, length 115] {"paymentId":"TR00117B1758111111111","reason":"refund","refundAmount":"50.00","sku":"advance","trxId":"CIK10R1O5X"}
+<   transport error: connection reset by peer
+! refund_outcome_unknown: the wallet may have executed this refund but its answer was lost: check the refund in the wallet's merchant panel before refunding again: bkash: integration unavailable: Post "https://bkash.wire/<masked>/v2/tokenized-checkout/refund/payment/transaction": connection reset by peer
+!   problem 503 refund_outcome_unknown "the wallet may have executed this refund but its answer was lost: check the refund in the wallet's merchant panel before refunding again" meta null
+
+## Refund answer cut off before its body
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X","transactionStatus":"Completed","amount":"120","capturedAmount":"100","currency":"BDT","merchantInvoice":"SO-42:advance:1","maxRefundableAmount":"100","verificationStatus":"Complete"}
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/refund/payment/transaction
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [115 bytes, length 115] {"paymentId":"TR00117B1758111111111","reason":"refund","refundAmount":"50.00","sku":"advance","trxId":"CIK10R1O5X"}
+< 200  …(the connection drops)
+! refund_outcome_unknown: the wallet may have executed this refund but its answer was lost: check the refund in the wallet's merchant panel before refunding again: bkash: integration unavailable: the answer was cut off: unexpected EOF
+!   problem 503 refund_outcome_unknown "the wallet may have executed this refund but its answer was lost: check the refund in the wallet's merchant panel before refunding again" meta null
+
+## Refunds
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/refund/payment/status
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [58 bytes, length 58] {"paymentId":"TR00117B1758111111111","trxId":"CIK10R1O5X"}
+< 200 {"originalTrxId":"CIK10R1O5X","refundTransactions":[{"refundTrxId":"CIK20R2O5Y","refundTransactionStatus":"Completed","refundAmount":"50","completedTime":"2026-12-20T15:30:00:555 GMT+0600"},{"refundTrxId":"CIK30R3O5Z","refundTransactionStatus":"Failed","refundAmount":"10"}]}
+= [{"id":"CIK20R2O5Y","payment_id":"TR00117B1758111111111","amount_minor":5000,"status":"completed","at":"2026-12-20T09:30:00Z"},{"id":"CIK30R3O5Z","payment_id":"TR00117B1758111111111","amount_minor":1000,"status":"failed","at":"0001-01-01T00:00:00Z"}]
+
+## POST answered Bad Request
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 400 {"message":"invalid recipient phone","errors":{"phone":["bad"]}}
+! wallet_rejected: bkash: bKash refused the request (HTTP 400) (code 400): bkash: bKash refused the request (HTTP 400) (code 400)
+!   problem 422 wallet_rejected "bkash: bKash refused the request (HTTP 400) (code 400)" meta {"provider_code":""}
+
+## POST answered Unauthorized
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 401 {"message":"Unauthenticated."}
+! integration_not_configured: integration bkash is not configured: credentials rejected (HTTP 401)
+!   problem 422 integration_not_configured "integration bkash is not configured: credentials rejected (HTTP 401)" meta null
+
+## POST answered Forbidden
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 403 {"message":"forbidden"}
+! integration_not_configured: integration bkash is not configured: credentials rejected (HTTP 403)
+!   problem 422 integration_not_configured "integration bkash is not configured: credentials rejected (HTTP 403)" meta null
+
+## POST answered Not Found
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 404 {"message":"not found"}
+! wallet_rejected: bkash: bKash refused the request (HTTP 404) (code 404): bkash: bKash refused the request (HTTP 404) (code 404)
+!   problem 422 wallet_rejected "bkash: bKash refused the request (HTTP 404) (code 404)" meta {"provider_code":""}
+
+## POST answered Conflict
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 409 {"error":"duplicate"}
+! wallet_rejected: bkash: bKash refused the request (HTTP 409) (code 409): bkash: bKash refused the request (HTTP 409) (code 409)
+!   problem 422 wallet_rejected "bkash: bKash refused the request (HTTP 409) (code 409)" meta {"provider_code":""}
+
+## POST answered Unprocessable Entity
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 422 {"code":"quiet_hours","retry_at":"2026-12-20T15:00:00Z"}
+! wallet_rejected: bkash: bKash refused the request (HTTP 422) (code 422): bkash: bKash refused the request (HTTP 422) (code 422)
+!   problem 422 wallet_rejected "bkash: bKash refused the request (HTTP 422) (code 422)" meta {"provider_code":""}
+
+## POST answered Too Many Requests
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 429 {"message":"slow down"}
+! bkash: integration unavailable: HTTP 429
+!   unavailable (retryable)
+
+## POST answered Internal Server Error
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 500 {"message":"boom"}
+! bkash: integration unavailable: HTTP 500
+!   unavailable (retryable)
+
+## POST answered Service Unavailable
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 503 
+! bkash: integration unavailable: HTTP 503
+!   unavailable (retryable)
+
+## POST answered OK
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+< 200 not json
+! bkash: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
+!   unavailable (retryable)
+
+## POST transport error
+> POST https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment
+>   Accept: application/json
+>   Authorization: v2-id-token
+>   Content-Type: application/json
+>   X-App-Key: bk-app
+>   [37 bytes, length 37] {"paymentId":"TR00117B1758111111111"}
+<   transport error: connection reset by peer
+! bkash: integration unavailable: Post "https://bkash.wire/<masked>/v2/tokenized-checkout/query/payment": connection reset by peer
+!   unavailable (retryable)
+
+## ParseWebhook
+= {"payment_id":"TR00117B1758111111111","merchant_ref":"","status":"completed","trx_id":"CIK10R1O5X","amount_minor":12000,"currency":"BDT"}

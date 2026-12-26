@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
@@ -300,27 +301,16 @@ type oauthClientView struct {
 
 // OAuthClients lists registered clients with their active grants (ops action identity.oauth_clients).
 func (s *service) OAuthClients(ctx context.Context) ([]oauthClientView, error) {
-	out := []oauthClientView{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT c.client_id, c.kind, c.client_name, c.client_uri, c.redirect_uris, c.token_endpoint_auth_method,
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]oauthClientView, error) {
+		return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (v oauthClientView, err error) {
+			err = row.Scan(&v.ClientID, &v.Kind, &v.Name, &v.ClientURI, &v.RedirectURIs, &v.AuthMethod, &v.CreatedAt, &v.LastUsedAt, &v.BlockedAt,
+				&v.Reason, &v.ActiveGrants)
+			return v, err
+		}, `SELECT c.client_id, c.kind, c.client_name, c.client_uri, c.redirect_uris, c.token_endpoint_auth_method,
 				c.created_at, c.last_used_at, c.blocked_at, c.blocked_reason,
 				(SELECT count(*) FROM identity.api_keys k WHERE k.oauth_client_id = c.client_id AND k.revoked_at IS NULL)
 			FROM identity.oauth_clients c ORDER BY c.created_at DESC LIMIT 500`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var v oauthClientView
-			if err := rows.Scan(&v.ClientID, &v.Kind, &v.Name, &v.ClientURI, &v.RedirectURIs, &v.AuthMethod, &v.CreatedAt, &v.LastUsedAt,
-				&v.BlockedAt, &v.Reason, &v.ActiveGrants); err != nil {
-				return err
-			}
-			out = append(out, v)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // BlockOAuthClient blocks (or unblocks) a client: no new authorizations, and its tokens stop working at once

@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func TestShopifyUpsertListingAndInventory(t *testing.T) {
@@ -43,9 +44,7 @@ func TestShopifyUpsertListingAndInventory(t *testing.T) {
 		Images: []Image{{URL: "https://cdn.example.com/tee.jpg"}, {URL: "http://insecure.example.com/x.jpg"}},
 		Variants: []VariantInput{{Ref: "var-m", SKU: "TS-M", Options: map[string]string{"Size": "M"}, Price: money.BDT(120000), Quantity: &seven},
 			{Ref: "var-l", SKU: "TS-L", Options: map[string]string{"Size": "L"}, Price: money.BDT(120000), CompareAt: &compare, Quantity: &zero}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if l.ExternalID != "gid://shopify/Product/6001" || len(l.Variants) != 2 || l.Variants[1].CompareAt == nil || *l.Variants[1].CompareAt != money.BDT(150000) ||
 		l.Variants[0].InventoryItemID != "gid://shopify/InventoryItem/8001" {
 		t.Fatalf("listing %+v", l)
@@ -106,9 +105,7 @@ func TestShopifyUpsertListingAndInventory(t *testing.T) {
 		{ExternalVariantID: "gid://shopify/ProductVariant/7404", Available: 2},                                            // unknown variant
 		{ExternalVariantID: "gid://shopify/ProductVariant/7001", InventoryItemID: "8001", LocationID: "77", Available: 1}, // explicit location
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, err)
 	if res[0].Error != "" || res[1].Error == "" || !res[1].Permanent || res[2].Error != "" || res[2].Available != 0 ||
 		!res[3].Permanent || res[4].Error != "" {
 		t.Fatalf("results %+v", res)
@@ -132,10 +129,9 @@ func TestShopifyUpsertListingAndInventory(t *testing.T) {
 		return `{"data":{"productVariantsBulkUpdate":{"productVariants":[],"userErrors":[]}}}`
 	})
 	sets := g.count("owletlyProductSet")
-	if _, err := p.UpsertListing(context.Background(), ListingInput{Ref: "prod-1", Title: "Cotton tee v2",
-		Variants: []VariantInput{{SKU: "TS-M", Options: map[string]string{"Size": "M"}, Price: money.BDT(110000)}}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = p.UpsertListing(context.Background(), ListingInput{Ref: "prod-1", Title: "Cotton tee v2",
+		Variants: []VariantInput{{SKU: "TS-M", Options: map[string]string{"Size": "M"}, Price: money.BDT(110000)}}})
+	must.NoErr(t, err)
 	if g.count("owletlyProductSet") != sets {
 		t.Fatal("a retried create made a second product")
 	}
@@ -151,9 +147,7 @@ func TestShopifyUpsertListingAndInventory(t *testing.T) {
 	g.on("owletlyProductStatus", func(c shopifyCall) string {
 		return `{"data":{"productUpdate":{"product":{"id":"gid://shopify/Product/6001"},"userErrors":[]}}}`
 	})
-	if err := p.SetListingStatus(context.Background(), "6001", ListingPaused); err != nil {
-		t.Fatal(err)
-	}
+	must.NoErr(t, p.SetListingStatus(context.Background(), "6001", ListingPaused))
 	if st := g.last("owletlyProductStatus").Vars["product"].(map[string]any); st["status"] != "DRAFT" || st["id"] != "gid://shopify/Product/6001" {
 		t.Fatalf("pause %v", st)
 	}

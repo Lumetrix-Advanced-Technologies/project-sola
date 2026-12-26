@@ -71,11 +71,7 @@ func (s *service) Locations(ctx context.Context, tid, id uuid.UUID) (LocationsRe
 }
 
 func (m *Module) listLocations(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}

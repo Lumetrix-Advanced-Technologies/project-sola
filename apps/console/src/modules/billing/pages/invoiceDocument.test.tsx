@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import type { Invoice, Subscription } from '@owletly/sdk/modules/billing'
-import { fakeApi, me, renderAt } from '../../payments/test/harness'
+import { OWNER, fakeApi, me, renderAt } from '../../../test/harness'
 import { Component as InvoiceDetail } from './InvoiceDetail'
 
 // E13: a Bangladesh invoice offers its Mushak-6.3 PDF (the signed public link the server derives), in English and in
@@ -52,8 +52,6 @@ const sub: Subscription = {
   portal_available: false,
   provider_mode: 'simulator',
 }
-
-const OWNER = { roles: ['owner'], permissions: ['*'] }
 
 function api(inv: Invoice) {
   return fakeApi([

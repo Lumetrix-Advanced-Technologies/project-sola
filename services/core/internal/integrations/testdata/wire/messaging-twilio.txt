@@ -1,0 +1,90 @@
+# messaging-twilio: the requests the live adapter sends and what it returns (wire_test.go; regenerate with
+# go test ./internal/integrations -run TestWire -update-wire)
+
+## Send
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 201 {"sid":"SM1","status":"queued","num_segments":"2"}
+= {"Provider":"twilio","ProviderRef":"SM1","Status":"accepted","Segments":2}
+
+## Send to an invalid number
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 400 {"code":21211,"message":"The 'To' number is not a valid phone number.","status":400}
+! permanent: 21211 twilio: The 'To' number is not a valid phone number.
+
+## POST answered HTTP 400
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 400 {"error":"no"}
+! permanent: http_400 twilio: {"error":"no"}
+
+## POST answered HTTP 401
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 401 {"error":"no"}
+! permanent: http_401 twilio: {"error":"no"}
+
+## POST answered HTTP 408
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 408 {"error":"no"}
+! twilio: http 408: {"error":"no"}
+
+## POST answered HTTP 429
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 429 {"error":"no"}
+! twilio: http 429: {"error":"no"}
+
+## POST answered HTTP 500
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 500 {"error":"no"}
+! twilio: http 500: {"error":"no"}
+
+## POST transport error
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+<   transport error: connection reset by peer
+! twilio: Post "https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json": connection reset by peer
+
+## Send through a messaging service
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [129 bytes, length 129] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&MessagingServiceSid=MG1&To=%2B8801712345678
+< 201 {"sid":"SM1","status":"queued","num_segments":"2"}
+= {"Provider":"twilio","ProviderRef":"SM1","Status":"accepted","Segments":2}
+
+## POST answer cut off part way
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 201 {"sid":"SM2","status":"queued","num_segments":"2"} …(the connection drops)
+= {"Provider":"twilio","ProviderRef":"","Status":"accepted","Segments":1,"Note":"the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"}
+
+## POST answered with an empty body
+> POST https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json
+>   Authorization: Basic QUMxMjM6dHctdG9rZW4=
+>   Content-Type: application/x-www-form-urlencoded
+>   [204 bytes, length 204] Body=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&From=%2B61400000000&StatusCallback=https%3A%2F%2Fcore.owletly.test%2Fhooks%2Fnotify%2Fsms%2Ftwilio&To=%2B8801712345678
+< 201 
+= {"Provider":"twilio","ProviderRef":"","Status":"accepted","Segments":1,"Note":"the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"}

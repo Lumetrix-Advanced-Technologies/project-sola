@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
 func (h *harness) postSigned(t *testing.T, path, signed string) (int, map[string]any) {
@@ -43,12 +44,7 @@ func TestMetaDataDeletionCallback(t *testing.T) {
 		t.Fatalf("connected %+v", st)
 	}
 	tidA := h.env.Tenant
-	var userID string
-	if err := h.env.DB.InTenantReadTx(ctx, tidA, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT external_id FROM closer.meta_logins WHERE kind='facebook'`).Scan(&userID)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	userID := testkit.TenantScalar[string](t, h.env.DB, tidA, `SELECT external_id FROM closer.meta_logins WHERE kind='facebook'`)
 	// a customer conversation on the page (the shop's business record: it stays)
 	page := assetOf(t, st, "messenger", h.world().Pages[0].ID)
 	if sim, err := h.meta().SimulateMetaInbound(ctx, tidA, contracts.MetaSimulatedInbound{AssetID: page.ID, Text: "hoodie ache?", Name: "Mitu"}); err != nil || sim.Stored != 1 {
@@ -60,16 +56,12 @@ func TestMetaDataDeletionCallback(t *testing.T) {
 		t.Helper()
 		id := ids.New()
 		sealed, err := h.env.Deps.Vault.SealString(tid, "closer:meta_login:"+id.String()+":token", "EAAG-other-token")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := h.env.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		must.NoErr(t, err)
+		must.NoErr(t, h.env.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `INSERT INTO closer.meta_logins (id, tenant_id, kind, external_id, name, mode, sealed_token, token_hint, status)
 				VALUES ($1,$2,'facebook',$3,'Rahim Uddin','simulator',$4,'••••oken','active')`, id, tid, ext, sealed)
 			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		return id
 	}
 	loginB := seedLogin(tidB, userID)
@@ -112,7 +104,7 @@ func TestMetaDataDeletionCallback(t *testing.T) {
 		t.Fatalf("after the job: %v", s)
 	}
 	// workspace A: tokens, PINs and identity gone, assets and channel accounts disconnected, the conversation kept
-	if err := h.env.DB.InTenantReadTx(ctx, tidA, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InTenantReadTx(ctx, tidA, func(tx pgx.Tx) error {
 		var ext, name, tok, status string
 		if err := tx.QueryRow(ctx, `SELECT external_id, name, sealed_token, status FROM closer.meta_logins`).Scan(&ext, &name, &tok, &status); err != nil {
 			return err
@@ -142,17 +134,13 @@ func TestMetaDataDeletionCallback(t *testing.T) {
 			t.Fatalf("the shop's conversations were deleted: %d", convs)
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	check := func(tid, login uuid.UUID, erased bool) {
 		t.Helper()
 		var ext, tok string
-		if err := h.env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+		must.NoErr(t, h.env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT external_id, sealed_token FROM closer.meta_logins WHERE id=$1`, login).Scan(&ext, &tok)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		}))
 		if erased != (strings.HasPrefix(ext, "erased:") && tok == "") {
 			t.Fatalf("login %s erased=%v: %q token set %v", login, erased, ext, tok != "")
 		}
@@ -161,7 +149,7 @@ func TestMetaDataDeletionCallback(t *testing.T) {
 	check(tidC, loginC, false) // another user
 	// the user id is stored and audited nowhere; the erasure is audited per workspace
 	var leaks, audits int
-	if err := h.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	must.NoErr(t, h.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM platform.audit_log WHERE coalesce(before::text,'')||coalesce(after::text,'')||resource_id LIKE '%'||$1||'%')
 			+ (SELECT count(*) FROM platform.outbox WHERE data::text LIKE '%'||$1||'%')
 			+ (SELECT count(*) FROM closer.meta_data_deletions WHERE targets::text||user_hash LIKE '%'||$1||'%')
@@ -169,9 +157,7 @@ func TestMetaDataDeletionCallback(t *testing.T) {
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action='closer.meta_login.erased'`).Scan(&audits)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if leaks != 0 || audits != 2 {
 		t.Fatalf("user id found %d times; erasure audits %d", leaks, audits)
 	}

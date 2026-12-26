@@ -159,10 +159,11 @@ jobs:
 
   # The compaction's guards (ADR-0033, D-1695; kb/architecture/compaction.md §10): scripts/compaction/budget.sh against
   # scripts/compaction/budget.txt. It fails when an area's code lines (scc, generated files excluded) grow past their
-  # budget plus 2 %, when a hand-written Go, TypeScript or Python file is longer than 800 lines, or when knip or jscpd
-  # count more than their budget. The generated SDK's own check (cmd/gen-sdk -check) is in the Go job.
+  # budget plus 2 %, when a hand-written Go, TypeScript or Python file is longer than 800 lines, when more hand-written
+  # TypeScript lines are wider than 240 columns than budgeted, or when knip or jscpd count more than their budget. The
+  # generated SDK's own check (cmd/gen-sdk -check) is in the Go job.
   compaction:
-    name: Compaction guards (code budgets, file length, knip, jscpd)
+    name: Compaction guards (code budgets, file length, line width, knip, jscpd)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -178,7 +179,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: scc 3.7.0 (the counter of the K0 baseline)
         run: go install github.com/boyter/scc/v3@v3.7.0
-      - name: the code budgets, file length, knip and jscpd (scripts/compaction/budget.sh)
+      - name: the code budgets, file length, line width, knip and jscpd (scripts/compaction/budget.sh)
         run: scripts/compaction/budget.sh
         env:
           SCC: /home/runner/go/bin/scc
