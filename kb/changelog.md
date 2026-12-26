@@ -54,8 +54,8 @@ The second round of the code reduction (D-1695, [compaction.md](architecture/com
 a time against the same API-shape snapshots, plus the defects it found. Decisions D-2172 to D-2233; bugs BUG-1552 to
 BUG-1592.
 
-**Result:** 375,307 → 370,953 hand-written code lines outside the tests in this round; 390,046 → 370,953 against the
-K0 baseline (−4.9 %); with the tests 569,276 → 552,513 (−2.9 %). The 25-35 % target is not reachable without removing
+**Result:** 375,307 → 371,460 hand-written code lines outside the tests in this round (370,953 after R4, then +507
+for F6's money fixes); 390,046 → 371,460 against the K0 baseline (−4.8 %); with the tests 569,276 → 553,842 (−2.7 %). The 25-35 % target is not reachable without removing
 features: compaction.md §16.4 and §17 measure what sharing can still save.
 
 ### Changed
