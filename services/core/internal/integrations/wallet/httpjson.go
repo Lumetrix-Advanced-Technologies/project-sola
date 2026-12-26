@@ -4,15 +4,11 @@ package wallet
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"strconv"
-	"syscall"
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
@@ -64,7 +60,7 @@ func send(ctx context.Context, client *http.Client, provider string, r ikit.Requ
 	}
 	resp, err := ikit.Do(client, req, 1<<20)
 	if err != nil {
-		if notSent(err) {
+		if ikit.NotSent(err) {
 			return ikit.Response{}, ikit.Unavailable(provider, err)
 		}
 		return ikit.Response{}, sentErr{ikit.Unavailable(provider, err)}
@@ -83,20 +79,6 @@ func (e sentErr) Unwrap() error { return e.error }
 func maybeSent(err error) bool {
 	var s sentErr
 	return errors.As(err, &s)
-}
-
-// notSent reports whether a transport error came before the request could reach the provider: the name did not
-// resolve, the connection could not be made (refused, or a dial timeout) or the TLS handshake failed. Anything else
-// (a timeout, a reset or EOF while waiting for the answer, a cancelled context) may have come after the provider
-// received the request.
-func notSent(err error) bool {
-	var dns *net.DNSError
-	var op *net.OpError
-	var cert *tls.CertificateVerificationError
-	var unknownCA x509.UnknownAuthorityError
-	var hostname x509.HostnameError
-	return errors.As(err, &dns) || errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &op) && op.Op == "dial") ||
-		errors.As(err, &cert) || errors.As(err, &unknownCA) || errors.As(err, &hostname)
 }
 
 // amountString renders minor units as the wallet's decimal string ("120.00").

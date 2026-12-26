@@ -118,7 +118,7 @@ func (m *Module) courierHook(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	prov, err := m.svc.d.Integr.Courier(provider, cfg.Credentials.Provider(provider))
+	prov, err := m.svc.courierFor(tenantID, cfg, provider)
 	if err != nil {
 		return err
 	}

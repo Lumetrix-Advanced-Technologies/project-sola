@@ -15,7 +15,7 @@ export function emailFrom(state: unknown): string {
 /**
  * What a refused recovery request means for the person (/forgot and the verification resend; beta E1, E2). The
  * routes answer 202 for every address, so a refusal is never about the account: the limits (3 an hour per address and
- * per connection), a malformed address, or Owletly being unreachable. Exported for the tests.
+ * per connection), a malformed address, or Owletly being unreachable.
  */
 export function recoveryMessage(err: unknown): string | null {
   if (!err) return null

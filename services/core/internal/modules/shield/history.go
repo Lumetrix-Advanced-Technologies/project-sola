@@ -79,7 +79,7 @@ func (s *service) courierHistory(ctx context.Context, tenantID uuid.UUID, cfg Se
 		go func(i int, name string) {
 			defer wg.Done()
 			results[i].provider = name
-			prov, err := s.d.Integr.Courier(name, cfg.Credentials.Provider(name))
+			prov, err := s.courierFor(tenantID, cfg, name)
 			if err != nil {
 				results[i].err = err
 				return

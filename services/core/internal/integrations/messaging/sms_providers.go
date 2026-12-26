@@ -55,6 +55,9 @@ func (p *SSLWireless) Send(ctx context.Context, m SMS) (SMSResult, error) {
 	ref := ShortRef(m.ID)
 	raw, err := doOK(ctx, p.http, "sslwireless", ikit.Request{Method: http.MethodPost, URL: p.cfg.URL, Accept: ikit.JSONType, JSON: map[string]string{
 		"api_token": p.cfg.APIToken, "sid": p.cfg.SID, "msisdn": nationalBD(m.To), "sms": m.Text, "csms_id": ref}}, nil)
+	if isAnswerLost(err) {
+		return sentUnknown(p.Name(), ref, m.Text), nil
+	}
 	if err != nil {
 		return SMSResult{}, err
 	}
@@ -128,6 +131,9 @@ func (p *AlphaSMS) Send(ctx context.Context, m SMS) (SMSResult, error) {
 		form.Set("sender_id", p.cfg.SenderID)
 	}
 	raw, err := doOK(ctx, p.http, "alphasms", ikit.Request{Method: http.MethodPost, URL: p.cfg.URL + "/sendsms", Form: form}, nil)
+	if isAnswerLost(err) { // the request_id the poll needs was in the answer
+		return sentUnknown(p.Name(), "", m.Text), nil
+	}
 	if err != nil {
 		return SMSResult{}, err
 	}
@@ -241,6 +247,9 @@ func (p *Twilio) Send(ctx context.Context, m SMS) (SMSResult, error) {
 	u := p.cfg.URL + "/2010-04-01/Accounts/" + url.PathEscape(p.cfg.AccountSID) + "/Messages.json"
 	status, raw, err := do(ctx, p.http, "twilio", ikit.Request{Method: http.MethodPost, URL: u, Form: form,
 		Header: map[string]string{"Authorization": ikit.BasicAuth(p.cfg.AccountSID, p.cfg.AuthToken)}}, nil)
+	if isAnswerLost(err) { // the SID its status callbacks name was in the answer
+		return sentUnknown(p.Name(), "", m.Text), nil
+	}
 	if err != nil {
 		return SMSResult{}, err
 	}
@@ -364,6 +373,9 @@ func (p *Android) Send(ctx context.Context, m SMS) (SMSResult, error) {
 	status, raw, err := send("/messages")
 	if err == nil && status == http.StatusNotFound {
 		status, raw, err = send("/message") // older app versions
+	}
+	if isAnswerLost(err) { // the phone's receipts name the message by its id
+		return sentUnknown(p.Name(), m.ID, m.Text), nil
 	}
 	if err != nil {
 		return SMSResult{}, err

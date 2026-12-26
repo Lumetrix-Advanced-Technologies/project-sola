@@ -85,7 +85,7 @@ func signLinkState(secret string, tenant uuid.UUID, exp time.Time) string {
 // OWLETLY_LINK_SECRET_PREVIOUS: a merchant on Stripe's page during a rotation still comes back, BUG-0479).
 func parseLinkState(secrets []string, state string, now time.Time) (uuid.UUID, error) {
 	bad := apperr.BadRequest(errLinkState, "the Stripe link is invalid or expired: start again from Payments")
-	raw, err := base64.RawURLEncoding.DecodeString(state)
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(state)
 	if err != nil || len(raw) != 1+16+16+8+16 || raw[0] != linkStateVersion {
 		return uuid.Nil, bad
 	}

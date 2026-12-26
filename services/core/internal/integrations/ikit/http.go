@@ -3,15 +3,19 @@ package ikit
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 // The adapter kit's transport (compaction R2): every live adapter builds its calls with NewRequest and sends them with
@@ -111,6 +115,20 @@ func (r Response) Unreadable() error {
 		return errors.New("the answer was empty")
 	}
 	return nil
+}
+
+// NotSent reports whether a transport error came before the request could reach the provider: the name did not
+// resolve, the connection could not be made (refused, or a dial timeout) or the TLS handshake failed. Anything else
+// (a timeout, a reset or EOF while waiting for the answer, a cancelled context) may have come after the provider
+// received the request. A caller whose call is not idempotent sends again only what NotSent says never left.
+func NotSent(err error) bool {
+	var dns *net.DNSError
+	var op *net.OpError
+	var cert *tls.CertificateVerificationError
+	var unknownCA x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	return errors.As(err, &dns) || errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &op) && op.Op == "dial") ||
+		errors.As(err, &cert) || errors.As(err, &unknownCA) || errors.As(err, &hostname)
 }
 
 // SafeURLError masks the secrets of the URL a *url.Error quotes (building or sending a request fails with one, and its

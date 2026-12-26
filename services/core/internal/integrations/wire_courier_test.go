@@ -73,6 +73,16 @@ func TestWireCourier(t *testing.T) {
 		w.do("Track answer cut off before its body", func() (any, error) { return p.Track(ctx, "15BAEB8A") })
 		w.cutOff("GET", "", 200, `{"status":200,"delivery_st`)
 		w.do("Track answer cut off part way", func() (any, error) { return p.Track(ctx, "15BAEB8A") })
+		// BUG-1565: the lookup that settles a booking whose answer was lost (status_by_invoice: the status, no tracking code)
+		find := func() (any, error) { return p.(courier.ParcelFinder).FindParcel(ctx, wireParcel) }
+		w.once("GET", "/status_by_invoice/", 200, `{"status":200,"delivery_status":"in_review"}`)
+		w.do("FindParcel", find)
+		w.once("GET", "/status_by_invoice/", 404, `{"status":404,"message":"Consignment not found"}`)
+		w.do("FindParcel of an invoice never booked", find)
+		w.once("GET", "/status_by_invoice/", 200, `{"status":404,"message":"Consignment not found"}`)
+		w.do("FindParcel of an invoice never booked (in the body)", find)
+		w.once("GET", "/status_by_invoice/", 500, `{"message":"boom"}`)
+		w.do("FindParcel during an outage", find)
 		w.do("ParseStatusWebhook", func() (any, error) {
 			return p.ParseStatusWebhook([]byte(`{"notification_type":"delivery_status","consignment_id":1424107,"invoice":"SO-2026-000042","status":"delivered","cod_amount":"1380.50","updated_at":"2026-12-21 10:00:00"}`),
 				http.Header{"Authorization": {"Bearer sf-hook"}})
@@ -96,6 +106,13 @@ func TestWireCourier(t *testing.T) {
 		w.on("POST", "/user/success", 200, `{"data":{"customer":{"total_delivery":10,"successful_delivery":7}}}`)
 		w.do("CustomerHistory", func() (any, error) { return p.CustomerHistory(ctx, "+8801712345678") })
 		wireStatusErrors(w, "GET", "", func() (any, error) { return p.Track(ctx, "DL121224VS8TTJ") })
+		// a token grant that fails never books: not an unknown booking (BUG-1565), unlike the booking's own outage
+		w.once("POST", "/orders", 502, ``)
+		w.do("CreateParcel answered Bad Gateway", func() (any, error) { return p.CreateParcel(ctx, wireParcel) })
+		pt := wireCourier(t, w, "pathao", map[string]string{"client_id": "pa-id", "client_secret": "pa-secret", "username": "pa@shop.test",
+			"password": "pa-pass", "store_id": "77", "webhook_secret": "pa-hook"})
+		w.once("POST", "issue-token", 502, ``)
+		w.do("CreateParcel whose token grant failed", func() (any, error) { return pt.CreateParcel(ctx, wireParcel) })
 		w.do("ParseStatusWebhook", func() (any, error) {
 			return p.ParseStatusWebhook([]byte(`{"consignment_id":"DL121224VS8TTJ","merchant_order_id":"SO-2026-000042","event":"order.delivered","updated_at":"2026-12-21T10:00:00Z","collected_amount":1380.5}`),
 				http.Header{"X-Pathao-Signature": {"pa-hook"}})

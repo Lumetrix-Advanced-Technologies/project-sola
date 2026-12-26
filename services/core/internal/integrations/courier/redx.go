@@ -86,7 +86,7 @@ func (r *redx) areaID(ctx context.Context, district string) (int64, string, erro
 func (r *redx) CreateParcel(ctx context.Context, req ParcelRequest) (Parcel, error) {
 	areaID, areaName, err := r.areaID(ctx, orDash(req.District))
 	if err != nil {
-		return Parcel{}, err
+		return Parcel{}, notReached(err) // the area lookup never books
 	}
 	in := map[string]any{"customer_name": req.RecipientName, "customer_phone": localPhone(req.RecipientPhone), "delivery_area": areaName,
 		"delivery_area_id": areaID, "customer_address": req.Address, "merchant_invoice_id": req.MerchantRef,

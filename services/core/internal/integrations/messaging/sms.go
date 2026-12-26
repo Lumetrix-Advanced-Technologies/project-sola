@@ -36,7 +36,15 @@ type SMSResult struct {
 	ProviderRef string // the provider's id for the message (receipts and status polls use it)
 	Status      string // accepted | sent | delivered
 	Segments    int
+	// Note says what is not known about an accepted message (NoteAnswerLost), "" when the route's answer was read.
+	Note string `json:",omitempty"`
 }
+
+// NoteAnswerLost is the Note of a message whose route answered 2xx but whose answer could not be read (cut off part
+// way, or empty; BUG-1566): the route took it and may have sent it, so it is accepted and never sent again, on this
+// route or the next (that could send it twice). A receipt settles it where Owletly chose the route's reference (the
+// Android gateway's message id, SSL Wireless' csms_id); Alpha SMS and Twilio put theirs in the answer that was lost.
+const NoteAnswerLost = "the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"
 
 // SMSProvider sends SMS through one route.
 type SMSProvider interface {
@@ -130,7 +138,9 @@ func defaultHTTP() *http.Client { return &http.Client{Timeout: 20 * time.Second}
 
 // do builds r, sends it through client and reads at most 64 KiB of the answer. A request that cannot be built or sent
 // is failed(err), or with failed nil the error after provider's name, its URL's query masked (Alpha SMS's poll carries
-// api_key there; a chat forwarder, whose URL is the secret, passes a failed that drops it).
+// api_key there; a chat forwarder, whose URL is the secret, passes a failed that drops it). A 2xx whose answer cannot be
+// read (ikit.Response.Unreadable) is an answerLost error, with the status and what arrived: the route acted on the
+// call, so a send is sentUnknown and never a failure to retry (BUG-1566).
 func do(ctx context.Context, client httpDoer, provider string, r ikit.Request, failed func(error) error) (int, []byte, error) {
 	req, err := ikit.NewRequest(ctx, r)
 	var resp *http.Response
@@ -144,9 +154,26 @@ func do(ctx context.Context, client httpDoer, provider string, r ikit.Request, f
 		}
 		return 0, nil, failed(err)
 	}
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	b, rerr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	_ = resp.Body.Close()
+	if lost := (ikit.Response{Body: b, ReadErr: rerr}).Unreadable(); lost != nil && resp.StatusCode < 300 {
+		return resp.StatusCode, b, answerLost{fmt.Errorf("%s: %w", provider, lost)}
+	}
 	return resp.StatusCode, b, nil
+}
+
+// answerLost is do's error for a 2xx whose answer could not be read.
+type answerLost struct{ error }
+
+func (e answerLost) Unwrap() error { return e.error }
+
+func isAnswerLost(err error) bool { return errors.As(err, new(answerLost)) }
+
+// sentUnknown is the result of a send whose answer was lost (NoteAnswerLost); ref is the route's reference when Owletly
+// chose it (a receipt then settles the message), "" when only the lost answer held it.
+func sentUnknown(provider, ref, text string) SMSResult {
+	_, parts := Segments(text)
+	return SMSResult{Provider: provider, ProviderRef: ref, Status: SMSAccepted, Segments: parts, Note: NoteAnswerLost}
 }
 
 // doOK is do for a call whose every status of 300 or more is httpStatusError's.

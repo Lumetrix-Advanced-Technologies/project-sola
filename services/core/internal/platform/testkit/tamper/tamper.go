@@ -16,3 +16,39 @@ func At(s string, i int) string {
 	}
 	return s[:i] + c + s[i+1:]
 }
+
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+// Alias returns another spelling of s (unpadded base64url) that a lenient decoder reads as the same bytes: the last
+// character with its lowest padding bit flipped. A strict decoder refuses it; a signed token must have one spelling
+// (BUG-1554). ok is false when s has no padding bits (its length is a multiple of four), so it has no alias.
+func Alias(s string) (alias string, ok bool) {
+	n := len(s)
+	if n%4 == 0 || n%4 == 1 {
+		return s, false
+	}
+	i := 0
+	for i < len(alphabet) && alphabet[i] != s[n-1] {
+		i++
+	}
+	if i == len(alphabet) {
+		return s, false
+	}
+	return s[:n-1] + string(alphabet[i^1]), true
+}
+
+// Aliases returns, for each "."-separated part of tok that has an Alias, tok with that part spelled otherwise.
+func Aliases(tok string) []string {
+	var out []string
+	for start := 0; start <= len(tok); {
+		end := start
+		for end < len(tok) && tok[end] != '.' {
+			end++
+		}
+		if a, ok := Alias(tok[start:end]); ok {
+			out = append(out, tok[:start]+a+tok[end:])
+		}
+		start = end + 1
+	}
+	return out
+}

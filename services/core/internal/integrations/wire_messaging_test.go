@@ -22,6 +22,13 @@ func TestWireMessaging(t *testing.T) {
 		w.broken(method, path)
 		w.do(method+" transport error", op)
 	}
+	// BUG-1566: a 2xx whose answer cannot be read; a send is accepted, never sent again (sentUnknown)
+	lostAnswers := func(w *wire, method, path string, status int, body string, op func() (any, error)) {
+		w.cutOff(method, path, status, body)
+		w.do(method+" answer cut off part way", op)
+		w.once(method, path, status, ``)
+		w.do(method+" answered with an empty body", op)
+	}
 
 	t.Run("sslwireless", func(t *testing.T) {
 		w := newWire(t)
@@ -36,6 +43,7 @@ func TestWireMessaging(t *testing.T) {
 			w.do("Send answered "+body, send)
 		}
 		statusErrors(w, "POST", "/send-sms", send)
+		lostAnswers(w, "POST", "/send-sms", 200, `{"status":"FAILED","status_code":4003,"error_message":"Insufficient balance"}`, send)
 		w.golden("messaging-sslwireless")
 	})
 
@@ -55,6 +63,9 @@ func TestWireMessaging(t *testing.T) {
 		w.once("GET", "/report/request/", 200, `{"request_status":"Pending","recipients":[{"status":"failed"}]}`)
 		w.do("Poll (old shape)", func() (any, error) { return p.Poll(ctx, "1234567") })
 		statusErrors(w, "GET", "/report/request/", func() (any, error) { return p.Poll(ctx, "1234567") })
+		lostAnswers(w, "POST", "/sendsms", 200, `{"error":417,"msg":"Insufficient balance"}`, send)
+		lostAnswers(w, "GET", "/report/request/", 200, `{"error":0,"msg":"Success","data":{"request_status":"Complete","recipients":[{"status":"Delivered"}]}}`,
+			func() (any, error) { return p.Poll(ctx, "1234567") })
 		w.golden("messaging-alphasms")
 	})
 
@@ -70,6 +81,7 @@ func TestWireMessaging(t *testing.T) {
 		statusErrors(w, "POST", "/Messages.json", send)
 		svc := messaging.NewTwilio(messaging.TwilioConfig{AccountSID: "AC123", AuthToken: "tw-token", MessagingServiceSID: "MG1"}, w.client(), "")
 		w.do("Send through a messaging service", func() (any, error) { return svc.Send(ctx, sms) })
+		lostAnswers(w, "POST", "/Messages.json", 201, `{"sid":"SM2","status":"queued","num_segments":"2"}`, send)
 		w.golden("messaging-twilio")
 	})
 
@@ -89,6 +101,7 @@ func TestWireMessaging(t *testing.T) {
 		w.once("POST", "/messages", 404, ``)
 		w.do("Send to an older app", send)
 		statusErrors(w, "POST", "/messages", send)
+		lostAnswers(w, "POST", "/messages", 202, `{"id":"0193f4a0-1111-7000-8000-00000000abcd","state":"Failed"}`, send)
 		w.golden("messaging-android")
 	})
 
@@ -107,6 +120,7 @@ func TestWireMessaging(t *testing.T) {
 			w.do(f.Name()+" Post during an outage", post)
 			w.broken("POST", "")
 			w.do(f.Name()+" Post transport error", post)
+			lostAnswers(w, "POST", "", 200, `{"ok":true}`, post) // posted: never posted again
 		}
 		w.golden("messaging-chat")
 	})

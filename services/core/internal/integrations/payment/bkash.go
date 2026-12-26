@@ -515,7 +515,8 @@ func (b *bkashProvider) lostRefund(ctx context.Context, lister wallet.RefundList
 
 // RefundOutcomeUnknown is the FailureCode of a PENDING refund whose call failed after it may have reached the provider
 // (a timeout or a connection dropped after it was sent, a 5xx, an unreadable answer), on a provider whose refund call
-// takes no idempotency key (bKash: up to 10 partial refunds per payment). Sending it again could refund the shopper
+// takes no idempotency key (bKash: up to 10 partial refunds per payment), or whose answer, once lost, no later call
+// gives back (SSLCommerz: a 2xx refund answer cut off or empty, BUG-1567). Sending it again could refund the shopper
 // twice, and only the merchant's panel tells whether it was made, so payments hands it to the merchant as a manual
 // refund (confirm with the provider's refund reference, or withdraw it when the panel shows none) instead of re-sending
 // it from the reconcile job. Added 2026-12-18 (BUG-1002).

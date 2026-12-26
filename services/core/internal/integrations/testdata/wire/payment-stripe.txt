@@ -281,3 +281,36 @@
 <   transport error: connection reset by peer
 ! stripe: integration unavailable: Get "https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=REDACTED": connection reset by peer
 !   unavailable (retryable)
+
+## Retrieve answer cut off part way
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 {"id":"pi_1","status":"succeeded","amount":2500,"currency":"usd"} …(the connection drops)
+! stripe: integration unavailable: the answer was cut off: unexpected EOF
+!   unavailable (retryable)
+
+## Retrieve answered with an empty body
+> GET https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+< 200 
+! stripe: integration unavailable: the answer was empty
+!   unavailable (retryable)
+
+## Refund answer cut off part way (retried with its idempotency key)
+> POST https://api.stripe.com/v1/refunds
+>   Accept: application/json
+>   Authorization: Bearer sk_test_wire
+>   Content-Type: application/x-www-form-urlencoded
+>   Idempotency-Key: owletly:0193f4a0-0000-7000-8000-000000000042:order_prepayment:SO-42:1:refund-2
+>   Stripe-Account: acct_1Wire
+>   Stripe-Version: 2024-06-20
+>   [59 bytes, length 59] amount=500&payment_intent=pi_1&reason=requested_by_customer
+< 200 {"id":"re_2","object":"refund","amount":500,"currency":"usd","status":"succeeded","payment_intent":"pi_1","created":1798200000} …(the connection drops)
+! stripe: integration unavailable: the answer was cut off: unexpected EOF
+!   unavailable (retryable)

@@ -368,6 +368,7 @@ func (s *service) deliver(ctx context.Context, tenantID *uuid.UUID, id uuid.UUID
 // attemptResult is what a transport reported.
 type attemptResult struct {
 	provider, ref, status string
+	note                  string // the status reason of a message sent whose outcome is not known (messaging.NoteAnswerLost)
 	segments              int
 	real                  bool
 }
@@ -398,7 +399,7 @@ func (s *service) sendSMS(ctx context.Context, id uuid.UUID, to, text string, cf
 			if res.Status == messaging.SMSDelivered {
 				st = StatusDelivered
 			}
-			return attemptResult{provider: p.Name(), ref: res.ProviderRef, status: st, segments: res.Segments, real: p.Real()}, nil
+			return attemptResult{provider: p.Name(), ref: res.ProviderRef, status: st, note: res.Note, segments: res.Segments, real: p.Real()}, nil
 		}
 		lastErr = err
 		var pe *messaging.PermanentError
@@ -419,7 +420,7 @@ func (s *service) recordAttempt(ctx context.Context, m Message, res attemptResul
 		m.Provider = res.provider
 		switch {
 		case sendErr == nil:
-			m.Status, m.ProviderRef, m.Segments, m.StatusReason = res.status, res.ref, max(m.Segments, res.segments), ""
+			m.Status, m.ProviderRef, m.Segments, m.StatusReason = res.status, res.ref, max(m.Segments, res.segments), res.note
 			if !res.real {
 				m.Status = StatusSimulated
 			}
@@ -600,8 +601,8 @@ func (s *service) parseUnsubscribe(tok string) (unsubscribe, error) {
 	if !ok {
 		return unsubscribe{}, bad
 	}
-	payload, err1 := base64.RawURLEncoding.DecodeString(p)
-	got, err2 := base64.RawURLEncoding.DecodeString(sig)
+	payload, err1 := base64.RawURLEncoding.Strict().DecodeString(p)
+	got, err2 := base64.RawURLEncoding.Strict().DecodeString(sig)
 	if err1 != nil || err2 != nil {
 		return unsubscribe{}, bad
 	}

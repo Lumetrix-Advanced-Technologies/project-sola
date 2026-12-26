@@ -114,7 +114,7 @@ func (m *Module) bookShipment(w http.ResponseWriter, r *http.Request) error {
 		if in.OrderID == uuid.Nil {
 			return Shipment{}, apperr.Invalid("invalid booking", apperr.Field("order_id", "required", "order_id is required"))
 		}
-		return m.svc.bookParcel(ctx, tid, in, "manual")
+		return m.svc.bookParcel(ctx, tid, in, "manual", uuid.Nil)
 	})
 }
 

@@ -92,3 +92,17 @@ func (w lockedWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	return w.buf.Write(p)
 }
+
+// AbortOnCancelForTest runs what sales.order.cancelled runs for an order (abortOnCancel), so a test can interleave
+// the order's cancel with a booking (BUG-1565).
+func AbortOnCancelForTest(m module.Module, tenantID, orderID uuid.UUID, reason string) error {
+	return m.(*Module).svc.abortOnCancel(sysCtx(context.Background()), tenantID, orderID, reason)
+}
+
+// UnresolveCourierForTest makes tenant's courier name fail to resolve until the test ends, as a live adapter whose
+// credentials were removed does (the simulators need none).
+func UnresolveCourierForTest(t testing.TB, tenant uuid.UUID, name string) {
+	t.Helper()
+	courierUnresolvedForTest.Store(tenant, name)
+	t.Cleanup(func() { courierUnresolvedForTest.Delete(tenant) })
+}

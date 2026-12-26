@@ -175,10 +175,7 @@ func TestBkashRefundWhoseAnswerWasLostIsNeverSentAgain(t *testing.T) {
 	}
 	// the reconcile job and the ops action never send it again
 	sentOnce(t, h, fake, bd)
-	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 ||
-		len(h.events(t, bd, contracts.EventPaymentRefunded)) != 0 {
-		t.Fatalf("nothing is refunded in Owletly before the merchant confirms: %+v", g.Attempt)
-	}
+	nothingRefunded(t, h, bd, a.ID)
 
 	// the merchant finds it in the bKash panel and confirms it with bKash's refund transaction id
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/refunds/"+r.ID.String()+"/confirm", h.owner(t, bd),
@@ -294,6 +291,16 @@ func sentOnce(t *testing.T, h *harness, fake *fakeBkashAPI, bd uuid.UUID) {
 	}
 	if posts, executed := fake.counts(); posts != 1 || executed != 1 {
 		t.Fatalf("the refund was sent to bKash %d times (%d executed)", posts, executed)
+	}
+}
+
+// nothingRefunded fails unless the attempt is still captured, with nothing refunded in Owletly and no
+// payments.payment.refunded: what a refund the merchant has not confirmed leaves.
+func nothingRefunded(t *testing.T, h *harness, bd, attemptID uuid.UUID) {
+	t.Helper()
+	if g := h.attempt(t, bd, attemptID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 ||
+		len(h.events(t, bd, contracts.EventPaymentRefunded)) != 0 {
+		t.Fatalf("nothing is refunded in Owletly before the merchant confirms: %+v", g.Attempt)
 	}
 }
 

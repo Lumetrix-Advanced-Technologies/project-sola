@@ -112,3 +112,23 @@ func TestEmptyAnswerOnlyFailsCallsThatReadIt(t *testing.T) {
 		}
 	}
 }
+
+// BUG-1565: a booking is unknown (BookingUnknown) only when its request may have reached the courier: its answer cut off
+// or a 5xx; not when the connection was refused (it never left) or the courier throttled it (429: not processed).
+func TestBookingUnknownOnlyWhenTheRequestMayHaveReachedTheCourier(t *testing.T) {
+	status := http.StatusBadGateway
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	ctx := context.Background()
+	req := ParcelRequest{MerchantRef: "SO-1565", RecipientName: "R", RecipientPhone: "+8801712345678", Address: "Dhaka"}
+	p := build(t, "steadfast", map[string]string{"api_key": "k", "secret_key": "s", "base_url": srv.URL})
+	for st, unknown := range map[int]bool{http.StatusBadGateway: true, http.StatusOK: true, http.StatusTooManyRequests: false} {
+		status = st
+		if _, err := p.CreateParcel(ctx, req); !errors.Is(err, ikit.ErrUnavailable) || BookingUnknown(err) != unknown {
+			t.Errorf("HTTP %d: %v, unknown %v", st, err, BookingUnknown(err))
+		}
+	}
+	srv.Close() // nothing listens now: the connection is refused before anything is sent
+	if _, err := p.CreateParcel(ctx, req); !errors.Is(err, ikit.ErrUnavailable) || BookingUnknown(err) {
+		t.Errorf("refused connection: %v, unknown %v", err, BookingUnknown(err))
+	}
+}

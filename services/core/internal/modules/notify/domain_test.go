@@ -361,6 +361,16 @@ func TestUnsubscribeTokens(t *testing.T) {
 	if _, err := s.parseUnsubscribe(tamper.Symbol(tok)); err == nil {
 		t.Fatal("tampered signature accepted")
 	}
+	// the same bytes spelled otherwise (the signature's 20 bytes always leave padding bits): one spelling (BUG-1554)
+	aliases := tamper.Aliases(tok)
+	if len(aliases) == 0 {
+		t.Fatalf("no alias of %q", tok)
+	}
+	for _, alias := range aliases {
+		if _, err := s.parseUnsubscribe(alias); err == nil {
+			t.Fatalf("alias %q accepted", alias)
+		}
+	}
 	// another server's secret
 	c2 := testService(t, clk)
 	c2.linkKeys = [][]byte{[]byte("other")}

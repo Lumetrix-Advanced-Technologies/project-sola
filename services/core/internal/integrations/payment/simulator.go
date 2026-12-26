@@ -454,7 +454,7 @@ func parseToken(key, token string) (simClaims, error) {
 	if !ok {
 		return simClaims{}, notFound
 	}
-	got, err := base64.RawURLEncoding.DecodeString(sig)
+	got, err := base64.RawURLEncoding.Strict().DecodeString(sig)
 	if err != nil {
 		return simClaims{}, notFound
 	}
@@ -463,7 +463,7 @@ func parseToken(key, token string) (simClaims, error) {
 	if !hmac.Equal(got, m.Sum(nil)[:16]) {
 		return simClaims{}, notFound
 	}
-	b, err := base64.RawURLEncoding.DecodeString(payload)
+	b, err := base64.RawURLEncoding.Strict().DecodeString(payload)
 	var c simClaims
 	if err != nil || json.Unmarshal(b, &c) != nil || c.V != 1 || c.I == "" {
 		return simClaims{}, notFound

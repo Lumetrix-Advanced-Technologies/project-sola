@@ -89,7 +89,7 @@ func (s tokenSigner) parse(tok string) (uuid.UUID, uuid.UUID, error) {
 	if len(tok) != base64.RawURLEncoding.EncodedLen(returnTokenRawLen) {
 		return uuid.Nil, uuid.Nil, bad
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(tok)
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(tok)
 	if err != nil || len(raw) != returnTokenRawLen || raw[0] != returnTokenVersion {
 		return uuid.Nil, uuid.Nil, bad
 	}

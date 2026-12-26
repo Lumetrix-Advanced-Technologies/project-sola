@@ -82,10 +82,7 @@ func TestManualRefundConfirmThatLostToACancel(t *testing.T) {
 	if n := manualAudits(t, h, bd, "payments.refund.manual_cancelled"); n != 1 {
 		t.Fatalf("the cancel is audited once: %d", n)
 	}
-	if g := h.attempt(t, bd, attemptID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 ||
-		len(h.events(t, bd, contracts.EventPaymentRefunded)) != 0 {
-		t.Fatalf("nothing was refunded: %+v", g.Attempt)
-	}
+	nothingRefunded(t, h, bd, attemptID)
 }
 
 func TestManualRefundCancelThatLostToAConfirm(t *testing.T) {

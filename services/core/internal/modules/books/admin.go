@@ -58,7 +58,8 @@ func (s *service) Provision(ctx context.Context, tid uuid.UUID, name string) (Pr
 }
 
 // provisionBooks is Provision. quiet leaves out the audit row of a run that changed nothing: the seeder's second pass
-// added one every time (BUG-1537), while the action audits every run it is asked for.
+// added one every time (BUG-1537), while the action audits every run it is asked for. A run that only opened a new
+// fiscal year's periods wrote something, so it is audited (BUG-1557).
 func (s *service) provisionBooks(ctx context.Context, tid uuid.UUID, name string, quiet bool) (ProvisionResult, error) {
 	var res ProvisionResult
 	st, err := s.settings(ctx, tid)
@@ -95,10 +96,11 @@ func (s *service) provisionBooks(ctx context.Context, tid uuid.UUID, name string
 				return err
 			}
 		}
-		if err := ensurePeriods(ctx, tx, tid, c, FiscalYear(s.today(), c.FiscalYearStartMonth), s.now()); err != nil {
+		periods, err := addPeriods(ctx, tx, tid, c, FiscalYear(s.today(), c.FiscalYearStartMonth), s.now())
+		if err != nil {
 			return err
 		}
-		if quiet && !created && !renamed && res.Accounts+res.Taxes+res.Journals == 0 {
+		if quiet && !created && !renamed && res.Accounts+res.Taxes+res.Journals == 0 && periods == 0 {
 			return nil
 		}
 		return s.audit(ctx, tx, "books.chart.provisioned", "books.company", c.ID.String(), nil, res)

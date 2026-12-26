@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 // An approver's link token (task C5): signed with the link secret, verified with the previous secrets after a
@@ -50,7 +51,12 @@ func TestDecideTokenSignedRotatedAndExpiring(t *testing.T) {
 		}
 		return string(b)
 	}
-	for _, bad := range []string{flip(p) + "." + sig, p + "." + flip(sig), p, "", "a.b", p + "." + sig + "x", strings.Repeat("A", 300)} {
+	// a non-canonical spelling of either part decodes to the same bytes but is not the token (BUG-1554)
+	aliases := tamper.Aliases(tok)
+	if len(aliases) != 2 {
+		t.Fatalf("aliases of %q: %q", tok, aliases)
+	}
+	for _, bad := range append(aliases, flip(p)+"."+sig, p+"."+flip(sig), p, "", "a.b", p+"."+sig+"x", strings.Repeat("A", 300)) {
 		if _, _, ok := old.parseToken(bad, now); ok {
 			t.Errorf("accepted %q", bad)
 		}

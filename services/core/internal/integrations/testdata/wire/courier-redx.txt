@@ -154,6 +154,7 @@
 < 500 {"message":"boom"}
 ! redx: integration unavailable: HTTP 500
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## POST answered Service Unavailable
 > GET https://redx.wire/<masked>/areas?district_name=Dhaka
@@ -168,6 +169,7 @@
 < 503 
 ! redx: integration unavailable: HTTP 503
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## POST answered OK
 > GET https://redx.wire/<masked>/areas?district_name=Dhaka
@@ -182,6 +184,7 @@
 < 200 not json
 ! redx: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## POST transport error
 > GET https://redx.wire/<masked>/areas?district_name=Dhaka
@@ -196,6 +199,7 @@
 <   transport error: connection reset by peer
 ! redx: integration unavailable: Post "https://redx.wire/<masked>/parcel": connection reset by peer
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## ParseStatusWebhook
 = {"tracking_id":"21A427TU4BN3R","merchant_ref":"SO-2026-000042","status":"delivered","at":"2026-12-21T10:00:00Z"}

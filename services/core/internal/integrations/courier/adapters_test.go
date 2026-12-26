@@ -240,6 +240,10 @@ func TestSimulatorDeterminism(t *testing.T) {
 	if again.TrackingID != p.TrackingID {
 		t.Fatal("not idempotent per merchant ref")
 	}
+	s.LoseBookingAnswers(true) // a lost answer is lost for a taken ref too (BUG-1565, fourth review)
+	if _, err := s.CreateParcel(ctx, ParcelRequest{MerchantRef: "R1", RecipientPhone: "+8801711000009", Address: "a"}); !BookingUnknown(err) || len(s.Parcels()) != 1 {
+		t.Fatalf("a lost answer for a taken ref: %v, %d parcels", err, len(s.Parcels()))
+	}
 	clk.Advance(37 * time.Hour)
 	// another instance (restart) tracks the same self-describing id
 	other := NewSimulator(ikit.Config{Name: "steadfast", Clock: clk})

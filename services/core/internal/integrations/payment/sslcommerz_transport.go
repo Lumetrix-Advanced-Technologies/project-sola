@@ -136,11 +136,21 @@ func (p *sslcommerzProvider) call(ctx context.Context, method, path string, q ur
 	case resp.Status != http.StatusOK:
 		return ErrRejected.WithMessage("sslcommerz: HTTP %d", resp.Status)
 	}
+	if err := resp.Unreadable(); err != nil {
+		return answerLost{ikit.Unavailable("sslcommerz", err)}
+	}
 	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable("sslcommerz", errors.New("unexpected response (not JSON)"))
 	}
 	return nil
 }
+
+// answerLost is the outage of a 2xx whose answer did not arrive whole (ikit.Response.Unreadable: cut off, even when
+// what arrived decodes, or empty): SSLCommerz may have acted on the call. A read is retried; a refund is
+// RefundOutcomeUnknown (BUG-1567).
+type answerLost struct{ error }
+
+func (e answerLost) Unwrap() error { return e.error }
 
 // apiConnect maps the APIConnect field of the query, refund and refund-status answers (§5.6): DONE is the only
 // success; FAILED / INACTIVE are configuration problems (credentials, inactive store), INVALID_REQUEST is ours.

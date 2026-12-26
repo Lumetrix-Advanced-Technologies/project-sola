@@ -30,7 +30,7 @@ export function slugInput(raw: string): string {
     .slice(0, 63)
 }
 
-/** What a refused sign-up means for the person (exported for the tests). */
+/** What a refused sign-up means for the person. */
 interface SignupProblem {
   /** The line above the button (null when every refusal is said under a field). */
   message: ReactNode

@@ -3,7 +3,7 @@
 > Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline); K6 (the splits, the
 > guards and the result, §10 and §11) 2026-12-26; F4 (the round-1 follow-ups, §12) 2026-12-26; F5 (the integration
 > defects R2's review found, §15) 2026-12-27; R3 (the console's pages, §16) 2026-12-27; R4 (the test harnesses, the
-> new budgets and round 2's result, §17) 2026-12-27 · Decision: D-1695 (the
+> new budgets and round 2's result, §17) 2026-12-27; F6 (the defects round 2 found, §18) 2026-12-27 · Decision: D-1695 (the
 > founder, 2026-12-22), [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on
 > `feat/beta-ai` (every beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`,
 > `apishape_source_test.go` (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6),
@@ -1316,3 +1316,26 @@ left is each module's, each provider's and each screen's own behaviour, pinned b
 reduction of the target's size needs a decision that changes what the founder's rule protects (the screens rewritten as
 data, a formatter's layout, modules or features removed), or a restated target, which is the founder's and the
 orchestrator's to make.
+
+## 18. Round 2's defects (F6)
+
+F6 fixed the open defects round 2 found, money first, each with a regression test that fails on the code before it. No
+route, code, JSON key, setting, event, migration, permission or SDK type changed: `TestAPIShape` (the nine files),
+`TestAPIShapeAnswers` and `TestSeedData` are as they were. The wire golden files of R2 (§14) were re-recorded where an
+adapter's outcome changed, on purpose; every change is an added scenario or an added line, no recorded line changed.
+
+| Defect | The fix | Tests |
+|---|---|---|
+| **BUG-1565, S3, money.** A courier booking whose answer was lost failed as an outage and left nothing: the next booking was refused by Steadfast (the invoice taken) or, under the next ref, booked the parcel twice | The couriers' `call` marks an outage after the request may have reached the courier (a transport error once sent, `ikit.NotSent` false; a 5xx; a 2xx that cannot be read): `courier.BookingUnknown`; not a refused connection, a 429, Pathao's token grant or RedX's area lookup. Shield records such a booking as a shipment that holds the order's place (booked, no tracking code, courier status `booking_unknown`, needs attention) and settles it with the courier's lookup by merchant ref (`courier.ParcelFinder`: the simulator, Steadfast's `status_by_invoice`) from a settle job and every later booking of the order: the parcel found, or a booking under the same ref when the courier has none. Where the lookup cannot tell (Pathao and RedX have none; Steadfast's gives no tracking code), an operator cancels it after checking the courier's panel, which clears its needs-attention flag. The settling write locks the row (one settlement wins; a loser's other parcel, or the parcel found for a booking cancelled meanwhile, is cancelled at the courier; a settlement whose write fails cancels nothing), a booking under the ref that fails is looked up once more (Steadfast refuses a ref another settlement took), a parcel booked at settlement collects the COD due then, a courier disabled since is never asked, and the settle job is queued only for a courier with a lookup. The order's cancel closes the booking by the same lookup (no parcel: the shipment cancelled; a parcel: cancelled at the courier, then here) or leaves it in the attention queue with a note (`shield.md` §3) | shield `TestBookingWhoseAnswerWasLostIsSettledByTheCourier`, `TestBookingWhoseOutcomeIsUnknownIsSettledByAnOperator`, `TestBookingTheCourierFindsWithoutItsTrackingCodeIsLeftToAnOperator`, `TestSettledBookingCollectsTheCODOfItsParcel`, `TestOverlappingSettlementsSettleTheBookingOnce` (found, booked now, a taken ref refused), `TestSettlementRefusedAfterAnotherBookedTheRefAnswersThatParcel`, `TestSettlementWhoseWriteFailsKeepsTheParcelItFound`, `TestBookingCancelledWhileItIsSettledStaysCancelled`, `TestCancelledOrderClosesItsUnknownBooking`, `TestUnknownBookingWithADisabledCourierIsLeftToAnOperator`; courier `TestBookingUnknownOnlyWhenTheRequestMayHaveReachedTheCourier`; golden `courier-steadfast` ("FindParcel …"), `courier-pathao` (the booking's 502 and the token grant's), the added line "reached the courier: a booking's outcome is unknown" under every booking outage |
+| **BUG-1567, S3, money.** Stripe and SSLCommerz took a 2xx cut off part way as a whole answer: a Stripe refund cut off after `succeeded` was made, an SSLCommerz refund cut off after `failed` refused | `resp.Unreadable()` on their 2xx paths: Stripe's is a retryable outage (its idempotency key answers the retry); SSLCommerz's refund a pending `provider_outcome_unknown`, which payments hands to the merchant as it does bKash's, and its reads an outage | payments `TestSSLCommerzRefundWhoseAnswerCannotBeReadIsNeverSentAgain`; golden `payment-stripe`, `payment-sslcommerz` |
+| **BUG-1566.** messaging's `do` dropped the read error: an SMS whose 2xx answer was cut off was a temporary failure, sent again on the next route | `do` answers a 2xx it cannot read as `answerLost`; every SMS route answers it as accepted with `messaging.NoteAnswerLost` (notify records it `sent`, the note its status reason), a chat post as posted | notify `TestSMSWhoseAnswerWasLostIsSentOnce`; golden `messaging-*` |
+| **BUG-1554.** The signed-token parsers took non-canonical base64 (a padding bit set) as the same token | `base64.RawURLEncoding.Strict()` in billing, payments (return token, Stripe link state), pilot, notify (unsubscribe), shield (advance token) and the payment simulator; shield's advance signature is compared as the lower-case hex it is written in (an upper-case or `sha256=` spelling was an alias too) | `tamper.Alias` and `tamper.Aliases` (their own test in `TestSymbolAlwaysChangesTheDecodedBytes`) in each parser's test, and shield `TestAdvanceTokenHasOneSpelling` |
+| **BUG-1557.** Books' quiet provision wrote no audit row for a pass that only opened a new fiscal year's periods | `addPeriods` counts what it inserted; the quiet pass audits whenever it wrote | books `TestQuietProvisionAuditsWhatItWrote` |
+| **BUG-1556.** Three console comments said "exported for the tests" of symbols F4 made file-local | dropped, with `recoveryMessage`'s, whose export serves the sign-up, reset and verify pages as well as `ForgotPage.test.tsx`, so "for the tests" was only part of why (the comment restated the export) | comments only |
+
+BUG-1575 (the UI kit's tests at 2,899 of a budget of 2,846, inside the 2 % margin) needed no action: F6 changed no test
+of the kit.
+
+scc's code lines (§4), before and after F6: `go core` 223,471 → 223,724 (+253: the lookup, the record of a booking whose
+outcome is unknown, the lost answers' handling), `go core tests` 137,883 → 138,271 (+388); every TypeScript and Python
+area as it was.

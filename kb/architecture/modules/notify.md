@@ -242,7 +242,12 @@ are the full reports (2026-12-11).
   `Twilio` (+ signed callbacks), `Android` (local-server API through the tunnel; refused in live mode), simulators,
   `ChatForwarder` (Telegram, Slack; user text escaped, never interpreted). SMS routes per destination country
   (`sms_routes`); within one attempt a temporary failure or a provider-side refusal moves to the next provider, a
-  refusal of the number stops.
+  refusal of the number stops. A route that answers 2xx but whose answer cannot be read (cut off part way, or empty)
+  took the message: it is `sent` with the status reason `messaging.NoteAnswerLost`, never sent again on that route or
+  the next (before 2026-12-27 it was a temporary failure, and the next route sent it a second time; BUG-1566,
+  `TestSMSWhoseAnswerWasLostIsSentOnce`). A receipt settles it where Owletly chose the reference (SSL Wireless'
+  `csms_id`, the Android gateway's message id); Alpha SMS's and Twilio's were in the answer that was lost. A chat post
+  answered so was posted.
 
 ## 7. Delivery
 

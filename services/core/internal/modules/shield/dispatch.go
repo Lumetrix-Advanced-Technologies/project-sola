@@ -2,8 +2,10 @@ package shield
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/db"
@@ -88,6 +91,7 @@ type parcelSettledEvent struct {
 type bookJob struct {
 	OrderID uuid.UUID `json:"order_id"`
 	Courier string    `json:"courier,omitempty"`
+	Settles uuid.UUID `json:"settles,omitempty"` // the settle job of a booking whose outcome is unknown (BUG-1565)
 }
 
 type trackJob struct {
@@ -137,8 +141,11 @@ func merchantRef(o contracts.OrderSnapshot, attempt int) string {
 	return ref
 }
 
-// bookParcel creates the courier parcel for an order (idempotent: an active shipment is returned as is).
-func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInput, source string) (Shipment, error) {
+// bookParcel creates the courier parcel for an order (idempotent: an active shipment is returned as is, except a
+// booking whose outcome is unknown, which it settles: dispatch_unknown.go, BUG-1565). settles names the booking a
+// settle job settles: it books nothing else (errSettled once that booking is settled or cancelled), and it is settled
+// with its own courier, whatever the courier now enabled.
+func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInput, source string, settles uuid.UUID) (Shipment, error) {
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return Shipment{}, err
@@ -147,7 +154,7 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 	if name == "" {
 		name = cfg.DefaultCourier
 	}
-	if !contains(cfg.EnabledCouriers, name) {
+	if settles == uuid.Nil && !contains(cfg.EnabledCouriers, name) {
 		return Shipment{}, apperr.Invalid("invalid courier", apperr.Field("courier", "invalid", "courier must be one of "+strings.Join(cfg.EnabledCouriers, ", ")))
 	}
 	o, err := s.orderOf(ctx, tenantID, in.OrderID)
@@ -176,8 +183,15 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 	}); err != nil {
 		return Shipment{}, err
 	}
-	if existing != nil {
+	unknown := existing != nil && bookingUnknown(*existing)
+	switch {
+	case settles != uuid.Nil && (!unknown || existing.ID != settles):
+		return Shipment{}, errSettled
+	case existing != nil && !unknown:
 		return *existing, nil
+	}
+	if unknown {
+		name, attempt = existing.Courier, existing.Attempt // settled where it was sent, under its ref
 	}
 	if channelFulfilled(o) { // Daraz logistics, Amazon FBA: the channel ships it (owletly connect ready-to-ship)
 		return Shipment{}, errChannelFulfilled
@@ -192,7 +206,14 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 	if err != nil {
 		return Shipment{}, apperr.Unprocessable("phone_required", "the order has no valid customer phone")
 	}
-	prov, err := s.d.Integr.Courier(name, cfg.Credentials.Provider(name))
+	if unknown && !contains(cfg.EnabledCouriers, name) { // never asked, nor resolved (its credentials may be gone)
+		if err := s.noteUnknownBooking(ctx, tenantID, *existing, "lookup", fmt.Sprintf("%s is no longer enabled, so Owletly does not ask it: "+
+			"check the %s panel for %s, cancel the parcel there if it exists, then cancel the shipment here", name, name, existing.MerchantRef)); err != nil {
+			return Shipment{}, err
+		}
+		return s.getShipment(ctx, tenantID, existing.ID)
+	}
+	prov, err := s.courierFor(tenantID, cfg, name)
 	if err != nil {
 		return Shipment{}, err
 	}
@@ -214,28 +235,45 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 		note = o.Notes
 	}
 	ref := merchantRef(o, attempt)
-	parcel, err := prov.CreateParcel(ctx, courier.ParcelRequest{MerchantRef: ref, RecipientName: o.Customer.Name, RecipientPhone: phone,
+	req := courier.ParcelRequest{MerchantRef: ref, RecipientName: o.Customer.Name, RecipientPhone: phone,
 		Address: o.ShippingAddress.String(), Area: o.ShippingAddress.Area, District: o.ShippingAddress.District, CODAmountMinor: cod,
-		Currency: o.Currency, WeightGrams: weight, ItemDescription: strings.Join(desc, ", "), ItemQuantity: max(len(o.Lines), 1), Note: note})
-	if err != nil {
-		inc(s.met.parcels, "booking_failed")
-		return Shipment{}, err
-	}
-	now := s.now()
+		Currency: o.Currency, WeightGrams: weight, ItemDescription: strings.Join(desc, ", "), ItemQuantity: max(len(o.Lines), 1), Note: note}
 	cur := o.Currency
 	if cur == "" {
 		cur = "BDT"
 	}
+	var parcel courier.Parcel
+	if unknown {
+		req.MerchantRef = existing.MerchantRef
+		if parcel, cod, err = s.settleBooking(ctx, tenantID, prov, req, *existing); err != nil {
+			return Shipment{}, err
+		} else if parcel.TrackingID == "" { // still unknown: an operator settles it (settleBooking noted why)
+			return s.getShipment(ctx, tenantID, existing.ID)
+		}
+	} else if parcel, err = prov.CreateParcel(ctx, req); err != nil {
+		inc(s.met.parcels, "booking_failed")
+		if courier.BookingUnknown(err) {
+			_, lookup := prov.(courier.ParcelFinder)
+			s.recordUnknownBooking(ctx, tenantID, Shipment{OrderID: o.ID, Attempt: attempt, Courier: name, MerchantRef: ref,
+				CODAmountMinor: cod, Currency: cur, Source: source}, lookup)
+		}
+		return Shipment{}, err
+	}
+	now := s.now()
 	actor := audit.ActorFrom(ctx)
 	var bookedBy *string
 	if actor.Type != "" {
 		a := actor.String()
 		bookedBy = &a
 	}
-	sh := Shipment{ID: ids.New(), OrderID: o.ID, Attempt: attempt, Courier: name, MerchantRef: ref, Status: ShipBooked,
+	sh := Shipment{ID: ids.New(), OrderID: o.ID, Attempt: attempt, Courier: name, MerchantRef: req.MerchantRef, Status: ShipBooked,
 		CODAmountMinor: cod, DeliveryFeeMinor: parcel.FeeMinor, ReturnFeeMinor: parcel.ReturnFeeMinor, Currency: cur,
 		Events: []ShipmentEvent{{Status: ShipBooked, CourierStatus: orDefault(parcel.Status, courier.StatusPending), At: now, Source: "booking"}},
 		Source: source, BookedBy: bookedBy, BookedAt: now, CreatedAt: now, UpdatedAt: now}
+	if unknown { // the booking it settles: its row, its events, when it was sent
+		sh.ID, sh.Source, sh.BookedBy, sh.BookedAt, sh.CreatedAt = existing.ID, existing.Source, existing.BookedBy, existing.BookedAt, existing.CreatedAt
+		sh.Events = append(existing.Events, sh.Events...)
+	}
 	if parcel.TrackingID != "" {
 		sh.TrackingCode = &parcel.TrackingID
 	}
@@ -244,14 +282,13 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 	}
 	cs := orDefault(parcel.Status, courier.StatusPending)
 	sh.CourierStatus = &cs
+	orphan := false
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if ex, err := s.st.activeShipment(ctx, tx, o.ID); err != nil {
+		write, lost, err := s.claimBooking(ctx, tx, &sh, unknown, parcel.TrackingID)
+		if orphan = lost; err != nil || !write {
 			return err
-		} else if ex != nil {
-			sh = *ex // a concurrent booking won
-			return nil
 		}
-		if err := s.st.insertShipment(ctx, tx, tenantID, sh); err != nil {
+		if err := s.saveBooking(ctx, tx, tenantID, &sh, unknown, now); err != nil {
 			return err
 		}
 		for _, r := range []string{parcel.TrackingID, parcel.ConsignmentID} { // courier-unique ids only (never the merchant ref)
@@ -283,14 +320,25 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "shield.parcel.booked", Resource: "shield.shipment", ResourceID: sh.ID.String(),
 			After: map[string]any{"order_id": o.ID, "courier": name, "tracking": parcel.TrackingID, "cod_amount_minor": cod, "source": source}, At: now})
 	})
-	if err != nil {
-		// the order moved on (e.g. cancelled) between our read and the booking: take the parcel back
+	if err != nil && (!unknown || !s.settlementFollows(ctx, tenantID, existing.ID, o.ID, parcel.TrackingID)) || orphan {
+		// the order moved on between our read and the booking, or the booking this settles was settled or cancelled
+		// meanwhile, or no settlement follows this failed one: take this parcel back (or, where the courier cannot, note it)
 		if _, cerr := prov.CancelParcel(context.WithoutCancel(ctx), parcel.TrackingID); cerr != nil {
-			s.d.Log.Warn("shield: orphan parcel could not be cancelled", "courier", name, "tracking", parcel.TrackingID, "err", cerr)
+			booking := uuid.Nil // a new booking whose write failed has no row
+			if unknown {
+				booking = existing.ID
+			}
+			if cur, ok := s.noteLiveParcel(ctx, tenantID, booking, o.ID, name, parcel, req.MerchantRef, cerr); ok && orphan {
+				sh = cur
+			}
 		}
+	}
+	if err != nil {
 		return Shipment{}, err
 	}
-	inc(s.met.parcels, ShipBooked)
+	if !orphan {
+		inc(s.met.parcels, ShipBooked)
+	}
 	return sh, nil
 }
 
@@ -322,9 +370,9 @@ func (s *service) runBookParcel(ctx context.Context, j jobs.Job) error {
 		return jobs.Permanent(fmt.Errorf("shield: bad book job payload: %v", err))
 	}
 	ctx = sysCtx(ctx)
-	_, err := s.bookParcel(ctx, *j.TenantID, BookInput{OrderID: p.OrderID, Courier: p.Courier}, "auto")
+	_, err := s.bookParcel(ctx, *j.TenantID, BookInput{OrderID: p.OrderID, Courier: p.Courier}, "auto", p.Settles)
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, errSettled):
 		return nil
 	case apperr.HasCode(err, "not_ready_for_dispatch"), apperr.IsNotFound(err), apperr.HasCode(err, errChannelFulfilled.Code):
 		return nil // cancelled or booked by hand meanwhile; or the channel ships it
@@ -386,7 +434,7 @@ func (s *service) runTrackParcel(ctx context.Context, j jobs.Job) error {
 }
 
 func (s *service) trackNow(ctx context.Context, tenantID uuid.UUID, cfg Settings, sh Shipment) (courier.Tracking, error) {
-	prov, err := s.d.Integr.Courier(sh.Courier, cfg.Credentials.Provider(sh.Courier))
+	prov, err := s.courierFor(tenantID, cfg, sh.Courier)
 	if err != nil {
 		return courier.Tracking{}, err
 	}
@@ -614,8 +662,24 @@ func (s *service) courierWebhook(ctx context.Context, tenantID uuid.UUID, provid
 	return s.applyTracking(ctx, tenantID, cfg, sh.ID, tr, "webhook", false)
 }
 
-// cancelShipment cancels a parcel before pickup.
+// cancelShipment cancels a parcel before pickup: at the courier, then here. A booking whose outcome is unknown that
+// a settlement records meanwhile (it gains its tracking code between the read and the lock, BUG-1565) is cancelled
+// again from the start, so its parcel is cancelled at the courier too (a booked row gains its tracking code once), or,
+// where the courier cannot cancel it, left in the attention queue with a note.
 func (s *service) cancelShipment(ctx context.Context, tenantID, shipmentID uuid.UUID, reason string) (Shipment, error) {
+	sh, err := s.cancelShipmentOnce(ctx, tenantID, shipmentID, reason, false)
+	if errors.Is(err, errSettledMeanwhile) {
+		sh, err = s.cancelShipmentOnce(ctx, tenantID, shipmentID, reason, true)
+	}
+	return sh, err
+}
+
+// errSettledMeanwhile is cancelShipmentOnce's answer for a shipment whose tracking code changed after it was read.
+var errSettledMeanwhile = errors.New("shield: the shipment was settled while it was cancelled")
+
+// again is the run that follows a settlement: the parcel it recorded is one nobody saw, so where the courier cannot
+// cancel it (Steadfast and Pathao have no cancel API) the cancelled shipment stays in the attention queue, with a note.
+func (s *service) cancelShipmentOnce(ctx context.Context, tenantID, shipmentID uuid.UUID, reason string, again bool) (Shipment, error) {
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return Shipment{}, err
@@ -630,13 +694,16 @@ func (s *service) cancelShipment(ctx context.Context, tenantID, shipmentID uuid.
 	if sh.Status != ShipBooked {
 		return Shipment{}, apperr.Unprocessable("parcel_not_cancellable", fmt.Sprintf("the parcel is %s; only parcels awaiting pickup can be cancelled", sh.Status))
 	}
+	var live error // the courier could not cancel the parcel a settlement recorded meanwhile
 	if sh.TrackingCode != nil {
-		prov, err := s.d.Integr.Courier(sh.Courier, cfg.Credentials.Provider(sh.Courier))
+		prov, err := s.courierFor(tenantID, cfg, sh.Courier)
 		if err != nil {
 			return Shipment{}, err
 		}
 		if _, err := prov.CancelParcel(ctx, *sh.TrackingCode); err != nil && !isUnsupported(err) {
 			return Shipment{}, err
+		} else if again {
+			live = err
 		}
 	}
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -648,12 +715,23 @@ func (s *service) cancelShipment(ctx context.Context, tenantID, shipmentID uuid.
 			sh = cur
 			return nil
 		}
+		if cur.TrackingCode != nil && (sh.TrackingCode == nil || *sh.TrackingCode != *cur.TrackingCode) {
+			return errSettledMeanwhile // its parcel was not cancelled at the courier
+		}
+		if bookingUnknown(cur) {
+			cur.NeedsAttention = false // settled: by an operator, or by the order's cancel (no parcel, or one taken back)
+		}
 		now := s.now()
 		from := cur.Status
 		cur.Status, cur.CancelledAt = ShipCancelled, &now
 		cs := courier.StatusCancelled
 		cur.CourierStatus = &cs
 		cur.Events = append(cur.Events, ShipmentEvent{Status: ShipCancelled, CourierStatus: cs, At: now, Note: reason, Source: "manual"})
+		if live != nil {
+			if err := s.leaveLiveParcel(ctx, tx, &cur, *sh.TrackingCode, orDefault(deref(sh.CourierStatus), courier.StatusPending), live, now); err != nil {
+				return err
+			}
+		}
 		if err := s.st.updateShipment(ctx, tx, &cur, now); err != nil {
 			return err
 		}
@@ -673,99 +751,18 @@ func (s *service) cancelShipment(ctx context.Context, tenantID, shipmentID uuid.
 	return sh, err
 }
 
+// courierUnresolvedForTest makes courierFor fail for the tenant it holds (key uuid.UUID, value the courier's name), as
+// a live adapter does whose credentials were removed: the simulators need none. Production never sets it.
+var courierUnresolvedForTest sync.Map
+
+// courierFor resolves a tenant's courier adapter with its credentials.
+func (s *service) courierFor(tenantID uuid.UUID, cfg Settings, name string) (courier.Provider, error) {
+	if v, ok := courierUnresolvedForTest.Load(tenantID); ok && v == name {
+		return nil, ikit.NotConfigured("courier."+name, "no credentials")
+	}
+	return s.d.Integr.Courier(name, cfg.Credentials.Provider(name))
+}
+
 func isUnsupported(err error) bool {
 	return err != nil && (err == courier.ErrUnsupported || strings.Contains(err.Error(), courier.ErrUnsupported.Error()))
-}
-
-// --- settlements (courier payouts) -----------------------------------------------------------
-
-// SettlementInput records a courier payout: one shield.parcel.settled per delivered parcel.
-type SettlementInput struct {
-	Courier      string             `json:"courier" ts:"! CourierProvider"`
-	SettlementID string             `json:"settlement_id" ts:"!"`
-	SettledAt    *time.Time         `json:"settled_at"`
-	BankRef      string             `json:"bank_ref"`
-	Parcels      []SettlementParcel `json:"parcels" ts:"!"`
-}
-
-// SettlementParcel is one parcel of a payout.
-type SettlementParcel struct {
-	TrackingCode     string `json:"tracking_code" ts:"!"`
-	CODFeeMinor      int64  `json:"cod_fee_minor" ts:"!"`
-	DeliveryFeeMinor *int64 `json:"delivery_fee_minor,omitempty"`
-}
-
-// SettlementResult reports what a payout settled.
-type SettlementResult struct {
-	Settled  int      `json:"settled"`
-	Skipped  []string `json:"skipped"`
-	NetMinor int64    `json:"net_minor"`
-	Currency string   `json:"currency"`
-}
-
-func (s *service) recordSettlement(ctx context.Context, tenantID uuid.UUID, in SettlementInput) (SettlementResult, error) {
-	var fes []apperr.FieldError
-	if !contains(courierProviders, in.Courier) {
-		fes = append(fes, apperr.Field("courier", "invalid", "unknown courier"))
-	}
-	if sid := strings.TrimSpace(in.SettlementID); sid == "" || len(sid) > 80 {
-		fes = append(fes, apperr.Field("settlement_id", "required", "settlement_id (≤ 80 chars) is required"))
-	}
-	if len(in.Parcels) == 0 || len(in.Parcels) > 500 {
-		fes = append(fes, apperr.Field("parcels", "invalid", "1–500 parcels"))
-	}
-	for i, p := range in.Parcels {
-		if p.CODFeeMinor < 0 || (p.DeliveryFeeMinor != nil && *p.DeliveryFeeMinor < 0) || strings.TrimSpace(p.TrackingCode) == "" {
-			fes = append(fes, apperr.Field(fmt.Sprintf("parcels[%d]", i), "invalid", "tracking_code required, fees ≥ 0"))
-		}
-	}
-	if len(fes) > 0 {
-		return SettlementResult{}, apperr.Invalid("invalid settlement", fes...)
-	}
-	at := s.now()
-	if in.SettledAt != nil {
-		at = in.SettledAt.UTC()
-	}
-	res := SettlementResult{Skipped: []string{}, Currency: "BDT"}
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		for _, p := range in.Parcels {
-			sh, err := s.st.shipmentByTracking(ctx, tx, in.Courier, strings.TrimSpace(p.TrackingCode))
-			if err != nil {
-				if apperr.IsNotFound(err) {
-					res.Skipped = append(res.Skipped, p.TrackingCode+": unknown parcel")
-					continue
-				}
-				return err
-			}
-			if sh.Status != ShipDelivered || sh.SettlementID != nil {
-				res.Skipped = append(res.Skipped, fmt.Sprintf("%s: %s%s", p.TrackingCode, sh.Status, map[bool]string{true: ", already settled"}[sh.SettlementID != nil]))
-				continue
-			}
-			fee := p.CODFeeMinor
-			if p.DeliveryFeeMinor != nil {
-				sh.DeliveryFeeMinor = *p.DeliveryFeeMinor
-			}
-			collected := sh.CODAmountMinor
-			if sh.CODCollectedMinor != nil {
-				collected = *sh.CODCollectedMinor
-			}
-			net := collected - sh.DeliveryFeeMinor - fee
-			sid := strings.TrimSpace(in.SettlementID)
-			sh.SettlementID, sh.SettledAt, sh.CODFeeMinor = &sid, &at, &fee
-			if err := s.st.updateShipment(ctx, tx, &sh, s.now()); err != nil {
-				return err
-			}
-			if err := s.publish(ctx, tx, tenantID, EvParcelSettled, sh.OrderID.String(), parcelSettledEvent{SettlementID: sid, ParcelID: sh.ID,
-				OrderID: sh.OrderID, Courier: sh.Courier, TrackingID: p.TrackingCode, Currency: sh.Currency, CODAmountMinor: collected,
-				DeliveryFeeMinor: sh.DeliveryFeeMinor, CODFeeMinor: fee, NetMinor: net, SettledAt: at, BankRef: in.BankRef}); err != nil {
-				return err
-			}
-			res.Settled++
-			res.NetMinor += net
-			res.Currency = sh.Currency
-		}
-		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "shield.settlement.recorded", Resource: "shield.settlement", ResourceID: in.SettlementID,
-			After: map[string]any{"courier": in.Courier, "settled": res.Settled, "net_minor": res.NetMinor, "skipped": len(res.Skipped)}})
-	})
-	return res, err
 }

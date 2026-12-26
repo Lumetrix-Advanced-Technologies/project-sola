@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 func TestCardDetection(t *testing.T) {
@@ -92,7 +93,11 @@ func TestReturnTokens(t *testing.T) {
 	}
 	b := []byte(tok)
 	b[20] ^= 1
-	for _, bad := range []string{string(b), tok[:65], tok + "A", "", strings.Repeat("A", 66)} {
+	alias, ok := tamper.Alias(tok) // decodes to the same bytes, but a token has one spelling (BUG-1554)
+	if !ok {
+		t.Fatal("a 66-character token has padding bits")
+	}
+	for _, bad := range []string{alias, string(b), tok[:65], tok + "A", "", strings.Repeat("A", 66)} {
 		if _, _, err := s.parse(bad); !apperr.IsNotFound(err) {
 			t.Fatalf("accepted %q", bad)
 		}

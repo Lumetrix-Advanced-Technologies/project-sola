@@ -361,11 +361,11 @@ func scanShipment(row pgx.Row) (Shipment, error) {
 func (store) insertShipment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, s Shipment) error {
 	_, err := tx.Exec(ctx, `INSERT INTO shield.shipments (id, tenant_id, order_id, attempt, courier, merchant_ref, consignment_id,
 		tracking_code, status, courier_status, cod_amount_minor, delivery_fee_minor, return_fee_minor, cod_collected_minor, currency,
-		events, source, booked_by, booked_at, picked_up_at, delivered_at, returned_at, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23)`,
+		events, source, booked_by, booked_at, picked_up_at, delivered_at, returned_at, created_at, updated_at, needs_attention)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23,$24)`,
 		s.ID, tenantID, s.OrderID, s.Attempt, s.Courier, s.MerchantRef, s.ConsignmentID, s.TrackingCode, s.Status, s.CourierStatus,
 		s.CODAmountMinor, s.DeliveryFeeMinor, s.ReturnFeeMinor, s.CODCollectedMinor, s.Currency, jsonb(s.Events), s.Source, s.BookedBy,
-		s.BookedAt, s.PickedUpAt, s.DeliveredAt, s.ReturnedAt, s.CreatedAt)
+		s.BookedAt, s.PickedUpAt, s.DeliveredAt, s.ReturnedAt, s.CreatedAt, s.NeedsAttention)
 	return err
 }
 

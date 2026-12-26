@@ -103,3 +103,27 @@
 > GET https://api.sms.net.bd/report/request/1234567/?api_key=alpha-key
 <   transport error: connection reset by peer
 ! alphasms: Get "https://api.sms.net.bd/report/request/1234567/?api_key=REDACTED": connection reset by peer
+
+## POST answer cut off part way
+> POST https://api.sms.net.bd/sendsms
+>   Content-Type: application/x-www-form-urlencoded
+>   [137 bytes, length 137] api_key=alpha-key&msg=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&sender_id=OWLETLY&to=8801712345678
+< 200 {"error":417,"msg":"Insufficient balance"} …(the connection drops)
+= {"Provider":"alphasms","ProviderRef":"","Status":"accepted","Segments":1,"Note":"the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"}
+
+## POST answered with an empty body
+> POST https://api.sms.net.bd/sendsms
+>   Content-Type: application/x-www-form-urlencoded
+>   [137 bytes, length 137] api_key=alpha-key&msg=%E0%A6%86%E0%A6%AA%E0%A6%A8%E0%A6%BE%E0%A6%B0+%E0%A6%95%E0%A7%8B%E0%A6%A1+123456&sender_id=OWLETLY&to=8801712345678
+< 200 
+= {"Provider":"alphasms","ProviderRef":"","Status":"accepted","Segments":1,"Note":"the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"}
+
+## GET answer cut off part way
+> GET https://api.sms.net.bd/report/request/1234567/?api_key=alpha-key
+< 200 {"error":0,"msg":"Success","data":{"request_status":"Complete","recipients":[{"status":"Delivered"}]}} …(the connection drops)
+! alphasms: the answer was cut off: unexpected EOF
+
+## GET answered with an empty body
+> GET https://api.sms.net.bd/report/request/1234567/?api_key=alpha-key
+< 200 
+! alphasms: the answer was empty

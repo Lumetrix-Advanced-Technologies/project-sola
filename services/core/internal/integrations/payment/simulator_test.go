@@ -121,6 +121,15 @@ func TestSimulatorPaymentApprove(t *testing.T) {
 	if _, err := ParseSimToken(testSecret, tamper.Symbol(tok)); !apperr.IsNotFound(err) {
 		t.Fatal("tampered token accepted")
 	}
+	aliases := tamper.Aliases(tok) // the same bytes spelled otherwise: a token has one spelling (BUG-1554)
+	if len(aliases) == 0 {
+		t.Fatalf("no alias of %q", tok)
+	}
+	for _, alias := range aliases {
+		if _, err := ParseSimToken(testSecret, alias); !apperr.IsNotFound(err) {
+			t.Fatalf("alias %q accepted: %v", alias, err)
+		}
+	}
 	view, err := s.Session(tok)
 	if err != nil || !view.Test || view.Status != StatusRequiresAction || view.Amount.Minor != 125000 || view.RedirectURL != "" || view.Description != "Order order-1" {
 		t.Fatalf("session %+v %v", view, err)

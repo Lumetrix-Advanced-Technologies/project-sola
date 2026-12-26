@@ -125,6 +125,18 @@ type Provider interface {
 	ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate, error)
 }
 
+// ParcelFinder is implemented by couriers that can find a booking by its merchant ref: what settles a booking whose
+// answer was lost (BookingUnknown, BUG-1565). FindParcel answers the parcel booked under req's MerchantRef (the
+// simulator, shared by every tenant, also matches the recipient phone), or ErrNoParcel when the courier has none. A
+// courier whose lookup does not give the tracking id (Steadfast answers the status alone) answers TrackingID "".
+// Pathao and RedX offer no lookup by merchant ref: their unknown bookings are settled by an operator.
+type ParcelFinder interface {
+	FindParcel(ctx context.Context, req ParcelRequest) (Parcel, error)
+}
+
+// ErrNoParcel is FindParcel's answer when the courier has no parcel under the merchant ref.
+var ErrNoParcel = errors.New("courier: no parcel under this merchant ref")
+
 // Factory builds an adapter.
 type Factory = ikit.Factory[Provider]
 

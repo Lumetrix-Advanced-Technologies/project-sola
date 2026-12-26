@@ -2,10 +2,12 @@ package payments_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -83,5 +85,40 @@ func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
 	}
 	if _, status, ref := refundRow(); status != "succeeded" || ref != "59bd63fea5455" {
 		t.Fatalf("refund row %s %s", status, ref)
+	}
+}
+
+// BUG-1567: SSLCommerz initiated the refund but its 200 answer could not be read (the connection dropped before the
+// length it announced, even with the whole object read; or an empty body). The refund may be made and a retry would
+// answer without the reference the status query needs, so it is handed to the merchant at once, as bKash's is
+// (provider_outcome_unknown): never recorded as made or failed, never sent again.
+func TestSSLCommerzRefundWhoseAnswerCannotBeReadIsNeverSentAgain(t *testing.T) {
+	for _, lost := range []string{"cut", "empty"} {
+		t.Run(lost, func(t *testing.T) {
+			h, fake, bd, a := capturedSSL(t)
+			fake.mu.Lock()
+			fake.unreadable = lost
+			fake.mu.Unlock()
+			r, err := h.port.Refund(h.ctx, bd, a.ID, money.New(50000, "BDT"), "size exchange")
+			if err != nil || r.Status != contracts.PaymentRefundPending || r.Origin != contracts.PaymentRefundOriginManual {
+				t.Fatalf("a refund whose answer cannot be read must wait for the merchant: %+v %v", r, err)
+			}
+			if n := h.count(t, bd, `SELECT count(*) FROM platform.audit_log WHERE tenant_id = $1 AND action = 'payments.refund.manual_required'
+				AND after->>'reason' = $2`, bd, payment.RefundOutcomeUnknown); n != 1 {
+				t.Fatalf("handing the refund to the merchant audited %d times", n)
+			}
+			for range 3 {
+				h.env.Clock.Advance(10 * time.Minute)
+				h.env.RunJobs(t, payments.JobReconcile)
+				h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "sslcommerz"})
+			}
+			fake.mu.Lock()
+			initiations := fake.initiations
+			fake.mu.Unlock()
+			if initiations != 1 {
+				t.Fatalf("the refund was sent to SSLCommerz %d times", initiations)
+			}
+			nothingRefunded(t, h, bd, a.ID)
+		})
 	}
 }

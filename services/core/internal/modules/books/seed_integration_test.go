@@ -2,6 +2,7 @@ package books
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -111,5 +112,36 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 	// the opening balance entry exists exactly once on the fiscal-year start
 	if n := e.count(t, `SELECT count(*) FROM books.journal_entries WHERE source_ref = 'seed:opening-balance' AND entry_date = '2026-07-01'`); n != 1 {
 		t.Fatalf("opening balance entries = %d", n)
+	}
+}
+
+// BUG-1557: the seeder's quiet provision writes its audit row exactly when it wrote something. A pass that changes
+// nothing writes none (BUG-1537); one that only opens a new fiscal year's periods, a year later, writes one.
+func TestQuietProvisionAuditsWhatItWrote(t *testing.T) {
+	e := newTestEnv(t)
+	audits := func() int {
+		return e.count(t, `SELECT count(*) FROM platform.audit_log WHERE action = 'books.chart.provisioned'`)
+	}
+	periods := func() int { return e.count(t, `SELECT count(*) FROM books.fiscal_periods`) }
+	_, err := e.s.provisionBooks(e.ctx, e.Tenant, "", true)
+	must.NoErr(t, err)
+	if audits() != 1 || periods() != 12 {
+		t.Fatalf("first provision: %d audit rows, %d periods", audits(), periods())
+	}
+	_, err = e.s.provisionBooks(e.ctx, e.Tenant, "", true)
+	must.NoErr(t, err)
+	if audits() != 1 || periods() != 12 {
+		t.Fatalf("a pass that changed nothing: %d audit rows, %d periods", audits(), periods())
+	}
+	e.Clock.Advance(366 * 24 * time.Hour) // the next fiscal year: its twelve periods are new
+	_, err = e.s.provisionBooks(e.ctx, e.Tenant, "", true)
+	must.NoErr(t, err)
+	if audits() != 2 || periods() != 24 {
+		t.Fatalf("a pass that opened a new fiscal year: %d audit rows, %d periods", audits(), periods())
+	}
+	_, err = e.s.provisionBooks(e.ctx, e.Tenant, "", true)
+	must.NoErr(t, err)
+	if audits() != 2 {
+		t.Fatalf("a second pass in the new year: %d audit rows", audits())
 	}
 }

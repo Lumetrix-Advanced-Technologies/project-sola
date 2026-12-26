@@ -119,7 +119,7 @@ func pathaoStatus(st string) string {
 func (p *pathao) CreateParcel(ctx context.Context, req ParcelRequest) (Parcel, error) {
 	hdr, err := p.auth(ctx)
 	if err != nil {
-		return Parcel{}, err
+		return Parcel{}, notReached(err) // the token grant never books
 	}
 	weight := float64(max(req.WeightGrams, 500)) / 1000
 	in := map[string]any{"store_id": p.cfg.Credentials["store_id"], "merchant_order_id": req.MerchantRef, "recipient_name": req.RecipientName,

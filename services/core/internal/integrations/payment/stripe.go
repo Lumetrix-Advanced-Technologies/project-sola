@@ -143,6 +143,11 @@ func (s *stripeProvider) call(ctx context.Context, method, path string, form url
 	if out == nil {
 		return nil
 	}
+	// a 2xx whose answer did not arrive whole (cut off, empty) is an outage, even when what arrived decodes: every
+	// call that moves money carries an idempotency key, so the retry Stripe answers from its key is safe (BUG-1567)
+	if err := resp.Unreadable(); err != nil {
+		return ikit.Unavailable("stripe", err)
+	}
 	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable("stripe", fmt.Errorf("unexpected response: %w", err))
 	}

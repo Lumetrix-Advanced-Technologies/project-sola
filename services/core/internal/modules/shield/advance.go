@@ -2,6 +2,7 @@ package shield
 
 import (
 	"context"
+	"crypto/hmac"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -131,10 +132,11 @@ func (s *service) signAdvanceToken(tok advanceToken) string {
 
 // verifyAdvanceSig checks an advance token's signature with the current OWLETLY_LINK_SECRET, then each
 // OWLETLY_LINK_SECRET_PREVIOUS: the pay and return links of an advance outlive a rotation while the old secret is
-// listed (BUG-1001). Tokens are always signed with the current secret.
+// listed (BUG-1001). Tokens are always signed with the current secret. The signature is compared as the lower-case hex
+// SignHex writes, not decoded: a token has one spelling (an upper-case or "sha256="-prefixed alias is a 404, BUG-1554).
 func verifyAdvanceSig(secrets []string, payload, sig string) bool {
 	for _, secret := range secrets {
-		if secret != "" && ikit.VerifyHex(secret, []byte("shield-advance:"+payload), sig) {
+		if secret != "" && hmac.Equal([]byte(sig), []byte(ikit.SignHex(secret, []byte("shield-advance:"+payload)))) {
 			return true
 		}
 	}
@@ -151,7 +153,7 @@ func (s *service) parseAdvanceToken(raw string) (advanceToken, error) {
 	if !ok || !verifyAdvanceSig(s.d.Config.LinkSecrets(), payload, sig) {
 		return tok, apperr.NotFound("payment link", nil)
 	}
-	b, err := base64.RawURLEncoding.DecodeString(payload)
+	b, err := base64.RawURLEncoding.Strict().DecodeString(payload)
 	if err != nil || json.Unmarshal(b, &tok) != nil || tok.TenantID == uuid.Nil || tok.AdvanceID == uuid.Nil {
 		return tok, apperr.NotFound("payment link", nil)
 	}

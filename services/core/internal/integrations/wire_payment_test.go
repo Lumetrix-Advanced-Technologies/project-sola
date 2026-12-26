@@ -119,6 +119,16 @@ func TestWirePayment(t *testing.T) {
 		}
 		w.broken("GET", "/v1/payment_intents/pi_1")
 		w.do("Retrieve transport error", func() (any, error) { return p.Retrieve(ctx, "pi_1") })
+		// BUG-1567: a 2xx that did not arrive whole is an outage, even when what arrived decodes
+		w.cutOff("GET", "/v1/payment_intents/pi_1", 200, `{"id":"pi_1","status":"succeeded","amount":2500,"currency":"usd"}`)
+		w.do("Retrieve answer cut off part way", func() (any, error) { return p.Retrieve(ctx, "pi_1") })
+		w.once("GET", "/v1/payment_intents/pi_1", 200, ``)
+		w.do("Retrieve answered with an empty body", func() (any, error) { return p.Retrieve(ctx, "pi_1") })
+		w.cutOff("POST", "/v1/refunds", 200, `{"id":"re_2","object":"refund","amount":500,"currency":"usd","status":"succeeded","payment_intent":"pi_1","created":1798200000}`)
+		w.do("Refund answer cut off part way (retried with its idempotency key)", func() (any, error) {
+			return p.Refund(ctx, payment.RefundRequest{PaymentID: "pi_1", Amount: money.New(500, "USD"), Reason: "requested_by_customer",
+				IdempotencyKey: wireKey(t, payment.PurposeOrderPrepayment, "SO-42", "refund-2")})
+		})
 		w.golden("payment-stripe")
 	})
 
@@ -184,6 +194,20 @@ func TestWirePayment(t *testing.T) {
 		w.do("Retrieve unreadable", func() (any, error) { return p.Retrieve(ctx, tran) })
 		w.broken("GET", "/validator/api/merchantTransIDvalidationAPI.php")
 		w.do("Retrieve transport error", func() (any, error) { return p.Retrieve(ctx, tran) })
+		// BUG-1567: a refund whose 2xx answer did not arrive whole may have been initiated: pending, its outcome unknown
+		// (payments hands it to the merchant); a read whose answer did not arrive whole is an outage
+		w.cutOff("GET", "refund_amount=", 200, `{"APIConnect":"DONE","status":"failed","errorReason":"not allowed"}`)
+		w.do("Refund answer cut off part way", func() (any, error) {
+			return p.Refund(ctx, payment.RefundRequest{PaymentID: tran, Amount: money.New(50000, "BDT"),
+				IdempotencyKey: wireKey(t, payment.PurposeOrderPrepayment, "SO-43", "refund-3")})
+		})
+		w.once("GET", "refund_amount=", 200, ``)
+		w.do("Refund answered with an empty body", func() (any, error) {
+			return p.Refund(ctx, payment.RefundRequest{PaymentID: tran, Amount: money.New(50000, "BDT"),
+				IdempotencyKey: wireKey(t, payment.PurposeOrderPrepayment, "SO-43", "refund-4")})
+		})
+		w.cutOff("GET", "tran_id=", 200, `{"APIConnect":"DONE","no_of_trans_found":0,"element":[]}`)
+		w.do("Retrieve answer cut off part way", func() (any, error) { return p.Retrieve(ctx, tran) })
 		w.golden("payment-sslcommerz")
 	})
 }

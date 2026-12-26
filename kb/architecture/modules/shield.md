@@ -77,6 +77,52 @@ stateDiagram-v2
 follows: `dispatched` at booking (`dispatch_on = booking`) or at pickup; `delivered`; `refused` (courier reason
 refused, default) or `returned` (undeliverable).
 
+**A booking whose outcome is unknown** (BUG-1565, `dispatch_unknown.go`): when the courier's answer to a booking is lost
+after the request may have reached it (`courier.BookingUnknown`: a transport error once sent, a 5xx, a 2xx that cannot
+be read; not a refused connection, a 429 or Pathao's token grant), the parcel may be booked. The booking is recorded as
+a shipment that holds the order's place: `booked`, no tracking code, courier status `booking_unknown`, needs attention,
+audit `shield.parcel.booking_unknown`; the order is not moved and nothing is published. It is never booked again under
+another ref. It is settled by the courier's lookup by merchant ref (`courier.ParcelFinder`: the simulator; Steadfast's
+`status_by_invoice`), which a `shield.book_parcel` job runs a minute later (queued only for a courier with a lookup) and
+every booking of the order runs again: the parcel found becomes the shipment's (tracking code, the order dispatched,
+`shield.parcel.booked`, the COD it was booked with), or the order is booked under the same ref, for the COD due now,
+when the courier has none; a booking under the ref that fails is looked up once more (a concurrent settlement may have
+booked the ref first, which Steadfast then refuses, or the courier booked it before its answer was lost). The settling
+write locks the shipment's row, so overlapping settlements (the settle job, the auto-dispatch job's retries, a booking
+by hand) settle it once; one that finds the row settled with another parcel, or cancelled by an operator meanwhile,
+writes nothing and cancels its parcel at the courier. A settlement whose write fails keeps its parcel only while a
+settlement follows (`settlementFollows`): the booking is still unknown and the order is not cancelled, so the next
+settlement finds the parcel again. A cancelled order's booking is settled by nobody (its cancel may have asked the
+courier before the parcel existed), so that parcel is cancelled at the courier, as it is when the row cannot be read.
+**A parcel taken back that the courier will not cancel** (Steadfast and Pathao have no cancel API, or the courier
+refuses) collects its COD unless an operator cancels it in the courier's panel, so it is never only logged
+(`noteLiveParcel`): the booking goes to the `needs_attention` queue with a note naming the parcel and its ref, and the
+audit log records `shield.parcel.not_cancelled` (courier, tracking code, merchant ref, the courier's error). A booking
+still unknown records that parcel as its own (tracking code), so it is no longer unknown and a cancel of it neither
+clears its attention nor misses the parcel; a booking cancelled or settled with another parcel keeps its own and its
+note; a new booking whose write failed has no row, so the audit row is filed under the order (`sales.order`). A parcel
+the lookup finds cancelled at the courier is never recorded as booked: an operator settles the booking. The settle job
+(`bookJob.settles`) settles that booking only: once it is settled or cancelled the job books nothing, and it settles
+with the booking's own courier. A courier the merchant has disabled since is never asked, nor its adapter resolved (its
+credentials may be gone), whether the settle job or a booking by hand settles it; the shipment's events say so.
+`POST /v1/shield/shipments` on an unknown booking answers `201` with the shipment as it now stands: settled (tracking
+code), still unknown (an operator settles it), or `cancelled` when an operator cancelled it while this booking settled it;
+after a `cancelled` answer the order is booked again. A shipment's cancel (`cancelShipment`) that finds, under the row
+lock, a tracking code it did not read (a settlement recorded the parcel meanwhile) starts again, so the parcel is
+cancelled at the courier too; where the courier cannot cancel it, the cancelled shipment keeps its tracking code and
+stays in the attention queue with the same note (the operator never saw that parcel). An ordinary cancel of a Steadfast
+or Pathao parcel the operator saw still cancels it here only (cancel it in the courier's panel). Where the lookup cannot
+tell (Pathao and RedX have none, so their unknown bookings wait for an operator; Steadfast's answers the status but not
+the tracking code; the courier is disabled), an operator settles it, and the shipment's events say why, once: having
+checked the courier's panel (and cancelled a parcel found there), the operator cancels the shipment
+(`POST /v1/shield/shipments/{id}/cancel`, which also takes it out of the `needs_attention` queue), and the order is
+booked again under the next ref. **An order cancelled** while its booking is unknown (`sales.order.cancelled`,
+`closeUnknownBooking`) is closed by the same lookup: no parcel, and the shipment is cancelled; a parcel with its
+tracking id, and it is cancelled at the courier, then the shipment. Otherwise (no lookup, the lookup down, a parcel
+without its tracking id or one the courier will not cancel) the shipment stays booked and in the attention queue, with a
+note saying what the operator cancels (`dispatch_unknown_integration_test.go`). The shipment stats count an unknown
+booking as `booked`: it holds the order's place and its parcel may exist.
+
 **COD amount** (`codDue`, at booking): total − the allocated advance (net of refunds) − the order's other payments.
 It starts from sales' `due` (total − paid) and corrects what sales may not know yet: its `paid` may lag behind the
 advance (never more than total − allocated advance), and an unallocated (late / duplicate / mismatching) advance that
@@ -529,7 +575,7 @@ pass through.
 | `contracts.Links` | consumes (checkout, lazy, optional) | `IssueOrderLink(purpose advance_fee)` in shield's tx; `ResolveLink` on the payment page |
 | `contracts.Payments` | consumes (payments, lazy, optional) | `ListProviders`, `CreatePayment`, `GetAttempt`, `CancelAttempt`, `Refund` for advance fees (§3.1); missing → advance fees go to manual review (health warning) |
 | `contracts.Workspace` | consumes (identity, lazy, optional) | the workspace's country for the country-locked rules (missing → BD, the default pack) |
-| `courier.steadfast` | owns | API key + secret; create / status by tracking code / fraud-check history; no cancel API |
+| `courier.steadfast` | owns | API key + secret; create / status by tracking code / status by invoice (the lookup of a booking whose outcome is unknown) / fraud-check history; no cancel API |
 | `courier.pathao` | owns | OAuth password grant (token cached); create / info / customer success rate; no cancel API |
 | `courier.redx` | owns | access token; area lookup by district, create, info, cancel; no history (`ErrUnsupported`) |
 | `wallet.bkash` | owns (**deprecated** for advance fees: in-flight wallet attempts only; still wrapped by `payment.bkash`) | tokenized checkout v1.2.0-beta: grant (cached), create, execute, status, refund; since 2026-12-18 also v2 (`bkash_v2.go`, credential `api_version`, used only through `payment.bkash`: Auth & Capture, Void, Refund Status; a preview until its sandbox run, BUG-0501, payments.md §16). Shield's hold-until-dispatch advance (legal research A16) is not built |

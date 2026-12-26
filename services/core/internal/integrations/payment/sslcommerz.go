@@ -603,14 +603,22 @@ func (p *sslcommerzProvider) Refund(ctx context.Context, req RefundRequest) (Ref
 		q.Set("refe_id", truncateStr(ref, 50))
 	}
 	var ra sslRefundAnswer
-	if err := p.call(ctx, http.MethodGet, sslQueryPath, q, &ra); err != nil {
+	err = p.call(ctx, http.MethodGet, sslQueryPath, q, &ra)
+	r := Refund{ID: truncateStr(ra.RefundRefID, 50), PaymentID: req.PaymentID, Amount: money.New(req.Amount.Minor, "BDT"),
+		Reason: req.Reason, CreatedAt: p.clk.Now().UTC()}
+	if errors.As(err, new(answerLost)) {
+		// SSLCommerz answered the refund but its answer was lost: it may have initiated it, and a retry answers without
+		// the reference the status query needs. Pending, never sent again: payments hands it to the merchant, as it
+		// does bKash's (BUG-1567)
+		r.ID, r.Status, r.FailureCode = "", RefundPending, RefundOutcomeUnknown
+		return r, nil
+	}
+	if err != nil {
 		return Refund{}, err
 	}
 	if err := apiConnect(ra.APIConnect); err != nil {
 		return Refund{}, err
 	}
-	r := Refund{ID: truncateStr(ra.RefundRefID, 50), PaymentID: req.PaymentID, Amount: money.New(req.Amount.Minor, "BDT"),
-		Reason: req.Reason, CreatedAt: p.clk.Now().UTC()}
 	switch strings.ToLower(strings.TrimSpace(ra.Status)) {
 	case "success", "processing":
 		r.Status = RefundPending

@@ -96,3 +96,19 @@
 >   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
 <   transport error: connection reset by peer
 ! sslwireless: Post "https://smsplus.sslwireless.com/api/v3/send-sms": connection reset by peer
+
+## POST answer cut off part way
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 200 {"status":"FAILED","status_code":4003,"error_message":"Insufficient balance"} …(the connection drops)
+= {"Provider":"sslwireless","ProviderRef":"7000800000000000abcd","Status":"accepted","Segments":1,"Note":"the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"}
+
+## POST answered with an empty body
+> POST https://smsplus.sslwireless.com/api/v3/send-sms
+>   Accept: application/json
+>   Content-Type: application/json
+>   [140 bytes, length 140] {"api_token":"ssl-token","csms_id":"7000800000000000abcd","msisdn":"8801712345678","sid":"OWLETLY","sms":"আপনার কোড 123456"}
+< 200 
+= {"Provider":"sslwireless","ProviderRef":"7000800000000000abcd","Status":"accepted","Segments":1,"Note":"the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"}

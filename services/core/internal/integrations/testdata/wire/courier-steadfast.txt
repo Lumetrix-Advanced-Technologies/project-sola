@@ -120,6 +120,7 @@
 < 500 {"message":"boom"}
 ! steadfast: integration unavailable: HTTP 500
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## GET answered Service Unavailable
 > GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
@@ -129,6 +130,7 @@
 < 503 
 ! steadfast: integration unavailable: HTTP 503
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## GET answered OK
 > GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
@@ -138,6 +140,7 @@
 < 200 not json
 ! steadfast: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## GET transport error
 > GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
@@ -147,6 +150,7 @@
 <   transport error: connection reset by peer
 ! steadfast: integration unavailable: Get "https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A": connection reset by peer
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## POST answered Bad Request
 > POST https://steadfast.wire/<masked>/create_order
@@ -235,6 +239,7 @@
 < 500 {"message":"boom"}
 ! steadfast: integration unavailable: HTTP 500
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## POST answered Service Unavailable
 > POST https://steadfast.wire/<masked>/create_order
@@ -246,6 +251,7 @@
 < 503 
 ! steadfast: integration unavailable: HTTP 503
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## POST answered OK
 > POST https://steadfast.wire/<masked>/create_order
@@ -257,6 +263,7 @@
 < 200 not json
 ! steadfast: integration unavailable: unexpected response: invalid character 'o' in literal null (expecting 'u')
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## POST transport error
 > POST https://steadfast.wire/<masked>/create_order
@@ -268,6 +275,7 @@
 <   transport error: connection reset by peer
 ! steadfast: integration unavailable: Post "https://steadfast.wire/<masked>/create_order": connection reset by peer
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## CreateParcel answer cut off before its body
 > POST https://steadfast.wire/<masked>/create_order
@@ -279,6 +287,7 @@
 < 200  …(the connection drops)
 ! steadfast: integration unavailable: the answer was cut off: unexpected EOF
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## CreateParcel answered with an empty body
 > POST https://steadfast.wire/<masked>/create_order
@@ -290,6 +299,7 @@
 < 200 
 ! steadfast: integration unavailable: the answer was empty
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## Track answer cut off before its body
 > GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
@@ -299,6 +309,7 @@
 < 200  …(the connection drops)
 ! steadfast: integration unavailable: the answer was cut off: unexpected EOF
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## Track answer cut off part way
 > GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
@@ -308,6 +319,41 @@
 < 200 {"status":200,"delivery_st …(the connection drops)
 ! steadfast: integration unavailable: the answer was cut off: unexpected EOF
 !   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
+
+## FindParcel
+> GET https://steadfast.wire/<masked>/status_by_invoice/SO-2026-000042
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200 {"status":200,"delivery_status":"in_review"}
+= {"provider":"steadfast","merchant_ref":"SO-2026-000042","tracking_id":"","consignment_id":"","status":"pending","fee_minor":0,"return_fee_minor":0,"currency":"BDT","created_at":"0001-01-01T00:00:00Z"}
+
+## FindParcel of an invoice never booked
+> GET https://steadfast.wire/<masked>/status_by_invoice/SO-2026-000042
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 404 {"status":404,"message":"Consignment not found"}
+! courier: no parcel under this merchant ref
+
+## FindParcel of an invoice never booked (in the body)
+> GET https://steadfast.wire/<masked>/status_by_invoice/SO-2026-000042
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 200 {"status":404,"message":"Consignment not found"}
+! courier: no parcel under this merchant ref
+
+## FindParcel during an outage
+> GET https://steadfast.wire/<masked>/status_by_invoice/SO-2026-000042
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Secret-Key: sf-secret
+< 500 {"message":"boom"}
+! steadfast: integration unavailable: HTTP 500
+!   unavailable (retryable)
+!   reached the courier: a booking's outcome is unknown
 
 ## ParseStatusWebhook
 = {"tracking_id":"1424107","merchant_ref":"SO-2026-000042","status":"delivered","at":"2026-12-21T10:00:00Z","cod_collected_minor":138050}

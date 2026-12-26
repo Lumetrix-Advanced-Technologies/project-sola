@@ -40,6 +40,7 @@ type fakeOrders struct {
 	transitions []string // "<order>:<to>:<reason>"
 	addresses   map[uuid.UUID]contracts.Address
 	byContact   map[uuid.UUID][]uuid.UUID
+	onAttach    func() // runs once as the next AttachTracking starts: inside the booking's transaction
 }
 
 func newFakeOrders() *fakeOrders {
@@ -95,6 +96,13 @@ func (f *fakeOrders) Transition(_ context.Context, _ uuid.UUID, id uuid.UUID, to
 
 func (f *fakeOrders) AttachTracking(_ context.Context, _ uuid.UUID, id uuid.UUID, c, tracking string) error {
 	f.mu.Lock()
+	hook := f.onAttach
+	f.onAttach = nil
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	if o, ok := f.orders[id]; ok {
 		o.Courier, o.TrackingID = c, tracking
@@ -131,6 +139,14 @@ func (f *fakeOrders) setStatus(id uuid.UUID, st contracts.OrderStatus) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.orders[id].Status = st
+}
+
+// beforeAttach runs hook once as the next AttachTracking starts, inside the booking's transaction (its shipment row
+// locked).
+func (f *fakeOrders) beforeAttach(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onAttach = hook
 }
 
 func (f *fakeOrders) setPaid(id uuid.UUID, paid int64) {

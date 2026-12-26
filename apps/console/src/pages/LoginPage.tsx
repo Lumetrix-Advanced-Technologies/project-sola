@@ -23,7 +23,7 @@ function safeFrom(state: unknown): string {
 
 /**
  * What a sign-in problem means for the person (A-14: the alpha admits only allow-listed testers; two-step login;
- * rate limits). Exported for the tests.
+ * rate limits).
  */
 function signInMessage(err: unknown): ReactNode {
   if (!(err instanceof ProblemError)) return err ? describeError(err) : null

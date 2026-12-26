@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/patihash/owletly/core/internal/platform/testkit/must"
+	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
 // The tests of checkout's and try's token.go (and play's link token tests) before the scheme moved here (compaction
@@ -261,11 +262,12 @@ func TestTokenRejectsMalformed(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrBad", name, err)
 		}
 	}
-	// non-canonical base64 (the two padding bits of the last character set) decodes to the same bytes and must
-	// not be accepted as an alias of a valid token
-	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-	idx := strings.IndexByte(alphabet, tok[len(tok)-1])
-	alias := tok[:len(tok)-1] + string(alphabet[idx^1])
+	// non-canonical base64 (a padding bit of the last character set) decodes to the same bytes and must not be
+	// accepted as an alias of a valid token
+	alias, ok := tamper.Alias(tok)
+	if !ok {
+		t.Fatalf("no alias of %q", tok)
+	}
 	if _, err := s.Verify(alias, t0); err != ErrBad {
 		t.Errorf("a non-canonical alias of the token verified: %v", err)
 	}

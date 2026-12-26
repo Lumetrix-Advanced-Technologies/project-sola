@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
+	"github.com/patihash/owletly/core/internal/integrations/courier"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
@@ -189,6 +190,9 @@ func (w *wire) error(err error) {
 	}
 	if errors.Is(err, ikit.ErrUnavailable) {
 		fmt.Fprintf(&w.log, "!   unavailable (retryable)\n")
+	}
+	if courier.BookingUnknown(err) { // a booking it ends may have been made (BUG-1565)
+		fmt.Fprintf(&w.log, "!   reached the courier: a booking's outcome is unknown\n")
 	}
 	if d, ok := commerce.RetryAfterOf(err); ok {
 		fmt.Fprintf(&w.log, "!   rate limited, retry after %s\n", d)

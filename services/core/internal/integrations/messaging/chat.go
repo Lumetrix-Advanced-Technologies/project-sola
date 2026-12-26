@@ -48,6 +48,15 @@ func (t *telegram) Post(ctx context.Context, text string) error {
 	_, err := doOK(ctx, t.http, "telegram", ikit.Request{Method: http.MethodPost, URL: t.base + "/bot" + t.token + "/sendMessage",
 		JSON: map[string]any{"chat_id": t.chat, "text": clip(text, 4000), "disable_web_page_preview": true}},
 		func(error) error { return errors.New("telegram: request failed") })
+	return postErr(err)
+}
+
+// postErr is a chat post's outcome: a 2xx whose answer was lost posted the message (posting it again would post it
+// twice, BUG-1566).
+func postErr(err error) error {
+	if isAnswerLost(err) {
+		return nil
+	}
 	return err
 }
 
@@ -63,5 +72,5 @@ func (s *slack) Post(ctx context.Context, text string) error {
 	esc := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(clip(text, 3500))
 	_, err := doOK(ctx, s.http, "slack", ikit.Request{Method: http.MethodPost, URL: s.url, JSON: map[string]string{"text": esc}},
 		func(error) error { return errors.New("slack: request failed") }) // the webhook URL is the secret
-	return err
+	return postErr(err)
 }

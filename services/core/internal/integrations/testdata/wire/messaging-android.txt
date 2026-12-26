@@ -93,3 +93,19 @@
 >   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
 <   transport error: connection reset by peer
 ! android: Post "http://10.66.0.2:8080/messages": connection reset by peer (is the phone online and the tunnel up?)
+
+## POST answer cut off part way
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 202 {"id":"0193f4a0-1111-7000-8000-00000000abcd","state":"Failed"} …(the connection drops)
+= {"Provider":"android","ProviderRef":"0193f4a0-1111-7000-8000-00000000abcd","Status":"accepted","Segments":1,"Note":"the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"}
+
+## POST answered with an empty body
+> POST http://10.66.0.2:8080/messages
+>   Authorization: Basic c21zOmd3LXBhc3M=
+>   Content-Type: application/json
+>   [188 bytes, length 188] {"id":"0193f4a0-1111-7000-8000-00000000abcd","phoneNumbers":["+8801712345678"],"simNumber":2,"textMessage":{"text":"আপনার কোড 123456"},"ttl":3600,"withDeliveryReport":true}
+< 202 
+= {"Provider":"android","ProviderRef":"0193f4a0-1111-7000-8000-00000000abcd","Status":"accepted","Segments":1,"Note":"the SMS route took the message but its answer was lost: not sent again (a delivery receipt, where the route sends one, tells whether it arrived)"}

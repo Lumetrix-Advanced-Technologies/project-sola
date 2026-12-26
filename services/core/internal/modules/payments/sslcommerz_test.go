@@ -240,6 +240,9 @@ type fakeSSLCommerz struct {
 	// answered with HTTP 502 (the answer is lost on the way back). Added by the review 2026-12-03.
 	byTrans     map[string]string
 	loseReplies int
+	// unreadable: the next initiation is recorded and answered 200 with an answer that cannot be read: "cut" (the
+	// whole answer, then the connection drops before the length it announced) or "empty" (BUG-1567)
+	unreadable  string
 	initiations int // refund initiation calls (bank_tran_id + refund_trans_id)
 	// multiCard records the multi_card_name of every session created (the channels the hosted page is limited to;
 	// "" = every channel of the store), so a test can see what the channels setting resolved to.
@@ -293,6 +296,17 @@ func (f *fakeSSLCommerz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out = map[string]any{"APIConnect": "DONE", "status": "success", "refund_ref_id": ref, "bank_tran_id": r.Form.Get("bank_tran_id")}
+		lost := f.unreadable
+		f.unreadable = ""
+		switch lost {
+		case "cut":
+			b, _ := json.Marshal(out)
+			cutOff(w, string(b))
+			return
+		case "empty":
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 	case r.Form.Get("refund_ref_id") != "":
 		out = map[string]any{"APIConnect": "DONE", "status": f.refunds[r.Form.Get("refund_ref_id")], "refund_ref_id": r.Form.Get("refund_ref_id")}
 	default:
