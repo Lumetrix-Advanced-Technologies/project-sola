@@ -200,7 +200,7 @@
 >   X-App-Key: bk-app
 >   [115 bytes, length 115] {"paymentId":"TR00117B1758111111111","reason":"refund","refundAmount":"50.00","sku":"advance","trxId":"CIK10R1O5X"}
 < 200  …(the connection drops)
-! refund_outcome_unknown: the wallet may have executed this refund but its answer was lost: check the refund in the wallet's merchant panel before refunding again: bkash: integration unavailable: unexpected response: unexpected end of JSON input
+! refund_outcome_unknown: the wallet may have executed this refund but its answer was lost: check the refund in the wallet's merchant panel before refunding again: bkash: integration unavailable: the answer was cut off: unexpected EOF
 !   problem 503 refund_outcome_unknown "the wallet may have executed this refund but its answer was lost: check the refund in the wallet's merchant panel before refunding again" meta null
 
 ## Refunds

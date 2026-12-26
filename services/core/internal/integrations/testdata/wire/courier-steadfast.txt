@@ -277,8 +277,19 @@
 >   Secret-Key: sf-secret
 >   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
 < 200  …(the connection drops)
-! courier_rejected: steadfast: no detail
-!   problem 422 courier_rejected "steadfast: no detail" meta null
+! steadfast: integration unavailable: the answer was cut off: unexpected EOF
+!   unavailable (retryable)
+
+## CreateParcel answered with an empty body
+> POST https://steadfast.wire/<masked>/create_order
+>   Accept: application/json
+>   Api-Key: sf-key
+>   Content-Type: application/json
+>   Secret-Key: sf-secret
+>   [255 bytes, length 255] {"cod_amount":1380.5,"delivery_type":0,"invoice":"SO-2026-000042","item_description":"Panjabi x2","note":"call before delivery","recipient_address":"House 12, Road 5, Dhanmondi","recipient_name":"Rahim Uddin","recipient_phone":"01712345678","total_lot":2}
+< 200 
+! steadfast: integration unavailable: the answer was empty
+!   unavailable (retryable)
 
 ## Track answer cut off before its body
 > GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
@@ -286,7 +297,8 @@
 >   Api-Key: sf-key
 >   Secret-Key: sf-secret
 < 200  …(the connection drops)
-= {"tracking_id":"15BAEB8A","status":"","updated_at":"2026-12-20T09:30:00Z","events":null}
+! steadfast: integration unavailable: the answer was cut off: unexpected EOF
+!   unavailable (retryable)
 
 ## Track answer cut off part way
 > GET https://steadfast.wire/<masked>/status_by_trackingcode/15BAEB8A
@@ -294,7 +306,7 @@
 >   Api-Key: sf-key
 >   Secret-Key: sf-secret
 < 200 {"status":200,"delivery_st …(the connection drops)
-! steadfast: integration unavailable: unexpected response: unexpected end of JSON input
+! steadfast: integration unavailable: the answer was cut off: unexpected EOF
 !   unavailable (retryable)
 
 ## ParseStatusWebhook

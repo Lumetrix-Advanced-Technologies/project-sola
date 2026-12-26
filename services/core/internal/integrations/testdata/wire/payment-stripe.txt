@@ -279,5 +279,5 @@
 >   Stripe-Account: acct_1Wire
 >   Stripe-Version: 2024-06-20
 <   transport error: connection reset by peer
-! stripe: integration unavailable: Get "https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=latest_charge.balance_transaction": connection reset by peer
+! stripe: integration unavailable: Get "https://api.stripe.com/v1/payment_intents/pi_1?expand%5B%5D=REDACTED": connection reset by peer
 !   unavailable (retryable)

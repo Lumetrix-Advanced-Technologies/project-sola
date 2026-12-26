@@ -128,15 +128,17 @@ type httpDoer interface {
 
 func defaultHTTP() *http.Client { return &http.Client{Timeout: 20 * time.Second} }
 
-// do builds r, sends it through client and reads at most 64 KiB of the answer. A transport error is failed(err), or
-// with failed nil the client's error after provider's name.
+// do builds r, sends it through client and reads at most 64 KiB of the answer. A request that cannot be built or sent
+// is failed(err), or with failed nil the error after provider's name, its URL's query masked (Alpha SMS's poll carries
+// api_key there; a chat forwarder, whose URL is the secret, passes a failed that drops it).
 func do(ctx context.Context, client httpDoer, provider string, r ikit.Request, failed func(error) error) (int, []byte, error) {
 	req, err := ikit.NewRequest(ctx, r)
-	if err != nil {
-		return 0, nil, err
+	var resp *http.Response
+	if err == nil {
+		resp, err = client.Do(req)
 	}
-	resp, err := client.Do(req)
 	if err != nil {
+		err = ikit.SafeURLError(err)
 		if failed == nil {
 			return 0, nil, fmt.Errorf("%s: %w", provider, err)
 		}

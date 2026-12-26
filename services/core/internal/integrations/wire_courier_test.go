@@ -64,10 +64,12 @@ func TestWireCourier(t *testing.T) {
 		w.do("CustomerHistory unsupported", func() (any, error) { return p.CustomerHistory(ctx, "+8801712345678") })
 		wireStatusErrors(w, "GET", "", func() (any, error) { return p.Track(ctx, "15BAEB8A") })
 		wireStatusErrors(w, "POST", "", func() (any, error) { return p.CreateParcel(ctx, wireParcel) })
-		// A 2xx whose body never arrives reads today as an empty answer (courier.call ignores the read error; reported
-		// in compaction R2): these pin what the adapter does now, so the fix regenerates them on purpose.
+		// A 2xx whose answer cannot be read (cut off, empty) is an outage: Steadfast may have booked the parcel, which an
+		// empty answer read as refused ("no detail"), and a track read as no status (compaction F5).
 		w.cutOff("POST", "", 200, ``)
 		w.do("CreateParcel answer cut off before its body", func() (any, error) { return p.CreateParcel(ctx, wireParcel) })
+		w.once("POST", "", 200, ``)
+		w.do("CreateParcel answered with an empty body", func() (any, error) { return p.CreateParcel(ctx, wireParcel) })
 		w.cutOff("GET", "", 200, ``)
 		w.do("Track answer cut off before its body", func() (any, error) { return p.Track(ctx, "15BAEB8A") })
 		w.cutOff("GET", "", 200, `{"status":200,"delivery_st`)

@@ -71,14 +71,101 @@ func TestDo(t *testing.T) {
 	}
 	req, _ = NewRequest(context.Background(), Request{Method: "GET", URL: "http://127.0.0.1:1/secret?token=t0k"})
 	_, err = Do(nil, req, 1)
-	if err == nil || !strings.Contains(err.Error(), "t0k") {
-		t.Fatalf("the transport error is the client's own: %v", err)
+	var ue *url.Error
+	if !errors.As(err, &ue) || err.Error() != `Get "http://127.0.0.1:1/secret?token=REDACTED": dial tcp 127.0.0.1:1: connect: connection refused` {
+		t.Fatalf("the transport error is the client's, its query masked: %v", err)
 	}
 	if red := RedactURL(err); strings.Contains(red.Error(), "t0k") || !strings.HasPrefix(red.Error(), "Get request failed: ") {
 		t.Fatalf("redacted: %v", red)
 	}
 	if other := errors.New("x"); RedactURL(other) != other {
 		t.Fatal("not a url.Error: unchanged")
+	}
+}
+
+// TestSafeURL (compaction F5): an error that quotes a URL never carries its query values or its userinfo, where a
+// token, a key or a signature may sit; a malformed URL is masked too, and a URL without either is quoted as it is.
+func TestSafeURL(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://api.daraz.com.bd/rest/orders/get?access_token=tok&sign=ABC&limit=50": "https://api.daraz.com.bd/rest/orders/get?access_token=REDACTED&sign=REDACTED&limit=REDACTED",
+		"http://bad host/orders/get?access_token=tok":                                 "http://bad host/orders/get?access_token=REDACTED",
+		"https://api.sms.net.bd/report/request/1/?api_key=k":                          "https://api.sms.net.bd/report/request/1/?api_key=REDACTED",
+		"smtp://user:pa ss@mail.test:587?tls=none":                                    "smtp://REDACTED@mail.test:587?tls=REDACTED",
+		"https://u:p@host.test/a/b@c":                                                 "https://REDACTED@c",
+		"smtp://owletly:pa/ss@mail.test:587":                                          "smtp://REDACTED@mail.test:587",
+		"smtp://owletly:p?ss@mail.test:587?tls=none":                                  "smtp://REDACTED@mail.test:587?tls=REDACTED",
+		"smtp://owletly:p#ss@mail.test:587":                                           "smtp://REDACTED@mail.test:587",
+		"smtp://owletly:p@ss@mail.test":                                               "smtp://REDACTED@mail.test",
+		"https://host.test/cb?tok3n&&x=#frag":                                         "https://host.test/cb?REDACTED&&x=REDACTED#REDACTED",
+		"https://host.test/v1/calls":                                                  "https://host.test/v1/calls",
+		"user:pass@host.test/x?k=v":                                                   "REDACTED@host.test/x?k=REDACTED",
+		"owletly:s3c@host.test/x?next=https://a.test":                                 "REDACTED@host.test/x?next=REDACTED",
+		"smtp://u:a://b@mail.test":                                                    "smtp://REDACTED@mail.test",
+		"owletly:s3cr3t://x@host.test/x":                                              "REDACTED@host.test/x",
+		"":                                                                            "",
+	} {
+		if got := SafeURL(raw); got != want {
+			t.Errorf("SafeURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	_, perr := NewRequest(context.Background(), Request{Method: "GET", URL: "http://bad host/x?access_token=s3cret&sign=5ig"})
+	var ue *url.Error
+	if !errors.As(perr, &ue) || strings.Contains(perr.Error(), "s3cret") || strings.Contains(perr.Error(), "5ig") ||
+		perr.Error() != `parse "http://REDACTED": `+errMalformedURL.Error() {
+		t.Fatalf("a malformed URL's build error: %v", perr)
+	}
+	// R2's review: a password with an unescaped '/', '?' or '#' makes the URL fail to parse, url.Parse quotes it
+	// without the fragment, and the parser's own detail quotes part of the authority (`invalid port ":pa" after
+	// host`); a build error keeps only the scheme, never the user name or any part of the password
+	for _, pw := range []string{"s3c/ret", "s3c?ret", "s3c#ret", "s3c ret", "s3c%zzret"} {
+		raw := "smtp://owl3tly:" + pw + "@mail.test:587"
+		_, perr := url.Parse(raw)
+		_, berr := NewRequest(context.Background(), Request{Method: "GET", URL: "https://owl3tly:" + pw + "@h.test/x"})
+		for _, err := range []error{SafeURLError(perr), berr} {
+			if err == nil || !errors.As(err, &ue) {
+				t.Fatalf("%q: %v", pw, err)
+			}
+			if msg := err.Error(); strings.Contains(msg, "owl3tly") || strings.Contains(msg, "s3c") || strings.Contains(msg, "ret") ||
+				!strings.Contains(msg, `://REDACTED": malformed URL`) {
+				t.Errorf("%q leaks: %s", pw, msg)
+			}
+		}
+	}
+	// R2's second review: a base URL missing its "//" parses (scheme "owl3tly", opaque "s3cret@h.test/x"), and the
+	// transport error that follows quotes it whole unless the mask starts at the beginning
+	nr, err := NewRequest(context.Background(), Request{Method: "GET", URL: "owl3tly:s3cret@h.test/x?k=v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, derr := Do(http.DefaultClient, nr, 1<<10); derr == nil || !errors.As(derr, &ue) ||
+		strings.Contains(derr.Error(), "owl3tly") || strings.Contains(derr.Error(), "s3cret") || derr.Error() != `Get "REDACTED@h.test/x?k=REDACTED": `+errNoAuthority.Error() {
+		t.Fatalf("a URL without '//' leaks: %v", derr)
+	}
+	plain := &url.Error{Op: "Post", URL: "https://host.test/v1/calls", Err: errors.New("reset")}
+	if SafeURLError(plain) != error(plain) || SafeURLError(nil) != nil {
+		t.Fatal("an error with nothing to mask is returned as it is")
+	}
+	if other := errors.New("x"); SafeURLError(other) != other {
+		t.Fatal("not a url.Error: unchanged")
+	}
+	// the masked error keeps what callers test: its type, its cause, whether it timed out
+	to := SafeURLError(&url.Error{Op: "Get", URL: "https://h.test/?k=v", Err: context.DeadlineExceeded})
+	if !errors.As(to, &ue) || !ue.Timeout() || !errors.Is(to, context.DeadlineExceeded) {
+		t.Fatalf("masked: %v", to)
+	}
+}
+
+// TestUnreadable (compaction F5): a 2xx answer that must carry a body is unreadable when it was cut off or is empty.
+func TestUnreadable(t *testing.T) {
+	if err := (Response{Status: 200, Body: []byte(`{"statusCode":"00`), ReadErr: io.ErrUnexpectedEOF}).Unreadable(); err == nil ||
+		!errors.Is(err, io.ErrUnexpectedEOF) || err.Error() != "the answer was cut off: unexpected EOF" {
+		t.Fatalf("cut off: %v", err)
+	}
+	if err := (Response{Status: 200}).Unreadable(); err == nil || err.Error() != "the answer was empty" {
+		t.Fatalf("empty: %v", err)
+	}
+	if err := (Response{Status: 200, Body: []byte(`{}`)}).Unreadable(); err != nil {
+		t.Fatalf("read: %v", err)
 	}
 }
 

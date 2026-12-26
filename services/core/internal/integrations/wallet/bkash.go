@@ -175,6 +175,11 @@ func (b *bkash) ExecutePayment(ctx context.Context, paymentID string) (Payment, 
 	}
 	var out bkashPayment
 	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/execute", hdr, map[string]string{"paymentID": paymentID}, &out); err != nil {
+		if maybeSent(err) { // the execute may have run and its answer was lost: the query settles it (as v2's)
+			if p, qerr := b.Verify(ctx, paymentID); qerr == nil && p.Status != StatusInitiated {
+				return p, nil
+			}
+		}
 		return Payment{}, err
 	}
 	if out.PaymentID == "" { // e.g. already executed: the query is authoritative

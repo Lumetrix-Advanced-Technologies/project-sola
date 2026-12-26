@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -23,11 +24,13 @@ import (
 
 // fakeBkashAPI is a bKash tokenized checkout (v1.2.0-beta shapes) that executes refunds and can lose their answers.
 type fakeBkashAPI struct {
-	mu       sync.Mutex
-	status   string // transactionStatus of the payment query
-	lost     string // the next refund's answer: "drop" (executed, connection closed unanswered), "hang" (executed, no answer before the caller gives up), "hold" (executed, answered once release is closed), "429" (throttled, not executed)
-	posts    int    // refund calls received
-	executed int    // refunds executed
+	mu     sync.Mutex
+	status string // transactionStatus of the payment query
+	lost   string // the next refund's answer: "drop" (executed, connection closed unanswered), "hang" (executed, no answer before the caller gives up), "hold" (executed, answered once release is closed), "cut" (executed, a 200 whose body never arrives), "empty" (executed, a 200 with an empty body), "429" (throttled, not executed)
+	// cutExecute: the next execute is made, its 200 answer cut off part way
+	cutExecute bool
+	posts      int // refund calls received
+	executed   int // refunds executed
 	// hold mode: arrived is signalled once bKash executes the refund; its answer waits for release
 	arrived, release chan struct{}
 	// during, when set, runs once while bKash executes the next refund (before it answers)
@@ -52,6 +55,11 @@ func (f *fakeBkashAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"amount": body["amount"], "currency": "BDT", "transactionStatus": "Initiated", "merchantInvoiceNumber": body["merchantInvoiceNumber"],
 			"statusCode": "0000"})
 	case "/tokenized/checkout/payment/status", "/tokenized/checkout/execute":
+		if r.URL.Path == "/tokenized/checkout/execute" && f.cutExecute {
+			f.cutExecute, f.status = false, "Completed" // executed; the answer is lost on the way
+			cutOff(w, `{"paymentID":"`+body["paymentID"]+`","trxID":"TRX7LOST","transactionStatus":"Comp`)
+			return
+		}
 		reply(200, map[string]any{"paymentID": body["paymentID"], "trxID": "TRX7LOST", "transactionStatus": f.status, "amount": "499.00",
 			"currency": "BDT", "payerReference": "01711500001", "statusCode": "0000"})
 	case "/tokenized/checkout/payment/refund":
@@ -66,6 +74,14 @@ func (f *fakeBkashAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if lost == "drop" { // bKash executed the refund; its answer never arrives
 			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
 				_ = conn.Close()
+			}
+			return
+		}
+		if lost == "cut" || lost == "empty" { // bKash executed the refund; its answer cannot be read
+			if lost == "cut" {
+				cutOff(w, "")
+			} else {
+				w.WriteHeader(http.StatusOK)
 			}
 			return
 		}
@@ -93,6 +109,17 @@ func (f *fakeBkashAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(404, map[string]any{})
 	}
+}
+
+// cutOff answers 200 with a Content-Length the body never reaches (body is what arrives), then drops the connection.
+func cutOff(w http.ResponseWriter, body string) {
+	conn, buf, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		return
+	}
+	_, _ = fmt.Fprintf(buf, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body)+64, body)
+	_ = buf.Flush()
+	_ = conn.Close()
 }
 
 func (f *fakeBkashAPI) counts() (posts, executed int) {
@@ -183,6 +210,45 @@ func TestBkashRefundWhoseAnswerWasLostIsNeverSentAgain(t *testing.T) {
 	}
 	if g := h.attempt(t, bd, a.ID); g.AmountRefunded.Minor != 15000 {
 		t.Fatalf("refunded %d", g.AmountRefunded.Minor)
+	}
+}
+
+// Compaction F5 (R2's review): a 2xx refund answer that cannot be read (cut off before its body, or empty) read as an
+// empty answer, so a refund bKash executed was recorded as failed (refund_failed) and the merchant was invited to refund
+// again: the shopper paid twice. Its outcome is unknown now, as for a dropped connection: a pending manual refund the
+// reconcile job never sends again. An execute whose answer was lost is settled by bKash's query, at once.
+func TestBkashRefundWhoseAnswerCannotBeReadIsNeverSentAgain(t *testing.T) {
+	for _, lost := range []string{"cut", "empty"} {
+		t.Run(lost, func(t *testing.T) {
+			h, fake, bd := newBkashLiveHarness(t)
+			a := h.pay(t, bd, 49900, "BDT", "bkash")
+			fake.mu.Lock()
+			fake.cutExecute = true
+			fake.mu.Unlock()
+			testkit.Status(t, h.do(t, "GET", "/hooks/payments/bkash?paymentID=TRLOST01&status=success", "", nil), 200)
+			if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountCaptured.Minor != 49900 {
+				t.Fatalf("an execute whose answer was cut off is settled by the query: %+v", g.Attempt)
+			}
+
+			fake.mu.Lock()
+			fake.lost = lost
+			fake.mu.Unlock()
+			r, err := h.port.Refund(h.ctx, bd, a.ID, money.New(10000, "BDT"), "size exchange")
+			if err != nil || r.Status != contracts.PaymentRefundPending || r.Origin != contracts.PaymentRefundOriginManual {
+				t.Fatalf("a refund whose answer cannot be read must wait for the merchant: %+v %v", r, err)
+			}
+			if n := auditCount(t, h, `SELECT count(*) FROM platform.audit_log WHERE tenant_id = $1 AND action = 'payments.refund.manual_required'
+				AND after->>'reason' = $2`, bd, payment.RefundOutcomeUnknown); n != 1 {
+				t.Fatalf("handing the refund to the merchant audited %d times", n)
+			}
+			sentOnce(t, h, fake, bd) // never recorded as failed, never sent again
+			if row := onlyRefund(t, h, bd, a.ID); row.status != contracts.PaymentRefundPending || row.origin != contracts.PaymentRefundOriginManual {
+				t.Fatalf("the refund %+v", row)
+			}
+			if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 {
+				t.Fatalf("nothing is refunded in Owletly before the merchant confirms: %+v", g.Attempt)
+			}
+		})
 	}
 }
 

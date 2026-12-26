@@ -20,8 +20,8 @@ import (
 // (?token=...); shield's hook handler copies it here so adapters can verify it.
 const HookTokenHeader = "X-Owletly-Hook-Token"
 
-// call performs a JSON request. 5xx / transport errors are ikit.ErrUnavailable (retryable);
-// 4xx are returned as apperr with the provider message (never the credentials).
+// call performs a JSON request. 5xx / transport errors, and a 2xx whose answer cannot be read, are
+// ikit.ErrUnavailable (retryable); 4xx are returned as apperr with the provider message (never the credentials).
 func call(ctx context.Context, client *http.Client, provider, method, url string, hdr map[string]string, in, out any) error {
 	req, err := ikit.NewRequest(ctx, ikit.Request{Method: method, URL: url, JSON: in, Accept: ikit.JSONType, Header: hdr})
 	if err != nil {
@@ -40,8 +40,13 @@ func call(ctx context.Context, client *http.Client, provider, method, url string
 	case resp.Status >= 400:
 		return apperr.Unprocessable("courier_rejected", fmt.Sprintf("%s rejected the request (HTTP %d): %s", provider, resp.Status, providerMessage(resp.Body)))
 	}
-	if out == nil || len(resp.Body) == 0 {
+	if out == nil {
 		return nil
+	}
+	// a 2xx we cannot read (cut off, empty) is an outage, never an empty answer: the courier may have booked the
+	// parcel, which an empty answer reads as refused ("no detail"), and a track as no status (compaction F5)
+	if err := resp.Unreadable(); err != nil {
+		return ikit.Unavailable(provider, err)
 	}
 	if err := json.Unmarshal(resp.Body, out); err != nil {
 		return ikit.Unavailable(provider, fmt.Errorf("unexpected response: %w", err))

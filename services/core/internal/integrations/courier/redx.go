@@ -135,8 +135,8 @@ func (r *redx) Track(ctx context.Context, trackingID string) (Tracking, error) {
 func (r *redx) CancelParcel(ctx context.Context, trackingID string) (Tracking, error) {
 	in := map[string]any{"entity_type": "parcel-tracking-id", "entity_id": trackingID,
 		"update_details": map[string]any{"property_name": "status", "new_value": "cancelled", "reason": "cancelled by merchant"}}
-	var out map[string]any
-	if err := call(ctx, r.cfg.HTTP, "redx", http.MethodPatch, r.base+"/parcels", r.hdr(), in, &out); err != nil {
+	// out is nil: the answer is never read, so an empty 2xx (a 204) stays a cancel, not call's unreadable outage
+	if err := call(ctx, r.cfg.HTTP, "redx", http.MethodPatch, r.base+"/parcels", r.hdr(), in, nil); err != nil {
 		if apperr.From(err).Code == "courier_rejected" {
 			return Tracking{}, apperr.Unprocessable("parcel_not_cancellable", "redx refused to cancel the parcel (probably picked up)")
 		}

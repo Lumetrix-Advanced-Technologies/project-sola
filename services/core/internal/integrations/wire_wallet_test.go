@@ -55,6 +55,14 @@ func TestWireWallet(t *testing.T) {
 		w.on("POST", "/payment/status", 200, `{"statusCode":"0000","paymentID":"TR0011ON1565154754797","trxID":"6H7801QFYM","transactionStatus":"Completed","amount":"120.00","currency":"BDT","merchantInvoiceNumber":"SO-42:advance:1"}`)
 		w.once("POST", "/checkout/execute", 200, `{"statusCode":"2062","statusMessage":"The payment has already been completed"}`)
 		w.do("ExecutePayment already executed (the query answers)", func() (any, error) { return p.ExecutePayment(ctx, "TR0011ON1565154754797") })
+		w.cutOff("POST", "/checkout/execute", 200, ``)
+		w.do("ExecutePayment answer cut off (the query answers)", func() (any, error) { return p.ExecutePayment(ctx, "TR0011ON1565154754797") })
+		w.once("POST", "/checkout/execute", 500, ``)
+		w.do("ExecutePayment unanswered (5xx, the query answers)", func() (any, error) { return p.ExecutePayment(ctx, "TR0011ON1565154754797") })
+		w.broken("POST", "/checkout/execute")
+		w.do("ExecutePayment transport error after sending (the query answers)", func() (any, error) {
+			return p.ExecutePayment(ctx, "TR0011ON1565154754797")
+		})
 		w.do("Verify", func() (any, error) { return p.Verify(ctx, "TR0011ON1565154754797") })
 		w.on("POST", "/payment/refund", 200, `{"statusCode":"0000","originalTrxID":"6H7801QFYM","refundTrxID":"6H7901QFZ0","transactionStatus":"Completed","amount":"50.00","currency":"BDT"}`)
 		w.do("Refund", func() (any, error) {
@@ -78,14 +86,19 @@ func TestWireWallet(t *testing.T) {
 		w.do("Refund transport error after sending", func() (any, error) {
 			return p.Refund(ctx, wallet.RefundRequest{PaymentID: "TR0011ON1565154754797", AmountMinor: 5000})
 		})
-		// A 2xx whose body never arrives reads today as a zero answer (wallet.call ignores the read error; reported in
-		// compaction R2), one cut off part way as a sent outage: pinned as they are, so the fix regenerates them on purpose.
+		// A 2xx whose answer cannot be read (cut off before or part way through its body, or empty) may say bKash executed
+		// the refund: its outcome is unknown, never a failed refund that invites a second one (compaction F5; until F5 the
+		// first and the last read as a failed refund).
 		w.cutOff("POST", "/payment/refund", 200, ``)
 		w.do("Refund answer cut off before its body", func() (any, error) {
 			return p.Refund(ctx, wallet.RefundRequest{PaymentID: "TR0011ON1565154754797", AmountMinor: 5000})
 		})
 		w.cutOff("POST", "/payment/refund", 200, `{"statusCode":"00`)
 		w.do("Refund answer cut off part way", func() (any, error) {
+			return p.Refund(ctx, wallet.RefundRequest{PaymentID: "TR0011ON1565154754797", AmountMinor: 5000})
+		})
+		w.once("POST", "/payment/refund", 200, ``)
+		w.do("Refund answered with an empty body", func() (any, error) {
 			return p.Refund(ctx, wallet.RefundRequest{PaymentID: "TR0011ON1565154754797", AmountMinor: 5000})
 		})
 		wireStatusErrors(w, "POST", "/payment/status", func() (any, error) { return p.Verify(ctx, "TR0011ON1565154754797") })
@@ -137,7 +150,7 @@ func TestWireWallet(t *testing.T) {
 		w.do("Refund transport error after sending", func() (any, error) {
 			return p.Refund(ctx, wallet.RefundRequest{PaymentID: "TR00117B1758111111111", AmountMinor: 5000})
 		})
-		// v2 does not share wallet.call's empty-answer gap: post decodes every 2xx, so an empty one is a sent outage.
+		// as v1's: an answer that cannot be read is a sent outage, the refund's outcome unknown
 		w.cutOff("POST", "/refund/payment/transaction", 200, ``)
 		w.do("Refund answer cut off before its body", func() (any, error) {
 			return p.Refund(ctx, wallet.RefundRequest{PaymentID: "TR00117B1758111111111", AmountMinor: 5000})
@@ -191,8 +204,11 @@ func TestWireWallet(t *testing.T) {
 		w.do("ExecutePayment", func() (any, error) { return p.ExecutePayment(ctx, "MDEy") })
 		w.do("Refund", func() (any, error) { return p.Refund(ctx, wallet.RefundRequest{PaymentID: "MDEy", AmountMinor: 100}) })
 		wireStatusErrors(w, "GET", "/verify/payment/", func() (any, error) { return p.Verify(ctx, "MDEy") })
-		w.cutOff("GET", "/verify/payment/", 200, ``) // wallet.call's empty-answer gap, as for bKash v1 above
+		// an answer that cannot be read is an outage (retried), never a failed payment (compaction F5)
+		w.cutOff("GET", "/verify/payment/", 200, ``)
 		w.do("Verify answer cut off before its body", func() (any, error) { return p.Verify(ctx, "MDEy") })
+		w.once("GET", "/verify/payment/", 200, ``)
+		w.do("Verify answered with an empty body", func() (any, error) { return p.Verify(ctx, "MDEy") })
 		w.do("ParseWebhook (query form)", func() (any, error) {
 			return p.ParseWebhook([]byte(`merchant=683002007104225&order_id=OWL1&payment_ref_id=MDEy&status=Success`), nil)
 		})

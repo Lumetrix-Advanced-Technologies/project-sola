@@ -1,7 +1,8 @@
 # Compaction — the line-of-code reduction without a change in behaviour
 
 > Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline); K6 (the splits, the
-> guards and the result, §10 and §11) 2026-12-26; F4 (the round-1 follow-ups, §12) 2026-12-26 · Decision: D-1695 (the
+> guards and the result, §10 and §11) 2026-12-26; F4 (the round-1 follow-ups, §12) 2026-12-26; F5 (the integration
+> defects R2's review found, §15) 2026-12-27 · Decision: D-1695 (the
 > founder, 2026-12-22), [ADR-0033](../adr/0033-compaction-and-code-budgets.md) · Branch: `feat/compaction`, stacked on
 > `feat/beta-ai` (every beta feature, phases 1-5) · Proof: `services/core/internal/modules/all/apishape_test.go`,
 > `apishape_source_test.go` (with `apishape_follow_test.go` and `apishape_shapes_test.go` since K6),
@@ -899,7 +900,7 @@ for byte:
 
 | Golden files | What they pin | Regenerate |
 |---|---|---|
-| `internal/integrations/testdata/wire/*.txt` (21), written by `wire_test.go` and its scenarios `wire_courier_test.go`, `wire_wallet_test.go` (with the telephony gateway), `wire_meta_test.go`, `wire_payment_test.go`, `wire_messaging_test.go` | each live adapter driven through its operations on a recording transport with scripted answers: every request as the adapter built it (method, URL, every header, the body and its length) and what the operation returned (its value as JSON, or its error with the problem a caller answers, its meta and whether it is retryable or rate-limited); every error class (400 to 503, a transport error, an unreadable answer) on a representative call; for the channel adapters' `FetchMedia` also answers whose connection drops part way (`cutOff`) and bodies at and past the read limits, each on the download the adapter actually makes (WhatsApp's is the lookaside URL its media metadata names, with the Bearer token; Messenger's and Instagram's the attachment's URL); a body over 1 KiB is written as its length and its first 64 bytes; for Steadfast, bKash v1 and v2 and Nagad a 2xx whose body never arrives, as it reads today (§14.2). Steadfast, Pathao, RedX, bKash v1.2.0-beta and v2 (with the token refresh), Nagad, the telephony gateway, Meta ads (insights and the Conversions API), Messenger, Instagram, WhatsApp, closer's onboarding graph, Stripe (with Connect OAuth), SSLCommerz, the four SMS routes and the two chat forwarders | `go test ./internal/integrations -run TestWire -update-wire` |
+| `internal/integrations/testdata/wire/*.txt` (21), written by `wire_test.go` and its scenarios `wire_courier_test.go`, `wire_wallet_test.go` (with the telephony gateway), `wire_meta_test.go`, `wire_payment_test.go`, `wire_messaging_test.go` | each live adapter driven through its operations on a recording transport with scripted answers: every request as the adapter built it (method, URL, every header, the body and its length) and what the operation returned (its value as JSON, or its error with the problem a caller answers, its meta and whether it is retryable or rate-limited); every error class (400 to 503, a transport error, an unreadable answer) on a representative call; for the channel adapters' `FetchMedia` also answers whose connection drops part way (`cutOff`) and bodies at and past the read limits, each on the download the adapter actually makes (WhatsApp's is the lookaside URL its media metadata names, with the Bearer token; Messenger's and Instagram's the attachment's URL); a body over 1 KiB is written as its length and its first 64 bytes; for Steadfast, bKash v1 and v2 and Nagad a 2xx whose body never arrives or is empty, an outcome nobody knows since F5 (§15). Steadfast, Pathao, RedX, bKash v1.2.0-beta and v2 (with the token refresh), Nagad, the telephony gateway, Meta ads (insights and the Conversions API), Messenger, Instagram, WhatsApp, closer's onboarding graph, Stripe (with Connect OAuth), SSLCommerz, the four SMS routes and the two chat forwarders | `go test ./internal/integrations -run TestWire -update-wire` |
 | `internal/integrations/commerce/testdata/wire/*.txt` (61), written by `commerce/wire_record_test.go` | every request the commerce contract tests' fake platforms receive, as received (sorted: some tests send concurrently): the eight platforms, their OAuth and webhook flows. The contract tests assert what the adapters do with the answers | `go test ./internal/integrations/commerce -update-wire` |
 
 Random values are masked (PKCE verifiers, Shopify idempotency keys, WooCommerce webhook secrets, Nagad's RSA-sealed
@@ -914,7 +915,7 @@ never fetches, and the Meta ads campaigns and the onboarding graph's pages read 
 
 | Where | What |
 |---|---|
-| `ikit/http.go` | `Request` (JSON, form or raw body, `Accept`, headers set after the body's content type), `NewRequest`, `BasicAuth` (the HTTP Basic `Authorization` value, as `SetBasicAuth` sets it), `Do` (sends through the Config's client and reads at most a limit; the transport error is the client's own, the read error is `Response.ReadErr`), `RedactURL` (the transport error without the URL that carries a token or a signed query), `Outage` (5xx and 429 → retryable, 401 and 403 → integration_not_configured, where a kind treats them alike) |
+| `ikit/http.go` | `Request` (JSON, form or raw body, `Accept`, headers set after the body's content type), `NewRequest`, `BasicAuth` (the HTTP Basic `Authorization` value, as `SetBasicAuth` sets it), `Do` (sends through the Config's client and reads at most a limit; the transport error is the client's own, the read error is `Response.ReadErr`), `RedactURL` (the transport error without the URL that carries a token or a signed query), since F5 (§15) `SafeURLError` and `SafeURL` (what `NewRequest` and `Do` quote of a URL: its query values and userinfo masked) and `Response.Unreadable` (a 2xx cut off or empty), `Outage` (5xx and 429 → retryable, 401 and 403 → integration_not_configured, where a kind treats them alike) |
 | `ikit.Config` | `BaseOr` (the credential base_url, else the Config's override, else the default: couriers and wallets), `TakaMinor` (a taka amount as a number or a string, in poisha) |
 | `metaapi` | `Endpoint` (a Graph adapter's base and version: override, configured, default, both checked), `Proof` (appsecret_proof) for ads, the channel adapters, closer's onboarding graph and the Meta catalog |
 
@@ -948,11 +949,11 @@ token call said "build token request" and Shopify's "token request". The build e
 `access_token` and `sign` (`TestDarazMalformedBaseDoesNotLeakToken`). `FetchMedia` with no client set uses the kit's
 default client instead of failing, and reads an error answer's body past 64 KiB before cutting it there.
 
-Kept as it was, and reported for its own fix: the couriers' `call` and the wallets' `call` (bKash v1.2.0-beta and
-Nagad; bKash v2's `post` decodes every 2xx and already answers a sent outage) read a 2xx whose body never arrived as an
-empty answer: Steadfast refuses the parcel with "no detail" and tracks an empty status, and a bKash v1 refund or a
-Nagad verify reads as failed although the wallet may have acted. The wire golden files pin it, so the fix changes them
-on purpose.
+Kept as it was, and reported for its own fix (F5, §15): the couriers' `call` and the wallets' `call` (bKash
+v1.2.0-beta and Nagad; bKash v2's `post` decodes every 2xx and already answers a sent outage) read a 2xx whose body
+never arrived as an empty answer: Steadfast refuses the parcel with "no detail" and tracks an empty status, and a bKash
+v1 refund or a Nagad verify reads as failed although the wallet may have acted. The wire golden files pinned it, so the
+fix changed them on purpose.
 
 ### 14.3 The simulator kit
 
@@ -999,3 +1000,44 @@ round, each with its own proof: the payment simulator's lock-and-flush sequences
 form changes which error paths deliver queued webhooks, so each needs its own golden first), the process-wide token
 caches of bKash v1, bKash v2 and Pathao, the brain client's transport (its `http.Client` is built inside `brain.New`,
 so it needs an injectable transport before a wire golden can pin it), and SNS's certificate and confirmation fetches.
+
+## 15. Round 2: the integration defects (F5)
+
+R2's review confirmed three defects in `internal/integrations` that its wire golden files had pinned as they were
+(§14.2). F5 fixed them, re-recorded the golden files to the corrected outcome on purpose, and searched the package for
+any other error or log line that could carry a key, a token or a secret from a URL or a header. No route, code, JSON
+key, setting, event, migration, permission, SDK type or console screen changed: the API-shape snapshots of §3 are as
+they were.
+
+| Defect | The fix | Tests |
+|---|---|---|
+| **S3, money.** The wallets' `call` (bKash v1.2.0-beta, Nagad) and the couriers' `call` read a 2xx whose body did not arrive (cut off before it, `Response.ReadErr`) or was empty as an empty answer: a bKash v1 refund the wallet may have executed read as a failed refund, which invited a second refund; a Nagad verify as a failed payment; a Steadfast booking as refused ("no detail") and a track as no status | `ikit.Response.Unreadable` (the answer was cut off, or empty). On a 2xx that must carry an answer, the wallets' `call` and bKash v2's `post` answer it as a sent outage (`sentErr`, `maybeSent`), so a refund is `refund_outcome_unknown` (the payment kind's pending manual refund `provider_outcome_unknown`: never sent again, settled in the merchant's panel, or by Refund Status on v2) and a verify a retryable outage; a bKash v1 execute whose answer was lost is settled by the payment query at once, as v2's already was. The couriers' `call` answers it as a retryable outage (`ikit.ErrUnavailable`; a booking carries the merchant ref, which makes it idempotent at the courier) on every call that decodes its answer, which reaches beyond the booking and the track: an empty 2xx to a Steadfast or Pathao customer history (once zero deliveries, cached as fresh history) is an outage that shield shows as a degraded provider, an empty Pathao token grant (once `integration_not_configured`, "no access token issued") and an empty RedX area lookup (once `courier_rejected`, "no delivery area") are outages too. A RedX cancel never reads its answer and passes no `out`, so a 204 or an empty 200 is still a cancel | `wallet` `TestAnswerThatCannotBeReadIsNeverAnOutcome` and the cut-off and empty cases of `TestCallTellsWhetherTheRequestMayHaveBeenSent`; `courier` `TestAnswerThatCannotBeReadIsAnOutage` and `TestEmptyAnswerOnlyFailsCallsThatReadIt` (a RedX cancel answered 204 or an empty 200 is a cancel; a Steadfast and a Pathao history answered so are outages); payments `TestBkashRefundWhoseAnswerCannotBeReadIsNeverSentAgain` (live bKash v1 against a fake: the refund is handed to the merchant, sent once, never recorded as failed; the execute is captured by the query); `ikit` `TestUnreadable`; golden scenarios "… cut off before its body", "… cut off part way", "… answered with an empty body", "ExecutePayment answer cut off (the query answers)", "ExecutePayment unanswered (5xx, the query answers)" and "ExecutePayment transport error after sending (the query answers)" in `wallet-bkash`, `wallet-bkash-v2`, `wallet-nagad` and `courier-steadfast` |
+| **S3.** A request that could not be built (a malformed base URL) failed with `http.NewRequest`'s `*url.Error`, whose text is the whole URL: Daraz's carries the seller's `access_token` and `sign`. R2 had already stopped `liveSend` wrapping it; the kit itself still handed it to every other adapter | `ikit.NewRequest` and `ikit.Do` mask the URL a `*url.Error` quotes (`ikit.SafeURLError`, `ikit.SafeURL`: the userinfo, every query value and the fragment become `REDACTED`; the scheme, host, path and the query's keys stay, so the error still names the call). The userinfo runs to the last `@` after the scheme wherever it sits, so a password with an unescaped `/`, `?`, `#` or `@` cannot escape the mask (an `@` in a path or query costs the error the text before it); with no `://` before that `@` (a base URL missing its `//`, `user:pass@host/x`, which `http.NewRequest` accepts) it runs from the start, and the transport's detail, which quotes the user name as the scheme (`unsupported protocol scheme "user"`), becomes a fixed `malformed URL (no "//" after the scheme)`: such a URL is never sent. A URL that does not parse keeps only its scheme and loses the parser's detail: `url.Parse` quotes its input without the fragment, and the detail quotes the authority it choked on (`invalid port ":pa" after host`). A transport error keeps its type, its cause and `Timeout()` | `ikit` `TestSafeURL` (passwords with `/`, `?`, `#`, a space and a bad escape, through `url.Parse` and `NewRequest`; a URL without `//` through `Do`), `TestDo`; `commerce` `TestDarazMalformedBaseDoesNotLeakToken` now also writes each error to a log line and greps it |
+| **S4.** Alpha SMS's status poll takes `api_key` in the query, and its transport error quoted the URL, so notify's "sms status poll failed" warning wrote the key into the logs | messaging's `do` masks its client's error (`SafeURLError`), and a request it cannot build goes through the route's failure text too, so a chat forwarder whose URL is the secret (the Telegram bot token in the path, the Slack webhook) never quotes it | `messaging` `TestAlphaSMSPollErrorNeverCarriesTheAPIKey` (the error and the log line notify writes; SMTP and POP3 URLs that do not parse, with a `/`, `?` or `#` in the password, and ones that parse with the password's leading digits as the port, or with no `//`, through `Validate`; a Telegram and a Slack URL that do not parse); golden `messaging-alphasms` ("GET transport error") |
+
+Found by the search: `messaging.ParseServerURL` quoted an unparsable SMTP or POP3 URL with its password
+(`OWLETLY_SMTP_URL`, `OWLETLY_BOUNCE_URL`; `Validate` refuses the start with it, so it reached the startup log), and now
+quotes neither the URL nor the parser's detail ("not a URL (percent-encode any '/', '?', '#' or '@' in the user name or
+password)"). Its port error quoted the port, and a password that starts with digits before an unescaped `/`, `?` or `#`
+parses (`smtp://owletly:1234567/abc@mail.test` is host `owletly`, port `1234567`): above 65535 the error put the start of
+the password in the startup log, within 1–65535 the URL was silently read as the wrong server. `ParseServerURL` now
+refuses any URL with an `@` that `url.Parse` did not take as the end of the user name and password, and any URL with
+an `@` left in its path, query or fragment (a user name that is an e-mail address with a password holding an unescaped
+`/`, `?` or `#`: `smtp://a@b.test:1234/x@mail.test` parses as user `a`, host `b.test`, port 1234; third review),
+("the user name or password is not where a URL expects it", before anything quotes a part of the URL; an `@` elsewhere,
+in a `ca_file` path, is percent-encoded as `%40`), and its port error quotes nothing ("bad port (want 1-65535)").
+`SafeURL` starts its mask after a `://` only when it follows a scheme at the very start, so a password that itself
+holds `://` is masked too. Such a URL was
+already wrong; it now stops the start in `Validate` instead of pointing the mailer at the user name. Fixed the same way as the kit: SNS's subscription confirmation quoted its `Token` on a transport
+error (`TestSNSSubscriptionURL`), and the brain client returned its URL's build and transport errors unmasked (the brain
+key is a header, but `OWLETLY_BRAIN_URL` is not validated and its fallback logs the error). Already safe, and left so:
+the Graph adapters, Meta ads and the onboarding graph drop the URL (`RedactURL`), SSLCommerz its own way
+(`redactTransport`: `store_passwd`), the commerce transports never quote the request (`liveDo`, `lvHTTP`, the
+WooCommerce refund), the chat forwarders' transport errors, and every token carried in a header (the client never
+quotes a header). One golden line changed beyond the three defects: Stripe's retrieve transport error now reads
+`expand%5B%5D=REDACTED`, since every query value is masked whatever its name (a list of secret names would miss the
+next provider's).
+
+scc's code lines (§4), before and after F5: `internal/integrations` outside the tests 30,995 → 31,085 (+90: the kit's
+masking and `Unreadable`, the v1 execute's query, `ParseServerURL`'s misread userinfo), its tests 18,821 → 19,122;
+payments' tests 6,792 → 6,849. `measure.sh`: `go core` 223,361 → 223,451, `go core tests` 141,228 → 141,586.

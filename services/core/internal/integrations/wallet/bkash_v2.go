@@ -129,9 +129,10 @@ func (e *v2Err) rejected() error {
 }
 
 // post sends one v2 call. Like call (httpjson.go): a transport error before the request left is a plain outage, one
-// after it may have reached bKash is marked sent (sentErr); 5xx are sent outages, 429 a plain one, 401/403 credentials.
-// Unlike call it reads the body of a 4xx too, where v2 puts its error envelope; an error envelope (on any status) is a
-// *v2Err, and code 503 ("System is undergoing maintenance") a plain outage (nothing was processed).
+// after it may have reached bKash is marked sent (sentErr); 5xx and a 2xx whose answer cannot be read (cut off, empty,
+// not JSON) are sent outages, 429 a plain one, 401/403 credentials. Unlike call it reads the body of a 4xx too, where
+// v2 puts its error envelope; an error envelope (on any status) is a *v2Err, and code 503 ("System is undergoing
+// maintenance") a plain outage (nothing was processed).
 func (b *bkashV2) post(ctx context.Context, path string, hdr map[string]string, in, out any) error {
 	resp, err := send(ctx, b.cfg.HTTP, "bkash", ikit.Request{Method: http.MethodPost, URL: b.base + path, JSON: in, Accept: ikit.JSONType, Header: hdr})
 	if err != nil {
@@ -142,6 +143,11 @@ func (b *bkashV2) post(ctx context.Context, path string, hdr map[string]string, 
 	}
 	if err := ikit.Outage("bkash", "bkash", resp.Status); err != nil {
 		return err
+	}
+	if resp.Status < 400 {
+		if err := resp.Unreadable(); err != nil {
+			return sentErr{ikit.Unavailable("bkash", err)}
+		}
 	}
 	var ans v2Answer
 	jsonErr := json.Unmarshal(resp.Body, &ans)

@@ -12,6 +12,7 @@ package commerce
 // real endpoint.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/hmac"
@@ -20,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -534,7 +536,8 @@ func TestDarazCountrySetting(t *testing.T) {
 }
 
 // TestDarazMalformedBaseDoesNotLeakToken: a base URL override that does not parse is an internal error whose text
-// is generic; http.NewRequest's *url.Error names the signed URL with access_token=… (compaction R2 review).
+// is generic; http.NewRequest's *url.Error names the signed URL with access_token=… (compaction R2 review). Neither
+// the error nor a log line written with it (the job runner's, the hub's) carries the token or the signature (F5).
 func TestDarazMalformedBaseDoesNotLeakToken(t *testing.T) {
 	cfg := Config{Config: ikit.Config{BaseURL: "http://bad host"},
 		App: AppCredentials{ClientID: darazTestKey, ClientSecret: darazTestSecret}, Grant: Grant{AccessToken: darazTestToken, AccountID: "bd:1001"}}
@@ -548,6 +551,8 @@ func TestDarazMalformedBaseDoesNotLeakToken(t *testing.T) {
 	}
 	_, listErr := p.ListOrders(context.Background(), OrderQuery{Limit: 50})     // GET: the token and the signature in the query
 	_, refreshErr := au.Refresh(context.Background(), Grant{RefreshToken: "r"}) // POST: the signature in the query
+	var log bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&log, nil))
 	for _, err := range []error{listErr, refreshErr} {
 		if !apperr.HasCode(err, "internal") {
 			t.Fatalf("want an internal error, got %v", err)
@@ -556,6 +561,10 @@ func TestDarazMalformedBaseDoesNotLeakToken(t *testing.T) {
 			!strings.Contains(got, "daraz: build request") {
 			t.Fatalf("error text %q", got)
 		}
+		logger.Error("connect: sync failed", "err", err, "cause", errors.Unwrap(err))
+	}
+	if got := log.String(); strings.Contains(got, darazTestToken) || strings.Contains(got, "access_token") || strings.Contains(got, "sign=") {
+		t.Fatalf("the log leaks the signed request: %s", got)
 	}
 }
 

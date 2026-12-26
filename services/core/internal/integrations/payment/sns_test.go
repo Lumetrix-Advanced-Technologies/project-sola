@@ -199,6 +199,12 @@ func TestSNSSubscriptionURL(t *testing.T) {
 			t.Fatalf("%s: %v", bad, err)
 		}
 	}
+	// a confirmation that fails on the way never quotes the subscription Token (compaction F5)
+	failing := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("connection reset by peer") })}
+	if err := confirmSNSSubscription(context.Background(), failing, ok, snsTestTopic); !IsRetryable(err) || strings.Contains(err.Error(), "2336412f") ||
+		!strings.Contains(err.Error(), "Token=REDACTED") {
+		t.Fatalf("a failed confirmation: %v", err)
+	}
 	for arn, want := range map[string]bool{snsTestTopic: true, "arn:aws-cn:sns:cn-north-1:123456789012:t_1": true,
 		"arn:aws:sqs:ap-southeast-1:354285753755:q": false, "arn:aws:sns:ap-southeast-1:3542:t": false, "": false} {
 		if ValidSNSTopicARN(arn) != want {
