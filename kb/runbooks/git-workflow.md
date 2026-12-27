@@ -65,8 +65,11 @@ flowchart LR
 The repository lives in the organisation **`Lumetrix-Advanced-Technologies`** (transferred from the personal account
 `SHINO-01` and made **public** on 2026-12-27), so GitHub's rulesets apply and its Actions minutes are free. The rules
 below are **enforced by GitHub**, not a convention: the JSON of each is in `.github/rulesets/`, and a change to one is
-a pull request like any other, applied with the command at the end of this section. Nobody bypasses them, admins
-included (an emergency is a `hotfix/*` branch with its pull request, §5).
+a pull request like any other, applied with the command at the end of this section. **Repository admins may bypass
+`protect-master`, `protect-dev` and `release-branches` when merging a pull request** (bypass mode *pull request*,
+2026-12-28): they can merge without the approval, and with checks pending or failing (`gh pr merge <n> --admin`). It
+is for the moments the other maintainer cannot review; a bypassed merge is recorded in the ruleset's insights. Direct
+pushes, force pushes and deletions stay blocked for everyone, and branch names and release tags have no bypass.
 
 | Ruleset | Target | What it enforces |
 |---|---|---|
