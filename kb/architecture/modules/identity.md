@@ -227,7 +227,7 @@ list (2026-12-23, beta E3 and E4), 0022 `membership_branches` and `api_keys.bran
 `TestTwoStepLogin`, `TestTwoStepLoginLocksAfterRepeatedWrongCodes`, `TestOperatorsNeedTwoStepLogin`, `TestAccessAllowlist`, `TestAlphaForcesTheAccessList`,
 `TestCreatePlatformAdmin`, `TestTwoStepSecretsAreRewrapped`; 2026-12-07: `TestAPIKeyPolicyNEW18`,
 `TestAPIKeyFollowsItsCreatorOnREST`, `TestOneTimePasswordMustBeChanged`, `TestCompanyBINComesFromBooks`,
-`TestOAuthAuthorizationServer`, `TestOAuthFollowsTheApproverAndTheSwitches`, `TestOAuthClientMetadataDocument`,
+`TestOAuthAuthorizationServer`, `TestOAuthAuthorizeIsNotAnOpenRedirect` (2026-12-28: errors before consent show a page, never an automatic redirect), `TestOAuthFollowsTheApproverAndTheSwitches`, `TestOAuthClientMetadataDocument`,
 `TestOAuthTablesAreIsolated`; connect `TestMCPWithOAuth`, `TestMCPConfirmationAboveAmount`; 2026-12-12:
 `TestSuspendedOwnerIsToldWhereToPay` (BUG-0438; billing's `TestSuspendedOwnerSignInGetsThePayLink` with real billing);
 2026-12-13: `TestUserCreatedEventCarriesNoPII` (BUG-0422), `TestResetTwoStepTellsThePerson` (BUG-0852; notify's
