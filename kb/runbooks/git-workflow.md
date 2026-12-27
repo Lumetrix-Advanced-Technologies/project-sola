@@ -62,13 +62,18 @@ flowchart LR
 
 ## 4. Protection rules
 
-The repository is **private on a free personal plan**, where GitHub does not offer branch protection or rulesets (the
-API answers *"Upgrade to GitHub Pro or make this repository public to enable this feature"*; checked 2026-12-22). The
-rules below are therefore **what to configure the day the repository moves into the Lumetrix organisation** (A9, the
-planned transfer; organisations on the free plan get protection on public repositories, and rulesets on private ones
-need Team) — or the day the account gets Pro. Until then they are a convention the two maintainers hold each other to,
-and the parts that need no plan are in place: `CODEOWNERS`, the pull-request template, CI on every branch and pull
-request, "delete head branches on merge", and squash as the default merge.
+The repository lives in the organisation **`Lumetrix-Advanced-Technologies`** (transferred from the personal account
+`SHINO-01` on 2026-12-27; A9), private, on GitHub's **free** organisation plan. That plan gives the repository the
+organisation's own Actions minutes (2,000 a month for private repositories) but still no branch protection or rulesets
+on a private repository (the API answers *"Upgrade to GitHub Pro or make this repository public to enable this
+feature"*; checked again after the transfer). The rules below are therefore **what to configure the day the
+organisation moves to GitHub Team**. Until then they are a convention the two maintainers hold each other to, and the
+parts that need no plan are in place: `CODEOWNERS`, the pull-request template, CI on every branch and pull request,
+"delete head branches on merge", and squash as the default merge.
+
+**`dev` is long-lived, and "delete head branches on merge" deletes it** when a `dev` → `master` pull request merges
+(it did on 2026-12-27, PR #17, and `dev` was re-created from `master`). Promote to `master` from a `release/*` branch
+cut from `dev` (§2), never from `dev` itself, or re-create `dev` from `master` straight after such a merge.
 
 **Ruleset `protect-master`** (target: `master`):
 

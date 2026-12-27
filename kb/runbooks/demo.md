@@ -192,7 +192,7 @@ local build (§4.2).
 ### 4.1 Netlify UI: connect the GitHub repository
 
 1. [app.netlify.com](https://app.netlify.com) → **Add new project** → **Import an existing project** → **GitHub**.
-   Authorise Netlify for the `SHINO-01` account and give it access to the private repository **`project-sola`** (only
+   Authorise Netlify for the `Lumetrix-Advanced-Technologies` organisation and give it access to the private repository **`project-sola`** (only
    this repository is enough).
 2. **Branch to deploy:** the branch that holds the demo (`feat/alpha` until it is merged, then `master`).
 3. **Build settings**, filled in from `netlify.toml` (leave them as they are):
@@ -262,7 +262,7 @@ Vercel reads neither `_headers` nor `_redirects`; `apps/demo/vercel.json` says t
 
 Someone with the Vercel account creates the project once; every push to the production branch then redeploys:
 
-1. [vercel.com/new](https://vercel.com/new) → **Import Git Repository** → `SHINO-01/project-sola` (access to this repository
+1. [vercel.com/new](https://vercel.com/new) → **Import Git Repository** → `Lumetrix-Advanced-Technologies/project-sola` (access to this repository
    only; the plan: [web-hosting §3.2](web-hosting.md#32-vercel)).
 2. **Root Directory** `apps/demo`, with files outside the root directory included. **Framework Preset** Other. Leave the
    build, output and install fields empty: `vercel.json` sets them. No environment variable or secret is needed.
