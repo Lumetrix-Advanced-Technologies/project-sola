@@ -100,8 +100,9 @@ author never approves their own (`require_last_push_approval`).
 
 **Repository settings:** default branch `master`; squash merging (title and body from the pull request) and merge
 commits allowed, rebase merging off; head branches deleted on merge (`dev` is safe: its ruleset forbids deletion).
-Security: secret scanning with push protection, Dependabot alerts and security updates, private vulnerability
-reporting, CodeQL code scanning (default setup). Actions: every action pinned to a commit SHA
+Security: secret scanning with push protection, Dependabot alerts and security updates (they open against the
+default branch `master`: retarget each to `dev` with `gh pr edit <n> --base dev`; version updates target `dev` in
+`.github/dependabot.yml`), private vulnerability reporting, CodeQL code scanning (default setup). Actions: every action pinned to a commit SHA
 (`.github/scripts/check-pinned-actions.sh`); workflow runs on pull requests from forks wait for a maintainer's approval
 (all outside contributors). `Settings → Environments → alpha`: required reviewers, the two key holders (deploy.md §8).
 

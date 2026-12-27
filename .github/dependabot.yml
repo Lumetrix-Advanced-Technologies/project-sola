@@ -4,6 +4,7 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev # changes go through dev (kb/runbooks/git-workflow.md §1); security updates open against master and are retargeted
     schedule:
       interval: weekly
     groups:
