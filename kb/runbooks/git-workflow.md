@@ -60,44 +60,63 @@ flowchart LR
    key holder approves it in the `alpha` environment.
 3. Merge `release/vX.Y` back into `dev` (a pull request, so CI runs), then delete it.
 
-## 4. Protection rules
+## 4. Protection rules and git hygiene
 
-The repository is **private on a free personal plan**, where GitHub does not offer branch protection or rulesets (the
-API answers *"Upgrade to GitHub Pro or make this repository public to enable this feature"*; checked 2026-12-22). The
-rules below are therefore **what to configure the day the repository moves into the Lumetrix organisation** (A9, the
-planned transfer; organisations on the free plan get protection on public repositories, and rulesets on private ones
-need Team) — or the day the account gets Pro. Until then they are a convention the two maintainers hold each other to,
-and the parts that need no plan are in place: `CODEOWNERS`, the pull-request template, CI on every branch and pull
-request, "delete head branches on merge", and squash as the default merge.
+The repository lives in the organisation **`Lumetrix-Advanced-Technologies`** (transferred from the personal account
+`SHINO-01` and made **public** on 2026-12-27), so GitHub's rulesets apply and its Actions minutes are free. The rules
+below are **enforced by GitHub**, not a convention: the JSON of each is in `.github/rulesets/`, and a change to one is
+a pull request like any other, applied with the command at the end of this section. **Repository admins may bypass
+`protect-master`, `protect-dev` and `release-branches` when merging a pull request** (bypass mode *pull request*,
+2026-12-28): they can merge without the approval, and with checks pending or failing (`gh pr merge <n> --admin`). It
+is for the moments the other maintainer cannot review; a bypassed merge is recorded in the ruleset's insights. Direct
+pushes, force pushes and deletions stay blocked for everyone, and branch names and release tags have no bypass.
 
-**Ruleset `protect-master`** (target: `master`):
+| Ruleset | Target | What it enforces |
+|---|---|---|
+| `protect-master` | `master` | no deletion, no force push; a pull request with **1 approval** from a code owner who is not the last pusher, stale approvals dismissed on push, every review thread resolved; merge commits (releases) or squash (hotfixes); the required checks below, on a branch up to date with `master` |
+| `protect-dev` | `dev` | the same, with **squash merges only** and a **linear history**; `dev` cannot be deleted, so "delete head branches on merge" no longer removes it when `dev` merges into `master` |
+| `release-branches` | `release/**`, `hotfix/**` | no deletion, no force push; a pull request with 1 approval; squash; the required checks |
+| `branch-names` | every other branch | a branch can only be **created** under `feat/`, `fix/`, `chore/`, `docs/`, `ci/`, `refactor/`, `test/`, `perf/`, `release/`, `hotfix/` or `dependabot/` (`master` and `dev` aside) |
+| `release-tags` | tags `v*` | only maintainers create a tag; no deletion, no update |
 
-| Rule | Setting |
-|---|---|
-| Restrict deletions | on |
-| Block force pushes | on |
-| Require a pull request before merging | on; **2 approvals**; dismiss stale approvals; require review from code owners; require approval of the most recent push; require conversation resolution |
-| Require status checks | on, strict ("branches must be up to date"): `Go (core)`, `Python (brain)`, `TypeScript (console, ops, checkout, ui, sdk, deploy/web)`, `Deploy configs (compose, Caddy, gate, monitoring, scripts)` |
-| Require linear history | off (release merges are merge commits) |
-| Require signed commits | on once both maintainers sign (recommended) |
-| Bypass list | nobody (the repository admin included; use a hotfix pull request instead) |
+**Required checks** (the job names of `ci.yml` and `hygiene.yml`): Go (core); Go (voice gateway) and its end-to-end
+calls; Python (brain); TypeScript (console, ops, checkout, ui, sdk, deploy/web); Deploy configs (compose, Caddy, gate,
+monitoring, scripts); Compaction guards (code budgets, file length, line width, knip, jscpd); Repository hygiene. A job
+renamed in a workflow must be renamed in the rulesets in the same pull request, or every merge waits for a check that
+never reports.
 
-**Ruleset `protect-dev`** (target: `dev`): the same, with **1 approval** and squash merges only.
+**Code owners** (`.github/CODEOWNERS`): every path names both maintainers, so either approves the other's change; an
+author never approves their own (`require_last_push_approval`).
 
-**Ruleset `release-branches`** (target: `release/**`, `hotfix/**`): block force pushes and deletions; require the
-status checks; 1 approval.
+**Git hygiene** (`.github/scripts/hygiene.sh`, the required check *Repository hygiene*; run it before pushing with
+`.github/scripts/hygiene.sh origin/dev`):
 
-**Tag rule** (target: `v*`): only maintainers may create tags; no deletion; no update.
+1. the branch name follows §1 (lower case, one of the prefixes above);
+2. the pull request title says what kind of change it is: `type(scope): summary` (feat, fix, chore, docs, ci,
+   refactor, test, perf, build, revert, style) or a release `vX.Y.Z: summary`, because the title becomes the squash
+   commit's subject on `dev`;
+3. no `fixup!`, `squash!`, `amend!` or WIP commit is left in the branch;
+4. nothing that must never be committed: a real env file (only `*.env.example`), key material outside `testdata`,
+   build output, local litter (`tmp/`, logs, editor and OS files);
+5. no file over 5 MB;
+6. no merge-conflict marker in a changed file.
 
-**Repository settings** (`Settings → General`): default branch `master`; allow squash merging (default title: the pull
-request title) and merge commits; disallow rebase merging; automatically delete head branches; require a linear
-history off. `Settings → Actions`: require actions pinned to a full-length commit SHA (Dependabot keeps them current,
-`.github/dependabot.yml`). `Settings → Environments → alpha`: required reviewers, the two key holders (deploy.md §8).
+**Repository settings:** default branch `master`; squash merging (title and body from the pull request) and merge
+commits allowed, rebase merging off; head branches deleted on merge (`dev` is safe: its ruleset forbids deletion).
+Security: secret scanning with push protection, Dependabot alerts and security updates (they open against the
+default branch `master`: retarget each to `dev` with `gh pr edit <n> --base dev`; version updates target `dev` in
+`.github/dependabot.yml`), private vulnerability reporting, CodeQL code scanning (default setup). Actions: every action pinned to a commit SHA
+(`.github/scripts/check-pinned-actions.sh`); workflow runs on pull requests from forks wait for a maintainer's approval
+(all outside contributors). `Settings → Environments → alpha`: required reviewers, the two key holders (deploy.md §8).
 
-With the `gh` CLI, once the plan allows it (the JSON is in `.github/rulesets/`):
+Re-apply every ruleset after editing its JSON (an existing ruleset is updated by its id):
 
 ```bash
-for f in .github/rulesets/*.json; do gh api -X POST repos/<owner>/<repo>/rulesets --input "$f"; done
+R=repos/Lumetrix-Advanced-Technologies/project-sola
+for f in .github/rulesets/*.json; do
+  id=$(gh api "$R/rulesets" --jq ".[] | select(.name == \"$(jq -r .name "$f")\") | .id")
+  if [ -n "$id" ]; then gh api -X PUT "$R/rulesets/$id" --input "$f"; else gh api -X POST "$R/rulesets" --input "$f"; fi
+done
 ```
 
 ## 5. Hotfixes

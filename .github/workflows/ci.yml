@@ -39,7 +39,7 @@ jobs:
       # the parallel throw-away test databases, NATS with JetStream (a service container cannot pass -js)
       - name: Postgres, Redis and NATS (docker-compose.yml)
         working-directory: .
-        run: docker compose up -d --wait
+        run: .github/scripts/dev-stack-up.sh # reserves the stack's ports first, then retries (ephemeral-port clashes)
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/core/go.mod
@@ -95,7 +95,7 @@ jobs:
       # with the Bangla script, DTMF answers and signed webhooks, then owletly-core's adapter and shield against them
       - name: Postgres, Redis and NATS for core's shield suite (docker-compose.yml)
         working-directory: .
-        run: docker compose up -d --wait
+        run: .github/scripts/dev-stack-up.sh # reserves the stack's ports first, then retries (ephemeral-port clashes)
       # beta A13 part 2: the suite's second phase runs owletly-brain on the host with its TTS simulator and the gateway
       # speaking through it (OWLETLY_VOICE_TTS=brain,espeak); `required` fails the job instead of skipping that phase
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

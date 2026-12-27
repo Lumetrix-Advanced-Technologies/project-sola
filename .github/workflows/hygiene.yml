@@ -1,0 +1,31 @@
+# Git hygiene (kb/runbooks/git-workflow.md §4): a required check on every pull request into dev, master, release/** and
+# hotfix/**. .github/scripts/hygiene.sh checks the branch name, the title, the commits (no fixup!, squash! or WIP) and
+# the files the change adds (no env files, keys, build output, local litter, files over 5 MB or conflict markers).
+name: hygiene
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hygiene-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: Repository hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: branch, title, commits and files (.github/scripts/hygiene.sh)
+        env:
+          HYGIENE_BRANCH: ${{ github.head_ref }}
+          HYGIENE_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.base_ref }}
+        run: .github/scripts/hygiene.sh "origin/$BASE_REF" "${{ github.event.pull_request.head.sha }}"

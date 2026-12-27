@@ -2,7 +2,6 @@
   "name": "protect-dev",
   "target": "branch",
   "enforcement": "active",
-  "bypass_actors": [],
   "conditions": {
     "ref_name": {
       "include": [
@@ -17,6 +16,9 @@
     },
     {
       "type": "non_fast_forward"
+    },
+    {
+      "type": "required_linear_history"
     },
     {
       "type": "pull_request",
@@ -35,9 +37,13 @@
       "type": "required_status_checks",
       "parameters": {
         "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
             "context": "Go (core)"
+          },
+          {
+            "context": "Go (voice gateway) and its end-to-end calls"
           },
           {
             "context": "Python (brain)"
@@ -47,9 +53,22 @@
           },
           {
             "context": "Deploy configs (compose, Caddy, gate, monitoring, scripts)"
+          },
+          {
+            "context": "Compaction guards (code budgets, file length, line width, knip, jscpd)"
+          },
+          {
+            "context": "Repository hygiene"
           }
         ]
       }
+    }
+  ],
+  "bypass_actors": [
+    {
+      "actor_id": 5,
+      "actor_type": "RepositoryRole",
+      "bypass_mode": "pull_request"
     }
   ]
 }

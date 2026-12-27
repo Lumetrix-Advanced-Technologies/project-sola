@@ -202,7 +202,7 @@ fails when it is stale (§5 refreshes it).
 
 **Create the site's project** (someone with the Vercel account, once; every push to the production branch then redeploys):
 
-1. [vercel.com/new](https://vercel.com/new) → **Import Git Repository** → `SHINO-01/project-sola`; give Vercel access to this
+1. [vercel.com/new](https://vercel.com/new) → **Import Git Repository** → `Lumetrix-Advanced-Technologies/project-sola`; give Vercel access to this
    repository only. Vercel's free Hobby plan is for personal, non-commercial use: check the plan before owletly.com goes on it.
 2. **Root Directory** `apps/site`, with files outside the root directory included (the build reads `packages/` and the legal
    drafts in `kb/legal/drafts/`). **Framework Preset** Other. Leave the build, output and install fields empty:
