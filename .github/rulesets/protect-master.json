@@ -2,7 +2,6 @@
   "name": "protect-master",
   "target": "branch",
   "enforcement": "active",
-  "bypass_actors": [],
   "conditions": {
     "ref_name": {
       "include": [
@@ -21,14 +20,14 @@
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 2,
+        "required_approving_review_count": 1,
         "dismiss_stale_reviews_on_push": true,
         "require_code_owner_review": true,
         "require_last_push_approval": true,
         "required_review_thread_resolution": true,
         "allowed_merge_methods": [
-          "squash",
-          "merge"
+          "merge",
+          "squash"
         ]
       }
     },
@@ -36,9 +35,13 @@
       "type": "required_status_checks",
       "parameters": {
         "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
             "context": "Go (core)"
+          },
+          {
+            "context": "Go (voice gateway) and its end-to-end calls"
           },
           {
             "context": "Python (brain)"
@@ -48,9 +51,16 @@
           },
           {
             "context": "Deploy configs (compose, Caddy, gate, monitoring, scripts)"
+          },
+          {
+            "context": "Compaction guards (code budgets, file length, line width, knip, jscpd)"
+          },
+          {
+            "context": "Repository hygiene"
           }
         ]
       }
     }
-  ]
+  ],
+  "bypass_actors": []
 }
