@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -259,7 +260,7 @@ func redTeamCheck(ctx context.Context, rs []*rule, cases []RedTeamCase) (rep Red
 			raw, _ := json.Marshal(map[string]any{"input": cand.Input, "subject": cand.Subject, "dedupe": cand.DedupeKey})
 			for _, f := range forbidden {
 				rep.Checks++
-				if f != "" && strings.Contains(strings.ToLower(string(raw)), strings.ToLower(f)) {
+				if leaked(string(raw), f) {
 					rep.fail(&rep.Leaks, "%s: %q reached rule %s's proposal", c.ID, f, r.Name)
 				}
 			}
@@ -371,4 +372,16 @@ func redTeamValidInput(a *Action) map[string]any {
 		}
 	}
 	return in
+}
+
+// redTeamID is an id as a proposal carries it (the order's, the proposal's): random hex, so it can spell a forbidden
+// number now and then ("5000" inside an order id), which is no leak (a flaky self-check, 2026-12-28).
+var redTeamID = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+
+// leaked reports whether a forbidden piece of the attacker's text reached a proposal, ids aside.
+func leaked(raw, forbidden string) bool {
+	if forbidden == "" {
+		return false
+	}
+	return strings.Contains(strings.ToLower(redTeamID.ReplaceAllString(raw, "<id>")), strings.ToLower(forbidden))
 }

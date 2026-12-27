@@ -1647,8 +1647,9 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1590](#bug-1590) | 2026-12-27 | shield (dispatch.go bookParcel orphan branch) | S3 | A failed settlement write cancels the courier's original parcel that the lookup found | Fixed |
 | [BUG-1591](#bug-1591) | 2026-12-27 | shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking) | S2 | A settlement write that fails because the order was cancelled leaves its newly created courier parcel live | Fixed |
 | [BUG-1592](#bug-1592) | 2026-12-27 | shield (dispatch.go cancelShipment) | S3 | cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock | Fixed |
+| [BUG-1593](#bug-1593) | 2026-12-28 | pilot (redteam.go) | S4 | The autopilot's red-team self-check failed now and then: a random order id spelled a forbidden number | Fixed |
 
-Next free number: **BUG-1593**.
+Next free number: **BUG-1594**.
 
 ---
 
@@ -18184,6 +18185,16 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Fix:** Inside the tx, if cur.TrackingCode != nil and the read copy had none, cancel at the courier first (or retry, or answer a conflict). Add a test with the settlement committing between the read and the lock.
 * **Links:** module `shield (dispatch.go cancelShipment)`
 * **Note (2026-12-27):** Fixed in F6 (race B): cancelShipment re-reads the tracking code under the row lock and cancels at the courier (or records the live parcel) before cancelling the row; TestBookingSettledWhileItIsCancelledIsCancelledAtTheCourier, TestBookingCancelledWhileItIsSettledStaysCancelled.
+
+### BUG-1593
+
+**The autopilot's red-team self-check failed now and then: a random order id spelled a forbidden number** · 2026-12-28 · pilot (redteam.go) · **S4** · Fixed
+
+* **Found by:** CI on PR #25
+* **Symptom:** TestRedTeamSelfCheckIsGreen failed on PR #25 with 'ra-002: "5000" reached rule confirm_new_draft's proposal'; the other run of the same commit passed.
+* **Root cause:** The leak check searched the proposal's JSON, which carries random UUIDs (the order's, the dedupe key's), for the attacker's forbidden strings; a hex id contains "5000" now and then.
+* **Fix:** leaked() masks ids before searching; TestRedTeamLeakIgnoresIDs; the self-check passes 300 of 300 runs.
+* **Links:** module `pilot (redteam.go)`
 
 ---
 
