@@ -51,6 +51,14 @@ x-core: &core
     OWLETLY_ALPHA: ${OWLETLY_ALPHA:-}
     OWLETLY_INTEGRATIONS_MODE: ${OWLETLY_INTEGRATIONS_MODE:-simulator}
     OWLETLY_HTTP_ADDR: :8080
+    # Behind a load balancer (.env.example §1.2, deploy.md §1.8; hosting-topology.md EDGE-1, EDGE-5, EDGE-11), each
+    # empty by default, which is today's behaviour: the client address from X-Forwarded-For of a private peer (Caddy);
+    # /readyz and /metrics next to the API on :8080 (only Caddy reaches it, and api. answers 404 for both); no drain.
+    # OWLETLY_ADMIN_ADDR takes a port only, `:<port>`: the scrape job, the internal probe and the heartbeat follow it.
+    OWLETLY_TRUSTED_PROXIES: ${OWLETLY_TRUSTED_PROXIES:-}
+    OWLETLY_CLIENT_IP_HEADER: ${OWLETLY_CLIENT_IP_HEADER:-}
+    OWLETLY_ADMIN_ADDR: ${OWLETLY_ADMIN_ADDR:-}
+    OWLETLY_DRAIN_DELAY: ${OWLETLY_DRAIN_DELAY:-0s}
     # runtime pool: the non-owner login role (BUG-0015, security.md §3.4); migrations use the owner URL below
     OWLETLY_DATABASE_URL: postgres://owletly_app_login:${OWLETLY_DB_APP_PASSWORD}@postgres:5432/owletly?sslmode=disable
     OWLETLY_NATS_URL: nats://owletly:${OWLETLY_NATS_PASSWORD}@nats:4222
@@ -166,6 +174,10 @@ services:
       # on | off: app.<domain> behind the sign-in gate (the alpha, A-14) or served to everyone (the public beta; the
       # graduation flips it, deploy.md §9). ops. and mon. stay gated either way. Any other value stops Caddy.
       OWLETLY_GATE_CONSOLE: ${OWLETLY_GATE_CONSOLE:-on}
+      # a CDN or load balancer in front of Caddy (deploy.md §1.8; EDGE-1, DEP-14): its ranges, space separated (empty =
+      # Caddy is the edge and trusts no proxy), and the header it puts the client address in
+      OWLETLY_EDGE_TRUSTED_PROXIES: ${OWLETLY_EDGE_TRUSTED_PROXIES:-}
+      OWLETLY_EDGE_CLIENT_IP_HEADER: ${OWLETLY_EDGE_CLIENT_IP_HEADER:-X-Forwarded-For}
     volumes:
       - caddy_data:/data
       - caddy_config:/config
@@ -563,6 +575,8 @@ services:
       # %{VAR} placeholders in scrape.yml
       OWLETLY_DOMAIN: ${OWLETLY_DOMAIN}
       OWLETLY_PROBE_MODULE: ${OWLETLY_PROBE_MODULE:-https_2xx}
+      # where core-api serves /metrics and /readyz: its admin listener when OWLETLY_ADMIN_ADDR is set, else :8080
+      OWLETLY_CORE_ADMIN_TARGET: core-api${OWLETLY_ADMIN_ADDR:-:8080}
       # the slot probes (job probe-slots): on while traffic goes to the slot, or as OWLETLY_MONITOR_* says (empty = off)
       OWLETLY_PROBE_MAIL: ${OWLETLY_MONITOR_MAIL-${OWLETLY_SMTP_URL:+mail}}
       OWLETLY_PROBE_SMS: ${OWLETLY_MONITOR_SMS-${OWLETLY_SMS_ANDROID_URL:+sms-gateway}}
@@ -766,6 +780,8 @@ services:
       # through Caddy on the monitoring network (where it carries the public names), port 443 as on the internet
       OWLETLY_HEARTBEAT_PUBLIC_URL: https://api.${OWLETLY_DOMAIN}/healthz
       OWLETLY_HEARTBEAT_INSECURE: ${OWLETLY_HEARTBEAT_INSECURE:-}
+      # core's readiness: on its admin listener when OWLETLY_ADMIN_ADDR is set, else on :8080
+      OWLETLY_HEARTBEAT_READY_URL: http://core-api${OWLETLY_ADMIN_ADDR:-:8080}/readyz
     volumes:
       - ./monitoring/heartbeat.sh:/heartbeat.sh:ro
     # backend: core-api and internet egress (the watch VPS); monitoring: Alertmanager (the Watchdog check)

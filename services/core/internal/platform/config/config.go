@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -48,6 +49,12 @@ const (
 	OperatorMFARequired = "required" // the ops console and support access need a session that passed two-step login
 	OperatorMFAOptional = "optional" // dev / test default; in prod only with an ops network allow-list (interim)
 )
+
+// TrustedProxiesNone is the OWLETLY_TRUSTED_PROXIES value that trusts no proxy (the TCP peer is always the client).
+const TrustedProxiesNone = "none"
+
+// ClientIPHeaders are the values OWLETLY_CLIENT_IP_HEADER accepts (http.CanonicalHeaderKey form; httpx.ClientIPHeaders).
+var ClientIPHeaders = []string{"X-Forwarded-For", "X-Real-Ip", "Cf-Connecting-Ip", "True-Client-Ip"}
 
 // The console's sign-in gate at the edge (OWLETLY_GATE_CONSOLE; deploy/prod/caddy/Caddyfile, deploy.md §5).
 const (
@@ -154,6 +161,27 @@ type Config struct {
 	// OpsAllowedCIDRs is OWLETLY_OPS_ALLOWED_CIDRS (comma separated CIDRs or addresses): when set, /ops/v1 answers
 	// only clients from these networks (the client address as httpx.RealIP resolves it behind the reverse proxy).
 	OpsAllowedCIDRs []netip.Prefix
+	// TrustedProxies is OWLETLY_TRUSTED_PROXIES (comma separated CIDRs or addresses, or "none"): the TCP peers whose
+	// forwarding header (ClientIPHeader) is believed for the client address that per-IP limits, audit rows and
+	// OWLETLY_OPS_ALLOWED_CIDRS use (httpx.RealIPWith; hosting-topology.md EDGE-1). nil (unset or empty) = loopback and
+	// the private ranges (httpx.DefaultTrustedProxies: the bundled Caddy on the Docker network); "none" = an empty list,
+	// no proxy (core straight on the internet). Behind a load balancer or a CDN that reaches core directly, list its
+	// addresses (and only those).
+	TrustedProxies []netip.Prefix
+	// ClientIPHeader is OWLETLY_CLIENT_IP_HEADER: where a trusted proxy puts the client address, X-Forwarded-For (the
+	// default: walked from the right, past the trusted proxies), X-Real-IP, CF-Connecting-IP or True-Client-IP (one
+	// address the proxy resolved). Stored in http.CanonicalHeaderKey form; "" = X-Forwarded-For.
+	ClientIPHeader string
+	// AdminAddr is OWLETLY_ADMIN_ADDR (e.g. :9090): a second listener of the api and all roles for /healthz, /readyz and
+	// /metrics, which then leave the public listener (OWLETLY_HTTP_ADDR keeps /healthz for an external load balancer's
+	// liveness check; hosting-topology.md EDGE-5). "" (the default) = all three on OWLETLY_HTTP_ADDR, as before.
+	AdminAddr string
+	// DrainDelay is OWLETLY_DRAIN_DELAY: on SIGTERM the api role first answers /readyz 503 "draining" (and closes
+	// kept-alive connections after their current request) for this long, still serving requests, so a load balancer
+	// takes it out of rotation before the listener closes; then the graceful shutdown runs within ShutdownTimeout
+	// (hosting-topology.md EDGE-11). Default 0 (shut down at once, as before). The process needs DrainDelay plus
+	// ShutdownTimeout to stop: keep the orchestrator's stop grace period above both.
+	DrainDelay time.Duration
 	// OpsMaxAdmins is OWLETLY_OPS_MAX_ADMINS: how many enabled platform operators `owletly admin create` allows
 	// (A-13: at most 3 named admins). Default 3.
 	OpsMaxAdmins int
@@ -225,6 +253,10 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 	str("OWLETLY_ENV", &c.Env)
 	str("OWLETLY_HTTP_ADDR", &c.HTTPAddr)
+	str("OWLETLY_ADMIN_ADDR", &c.AdminAddr)
+	if v, ok := lookup("OWLETLY_CLIENT_IP_HEADER"); ok {
+		c.ClientIPHeader = http.CanonicalHeaderKey(strings.TrimSpace(v))
+	}
 	str("OWLETLY_DATABASE_URL", &c.DatabaseURL)
 	str("OWLETLY_TEST_DATABASE_URL", &c.TestDatabaseURL)
 	str("OWLETLY_NATS_URL", &c.NATSURL)
@@ -305,6 +337,20 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 			c.OpsAllowedCIDRs = append(c.OpsAllowedCIDRs, pfx)
 		}
 	}
+	if v, ok := lookup("OWLETLY_TRUSTED_PROXIES"); ok && strings.TrimSpace(v) != "" {
+		if strings.EqualFold(strings.TrimSpace(v), TrustedProxiesNone) {
+			c.TrustedProxies = []netip.Prefix{}
+		} else {
+			for _, p := range splitList(v) {
+				pfx, err := parsePrefix(p)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("OWLETLY_TRUSTED_PROXIES: %q is not a CIDR or address (or \"none\" alone)", p))
+					continue
+				}
+				c.TrustedProxies = append(c.TrustedProxies, pfx)
+			}
+		}
+	}
 	if v, ok := lookup("OWLETLY_OPS_MAX_ADMINS"); ok && strings.TrimSpace(v) != "" {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil {
@@ -327,6 +373,14 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, fmt.Errorf("OWLETLY_SHUTDOWN_TIMEOUT: %w", err))
 		} else {
 			c.ShutdownTimeout = d
+		}
+	}
+	if v, ok := lookup("OWLETLY_DRAIN_DELAY"); ok && strings.TrimSpace(v) != "" {
+		d, err := time.ParseDuration(strings.TrimSpace(v))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("OWLETLY_DRAIN_DELAY: %w", err))
+		} else {
+			c.DrainDelay = d
 		}
 	}
 	c.Env = strings.ToLower(c.Env)
@@ -507,6 +561,19 @@ func (c Config) Validate() error {
 	}
 	if c.HTTPAddr == "" {
 		errs = append(errs, errors.New("OWLETLY_HTTP_ADDR is required"))
+	}
+	if c.AdminAddr != "" {
+		if _, port, err := net.SplitHostPort(c.AdminAddr); err != nil || port == "" {
+			errs = append(errs, fmt.Errorf("OWLETLY_ADMIN_ADDR: %q is not a listen address such as :9090", c.AdminAddr))
+		} else if _, httpPort, err := net.SplitHostPort(c.HTTPAddr); err == nil && httpPort == port && port != "0" {
+			errs = append(errs, fmt.Errorf("OWLETLY_ADMIN_ADDR %q uses the port of OWLETLY_HTTP_ADDR %q: give the admin listener its own port", c.AdminAddr, c.HTTPAddr))
+		}
+	}
+	if c.ClientIPHeader != "" && !slices.Contains(ClientIPHeaders, c.ClientIPHeader) {
+		errs = append(errs, fmt.Errorf("OWLETLY_CLIENT_IP_HEADER: %q is not one of X-Forwarded-For, X-Real-IP, CF-Connecting-IP, True-Client-IP", c.ClientIPHeader))
+	}
+	if c.DrainDelay < 0 || c.DrainDelay > 5*time.Minute {
+		errs = append(errs, fmt.Errorf("OWLETLY_DRAIN_DELAY must be 0..5m, got %s", c.DrainDelay))
 	}
 	for _, o := range c.CORSCredentialOrigins {
 		// exact origins only: credentialed CORS to "*" (or a typo that matches nothing useful) is never what is meant

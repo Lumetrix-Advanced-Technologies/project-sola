@@ -416,7 +416,7 @@ still needs the client's own confirmation (MCP "human in the loop"). Threat: a p
 read-only assistants, the audit trail, idempotency keys, the flag `connect.open_platform.mcp` and key revocation.
 **Since 2026-12-04:** a **pre-authentication limit per client address** (`mcp_ip_rate_per_minute`, global, default 300;
 429 + `Retry-After` before the key is even looked up: key guessing and floods cost no database work; behind a proxy the
-address comes from `X-Real-IP` / `X-Forwarded-For` only when the TCP peer is loopback or private), and **usage counters**
+address comes from a forwarding header only when the TCP peer is a trusted proxy, §9), and **usage counters**
 per workspace, key and hour (`connect.mcp_usage`, forced RLS: requests, tool calls, errors, refusals, rate limiting —
 never inputs or outputs) in the ops health next to failing and disabled webhook endpoints (host only). A reply sent
 through an API key — an AI assistant over MCP included — is **automated** for Meta's policy: never tagged
@@ -521,6 +521,7 @@ Control (`modules/connect/consent.go`):
 | Reconnect bound the same way | `TestConsentBindingReconnect` |
 | Key-grant return: first browser settles it, later returns refused | `TestConsentBindingKeyGrantReturn` |
 | The browser flow carries the cookie end to end; a cookieless callback asks to confirm | E2E `TestConnect` |
+| The callback expires the cookie with the attributes it was set with (Path and Secure from the state's redirect URI, SameSite=None when Secure), not from the request, so it also goes away behind a TLS-terminating load balancer (2026-12-28, hosting-topology EDGE-12) | connect `TestExpireBindCookieKeepsTheSetAttributes`, `TestCrossOriginConsentBinding` |
 
 ## 4. Inbound authenticity
 
@@ -826,9 +827,21 @@ bucket at the same rate while Redis errors, the authenticated limits fail open (
 settings, tunable in ops; responses `429` with `Retry-After`. In front of core, Caddy limits the sign-in, sign-up,
 recovery and checkout-submit endpoints at the edge (§2.1; beta E5, 2026-12-23).
 
+**The client address** (2026-12-28, hosting-topology EDGE-1, DEP-14) that every per-IP limit, audit row, access-log
+line and the ops network allow-list (`OWLETLY_OPS_ALLOWED_CIDRS`) use: core believes a forwarding header only when the
+TCP peer is a trusted proxy (`OWLETLY_TRUSTED_PROXIES`, default loopback and the private ranges, where the bundled Caddy
+reaches it; `none` = no proxy), and reads `X-Forwarded-For` from the right, skipping trusted proxies, so the first
+untrusted address is the client and an address a client writes at the left is never taken; `X-Real-IP`,
+`CF-Connecting-IP` or `True-Client-IP` count only when `OWLETLY_CLIENT_IP_HEADER` names them (`httpx.RealIPWith`;
+`TestClientIPBehindProxies`, `TestRouterUsesTheClientIPConfig`). Caddy is the edge by default and trusts no proxy
+(`{client_ip}` is the peer); behind a CDN or load balancer `OWLETLY_EDGE_TRUSTED_PROXIES` names its ranges, read
+strictly from the right (`trusted_proxies_strict`), and Caddy sends core that one address in `X-Forwarded-For` and
+`X-Real-IP`, replacing what the client sent ([deploy §1.8](../runbooks/deploy.md#18-behind-a-load-balancer-or-a-cdn-client-address-probes-and-draining)).
+The edge limits are per Caddy instance; core's Redis-backed limits are the shared ones.
+
 | Surface | Key | Default limit |
 |---|---|---|
-| Edge (Caddy `rate_limit`, before core; `api.`, `ops.`, `pay.`) | client IP (Caddy is the edge: no proxy in front) | login and two-step 30/min; sign-up 10 per 10 min; forgot and resend-verification 10 per 10 min; verify-email and reset 30 per 10 min; checkout submit 30 per 10 min. Fixed in the Caddyfile (`edge_limits`), not a setting: changing them is a web image release |
+| Edge (Caddy `rate_limit`, before core; `api.`, `ops.`, `pay.`) | client IP (`{client_ip}`: the peer, or behind a CDN listed in `OWLETLY_EDGE_TRUSTED_PROXIES` its header; per Caddy instance) | login and two-step 30/min; sign-up 10 per 10 min; forgot and resend-verification 10 per 10 min; verify-email and reset 30 per 10 min; checkout submit 30 per 10 min. Fixed in the Caddyfile (`edge_limits`), not a setting: changing them is a web image release |
 | `/public/v1/*` | client IP (trusted proxy aware) | 60 req/min, burst 20 |
 | Checkout submit | link `jti` + IP | 10/hour per link |
 | Login | account and IP | 5 failures/15 min per account, exponential backoff; 30/min per IP. **As built:** passwords 10/min per email (token bucket) under the `/public/v1` per-IP limit; second-step codes 5 per challenge and 10/min per account, plus the durable lockout — the 10th wrong code within a week locks two-step sign-in for 15 min, doubling per further wrong code up to 24 h, holder emailed, audited, alerted (§3.1, 2026-12-08). A durable per-account limit on wrong **passwords** is not built yet. |

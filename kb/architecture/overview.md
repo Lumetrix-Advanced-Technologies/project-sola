@@ -705,6 +705,13 @@ flowchart TB
   is refused with a path (hosting-topology EDGE-8, EDGE-13). The web apps live on any other host against that origin:
   every link back into them comes from `OWLETLY_CONSOLE_URL`, `OWLETLY_OPS_URL` and `OWLETLY_PUBLIC_BASE_URL`, never from
   a request's `Host` ([deploy §1.7](../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors)).
+* **Behind the load balancer** (hosting-topology EDGE-1, EDGE-5, EDGE-11; [deploy §1.8](../runbooks/deploy.md#18-behind-a-load-balancer-or-a-cdn-client-address-probes-and-draining)):
+  `OWLETLY_TRUSTED_PROXIES` lists the LB's addresses and `OWLETLY_CLIENT_IP_HEADER` its header (`X-Forwarded-For` is
+  read from the right, so a client cannot pick its own address for the per-IP limits, audit rows and the ops network
+  allow-list); `OWLETLY_ADMIN_ADDR` serves `/readyz` and `/metrics` on a port of their own, off the listener the LB
+  forwards to (which keeps `/healthz` for liveness); `OWLETLY_DRAIN_DELAY` answers `/readyz` 503 `draining` after
+  SIGTERM for at least the LB's health-check interval times its threshold before the listener closes (keep the pod's
+  termination grace period above it plus `OWLETLY_SHUTDOWN_TIMEOUT`).
 * Runtime DB role is non-superuser (ADR-0003); migrations run as a separate job with the owner role before rollout.
 * `OWLETLY_INTEGRATIONS_MODE=live` only in production; staging stays `simulator` unless explicitly overridden.
 * Region: the cloud region nearest Bangladesh that satisfies data-residency advice (confirm with counsel);
@@ -779,7 +786,7 @@ flowchart LR
 | Component | Start | Health | Notes |
 |---|---|---|---|
 | Postgres, Redis, NATS | `make up` (docker compose) | `make ps` | ports are non-default on purpose (contract §3); volumes survive `make down` |
-| owletly-core | `make migrate seed run` | `GET :8080/readyz` (postgres, nats and redis critical; brain non-critical), `/healthz`, `/metrics` | `OWLETLY_NATS_URL` empty → in-process event relay; `OWLETLY_REDIS_URL` empty → in-memory cache and limits |
+| owletly-core | `make migrate seed run` | `GET :8080/readyz` (postgres, nats and redis critical; brain non-critical; on `OWLETLY_ADMIN_ADDR` instead when set), `/healthz`, `/metrics` | `OWLETLY_NATS_URL` empty → in-process event relay; `OWLETLY_REDIS_URL` empty → in-memory cache and limits |
 | owletly-brain | `make brain-venv brain-run` | `GET :8090/healthz`, `GET /v1/info` | works with no network and no key: deterministic NLU, template replies and hash embeddings; Claude phrasing only with `ANTHROPIC_API_KEY` and a fact guardrail (ADR-0011) |
 | console, ops, checkout | `make web-install` then `make web-dev-console` / `web-dev-ops` / `web-dev-checkout` | the page | Vite proxies `/v1`, `/public`, `/hooks` (and `/ops`) to `:8080`; production builds with `make web-build` |
 

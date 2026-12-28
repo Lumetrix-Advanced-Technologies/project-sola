@@ -29,7 +29,7 @@
 			match {
 				path / /index.html
 			}
-			key {remote_host}
+			key {client_ip}
 			events 120
 			window 1m
 		}
@@ -38,7 +38,7 @@
 				path /api/probes
 				not remote_ip 127.0.0.1
 			}
-			key {remote_host}
+			key {client_ip}
 			events 120
 			window 1m
 		}

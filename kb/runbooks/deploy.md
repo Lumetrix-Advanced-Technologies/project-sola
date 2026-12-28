@@ -26,7 +26,7 @@ phone** (D-1126).
 > channel, and does the rest. Then `deploy/prod/doctor.sh` (§1.6) says what is still missing, in plain words. The
 > [go-live checklist](alpha-go-live-checklist.md) starts with "Alpha in 10 steps".
 
-Contents: 1 The server (1.4 the guided installer, 1.5 DNS at Spaceship, 1.6 the doctor, 1.7 public origins) · 2 Images · 3 The stack (3.6 the
+Contents: 1 The server (1.4 the guided installer, 1.5 DNS at Spaceship, 1.6 the doctor, 1.7 public origins, 1.8 behind a load balancer or a CDN) · 2 Images · 3 The stack (3.6 the
 outside view) · 4 Memory and server profiles · 5 Access · 6 Deploy, roll back, smoke · 7 Rehearsal on a workstation (7.2 the
 installer in an 8 GB VM) · 8 CI · 9 Graduation to live · 10 Limitations
 
@@ -304,6 +304,43 @@ them by hand when the API moves.
 `api.<domain>`, so shield's call results still reach core after the API moved. Recreate the voice slot after the
 change (`compose.sh voice up -d`); an explicit `OWLETLY_VOICE_CALLBACK_HOSTS` still wins.
 
+### 1.8 Behind a load balancer or a CDN: client address, probes and draining
+
+With the bundled stack Caddy is the edge: nothing sits in front of it, core is reached only by Caddy over the Docker
+network, and every setting below stays unset ([`.env.example`](../../deploy/prod/.env.example) §1.2). They matter when
+the API server gets a CDN or a load balancer in front of it, or when something other than the bundled Caddy forwards to
+core (hosting-topology EDGE-1, EDGE-5, EDGE-11, DEP-14):
+
+| Variable | Read by | Default | Set it when |
+|---|---|---|---|
+| `OWLETLY_EDGE_TRUSTED_PROXIES` | Caddy | empty: trust no proxy | a CDN or load balancer sits **in front of Caddy**: its ranges, space separated (`private_ranges` for one on the private network; Cloudflare publishes its list) |
+| `OWLETLY_EDGE_CLIENT_IP_HEADER` | Caddy | `X-Forwarded-For` | that proxy puts the client in another header (`CF-Connecting-IP` behind Cloudflare) |
+| `OWLETLY_TRUSTED_PROXIES` | core | loopback and the private ranges | something on the private network other than Caddy could reach core (narrow it to the proxies' addresses), or a load balancer forwards to **core itself** (list it); `none` = no proxy at all |
+| `OWLETLY_CLIENT_IP_HEADER` | core | `X-Forwarded-For` | that load balancer sets `X-Real-IP`, `CF-Connecting-IP` or `True-Client-IP` instead |
+| `OWLETLY_ADMIN_ADDR` | core | empty: `/readyz` and `/metrics` on `:8080` | anything but the bundled Caddy forwards to `core-api:8080`: `:9090` moves the two to their own listener; the scrape job, the internal probe and the heartbeat follow it |
+| `OWLETLY_DRAIN_DELAY` | core | `0s` | a load balancer that polls `/readyz` forwards to core itself: on SIGTERM `/readyz` answers 503 `draining` for this long while requests are still served, then the 25 s graceful shutdown runs; at most `5s` in this compose file (30 s stop grace period; `gen-secrets.sh --check` refuses more) |
+
+**The client address.** Rate limits per IP (core's `/public`, `/hooks`, `/oauth` and MCP limits, Caddy's edge limits),
+audit rows, the access log and `OWLETLY_OPS_ALLOWED_CIDRS` all use one client address. Caddy resolves it
+(`{client_ip}`: the TCP peer, or with `OWLETLY_EDGE_TRUSTED_PROXIES` the trusted proxy's header read strictly from the
+right) and sends it to core in both `X-Real-IP` and `X-Forwarded-For`, replacing whatever the client sent. Core believes
+a forwarding header only from a trusted peer (`OWLETLY_TRUSTED_PROXIES`) and reads `X-Forwarded-For` from the right,
+skipping trusted proxies, so an address a client writes at the left is never taken; `X-Real-IP` counts only when it is
+the configured header. Behind a CDN without these settings every shopper would share the CDN's few addresses (and get
+429s together); with a load balancer in front of core and the wrong header, a client could pick its own address.
+
+- **CDN or load balancer → Caddy → core** (the usual case): set `OWLETLY_EDGE_TRUSTED_PROXIES` (and the header), then
+  `compose.sh up -d caddy`. Core needs nothing: it trusts Caddy on the private network.
+- **Load balancer → core directly** (a deployment of your own without Caddy in front of core): set
+  `OWLETLY_TRUSTED_PROXIES` to the load balancer's addresses, `OWLETLY_CLIENT_IP_HEADER` to its header,
+  `OWLETLY_ADMIN_ADDR` (otherwise `/readyz` and `/metrics` are public: only the bundled Caddy hides them) and
+  `OWLETLY_DRAIN_DELAY` (at least its health-check interval times its unhealthy threshold). Keep `/healthz` on `:8080`
+  as its liveness check and `/readyz` on the admin port as readiness if it can probe another port.
+
+The edge limits count per Caddy instance (in memory): with two edges each counts on its own. Core's limits run in Redis
+and are the shared ones.
+
+
 ## 2. Images
 
 | Image | Built from | Contents |
@@ -392,7 +429,8 @@ compose project and service as attributes.
 | `mail.owletly.com` | — | 404; only so Caddy holds a certificate for the mail slot's STARTTLS |
 | `mta-sts.owletly.com` | — | `/.well-known/mta-sts.txt`: the mail server's MTA-STS policy (`OWLETLY_MTA_STS_MODE` testing → enforce; 2026-12-11); 404 otherwise |
 
-Core sees the client address as `X-Real-IP` (Caddy's `{remote_host}`; core trusts it only from a private peer).
+Core sees the client address Caddy resolved (`{client_ip}`, the TCP peer while Caddy trusts no proxy), in
+`X-Forwarded-For` (and `X-Real-IP`), which it believes only from a private peer; a CDN in front of Caddy is §1.8.
 Request bodies are capped at 16 MB at the edge (core caps per route). The static apps send exactly the headers and
 caching of [web hosting](web-hosting.md) §1 (`site.caddy`).
 

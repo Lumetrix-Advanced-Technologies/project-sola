@@ -26,16 +26,30 @@
 	metrics
 	# rate_limit is not a standard directive: run it before the gate and before any handle
 	order rate_limit before basic_auth
+	# The client address ({client_ip}: the edge limits, the access log, X-Real-IP and X-Forwarded-For to core). Caddy is
+	# the edge by default: OWLETLY_EDGE_TRUSTED_PROXIES is empty, no proxy is trusted and {client_ip} is the TCP peer.
+	# Behind a CDN or a load balancer, list its ranges there (space separated CIDRs, or private_ranges): Caddy then reads
+	# OWLETLY_EDGE_CLIENT_IP_HEADER (X-Forwarded-For, or CF-Connecting-IP behind Cloudflare) from those peers only, and
+	# strictly from the right, so an address a client wrote at the left is never believed (hosting-topology.md EDGE-1,
+	# DEP-14; kb/runbooks/deploy.md §1.8)
+	servers {
+		trusted_proxies static {$OWLETLY_EDGE_TRUSTED_PROXIES}
+		trusted_proxies_strict
+		client_ip_headers {$OWLETLY_EDGE_CLIENT_IP_HEADER:X-Forwarded-For}
+	}
 	log {
 		output stdout
 		format json
 	}
 }
 
-# owletly-core's api role; the client address Caddy saw (the only one core trusts behind a private peer)
+# owletly-core's api role. Both headers carry the one client address Caddy resolved ({client_ip}, above) and replace
+# whatever the client sent: core reads X-Forwarded-For from a private peer by default (OWLETLY_TRUSTED_PROXIES,
+# OWLETLY_CLIENT_IP_HEADER), so it sees the same client whether or not a CDN sits in front of Caddy
 (core) {
 	reverse_proxy core-api:8080 {
-		header_up X-Real-IP {remote_host}
+		header_up X-Real-IP {client_ip}
+		header_up X-Forwarded-For {client_ip}
 	}
 }
 
@@ -59,9 +73,11 @@
 }
 
 # The edge limits on the public sign-in, sign-up, password-recovery and checkout-submit endpoints (beta E5;
-# kb/architecture/security.md §2.1, §9): per client address with caddy-ratelimit (web.Dockerfile), answered 429 with
-# Retry-After before the request reaches core, in front of core's own per-IP and per-account limits. Generous for a
-# shop on a shared office or mobile-carrier address, tight for a script. Imported by every host that proxies /public.
+# kb/architecture/security.md §2.1, §9): per client address ({client_ip}) with caddy-ratelimit (web.Dockerfile),
+# answered 429 with Retry-After before the request reaches core, in front of core's own per-IP and per-account limits.
+# Generous for a shop on a shared office or mobile-carrier address, tight for a script. Imported by every host that
+# proxies /public. The counters live in this Caddy's memory: with two edges each counts on its own, and core's
+# Redis-backed limits are the shared ones (DEP-14).
 (edge_limits) {
 	rate_limit {
 		zone auth_login {
@@ -69,7 +85,7 @@
 				method POST
 				path /public/v1/identity/auth/login /public/v1/identity/auth/mfa
 			}
-			key {remote_host}
+			key {client_ip}
 			events 30
 			window 1m
 		}
@@ -78,7 +94,7 @@
 				method POST
 				path /public/v1/identity/auth/signup
 			}
-			key {remote_host}
+			key {client_ip}
 			events 10
 			window 10m
 		}
@@ -87,7 +103,7 @@
 				method POST
 				path /public/v1/identity/auth/forgot /public/v1/identity/auth/resend-verification
 			}
-			key {remote_host}
+			key {client_ip}
 			events 10
 			window 10m
 		}
@@ -96,7 +112,7 @@
 				method POST
 				path /public/v1/identity/auth/verify-email /public/v1/identity/auth/reset
 			}
-			key {remote_host}
+			key {client_ip}
 			events 30
 			window 10m
 		}
@@ -105,7 +121,7 @@
 				method POST
 				path /public/v1/checkout/links/*/submit
 			}
-			key {remote_host}
+			key {client_ip}
 			events 30
 			window 10m
 		}

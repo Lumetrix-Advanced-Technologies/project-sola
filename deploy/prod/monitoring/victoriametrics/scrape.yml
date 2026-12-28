@@ -5,11 +5,12 @@ global:
   scrape_timeout: 10s
 
 scrape_configs:
-  # owletly-core, role api (/metrics: http_*, outbox_pending, payments_*, connect_*, go_*, process_*). The worker role
+  # owletly-core, role api (/metrics: http_*, outbox_pending, payments_*, connect_*, go_*, process_*), on core-api:8080
+  # or on its admin listener when OWLETLY_ADMIN_ADDR is set (OWLETLY_CORE_ADMIN_TARGET, compose.yml). The worker role
   # has no HTTP listener: its queue health comes from postgres-exporter (owletly_jobs_*, owletly_outbox_*).
   - job_name: owletly-core
     static_configs:
-      - targets: [core-api:8080]
+      - targets: ["%{OWLETLY_CORE_ADMIN_TARGET}"]
         labels: { role: api }
 
   - job_name: caddy
@@ -47,7 +48,7 @@ scrape_configs:
     params: { module: [http_2xx] }
     static_configs:
       - targets:
-          - http://core-api:8080/readyz
+          - http://%{OWLETLY_CORE_ADMIN_TARGET}/readyz
           - http://brain:8090/healthz
           - http://nats:8222/healthz
     relabel_configs:

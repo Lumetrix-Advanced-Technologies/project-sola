@@ -1,6 +1,6 @@
 # Owletly: hosting topology audit (front end, back end and modules on separate servers)
 
-> Status: **Audit; fixes in progress** (the done findings are marked **Done** and listed in §8; batches 1-2 done) · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
+> Status: **Audit; fixes in progress** (the done findings are marked **Done** and listed in §8; batches 1, 2 and 5 done, batch 5 without EDGE-6 and MOD-10) · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
 > Inputs: four area audits (web, edge, modules, deploy), merged and deduplicated here. Each finding keeps the id its auditor gave it. Where two auditors raised the same issue, both ids are listed.
 > Proposed home: `kb/architecture/hosting-topology.md`, with the decisions recorded in a new ADR-0034 "Hosting topology and module groups".
 
@@ -110,9 +110,9 @@ Duplicates are merged and every source id is kept.
 | WEB-2 | The API URL is baked into the bundle, the meta CSP and `_headers`: one build per API origin. | `apps/*/owletly.ts`; `deploy/web/vite.ts:53,63-66`; `web-hosting.md:221-223` | Add a runtime `/owletly-config.json` and deploy-time CSP substitution (`deploy/web/configure.mjs`). | M |
 | WEB-3, EDGE-4, DEP-5 | Ops works same-origin only, because `/ops` returns 404 on `api.`. Yet the reference configs and runbook §3 say to build it against `api.<domain>`. | `Caddyfile:130-146,174-177`; `web.Dockerfile:68`; `deploy/web/hosts.ts:36,61`; `web-hosting.md:136-139` vs `:195` | Declare ops same-origin-only (A-13), render its reference configs with proxy blocks, and fix the runbook. | S |
 | DEP-7 | The sign-in gate ties ops, mon and the gated console to the one Caddy host. Its storage is local SQLite. | `Caddyfile:43-48`; `gate/configuration.yml:50-52,90-108`; `compose.yml:126,179-180` | Name an "admin edge" role and document it. Moving the console to a CDN needs a founder decision on the gate. | M |
-| EDGE-1, DEP-14 | Client IP has no trusted-proxy setting. Behind a cloud load balancer it can be spoofed (bypassing rate limits and the ops CIDR list). Behind a CDN in front of Caddy, every client collapses to one IP. | `httpx/middleware.go:122-145`; `Caddyfile:36-39`; `security.md:831` | Add `OWLETLY_TRUSTED_PROXIES`, walk XFF from the right, and use Caddy `trusted_proxies` with `{client_ip}`. | M |
-| EDGE-5 | `/metrics` and `/readyz` share the public listener. Only a Caddy path rule hides them. | `app/app.go:322-336,345-351`; `Caddyfile:174-177` | Serve them on `OWLETLY_ADMIN_ADDR`. | S |
-| EDGE-6, MOD-10 | The worker role has no HTTP listener, so it has no health check and its metrics are never scraped. | `main.go:93-98`; `compose.yml:279-284`; `monitoring/victoriametrics/scrape.yml:8-13` | Start the admin listener in the worker role, and add a healthcheck and a scrape job. | S |
+| EDGE-1, DEP-14 | **Done (batch 5, 2026-12-28; §8).** Client IP has no trusted-proxy setting. Behind a cloud load balancer it can be spoofed (bypassing rate limits and the ops CIDR list). Behind a CDN in front of Caddy, every client collapses to one IP. | `httpx/middleware.go:122-145`; `Caddyfile:36-39`; `security.md:831` | Add `OWLETLY_TRUSTED_PROXIES`, walk XFF from the right, and use Caddy `trusted_proxies` with `{client_ip}`. | M |
+| EDGE-5 | **Done (batch 5, 2026-12-28; §8).** `/metrics` and `/readyz` share the public listener. Only a Caddy path rule hides them. | `app/app.go:322-336,345-351`; `Caddyfile:174-177` | Serve them on `OWLETLY_ADMIN_ADDR`. | S |
+| EDGE-6, MOD-10 | **Open: left out of batch 5 (2026-12-28, the front-end/back-end split needs only the API behind its own edge; §8).** The worker role has no HTTP listener, so it has no health check and its metrics are never scraped. | `main.go:93-98`; `compose.yml:279-284`; `monitoring/victoriametrics/scrape.yml:8-13` | Start the admin listener in the worker role, and add a healthcheck and a scrape job. | S |
 | WEB-6, DEP-6 | The web apps ship inside the Caddy edge image. There are no separate static artefacts, and no API-only edge is possible. | `web.Dockerfile:54-104`; `Caddyfile:118,127,145,162`; `release.yml:74-76,111` | Publish each app's dist and host configs as release assets, and make the Caddyfile app blocks optional. | M |
 | MOD-4 | Without NATS, several processes lose events silently, because in-process delivery marks rows as published. Redis and NATS are not required. | `events/relay.go:28-31,352-381`; `config.go:425ff`; `app.go:121-129` | Require NATS and Redis for any multi-process layout. | S |
 | MOD-6 | The 15-minute job lease is shorter than 30-minute job timeouts and is never refreshed, so such jobs can run twice. | `jobs.go:64,428,587,621-627,667-680`; `identity/close.go:711,714`; `connect/open_platform.go:153`; `pulse/module.go:114` | Heartbeat `locked_at`, or use a per-kind lease. | S |
@@ -135,8 +135,8 @@ Duplicates are merged and every source id is kept.
 | EDGE-7 | **Done (batch 2, 2026-12-28; §8).** Connect `callback_base_url` and `console_url` default to localhost, and closer falls back to the checkout or console origin. | `connect/settings.go:25-26`; `closer/meta_data_deletion.go:155-157`; `closer/meta_connect.go:320-324` | In prod, derive from `APIBaseURL` and `ConsoleBaseURL`. | S |
 | EDGE-8 | **Done (batch 2, 2026-12-28; §8).** `OWLETLY_PUBLIC_API_URL` is optional in prod and falls back to the checkout host. | `config.go:449-455,729-739` | Require it in prod. | S |
 | EDGE-9 | **Done (batch 1, 2026-12-28; §8).** Preflight cache is short (600 s), and `Vary: Origin` is sent only for allowed origins. | `middleware.go:297-302,317`; `billing/http.go:309,339` | Set Max-Age to 7200, always send Vary, and answer `*` for the public catalog. | S |
-| EDGE-11 | Shutdown closes the listener with no draining period. | `app.go:342-372` | Add a draining /readyz state and a delay. | S |
-| EDGE-12 | The bind cookie expiry uses `r.TLS` and the request path instead of the original attributes. | `connect/consent.go:131` | Expire it with the original attributes. | S |
+| EDGE-11 | **Done (batch 5, 2026-12-28; §8).** Shutdown closes the listener with no draining period. | `app.go:342-372` | Add a draining /readyz state and a delay. | S |
+| EDGE-12 | **Done (batch 5, 2026-12-28; §8).** The bind cookie expiry uses `r.TLS` and the request path instead of the original attributes. | `connect/consent.go:131` | Expire it with the original attributes. | S |
 | EDGE-13 | **Done (batch 2, 2026-12-28; §8).** The API must sit at the root of its own origin, and this is undocumented. | `httpx/router.go:91-114`; `connect/settings.go:25`; `config.go:449-455` | Reject a path in validation and document the rule. | S |
 | EDGE-14, DEP-16, MOD-11 | Docs are stale or overstated: rate limits, the proxy assumption, digest pinning, the ADR-0002 extraction path, who calls Ledger. | `security.md:831-832`; `deploy.md:1023-1031`; `kb/adr/0002-go-modular-monolith.md`; `overview.md:239,716` | Correct them and write ADR-0034. | S |
 | MOD-13 | The DB pool size is hard-coded, and LISTEN does not survive transaction-mode PgBouncer. | `app.go:94-97`; `relay.go:560-585`; `overview.md:721` | Add `OWLETLY_DB_MAX_CONNS` and `OWLETLY_DB_DIRECT_URL`. | S |
@@ -197,7 +197,7 @@ The plan is in priority order. "Decision" marks anything that changes the archit
 | 2 | **Done (2026-12-28).** First-class URLs: `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, overridable CORS and public URLs in compose, connect and closer defaults, required `PUBLIC_API_URL` without a path | WEB-4, EDGE-3, WEB-5, EDGE-10, DEP-12, EDGE-7, EDGE-8, EDGE-13 | M | No |
 | 3 | ADR-0034 and docs: admin edge, ops same-origin, list of transaction-coupled ports, runbook and security fixes, origin-change runbook | WEB-3, EDGE-4, DEP-5, DEP-7, MOD-11, EDGE-14, DEP-16, WEB-9 | S | **Yes:** approve the ADR |
 | 4 | Multi-process safety: require NATS and Redis, job lease heartbeat, kernel-port check, DB pool settings | MOD-4, MOD-6, MOD-9, MOD-13 | S | No |
-| 5 | Load-balancer readiness: trusted proxies, admin listener (API and worker), drain on shutdown, cookie attributes | EDGE-1, DEP-14, EDGE-5, EDGE-6, MOD-10, EDGE-11, EDGE-12 | M | No |
+| 5 | **Done (2026-12-28) except EDGE-6, MOD-10 (the worker's listener).** Load-balancer readiness: trusted proxies, admin listener (API and worker), drain on shutdown, cookie attributes | EDGE-1, DEP-14, EDGE-5, EDGE-6, MOD-10, EDGE-11, EDGE-12 | M | No |
 | 6 | Front end build-once: runtime config, CSP substitution, release artefacts, optional Caddy app blocks, basename, cross-app links, clear cross-origin errors | WEB-2, WEB-6, DEP-6, WEB-7, WEB-8, WEB-10 | M | No |
 | 7 | Move the console and checkout to a static host or CDN: DNS and CAA, external probes | DEP-7, DEP-13, WEB-9, DEP-8 | S-M | **Yes:** gate off for the console, CDN cost |
 | 8 | Shared simulator state (lifts the single-process rule) | MOD-5, DEP-3 | M | **Yes:** now, or wait for graduation |
@@ -366,3 +366,89 @@ Batches 1-6 need no founder decision. Together they take roughly 2-3 engineer-we
     [pilot](modules/pilot.md) §15 (its links follow `OWLETLY_CONSOLE_URL`; pilot has no setting of its own) now say so.
   - Not changed: `apps/demo/fixtures/ops.json` is a recorded demo walk-through and keeps the descriptions it was
     recorded with; the site's console link (`apps/site/prerender/plugin.ts`) is WEB-8, a later batch.
+
+### Batch 5 (2026-12-28): the API behind its own load balancer or CDN
+
+The third batch done, plan row 5 without the worker's listener (EDGE-6, MOD-10): the founder's goal (2026-12-28, the
+web apps apart from the API) needs the API server to sit behind a load balancer or a CDN of its own; the worker's health
+and metrics do not change that and stay open. Every new setting defaults to the behaviour before it, so today's
+single-host deployment is unchanged.
+
+- **EDGE-1, DEP-14, done.** Core: `httpx.ClientIPConfig` and `httpx.RealIPWith` (`services/core/internal/platform/httpx/clientip.go`)
+  replace `RealIP`'s fixed rule, wired from `OWLETLY_TRUSTED_PROXIES` (comma separated CIDRs or addresses, or `none`;
+  unset = `httpx.DefaultTrustedProxies`, loopback and RFC 1918 / RFC 4193, exactly the peers trusted before) and
+  `OWLETLY_CLIENT_IP_HEADER` (`X-Forwarded-For`, the default, or `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`;
+  `RouterConfig.ClientIP`, `app.NewHandler`). A forwarding header counts only from a trusted peer. `X-Forwarded-For`
+  (every header line) is walked from the right: trusted proxies are skipped, the first other address is the client,
+  every hop trusted gives the left-most, and an entry that does not parse ends the walk at the last good hop. Hops
+  with a port and IPv4-mapped addresses are understood. One change from the auditor's proposal, and from the old
+  rule: by default `X-Real-IP` is **no longer read**. The old rule took `X-Real-IP` first from any private peer, which
+  is exactly the spoof of impact (a) when a load balancer passes the client's own header through; now it counts only
+  when it is the configured header. The bundled Caddy therefore sends the address it resolved in **both**
+  `X-Forwarded-For` and `X-Real-IP` (`header_up … {client_ip}`, replacing what the client sent), so core sees the same
+  client either way. Caddy: a `servers` block with `trusted_proxies static {$OWLETLY_EDGE_TRUSTED_PROXIES}` (empty by
+  default: Caddy is the edge and trusts nobody, `{client_ip}` = `{remote_host}`), `trusted_proxies_strict` (Caddy
+  reads `X-Forwarded-For` from the right too; its default takes the left-most) and `client_ip_headers
+  {$OWLETLY_EDGE_CLIENT_IP_HEADER:X-Forwarded-For}` (`CF-Connecting-IP` behind Cloudflare); the edge limits and the
+  status page's zones key on `{client_ip}` (this also closes BUG-1233, edge limits keyed on `{remote_host}`).
+  `deploy/prod/compose.yml` passes the four variables with empty defaults. DEP-14's second half is documented: the
+  edge limits count per Caddy instance, core's Redis-backed limits are the shared ones (Caddyfile, security.md §9,
+  deploy.md §1.8). Tests: httpx `TestClientIPBehindProxies` (a spoofed left-most entry behind a load balancer, with the
+  default ranges and with a narrowed list; a spoofed private entry; several header lines; `X-Real-IP` ignored unless
+  configured; a CDN trusted or not; `CF-Connecting-IP`; `none`; ports, IPv6, IPv4-mapped peers, garbage),
+  `TestRouterUsesTheClientIPConfig` (the ops network allow-list cannot be reached with a spoofed left-most entry; the
+  router takes the configured header), `TestClientIP`, `TestRequireNetwork`; config `TestTrustedProxiesAndClientIPHeader`;
+  app `TestClientIPHeadersAgree`; deploy `test_caddyfile_client_ip` (adapted: no trusted range by default, a CDN's
+  ranges and header when set, strict, both headers to core), `test_caddyfile_edge_limits` and `test_status_page_renders`
+  (zones keyed on `{http.vars.client_ip}`), `test_compose_load_balancer_settings`. Caddy's behaviour was also checked
+  by hand with `caddy:2.11-alpine`: with no trusted range a spoofed `X-Forwarded-For: 1.2.3.4, 5.6.7.8` reaches the
+  upstream as the peer's address; with the peer trusted, as `5.6.7.8`.
+- **EDGE-5, done.** `OWLETLY_ADMIN_ADDR` (e.g. `:9090`; a listen address, never `OWLETLY_HTTP_ADDR`'s port). When set,
+  `App.AdminHandler` serves `/healthz`, `/readyz` and `/metrics` on that listener only, and the public listener keeps
+  `/healthz` (an external load balancer's liveness check) and answers 404 for the other two; unset (the default) all
+  three stay where they were. The api and all roles start it (`App.ServeHTTP`, which now binds both listeners before
+  serving, so a taken port fails at once). Compose passes `${OWLETLY_ADMIN_ADDR:-}` (empty, today's wiring; a port
+  only, `:<port>`, which `gen-secrets.sh --check` holds it to) and points the scrape job and the internal probe
+  (`OWLETLY_CORE_ADMIN_TARGET` in `scrape.yml`) and the heartbeat (`OWLETLY_HEARTBEAT_READY_URL`) at
+  `core-api${OWLETLY_ADMIN_ADDR:-:8080}`, so one `.env` line moves all of them. Not on by default, against the
+  auditor's "bind the admin port in compose": in the bundled stack only Caddy reaches `core-api:8080` and `api.`
+  already answers 404 for both paths, the rehearsal's E2E suite reads `/readyz` on the published core port, and Docker
+  cannot bind a port to one network of a container anyway (the separation is the port). It is the setting to turn on
+  when anything else forwards to core (deploy.md §1.8). Tests: app `TestAdminListenerServesTheProbes`,
+  `TestWithoutAdminAddrTheProbesStayOnTheListener`, `TestAdminListenerPortInUse`; config `TestAdminAddr`; deploy
+  `test_compose_load_balancer_settings` (defaults, the moved target in compose, scrape.yml parses with it),
+  `test_heartbeat_checks_the_edge`, `test_gen_check_refuses_bad_values`, `test_metrics_configs_valid`.
+- **EDGE-11, done.** `OWLETLY_DRAIN_DELAY` (Go duration, 0..5m, default 0). When `ServeHTTP`'s context ends (SIGTERM),
+  the process is marked draining at once: `/readyz` answers 503 `{"status":"draining"}` (`App.Draining`) and kept-alive
+  connections close after their current request, while requests are still served; after the delay (a listener failing
+  cuts it short) both servers shut down within `OWLETLY_SHUTDOWN_TIMEOUT`, as before. With 0 the shutdown starts at
+  once, as before. Compose passes `${OWLETLY_DRAIN_DELAY:-0s}`; with its fixed 25 s shutdown inside a 30 s stop grace
+  period, `gen-secrets.sh --check` refuses more than 5 s there (the bundled Caddy does not poll `/readyz`, so only a
+  load balancer that forwards to core itself needs it). Tests: app `TestShutdownDrainsBeforeClosing` (503 draining,
+  requests and `/healthz` still served, closed only after the delay), `TestShutdownWithoutDrainDelay`; config
+  `TestDrainDelay`; deploy `test_compose_load_balancer_settings`, `test_gen_check_refuses_bad_values`.
+- **EDGE-12, done.** connect's callback (`public.go`) reads the binding cookie (`takeBindCookie` only reads now) and
+  expires it after the state resolved, with `expireBindCookie`: `Path` and `Secure` from the state's redirect URI
+  (`bindScope`, shared with `newBindCookie`, so the two can never differ), `SameSite=None` when Secure. When the state
+  does not resolve, `CallbackPath` and Secure from `r.TLS`, as before. `Callback` keeps its signature (an internal
+  `callback` reports the resolved state). Tests: connect `TestExpireBindCookieKeepsTheSetAttributes` (an https
+  callback behind a TLS-terminating load balancer and a rewritten path, a prefixed callback path, http development,
+  an unknown state with and without TLS), `TestTakeBindCookieReadsOnly`, and `TestCrossOriginConsentBinding` now checks
+  the deletion (`Secure`, `SameSite=None`, the callback path) on a request that came without TLS.
+- **Snapshots, changed on purpose.** `testdata/apishape/config.txt` only: four new names (`OWLETLY_ADMIN_ADDR`,
+  `OWLETLY_CLIENT_IP_HEADER`, `OWLETLY_DRAIN_DELAY`, `OWLETLY_TRUSTED_PROXIES`), their `<` lookup lines and their
+  fields (`TrustedProxies=nil`, `ClientIPHeader=""`, `AdminAddr=""`, `DrainDelay=0s`) in the dev and prod blocks, and
+  one probe block per variable and value. No other line changed. `routes.txt` and `handlers.txt` are unchanged: no
+  route reads or answers anything new (the callback still reads the one cookie; `/healthz`, `/readyz` and `/metrics`
+  are root routes outside the module snapshot).
+- **Docs.** [deploy §1.8](../runbooks/deploy.md#18-behind-a-load-balancer-or-a-cdn-client-address-probes-and-draining)
+  (new: the six variables, the two topologies, per-edge limits) and §3.2, `deploy/prod/.env.example` §1.2, the root
+  `.env.example`, [security](security.md) §9 (the client address) and §3.7 (the cookie's expiry), [overview](overview.md)
+  §7.2 and §10, the [architecture contract](00-architecture-contract.md) (variables, HTTP surface),
+  [connect](modules/connect.md) §10, [monitoring](../runbooks/monitoring.md) §2 and InternalServiceDown,
+  [local development](../runbooks/local-dev.md), ADR-0018 (as built).
+- **Not done.** EDGE-6, MOD-10 (the worker role's admin listener, its compose healthcheck and a scrape job for
+  core-worker): out of this batch by decision. `core-worker` receives `OWLETLY_ADMIN_ADDR` from the shared environment
+  and ignores it (the worker serves no HTTP). The rehearsal's E2E suite (`services/core/e2e`, `rehearse.sh e2e`) reads
+  `/readyz` on the published API port, so it needs `OWLETLY_ADMIN_ADDR` unset; the rehearsal's own readiness step
+  follows the setting.

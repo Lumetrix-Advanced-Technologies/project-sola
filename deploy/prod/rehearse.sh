@@ -131,7 +131,8 @@ check() {
 
   log "core: role check and readiness"
   "$compose" logs core-api 2>/dev/null | grep -o '"msg":"database role check passed"[^}]*' | head -n 1 | tee -a "$report"
-  "$compose" exec -T core-api wget -qO- http://127.0.0.1:8080/readyz | tee -a "$report"; echo
+  # shellcheck disable=SC2016 # expanded in the container: /readyz is on the admin listener when OWLETLY_ADMIN_ADDR is set
+  "$compose" exec -T core-api sh -c 'wget -qO- "http://127.0.0.1${OWLETLY_ADMIN_ADDR:-:8080}/readyz"' | tee -a "$report"; echo
   "$compose" run --rm -T cli outbox status | tail -n 5 | tee -a "$report"
 
   log "backup now, then the restore test in a throwaway container"

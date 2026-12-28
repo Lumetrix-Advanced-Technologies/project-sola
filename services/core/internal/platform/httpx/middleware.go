@@ -21,7 +21,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -104,42 +103,6 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 		ctx = events.WithCorrelation(ctx, id, "")
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
-}
-
-// RealIP resolves the client IP. X-Real-IP / the first X-Forwarded-For entry
-// are trusted only when the TCP peer is a loopback or private address (i.e. a
-// reverse proxy in front of owletly-core); otherwise the peer address is used, so
-// internet clients cannot spoof their IP to dodge per-IP rate limits.
-func RealIP(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := clientIP(r)
-		ctx := context.WithValue(r.Context(), ipKey, ip)
-		ctx = audit.WithRequestMeta(ctx, ip, RequestID(ctx))
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-func clientIP(r *http.Request) string {
-	peer := r.RemoteAddr
-	if h, _, err := net.SplitHostPort(peer); err == nil {
-		peer = h
-	}
-	addr, err := netip.ParseAddr(peer)
-	if err != nil || !(addr.IsLoopback() || addr.IsPrivate()) {
-		return peer
-	}
-	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
-		if a, err := netip.ParseAddr(v); err == nil {
-			return a.String()
-		}
-	}
-	if v := r.Header.Get("X-Forwarded-For"); v != "" {
-		first, _, _ := strings.Cut(v, ",")
-		if a, err := netip.ParseAddr(strings.TrimSpace(first)); err == nil {
-			return a.String()
-		}
-	}
-	return peer
 }
 
 // ---------------------------------------------------------------------------

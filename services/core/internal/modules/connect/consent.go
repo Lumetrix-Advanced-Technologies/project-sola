@@ -66,7 +66,15 @@ func newBindCookie(state, redirectURI string, ttl time.Duration) (bindCookie, st
 	if err != nil {
 		return bindCookie{}, "", err
 	}
-	path, secure, origin := CallbackPath, false, ""
+	path, secure, origin := bindScope(redirectURI)
+	b := bindCookie{name: bindCookieName(hashState(state)), value: nonce, path: path, origin: origin, secure: secure, maxAge: int(ttl / time.Second)}
+	return b, bindDigest(nonce), nil
+}
+
+// bindScope is where the binding cookie of a round trip with this redirect URI lives: the callback's path (default
+// CallbackPath), Secure when the callback is https, and the callback's origin (scheme://host[:port]).
+func bindScope(redirectURI string) (path string, secure bool, origin string) {
+	path = CallbackPath
 	if u, err := url.Parse(redirectURI); err == nil {
 		if u.Path != "" {
 			path = u.Path
@@ -76,8 +84,7 @@ func newBindCookie(state, redirectURI string, ttl time.Duration) (bindCookie, st
 			origin = strings.ToLower(u.Scheme + "://" + u.Host)
 		}
 	}
-	b := bindCookie{name: bindCookieName(hashState(state)), value: nonce, path: path, origin: origin, secure: secure, maxAge: int(ttl / time.Second)}
-	return b, bindDigest(nonce), nil
+	return path, secure, origin
 }
 
 // bindSameSite picks the binding cookie's SameSite for the Start request r (2026-12-05, cross-origin consoles). The
@@ -118,19 +125,35 @@ func setBindCookie(w http.ResponseWriter, r *http.Request, res StartResult) {
 	w.Header().Set("Cache-Control", "no-store")
 }
 
-// takeBindCookie reads the binding cookie of the callback's state and expires it on the response.
-func takeBindCookie(w http.ResponseWriter, r *http.Request, state string) string {
+// takeBindCookie reads the binding cookie of the callback's state: its name and value ("" when absent). The callback
+// expires it (expireBindCookie) once the state's redirect URI is known.
+func takeBindCookie(r *http.Request, state string) (name, value string) {
 	if state == "" || len(state) > 200 {
-		return ""
+		return "", ""
 	}
-	name := bindCookieName(hashState(state))
+	name = bindCookieName(hashState(state))
 	c, err := r.Cookie(name)
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: r.URL.Path, MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil,
-		SameSite: http.SameSiteLaxMode})
-	return c.Value
+	return name, c.Value
+}
+
+// expireBindCookie expires a binding cookie with the attributes Start set it with (hosting-topology.md EDGE-12): its
+// Path and Secure come from the state's redirect URI, as in newBindCookie, never from the request, which a
+// TLS-terminating load balancer (r.TLS nil) or a path-rewriting proxy changes; SameSite=None when Secure, so the
+// deletion also matches a cookie a cross-site Start set. redirectURI "" (the state did not resolve): CallbackPath, and
+// Secure when the request itself came over TLS.
+func expireBindCookie(w http.ResponseWriter, r *http.Request, name, redirectURI string) {
+	path, secure, _ := bindScope(redirectURI)
+	if redirectURI == "" {
+		secure = r.TLS != nil
+	}
+	same := http.SameSiteLaxMode
+	if secure {
+		same = http.SameSiteNoneMode
+	}
+	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: path, MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: same})
 }
 
 // bound reports whether the callback came from the browser that started the round trip.

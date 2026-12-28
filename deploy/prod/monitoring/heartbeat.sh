@@ -12,6 +12,8 @@ set -eu
 url="${OWLETLY_HEARTBEAT_URL:-}"
 am="${OWLETLY_HEARTBEAT_ALERTMANAGER:-http://alertmanager:9093/alertmanager}"
 public="${OWLETLY_HEARTBEAT_PUBLIC_URL:-}"
+# core's /readyz: on :8080, or on its admin listener (OWLETLY_ADMIN_ADDR; compose.yml sets this)
+ready="${OWLETLY_HEARTBEAT_READY_URL:-http://core-api:8080/readyz}"
 interval="${OWLETLY_HEARTBEAT_INTERVAL:-60}"
 if [ -z "$url" ]; then
   echo "heartbeat: OWLETLY_HEARTBEAT_URL is empty: no outside heartbeat (deploy/prod/setup.sh watch)"
@@ -23,7 +25,7 @@ check_tls=""
 [ "${OWLETLY_HEARTBEAT_INSECURE:-}" = 1 ] && check_tls="--no-check-certificate"
 echo "heartbeat: pinging every ${interval}s while owletly-core is ready, ${public:-the edge} answers and the alert pipeline works"
 while :; do
-  if ! wget -q -T 5 -O /dev/null http://core-api:8080/readyz; then
+  if ! wget -q -T 5 -O /dev/null "$ready"; then
     echo "heartbeat: owletly-core is not ready: no ping"
   elif [ -n "$public" ] && ! wget -q -T 8 ${check_tls:+"$check_tls"} -O /dev/null "$public"; then
     echo "heartbeat: $public does not answer through Caddy (stopped, certificate or routing): no ping"

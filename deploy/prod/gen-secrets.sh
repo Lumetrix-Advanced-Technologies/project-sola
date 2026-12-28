@@ -311,6 +311,16 @@ check() { # file → prints problems, returns 1 if any
   if [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ] && staging_domain "$d"; then staging=1; fi
   v="$(get OWLETLY_ORIGIN_PORT "$f")"
   [[ -z "$v" || "$v" =~ ^:[0-9]{2,5}$ ]] || problem "OWLETLY_ORIGIN_PORT must be empty or like :18443"
+  # core's admin listener (hosting-topology.md EDGE-5): compose builds the scrape target and the heartbeat's URL as
+  # core-api<value>, so a port only; never the API's own :8080
+  v="$(get OWLETLY_ADMIN_ADDR "$f")"
+  { [[ -z "$v" || "$v" =~ ^:[0-9]{2,5}$ ]] && [ "$v" != :8080 ]; } || problem "OWLETLY_ADMIN_ADDR must be empty or a port such as :9090 (not :8080, the API's)"
+  # the drain before the 25 s shutdown must fit in compose.yml's 30 s stop grace period (EDGE-11)
+  v="$(get OWLETLY_DRAIN_DELAY "$f")"
+  local drain_ok=0
+  if [[ -z "$v" || "$v" = 0 || "$v" =~ ^[0-5]s$ ]]; then drain_ok=1
+  elif [[ "$v" =~ ^[0-9]{1,4}ms$ ]] && [ "${v%ms}" -le 5000 ]; then drain_ok=1; fi
+  [ "$drain_ok" = 1 ] || problem "OWLETLY_DRAIN_DELAY must be empty or 0s..5s (the 25 s shutdown after it must fit in the 30 s stop grace period)"
   v="$(get OWLETLY_RELEASE_REPOSITORY "$f")"
   [[ -z "$v" || "$v" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || problem "OWLETLY_RELEASE_REPOSITORY must be <owner>/<repository> (or empty: the deploy workflow passes it)"
   v="$(get OWLETLY_VERIFY_SIGNATURES "$f")"

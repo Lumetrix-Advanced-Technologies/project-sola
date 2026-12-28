@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -65,6 +67,10 @@ type App struct {
 	handler http.Handler
 	closers []func()
 	inited  bool
+	// draining is set once ServeHTTP begins its shutdown: /readyz answers 503 "draining" (EDGE-11)
+	draining atomic.Bool
+	// listening, when set (tests), receives the bound address of each listener ("http", "admin") once they listen
+	listening func(map[string]string)
 }
 
 // New connects to Postgres (runtime pool, SET ROLE owletly_app), NATS and Redis
@@ -291,6 +297,8 @@ func NewHandler(d *module.Deps, root func(chi.Router)) http.Handler {
 		// the console's origins only: connect's consent-binding cookie on a cross-origin Start (connect.md §10)
 		CORSCredentialOrigins: d.Config.CORSCredentialOrigins,
 		OpsAllowedNets:        d.Config.OpsAllowedCIDRs,
+		// the proxies whose forwarding header names the client (OWLETLY_TRUSTED_PROXIES, OWLETLY_CLIENT_IP_HEADER; EDGE-1)
+		ClientIP: httpx.ClientIPConfig{TrustedProxies: d.Config.TrustedProxies, Header: d.Config.ClientIPHeader},
 		Root: func(r chi.Router) {
 			if root != nil {
 				root(r)
@@ -319,57 +327,146 @@ func moduleRootRoutes(d *module.Deps, r chi.Router, self func() http.Handler) {
 	}
 }
 
-// Root registers /healthz (liveness), /readyz (dependencies) and /metrics.
+// Root registers /healthz (liveness) on the public listener, and /readyz (dependencies) and /metrics there too unless
+// OWLETLY_ADMIN_ADDR gives them a listener of their own (AdminHandler; hosting-topology.md EDGE-5).
 func (a *App) Root(r chi.Router) {
-	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		_ = httpx.OK(w, map[string]any{"status": "ok", "service": "owletly-core", "version": a.Config.Version, "role": a.Role})
-	})
-	r.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
-		rep := a.System.Check(r.Context())
-		status := http.StatusOK
-		if rep.Status == sysinfo.StatusDown {
-			status = http.StatusServiceUnavailable
-		}
-		_ = httpx.JSON(w, status, rep)
-	})
-	r.Method(http.MethodGet, "/metrics", a.Metrics.Handler())
+	r.Get("/healthz", a.healthz)
+	if a.Config.AdminAddr == "" {
+		r.Get("/readyz", a.readyz)
+		r.Method(http.MethodGet, "/metrics", a.Metrics.Handler())
+	}
 }
 
-// ServeHTTP runs the HTTP server until ctx is cancelled, then shuts down
-// gracefully within Config.ShutdownTimeout.
-func (a *App) ServeHTTP(ctx context.Context) error {
-	if !a.inited {
-		return errors.New("app: Init must be called before ServeHTTP")
+// AdminHandler serves the admin listener (OWLETLY_ADMIN_ADDR): /healthz, /readyz and /metrics, and nothing else, so a
+// front end that forwards to the public listener (a load balancer, a second edge) cannot expose the metrics or the
+// dependency report.
+func (a *App) AdminHandler() http.Handler {
+	r := chi.NewRouter()
+	r.NotFound(httpx.NotFoundHandler)
+	r.MethodNotAllowed(httpx.MethodNotAllowedHandler)
+	r.Get("/healthz", a.healthz)
+	r.Get("/readyz", a.readyz)
+	r.Method(http.MethodGet, "/metrics", a.Metrics.Handler())
+	return r
+}
+
+func (a *App) healthz(w http.ResponseWriter, _ *http.Request) {
+	_ = httpx.OK(w, map[string]any{"status": "ok", "service": "owletly-core", "version": a.Config.Version, "role": a.Role})
+}
+
+// StatusDraining is /readyz's status while the process drains before its shutdown (EDGE-11).
+const StatusDraining = "draining"
+
+func (a *App) readyz(w http.ResponseWriter, r *http.Request) {
+	if a.draining.Load() {
+		// out of rotation first: a load balancer stops sending new requests while the listener still answers
+		_ = httpx.JSON(w, http.StatusServiceUnavailable, map[string]any{"status": StatusDraining, "service": "owletly-core",
+			"version": a.Config.Version, "role": a.Role})
+		return
 	}
-	srv := &http.Server{
-		Addr:              a.Config.HTTPAddr,
-		Handler:           a.handler,
+	rep := a.System.Check(r.Context())
+	status := http.StatusOK
+	if rep.Status == sysinfo.StatusDown {
+		status = http.StatusServiceUnavailable
+	}
+	_ = httpx.JSON(w, status, rep)
+}
+
+// Draining reports whether the process has begun its shutdown: /readyz answers 503 "draining" (EDGE-11).
+func (a *App) Draining() bool { return a.draining.Load() }
+
+func (a *App) newServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
 	}
-	errc := make(chan error, 1)
-	go func() {
-		a.Log.Info("http: listening", "addr", a.Config.HTTPAddr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errc <- err
+}
+
+// ServeHTTP runs the HTTP server (and the admin listener, OWLETLY_ADMIN_ADDR) until ctx is cancelled. Then it drains:
+// /readyz answers 503 "draining" and kept-alive connections close after their current request, for
+// Config.DrainDelay while requests are still served, so a load balancer takes the process out of rotation first
+// (EDGE-11); then both servers shut down gracefully within Config.ShutdownTimeout.
+func (a *App) ServeHTTP(ctx context.Context) error {
+	if !a.inited {
+		return errors.New("app: Init must be called before ServeHTTP")
+	}
+	type served struct {
+		name string
+		srv  *http.Server
+		ln   net.Listener
+	}
+	var servers []served
+	closeAll := func() {
+		for _, s := range servers {
+			_ = s.ln.Close()
 		}
-		close(errc)
-	}()
-	select {
-	case err := <-errc:
+	}
+	listen := func(name, addr string, h http.Handler) error {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			closeAll()
+			return fmt.Errorf("%s listener: %w", name, err)
+		}
+		servers = append(servers, served{name: name, srv: a.newServer(addr, h), ln: ln})
+		return nil
+	}
+	if err := listen("http", a.Config.HTTPAddr, a.handler); err != nil {
 		return err
+	}
+	if a.Config.AdminAddr != "" {
+		if err := listen("admin", a.Config.AdminAddr, a.AdminHandler()); err != nil {
+			return err
+		}
+	}
+	errc := make(chan error, len(servers))
+	for _, s := range servers {
+		a.Log.Info(s.name+": listening", "addr", s.ln.Addr().String())
+		go func() {
+			if err := s.srv.Serve(s.ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- fmt.Errorf("%s: %w", s.name, err)
+			}
+		}()
+	}
+	if a.listening != nil {
+		addrs := map[string]string{}
+		for _, s := range servers {
+			addrs[s.name] = s.ln.Addr().String()
+		}
+		a.listening(addrs)
+	}
+	var serveErr error
+	select {
+	case serveErr = <-errc:
 	case <-ctx.Done():
+	}
+	a.draining.Store(true)
+	for _, s := range servers {
+		s.srv.SetKeepAlivesEnabled(false)
+	}
+	if serveErr == nil && a.Config.DrainDelay > 0 {
+		a.Log.Info("http: draining before shutdown", "delay", a.Config.DrainDelay.String())
+		t := time.NewTimer(a.Config.DrainDelay)
+		select {
+		case <-t.C:
+		case serveErr = <-errc: // a listener failed while draining: stop now
+			t.Stop()
+		}
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.Config.ShutdownTimeout)
 	defer cancel()
 	a.Log.Info("http: shutting down")
-	if err := srv.Shutdown(sctx); err != nil {
-		return fmt.Errorf("http shutdown: %w", err)
+	errs := []error{serveErr}
+	for _, s := range servers {
+		if err := s.srv.Shutdown(sctx); err != nil {
+			errs = append(errs, fmt.Errorf("%s shutdown: %w", s.name, err))
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // RunWorker runs the outbox relay, the job workers and every module Starter

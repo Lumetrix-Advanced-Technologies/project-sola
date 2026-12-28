@@ -2,12 +2,14 @@
 // workers in one binary.
 //
 //	owletly-core --role=all      # api + worker (default; dev)
-//	owletly-core --role=api      # HTTP only (/v1, /public/v1, /hooks, /ops/v1, /healthz, /readyz, /metrics)
+//	owletly-core --role=api      # HTTP only (/v1, /public/v1, /hooks, /ops/v1, /healthz, /readyz, /metrics;
+//	                             # /readyz and /metrics on OWLETLY_ADMIN_ADDR instead when it is set)
 //	owletly-core --role=worker   # outbox relay + job workers + event consumers + module Starters
 //	owletly-core --migrate       # apply pending migrations first (dev convenience)
 //
 // Configuration comes from OWLETLY_* environment variables (see .env.example).
-// SIGINT/SIGTERM trigger a graceful shutdown bounded by OWLETLY_SHUTDOWN_TIMEOUT.
+// SIGINT/SIGTERM trigger a graceful shutdown bounded by OWLETLY_SHUTDOWN_TIMEOUT, after OWLETLY_DRAIN_DELAY of /readyz
+// answering 503 "draining" (the api role; default 0).
 package main
 
 import (

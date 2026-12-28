@@ -143,6 +143,16 @@ test_gen_check_refuses_bad_values() {
   if "$gen" --env-file "$f.case" --check >/dev/null 2>&1; then echo "accepted OWLETLY_CORE_API_ROLE=worker"; return 1; fi
   cp -p "$f" "$f.case"; chmod 644 "$f.case"
   if "$gen" --env-file "$f.case" --check >/dev/null 2>&1; then echo "accepted mode 644"; return 1; fi
+  # behind a load balancer (EDGE-5, EDGE-11): the admin listener is a port of its own, the drain fits the stop grace
+  for bad in OWLETLY_ADMIN_ADDR=9090 OWLETLY_ADMIN_ADDR=:8080 OWLETLY_ADMIN_ADDR=0.0.0.0:9090 OWLETLY_DRAIN_DELAY=10s \
+             OWLETLY_DRAIN_DELAY=6000ms OWLETLY_DRAIN_DELAY=5 OWLETLY_DRAIN_DELAY=soon; do
+    cp -p "$f" "$f.case"; set_kv "${bad%%=*}" "${bad#*=}" "$f.case"
+    if "$gen" --env-file "$f.case" --check >/dev/null 2>&1; then echo "accepted $bad"; return 1; fi
+  done
+  for bad in OWLETLY_ADMIN_ADDR=:9090 OWLETLY_DRAIN_DELAY=5s OWLETLY_DRAIN_DELAY=2500ms OWLETLY_DRAIN_DELAY=0; do
+    cp -p "$f" "$f.case"; set_kv "${bad%%=*}" "${bad#*=}" "$f.case"
+    "$gen" --env-file "$f.case" --check >/dev/null 2>&1 || { echo "refused $bad"; return 1; }
+  done
   return 0
 }
 test_gen_rotate_replaces_every_secret_keeps_settings() {
@@ -712,7 +722,7 @@ for host in ("api.owletly.com", "ops.owletly.com", "pay.owletly.com"):
     assert set(zones) == set(want), f"{host}: zones {sorted(zones)}"
     for name, (paths, events, window) in want.items():
         z = zones[name]
-        assert z["key"] == "{http.request.remote.host}", f"{host}/{name}: key {z['key']} (must be the client address)"
+        assert z["key"] == "{http.vars.client_ip}", f"{host}/{name}: key {z['key']} (must be the client address, EDGE-1)"
         assert z["max_events"] == events and z["window"] == window * 10**9, f"{host}/{name}: {z['max_events']} per {z['window']} ns"
         m = z["match"]
         assert len(m) == 1 and m[0].get("method") == ["POST"] and set(m[0].get("path", [])) == paths, f"{host}/{name}: match {m}"
@@ -785,7 +795,7 @@ test_metrics_configs_valid() {
   for slots in "mail sms-gateway llm" "  "; do # every slot on, then every slot off
     # shellcheck disable=SC2086 # split on purpose: one word per slot
     set -- $slots
-    docker run --rm --network none -e OWLETLY_DOMAIN=owletly.com -e OWLETLY_PROBE_MODULE=https_2xx \
+    docker run --rm --network none -e OWLETLY_DOMAIN=owletly.com -e OWLETLY_PROBE_MODULE=https_2xx -e OWLETLY_CORE_ADMIN_TARGET=core-api:8080 \
       -e OWLETLY_PROBE_MAIL="${1:-}" -e OWLETLY_PROBE_SMS="${2:-}" -e OWLETLY_PROBE_AI="${3:-}" \
       -v "$prod/monitoring/victoriametrics/scrape.yml:/s.yml:ro" victoriametrics/victoria-metrics:v1.157.0 \
       -promscrape.config=/s.yml -promscrape.config.dryRun -promscrape.config.strictParse || return 1
@@ -1286,6 +1296,93 @@ for k in ("OWLETLY_PUBLIC_BASE_URL", "OWLETLY_PUBLIC_API_URL", "OWLETLY_CONSOLE_
     grep -q "^# $n=" <<<"$(sed -n '/^# 1.1 /,/^# ─/p' "$prod/.env.example")" || { echo "$n not in .env.example §1.1"; return 1; }
   done
 }
+# EDGE-1, EDGE-5, EDGE-11, DEP-14 (hosting-topology.md): behind a load balancer or a CDN. Unset, the settings are
+# today's behaviour (core trusts its private peers' X-Forwarded-For, the probes stay on :8080, no drain, Caddy trusts no
+# proxy); OWLETLY_ADMIN_ADDR moves the probes and the scrape job, the internal probe and the heartbeat follow it
+test_compose_load_balancer_settings() {
+  local f="$work/lb.env" out
+  "$gen" --env-file "$f" --domain owletly.com >/dev/null
+  lb() { OWLETLY_ENV_FILE="$1" "$prod/compose.sh" config --format json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)["services"]
+for svc in ("core-api", "core-worker"):
+    e = s[svc]["environment"]
+    for k in ("OWLETLY_TRUSTED_PROXIES", "OWLETLY_CLIENT_IP_HEADER", "OWLETLY_ADMIN_ADDR", "OWLETLY_DRAIN_DELAY"):
+        print(svc + "." + k + "=" + e.get(k, "<missing>"))
+for k in ("OWLETLY_EDGE_TRUSTED_PROXIES", "OWLETLY_EDGE_CLIENT_IP_HEADER"):
+    print("caddy." + k + "=" + s["caddy"]["environment"].get(k, "<missing>"))
+print("vm.OWLETLY_CORE_ADMIN_TARGET=" + s["victoriametrics"]["environment"].get("OWLETLY_CORE_ADMIN_TARGET", "<missing>"))
+print("heartbeat.OWLETLY_HEARTBEAT_READY_URL=" + s["heartbeat"]["environment"].get("OWLETLY_HEARTBEAT_READY_URL", "<missing>"))'; }
+  out="$(lb "$f")" || { echo "$out"; return 1; }
+  want_all "$out" "core-api.OWLETLY_TRUSTED_PROXIES=" "core-api.OWLETLY_CLIENT_IP_HEADER=" "core-api.OWLETLY_ADMIN_ADDR=" \
+    "core-api.OWLETLY_DRAIN_DELAY=0s" "core-worker.OWLETLY_ADMIN_ADDR=" "caddy.OWLETLY_EDGE_TRUSTED_PROXIES=" \
+    "caddy.OWLETLY_EDGE_CLIENT_IP_HEADER=X-Forwarded-For" "vm.OWLETLY_CORE_ADMIN_TARGET=core-api:8080" \
+    "heartbeat.OWLETLY_HEARTBEAT_READY_URL=http://core-api:8080/readyz" || return 1
+  set_kv OWLETLY_ADMIN_ADDR :9090 "$f"; set_kv OWLETLY_DRAIN_DELAY 5s "$f"
+  set_kv OWLETLY_TRUSTED_PROXIES 10.0.0.0/8 "$f"; set_kv OWLETLY_CLIENT_IP_HEADER X-Real-IP "$f"
+  set_kv OWLETLY_EDGE_TRUSTED_PROXIES "173.245.48.0/20 103.21.244.0/22" "$f"; set_kv OWLETLY_EDGE_CLIENT_IP_HEADER CF-Connecting-IP "$f"
+  "$gen" --env-file "$f" --check >/dev/null || { "$gen" --env-file "$f" --check; return 1; }
+  out="$(lb "$f")" || { echo "$out"; return 1; }
+  want_all "$out" "core-api.OWLETLY_TRUSTED_PROXIES=10.0.0.0/8" "core-api.OWLETLY_CLIENT_IP_HEADER=X-Real-IP" \
+    "core-api.OWLETLY_ADMIN_ADDR=:9090" "core-api.OWLETLY_DRAIN_DELAY=5s" \
+    "caddy.OWLETLY_EDGE_TRUSTED_PROXIES=173.245.48.0/20 103.21.244.0/22" "caddy.OWLETLY_EDGE_CLIENT_IP_HEADER=CF-Connecting-IP" \
+    "vm.OWLETLY_CORE_ADMIN_TARGET=core-api:9090" "heartbeat.OWLETLY_HEARTBEAT_READY_URL=http://core-api:9090/readyz" || return 1
+  # the scrape configuration with the moved target still parses, and names it
+  docker run --rm --network none -e OWLETLY_DOMAIN=owletly.com -e OWLETLY_PROBE_MODULE=https_2xx -e OWLETLY_CORE_ADMIN_TARGET=core-api:9090 \
+    -e OWLETLY_PROBE_MAIL= -e OWLETLY_PROBE_SMS= -e OWLETLY_PROBE_AI= -v "$prod/monitoring/victoriametrics/scrape.yml:/s.yml:ro" \
+    victoriametrics/victoria-metrics:v1.157.0 -promscrape.config=/s.yml -promscrape.config.dryRun -promscrape.config.strictParse >/dev/null 2>&1 \
+    || { echo "scrape.yml does not parse with OWLETLY_CORE_ADMIN_TARGET=core-api:9090"; return 1; }
+  local scrape; scrape="$(grep -v '^[[:space:]]*#' "$prod/monitoring/victoriametrics/scrape.yml")"
+  grep -q '"%{OWLETLY_CORE_ADMIN_TARGET}"' <<<"$scrape" || { echo "the owletly-core job does not follow OWLETLY_CORE_ADMIN_TARGET"; return 1; }
+  grep -q 'http://%{OWLETLY_CORE_ADMIN_TARGET}/readyz' <<<"$scrape" || { echo "the internal probe does not follow OWLETLY_CORE_ADMIN_TARGET"; return 1; }
+  if grep -q 'core-api:8080' <<<"$scrape"; then echo "scrape.yml still names core-api:8080"; return 1; fi
+  # the template documents each (commented: the defaults apply)
+  local n
+  for n in OWLETLY_EDGE_TRUSTED_PROXIES OWLETLY_EDGE_CLIENT_IP_HEADER OWLETLY_TRUSTED_PROXIES OWLETLY_CLIENT_IP_HEADER OWLETLY_ADMIN_ADDR OWLETLY_DRAIN_DELAY; do
+    grep -q "^# $n=" <<<"$(sed -n '/^# 1.2 /,/^# ─/p' "$prod/.env.example")" || { echo "$n not in .env.example §1.2"; return 1; }
+  done
+}
+# EDGE-1, DEP-14: Caddy's client address. By default it trusts no proxy ({client_ip} is the TCP peer: today's
+# behaviour); OWLETLY_EDGE_TRUSTED_PROXIES names a CDN's or a load balancer's ranges, read strictly from the right; core
+# gets that one address in both X-Real-IP and X-Forwarded-For, replacing whatever the client sent
+test_caddyfile_client_ip() {
+  local img; img="$(edge_image)" || return 1
+  adapt_caddyfile "$img" >"$work/caddy-ip-default.json" || { echo "adapt with the defaults failed"; return 1; }
+  docker run --rm --network none -e OWLETLY_DOMAIN=owletly.com -e OWLETLY_ACME_EMAIL=ops@example.com -e OWLETLY_CADDY_GLOBAL= \
+    -e "OWLETLY_EDGE_TRUSTED_PROXIES=173.245.48.0/20 2400:cb00::/32 private_ranges" -e OWLETLY_EDGE_CLIENT_IP_HEADER=CF-Connecting-IP \
+    -v "$prod/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$(caddy_apps):/etc/caddy/apps:ro" "${status_mount[@]}" "$img" \
+    caddy adapt --config /etc/caddy/Caddyfile >"$work/caddy-ip-cdn.json" 2>/dev/null || { echo "adapt behind a CDN failed"; return 1; }
+  python3 - "$work/caddy-ip-default.json" "$work/caddy-ip-cdn.json" <<'PY'
+import json, sys
+def handlers(x, acc):
+    if isinstance(x, dict):
+        if "handler" in x: acc.append(x)
+        for v in x.values(): handlers(v, acc)
+    elif isinstance(x, list):
+        for v in x: handlers(v, acc)
+    return acc
+for path, ranges, hdr in ((sys.argv[1], None, ["X-Forwarded-For"]), (sys.argv[2], ["173.245.48.0/20", "2400:cb00::/32", "10.0.0.0/8"], ["CF-Connecting-IP"])):
+    cfg = json.load(open(path))
+    servers = cfg["apps"]["http"]["servers"]
+    for name, srv in servers.items():
+        if not srv.get("routes"):
+            continue
+        tp = srv.get("trusted_proxies")
+        assert tp and tp.get("source") == "static", f"{path} {name}: trusted_proxies {tp}"
+        if ranges is None:
+            assert not tp.get("ranges"), f"{path} {name}: Caddy trusts {tp.get('ranges')} by default (it is the edge)"
+        else:
+            assert all(r in tp.get("ranges", []) for r in ranges), f"{path} {name}: ranges {tp.get('ranges')}"
+        assert srv.get("trusted_proxies_strict"), f"{path} {name}: X-Forwarded-For is not read strictly from the right"
+        assert srv.get("client_ip_headers") == hdr, f"{path} {name}: client_ip_headers {srv.get('client_ip_headers')}"
+    core = [h for s in servers.values() for h in handlers(s.get("routes", []), [])
+            if h["handler"] == "reverse_proxy" and any(u.get("dial") == "core-api:8080" for u in h.get("upstreams", []))]
+    assert core, "nothing proxied to core"
+    for h in core:
+        st = h.get("headers", {}).get("request", {}).get("set", {})
+        assert st.get("X-Real-Ip") == ["{http.vars.client_ip}"] and st.get("X-Forwarded-For") == ["{http.vars.client_ip}"], f"core headers {st}"
+PY
+}
 test_staging_compose_config() {
   # the staging env file through compose.sh exactly as staging.sh runs it: live mode, api + worker, the staging names,
   # and nothing published beyond 127.0.0.1 (a tunnel or a workstation reaches it)
@@ -1494,6 +1591,11 @@ FAKE
   grep -q 'does not answer through Caddy' <<<"$out" || { echo "$out"; return 1; }
   : >"$d/log"; run_hb env OWLETLY_HEARTBEAT_INSECURE=1 >/dev/null
   grep -q -- '--no-check-certificate .*healthz' "$d/log" || { echo "a rehearsal's local CA not trusted"; return 1; }
+  # core's readiness: :8080 by default, the admin listener when compose says so (OWLETLY_ADMIN_ADDR, EDGE-5)
+  : >"$d/log"; run_hb env >/dev/null
+  grep -q 'http://core-api:8080/readyz' "$d/log" || { echo "the default readiness URL was not checked: $(cat "$d/log")"; return 1; }
+  : >"$d/log"; run_hb env OWLETLY_HEARTBEAT_READY_URL=http://core-api:9090/readyz >/dev/null
+  grep -q 'http://core-api:9090/readyz' "$d/log" || { echo "OWLETLY_HEARTBEAT_READY_URL was ignored: $(cat "$d/log")"; return 1; }
 }
 
 # ───────────────────────── setup.sh (the guided installer) ─────────────────────────
@@ -2437,7 +2539,7 @@ zones = rl[0]["rate_limits"]
 assert set(zones) == {"status_page", "status_probes"}, sorted(zones)
 for name, paths in (("status_page", {"/", "/index.html"}), ("status_probes", {"/api/probes"})):
     z = zones[name]
-    assert z["key"] == "{http.request.remote.host}" and z["max_events"] == 120 and z["window"] == 60 * 10**9, f"{name}: {z}"
+    assert z["key"] == "{http.vars.client_ip}" and z["max_events"] == 120 and z["window"] == 60 * 10**9, f"{name}: {z}"
     assert len(z["match"]) == 1 and set(z["match"][0]["path"]) == paths, f"{name}: {z['match']}"
 nots = zones["status_probes"]["match"][0].get("not", [])
 assert any("127.0.0.1" in m.get("remote_ip", {}).get("ranges", []) for m in nots), f"the probes zone does not leave out the loopback: {zones['status_probes']['match']}"
@@ -3250,6 +3352,7 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "alerts: the escalation chain — critical → on duty, backup after 15m, sponsor after 30m (amtool routes test); delays validated; each step needs its address" test_alerts_render_escalation
   t "compose: config resolves; only Caddy publishes; runtime role; brain key toggle" test_compose_config
   t "compose: the public origins and CORS lists default to OWLETLY_DOMAIN's labels and the env file overrides each; the CORS lists follow OWLETLY_CONSOLE_URL; .env.example §1.1 lists them" test_compose_public_origins
+  t "compose: behind a load balancer: trusted proxies, client-IP header, admin listener and drain default to today's behaviour; the scrape job, probe and heartbeat follow OWLETLY_ADMIN_ADDR; .env.example §1.2 lists them" test_compose_load_balancer_settings
   t "compose: the staging set resolves in live mode, api + worker, loopback only" test_staging_compose_config
   t "compose: the voice slot (beta A13) is its own project, hardened, publishes nothing, holds core's key, sends results only to core's API host; the e2e softphone stays private" test_voice_compose_config
   t "voice: Asterisk's entrypoint renders the trunk from the environment (escaped password, host:port), refuses multi-line values and a missing ARI password" test_voice_asterisk_entrypoint
@@ -3257,6 +3360,7 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "Caddyfile: caddy fmt and adapt with the generated app bodies (the owletly-web binary)" test_caddyfile_valid
   t "Caddyfile: OWLETLY_GATE_CONSOLE on|off renders app. gated or not, ops. and mon. always; a typo stops the edge" test_caddyfile_console_gate
   t "Caddyfile: edge rate limits on sign-in, sign-up, recovery, verify and checkout submit, per client, on api., ops. and pay. only" test_caddyfile_edge_limits
+  t "Caddyfile: the client address trusts no proxy by default, a CDN's ranges strictly from the right when set; core gets it in X-Real-IP and X-Forwarded-For (EDGE-1)" test_caddyfile_client_ip
   t "Caddyfile: api., auth., mon., mta-sts. and status. send HSTS" test_caddyfile_hsts
   t "status page: Caddy renders status.<domain> from the fixed public-probe query and the notice; never gated, never cached, no script; GET/HEAD only, no body or query reaches VictoriaMetrics, no other path; unknown (200) when it is down; rate limited per client (page and direct probes 120/min, 429 with Retry-After, the page's own sub-requests never)" test_status_page_renders
   t "gate: authelia validate-config" test_gate_config_valid
