@@ -14,8 +14,14 @@ and the whole backend stay on the one Singapore server behind Caddy ([deploy](de
 deployed**: no Vercel project exists and no DNS record points at one. This departs from ADR-0026 for the site only (it
 puts everything on the server) and has no decision-log entry yet.
 
+**The front end apart from the back end (2026-12-28, [ADR-0034](../adr/0034-front-end-and-back-end-hosted-apart.md)).** The
+web apps are also a deployment of their own, the **web stack** (`deploy/web/stack/`, §3.4): the same files on an edge
+of their own, on another server or as a second compose project on the API's host, pointed at the API at deploy time.
+Until a server runs it, the default above holds: the API server's edge serves every app.
+
 Contents: 1 What each app sends · 2 Where the headers come from · 3 Build and pick a host (3.1 Validate the host
-configs, 3.2 Vercel) · 4 Verify a deploy · 5 Change a policy · 6 The console's service worker (the POS app) · 7 Limitations
+configs, 3.2 Vercel, 3.3 one build, any API, 3.4 the web stack) · 4 Verify a deploy · 5 Change a policy · 6 The console's
+service worker (the POS app) · 7 Limitations · 8 Change a web app's origin
 
 ---
 
@@ -127,7 +133,7 @@ the landing, the alpha tester agreement and a real 404.
 | every build of the console, ops and checkout | **`dist/owletly-config.json`**, the runtime configuration (`apiUrl`, `consoleUrl`, `siteUrl`, `checkoutUrl`) the app reads before it creates its API client (§3.3) | `deploy/web/vite.ts`, `packages/sdk/src/runtime.ts` |
 | `node deploy/web/configure.mjs <dist> --api-url …` on a host | rewrites `owletly-config.json`, the meta CSP in `index.html`, `dist/_headers`, the console's `sw.js` precache entry and (`--hosts`) the host configs, for another API without a rebuild (§3.3) | `deploy/web/configure.mjs`; checked by `deploy/web/configure.test.ts` |
 | `npm run preview -w @owletly/<app>` | the production set without HSTS (plain http) | `deploy/web/vite.ts` |
-| `deploy/web/hosts/<app>/` | reference configs for the production hosts with the API on `https://api.owletly.com` | generated; checked by `deploy/web/headers.test.ts` |
+| `deploy/web/hosts/<app>/` | reference configs for the production hosts: the console and the checkout with the API on `https://api.owletly.com` (cross-origin), ops same-origin with `/ops`, `/v1` and `/public` forwarded to an upstream (`OWLETLY_OPS_API_UPSTREAM` in Caddy, the `upstream` block in nginx, the cluster `owletly-ops-api` in Envoy; `hosts.ts` `REFERENCE_API`, `OPS_API_PROXY`) | generated; checked by `deploy/web/headers.test.ts` |
 
 Browsers enforce the meta policy **and** the header policy, so the header CSP must stay the meta CSP plus
 `frame-ancestors`: `deploy/web/headers.test.ts` (run with the ops workspace's tests) fails if they drift apart, if an
@@ -139,10 +145,12 @@ text for every app and origin, and real `vite build` output of the console, ops 
 ## 3. Build and pick a host
 
 1. Take the release's archive (`owletly-web-<app>-<tag>.tar.gz`, §3.3), or build with the production API origin (it
-   goes into the console's and ops' `connect-src` and into `owletly-config.json`):
+   goes into the console's and the checkout's `connect-src` and into `owletly-config.json`):
    `VITE_OWLETLY_API_URL=https://api.owletly.com OWLETLY_EDGE_OUT=/tmp/edge npm run build -w @owletly/console`
-   (the same for `@owletly/ops` and `@owletly/checkout`). Without `VITE_OWLETLY_API_URL` the apps call the API on their
-   own origin (`/v1`, `/public`, `/ops`), so the host must route those paths to owletly-core. The value is an origin
+   (the same for `@owletly/checkout`). **Not ops**: `api.<domain>` answers 404 for `/ops`, so ops is built without
+   `VITE_OWLETLY_API_URL` and served by a host that forwards its API (step 3; hosting-topology WEB-3, EDGE-4, DEP-5).
+   Without `VITE_OWLETLY_API_URL` an app calls the API on its own origin (`/v1`, `/public`, `/ops`), so the host must
+   route those paths to owletly-core. The value is an origin
    with no path (the API sits at the root of its own origin); a build with a path stops. For another API than the one
    the build names, run `configure.mjs` on the files (§3.3) instead of building again.
 2. Publish `apps/<app>/dist` and add the headers with **one** of:
@@ -157,12 +165,19 @@ text for every app and origin, and real `vite build` output of the console, ops 
 | **Envoy** (ADR-0018 edge) | `envoy.yaml`: one virtual host to paste under `route_config.virtual_hosts`; define the cluster `owletly-<app>-static` (object storage, a CDN or nginx serving `dist/` with the SPA fallback, but a 404 for a missing file under `/assets/`: the `/assets/` route adds the year-long Cache-Control to whatever the cluster answers) |
 | **Object storage + CDN** (S3 + CloudFront, GCS + Cloud CDN) | a response-headers policy with the values of `dist/_headers`, `index.html` as the 404 / SPA document, and Cache-Control `no-cache` on everything outside `/assets/` |
 
-3. The ops host stays behind the VPN / zero-trust proxy / IP allow-list (ADR-0018); the headers do not replace that.
+3. **Ops is same-origin only** (A-13): its host forwards `/ops/`, `/v1/` and `/public/` to owletly-core over the private
+   network, or to the API server's gated `ops-api.<domain>` (the reference `nginx.conf`, `Caddyfile` and `envoy.yaml`
+   of `deploy/web/hosts/ops/` do; point their upstream at it), and stays behind the sign-in gate, the VPN, a
+   zero-trust proxy or an IP allow-list (ADR-0018); the headers do not replace that. A static host or a CDN can do
+   neither, so ops never goes there: it runs on the API server's edge (the default) or on the web stack (§3.4).
 
 ### 3.1 Validate the host configs
 
 `deploy/web/validate.sh` checks the generated nginx, Caddy and Envoy configs with the servers themselves, each in its
-official docker image (needs docker and openssl; nothing is served, the containers run with `--network none`):
+official docker image (needs docker and openssl; nothing is served, the containers run with `--network none`). With the
+four apps' `site.caddy` in the directory it also validates the web stack's edge (`deploy/web/stack/Caddyfile`, §3.4) with
+them imported, as the remote layout and as the local one, and its formatting (19 checks on the reference configs,
+2026-12-28):
 
 | File | Check | How |
 |---|---|---|
@@ -194,12 +209,18 @@ and `/_headers` 404, every response with the §1.1 header set.
 Vercel hosts static builds here, never the backend: owletly-core and its workers, owletly-brain, Postgres, Redis and NATS
 run all the time and stay on the server.
 
+**Vercel then sees the gate's cookie.** The gate's session cookie is set on `owletly.com`, so browsers send it to the apex
+and `www.` too, admins' two-factor sessions included. Whoever controls the Vercel project (its team members, its
+deploy hooks) could replay one against `mon.` and `ops.`. Keep that project's membership to the same named people as
+the API server, with two-factor sign-in, or give the admin names a domain of their own first (the founders' DEP-7
+decision; [security](../architecture/security.md), "The web server is inside the admin trust boundary").
+
 | Part | Root Directory | Domains | State |
 |---|---|---|---|
 | owletly.com (`apps/site`) | `apps/site` | `owletly.com`, `www.owletly.com` | config committed; project to be created |
 | the demo (`apps/demo`) | `apps/demo` | `demo.owletly.com` | config committed; project to be created ([demo §4.4](demo.md#44-vercel-the-chosen-host)) |
 | console, checkout | — | — | stay on the server; what a move needs is below |
-| ops | — | — | **never** on public hosting: it stays behind the sign-in gate (ADR-0018, A-13) |
+| ops | — | — | **never** on public hosting: same-origin only, behind the sign-in gate (§3 step 3; ADR-0018, A-13); the API server's edge by default, or the web stack (§3.4) |
 
 **The config.** `renderVercel` (`deploy/web/hosts.ts`) renders `vercel.json` from `headers.ts` like every other host config:
 the install and build commands (run from the repository root, for the npm workspaces), the output `dist`, the security
@@ -245,7 +266,8 @@ Until the server is up, the site's *Tester sign-in* link (`https://app.owletly.c
   `/.well-known/oauth-protected-resource[/mcp]` echo a listed origin, with credentials for the console's, and `*` only
   to others): leave them, and `/v1`, out of such a cache or key it on `Origin`);
 - **a decision on the gate**: `app.` is behind the self-hosted sign-in gate (A-14), which Vercel does not have. Only
-  owletly-core's own access list ([alpha §5](alpha.md#5-the-console-access-list-a-14)) would then keep others out;
+  owletly-core's own access list ([alpha §5](alpha.md#5-the-console-access-list-a-14)) would then keep others out. The
+  web stack on a server of its own keeps the gate (§3.4), so it is the way to move the console while the gate is on;
 - provider webhooks on the API host (`https://api.owletly.com/hooks/…`), since `pay.` would no longer reach core.
 
 ### 3.3 One build, any API: the runtime configuration and the release artefacts
@@ -334,9 +356,9 @@ a static host serve the same bytes, built once on the image's pinned Node with t
 while it says `off` (the image build's NEW-15 guard, applied to the archives). `web-build` holds a read-only token
 (contents and packages read); job `web` checks the checksums, signs and uploads without running project code. Locally:
 `docker build -f deploy/prod/web.Dockerfile --build-arg VERSION=v1.2.3 -t owletly-web:local . && deploy/web/release.sh
-out --image owletly-web:local`. The ops archive serves only an edge of the API's own server: the ops API is routed
-only through `ops.<domain>` there ([deploy §1.9](deploy.md#19-which-web-apps-the-edge-serves)). Verify one before
-serving it:
+out --image owletly-web:local`. The ops archive serves only an edge that forwards its API: the API server's own, or
+the web stack's through the gated `ops-api.<domain>` ([deploy §1.9](deploy.md#19-which-web-apps-the-edge-serves),
+[§1.10](deploy.md#110-the-front-end-and-the-back-end-on-separate-servers-the-web-stack)). Verify one before serving it:
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS
@@ -369,6 +391,44 @@ connection first
 (`apps/console/src/shell/ApiReachability.tsx`). The usual causes, in order: the console's origin is missing from
 `OWLETLY_CORS_ORIGINS` ([deploy §1.7](deploy.md#17-public-origins-the-api-the-web-apps-and-cors)), the page's
 `connect-src` names another API (run `configure.mjs`), or the API is down.
+
+### 3.4 The web stack: the apps on an edge of their own
+
+Since 2026-12-28 ([ADR-0034](../adr/0034-front-end-and-back-end-hosted-apart.md); the operator's steps are
+[deploy §1.10](deploy.md#110-the-front-end-and-the-back-end-on-separate-servers-the-web-stack)) the console, the checkout
+and the site (and ops, when asked) can be served by `deploy/web/stack/`, a compose project of their own, apart from the
+API:
+
+- **The files** are the owletly-web image's own (`/srv/owletly/<app>` and each build's host configs in
+  `/etc/caddy/apps/<app>`), the bytes of the release's archives (§3.3), never a second build. `stage` (`stage.sh`, in
+  that image, no network) copies them into a new `releases/<id>/` of the stack's volume; `configure` (`activate.mjs`,
+  in the image build's pinned Node, no network) runs `configure.mjs` on the console (the API's origin), the checkout
+  (the API's origin on a server of its own; `''` behind the API's edge on one host) and ops (`''`), checks the result
+  with `--check`, and makes the release `current` in one rename (the apps are relative links into it, so no request
+  sees a half-written release); three older releases are kept. `edge` (the same image's Caddy) serves `current`
+  read-only, with each app's own `site.caddy` (the headers of §1, after `configure.mjs` moved the API in them) and the
+  `root.caddy` that `activate.mjs` writes into the release (`root * /srv/owletly/releases/<id>/srv/<app>`, imported
+  after it, so it wins). `web.sh` reloads Caddy after the switch. Until then the previous release is served whole, its
+  files under its own headers, never the new page under the old policy (review of batch T5; a failed reload:
+  [deploy §1.10](deploy.md#110-the-front-end-and-the-back-end-on-separate-servers-the-web-stack)).
+- **Two layouts.** `remote`, a server of its own: Caddy on 80 and 443 with its own Let's Encrypt certificates, the
+  console and the checkout calling `api.<domain>` cross-origin (a preflight on phones, cached for two hours; the
+  checkout's webhooks and payment returns already name `api.`). `local`, the API's host: plain http on the network the
+  API stack made for it, behind the API's edge, which keeps the names, the certificates, the gate and the API routes, so
+  the checkout and ops stay same-origin there.
+- **The gate.** On a server of its own the edge asks the API server's gate over https for `app.` and `ops.`
+  (`forward_auth` to `auth.<domain>`; the gate's cookie is set on the parent domain), so the alpha's console keeps its
+  gate (A-14) without the API's edge in front of it. Netlify, Vercel, Cloudflare Pages or a CDN cannot do that: only
+  the site, an open console (the founders' DEP-7 decision) and the checkout go there.
+- **Ops** stays on the API server's edge by default. On the web stack (`OWLETLY_WEB_OPS=on`) it is gated the same way and
+  its API is forwarded to the API server's gated `ops-api.<domain>`: same-origin in the browser, no credentialed CORS.
+- **Equally on a static host.** The archives of §3.3 and `configure.mjs` are what the web stack runs, so a static host
+  or a CDN serves the same apps for the ungated cases: `configure.mjs dist --api-url https://api.<domain>` and the
+  host's header config (§3).
+
+`deploy/web/validate.sh` checks the web stack's Caddyfile with the app bodies in both layouts (§3.1);
+`deploy/prod/tests/run.sh` runs both stacks for real on one host behind the API's edge, and the remote edge against a
+stub gate.
 
 ## 4. Verify a deploy
 
@@ -450,3 +510,40 @@ till starts), and open `/` (the browser's offline page, not a stale console). To
   deploy. `validate.sh` does not cover `vercel.json`. The first real deploy proves it, with §4.
 - `deploy/` is not an npm workspace: `deploy/web` is type-checked and tested through the ops workspace
   (`apps/ops/tsconfig.json`, `apps/ops/vitest.config.ts`) and linted with `npx eslint --max-warnings=0 deploy`.
+
+## 8. Change a web app's origin
+
+An app's **origin** is its scheme and host name (`https://app.owletly.com`). Moving its files to another server, the web
+stack or a CDN **under the same host name** keeps the origin: nothing below applies, and the DNS switch is the whole
+move ([deploy §1.10](deploy.md#110-the-front-end-and-the-back-end-on-separate-servers-the-web-stack)). A **new host
+name** (a new domain, `console.` instead of `app.`, a CDN's own name) is a new origin, and the browser keeps each
+origin's state apart (hosting-topology WEB-9):
+
+| What | Where it lives | On the new origin |
+|---|---|---|
+| Sign-in | the SDK's session in `localStorage` (`owletly.console.session`, `packages/sdk/src/auth.ts`) | everyone signs in again (acceptable) |
+| **The POS app** | its catalogue, open session and **offline queue of unsynced sales** in IndexedDB, its service worker and precache (§6) | **empty**: sales still queued on a till stay on the old origin, where nobody opens them again |
+| The runtime file's last copy | `localStorage` (§3.3) | fetched again |
+| The checkout's device-check code | browser storage (`apps/checkout/src/lib/networkNotice.ts`) | a new code; shield's `DEVICE_REUSE` signal starts again for that browser |
+| The gate's session (alpha) | a cookie on the parent domain | kept while the new name is under the same `<domain>` |
+
+**Steps, for the console** (the order matters; the checkout and the site need only steps 3, 4 and 6):
+
+1. **Drain the tills first.** A till's offline queue lives only in its browser, so the server cannot see it: ask each
+   shop with a register to open `/pos` online on every till and wait until it no longer says *Some sales are still
+   waiting to be sent*. The POS day (ops → the tenant, `/ops/v1/tenants/{tid}/pos/day`) then shows the day's sales
+   complete. A till that is offline at the switch keeps its queue on the old origin.
+2. Serve the console on the new origin as well as the old (both names, the same build), and set the new origin in
+   `deploy/prod/.env`: `OWLETLY_CONSOLE_URL` (the CORS lists follow; while both are served, list the old one in
+   `OWLETLY_CORS_ORIGINS` and `OWLETLY_CORS_CREDENTIAL_ORIGINS` too, [deploy §1.7](deploy.md#17-public-origins-the-api-the-web-apps-and-cors)),
+   reset the module settings set by hand (§1.7 lists them) and `compose.sh up -d core-api core-worker caddy`.
+3. Point the build at the new names (`configure.mjs --console-url …`, §3.3) and, with the gate on, keep the console at
+   `app.<OWLETLY_DOMAIN>`: the gate's rules and its cookie name that host.
+4. Keep the old origin serving the console for a **grace period** (two weeks, or until the POS day shows no till on it)
+   with a notice to its users: a banner in the console, or a static page with the new address in place of the console
+   once the tills are drained.
+5. Then redirect the old origin to the new one (`redir https://<new>{uri} permanent` in Caddy, a 301 at the CDN). Never
+   redirect while a till may still hold unsynced sales there: a redirect leaves its IndexedDB unreachable.
+6. Update the links that name the old origin: the site's *Tester sign-in* link is built in (`VITE_OWLETLY_CONSOLE_URL`,
+   a new site release), e-mails already sent keep the old address (the redirect covers them).
+

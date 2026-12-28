@@ -837,19 +837,47 @@ untrusted address is the client and an address a client writes at the left is ne
 (`{client_ip}` is the peer); behind a CDN or load balancer `OWLETLY_EDGE_TRUSTED_PROXIES` names its ranges, read
 strictly from the right (`trusted_proxies_strict`), and Caddy sends core that one address in `X-Forwarded-For` and
 `X-Real-IP`, replacing what the client sent ([deploy §1.8](../runbooks/deploy.md#18-behind-a-load-balancer-or-a-cdn-client-address-probes-and-draining)).
-The edge limits are per Caddy instance; core's Redis-backed limits are the shared ones.
+The edge limits are per Caddy instance; core's Redis-backed limits are the shared ones. With the web apps on a server
+of their own (the web stack, [ADR-0034](../adr/0034-front-end-and-back-end-hosted-apart.md)) nothing changes here: the
+console and the checkout call `api.` directly from the browser, so the address is still the visitor's. Only the ops
+API forwarded by the web stack to `ops-api.<domain>` arrives from the web server's address, unless the API's edge
+trusts it (`OWLETLY_EDGE_TRUSTED_PROXIES`; with `OWLETLY_OPS_ALLOWED_CIDRS` set, list the web server there or trust it:
+[deploy §1.10](../runbooks/deploy.md#110-the-front-end-and-the-back-end-on-separate-servers-the-web-stack)).
+
+**A trusted proxy never names the gated host** (review of batch T5, 2026-12-28). Caddy keeps a trusted proxy's
+`X-Forwarded-Host` and `-Proto` when it forwards, and a CDN usually passes a client's own on. The gate lets everyone
+open `auth.<domain>`, so a client's `X-Forwarded-Host: auth.<domain>` passed to the gate would open `app.`, `ops.`,
+`ops-api.` and `mon.`. Every gate check therefore names the visitor's own host and `https`, whatever came in. This
+covers the API's edge (its `gate` snippet) and the web stack's (`gate_remote` and the ops API it forwards). The live
+deploy test sends forged headers through trusted proxies on both edges. `auth.<domain>/api/authz/*` answers outside
+callers only with `OWLETLY_GATE_REMOTE=on`. Off, it answers 403, so a web edge asking it by mistake fails closed.
+
+**The web server is inside the admin trust boundary** (review of batch T5, 2026-12-28). The gate's session cookie
+(`owletly_gate`, `deploy/prod/gate/configuration.yml` `session.cookies`) is set on `<domain>`, so the browser sends it
+to every name under it: `app.`, `pay.`, the apex and `www.` as well as `ops.` and `mon.`. On the single host every
+name is the admin edge's. Once the web stack serves some of them on another server, or a static host or a CDN does
+(the Vercel site on the apex, web hosting §3.2), that host receives the admins' two-factor sessions, and with
+`OWLETLY_WEB_OPS=on` the web stack forwards them to `ops-api.`. Anyone who controls such a host can replay a session.
+Against `mon.` that is enough, since Grafana trusts the gate's user and has nothing behind it. Against `ops.` and
+`ops-api.` it passes the gate, and core's platform-admin, operator-MFA and `OWLETLY_OPS_ALLOWED_CIDRS` checks still
+stand. So a host that serves any name under `<domain>` is patched, hardened, access-controlled and audited like the
+admin edge (deploy §1.10, step 1). Neither edge logs credentials: Caddy redacts `Cookie` in its access logs unless
+`log_credentials` is on, and the deploy tests fail if either Caddyfile turns it on. Giving the admin names a parent
+domain of their own would keep these sessions off the web server. It belongs with the founders' DEP-7 decision,
+because the gated console still needs the cookie on `app.` ([ADR-0034](../adr/0034-front-end-and-back-end-hosted-apart.md),
+Consequences).
 
 | Surface | Key | Default limit |
 |---|---|---|
 | Edge (Caddy `rate_limit`, before core; `api.`, `ops.`, `pay.`) | client IP (`{client_ip}`: the peer, or behind a CDN listed in `OWLETLY_EDGE_TRUSTED_PROXIES` its header; per Caddy instance) | login and two-step 30/min; sign-up 10 per 10 min; forgot and resend-verification 10 per 10 min; verify-email and reset 30 per 10 min; checkout submit 30 per 10 min. Fixed in the Caddyfile (`edge_limits`), not a setting: changing them is a web image release |
-| `/public/v1/*` | client IP (trusted proxy aware) | 60 req/min, burst 20 |
+| `/public/v1/*` | client IP (the address above: a forwarding header only from a trusted proxy, `OWLETLY_TRUSTED_PROXIES`) | 300 req/min, burst 60 (`httpx.DefaultPublicRate`; `app.NewHandler` sets no other, so it is not a setting; corrected 2026-12-28, hosting-topology EDGE-14: this row said 60/min, burst 20) |
 | Checkout submit | link `jti` + IP | 10/hour per link |
 | Login | account and IP | 5 failures/15 min per account, exponential backoff; 30/min per IP. **As built:** passwords 10/min per email (token bucket) under the `/public/v1` per-IP limit; second-step codes 5 per challenge and 10/min per account, plus the durable lockout — the 10th wrong code within a week locks two-step sign-in for 15 min, doubling per further wrong code up to 24 h, holder emailed, audited, alerted (§3.1, 2026-12-08). A durable per-account limit on wrong **passwords** is not built yet. |
 | `/v1/*` | API key or user | 600 req/min |
 | `/v1/*` | tenant | 3 000 req/min |
 | `/ops/v1/*` | operator | 300 req/min |
 | `POST /ops/v1/training/exports` (beta D5) | platform-wide (rows of `ops.training_exports`, one per attempt, written under a lock before any record is read) | 3 attempts in any 24 hours, refused (too large) and failed ones included (429 `rate_limited`), at most 50 000 records each; consented first-party records only, pseudonymised with `OWLETLY_TRAINING_EXPORT_PEPPER` (its own secret), audited `ops.training.exported`, the data never stored ([modules/ops.md](modules/ops.md) §5) |
-| `/hooks/*` | client IP (`HookRate`, trusted proxy aware; body cap 1 MB) | 1 200/min per IP, burst 300 (`httpx.DefaultHookRate`): a token bucket in core (`httpx.RateLimitByIP`, the in-memory fallback of §2.9 when Redis errors); no edge limit on `/hooks` and no per-account limit — a verified webhook is never dropped for a merchant's budget |
+| `/hooks/*` | client IP (`HookRate`, the address above; body cap 1 MB) | 1 200/min per IP, burst 300 (`httpx.DefaultHookRate`): a token bucket in core (`httpx.RateLimitByIP`, the in-memory fallback of §2.9 when Redis errors); no edge limit on `/hooks` and no per-account limit — a verified webhook is never dropped for a merchant's budget |
 | owletly-brain LLM calls | contact / tenant | 20 messages/min per contact; daily token budget per tenant (ai.md §7). Core sends the workspace id (`workspace_id`, an opaque tenant id) on every reply and listing request; without it all workspaces shared one "unknown workspace" budget (fixed 2026-12-11: closer `TestReplyRequestsCarryTheWorkspace`, connect `TestListingRequestsCarryTheWorkspace`) |
 | Outbound messages (closer) | contact / page | Meta policy limits (24-hour window, templates) modelled as settings; the window setting `messaging_window_hours` is capped at Meta's 24 hours (schema maximum and code: a wider stored value is ignored, closer migration 0007 brings old layers down; 2026-12-05) |
 

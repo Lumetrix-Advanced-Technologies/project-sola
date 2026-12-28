@@ -47,13 +47,25 @@ rehearsal=0; [ "$(get OWLETLY_CADDY_GLOBAL)" = local_certs ] && rehearsal=1
 [ -n "$ipv4" ] || ipv4="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
 smtp_url="$(get OWLETLY_SMTP_URL)"
 own_mail=0; [[ "$smtp_url" == *"@mail.$domain:"* ]] && own_mail=1
-# the names this server's Caddy answers: a web app it does not serve (OWLETLY_EDGE_SITE, _CONSOLE, _OPS, _CHECKOUT=off,
-# deploy.md §1.9) is hosted elsewhere, so it has no certificate here (dns.sh leaves its records out the same way)
-hosts=() elsewhere=()
-for h in "" www. app. ops. pay. api. auth. mon. mta-sts. status.; do
-  case "$h" in ""|www.) app=SITE ;; app.) app=CONSOLE ;; ops.) app=OPS ;; pay.) app=CHECKOUT ;; *) app="" ;; esac
-  if [ -n "$app" ] && [ "$(get "OWLETLY_EDGE_$app")" = off ]; then elsewhere+=("$h$domain (OWLETLY_EDGE_$app=off)"); else hosts+=("$h"); fi
+# the names this server's Caddy answers, and where the others are (deploy/prod/targets.sh, OWLETLY_DNS_<NAME>;
+# hosting-topology.md DEP-13): a web app this edge does not serve (OWLETLY_EDGE_SITE, _CONSOLE, _OPS, _CHECKOUT=off,
+# deploy.md §1.9) is hosted elsewhere, so it has no certificate here (dns.sh leaves its records out the same way); a name
+# pointed at another server (A:<ip>, such as the web stack's) or a CDN (CNAME:<target>) has its certificate checked
+# there, over the internet, since what users reach is that host's
+# shellcheck source=deploy/prod/targets.sh
+. "$here/targets.sh"
+hosts=() elsewhere=() remote=()
+for n in "${owletly_names[@]}"; do
+  h="$(label_of "$n")."; [ "$h" = @. ] && h=""
+  tgt="$(target_of "$n")"
+  case "$tgt" in
+    server) hosts+=("$h") ;;
+    A:*) a="${tgt#A:}"; remote+=("$h$domain|${a%%,*}") ;;
+    CNAME:*) remote+=("$h$domain|$h$domain") ;;
+    external) if [ -n "$(app_of "$n")" ] && [ -z "$(get "OWLETLY_DNS_$n")" ]; then elsewhere+=("$h$domain (OWLETLY_EDGE_$(app_of "$n")=off)"); else elsewhere+=("$h$domain (OWLETLY_DNS_$n=external)"); fi ;;
+  esac
 done
+hosts+=(mta-sts.)
 echo "Owletly doctor: $domain ($profile profile$([ "$rehearsal" = 1 ] && echo ', a rehearsal with Caddy'"'"'s own CA'))"
 
 # ───────────────────────── settings ─────────────────────────
@@ -130,10 +142,16 @@ fi
 if section tls; then
   head_ "certificates (Caddy, port 443 on this server)"
   for e in "${elsewhere[@]}"; do printf 'skip  %s: served by another host, its certificate is that host'"'"'s\n' "$e"; done
-  for h in "${hosts[@]}" $([ "$own_mail" = 1 ] && echo mail.); do
-    name="$h$domain"
-    cert="$(echo | "$OPENSSL" s_client -connect 127.0.0.1:443 -servername "$name" 2>/dev/null | "$OPENSSL" x509 -noout -issuer -enddate 2>/dev/null)"
-    if [ -z "$cert" ]; then
+  targets=()
+  for h in "${hosts[@]}" $([ "$own_mail" = 1 ] && echo mail.); do targets+=("$h$domain|127.0.0.1"); done
+  for r in "${remote[@]}"; do targets+=("$r"); done
+  for r in "${targets[@]}"; do
+    name="${r%%|*}" at="${r#*|}"
+    cert="$(echo | "$OPENSSL" s_client -connect "$at:443" -servername "$name" 2>/dev/null | "$OPENSSL" x509 -noout -issuer -enddate 2>/dev/null)"
+    if [ -z "$cert" ] && [ "$at" != 127.0.0.1 ]; then
+      fail "$name: no certificate at $at (another host, OWLETLY_DNS_*)" "that host gets it once $name points at it; a CDN whose CA is not in OWLETLY_CAA_ISSUERS cannot (deploy/prod/dns.sh)"
+      continue
+    elif [ -z "$cert" ]; then
       fail "$name: no certificate" "Caddy gets it once the A record of $name points here and ports 80 and 443 are open (deploy/prod/compose.sh logs caddy | grep $name)"
       continue
     fi
@@ -144,7 +162,7 @@ if section tls; then
       fail "$name: a self-made certificate ($issuer)" "Let's Encrypt has not issued it yet: check its DNS record and that OWLETLY_CADDY_GLOBAL is empty in .env"
     elif [ "$rehearsal" = 1 ]; then
       # Caddy's own CA issues 12-hour certificates and renews them by itself: only an expired one is wrong
-      if echo | "$OPENSSL" s_client -connect 127.0.0.1:443 -servername "$name" 2>/dev/null | "$OPENSSL" x509 -noout -checkend 0 >/dev/null 2>&1; then
+      if echo | "$OPENSSL" s_client -connect "$at:443" -servername "$name" 2>/dev/null | "$OPENSSL" x509 -noout -checkend 0 >/dev/null 2>&1; then
         ok "$name: valid (Caddy's own CA, a rehearsal: renewed every few hours)"
       else fail "$name: the rehearsal certificate has expired" "deploy/prod/compose.sh logs caddy"; fi
     elif [ "$days" -lt 14 ]; then

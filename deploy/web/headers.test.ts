@@ -26,7 +26,7 @@ import {
   type Stage,
   type WebApp,
 } from './headers'
-import { NOT_FOUND_PAGE, PRODUCTION_DOMAINS, SERVING, hostTarget, referenceTarget, renderAll, renderCaddy, renderEnvoy, renderHeadersFile, renderNginx } from './hosts'
+import { NOT_FOUND_PAGE, OPS_API_PROXY, PRODUCTION_DOMAINS, REFERENCE_API, SERVING, hostTarget, referenceTarget, renderAll, renderCaddy, renderCaddySite, renderEnvoy, renderHeadersFile, renderNginx } from './hosts'
 import { PLUGIN_NAME, owletlyHeaders } from './vite'
 
 const header = (h: [string, string][], name: string) => h.find(([n]) => n.toLowerCase() === name.toLowerCase())?.[1]
@@ -389,6 +389,37 @@ describe('host configs', () => {
     expect(() => renderNginx(bad)).toThrow(/cannot be written safely/)
     expect(() => renderCaddy({ ...bad, headers: [['X-Test', '{path}']] })).toThrow(/cannot be written safely/)
     expect(() => renderHeadersFile({ app: 'ops', headers: [['X-Test', 'a\nb']] })).toThrow(/cannot be written safely/)
+  })
+
+  // hosting-topology WEB-3, EDGE-4, DEP-5: the reference used to build ops against https://api.owletly.com, which
+  // answers 404 for /ops. Ops is same-origin only (A-13): its policy names no API, and every standalone config forwards
+  // the three paths it calls to one upstream; the console and the checkout name the API's own origin and forward nothing
+  it('ops is same-origin only: its reference configs forward /ops, /v1 and /public; the console and checkout call api.', () => {
+    expect(REFERENCE_API).toEqual({ console: 'https://api.owletly.com', ops: '', checkout: 'https://api.owletly.com', site: 'https://api.owletly.com' })
+    const ops = referenceTarget('ops')
+    const csp = parseCsp(header(ops.headers, 'Content-Security-Policy')!)
+    expect(directive(csp, 'connect-src')).toEqual(["'self'"])
+    expect(OPS_API_PROXY.paths).toEqual(['/ops/', '/v1/', '/public/'])
+    const files = renderAll(ops)
+    expect(files['nginx.conf']).toMatch(/^upstream owletly_ops_api \{\n {4}server 127\.0\.0\.1:8080;\n\}$/m)
+    for (const path of OPS_API_PROXY.paths) {
+      expect(files['nginx.conf']).toMatch(new RegExp(`location ${path} \\{\\n {8}set \\$owletly_cache_control "";\\n {8}client_max_body_size 16m;\\n(?: {8}proxy_set_header .*\\n)+ {8}proxy_pass http://owletly_ops_api;\\n {4}\\}`))
+      expect(files.Caddyfile).toContain(`\thandle ${path}* {\n\t\treverse_proxy {$OWLETLY_OPS_API_UPSTREAM:127.0.0.1:8080}\n\t}\n`)
+      expect(files['envoy.yaml']).toContain(`  - match:\n      prefix: "${path}"\n    route:\n      cluster: "owletly-ops-api"\n`)
+    }
+    // Envoy takes the first route that matches: the API's before the app's catch-all
+    const envoy = files['envoy.yaml'] ?? ''
+    expect(envoy.indexOf('prefix: "/ops/"')).toBeLessThan(envoy.indexOf('prefix: "/"'))
+    for (const f of ['nginx.conf', 'Caddyfile', 'envoy.yaml']) expect(files[f], f).toMatch(/same-origin only \(A-13\)[\s\S]*sign-in gate, a VPN or an IP allow-list/)
+    // site.caddy is imported by an edge that routes the API itself (deploy/prod/caddy/Caddyfile, the web stack)
+    expect(renderCaddySite(ops)).not.toContain('reverse_proxy')
+    for (const app of ['console', 'checkout', 'site'] as const) {
+      const all = Object.values(renderAll(referenceTarget(app))).join('\n')
+      expect(all, app).not.toMatch(/reverse_proxy|proxy_pass|owletly-ops-api/)
+    }
+    expect(directive(parseCsp(header(referenceTarget('console').headers, 'Content-Security-Policy')!), 'connect-src')).toContain('https://api.owletly.com')
+    // a build of ops writes the same configs as before: only the reference forwards (OWLETLY_EDGE_OUT sits behind the bundled edge)
+    expect(renderCaddy(hostTarget('ops'))).not.toContain('reverse_proxy')
   })
 
   it.each(WEB_APPS)('%s: the reference files in deploy/web/hosts/ match the generator (vitest -u after an intended change)', async (app) => {

@@ -110,11 +110,14 @@ COPY deploy/prod/status/site.caddy /etc/caddy/status/site.caddy
 COPY deploy/prod/status/index.html deploy/prod/status/status.css /srv/owletly/status/
 # the domain the apps were built for; the Caddyfile's site addresses use it, so the two cannot disagree
 ENV OWLETLY_DOMAIN=${OWLETLY_DOMAIN}
-# the Caddyfile adapts with this binary in both console-gate renderings (OWLETLY_GATE_CONSOLE on and off) and as an
-# API-only edge (every OWLETLY_EDGE_<APP>=off, deploy.md §1.9)
+# the Caddyfile adapts with this binary in both console-gate renderings (OWLETLY_GATE_CONSOLE on and off), as an
+# API-only edge (every OWLETLY_EDGE_<APP>=off, deploy.md §1.9) and in front of the web stack on this host with ops-api.
+# and the remote gate check (every OWLETLY_EDGE_<APP>=web, deploy.md §1.10; ADR-0034)
 RUN caddy list-modules | grep -qx 'http.handlers.rate_limit' \
     && caddy fmt --diff /etc/caddy/Caddyfile >/dev/null \
     && for gate in on off; do OWLETLY_ACME_EMAIL=ops@example.com OWLETLY_GATE_CONSOLE=$gate \
          caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null || exit 1; done \
     && OWLETLY_ACME_EMAIL=ops@example.com OWLETLY_EDGE_SITE=off OWLETLY_EDGE_CONSOLE=off OWLETLY_EDGE_OPS=off OWLETLY_EDGE_CHECKOUT=off \
-         caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+         caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null \
+    && OWLETLY_ACME_EMAIL=ops@example.com OWLETLY_EDGE_SITE=web OWLETLY_EDGE_CONSOLE=web OWLETLY_EDGE_OPS=web OWLETLY_EDGE_CHECKOUT=web \
+         OWLETLY_EDGE_OPS_API=on OWLETLY_GATE_REMOTE=on caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null

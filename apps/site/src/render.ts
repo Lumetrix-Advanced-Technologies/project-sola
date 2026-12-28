@@ -288,7 +288,7 @@ export function securityTxt(domain: string, builtAt: Date): string {
 function securityPage(domain: string): PageSpec {
   // the host blocks of deploy/prod/caddy/Caddyfile (the site build has no copy of it: render.test.ts reads the file and
   // fails when a block is added or removed without this list following)
-  const hosts = ['', 'www.', 'app.', 'pay.', 'api.', 'auth.', 'ops.', 'mon.', 'mail.', 'mta-sts.', 'status.'].map((h) => `${h}${domain}`)
+  const hosts = ['', 'www.', 'app.', 'pay.', 'api.', 'auth.', 'ops.', 'ops-api.', 'mon.', 'mail.', 'mta-sts.', 'status.'].map((h) => `${h}${domain}`)
   return {
     path: 'legal/security/index.html',
     canonical: SECURITY_PATH,
@@ -307,7 +307,7 @@ function securityPage(domain: string): PageSpec {
 <p>Everything Owletly runs itself:</p>
 <ul>
 ${hosts.map((h) => html`<li><code>${h}</code></li>\n`)}</ul>
-<p>That includes the public site, the merchant console, the shopper pages (checkout links, advance-fee payments, order tracking, try-on and game links), the API (<code>/v1</code>, <code>/public</code>, <code>/hooks</code>, <code>/mcp</code>), the sign-in gate, the operators’ console, our mail server, our monitoring and the public status page. We are especially interested in: reading, changing or deleting another business’s or another shopper’s data; getting into a workspace or an operator account without its credentials; forging a webhook, a payment confirmation or a signed link; making Owletly’s AI act outside the shop’s rules or reveal another shop’s information; and weaknesses in how consent is bound to the person and browser that gave it.</p>
+<p>That includes the public site, the merchant console, the shopper pages (checkout links, advance-fee payments, order tracking, try-on and game links), the API (<code>/v1</code>, <code>/public</code>, <code>/hooks</code>, <code>/mcp</code>), the sign-in gate, the operators’ console and its API, our mail server, our monitoring and the public status page. We are especially interested in: reading, changing or deleting another business’s or another shopper’s data; getting into a workspace or an operator account without its credentials; forging a webhook, a payment confirmation or a signed link; making Owletly’s AI act outside the shop’s rules or reveal another shop’s information; and weaknesses in how consent is bound to the person and browser that gave it.</p>
 <h2 id="out-of-scope">What is out of scope</h2>
 <ul>
 <li>The platforms and providers Owletly connects to (Meta, Shopify, WooCommerce, Daraz, Amazon, Whop, Google, AliExpress, bKash, Nagad, Stripe, SSLCommerz, couriers, SMS and telephone providers). Report those to them.</li>

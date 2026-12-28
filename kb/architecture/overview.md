@@ -236,7 +236,7 @@ flowchart BT
 |---|---|---|---|
 | identity | — | `httpx.Authenticator` (JWT / API-key principals); `Workspace` (tenant profile and country pack) | all (every request); payments, billing, checkout (`Workspace`) |
 | ops | identity | `httpx.ModuleChecker` (guard: maintenance → kill switch → tenant status → enablement); decorates the authenticator for maintenance mode | the router, every module's mutating port methods (`RefuseIfKilled`) |
-| books | identity | `Ledger`, `Invoicing` | no module calls them yet (consumers integrate through events); they are the stable interface when `books` is extracted (ADR-0002) |
+| books | identity | `Ledger`, `Invoicing` (and the later ports of §10.3) | connect (clearing accounts, payouts, settlements), crm (an erasure's unpaid-invoice blockers), pos (counter payments, the till's accounts); sales posts through events. connect and pos call them inside their own transaction (§10.3.1), so books cannot be extracted on its own (corrected 2026-12-28, hosting-topology MOD-11; ADR-0002's extraction path) |
 | stock | identity | `Catalog`, `Inventory` | sales, closer, live, play, pulse, try, checkout (`Catalog`); sales, closer, live (`Inventory`) |
 | crm | identity | `Contacts` | sales, closer, shield, play, live, books, pulse, try, checkout |
 | sales | stock, books, crm | `Orders` | checkout, shield, closer, live, pulse, crm, play, payments |
@@ -719,6 +719,26 @@ flowchart TB
 * Zero-downtime deploys: forward-only, backward-compatible migrations (expand → migrate → contract across
   releases); api and worker roll independently.
 
+### 7.3 Hosting roles (ADR-0034)
+
+The founder decided on 2026-12-28 to host the front end and the back end apart
+([ADR-0034](../adr/0034-front-end-and-back-end-hosted-apart.md); [deploy §1.10](../runbooks/deploy.md#110-the-front-end-and-the-back-end-on-separate-servers-the-web-stack)).
+The roles, and what each must stay together with:
+
+| Role | Runs | Stays together with |
+|---|---|---|
+| **web stack** | an edge of its own serving the console, the checkout and the site (and ops when asked) as static builds, pointed at the API at deploy time (`deploy/web/stack`) | nothing: another server, a second compose project on the API's host, or (for the ungated apps) a static host or a CDN |
+| **admin edge** | the API server's Caddy: `api.`, `auth.`, `mon.`, `status.`, `mta-sts.`, `mail.`, `ops.` by default (`ops-api.` for an ops console on the web stack), the sign-in gate, monitoring | one machine: the gate's sessions and TOTP devices are local, Grafana trusts the gate's user only from that Caddy, the status page reads the local VictoriaMetrics (hosting-topology DEP-7) |
+| **api**, **worker** | `owletly-core --role=api` and `--role=worker` (one process, role `all`, in the alpha's simulator mode: DEP-3) | Postgres, Redis and NATS; all twenty modules in each process |
+| **data** | Postgres, Redis, NATS | the API server's private network today (DEP-1) |
+| **brain** | owletly-brain and the AI slot | core's network (DEP-10) |
+| **voice** | the voice gateway (`deploy/voice`) | can already run elsewhere |
+
+Ops is same-origin only (A-13; hosting-topology WEB-3, EDGE-4, DEP-5): whatever serves `ops.` forwards `/ops/v1`, `/v1`
+and `/public` to core (the admin edge) or to the gated `ops-api.<domain>` (the web stack) and runs the gate. The
+backend's modules stay **one process group on one database**: the ports of §10.3.1 share the caller's transaction.
+Module groups, per-module services and splitting the backend across hosts were left out by the founder on 2026-12-28.
+
 ## 8. Scaling notes
 
 | Pressure point | Approach |
@@ -921,6 +941,38 @@ provided port has no row here, a row names a port no module provides, a row leav
 
 `Vouchers` was not in the original contract (it carries play's voucher quote and redeem calls) and `Risk` is consumed by sales
 at order confirmation. Mutating port methods of a killed provider return 503 `module_killed` (`RefuseIfKilled`, D-064).
+
+#### 10.3.1 Transaction-coupled ports (hosting-topology MOD-1; ADR-0034)
+
+These port calls pass a context that carries the **caller's own database transaction** (`db.WithTx`), so the provider's
+reads and writes join it (`db.InTenantTx` joins a transaction of the same tenant): an order, its stock reservation,
+its ledger posting and their outbox events commit or roll back together (ADR-0002). They are why the backend stays one
+process group ([ADR-0034](../adr/0034-front-end-and-back-end-hosted-apart.md)): none of them can become a network call
+without a saga, a hold or an outbox posting in its place, and their providers and callers must keep sharing one
+Postgres. Every other row of §10.3 is resolved per call and could, in principle, be served elsewhere; events already
+cross processes over NATS. Derived on 2026-12-28 by `TestOverviewListsEveryTransactionCoupledPort`
+(`services/core/internal/modules/all`), which scans the modules' code for a port method called with such a context
+(directly, through a variable it was assigned to, or one function deep into the module's own helpers, matched by name)
+and fails when a port, or a module calling it so, is missing here, or when a row names a port no module provides. The
+scan errs on the side of listing; a row may name a caller the scan cannot see.
+
+| Port | Provided by | Called inside the caller's transaction by |
+|---|---|---|
+| `Orders` | sales | checkout (the public submit: the order exists exactly when the link is marked used), connect (marketplace imports and their settlement), live (claims turned into orders), pos (every counter sale), shield (verification, dispatch and advance-fee results) |
+| `OrderDelivery` | sales | shield (the COD a delivered parcel collected) |
+| `OrderRedaction` | sales | connect (privacy erasure of a channel's orders) |
+| `OrderReturns` | sales | pos (a return at the counter) |
+| `Catalog` | stock | checkout, pos, sales (prices and products read in the order's transaction) |
+| `Inventory` | stock | checkout, live, pos, sales (reservations and their release) |
+| `Branches` | stock | pos (the register's branch and warehouse) |
+| `Ledger` | books | connect (clearing, payouts and settlements), pos (counter payments, the session variance) |
+| `Invoicing` | books | pos (the cash method's account) |
+| `PaymentRefunds` | books | pos (the till's refund of a counter return) |
+| `TaxRegimes` | books | sales (the workspace's regime defaults on an order) |
+| `Links` | checkout | live (the claim's checkout link), shield (the advance-fee link) |
+| `Vouchers` | play | sales (price and redeem at confirmation) |
+| `ChannelContactErasure` | crm | connect (privacy erasure of contacts that came only from a channel) |
+| `Workspace` | identity | pos, sales (the tenant's profile, read through the caller's transaction) |
 
 ### 10.4 Integrations: live adapters versus simulators
 

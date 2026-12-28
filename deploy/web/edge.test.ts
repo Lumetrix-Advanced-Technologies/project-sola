@@ -21,7 +21,11 @@ describe('the Caddy site body the single-server edge imports', () => {
     const t = referenceTarget(app)
     const site = renderCaddy(t)
     const inner = site.slice(site.indexOf(`${t.domain} {\n`) + `${t.domain} {\n`.length, site.lastIndexOf('}'))
-    expect(body(renderCaddySite(t))).toBe(body(inner))
+    // the same body; the reference Caddyfile of a same-origin app (ops) also forwards its API paths (hosts.ts
+    // OPS_API_PROXY), which an importing site routes itself (deploy/prod/caddy/Caddyfile, deploy/web/stack/Caddyfile)
+    const own = body(renderCaddySite(t))
+    expect(body(inner).startsWith(own)).toBe(true)
+    expect([...body(inner).slice(own.length).matchAll(/^\thandle (\S+) \{$/gm)].map((m) => m[1])).toEqual((t.proxy?.paths ?? []).map((path) => `${path}*`))
     // nothing in the body names a host: the importing site picks the address (and the gate, and the API routes)
     expect(renderCaddySite(t)).not.toContain(t.domain)
     for (const [name, value] of t.headers) expect(renderCaddySite(t)).toContain(`\t\t${name} "${value}"\n`)

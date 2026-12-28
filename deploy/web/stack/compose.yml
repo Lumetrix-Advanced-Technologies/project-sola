@@ -1,0 +1,106 @@
+# The web stack: the merchant console, the checkout and the owletly.com site (and, if asked, the ops console) served as
+# static builds by an edge of their own, apart from the API (ADR-0034; kb/runbooks/deploy.md §1.10,
+# kb/runbooks/web-hosting.md §3.4). Never run this file by hand: deploy/web/stack/web.sh reads the env file, picks the
+# layout file, derives every OWLETLY_WEB_* variable below and reloads Caddy after a new release is in place.
+#
+#   remote (compose.remote.yml)  a server of its own: Caddy on 80/443 with its own Let's Encrypt certificates; the
+#                                console and the checkout call the API cross-origin (OWLETLY_PUBLIC_API_URL); the console's
+#                                and ops' sign-in gate is the API server's, asked over https (auth.<domain>)
+#   local  (compose.local.yml)   the API server's own host, as a second compose project (`deploy/prod/compose.sh web …`):
+#                                plain http on the network the API stack shares with it; the API's edge keeps the names,
+#                                the certificates, the gate and the API routes (OWLETLY_EDGE_<APP>=web there)
+#
+# The apps are the owletly-web image's own files, the bytes the release built once (deploy/web/release.sh packs the
+# same ones): `stage` copies them into a new release directory on the `apps` volume, `configure` points them at the API
+# with deploy/web/configure.mjs (no rebuild) and makes that release `current` in one rename, and `edge` serves
+# `current` read-only. The same image is the API stack's edge, so its signature is the one deploy.sh verifies.
+name: owletly-web
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 20m, max-file: "5", labels: "com.docker.compose.project,com.docker.compose.service" }
+
+services:
+  # one-shot: the image's four apps and their host configs into releases/<id>/ of the apps volume
+  stage:
+    image: ${OWLETLY_IMAGE_PREFIX:?set OWLETLY_IMAGE_PREFIX in the env file}/owletly-web:${OWLETLY_VERSION:?set OWLETLY_VERSION in the env file}
+    restart: "no"
+    entrypoint: ["/bin/sh", "/stack/stage.sh"]
+    environment:
+      OWLETLY_WEB_DOMAIN: ${OWLETLY_DOMAIN:?set OWLETLY_DOMAIN in the env file}
+      OWLETLY_WEB_VERSION: ${OWLETLY_VERSION}
+    volumes:
+      - ./stage.sh:/stack/stage.sh:ro
+      - apps:/apps
+    network_mode: none
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *logging
+
+  # one-shot: the staged release pointed at the API (deploy/web/configure.mjs: owletly-config.json, the page's API tag,
+  # every connect-src, the console's service-worker entry), checked, then made current; old releases pruned
+  configure:
+    image: node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+    restart: "no"
+    entrypoint: ["node", "/stack/activate.mjs"]
+    environment:
+      OWLETLY_WEB_API_URL: ${OWLETLY_WEB_API_URL:?run deploy/web/stack/web.sh, not docker compose}
+      OWLETLY_WEB_CHECKOUT_API_URL: ${OWLETLY_WEB_CHECKOUT_API_URL-}
+      OWLETLY_WEB_CONSOLE_URL: ${OWLETLY_WEB_CONSOLE_URL:?run deploy/web/stack/web.sh}
+      OWLETLY_WEB_SITE_URL: ${OWLETLY_WEB_SITE_URL:?run deploy/web/stack/web.sh}
+      OWLETLY_WEB_CHECKOUT_URL: ${OWLETLY_WEB_CHECKOUT_URL:?run deploy/web/stack/web.sh}
+    volumes:
+      - ./activate.mjs:/stack/activate.mjs:ro
+      - ../configure.mjs:/stack/configure.mjs:ro
+      - apps:/apps
+    network_mode: none
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    depends_on:
+      stage: { condition: service_completed_successfully }
+    logging: *logging
+
+  edge:
+    image: ${OWLETLY_IMAGE_PREFIX}/owletly-web:${OWLETLY_VERSION}
+    restart: unless-stopped
+    environment:
+      OWLETLY_DOMAIN: ${OWLETLY_DOMAIN}
+      OWLETLY_ACME_EMAIL: ${OWLETLY_ACME_EMAIL:-alerts@owletly.com}
+      # web.sh derives these from the env file and the layout (web.sh check prints them)
+      OWLETLY_WEB_GLOBAL: ${OWLETLY_WEB_GLOBAL-}
+      OWLETLY_WEB_SCHEME: ${OWLETLY_WEB_SCHEME-}
+      OWLETLY_WEB_PORT: ${OWLETLY_WEB_PORT-}
+      OWLETLY_WEB_SITE: ${OWLETLY_WEB_SITE:?run deploy/web/stack/web.sh}
+      OWLETLY_WEB_CONSOLE: ${OWLETLY_WEB_CONSOLE:?run deploy/web/stack/web.sh}
+      OWLETLY_WEB_CHECKOUT: ${OWLETLY_WEB_CHECKOUT:?run deploy/web/stack/web.sh}
+      OWLETLY_WEB_OPS_MODE: ${OWLETLY_WEB_OPS_MODE:?run deploy/web/stack/web.sh}
+      OWLETLY_WEB_CONSOLE_GATE: ${OWLETLY_WEB_CONSOLE_GATE:?run deploy/web/stack/web.sh}
+      OWLETLY_WEB_GATE_URL: ${OWLETLY_WEB_GATE_URL-}
+      OWLETLY_WEB_OPS_API_UPSTREAM: ${OWLETLY_WEB_OPS_API_UPSTREAM-}
+      OWLETLY_WEB_TRUSTED_PROXIES: ${OWLETLY_WEB_TRUSTED_PROXIES-}
+      OWLETLY_WEB_CLIENT_IP_HEADER: ${OWLETLY_WEB_CLIENT_IP_HEADER:-X-Forwarded-For}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # over the image's own /srv/owletly: the configured release (current/), never the image's unconfigured copy
+      - type: volume
+        source: apps
+        target: /srv/owletly
+        read_only: true
+        volume: { nocopy: true }
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      configure: { condition: service_completed_successfully }
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    deploy: { resources: { limits: { memory: "${OWLETLY_WEB_EDGE_MEM:-128m}" } } }
+    logging: *logging
+
+volumes:
+  apps:
+  caddy_data:
+  caddy_config:

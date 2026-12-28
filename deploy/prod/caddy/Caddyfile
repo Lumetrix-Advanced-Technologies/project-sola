@@ -12,12 +12,17 @@
 #   mta-sts.            the MTA-STS policy of the mail slot (RFC 8461; deploy/mail/mta-sts.caddy, kb/runbooks/email-and-sms.md §3)
 #   status.             the public status page, rendered by Caddy from the probes (deploy/prod/status; kb/runbooks/on-call.md §5)
 #
+#   ops-api.            optional (OWLETLY_EDGE_OPS_API=on): the ops API alone, behind the gate, for an ops console that
+#                       the web stack on another server serves (deploy/web/stack; kb/runbooks/deploy.md §1.10)
+#
 # The static apps' headers and caching come from deploy/web/headers.ts (the one source of truth): each app's build
 # writes /etc/caddy/apps/<app>/site.caddy (web.Dockerfile), imported below. Each of the four app hosts (the apex and
-# www., app., ops., pay.) is optional: OWLETLY_EDGE_SITE, _CONSOLE, _OPS and _CHECKOUT (on | off, default on) let the
-# same image run as the full edge, an API-only edge or an admin edge (kb/runbooks/deploy.md §1.9). Caddy obtains and renews the Let's Encrypt
-# certificates itself (HTTP-01 / TLS-ALPN-01: the DNS A records must point here first). A rehearsal sets
-# OWLETLY_CADDY_GLOBAL=local_certs (Caddy's own CA) and a test domain.
+# www., app., ops., pay.) is optional: OWLETLY_EDGE_SITE, _CONSOLE, _OPS and _CHECKOUT (on | off | web, default on) let
+# the same image run as the full edge, an API-only edge, an admin edge (kb/runbooks/deploy.md §1.9) or the API's edge
+# in front of the web stack on this same host (web: this edge keeps the name, its certificate, the gate and the API
+# routes, and the app's files come from the web stack's own edge, deploy.md §1.10; ADR-0034). Caddy obtains and renews
+# the Let's Encrypt certificates itself (HTTP-01 / TLS-ALPN-01: the DNS A records must point here first). A rehearsal
+# sets OWLETLY_CADDY_GLOBAL=local_certs (Caddy's own CA) and a test domain.
 #
 # This Caddyfile needs the owletly-web binary (web.Dockerfile: Caddy plus caddy-ratelimit for `rate_limit`); the stock
 # caddy image refuses it.
@@ -55,10 +60,17 @@
 	}
 }
 
-# the sign-in gate decides per host and group (deploy/prod/gate/configuration.yml); runs before every `handle`
+# the sign-in gate decides per host and group (deploy/prod/gate/configuration.yml); runs before every `handle`. It is
+# told the visitor's own host and scheme, whatever came in: from a trusted proxy (OWLETLY_EDGE_TRUSTED_PROXIES: a CDN, a
+# load balancer, the web stack's server) Caddy would pass its X-Forwarded-Host on, and a client's
+# "X-Forwarded-Host: auth.<domain>" passed through it would be let in, since everyone may open auth. (the host is written
+# as a replacement of the value Caddy set, because caddy warns that the plain form is its default; every gated site is
+# https)
 (gate) {
 	forward_auth gate:9091 {
 		uri /api/authz/forward-auth
+		header_up X-Forwarded-Host ^.*$ {http.request.hostport}
+		header_up X-Forwarded-Proto https
 		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
 	}
 }
@@ -130,6 +142,23 @@
 	}
 }
 
+# The web stack on this host (OWLETLY_EDGE_<APP>=web; deploy/web/stack, its `local` layout, a compose project of its
+# own: `deploy/prod/compose.sh web up -d`; kb/runbooks/deploy.md §1.10). Its edge serves the apps' files over plain
+# http on the shared network (compose.web.yml), at OWLETLY_WEB_UPSTREAM; the Host and the client address go with the
+# request, so its access log names the visitor. HSTS and no Server header on every answer, as each app's site.caddy
+# sends them: this edge's API routes on the same host are answered by core, not by the web stack.
+(web_upstream) {
+	reverse_proxy {$OWLETLY_WEB_UPSTREAM:web-edge:8080} {
+		header_up X-Real-IP {client_ip}
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+(web_headers) {
+	header >Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header -Server
+}
+
 # The four static apps, each optional (hosting-topology.md WEB-6, DEP-6; kb/runbooks/deploy.md §1.9):
 # OWLETLY_EDGE_SITE, OWLETLY_EDGE_CONSOLE, OWLETLY_EDGE_OPS and OWLETLY_EDGE_CHECKOUT, on (the default) or off. An app
 # that is off has no site block on this edge, so its host name can point at a static host or a CDN (the release's
@@ -151,6 +180,17 @@
 (edge_site_off) {
 }
 
+(edge_site_web) {
+	{$OWLETLY_DOMAIN} {
+		import web_headers
+		import web_upstream
+	}
+
+	www.{$OWLETLY_DOMAIN} {
+		redir https://{$OWLETLY_DOMAIN}{uri} permanent
+	}
+}
+
 (edge_console_on) {
 	app.{$OWLETLY_DOMAIN} {
 		import console_gate_{$OWLETLY_GATE_CONSOLE:on}
@@ -159,6 +199,14 @@
 }
 
 (edge_console_off) {
+}
+
+(edge_console_web) {
+	app.{$OWLETLY_DOMAIN} {
+		import console_gate_{$OWLETLY_GATE_CONSOLE:on}
+		import web_headers
+		import web_upstream
+	}
 }
 
 (edge_ops_on) {
@@ -184,6 +232,55 @@
 (edge_ops_off) {
 }
 
+(edge_ops_web) {
+	ops.{$OWLETLY_DOMAIN} {
+		import gate
+		import edge_limits
+		import web_headers
+		request_body {
+			max_size 16MB
+		}
+		handle /ops/* {
+			import core
+		}
+		handle /v1/* {
+			import core
+		}
+		handle /public/* {
+			import core
+		}
+		handle {
+			import web_upstream
+		}
+	}
+}
+
+# OWLETLY_EDGE_OPS_API (on | off; default off): ops-api.<domain>, the ops API alone (/ops, /v1, /public to core),
+# behind the same gate as ops. (admins with TOTP, A-13), for the ops console that the web stack serves on another
+# server (deploy/web/stack, OWLETLY_WEB_OPS=on): that edge gates ops.<domain> through auth.<domain> and forwards the
+# three paths here with the visitor's gate cookie (same parent domain), so ops stays same-origin in the browser. Core's
+# own checks (platform admin, operator MFA, OWLETLY_OPS_ALLOWED_CIDRS) still decide (kb/runbooks/deploy.md §1.10).
+(edge_ops_api_on) {
+	ops-api.{$OWLETLY_DOMAIN} {
+		import gate
+		import edge_limits
+		import web_headers
+		request_body {
+			max_size 16MB
+		}
+		@api path /ops/* /v1/* /public/*
+		handle @api {
+			import core
+		}
+		handle {
+			respond 404
+		}
+	}
+}
+
+(edge_ops_api_off) {
+}
+
 (edge_checkout_on) {
 	pay.{$OWLETLY_DOMAIN} {
 		import edge_limits
@@ -206,10 +303,33 @@
 (edge_checkout_off) {
 }
 
+(edge_checkout_web) {
+	pay.{$OWLETLY_DOMAIN} {
+		import edge_limits
+		import web_headers
+		request_body {
+			max_size 16MB
+		}
+		handle /public/* {
+			import core
+		}
+		handle /hooks/* {
+			import core
+		}
+		handle /v1/* {
+			import core
+		}
+		handle {
+			import web_upstream
+		}
+	}
+}
+
 import edge_site_{$OWLETLY_EDGE_SITE:on}
 import edge_console_{$OWLETLY_EDGE_CONSOLE:on}
 import edge_ops_{$OWLETLY_EDGE_OPS:on}
 import edge_checkout_{$OWLETLY_EDGE_CHECKOUT:on}
+import edge_ops_api_{$OWLETLY_EDGE_OPS_API:off}
 
 api.{$OWLETLY_DOMAIN} {
 	import edge_limits
@@ -229,13 +349,42 @@ api.{$OWLETLY_DOMAIN} {
 	}
 }
 
+# OWLETLY_GATE_REMOTE (on | off; default off): the gate answers the forward-auth checks of a web edge on another server
+# (deploy/web/stack, its `remote` layout: app.<domain> and ops.<domain> gated there, kb/runbooks/deploy.md §1.10). That
+# edge asks https://auth.<domain>/api/authz/forward-auth with the visitor's cookie (the gate's session cookie is set on
+# the parent domain, so it travels to app.<domain> wherever it is hosted) and names the visitor's host, scheme, path and
+# method in X-Forwarded-Host, -Proto, -Uri and -Method. By default this edge would replace X-Forwarded-Host and -Proto
+# with auth.'s own, and the gate would answer for auth.<domain>, which every visitor may open: so on, the authz path
+# passes them to the gate as they came (the web stack's edge sets them to its visitor's own, whatever a proxy in front
+# of it sent). The answer only tells a caller whether its own cookie may open a host. Off (the default): nothing outside
+# this edge may ask the gate (this edge asks gate:9091 itself), so a web edge on another server set up to ask it is
+# refused (403) and serves nothing behind the gate: it fails closed instead of being told about auth., which everyone
+# may open.
+(gate_remote_on) {
+	handle /api/authz/* {
+		reverse_proxy gate:9091 {
+			header_up X-Forwarded-Host {http.request.header.X-Forwarded-Host}
+			header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+		}
+	}
+}
+
+(gate_remote_off) {
+	handle /api/authz/* {
+		respond 403
+	}
+}
+
 # HSTS on the gate's own pages and on monitoring as on api. (phase-1 review gap, 2026-12-07): Authelia and Grafana set
 # their frame and content headers themselves but no Strict-Transport-Security. ">" sets it on the response, so an
 # upstream value never weakens it.
 auth.{$OWLETLY_DOMAIN} {
 	header >Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	header -Server
-	reverse_proxy gate:9091
+	import gate_remote_{$OWLETLY_GATE_REMOTE:off}
+	handle {
+		reverse_proxy gate:9091
+	}
 }
 
 mon.{$OWLETLY_DOMAIN} {

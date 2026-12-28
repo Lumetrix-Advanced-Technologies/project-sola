@@ -174,12 +174,21 @@ services:
       # on | off: app.<domain> behind the sign-in gate (the alpha, A-14) or served to everyone (the public beta; the
       # graduation flips it, deploy.md §9). ops. and mon. stay gated either way. Any other value stops Caddy.
       OWLETLY_GATE_CONSOLE: ${OWLETLY_GATE_CONSOLE:-on}
-      # on | off: which web apps this edge serves (deploy.md §1.9; WEB-6, DEP-6). An app that is off has no site block,
-      # so its host can be a static host or a CDN; all four off is an API-only edge. Any other value stops Caddy.
+      # on | off | web: which web apps this edge serves (deploy.md §1.9, §1.10; WEB-6, DEP-6; ADR-0034). An app that
+      # is off has no site block, so its host can be a static host, a CDN or the web stack on another server; all four
+      # off is an API-only edge. web keeps the host here (TLS, the gate, the API routes) and takes the app's files from
+      # the web stack on this host (deploy/web/stack, `compose.sh web up -d`; compose.sh then adds compose.web.yml, the
+      # shared network). Any other value stops Caddy.
       OWLETLY_EDGE_SITE: ${OWLETLY_EDGE_SITE:-on}
       OWLETLY_EDGE_CONSOLE: ${OWLETLY_EDGE_CONSOLE:-on}
       OWLETLY_EDGE_OPS: ${OWLETLY_EDGE_OPS:-on}
       OWLETLY_EDGE_CHECKOUT: ${OWLETLY_EDGE_CHECKOUT:-on}
+      # the web stack's edge on the shared network (OWLETLY_EDGE_<APP>=web): its alias and port
+      OWLETLY_WEB_UPSTREAM: ${OWLETLY_WEB_UPSTREAM:-web-edge:8080}
+      # on | off: ops-api.<domain>, the gated ops API for an ops console the web stack serves elsewhere (deploy.md §1.10)
+      OWLETLY_EDGE_OPS_API: ${OWLETLY_EDGE_OPS_API:-off}
+      # on | off: auth.<domain> answers the forward-auth checks of a web edge on another server (deploy.md §1.10)
+      OWLETLY_GATE_REMOTE: ${OWLETLY_GATE_REMOTE:-off}
       # a CDN or load balancer in front of Caddy (deploy.md §1.8; EDGE-1, DEP-14): its ranges, space separated (empty =
       # Caddy is the edge and trusts no proxy), and the header it puts the client address in
       OWLETLY_EDGE_TRUSTED_PROXIES: ${OWLETLY_EDGE_TRUSTED_PROXIES:-}
@@ -594,6 +603,8 @@ services:
       OWLETLY_EDGE_CONSOLE: ${OWLETLY_EDGE_CONSOLE:-on}
       OWLETLY_EDGE_OPS: ${OWLETLY_EDGE_OPS:-on}
       OWLETLY_EDGE_CHECKOUT: ${OWLETLY_EDGE_CHECKOUT:-on}
+      # on: an app that is off this edge is probed over the internet where it is hosted (scrape.yml; DEP-8)
+      OWLETLY_PROBE_EXTERNAL_APPS: ${OWLETLY_PROBE_EXTERNAL_APPS:-off}
     command:
       - -storageDataPath=/storage
       - -retentionPeriod=${OWLETLY_METRICS_RETENTION:-30d}

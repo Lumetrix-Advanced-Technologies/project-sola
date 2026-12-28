@@ -156,7 +156,8 @@ func overviewPortRows(t *testing.T, doc string) (count int, rows []overviewPortR
 	count = -1
 	in := false
 	for i, l := range strings.Split(doc, "\n") {
-		if strings.HasPrefix(l, "### ") {
+		// a #### heading inside §10.3 (10.3.1, the transaction-coupled ports) is a table of another kind
+		if strings.HasPrefix(l, "### ") || strings.HasPrefix(l, "#### ") {
 			in = strings.HasPrefix(l, "### 10.3 ")
 			continue
 		}
