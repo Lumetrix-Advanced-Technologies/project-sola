@@ -147,7 +147,7 @@ describe('the meta-tag CSP and the header CSP never drift apart', () => {
 
   it('a cross-origin API reaches connect-src (console and ops) from the build environment', () => {
     for (const app of ['console', 'ops'] as const) {
-      const { meta } = build(owletlyHeaders(app), { VITE_OWLETLY_API_URL: 'https://api.example.com/v1' })
+      const { meta } = build(owletlyHeaders(app), { VITE_OWLETLY_API_URL: 'https://api.example.com/' })
       expect(directive(parseCsp(meta!), 'connect-src')).toContain('https://api.example.com')
       expect(directive(parseCsp(meta!), 'script-src')).not.toContain('https://api.example.com')
     }

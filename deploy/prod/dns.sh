@@ -91,7 +91,13 @@ fi
 
 # ── the records: type|host|value|extra (MX preference, or "flag tag" for CAA) ──
 records=()
-web_hosts=(@ www app ops pay api auth mon status)
+# a web app this server's edge does not serve (OWLETLY_EDGE_SITE, _CONSOLE, _OPS or _CHECKOUT=off in the env file,
+# deploy.md §1.9) is hosted elsewhere: its names get no record here (the host that serves it says what they point at)
+web_hosts=() elsewhere=()
+for h in @ www app ops pay api auth mon status; do
+  case "$h" in @|www) app=SITE ;; app) app=CONSOLE ;; ops) app=OPS ;; pay) app=CHECKOUT ;; *) app="" ;; esac
+  if [ -n "$app" ] && [ "$(get "OWLETLY_EDGE_$app")" = off ]; then elsewhere+=("$h|$app"); else web_hosts+=("$h"); fi
+done
 for h in "${web_hosts[@]}" mail mta-sts; do
   records+=("A|$h|$ipv4|")
   [ -n "$ipv6" ] && records+=("AAAA|$h|$ipv6|")
@@ -148,7 +154,19 @@ EOF
     echo "  Not at Spaceship: the reverse DNS (PTR) of $ipv4${ipv6:+ and $ipv6} → mail.$domain, set in the VPS provider's panel"
     echo "  (OVHcloud: Bare Metal Cloud → VPS → your server → IP → Modify the reverse DNS)."
   fi
+  print_elsewhere "  "
   echo "  Check from anywhere: deploy/prod/dns.sh --check (or deploy/prod/doctor.sh on the server)."
+}
+
+# the names of the apps hosted elsewhere, and what the CAA records above mean for them
+print_elsewhere() { # prefix
+  local e h app
+  [ "${#elsewhere[@]}" -gt 0 ] || return 0
+  for e in "${elsewhere[@]}"; do
+    h="${e%|*}" app="${e#*|}"
+    echo "${1}Not listed: $(fqdn "$h") (OWLETLY_EDGE_$app=off): add the record its static host or CDN gives you."
+  done
+  echo "${1}The CAA records cover those names too: a host that does not use Let's Encrypt needs its CA added."
 }
 
 print_zone() {
@@ -156,6 +174,7 @@ print_zone() {
   chunk() { local s="$1" out=""; while [ -n "$s" ]; do out+="\"${s:0:250}\" "; s="${s:250}"; done; printf '%s' "${out% }"; }
   echo "; Owletly records for $domain (deploy/prod/dns.sh, $(date -u +%Y-%m-%dT%H:%MZ)). Cloudflare: DNS → Records →"
   echo "; Import and Export → import this file, then set every record to \"DNS only\" (grey cloud)."
+  print_elsewhere "; "
   echo "\$ORIGIN $domain."
   echo "\$TTL $ttl"
   for r in "${records[@]}"; do
@@ -197,6 +216,8 @@ run_check() {
     else bad=$((bad + 1)); printf 'MISS  %s\n      fix: %s\n' "$2" "$3"; fi
   }
   echo "== DNS of $domain as $resolver answers it (a record added minutes ago can take up to its TTL to show)"
+  local e
+  for e in "${elsewhere[@]}"; do printf 'skip  %s: OWLETLY_EDGE_%s=off, served by another host\n' "$(fqdn "${e%|*}")" "${e#*|}"; done
   for r in "${records[@]}"; do
     IFS='|' read -r type host value extra <<<"$r"
     if [ "$web_only" = 1 ]; then case "$type" in A|AAAA) ;; *) continue ;; esac; fi

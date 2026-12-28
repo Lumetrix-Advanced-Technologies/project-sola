@@ -47,7 +47,13 @@ rehearsal=0; [ "$(get OWLETLY_CADDY_GLOBAL)" = local_certs ] && rehearsal=1
 [ -n "$ipv4" ] || ipv4="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
 smtp_url="$(get OWLETLY_SMTP_URL)"
 own_mail=0; [[ "$smtp_url" == *"@mail.$domain:"* ]] && own_mail=1
-hosts=("" www. app. ops. pay. api. auth. mon. mta-sts. status.)
+# the names this server's Caddy answers: a web app it does not serve (OWLETLY_EDGE_SITE, _CONSOLE, _OPS, _CHECKOUT=off,
+# deploy.md §1.9) is hosted elsewhere, so it has no certificate here (dns.sh leaves its records out the same way)
+hosts=() elsewhere=()
+for h in "" www. app. ops. pay. api. auth. mon. mta-sts. status.; do
+  case "$h" in ""|www.) app=SITE ;; app.) app=CONSOLE ;; ops.) app=OPS ;; pay.) app=CHECKOUT ;; *) app="" ;; esac
+  if [ -n "$app" ] && [ "$(get "OWLETLY_EDGE_$app")" = off ]; then elsewhere+=("$h$domain (OWLETLY_EDGE_$app=off)"); else hosts+=("$h"); fi
+done
 echo "Owletly doctor: $domain ($profile profile$([ "$rehearsal" = 1 ] && echo ', a rehearsal with Caddy'"'"'s own CA'))"
 
 # ───────────────────────── settings ─────────────────────────
@@ -123,6 +129,7 @@ fi
 # ───────────────────────── certificates ─────────────────────────
 if section tls; then
   head_ "certificates (Caddy, port 443 on this server)"
+  for e in "${elsewhere[@]}"; do printf 'skip  %s: served by another host, its certificate is that host'"'"'s\n' "$e"; done
   for h in "${hosts[@]}" $([ "$own_mail" = 1 ] && echo mail.); do
     name="$h$domain"
     cert="$(echo | "$OPENSSL" s_client -connect 127.0.0.1:443 -servername "$name" 2>/dev/null | "$OPENSSL" x509 -noout -issuer -enddate 2>/dev/null)"

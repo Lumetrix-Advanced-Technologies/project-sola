@@ -28,8 +28,13 @@ import { readSnapshot, type PricingData } from './pricing/catalog.js'
 import { pricingPage } from './pricing/page.js'
 
 export interface SiteOptions {
-  /** The site's host (canonical links; the console is app.<domain>). Default owletly.com. */
+  /** The site's host (canonical links). Default owletly.com. */
   domain?: string
+  /**
+   * The console's URL, for the Tester sign-in link (VITE_OWLETLY_CONSOLE_URL, prerender/plugin.ts; hosting-topology.md
+   * WEB-8). Default https://app.<domain>, the bundled single-host layout.
+   */
+  consoleUrl?: string
   /** Stylesheets to link (the built, hashed CSS; /src/site.css in dev). */
   stylesheets: string[]
   /** kb/legal/drafts. */
@@ -81,7 +86,7 @@ ${p.noindex ? raw('<meta name="robots" content="noindex">\n') : ''}${canonical ?
 ${[...o.stylesheets, ...(p.stylesheets ?? [])].map((s) => html`<link rel="stylesheet" href="${s}">\n`)}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-${header(o.domain)}
+${header(o.consoleUrl || `https://app.${o.domain}`)}
 <main id="main">
 ${p.body}
 </main>
@@ -91,7 +96,7 @@ ${footer(o)}
 `.value
 }
 
-function header(domain: string): Html {
+function header(consoleUrl: string): Html {
   return html`<header class="top">
   <div class="wrap top-row">
     <a class="brand" href="/" aria-label="Owletly home">${wordmark({ label: 'Owletly' })}</a>
@@ -99,7 +104,7 @@ function header(domain: string): Html {
       <a href="/#products">Products</a>
       <a href="/pricing/">Pricing</a>
       <a href="/legal/">Legal</a>
-      <a class="nav-signin" href="https://app.${domain}/">Tester sign-in</a>
+      <a class="nav-signin" href="${`${consoleUrl.replace(/\/+$/, '')}/`}">Tester sign-in</a>
     </nav>
   </div>
 </header>`

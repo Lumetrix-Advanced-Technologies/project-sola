@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { bindingCredentials, buildQuery, createClient, isCrossOrigin, newIdempotencyKey } from './client'
+import { API_UNREACHABLE_CROSS_ORIGIN, bindingCredentials, buildQuery, checkApiReachable, createClient, isCrossOrigin, newIdempotencyKey } from './client'
 import { describeError, ProblemError } from './problem'
 import { identity } from './modules/identity'
 import { ops } from './modules/ops'
@@ -274,7 +274,8 @@ describe('credentials and origins (2026-12-05)', () => {
     // a real outage still fails after the uncredentialed attempt (no loop), and same-origin calls are not repeated
     const down = mockFetch(new TypeError('Failed to fetch'))
     const d = createClient({ baseUrl: 'https://api.owletly.example', fetch: down.fetch, retries: 0 })
-    await expect(d.post('/v1/connect/connections', {}, { credentials: 'include' })).rejects.toMatchObject({ problem: { code: 'network_error' } })
+    // (cross-origin and online: reported as the deployment's problem, hosting-topology.md WEB-10)
+    await expect(d.post('/v1/connect/connections', {}, { credentials: 'include' })).rejects.toMatchObject({ problem: { code: API_UNREACHABLE_CROSS_ORIGIN, status: 0 } })
     expect(down.calls.map((x) => x.init.credentials)).toEqual(['include', 'same-origin'])
     const plain = mockFetch(new TypeError('Failed to fetch'))
     const p = createClient({ baseUrl: 'https://api.owletly.example', fetch: plain.fetch, retries: 0 })
@@ -290,5 +291,64 @@ describe('typed ops action results (2026-12-05)', () => {
     expect(actionResultOf('connect.resync_connection', res)?.queued).toEqual(['orders', 'inventory'])
     expect(actionResultOf('closer.meta_resubscribe', { result: { warnings: ['page 1 failed'] } })?.warnings).toEqual(['page 1 failed'])
     expect(actionResultOf('connect.kill_connection', { result: null })).toBeUndefined()
+  })
+})
+
+/** navigator.onLine for the duration of one test. */
+function setOnline(v: boolean) {
+  const spy = vi.spyOn(globalThis.navigator, 'onLine', 'get').mockReturnValue(v)
+  return () => spy.mockRestore()
+}
+
+describe('a cross-origin API that does not answer (hosting-topology.md WEB-10)', () => {
+  it('online: api_unreachable_cross_origin with the API origin and a CORS / CSP hint, still a network problem', async () => {
+    expect(isCrossOrigin('https://api.owletly.example')).toBe(true) // jsdom's page is http://localhost:3000
+    const m = mockFetch(new TypeError('Failed to fetch'))
+    const c = createClient({ baseUrl: 'https://api.owletly.example/', fetch: m.fetch, retries: 0 })
+    const err = (await c.get('/v1/x').catch((e: unknown) => e)) as ProblemError
+    expect(err.isNetwork).toBe(true)
+    expect(err.code).toBe('api_unreachable_cross_origin')
+    expect(err.problem).toMatchObject({ status: 0, type: 'urn:owletly:problem:api_unreachable_cross_origin', title: 'Server not reachable', api_origin: 'https://api.owletly.example' })
+    expect(err.detail).toContain('api.owletly.example')
+    // online is also a Wi-Fi without internet or an API restarting: the connection comes first, the deployment second
+    expect(err.detail).toBe('Could not reach the server at api.owletly.example. Check your connection; if it works, this site may not be allowed to call that server.')
+    expect(String(err.problem.hint)).toMatch(/CORS.*OWLETLY_CORS_ORIGINS.*Content-Security-Policy.*connect-src/)
+    // the shopper pages use this client: the words never name the vendor (D-587); the host is the API's own
+    expect(err.detail!.replace('api.owletly.example', '')).not.toMatch(/owletly/i)
+    expect(describeError(err)).toBe(err.detail)
+  })
+
+  it('offline, or same-origin, it stays network_error', async () => {
+    const restore = setOnline(false)
+    try {
+      const m = mockFetch(new TypeError('Failed to fetch'))
+      const c = createClient({ baseUrl: 'https://api.owletly.example', fetch: m.fetch, retries: 0 })
+      await expect(c.get('/v1/x')).rejects.toMatchObject({ problem: { code: 'network_error' } })
+    } finally {
+      restore()
+    }
+    const same = createClient({ baseUrl: '', fetch: mockFetch(new TypeError('Failed to fetch')).fetch, retries: 0 })
+    await expect(same.get('/v1/x')).rejects.toMatchObject({ problem: { code: 'network_error' } })
+    const sameAbsolute = createClient({ baseUrl: globalThis.location.origin, fetch: mockFetch(new TypeError('x')).fetch, retries: 0 })
+    await expect(sameAbsolute.get('/v1/x')).rejects.toMatchObject({ problem: { code: 'network_error' } })
+  })
+
+  it('checkApiReachable: a plain, uncredentialed GET of /healthz on the API origin; any answer is reachable', async () => {
+    const ok = mockFetch(json({ code: 'unavailable' }, 503))
+    expect(await checkApiReachable('https://api.owletly.example', { fetch: ok.fetch })).toEqual({ state: 'ok' })
+    expect(ok.calls[0]!.url).toBe('https://api.owletly.example/healthz')
+    expect(ok.calls[0]!.init).toMatchObject({ method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store' })
+    expect(ok.calls[0]!.init.headers).toBeUndefined() // no header that would need a preflight
+    const refused = mockFetch(new TypeError('Failed to fetch'))
+    expect(await checkApiReachable('https://api.owletly.example', { fetch: refused.fetch })).toEqual({ state: 'unreachable', origin: 'https://api.owletly.example' })
+    const never = mockFetch(json({}))
+    expect(await checkApiReachable('', { fetch: never.fetch })).toEqual({ state: 'skipped', reason: 'same-origin' })
+    const restore = setOnline(false)
+    try {
+      expect(await checkApiReachable('https://api.owletly.example', { fetch: never.fetch })).toEqual({ state: 'skipped', reason: 'offline' })
+    } finally {
+      restore()
+    }
+    expect(never.calls).toHaveLength(0)
   })
 })

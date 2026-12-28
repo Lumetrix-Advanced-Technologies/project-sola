@@ -13,7 +13,9 @@
 #   status.             the public status page, rendered by Caddy from the probes (deploy/prod/status; kb/runbooks/on-call.md §5)
 #
 # The static apps' headers and caching come from deploy/web/headers.ts (the one source of truth): each app's build
-# writes /etc/caddy/apps/<app>/site.caddy (web.Dockerfile), imported below. Caddy obtains and renews the Let's Encrypt
+# writes /etc/caddy/apps/<app>/site.caddy (web.Dockerfile), imported below. Each of the four app hosts (the apex and
+# www., app., ops., pay.) is optional: OWLETLY_EDGE_SITE, _CONSOLE, _OPS and _CHECKOUT (on | off, default on) let the
+# same image run as the full edge, an API-only edge or an admin edge (kb/runbooks/deploy.md §1.9). Caddy obtains and renews the Let's Encrypt
 # certificates itself (HTTP-01 / TLS-ALPN-01: the DNS A records must point here first). A rehearsal sets
 # OWLETLY_CADDY_GLOBAL=local_certs (Caddy's own CA) and a test domain.
 #
@@ -128,55 +130,86 @@
 	}
 }
 
-{$OWLETLY_DOMAIN} {
-	# apps/site: the landing and the legal pages (pre-rendered, no script; an unknown page is a real 404), with the
-	# headers generated from deploy/web/headers.ts like every app
-	import /etc/caddy/apps/site/site.caddy
+# The four static apps, each optional (hosting-topology.md WEB-6, DEP-6; kb/runbooks/deploy.md §1.9):
+# OWLETLY_EDGE_SITE, OWLETLY_EDGE_CONSOLE, OWLETLY_EDGE_OPS and OWLETLY_EDGE_CHECKOUT, on (the default) or off. An app
+# that is off has no site block on this edge, so its host name can point at a static host or a CDN (the release's
+# owletly-web-<app> artefact, deploy/web/configure.mjs) and the same image runs as an API-only edge (all four off) or an
+# admin edge (ops only). Its site.caddy is then never read, so an image without the app adapts too. The same snippet
+# trick as OWLETLY_GATE_CONSOLE: any other value names a snippet that does not exist and `caddy adapt` fails.
+(edge_site_on) {
+	{$OWLETLY_DOMAIN} {
+		# apps/site: the landing and the legal pages (pre-rendered, no script; an unknown page is a real 404), with the
+		# headers generated from deploy/web/headers.ts like every app
+		import /etc/caddy/apps/site/site.caddy
+	}
+
+	www.{$OWLETLY_DOMAIN} {
+		redir https://{$OWLETLY_DOMAIN}{uri} permanent
+	}
 }
 
-www.{$OWLETLY_DOMAIN} {
-	redir https://{$OWLETLY_DOMAIN}{uri} permanent
+(edge_site_off) {
 }
 
-app.{$OWLETLY_DOMAIN} {
-	import console_gate_{$OWLETLY_GATE_CONSOLE:on}
-	import /etc/caddy/apps/console/site.caddy
+(edge_console_on) {
+	app.{$OWLETLY_DOMAIN} {
+		import console_gate_{$OWLETLY_GATE_CONSOLE:on}
+		import /etc/caddy/apps/console/site.caddy
+	}
 }
 
-ops.{$OWLETLY_DOMAIN} {
-	import gate
-	import edge_limits
-	request_body {
-		max_size 16MB
-	}
-	handle /ops/* {
-		import core
-	}
-	handle /v1/* {
-		import core
-	}
-	handle /public/* {
-		import core
-	}
-	import /etc/caddy/apps/ops/site.caddy
+(edge_console_off) {
 }
 
-pay.{$OWLETLY_DOMAIN} {
-	import edge_limits
-	request_body {
-		max_size 16MB
+(edge_ops_on) {
+	ops.{$OWLETLY_DOMAIN} {
+		import gate
+		import edge_limits
+		request_body {
+			max_size 16MB
+		}
+		handle /ops/* {
+			import core
+		}
+		handle /v1/* {
+			import core
+		}
+		handle /public/* {
+			import core
+		}
+		import /etc/caddy/apps/ops/site.caddy
 	}
-	handle /public/* {
-		import core
-	}
-	handle /hooks/* {
-		import core
-	}
-	handle /v1/* {
-		import core
-	}
-	import /etc/caddy/apps/checkout/site.caddy
 }
+
+(edge_ops_off) {
+}
+
+(edge_checkout_on) {
+	pay.{$OWLETLY_DOMAIN} {
+		import edge_limits
+		request_body {
+			max_size 16MB
+		}
+		handle /public/* {
+			import core
+		}
+		handle /hooks/* {
+			import core
+		}
+		handle /v1/* {
+			import core
+		}
+		import /etc/caddy/apps/checkout/site.caddy
+	}
+}
+
+(edge_checkout_off) {
+}
+
+import edge_site_{$OWLETLY_EDGE_SITE:on}
+import edge_console_{$OWLETLY_EDGE_CONSOLE:on}
+import edge_ops_{$OWLETLY_EDGE_OPS:on}
+import edge_checkout_{$OWLETLY_EDGE_CHECKOUT:on}
 
 api.{$OWLETLY_DOMAIN} {
 	import edge_limits

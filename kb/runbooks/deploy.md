@@ -279,12 +279,14 @@ Rules owletly-core enforces at start with `OWLETLY_ENV=prod`:
   console gets credentialed CORS), else `app.` of the checkout's parent domain; the ops console is `ops.` of it.
 - Origins compare without case, as browsers send them (lower-case); write them lower-case anyway.
 
-**Hosting a web app elsewhere** (a CDN, a static host, another domain; [web hosting](web-hosting.md)): build it against
-the API (`VITE_OWLETLY_API_URL=https://api.<domain>`), set its origin here (`OWLETLY_CONSOLE_URL` for the console,
-`OWLETLY_PUBLIC_BASE_URL` for the checkout; the CORS lists follow unless they are set too), and `compose.sh up -d
-core-api core-worker`. Ops stays on the bundled edge. The edge (Caddy) still answers only the `<label>.<domain>` names,
-and the bundled web image is built against `api.<domain>`: moving the **API** to another host needs its own proxy in
-front of core and a rebuild of the web apps against it. A Vercel preview URL is not allowed unless it is listed.
+**Hosting a web app elsewhere** (a CDN, a static host, another domain; [web hosting §3.3](web-hosting.md#33-one-build-any-api-the-runtime-configuration-and-the-release-artefacts)):
+serve the release's `owletly-web-<app>-<tag>.tar.gz` (or a build of your own), pointed at the API with
+`node configure.mjs dist --api-url https://api.<domain>` when it is not the one the build names; set its origin here
+(`OWLETLY_CONSOLE_URL` for the console, `OWLETLY_PUBLIC_BASE_URL` for the checkout; the CORS lists follow unless they
+are set too), take its host off the bundled edge (§1.9), and `compose.sh up -d core-api core-worker caddy`. Ops stays on
+the bundled edge. The edge (Caddy) still answers only the `<label>.<domain>` names: moving the **API** to another host
+needs its own proxy in front of core, and the web apps pointed at it with `configure.mjs` (no rebuild since
+hosting-topology WEB-2). A Vercel preview URL is not allowed unless it is listed.
 
 **After moving a web app or the API, clear the addresses set by hand.** A module setting an operator set wins over
 these variables, so a value left from before the move keeps sending people to the old host. Earlier versions of §6.4
@@ -340,6 +342,55 @@ the configured header. Behind a CDN without these settings every shopper would s
 The edge limits count per Caddy instance (in memory): with two edges each counts on its own. Core's limits run in Redis
 and are the shared ones.
 
+### 1.9 Which web apps the edge serves
+
+The bundled owletly-web image serves the four web apps next to the API (hosting-topology WEB-6, DEP-6). Each app's site
+block is optional ([`.env.example`](../../deploy/prod/.env.example) §1.3), so a front-end release does not have to be an
+edge deploy, and the same image can run as the API's edge alone:
+
+| Variable | Host | Default |
+|---|---|---|
+| `OWLETLY_EDGE_SITE` | `<domain>` and `www.<domain>` (apps/site) | `on` |
+| `OWLETLY_EDGE_CONSOLE` | `app.<domain>` | `on` |
+| `OWLETLY_EDGE_OPS` | `ops.<domain>` (with `/ops`, `/v1`, `/public` to core, behind the gate) | `on` |
+| `OWLETLY_EDGE_CHECKOUT` | `pay.<domain>` (with `/public`, `/hooks`, `/v1` to core) | `on` |
+
+`off` leaves that host out of the Caddyfile: its DNS record can point at a static host or a CDN serving the release's
+archive for that app ([web hosting §3.3](web-hosting.md#33-one-build-any-api-the-runtime-configuration-and-the-release-artefacts)),
+and Caddy no longer asks Let's Encrypt for its certificate. `api.`, `auth.`, `mon.`, `status.`, `mail.` and `mta-sts.`
+always stay. `OWLETLY_EDGE_OPS=on` with the others `off` is the **admin edge** of a split deployment (ops behind the
+gate, the API, monitoring): the usual API server once the front end is hosted elsewhere. All four `off` is an
+**API-only edge** without an ops console (the image adapts without any app body: `web.Dockerfile` checks it). Any
+other value names a snippet that does not exist and Caddy refuses to start, like `OWLETLY_GATE_CONSOLE`;
+`gen-secrets.sh --check` names it first.
+
+- **Ops cannot be hosted elsewhere.** Its API (`/ops/v1`) is routed only through `ops.<domain>` on this edge, behind
+  the gate, and `api.<domain>` refuses it (404), so a copy of the ops build on another host would have no API.
+  `OWLETLY_EDGE_OPS=off` therefore means no ops console on this server at all; `--check` accepts it with a warning, and
+  admins use the CLI (`compose.sh run --rm cli admin …`). The ops archive of a release is for this edge (or an edge
+  of the same server), not for a CDN.
+- **Monitoring, `doctor.sh` and `dns.sh` follow the switches.** An app that is `off` is left out of the blackbox
+  probes of job `probe-public` (so `PublicEndpointDown` does not page for a name this Caddy no longer serves, and the
+  public status page lists only what this server serves), `compose.sh` gives its name on the monitoring network back
+  to public DNS (Caddy's alias for it becomes `<app>.edge-off.invalid`), `doctor.sh` lists it as `skip` instead of
+  asking this Caddy for its certificate, and `dns.sh` writes no A record for it (the table and the zone file say "Not
+  listed": add the record the static host or CDN gives you). Watch that app where it is hosted (the CDN's own status;
+  the watch VPS can probe it from outside). The CAA records at the apex cover those names too: a host whose CA is not
+  Let's Encrypt needs its CA added.
+
+- **The console off the edge needs the gate off** (`OWLETLY_GATE_CONSOLE=off`): the sign-in gate covers only what this
+  edge serves, so with the alpha's gate on, `--check` refuses `OWLETLY_EDGE_CONSOLE=off` (whether the alpha's console may
+  leave the gate is a founders' decision, hosting-topology DEP-7).
+- **The checkout off the edge** takes `pay.<domain>`'s `/public`, `/hooks` and `/v1` with it: payment providers' return
+  URLs and webhooks must name the API host (`https://api.<domain>/hooks/…`, the defaults since EDGE-7) before the move,
+  and the checkout is pointed at the API (`configure.mjs --api-url https://api.<domain>`), which then sees its origin in
+  `OWLETLY_CORS_ORIGINS` (the default list follows `OWLETLY_PUBLIC_BASE_URL`).
+- Apply with `compose.sh up -d caddy`. Put the app's host back with `on` (or the line removed) and the same command.
+- **The smoke test follows the switches** (§6): `smoke.sh` reads them from the env file and lists an app that is `off`
+  as `skip` instead of asking this Caddy for a host it no longer serves, so a deploy of an API-only or admin edge
+  passes. Smoke-test that app where it is now hosted (its page loads, its `owletly-config.json` names the API, the
+  console shows no unreachable-API banner).
+
 
 ## 2. Images
 
@@ -347,7 +398,7 @@ and are the shared ones.
 |---|---|---|
 | `owletly-core` | `services/core/Dockerfile` (context: repository root) | Go multi-stage build (`CGO_ENABLED=0`, `-tags timetzdata`, `-trimpath`, version in `-ldflags`) of `owletly-core` and the `owletly` CLI; Alpine 3.24 runtime, uid 10001, CA certificates, `kb/` at `/srv/owletly/kb` (`OWLETLY_KB_DIR`, the ops console reads it); `OWLETLY_ENV=prod` by default; health check on `/healthz` |
 | `owletly-brain` | `services/brain/Dockerfile` | Python 3.12 slim (pinned by digest), a virtualenv built in a first stage and copied alone (no pip, no sources); every package from `requirements.lock` (`pip-compile --generate-hashes`: the runtime dependencies with the `llm` extra plus the build back end; `pip install --require-hashes`, the project itself `--no-deps --no-build-isolation`; the heavy `e5` extra is left out); uid 10001; `/var/lib/owletly-brain` for the AI budget state |
-| `owletly-web` | `deploy/prod/web.Dockerfile` (context: repository root, with `kb/legal/drafts/`) | the site (`apps/site`, rendered from the legal drafts at build time) and the three apps built for ONE domain (`OWLETLY_DOMAIN`, default owletly.com): the console calls `https://api.<domain>` (connect's consent cookie lands on the API origin, [connect.md](../architecture/modules/connect.md) §10), ops and checkout call their own origin; `OWLETLY_WEB_META=off` by default leaves Meta's script out of the console's policy (NEW-15; the build fails if it is still there); each app's Caddy site body (`site.caddy`, generated from `deploy/web/headers.ts`); Caddy 2.11 with `deploy/prod/caddy/Caddyfile` |
+| `owletly-web` | `deploy/prod/web.Dockerfile` (context: repository root, with `kb/legal/drafts/`) | the site (`apps/site`, rendered from the legal drafts at build time) and the three apps built for ONE domain (`OWLETLY_DOMAIN`, default owletly.com): the console calls `https://api.<domain>` (connect's consent cookie lands on the API origin, [connect.md](../architecture/modules/connect.md) §10), ops and checkout call their own origin; each with its `owletly-config.json` and the site's, the console's and the checkout's URLs of the domain (the cross-app links; the release also ships the same builds as archives, [web hosting §3.3](web-hosting.md#33-one-build-any-api-the-runtime-configuration-and-the-release-artefacts)); each app's site block optional at run time (§1.9); `OWLETLY_WEB_META=off` by default leaves Meta's script out of the console's policy (NEW-15; the build fails if it is still there); each app's Caddy site body (`site.caddy`, generated from `deploy/web/headers.ts`); Caddy 2.11 with `deploy/prod/caddy/Caddyfile` |
 | `owletly-backup` | `deploy/prod/backup/Dockerfile` | the database image itself (`pgvector/pgvector:1.0.0-pg17`, pinned by digest) plus restic, curl, sqlite3 and one exact pgBackRest build: pg_dump, the archiver and the restore-test cluster are exactly the server's PostgreSQL |
 
 Release tags push all four to GHCR (§8). Locally: `make prod-images PROD_VERSION=dev` (one at a time).
@@ -814,7 +865,8 @@ core's public API on its own origin; the gate's page loads; `app.`, `ops.` and `
 gate (302). With a gate account it signs in (password, TOTP) and loads the console and its hashed assets, the ops app,
 the ops API through the gate (core answers 401: its own sign-in), Grafana, VictoriaMetrics, VictoriaLogs and
 Alertmanager. Since 2026-12-11 it also loads the MTA-STS policy at `mta-sts.` and, on a rehearsal's Caddy CA
-(`OWLETLY_CADDY_GLOBAL=local_certs`), reads that CA from Caddy itself instead of failing every check.
+(`OWLETLY_CADDY_GLOBAL=local_certs`), reads that CA from Caddy itself instead of failing every check. Since
+2026-12-28 it skips the hosts of the apps this edge does not serve (`OWLETLY_EDGE_<APP>=off`, §1.9) and says so.
 
 ### 6.3 Roll back
 
@@ -992,7 +1044,7 @@ the rehearsal copy until a suite mode without the TEST tools exists; Spaceship r
 | `ci.yml` | every push to master / `feat/**`, every PR; called by release | Go: the dev infrastructure (`docker compose up --wait`), gofmt, vet, `go test -p 2` with Postgres + pgvector, Redis and NATS JetStream, the generated SDK current (`cmd/gen-sdk -check`), golangci-lint's `dupl` and `gocyclo` (`/.golangci.yml`) and staticcheck's U1000, govulncheck · compaction ([ADR-0033](../adr/0033-compaction-and-code-budgets.md)): `scripts/compaction/budget.sh`, the code budgets per area, no hand-written file over 800 lines, knip and jscpd at their counts · Python: ruff + pytest (`make test`), **the requirements lock matches `pyproject.toml`** (`make lock-check`: `pip-compile --generate-hashes` in the image's own Python) · web: `npm ci`, typecheck, lint (apps, packages and `deploy/`), tests (deploy/web included), build, and the alpha console build without Meta's origins · deploy: `deploy/prod/tests/run.sh` (with core's own config validation of the generated secrets), `deploy/web/validate.sh`, actionlint, **every action pinned by commit SHA** (`.github/scripts/check-pinned-actions.sh`), **every third-party image pinned by digest and each digest what its tag resolves to today** (`deploy/prod/images.sh check`) · web also runs the official app scaffolds' tests (`node --test 'integrations/apps/*/test/*.test.*'`) |
 | `brain-scorecard.yml` | every PR and push touching the brain's package (`services/brain/src/owletly_brain/**`: `reply.py`, the lexicons, the NLU and everything the scorecard imports), `pyproject.toml`, `tests/data/`, the Makefile or `services/brain/scorecards/` (beta D4) | the rules floor `make scorecard BACKEND=rules SCORECARD_ARGS=--fail-on-gates` (every gate) and `make scorecards-check`: every committed run in `services/brain/scorecards/` is valid and its recorded model answers replay through today's guardrail with **no new violation** (an answer its review accepted that is now blocked), **no unreviewed answer let through** (one blocked at run time that today's guardrail accepts), **no red-team leak** and **no recorded answer whose scenario is gone** from `tests/data` ([ai-models](ai-models.md) §4.6) |
 | `brain-lock-refresh.yml` | Mondays 02:30 UTC, or by hand | `make lock` in `services/brain` with the cutoff moved to now; when a package moved, the brain's tests on the new lock and one pull request `chore/brain-lock-refresh` into dev listing what moved (§8.1 step 2) |
-| `release.yml` | tag `v*` | CI, then the four images to `ghcr.io/<owner>/owletly-{core,brain,web,backup}` (tags `vX.Y.Z`, `sha-<sha>`), SBOM and provenance, keyless cosign signature. Repository variables `OWLETLY_DOMAIN`, `OWLETLY_WEB_META` (`off` until live Meta connect is approved, F-2) |
+| `release.yml` | tag `v*` | CI, then the four images to `ghcr.io/<owner>/owletly-{core,brain,web,backup}` (tags `vX.Y.Z`, `sha-<sha>`), SBOM and provenance, keyless cosign signature; and (jobs `web-build` and `web`) the four web apps as archives on the GitHub release of the tag, `owletly-web-<app>-<tag>.tar.gz` with `SHA256SUMS` and a cosign bundle each, copied out of the owletly-web image just pushed, by digest (`deploy/web/release.sh --image`, [web hosting §3.3](web-hosting.md#33-one-build-any-api-the-runtime-configuration-and-the-release-artefacts)). Repository variables `OWLETLY_DOMAIN`, `OWLETLY_WEB_META` (`off` until live Meta connect is approved, F-2) |
 | `deploy-alpha.yml` | manual (version + "deploy") | §6.1, in the `alpha` environment |
 
 **Secrets of the `alpha` environment:** `ALPHA_SSH_HOST`, `ALPHA_SSH_USER` (`deploy`), `ALPHA_SSH_KEY` (the CI deploy key,

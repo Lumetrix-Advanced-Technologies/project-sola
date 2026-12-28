@@ -85,6 +85,16 @@ fi
 # the gate needs its accounts file, with at least one (disabled placeholder) account, before it starts
 OWLETLY_GATE_USERS="$here/gate/accounts/users.yml" "$here/gate/user.sh" init
 
+# Caddy's names on the monitoring network (compose.yml): an app this edge does not serve (OWLETLY_EDGE_<APP>=off,
+# deploy.md §1.9) gives up its public name there, so the probes and core reach it where it is hosted, not a Caddy
+# with no site for it. Exported for every app (the shell wins over the env file, so .env cannot set these).
+domain="$(get OWLETLY_DOMAIN || true)"
+for app in SITE:"" CONSOLE:app. OPS:ops. CHECKOUT:pay.; do
+  name="${app%%:*}"
+  if [ "$(get "OWLETLY_EDGE_$name" || true)" = off ]; then alias="${name,,}.edge-off.invalid"; else alias="${app#*:}$domain"; fi
+  export "OWLETLY_CADDY_ALIAS_$name=$alias"
+done
+
 export OWLETLY_COMPOSE_PROJECT="$project"
 exec docker compose --project-name "$project" --project-directory "$here" --env-file "$here/profiles/$server_profile.env" \
   --env-file "$env_file" "${files[@]}" "$@"

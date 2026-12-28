@@ -101,7 +101,7 @@ a `<meta http-equiv="Content-Security-Policy">` tag in production builds and as 
 | `style-src` | `'self'`, `'unsafe-inline'`, `https://fonts.googleapis.com` |
 | `font-src` | `'self'`, `https://fonts.gstatic.com` |
 | `img-src` | `'self'`, `data:`, `blob:`, **`https://*.fbcdn.net`, `https://*.fbsbx.com`, `https://*.cdninstagram.com`** (Meta's media CDN: Messenger and Instagram photos in the inbox, BUG-0269; images only, and dropped with the other Meta sources in a build without Meta). No other image host: a blocked SDK log pixel does not break the login |
-| `connect-src` | `'self'`, the API origin when it is cross-origin (`VITE_OWLETLY_API_URL` at build time), `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com`, `https://graph.facebook.com`, `https://connect.facebook.net` |
+| `connect-src` | `'self'`, the API origin when it is cross-origin (`VITE_OWLETLY_API_URL` at build time; on a host, `deploy/web/configure.mjs` moves it with the runtime `owletly-config.json` and `index.html`'s `owletly-api-origin` tag, which the client prefers, so the policy and the client always name the same API: [web hosting §3.3](../runbooks/web-hosting.md#33-one-build-any-api-the-runtime-configuration-and-the-release-artefacts)), `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com`, `https://graph.facebook.com`, `https://connect.facebook.net` |
 | `frame-src` | `'self'`, `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com` (Meta's dialog in an iframe on some phones and in-app browsers) |
 | `base-uri` · `form-action` · `object-src` | `'self'` · `'self'` · `'none'` |
 

@@ -23,6 +23,35 @@ export interface ShellChunk {
  */
 export const POS_NAVIGATION = /^\/pos(?:\/|$)/
 
+/** The API's paths (owletly-core's mounts), which a navigation fallback must never answer with index.html. */
+export const API_PATHS = ['v1', 'public', 'hooks', 'mcp'] as const
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+/** The build's base path ('/', '/app/'), always with one leading and one trailing slash ('./' and '' are the root). */
+const normaliseBase = (base: string) => (base.startsWith('.') ? '/' : `/${base.replace(/^\/+|\/+$/g, '')}/`.replace(/^\/\/$/, '/'))
+
+/**
+ * The service worker's navigation rules for a build served under `base` (Vite's `base`, import.meta.env.BASE_URL;
+ * hosting-topology.md WEB-7): the precached index.html answers /pos and below of this base only, and never an API
+ * path, neither under the base nor at the origin's root (where a reverse proxy mounts owletly-core). At the root base
+ * these are exactly POS_NAVIGATION and the root API paths.
+ */
+export function navigationRules(base = '/'): { navigateFallbackAllowlist: RegExp[]; navigateFallbackDenylist: RegExp[] } {
+  const b = normaliseBase(base)
+  const api = `(${API_PATHS.join('|')})\\/`
+  const deny = [new RegExp(`^\\/${api}`)]
+  if (b !== '/') deny.push(new RegExp(`^${escape(b)}${api}`))
+  return { navigateFallbackAllowlist: [b === '/' ? POS_NAVIGATION : new RegExp(`^${escape(b)}pos(?:\\/|$)`)], navigateFallbackDenylist: deny }
+}
+
+/**
+ * The runtime-caching rule for the build's hashed scripts and styles (vite.config.ts `runtimeCaching`): a same-origin
+ * request under `<base>assets/`, whatever the base (hosting-topology.md WEB-7). vite-plugin-pwa writes it into sw.js
+ * as source text, so it reads nothing but its argument and the worker's own `location`: sw.js sits at the top of the
+ * build, so its directory is the base.
+ */
+export const isBuildAsset = ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }): boolean => sameOrigin && url.pathname.startsWith(new URL('assets/', location.href).pathname)
+
 /** A module of the POS app: anything under src/pos/ (Windows paths too). */
 function isPosModule(id: string | null | undefined): boolean {
   return Boolean(id && /[\\/]src[\\/]pos[\\/]/.test(id))

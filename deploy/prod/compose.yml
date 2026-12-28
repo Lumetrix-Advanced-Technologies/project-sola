@@ -174,6 +174,12 @@ services:
       # on | off: app.<domain> behind the sign-in gate (the alpha, A-14) or served to everyone (the public beta; the
       # graduation flips it, deploy.md §9). ops. and mon. stay gated either way. Any other value stops Caddy.
       OWLETLY_GATE_CONSOLE: ${OWLETLY_GATE_CONSOLE:-on}
+      # on | off: which web apps this edge serves (deploy.md §1.9; WEB-6, DEP-6). An app that is off has no site block,
+      # so its host can be a static host or a CDN; all four off is an API-only edge. Any other value stops Caddy.
+      OWLETLY_EDGE_SITE: ${OWLETLY_EDGE_SITE:-on}
+      OWLETLY_EDGE_CONSOLE: ${OWLETLY_EDGE_CONSOLE:-on}
+      OWLETLY_EDGE_OPS: ${OWLETLY_EDGE_OPS:-on}
+      OWLETLY_EDGE_CHECKOUT: ${OWLETLY_EDGE_CHECKOUT:-on}
       # a CDN or load balancer in front of Caddy (deploy.md §1.8; EDGE-1, DEP-14): its ranges, space separated (empty =
       # Caddy is the edge and trusts no proxy), and the header it puts the client address in
       OWLETLY_EDGE_TRUSTED_PROXIES: ${OWLETLY_EDGE_TRUSTED_PROXIES:-}
@@ -184,13 +190,15 @@ services:
     networks:
       edge: {}
       # the probes reach the public names straight at Caddy (TLS, routing and upstreams; the watch VPS checks the path
-      # from the internet)
+      # from the internet). The name of a web app this edge does not serve (OWLETLY_EDGE_<APP>=off) is not Caddy's:
+      # compose.sh then sets OWLETLY_CADDY_ALIAS_<APP> to a name under .invalid, so on this network too it resolves
+      # to the host that serves it. Set by compose.sh only, never in .env.
       monitoring:
         aliases:
-          - ${OWLETLY_DOMAIN}
-          - app.${OWLETLY_DOMAIN}
-          - ops.${OWLETLY_DOMAIN}
-          - pay.${OWLETLY_DOMAIN}
+          - ${OWLETLY_CADDY_ALIAS_SITE:-${OWLETLY_DOMAIN}}
+          - ${OWLETLY_CADDY_ALIAS_CONSOLE:-app.${OWLETLY_DOMAIN}}
+          - ${OWLETLY_CADDY_ALIAS_OPS:-ops.${OWLETLY_DOMAIN}}
+          - ${OWLETLY_CADDY_ALIAS_CHECKOUT:-pay.${OWLETLY_DOMAIN}}
           - api.${OWLETLY_DOMAIN}
           - auth.${OWLETLY_DOMAIN}
       # mon.<domain>'s upstreams; the fixed address is Grafana's auth-proxy whitelist (GF_AUTH_PROXY_WHITELIST)
@@ -581,6 +589,11 @@ services:
       OWLETLY_PROBE_MAIL: ${OWLETLY_MONITOR_MAIL-${OWLETLY_SMTP_URL:+mail}}
       OWLETLY_PROBE_SMS: ${OWLETLY_MONITOR_SMS-${OWLETLY_SMS_ANDROID_URL:+sms-gateway}}
       OWLETLY_PROBE_AI: ${OWLETLY_MONITOR_AI-${OWLETLY_AI_PROFILE:+llm}}
+      # the web apps this edge serves (deploy.md §1.9): job probe-public leaves out an app that is off (scrape.yml)
+      OWLETLY_EDGE_SITE: ${OWLETLY_EDGE_SITE:-on}
+      OWLETLY_EDGE_CONSOLE: ${OWLETLY_EDGE_CONSOLE:-on}
+      OWLETLY_EDGE_OPS: ${OWLETLY_EDGE_OPS:-on}
+      OWLETLY_EDGE_CHECKOUT: ${OWLETLY_EDGE_CHECKOUT:-on}
     command:
       - -storageDataPath=/storage
       - -retentionPeriod=${OWLETLY_METRICS_RETENTION:-30d}

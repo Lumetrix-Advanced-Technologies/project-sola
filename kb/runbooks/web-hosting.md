@@ -124,20 +124,27 @@ the landing, the alpha tester agreement and a real 404.
 | `npm run dev -w @owletly/<app>` | every response carries the headers; the CSP is the production one plus `'unsafe-inline'` script (React Fast Refresh's preamble) and `ws:` / `wss:` (HMR). `OWLETLY_DEV_CSP=off` drops only the dev CSP | `deploy/web/vite.ts` |
 | `npm run build -w @owletly/<app>` | the CSP as `<meta http-equiv>` in `index.html` (a host without headers still gets a strict policy) and **`dist/_headers`** (Netlify / Cloudflare Pages) with the production set | `deploy/web/vite.ts`, `hosts.ts` |
 | `OWLETLY_EDGE_OUT=<dir>` at build time | also writes `<dir>/<app>/{_headers,nginx.conf,Caddyfile,envoy.yaml}` for **this** build (its API origin); `OWLETLY_EDGE_DOMAIN` overrides the host name | `deploy/web/vite.ts` |
+| every build of the console, ops and checkout | **`dist/owletly-config.json`**, the runtime configuration (`apiUrl`, `consoleUrl`, `siteUrl`, `checkoutUrl`) the app reads before it creates its API client (§3.3) | `deploy/web/vite.ts`, `packages/sdk/src/runtime.ts` |
+| `node deploy/web/configure.mjs <dist> --api-url …` on a host | rewrites `owletly-config.json`, the meta CSP in `index.html`, `dist/_headers`, the console's `sw.js` precache entry and (`--hosts`) the host configs, for another API without a rebuild (§3.3) | `deploy/web/configure.mjs`; checked by `deploy/web/configure.test.ts` |
 | `npm run preview -w @owletly/<app>` | the production set without HSTS (plain http) | `deploy/web/vite.ts` |
 | `deploy/web/hosts/<app>/` | reference configs for the production hosts with the API on `https://api.owletly.com` | generated; checked by `deploy/web/headers.test.ts` |
 
 Browsers enforce the meta policy **and** the header policy, so the header CSP must stay the meta CSP plus
 `frame-ancestors`: `deploy/web/headers.test.ts` (run with the ops workspace's tests) fails if they drift apart, if an
 app's `vite.config.ts` sets a policy of its own, if `frame-ancestors` or the COOP of an app changes, or if a reference
-file in `deploy/web/hosts/` no longer matches the generator.
+file in `deploy/web/hosts/` no longer matches the generator. `deploy/web/configure.test.ts` holds the same line for a
+configured build: a build for origin A configured for B carries exactly the policy a build for B carries (the generated
+text for every app and origin, and real `vite build` output of the console, ops and checkout).
 
 ## 3. Build and pick a host
 
-1. Build with the production API origin (it goes into the console's and ops' `connect-src`):
+1. Take the release's archive (`owletly-web-<app>-<tag>.tar.gz`, §3.3), or build with the production API origin (it
+   goes into the console's and ops' `connect-src` and into `owletly-config.json`):
    `VITE_OWLETLY_API_URL=https://api.owletly.com OWLETLY_EDGE_OUT=/tmp/edge npm run build -w @owletly/console`
    (the same for `@owletly/ops` and `@owletly/checkout`). Without `VITE_OWLETLY_API_URL` the apps call the API on their
-   own origin (`/v1`, `/public`, `/ops`), so the host must route those paths to owletly-core.
+   own origin (`/v1`, `/public`, `/ops`), so the host must route those paths to owletly-core. The value is an origin
+   with no path (the API sits at the root of its own origin); a build with a path stops. For another API than the one
+   the build names, run `configure.mjs` on the files (§3.3) instead of building again.
 2. Publish `apps/<app>/dist` and add the headers with **one** of:
 
 | Host | What to do |
@@ -220,7 +227,9 @@ Until the server is up, the site's *Tester sign-in* link (`https://app.owletly.c
 - a committed `vercel.json` from `renderVercel(hostTarget(app, { apiOrigin: 'https://api.owletly.com' }))`, pinned by the
   same test, and `VITE_OWLETLY_API_URL=https://api.owletly.com` in the project's environment. Both must name the same
   origin: the build puts it into the page's own policy, `vercel.json` into the header, and browsers enforce both. For the
-  console, `OWLETLY_WEB_META=off` in the environment goes with `meta: false` in the render;
+  console, `OWLETLY_WEB_META=off` in the environment goes with `meta: false` in the render. (A prebuilt deploy of the
+  release's archive instead, `vercel deploy --prebuilt`, is not set up: Vercel reads neither `_headers` nor the
+  generated host configs, so the header rules would still come from this `vercel.json`, after `configure.mjs`, §3.3);
 - on the server: nothing while the host names stay `app.` and `pay.` (the defaults of `deploy/prod/compose.yml`). On any
   other host, one line in `deploy/prod/.env`: `OWLETLY_CONSOLE_URL` for the console or `OWLETLY_PUBLIC_BASE_URL` for the
   checkout ([deploy §1.7](deploy.md#17-public-origins-the-api-the-web-apps-and-cors)); the CORS lists and every link
@@ -238,6 +247,128 @@ Until the server is up, the site's *Tester sign-in* link (`https://app.owletly.c
 - **a decision on the gate**: `app.` is behind the self-hosted sign-in gate (A-14), which Vercel does not have. Only
   owletly-core's own access list ([alpha §5](alpha.md#5-the-console-access-list-a-14)) would then keep others out;
 - provider webhooks on the API host (`https://api.owletly.com/hooks/…`), since `pay.` would no longer reach core.
+
+### 3.3 One build, any API: the runtime configuration and the release artefacts
+
+Since 2026-12-28 (hosting-topology [WEB-2, WEB-6, DEP-6, WEB-7, WEB-8, WEB-10](../architecture/hosting-topology.md)) a
+build of the console, ops or checkout is not tied to one API: it can be built once, promoted from staging to
+production, and pointed at any API on the host.
+
+**`owletly-config.json`.** Every build writes it into `dist/`, next to `index.html`:
+
+```json
+{
+  "apiUrl": "https://api.owletly.com",
+  "consoleUrl": "https://app.owletly.com",
+  "siteUrl": "https://owletly.com",
+  "checkoutUrl": "https://pay.owletly.com"
+}
+```
+
+The app fetches it (same origin, under its base path, `cache: no-store`, 3 s at most) before it creates its API client
+(`src/app/runtime.ts` in the console and ops, `src/main.tsx` in the checkout; `packages/sdk/src/runtime.ts`). Per key,
+the file wins, except `apiUrl`, which the page decides (below); a key it lacks, or a value that is not an `http(s)` URL (the API's must be an origin), falls back to the
+build's `VITE_OWLETLY_API_URL`, `VITE_OWLETLY_CONSOLE_URL`, `VITE_OWLETLY_SITE_URL` or `VITE_OWLETLY_CHECKOUT_URL`, then
+`''`. A host without the file (a 404, or a single-page fallback answering `index.html`) means the build's values. When
+the file cannot be fetched at all (a till starting offline, or a host slower than 3 s), the last file this browser read
+(localStorage) applies, so an offline start never talks to another API than the one the till synced with. Dev, tests and
+the demo read the build's values only.
+
+**The API comes from the page first.** Every build also writes `<meta name="owletly-api-origin" content="<origin>">`
+into `index.html`, next to its `<meta http-equiv="Content-Security-Policy">`, and `configure.mjs` moves both. The app
+takes `apiUrl` from that tag before the file, the stored file and the build, because it is the one API the page's
+policy allows: a configured build never falls back to the API it was built for (still in the bundle, no longer in its
+policy) when the file fetch fails. **So the API is changed only with `configure.mjs`**, never by editing the file's
+`apiUrl` alone: the page's tag and policy would still name the old API. (An edit by hand is applied by running
+`node configure.mjs <dist>` with no flag afterwards: the page, its policies and the host configs then follow the
+file.) If a file fetched now names another API than the page, the page keeps its own API and re-reads the host's
+`index.html` past the service worker (a `?owletly-page-check=1` query no precache entry matches, `no-store`) to say why:
+
+- the host's page names the file's API: this page is an older copy (a till's precached `index.html` from before the
+  API moved), and the console shows *A newer version of this page is available* with Reload (`stale`; recorded as
+  `page_older_than_config`);
+- the host's page names another API too: the host's file and page disagree (the file was edited without
+  `configure.mjs`), which a reload cannot fix. The console shows *This site is not set up correctly* without a Reload
+  button (`configMismatch`; recorded as `page_config_mismatch`), and every app logs the fix
+  (`run deploy/web/configure.mjs on this site`) to the browser console. `configure.mjs <dist> --check` finds the same
+  thing on the host (exit 1: the page would change);
+- the host's page cannot be read: a page the service worker served counts as older, any other as a mismatch.
+
+The file holds public addresses only; it is served like `index.html` (`no-cache`, every config here does) and is never
+precached by the service worker (§6).
+
+| Key | Used for |
+|---|---|
+| `apiUrl` | owletly-core's origin (`''` = this page's origin, behind a reverse proxy) |
+| `siteUrl` | the console's legal links (sign-in, sign-up, the terms banner); unset: `https://owletly.com`. No longer guessed from `app.<domain>` |
+| `checkoutUrl` | the console's game link when the server answers a relative path (play); unset, the dialog says the link is incomplete instead of naming the console's origin |
+| `consoleUrl` | kept for the apps' links to the console; the site's *Tester sign-in* link is pre-rendered from `VITE_OWLETLY_CONSOLE_URL` at build time (the site has no script), default `https://app.<OWLETLY_EDGE_DOMAIN>` |
+
+**Point a build at another API** (or change a link) on the host, before or after copying it into place:
+
+```bash
+node deploy/web/configure.mjs apps/console/dist --api-url https://api.staging.example --site-url https://staging.example \
+  --hosts /tmp/edge/console          # optional: the OWLETLY_EDGE_OUT configs of the same build
+node deploy/web/configure.mjs apps/console/dist --check   # exit 1 if a file would still change (a deploy step's assert)
+```
+
+It rewrites `owletly-config.json`, moves the API origin (the one the page's `owletly-api-origin` tag names, so a
+hand-edited file never leaves the old API in a policy) in every `connect-src` (the meta tag in `index.html`, which
+browsers enforce whatever the header says, `dist/_headers`, and `nginx.conf`, `Caddyfile`, `envoy.yaml`, `site.caddy`
+and `_headers` under `--hosts`), sets `index.html`'s `owletly-api-origin` tag (it refuses an `index.html` without one, a
+build from before the tag) and updates the console's `sw.js` precache entry for `index.html`, so tills fetch the new
+policy with the next service worker. A key not given keeps its value; running it twice changes nothing; plain Node, no
+dependencies. `--api-url ''` makes the API same-origin. What it writes is what a build against that origin writes
+(`configure.test.ts`). Vercel's `vercel.json` is the one header config it does not cover (§3.2).
+
+**Release artefacts.** A tag's release (`.github/workflows/release.yml`) attaches, next to the images,
+`owletly-web-<app>-<tag>.tar.gz` for `site`, `console`, `ops` and `checkout`, each with `<app>/dist/`, `<app>/hosts/`
+(the host configs of that build for the production names of `OWLETLY_DOMAIN`) and `<app>/configure.mjs` (not the
+site's), plus `SHA256SUMS` and a keyless cosign bundle per archive (`<archive>.sigstore.json`). The archives are **the
+owletly-web image's own files**, not a second build: job `images` hands job `web-build` the digest of the image it
+pushed, and `deploy/web/release.sh <out> --image <ref>@sha256:…` copies `/srv/owletly/<app>` and
+`/etc/caddy/apps/<app>` out of a stopped container of it (nothing in it runs, no npm, no Node), so the edge image and
+a static host serve the same bytes, built once on the image's pinned Node with the release's version
+(`VITE_OWLETLY_BUILD`, which the feedback reports name) and Meta policy. The image records that policy in its label
+`org.owletly.web-meta`, and `release.sh` refuses to pack a console whose page or host configs admit Meta's origins
+while it says `off` (the image build's NEW-15 guard, applied to the archives). `web-build` holds a read-only token
+(contents and packages read); job `web` checks the checksums, signs and uploads without running project code. Locally:
+`docker build -f deploy/prod/web.Dockerfile --build-arg VERSION=v1.2.3 -t owletly-web:local . && deploy/web/release.sh
+out --image owletly-web:local`. The ops archive serves only an edge of the API's own server: the ops API is routed
+only through `ops.<domain>` there ([deploy §1.9](deploy.md#19-which-web-apps-the-edge-serves)). Verify one before
+serving it:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS
+cosign verify-blob --bundle owletly-web-console-v1.2.3.tar.gz.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/Lumetrix-Advanced-Technologies/project-sola/\.github/workflows/release\.yml@refs/tags/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com owletly-web-console-v1.2.3.tar.gz
+```
+
+A front-end release or rollback is then an upload of `dist/` (and `configure.mjs` if the API differs), without touching
+the API's edge: on the server, `OWLETLY_EDGE_<APP>=off` takes that app's host off the bundled Caddy, its probe and
+status-page line, its certificate check and its DNS record ([deploy §1.9](deploy.md#19-which-web-apps-the-edge-serves)).
+Watch it where it is hosted.
+
+**Under a path.** A build with `--base /app/` (one CDN domain serving `/app/` and `/ops/`, a reverse proxy under a
+prefix) works: the console's and ops' routers take the base as their basename (`src/app/basename.ts`), the runtime file
+is fetched under it, and the console's service worker answers `/app/pos` navigations and denies the API paths under the
+base and at the root (`src/pos/precache.ts` `navigationRules`); its runtime cache of hashed files follows `<base>assets/`
+(`isBuildAsset`), and the web manifest's URLs are relative to it. The rendered host configs still assume the root of a
+host (`try_files … /index.html`): under a path, point the SPA fallback at `/<base>/index.html` yourself. The API stays at
+the root of its own origin. Core's `OWLETLY_CONSOLE_URL` cannot name a path yet, so core's links into a console under a
+path (password resets, invitations, approvals) miss the prefix (hosting-topology WEB-7, partly done).
+
+**When the API does not answer this site.** A failed call to a cross-origin API while the browser is online is
+`api_unreachable_cross_origin` (status 0, still a network problem; the SDK, `packages/sdk/src/client.ts`), with the API's
+origin and a CORS / CSP hint. The person reads *Could not reach the server at <host>. Check your connection; if it works,
+this site may not be allowed to call that server.* (online is also a Wi-Fi without internet, a captive portal or an API
+restarting, so the connection comes first); the console's error trail records the code for the next feedback report. At start, a console with a cross-origin API asks its `/healthz` once (a plain uncredentialed GET) and,
+if that fails while online, shows *The API at <host> is not reachable from this site* at the top, asking to check the
+connection first
+(`apps/console/src/shell/ApiReachability.tsx`). The usual causes, in order: the console's origin is missing from
+`OWLETLY_CORS_ORIGINS` ([deploy §1.7](deploy.md#17-public-origins-the-api-the-web-apps-and-cors)), the page's
+`connect-src` names another API (run `configure.mjs`), or the API is down.
 
 ## 4. Verify a deploy
 
@@ -291,9 +422,9 @@ from `/pos`; its scope is the whole origin, because the shell's scripts live in 
 | What | How |
 |---|---|
 | Precache | `index.html`, the styles, the icons and the scripts the `/pos` tree needs (about 1.5 MB with the zxing reader), versioned by the build: `sw.js` changes with every build that changes them |
-| Navigations | Answered from the precache **under `/pos` only** (`navigateFallbackAllowlist`, `directoryIndex: null`). Every other console path, `/` too, goes to the network and gets the host's current `index.html` (`no-cache`, §1): a deploy reaches the console at once, whether or not the browser ever opened the till |
-| `/assets/*` | Precached files from the precache; any other hashed file from the network, then from a runtime cache (`owletly-assets`, cache-first, 400 entries) |
-| API, hooks, MCP | Never cached (no route; `/v1`, `/public`, `/hooks`, `/mcp` are denied the navigation fallback) |
+| Navigations | Answered from the precache **under `/pos` only** (`navigateFallbackAllowlist`, `directoryIndex: null`; under a base path, `<base>pos`, §3.3). Every other console path, `/` too, goes to the network and gets the host's current `index.html` (`no-cache`, §1): a deploy reaches the console at once, whether or not the browser ever opened the till |
+| `/assets/*` | Precached files from the precache; any other hashed file from the network, then from a runtime cache (`owletly-assets`, cache-first, 400 entries; under a base path `<base>assets/`, §3.3) |
+| API, hooks, MCP | Never cached (no route; `/v1`, `/public`, `/hooks`, `/mcp` are denied the navigation fallback). `owletly-config.json` is not precached either (§3.3) |
 | A new version | Installs in the background and waits. It takes over when the POS app starts and finds it waiting, or when the cashier presses "Update now" (never mid-sale); the till checks hourly. Until then a till runs the build it precached, whole and consistent: its chunks are in its own precache |
 | A chunk that is gone | A page left open on an older build that lazily imports a chunk the host no longer serves reloads once to the same URL (`vite:preloadError`, `apps/console/src/app/chunkRecovery.ts`; a waiting worker takes over first); a second failure within a minute shows the route's error page |
 

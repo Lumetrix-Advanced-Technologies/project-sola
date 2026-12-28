@@ -227,9 +227,8 @@ export function createClient(options: ClientOptions = {}): OwletlyClient {
           await sleep(backoff(attempt), opts.signal)
           continue
         }
-        throw timedOut
-          ? ProblemError.network('timeout', `${m} ${path} took longer than ${Math.round((opts.timeoutMs ?? defaultTimeout) / 1000)}s`, err)
-          : ProblemError.network('network_error', 'Could not reach the server. Check your connection and try again.', err)
+        if (timedOut) throw ProblemError.network('timeout', `${m} ${path} took longer than ${Math.round((opts.timeoutMs ?? defaultTimeout) / 1000)}s`, err)
+        throw unreachable(baseUrl, err)
       }
       let data: unknown
       try {
@@ -273,6 +272,64 @@ export function isCrossOrigin(baseUrl: string, pageOrigin: string | undefined = 
     return new URL(baseUrl).origin !== new URL(pageOrigin).origin
   } catch {
     return false
+  }
+}
+
+/** The code of a failed call to a cross-origin API while the browser says it is online (hosting-topology.md WEB-10). */
+export const API_UNREACHABLE_CROSS_ORIGIN = 'api_unreachable_cross_origin'
+
+/** The browser believes it has a network (navigator.onLine; true where there is no navigator). */
+const online = (): boolean => globalThis.navigator?.onLine !== false
+
+/**
+ * The problem for a fetch that rejected (no HTTP response). Offline, or with the API on the page's own origin, that is
+ * a connection problem (`network_error`). With the API on another origin and the browser online, the usual cause is
+ * the deployment instead: the API does not list this page's origin (CORS: OWLETLY_CORS_ORIGINS) or the page's
+ * Content-Security-Policy does not allow the API (connect-src), and a browser reports both exactly like a dropped
+ * connection. Those get `api_unreachable_cross_origin`, still a network problem (`isNetwork`, status 0), with the API's
+ * origin and a hint, so the people who see it can tell support more than "check your connection". navigator.onLine is
+ * also true on a Wi-Fi without internet, behind a captive portal or while the API restarts, which look the same, so
+ * the sentence still puts the connection first and names the deployment as the second possibility. The words never
+ * name the vendor: the shopper pages use this client too (D-587).
+ */
+function unreachable(baseUrl: string, cause: unknown): ProblemError {
+  if (!isCrossOrigin(baseUrl) || !online()) return ProblemError.network('network_error', 'Could not reach the server. Check your connection and try again.', cause)
+  const origin = new URL(baseUrl).origin
+  return ProblemError.network(
+    API_UNREACHABLE_CROSS_ORIGIN,
+    `Could not reach the server at ${new URL(origin).host}. Check your connection; if it works, this site may not be allowed to call that server.`,
+    cause,
+    {
+      api_origin: origin,
+      hint: "the API may not list this page's origin (CORS: OWLETLY_CORS_ORIGINS) or this page's Content-Security-Policy may not allow the API (connect-src); the server may also be down",
+    },
+  )
+}
+
+/** The answer of `checkApiReachable`. */
+export type ApiReachability = { state: 'ok' } | { state: 'skipped'; reason: 'same-origin' | 'offline' } | { state: 'unreachable'; origin: string }
+
+/**
+ * Whether a cross-origin API answers this page (hosting-topology.md WEB-10): a plain GET of `/healthz`, with no
+ * credentials and no header that would need a preflight, so it fails exactly when the browser refuses the API's
+ * answer (CORS), the page's policy refuses the request (CSP connect-src), or nothing answers. Any HTTP status counts as
+ * reachable. Same-origin APIs and an offline browser are skipped (a proxy problem is a normal error on the next call).
+ */
+export async function checkApiReachable(baseUrl: string, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}): Promise<ApiReachability> {
+  if (!isCrossOrigin(baseUrl)) return { state: 'skipped', reason: 'same-origin' }
+  if (!online()) return { state: 'skipped', reason: 'offline' }
+  const origin = new URL(baseUrl).origin
+  const doFetch = opts.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args))
+  const ctl = new AbortController()
+  const t = setTimeout(() => ctl.abort(), opts.timeoutMs ?? 10_000)
+  try {
+    await doFetch(`${origin}/healthz`, { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal })
+    return { state: 'ok' }
+  } catch {
+    // went offline meanwhile: not the deployment's fault
+    return online() ? { state: 'unreachable', origin } : { state: 'skipped', reason: 'offline' }
+  } finally {
+    clearTimeout(t)
   }
 }
 

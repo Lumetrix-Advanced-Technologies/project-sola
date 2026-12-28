@@ -1,6 +1,6 @@
 # Owletly: hosting topology audit (front end, back end and modules on separate servers)
 
-> Status: **Audit; fixes in progress** (the done findings are marked **Done** and listed in §8; batches 1, 2 and 5 done, batch 5 without EDGE-6 and MOD-10) · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
+> Status: **Audit; fixes in progress** (the done findings are marked **Done** and listed in §8; batches 1, 2, 5 and 6 done, batch 5 without EDGE-6 and MOD-10) · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
 > Inputs: four area audits (web, edge, modules, deploy), merged and deduplicated here. Each finding keeps the id its auditor gave it. Where two auditors raised the same issue, both ids are listed.
 > Proposed home: `kb/architecture/hosting-topology.md`, with the decisions recorded in a new ADR-0034 "Hosting topology and module groups".
 
@@ -21,7 +21,7 @@ Severity scale:
 ### Short answers
 
 **Front end and back end on separate servers: yes, with fixes.** The code is already structured for it, and production already runs the merchant console cross-origin against `api.<domain>`. No blockers were found. There was one live bug: live-stream reconnects failed cross-origin (WEB-1/EDGE-2). It is fixed (§8, batch 1). Three gaps made other hosting choices fragile:
-- the API origin is baked in at build time (open: batch 6);
+- the API origin is baked in at build time (fixed in batch 6: a runtime `owletly-config.json`, `deploy/web/configure.mjs` and release artefacts per app);
 - the console URL is guessed from the checkout host (fixed in batch 2: `OWLETLY_CONSOLE_URL`, `OWLETLY_OPS_URL`);
 - the CORS lists are hard-coded in compose (fixed in batch 2: every origin is an env-file setting).
 
@@ -107,13 +107,13 @@ Duplicates are merged and every source id is kept.
 | WEB-1, EDGE-2 | **Done (batch 1, 2026-12-28; §8).** **This bug affected production.** Live-stream reconnects fail the CORS preflight because `Last-Event-ID` is not allowed. The console retries for ever without telling the user. | `httpx/middleware.go:316`; `packages/sdk/src/modules/live.ts:134`; `live/stream.go:345-347`; `live/settings.go:39`; `apps/console/src/modules/live/lib/stream.ts:182-191` | Allow `Last-Event-ID` and add a preflight test. Optionally send `?since=` when cross-origin. | S |
 | WEB-4, EDGE-3 | **Done (batch 2, 2026-12-28; §8).** Core has no console or ops URL setting. Both are guessed from the checkout host by label swapping, using three different algorithms. There are up to six per-module overrides, and pilot has none. | `config.go:705-763`; `identity/oauth.go:124-137`; `identity/recovery.go:106-114`; `pilot/stoplink.go:54,118`; `pilot/decide.go:219,358`; `pilot/digest.go:287`; `connect/settings.go:26` | Add `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, with derivation as the fallback only. Default the module settings to them. | M |
 | WEB-5, EDGE-10, DEP-12 | **Done (batch 2, 2026-12-28; §8).** CORS origins and public URLs are literal labels of one `OWLETLY_DOMAIN` in compose, with no override. | `compose.yml:70-73`; `web-hosting.md:224-225` | Write each as `${VAR:-derived}` and document them. | S |
-| WEB-2 | The API URL is baked into the bundle, the meta CSP and `_headers`: one build per API origin. | `apps/*/owletly.ts`; `deploy/web/vite.ts:53,63-66`; `web-hosting.md:221-223` | Add a runtime `/owletly-config.json` and deploy-time CSP substitution (`deploy/web/configure.mjs`). | M |
+| WEB-2 | **Done (batch 6, 2026-12-28; §8).** The API URL is baked into the bundle, the meta CSP and `_headers`: one build per API origin. | `apps/*/owletly.ts`; `deploy/web/vite.ts:53,63-66`; `web-hosting.md:221-223` | Add a runtime `/owletly-config.json` and deploy-time CSP substitution (`deploy/web/configure.mjs`). | M |
 | WEB-3, EDGE-4, DEP-5 | Ops works same-origin only, because `/ops` returns 404 on `api.`. Yet the reference configs and runbook §3 say to build it against `api.<domain>`. | `Caddyfile:130-146,174-177`; `web.Dockerfile:68`; `deploy/web/hosts.ts:36,61`; `web-hosting.md:136-139` vs `:195` | Declare ops same-origin-only (A-13), render its reference configs with proxy blocks, and fix the runbook. | S |
 | DEP-7 | The sign-in gate ties ops, mon and the gated console to the one Caddy host. Its storage is local SQLite. | `Caddyfile:43-48`; `gate/configuration.yml:50-52,90-108`; `compose.yml:126,179-180` | Name an "admin edge" role and document it. Moving the console to a CDN needs a founder decision on the gate. | M |
 | EDGE-1, DEP-14 | **Done (batch 5, 2026-12-28; §8).** Client IP has no trusted-proxy setting. Behind a cloud load balancer it can be spoofed (bypassing rate limits and the ops CIDR list). Behind a CDN in front of Caddy, every client collapses to one IP. | `httpx/middleware.go:122-145`; `Caddyfile:36-39`; `security.md:831` | Add `OWLETLY_TRUSTED_PROXIES`, walk XFF from the right, and use Caddy `trusted_proxies` with `{client_ip}`. | M |
 | EDGE-5 | **Done (batch 5, 2026-12-28; §8).** `/metrics` and `/readyz` share the public listener. Only a Caddy path rule hides them. | `app/app.go:322-336,345-351`; `Caddyfile:174-177` | Serve them on `OWLETLY_ADMIN_ADDR`. | S |
 | EDGE-6, MOD-10 | **Open: left out of batch 5 (2026-12-28, the front-end/back-end split needs only the API behind its own edge; §8).** The worker role has no HTTP listener, so it has no health check and its metrics are never scraped. | `main.go:93-98`; `compose.yml:279-284`; `monitoring/victoriametrics/scrape.yml:8-13` | Start the admin listener in the worker role, and add a healthcheck and a scrape job. | S |
-| WEB-6, DEP-6 | The web apps ship inside the Caddy edge image. There are no separate static artefacts, and no API-only edge is possible. | `web.Dockerfile:54-104`; `Caddyfile:118,127,145,162`; `release.yml:74-76,111` | Publish each app's dist and host configs as release assets, and make the Caddyfile app blocks optional. | M |
+| WEB-6, DEP-6 | **Done (batch 6, 2026-12-28; §8).** The web apps ship inside the Caddy edge image. There are no separate static artefacts, and no API-only edge is possible. | `web.Dockerfile:54-104`; `Caddyfile:118,127,145,162`; `release.yml:74-76,111` | Publish each app's dist and host configs as release assets, and make the Caddyfile app blocks optional. | M |
 | MOD-4 | Without NATS, several processes lose events silently, because in-process delivery marks rows as published. Redis and NATS are not required. | `events/relay.go:28-31,352-381`; `config.go:425ff`; `app.go:121-129` | Require NATS and Redis for any multi-process layout. | S |
 | MOD-6 | The 15-minute job lease is shorter than 30-minute job timeouts and is never refreshed, so such jobs can run twice. | `jobs.go:64,428,587,621-627,667-680`; `identity/close.go:711,714`; `connect/open_platform.go:153`; `pulse/module.go:114` | Heartbeat `locked_at`, or use a per-kind lease. | S |
 | MOD-7 | MCP tool calls and autopilot actions call back into the process's own router. | `app.go:288-305`; `connect/mcp.go:648-670`; `connect/mcp_confirm.go:247-272`; `pilot/execute.go:74-110` | Add `OWLETLY_INTERNAL_API_URL` for targets that are not served locally. | S |
@@ -128,10 +128,10 @@ Duplicates are merged and every source id is kept.
 
 | Ids | Finding | Evidence | Change | Effort |
 |---|---|---|---|---|
-| WEB-7 | The console and ops routers ignore `BASE_URL`, so they work only at a host root. | `apps/console/src/app/router.tsx:65`; `apps/ops/src/app/router.tsx:61` | Pass a basename from `BASE_URL`. | S |
-| WEB-8 | Cross-app links are guessed from hostname labels. | `apps/console/src/app/alpha.ts:15-16`; `apps/site/prerender/plugin.ts:28`; `play/components/IssueLink.tsx:116`; `developer/pages/Mcp.tsx:28` | Use runtime config keys. | S |
+| WEB-7 | **Partly done (batch 6, 2026-12-28; §8): the web side works under a path; core's `OWLETLY_CONSOLE_URL` and the rendered host configs still assume a host root.** The console and ops routers ignore `BASE_URL`, so they work only at a host root. | `apps/console/src/app/router.tsx:65`; `apps/ops/src/app/router.tsx:61` | Pass a basename from `BASE_URL`. | S |
+| WEB-8 | **Done (batch 6, 2026-12-28; §8).** Cross-app links are guessed from hostname labels. | `apps/console/src/app/alpha.ts:15-16`; `apps/site/prerender/plugin.ts:28`; `play/components/IssueLink.tsx:116`; `developer/pages/Mcp.tsx:28` | Use runtime config keys. | S |
 | WEB-9 | Changing an app's origin strands per-origin state, including unsynced POS sales. | `packages/sdk/src/auth.ts`; `apps/console/vite.config.ts`; `apps/checkout/src/lib/networkNotice.ts:34` | Add an origin-change runbook section (drain POS queues first). | S |
-| WEB-10 | CORS and CSP failures surface as "check your connection". | `packages/sdk/src/client.ts:232` | Add a distinct cross-origin error and a boot health banner. | S |
+| WEB-10 | **Done (batch 6, 2026-12-28; §8).** CORS and CSP failures surface as "check your connection". | `packages/sdk/src/client.ts:232` | Add a distinct cross-origin error and a boot health banner. | S |
 | EDGE-7 | **Done (batch 2, 2026-12-28; §8).** Connect `callback_base_url` and `console_url` default to localhost, and closer falls back to the checkout or console origin. | `connect/settings.go:25-26`; `closer/meta_data_deletion.go:155-157`; `closer/meta_connect.go:320-324` | In prod, derive from `APIBaseURL` and `ConsoleBaseURL`. | S |
 | EDGE-8 | **Done (batch 2, 2026-12-28; §8).** `OWLETLY_PUBLIC_API_URL` is optional in prod and falls back to the checkout host. | `config.go:449-455,729-739` | Require it in prod. | S |
 | EDGE-9 | **Done (batch 1, 2026-12-28; §8).** Preflight cache is short (600 s), and `Vary: Origin` is sent only for allowed origins. | `middleware.go:297-302,317`; `billing/http.go:309,339` | Set Max-Age to 7200, always send Vary, and answer `*` for the public catalog. | S |
@@ -198,7 +198,7 @@ The plan is in priority order. "Decision" marks anything that changes the archit
 | 3 | ADR-0034 and docs: admin edge, ops same-origin, list of transaction-coupled ports, runbook and security fixes, origin-change runbook | WEB-3, EDGE-4, DEP-5, DEP-7, MOD-11, EDGE-14, DEP-16, WEB-9 | S | **Yes:** approve the ADR |
 | 4 | Multi-process safety: require NATS and Redis, job lease heartbeat, kernel-port check, DB pool settings | MOD-4, MOD-6, MOD-9, MOD-13 | S | No |
 | 5 | **Done (2026-12-28) except EDGE-6, MOD-10 (the worker's listener).** Load-balancer readiness: trusted proxies, admin listener (API and worker), drain on shutdown, cookie attributes | EDGE-1, DEP-14, EDGE-5, EDGE-6, MOD-10, EDGE-11, EDGE-12 | M | No |
-| 6 | Front end build-once: runtime config, CSP substitution, release artefacts, optional Caddy app blocks, basename, cross-app links, clear cross-origin errors | WEB-2, WEB-6, DEP-6, WEB-7, WEB-8, WEB-10 | M | No |
+| 6 | **Done (2026-12-28; WEB-7 partly, §8).** Front end build-once: runtime config, CSP substitution, release artefacts, optional Caddy app blocks, basename, cross-app links, clear cross-origin errors | WEB-2, WEB-6, DEP-6, WEB-7, WEB-8, WEB-10 | M | No |
 | 7 | Move the console and checkout to a static host or CDN: DNS and CAA, external probes | DEP-7, DEP-13, WEB-9, DEP-8 | S-M | **Yes:** gate off for the console, CDN cost |
 | 8 | Shared simulator state (lifts the single-process rule) | MOD-5, DEP-3 | M | **Yes:** now, or wait for graduation |
 | 9 | Multi-host deploy layer: variable upstreams, role compose files, WireGuard or TLS, replicas, per-host monitoring and backups, per-role secrets, ordered deploys | DEP-1, DEP-2, DEP-4, DEP-8, DEP-9, DEP-10, DEP-11, DEP-15, MOD-12 | L | **Yes:** second server cost, WireGuard or TLS |
@@ -452,3 +452,244 @@ single-host deployment is unchanged.
   and ignores it (the worker serves no HTTP). The rehearsal's E2E suite (`services/core/e2e`, `rehearse.sh e2e`) reads
   `/readyz` on the published API port, so it needs `OWLETLY_ADMIN_ADDR` unset; the rehearsal's own readiness step
   follows the setting.
+
+### Batch 6 (2026-12-28): the front end built once, shipped separately, hosted anywhere
+
+The fourth batch done, plan row 6 (WEB-2, WEB-6, DEP-6, WEB-7, WEB-8, WEB-10), for the founder's goal of the same day
+(the web apps apart from the API). Every new setting defaults to the behaviour before it: the bundled owletly-web image
+builds and serves the same four apps on the same names, and nothing in core changed.
+
+- **WEB-2, done.** *Runtime configuration.* Every build of the console, ops and checkout writes
+  `dist/owletly-config.json` (`{apiUrl, consoleUrl, siteUrl, checkoutUrl}`; `deploy/web/vite.ts` `runtimeConfigOf`, from
+  the build's `VITE_OWLETLY_API_URL` and the new `VITE_OWLETLY_CONSOLE_URL`, `VITE_OWLETLY_SITE_URL`,
+  `VITE_OWLETLY_CHECKOUT_URL`; not the site, which has no script). Each app awaits `loadRuntimeConfig`
+  (`packages/sdk/src/runtime.ts`; `src/app/runtime.ts` in the console and ops, `src/main.tsx` in the checkout) before it
+  creates its client: a production build fetches `${BASE_URL}owletly-config.json` same-origin, `cache: no-store`, with a
+  3 s timeout; per key the file wins, else the build's value, else `''`; an invalid value is ignored and named (the API's
+  must be an origin, EDGE-13). A host without the file (a 404, a single-page fallback's HTML) means the build's values.
+  One step beyond the proposal: when the file cannot be fetched at all, the last file this browser read (localStorage)
+  applies, so a till starting offline (the POS app) never falls back to another API than the one it synced with. Dev,
+  tests and the demo read the build's values only. *Policy.* `deploy/web/configure.mjs <dist> [--api-url …]
+  [--console-url …] [--site-url …] [--checkout-url …] [--hosts DIR] [--check]` (plain Node, no dependencies, with
+  `configure.d.mts`) rewrites the file and moves the API origin in every `connect-src`: the meta tag in `index.html`
+  (entities as Vite writes them), `dist/_headers`, and under `--hosts` the `OWLETLY_EDGE_OUT` configs (nginx, Caddy,
+  Envoy, `site.caddy`, `_headers`). **Against the proposal, no placeholder token:** the build keeps writing its real
+  origin, and `configure.mjs` takes the file's old `apiUrl` out and puts the new one right after `'self'` unless the
+  directive already allows it (`'self'` for `''`, `https:` for an https origin: the checkout). A placeholder would have
+  left every unconfigured build (the bundled image, a Vercel build, `vite preview`) with a policy that names no API, so
+  it would call nothing until a host step ran; this way an unconfigured build is exactly today's, and a configured one
+  is exactly what a build against the new origin writes. For that the checkout's plain-http API origin moved to right
+  after `'self'` like every other app's (`checkoutDirectives`; no reference config changed: they use an https API).
+  Also beyond the proposal: the console's `sw.js` precaches `index.html` under its MD5, so `configure.mjs` updates that
+  revision (and refuses a precache entry it cannot read), otherwise tills would keep the old policy. `--check` writes
+  nothing and exits 1 if a file would change; it is idempotent. A `VITE_OWLETLY_API_URL` with a path now stops the build
+  (`apiOriginOf`), since the client joins request paths to it. *Drift check kept on the configured output:*
+  `deploy/web/configure.test.ts` checks, for every app and every pair of five origins, that configuring a build for A to B
+  gives B's meta policy, `_headers`, `index.html` tag and host configs, and runs real `vite build`s of the console, ops
+  and checkout against A and B: the configured A equals B in `owletly-config.json` and `_headers` byte for byte, in the
+  meta tag exactly, and the console's precache revision is the configured `index.html`'s hash; plus the file the builds
+  write, the URL rule shared with the SDK (`configUrl` = `runtimeUrl` on a list), idempotence, `--check`, errors and the
+  command line. SDK: `runtime.test.ts`.
+- **WEB-6, DEP-6, done.** *Release artefacts.* (How they are made changed in the second review follow-up below: they
+  are now copied out of the owletly-web image.) `deploy/web/release.sh <out> --domain --version` built each app once,
+  as `web.Dockerfile` does (the console against `https://api.<domain>`, ops and checkout same-origin, the site,
+  `OWLETLY_WEB_META` as the image, the three app URLs of the domain), and packs `owletly-web-<app>-<version>.tar.gz`
+  with `<app>/dist/`, `<app>/hosts/` (that build's `OWLETLY_EDGE_OUT` configs) and `<app>/configure.mjs` (not the
+  site's), reproducibly (sorted, fixed owner and time), plus `SHA256SUMS`. `.github/workflows/release.yml` has a new job
+  `web` that runs it on a tag, signs each archive keylessly (`cosign sign-blob --bundle <archive>.sigstore.json`) and
+  attaches archives, bundles and checksums to the GitHub release of the tag. The proposal's other option (a separate
+  image per app the edge mounts or pulls) was not taken: the archives serve a static host, a CDN and an edge of its own
+  alike, and the combined image stays for the single host. *Optional app blocks.* The Caddyfile's four app hosts sit in
+  `(edge_<app>_on)` snippets with an empty `(edge_<app>_off)`, imported as `edge_<app>_{$OWLETLY_EDGE_<APP>:on}`.
+  **Per-app variables instead of the proposed `OWLETLY_EDGE_APPS=site,console,ops,checkout`:** neither Caddy's
+  `{$VAR}` nor compose can split a list, and translating one in an entrypoint script would not reach a `caddy reload`
+  run through `docker exec` (it reads the container's environment), so a reload could silently serve apps that were off;
+  four on/off variables keep the `OWLETLY_GATE_CONSOLE` trick, where a typo (or an empty value) names a missing snippet
+  and stops the edge. `OWLETLY_EDGE_SITE` (the apex and `www.`), `_CONSOLE`, `_OPS`, `_CHECKOUT`, default `on`, passed by
+  compose as `${VAR:-on}`; an app that is off is never read, so an image without it adapts. All four off is an API-only
+  edge (`web.Dockerfile` adapts it at build time), ops alone the admin edge. `gen-secrets.sh --check` refuses a value
+  other than on or off, and `OWLETLY_EDGE_CONSOLE=off` while `OWLETLY_GATE_CONSOLE` is not off: the gate covers only what
+  the edge serves, and opening the alpha's console is DEP-7's founder decision. Tests: deploy
+  `test_caddyfile_optional_apps` (the full edge by default and with every value on; the API-only edge without any app
+  body; the admin edge with ops still gated; the console alone moved; three bad values refused; compose and the
+  template), `test_web_release_artefacts` (release.sh with a fake npm: each build's variables, the archives' contents,
+  checksums, reproducible bytes, refused arguments, the workflow's run, sign and upload lines), additions to
+  `test_gen_check_refuses_bad_values`, and `test_caddyfile_valid` reads the apex one tab deeper; web `edge.test.ts`
+  (the snippets and their imports) and the site's scope-list test (`render.test.ts`, host blocks inside snippets);
+  `test_workflows_lint` and `test_shellcheck` cover the new job and script. Checked by hand: a real `release.sh` run for
+  `owletly.test` (four archives in 6 s), its console archive configured for another API and its host configs passing
+  `deploy/web/validate.sh`; served by `caddy:2.11-alpine` with its `site.caddy`, the console loaded the runtime file,
+  linked its legal page to `https://owletly.test`, showed the unreachable-API banner, and logged no CSP violation.
+- **WEB-7, partly done.** Both routers take `basenameOf(import.meta.env.BASE_URL)` (`src/app/basename.ts`: the base without
+  its trailing slash, none at the root or for a relative base) and are created in `main.tsx` by `createRouter()` after
+  the demo hook, so the demo's recorded API answers before a route loads. The demo's `rebase()` and
+  `apps/demo/src/runtime/router.ts` are gone; its hooks no longer take or return a router. The console's service worker
+  rules follow the base through vite-plugin-pwa's `integration.configureOptions` (`navigationRules(base)` in
+  `src/pos/precache.ts`): at the root they are exactly the old ones; under `/app/` the offline fallback answers
+  `/app/pos` and denies the API paths under the base and at the root. The proposal named the denylist only; the
+  allowlist had to follow too (a root-anchored `/pos` never matches under a base, so a till under a path would not start
+  offline), while the root API paths are outside such a worker's scope anyway. The rendered host configs still assume a
+  host root (`try_files … /index.html`); web-hosting §3.3 says so. Tests: `basename.test.ts` (console, ops),
+  `precache.test.ts` (rules at the root, under four bases, literal matching). What keeps WEB-7 open: core's
+  `OWLETLY_CONSOLE_URL` refuses a path (batch 2), so core's links into a console under a path (resets, invitations,
+  approvals) cannot name the prefix, and the host configs are rendered for a host root only (see *Not done*).
+- **WEB-8, done.** `siteOrigin()` (`apps/console/src/app/alpha.ts`) is the runtime `siteUrl`, else
+  `https://owletly.com`, never the `app.` label guess; `testerAgreementUrl`, `termsUrl` and `privacyUrl` follow. The
+  site's *Tester sign-in* link is `VITE_OWLETLY_CONSOLE_URL` (`siteOptions`, `SiteOptions.consoleUrl`; invalid stops the
+  build), else `https://app.<OWLETLY_EDGE_DOMAIN>` as before: the site has no script, so its key is read at build time.
+  The play dialog's game link (`gameLinkUrl`, `play/lib/link.ts`) keeps an absolute link, joins a relative one to the
+  runtime `checkoutUrl`, and without one says the link is incomplete instead of prefixing the console's origin. `web.Dockerfile`
+  passes the three URLs of its domain (with `OWLETLY_ORIGIN_PORT`), so the rehearsal's legal and sign-in links now keep
+  the port the old guess dropped. Not changed: the MCP page (`developer/lib/mcp.ts` `mcpUrl`): it uses the server's
+  absolute `endpoint` (from `OWLETLY_PUBLIC_API_URL`, since 2026-12-05) first, and its fallback joins the client's base
+  URL, now the runtime `apiUrl`; a base of `''` means the API is reached on this page's origin, which is then the right
+  answer. Tests: `LoginPage.test.tsx` (configured, empty, the test build's default), `link.test.ts`, site
+  `plugin.test.ts` and `render.test.ts`.
+- **WEB-10, done.** A fetch that rejects with the API on another origin while `navigator.onLine` is not false is
+  `api_unreachable_cross_origin` (`client.ts` `unreachable`, `API_UNREACHABLE_CROSS_ORIGIN`): still status 0 and
+  `isNetwork` (the POS queue and retries behave as before), titled *Server not reachable* (since the review below), its detail
+  naming the API's host, with `api_origin` and a CORS / CSP `hint` in the problem; offline or same-origin it stays
+  `network_error`. The words never name the vendor (D-587). `ProblemError.network` takes the code and the extra fields.
+  The error trail (`createErrorTrail`) records such a failure with that code. `problemNotice` (`packages/ui`) shows the
+  SDK's sentence for it, so no module's "check the connection" hides it. At start the console runs `checkApiReachable`
+  (a plain uncredentialed GET of `/healthz`, any status reachable; skipped same-origin or offline) and on failure shows
+  *The API at <host> is not reachable from this site* above the app, recorded in the trail and dismissible
+  (`shell/ApiReachability.tsx`). Ops (same-origin, A-13) and the checkout (shoppers) have no banner. Tests: SDK
+  `client.test.ts` (the code, origin, hint and wording; offline and same-origin; `checkApiReachable`) and
+  `notify.test.ts`; ui `problem.test.tsx`; console `ApiReachability.test.tsx`. One existing assertion changed on
+  purpose: the credentialed-retry test's real outage is cross-origin, so it now expects the new code.
+- **Review follow-up (same day).** A review of the batch found six problems; each is fixed or narrowed here.
+  - *An API-only or admin edge failed its deploy.* `deploy/prod/smoke.sh`, run by `deploy.sh` after every deploy,
+    pointed every app host at the local Caddy and expected the site, the checkout and the app and ops gates there; with
+    an `OWLETLY_EDGE_<APP>=off` that host has no site on this edge, so curl answered 000 and the deploy stopped. The
+    smoke test now reads `OWLETLY_EDGE_SITE`, `_CONSOLE`, `_OPS` and `_CHECKOUT` from the env file (unset or anything but
+    `off` = on, as compose passes them) and lists an app that is off as `skip`, never asking its host; the API, the
+    gate, monitoring, MTA-STS and the status page are still checked. Found on the way: `header()` failed under
+    `set -e` when an answer had no such header (a host that does not connect), so the smoke test stopped without a FAIL
+    line; it now returns ''. Test: `test_smoke_skips_apps_off_the_edge` (a fake curl: the full edge asks every host; an
+    app on, by default or written, that does not answer still fails; the API-only edge skips all four and asks none of
+    them; the admin edge still checks ops behind the gate).
+  - *A configured build could fall back to the API it was built for.* When the runtime file fetch failed or took longer
+    than 3 s on a first visit, the build's `VITE_OWLETLY_API_URL` applied, which is still in the bundle but no longer in
+    a configured page's policy, so every call failed. Every build of the console, ops and checkout now also writes
+    `<meta name="owletly-api-origin" content="<origin>">` into `index.html` next to the policy (`deploy/web/vite.ts`),
+    `configure.mjs` moves it with the policy (and refuses an `index.html` without it), and `loadRuntimeConfig` takes the
+    API from the page first (`page: pageApiOrigin()`, `PAGE_API_META`), before the file, the stored file and the build.
+    The page's API is the one its policy allows, however the fetch fails; rewriting the literal in the hashed bundles
+    instead was not taken (it would change files served as immutable under the same name, and their precache entries).
+    The other three keys keep their order (file, stored file, build). *The till with an older page:* a service worker's
+    precached `index.html` from before the API moved keeps its old policy, so the file's new API would be refused. The
+    page's API now wins there too, and a file fetched now that names another API sets `stale` (a stored file never
+    does: it may be older than the page); the console shows *A newer version of this page is available* with Reload
+    (on a till the start-up then lets the waiting worker take over, `pos/lib/sw.ts`) and records
+    `page_older_than_config` in the error trail. Tests: SDK `runtime.test.ts` (the page wins over a failed and a slow
+    fetch, the file and the build; `stale` only from a file fetched now; an invalid page value named; `pageApiOrigin`),
+    `configure.test.ts` (the tag moves for every app and origin pair; real builds: the configured page names B exactly
+    as a build for B, the rest of `index.html` is A's; an old `index.html` refused; the tag name shared with the SDK),
+    console `ApiReachability.test.tsx`.
+  - *The cross-origin wording overstated the cause.* `navigator.onLine` is also true on a Wi-Fi without internet,
+    behind a captive portal or while core restarts during a deploy, and the bundled console is cross-origin, so
+    *The connection looks fine* was wrong in today's default deployment. The detail is now *Could not reach the server
+    at <host>. Check your connection; if it works, this site may not be allowed to call that server.*, the title *Server
+    not reachable*, and the banner asks to check the connection first. The code, `api_origin` and `hint` are unchanged.
+  - *Ops read the build's API URL directly.* The data-deletion status link (`apps/ops/src/pages/connect/MetaTab.tsx`)
+    joined `VITE_OWLETLY_API_URL`; it now uses the client's base URL (the runtime `apiUrl`). A new guard in
+    `configure.test.ts` fails if any console, ops or checkout source but the runtime loaders reads a
+    `VITE_OWLETLY_*_URL`; `connectMeta.test.tsx` expects the client's base.
+  - *WEB-7 was only partly done.* Under a base the console's service worker cached hashed assets only at `/assets/`
+    (the runtime-caching rule was root-anchored) and the web manifest named root-absolute icons, start URL, scope and
+    shortcut. The rule is now `isBuildAsset` (`src/pos/precache.ts`: same-origin and under `<base>assets/`, the base
+    read from the worker's own URL, since vite-plugin-pwa writes the function into `sw.js` as text), and every URL in
+    `public/site.webmanifest` is relative to the manifest (identical at the root). Tests: `precache.test.ts` (the
+    function and its serialised copy at the root and under `/app/`), `manifest.test.ts`. WEB-7 is marked partly done in
+    §3.3 for core's `OWLETLY_CONSOLE_URL` and the root-only host configs.
+  - *The release's web job ran project code with write tokens.* `npm ci` and four builds ran in the job that held
+    `contents: write` and `id-token: write`. `release.yml` now has `web-build` (`contents: read`, checkout without
+    persisted credentials, `npm ci`, `release.sh`, the archives uploaded as a workflow artifact) and `web` (needs
+    `web-build`: downloads the artifact, `sha256sum --check --strict SHA256SUMS`, signs, uploads; no checkout, no npm,
+    no project script). `test_web_release_artefacts` checks both jobs' permissions and steps.
+- **Second review follow-up (same day).** A second review confirmed the tests and the single-host defaults and found
+  six more problems; each is fixed here.
+  - *(major) An app off the edge paged forever and showed as down.* The blackbox job `probe-public` probed the apex,
+    `app.`, `ops.` and `pay.` straight at Caddy through its monitoring-network aliases whatever `OWLETLY_EDGE_<APP>`
+    said, so an app that is off (no site, no certificate here) made `PublicEndpointDown` (critical) fire for good and
+    the public status page list it as down while its CDN served it; `doctor.sh` failed its certificate and `dns.sh`
+    wrote an A record pointing it here. Now: each app's target in `scrape.yml` carries the switch in a `__edge` label
+    and the first relabel rule drops `off` (the label goes with relabelling, so the series and the status page keep
+    today's labels); compose passes the four switches to VictoriaMetrics as `${VAR:-on}`. Caddy's monitoring-network
+    aliases for the four app names are `${OWLETLY_CADDY_ALIAS_<APP>:-<name>}`, which `compose.sh` exports for every app
+    (the real name, or `<app>.edge-off.invalid` when it is off), so core, the worker and the probes on that network
+    resolve an app hosted elsewhere through public DNS, and a value in `.env` cannot redirect them (the shell wins over
+    the env file). `doctor.sh` lists an app that is off as `skip` instead of asking this Caddy for its certificate;
+    `dns.sh` writes no A record for it (table, zone file and Spaceship JSON; the table and zone say *Not listed* and
+    that a CA other than Let's Encrypt needs a CAA record), and `--check` skips it. Not taken: probing such an app
+    from here through public DNS. The watch VPS has the outside view (ADR-0026 §2), and a rehearsal's `.test` names do
+    not resolve publicly, so the probe would page forever there. Tests: `test_probes_follow_the_edge_switches`
+    (VictoriaMetrics itself lists the `probe-public` targets: today's six with today's labels when every app is on,
+    four with the site and checkout off, two on an API-only edge; the compose aliases both ways; an alias in `.env`
+    ignored) and `test_dns_and_doctor_follow_the_edge_switches` (the full edge's names; the site and console off: no
+    record in the three formats, the notes, `--check` passes without them; `doctor.sh` with a fake openssl asks for
+    exactly the served names).
+  - *The release archives were a second build.* `release.sh` rebuilt the apps on the runner's floating Node 24 with
+    `VITE_OWLETLY_BUILD` set, while the image built on its pinned `node:24.23.0-alpine` without it (its console reported
+    build `dev`), so the image and the archives could differ. `release.sh <out> --image <ref>` now copies
+    `/srv/owletly/<app>` and `/etc/caddy/apps/<app>` out of a stopped container of the owletly-web image (nothing in it
+    runs) and packs them as before, with this checkout's `configure.mjs`; the release's `images` job uploads the digest
+    it pushed (`web-image.ref`) and `web-build` (needs `images`; `contents: read`, `packages: read`, no Node, no npm)
+    pulls exactly that digest and packs it. The image now builds with `VITE_OWLETLY_BUILD=${VERSION}`, so its feedback
+    reports name the release too.
+  - *`release.sh` dropped the image's NEW-15 guard.* The image records its Meta policy in the label
+    `org.owletly.web-meta`; `release.sh` refuses an image without it and, when it says `off`, a console whose
+    `index.html` or host configs still admit facebook origins (naming the file), as the image build does. Test:
+    `test_web_release_artefacts` (a fake docker whose images are directories: the archives hold the image's bytes and
+    this checkout's `configure.mjs`; reproducible; `--version`; nothing run or built; Meta off with facebook refused,
+    Meta on packed, no label refused; the workflow's digest hand-over, permissions and steps).
+  - *The file's `apiUrl` decided nothing, and the console blamed the page.* Since the page's tag wins, an operator who
+    edited `owletly-config.json` by hand got no API change and, before, a *newer version* banner whose Reload could
+    never help. The loader now re-reads the host's `index.html` past the service worker (`pageUrl`, with the query
+    `owletly-page-check=1` that no precache entry matches, `no-store`) when the file names another API than the page:
+    if the host's page names the file's API, this page is an older copy (`stale`, the Reload banner as before); if it
+    names another, the host's file and page disagree (`configMismatch`): the console shows *This site is not set up
+    correctly* without a Reload button and records `page_config_mismatch`, and every app logs the fix to the browser
+    console. When the host's page cannot be read, a page a service worker served (`servedByWorker`) counts as stale,
+    any other as a mismatch. Web-hosting §3.3 now says plainly that the API is changed with `configure.mjs` only. Tests:
+    `runtime.test.ts` (each case, the re-read's URL and cache mode, no re-read when the file agrees or the start is
+    offline, `pageApiOriginIn`), `ApiReachability.test.tsx`.
+  - *Ops could be switched off but not hosted elsewhere.* Its API (`/ops/v1`) is routed only through `ops.<domain>` on
+    this edge and `api.` refuses it. `OWLETLY_EDGE_OPS=off` now means no ops console on this server at all:
+    `gen-secrets.sh --check` accepts it with a warning (admins then use the CLI), `smoke.sh` says so instead of
+    *served elsewhere*, and `.env.example` §1.3, deploy §1.9 and `release.sh` say the ops archive serves only an edge
+    of the API's own server. The admin edge (site, console and checkout off) is the API server's edge of a split
+    deployment. Test: `test_gen_check_refuses_bad_values` (the warning, and none by default).
+  - *`configure.mjs` took the old origin from the file.* It now takes the origin to remove from the page's own
+    `owletly-api-origin` tag (`pageApiOf`), falling back to the file only for a dist without `index.html`, so a
+    hand-edited file never leaves the page's old API in a policy; and `configure.mjs <dist>` with no flag applies such
+    an edit (the page, its policies and the host configs follow the file). It also refuses an `index.html` without the
+    tag before writing anything (it used to write the file first). Test: `configure.test.ts`.
+- **Snapshots.** The API-shape snapshots are unchanged (no route reads or answers anything new; core did not change).
+  `packages/sdk/api-surface.txt` changed on purpose, by these lines only: the constants `API_UNREACHABLE_CROSS_ORIGIN`,
+  `PAGE_API_META`, `RUNTIME_CONFIG_FILE`, `RUNTIME_CONFIG_KEYS`, the types `ApiReachability`,
+  `LoadedRuntimeConfig` (with `stale` and `configMismatch`), `LoadRuntimeConfigOptions` (with `page`, `pageUrl` and
+  `servedByWorker`), `RuntimeConfig`,
+  `RuntimeConfigSource`, the functions `checkApiReachable`, `loadRuntimeConfig`, `pageApiOrigin`, `parseRuntimeConfig`,
+  `runtimeUrl`, and `ProblemError.network`'s new code and parameter.
+  `packages/ui/api-surface.txt` is unchanged. The reference host configs and `apps/site/vercel.json`
+  are unchanged.
+- **Docs.** [web hosting](../runbooks/web-hosting.md) §2, §3 (step 1, Vercel), the new §3.3 (the runtime file, its keys
+  and fallbacks, `configure.mjs`, the release artefacts and how to verify them, path hosting, the unreachable-API error
+  and banner) and §6; [deploy](../runbooks/deploy.md) §1.7 (hosting a web app or the API elsewhere without a rebuild),
+  the new §1.9 (`OWLETLY_EDGE_<APP>`, the API-only and admin edges, the console and the checkout off the edge), §2 and
+  §8; `deploy/prod/.env.example` §1.1 and the new §1.3; the root `.env.example` (the web build variables);
+  [security](security.md) §2.1.1 (`connect-src`); [demo](../runbooks/demo.md) §2.3.
+- **Defaults.** The bundled single host is unchanged: the image builds the same apps for the same names, the Caddyfile
+  serves all four app hosts unless a variable says off, and compose passes `on`. What a browser sees differently: each
+  app fetches its `owletly-config.json` once at start (same origin, about 200 bytes); the console's legal links come
+  from the configured site URL (`https://<domain>`, which is what the label guess gave for `app.<domain>`); a failed
+  cross-origin call reads differently, and the console checks `/healthz` once when its API is cross-origin (the
+  production console's is: one extra request per start, which owletly-core answers with CORS for the listed origins).
+- **Not done.** Of the six findings, WEB-7's core side (below). Left as stated in web-hosting §3.3: host configs
+  rendered for a path (the SPA fallback under a base is written by hand), and a prebuilt Vercel deploy of an archive (Vercel reads neither
+  `_headers` nor the generated configs; its `vercel.json` stays the header source, §3.2). One follow-up for a console
+  under a path: core's `OWLETLY_CONSOLE_URL` still refuses a path (batch 2), so its links into such a console (resets,
+  invitations, approvals) cannot name the prefix yet; the web side works, the core side is a later change to config
+  validation and its snapshot.

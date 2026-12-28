@@ -68,4 +68,10 @@ describe('vite build', () => {
     expect(siteOptions('/repo/apps/site', {})).toEqual({ legalDir: '/repo/kb/legal/drafts', domain: 'owletly.com' })
     expect(siteOptions('/repo/apps/site', { OWLETLY_EDGE_DOMAIN: 'owletly.test', OWLETLY_LEGAL_DIR: '/x/legal' })).toEqual({ legalDir: '/x/legal', domain: 'owletly.test' })
   })
+
+  it('takes the console link from VITE_OWLETLY_CONSOLE_URL, never from the host name (hosting-topology.md WEB-8)', () => {
+    expect(siteOptions('/r/apps/site', { VITE_OWLETLY_CONSOLE_URL: 'https://console.example.com/' })).toMatchObject({ consoleUrl: 'https://console.example.com' })
+    expect(siteOptions('/r/apps/site', { VITE_OWLETLY_CONSOLE_URL: '' })).not.toHaveProperty('consoleUrl')
+    expect(() => siteOptions('/r/apps/site', { VITE_OWLETLY_CONSOLE_URL: 'console.example.com' })).toThrow(/VITE_OWLETLY_CONSOLE_URL/)
+  })
 })

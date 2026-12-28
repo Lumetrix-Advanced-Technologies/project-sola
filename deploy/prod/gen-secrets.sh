@@ -321,6 +321,21 @@ check() { # file → prints problems, returns 1 if any
   if [[ -z "$v" || "$v" = 0 || "$v" =~ ^[0-5]s$ ]]; then drain_ok=1
   elif [[ "$v" =~ ^[0-9]{1,4}ms$ ]] && [ "${v%ms}" -le 5000 ]; then drain_ok=1; fi
   [ "$drain_ok" = 1 ] || problem "OWLETLY_DRAIN_DELAY must be empty or 0s..5s (the 25 s shutdown after it must fit in the 30 s stop grace period)"
+  # the web apps this edge serves (hosting-topology.md WEB-6, DEP-6): on or off each; the gate covers only a console the
+  # edge serves, so moving it off the edge while the gate is on would open it (DEP-7: the founders decide that)
+  local app
+  for app in SITE CONSOLE OPS CHECKOUT; do
+    v="$(get "OWLETLY_EDGE_$app" "$f")"
+    case "${v:-on}" in on|off) ;; *) problem "OWLETLY_EDGE_$app must be on or off";; esac
+  done
+  if [ "$(get OWLETLY_EDGE_CONSOLE "$f")" = off ] && [ "$(get OWLETLY_GATE_CONSOLE "$f")" != off ]; then
+    problem "OWLETLY_EDGE_CONSOLE=off needs OWLETLY_GATE_CONSOLE=off: the sign-in gate covers only a console this edge serves (deploy.md §1.9)"
+  fi
+  # ops cannot be hosted elsewhere: its API (/ops/v1) is routed only through ops.<domain> on this edge, behind the
+  # gate, and api. refuses it, so off means no ops console at all (allowed: the CLI still administers the server)
+  if [ "$(get OWLETLY_EDGE_OPS "$f")" = off ]; then
+    warn "OWLETLY_EDGE_OPS=off: this server has no ops console at all; ops cannot be hosted elsewhere (its API is reached only through ops.<domain> here), so admins use the CLI (deploy.md §1.9)"
+  fi
   v="$(get OWLETLY_RELEASE_REPOSITORY "$f")"
   [[ -z "$v" || "$v" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || problem "OWLETLY_RELEASE_REPOSITORY must be <owner>/<repository> (or empty: the deploy workflow passes it)"
   v="$(get OWLETLY_VERIFY_SIGNATURES "$f")"

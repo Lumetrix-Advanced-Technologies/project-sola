@@ -84,22 +84,30 @@ scrape_configs:
 
   # the public names, straight at Caddy (its monitoring-network aliases): TLS, certificate expiry, routing, the gate.
   # The outside view (DNS, the provider's network) is the watch VPS's job (ADR-0026 §2).
+  # A web app this edge does not serve (OWLETLY_EDGE_SITE, _CONSOLE, _OPS or _CHECKOUT=off: an API-only or admin edge,
+  # deploy.md §1.9) is not probed here: Caddy has no site or certificate for its name, which a static host or a CDN
+  # serves, so a probe would page PublicEndpointDown forever and the status page would show it down. `__edge` carries
+  # the switch to the first rule and, like every label starting with __, is gone after relabelling (the series are
+  # today's). The host that serves such an app watches it (kb/runbooks/web-hosting.md §3.3).
   - job_name: probe-public
     metrics_path: /probe
     params: { module: ["%{OWLETLY_PROBE_MODULE}"] }
     static_configs:
-      - targets:
-          - https://api.%{OWLETLY_DOMAIN}/healthz
-          - https://pay.%{OWLETLY_DOMAIN}/
-          - https://%{OWLETLY_DOMAIN}/
+      - targets: [https://api.%{OWLETLY_DOMAIN}/healthz]
         labels: { gated: "no" }
+      - targets: [https://pay.%{OWLETLY_DOMAIN}/]
+        labels: { gated: "no", __edge: "%{OWLETLY_EDGE_CHECKOUT}" }
+      - targets: [https://%{OWLETLY_DOMAIN}/]
+        labels: { gated: "no", __edge: "%{OWLETLY_EDGE_SITE}" }
       # the console and ops answer anonymous visitors with the gate's redirect (302): that is up
-      - targets:
-          - https://app.%{OWLETLY_DOMAIN}/
-          - https://ops.%{OWLETLY_DOMAIN}/
-          - https://auth.%{OWLETLY_DOMAIN}/
+      - targets: [https://app.%{OWLETLY_DOMAIN}/]
+        labels: { gated: "yes", __edge: "%{OWLETLY_EDGE_CONSOLE}" }
+      - targets: [https://ops.%{OWLETLY_DOMAIN}/]
+        labels: { gated: "yes", __edge: "%{OWLETLY_EDGE_OPS}" }
+      - targets: [https://auth.%{OWLETLY_DOMAIN}/]
         labels: { gated: "yes" }
     relabel_configs:
+      - { source_labels: [__edge], regex: "off", action: drop }
       - { source_labels: [__address__], target_label: __param_target }
       - { source_labels: [__param_target], target_label: instance }
       - { target_label: __address__, replacement: blackbox:9115 }

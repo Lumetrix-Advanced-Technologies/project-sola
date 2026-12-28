@@ -13,7 +13,13 @@
 # approved Meta connect passes on.
 #
 # Each app's build writes its Caddy site body (site.caddy, generated from deploy/web/headers.ts, the one source of truth
-# for the headers) into /etc/caddy/apps/<app>/; deploy/prod/caddy/Caddyfile imports them.
+# for the headers) into /etc/caddy/apps/<app>/; deploy/prod/caddy/Caddyfile imports them. Each app's site block is
+# optional at run time (OWLETLY_EDGE_SITE, _CONSOLE, _OPS, _CHECKOUT; deploy.md §1.9), so the same image runs as the
+# API-only or admin edge of a split deployment, the apps then served from the release's owletly-web-<app> artefacts
+# (release.yml, kb/runbooks/web-hosting.md §3.3): deploy/web/release.sh copies them out of this image, so a CDN
+# serves the same bytes as this edge. The builds also get the site's, the console's and the checkout's URLs
+# (VITE_OWLETLY_SITE_URL, _CONSOLE_URL, _CHECKOUT_URL: the cross-app links, each app's owletly-config.json).
+# deploy/web/configure.mjs can point a copy of these dists at another API without a rebuild.
 #
 # The Caddy binary is Caddy plus caddy-ratelimit (the `edge` stage, xcaddy): the Caddyfile's `rate_limit` on sign-in,
 # sign-up, password recovery and checkout submit (beta E5, kb/architecture/security.md §2.1). Chosen over CrowdSec
@@ -60,15 +66,21 @@ COPY brand/legal-entity.json brand/
 ARG OWLETLY_DOMAIN=owletly.com
 ARG OWLETLY_ORIGIN_PORT=
 ARG OWLETLY_WEB_META=off
-ENV OWLETLY_EDGE_OUT=/edge OWLETLY_WEB_META=${OWLETLY_WEB_META}
+# the release (a tag): the console's and ops' feedback reports name it (VITE_OWLETLY_BUILD; 'dev' for a local build)
+ARG VERSION=dev
+ENV OWLETLY_EDGE_OUT=/edge OWLETLY_WEB_META=${OWLETLY_WEB_META} VITE_OWLETLY_BUILD=${VERSION}
 RUN case "$OWLETLY_DOMAIN" in *[!a-z0-9.-]*|"") echo "bad OWLETLY_DOMAIN: $OWLETLY_DOMAIN" >&2; exit 1;; esac \
     && case "$OWLETLY_ORIGIN_PORT" in ""|:[0-9]*) ;; *) echo "bad OWLETLY_ORIGIN_PORT: $OWLETLY_ORIGIN_PORT" >&2; exit 1;; esac \
+    && export VITE_OWLETLY_SITE_URL="https://${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT}" \
+              VITE_OWLETLY_CONSOLE_URL="https://app.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT}" \
+              VITE_OWLETLY_CHECKOUT_URL="https://pay.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT}" \
     && VITE_OWLETLY_API_URL="https://api.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT}" OWLETLY_EDGE_DOMAIN="app.${OWLETLY_DOMAIN}" \
        npm run build -w @owletly/console \
     && VITE_OWLETLY_API_URL= OWLETLY_EDGE_DOMAIN="ops.${OWLETLY_DOMAIN}" npm run build -w @owletly/ops \
     && VITE_OWLETLY_API_URL= OWLETLY_EDGE_DOMAIN="pay.${OWLETLY_DOMAIN}" npm run build -w @owletly/checkout \
     && OWLETLY_PRICING_API= OWLETLY_EDGE_DOMAIN="${OWLETLY_DOMAIN}" npm run build -w @owletly/site \
     && for app in site console ops checkout; do test -s "/edge/$app/site.caddy" && test -s "apps/$app/dist/index.html"; done \
+    && for app in console ops checkout; do test -s "apps/$app/dist/owletly-config.json"; done \
     && test -s apps/site/dist/404.html && test -s apps/site/dist/legal/alpha-tester-agreement/index.html \
     && test -s apps/site/dist/pricing/index.html \
     && if [ "$OWLETLY_WEB_META" = off ] && grep -q "facebook" apps/console/dist/index.html /edge/console/site.caddy; then \
@@ -77,11 +89,15 @@ RUN case "$OWLETLY_DOMAIN" in *[!a-z0-9.-]*|"") echo "bad OWLETLY_DOMAIN: $OWLET
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 ARG VERSION=dev
 ARG OWLETLY_DOMAIN=owletly.com
+ARG OWLETLY_WEB_META=off
+# org.owletly.web-meta: the console's Meta policy, which deploy/web/release.sh checks before it packs these files as
+# the release's web archives (the NEW-15 guard of the build stage, applied to the archives too)
 LABEL org.opencontainers.image.title="owletly-web" \
       org.opencontainers.image.description="Owletly edge: Caddy with the site, console, ops and checkout apps" \
       org.opencontainers.image.vendor="Lumetrix · Owletly team" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.source="https://github.com/patihash/owletly"
+      org.opencontainers.image.source="https://github.com/patihash/owletly" \
+      org.owletly.web-meta="${OWLETLY_WEB_META}"
 COPY --from=edge /usr/bin/caddy /usr/bin/caddy
 COPY --from=build /src/apps/console/dist /srv/owletly/console
 COPY --from=build /src/apps/ops/dist /srv/owletly/ops
@@ -94,8 +110,11 @@ COPY deploy/prod/status/site.caddy /etc/caddy/status/site.caddy
 COPY deploy/prod/status/index.html deploy/prod/status/status.css /srv/owletly/status/
 # the domain the apps were built for; the Caddyfile's site addresses use it, so the two cannot disagree
 ENV OWLETLY_DOMAIN=${OWLETLY_DOMAIN}
-# the Caddyfile adapts with this binary in both console-gate renderings (OWLETLY_GATE_CONSOLE on and off)
+# the Caddyfile adapts with this binary in both console-gate renderings (OWLETLY_GATE_CONSOLE on and off) and as an
+# API-only edge (every OWLETLY_EDGE_<APP>=off, deploy.md §1.9)
 RUN caddy list-modules | grep -qx 'http.handlers.rate_limit' \
     && caddy fmt --diff /etc/caddy/Caddyfile >/dev/null \
     && for gate in on off; do OWLETLY_ACME_EMAIL=ops@example.com OWLETLY_GATE_CONSOLE=$gate \
-         caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null || exit 1; done
+         caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null || exit 1; done \
+    && OWLETLY_ACME_EMAIL=ops@example.com OWLETLY_EDGE_SITE=off OWLETLY_EDGE_CONSOLE=off OWLETLY_EDGE_OPS=off OWLETLY_EDGE_CHECKOUT=off \
+         caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
