@@ -170,18 +170,29 @@ func overviewPortRows(t *testing.T, doc string) (count int, rows []overviewPortR
 		if !strings.HasPrefix(l, "| `") {
 			continue
 		}
-		cells := strings.Split(strings.Trim(l, "|"), "|")
-		if len(cells) != 3 {
-			t.Errorf("kb/architecture/overview.md:%d: §10.3 row with %d cells, want 3 (port, provided by, consumed by)", i+1, len(cells))
+		ports, provided, consumers, ok := portTableRow(t, i+1, l, "10.3", "port, provided by, consumed by")
+		if !ok {
 			continue
 		}
-		r := overviewPortRow{line: i + 1, provided: words(cells[1]), consumers: words(withoutParens(cells[2]))}
-		for _, m := range portName.FindAllStringSubmatch(withoutParens(cells[0]), -1) {
-			r.ports = append(r.ports, m[1])
-		}
-		rows = append(rows, r)
+		rows = append(rows, overviewPortRow{line: i + 1, ports: ports, provided: provided, consumers: consumers})
 	}
 	return count, rows
+}
+
+// portTableRow reads a row of the overview's port tables (§10.3, §10.3.1): its ports, the words of its provider cell
+// and those of its third cell (parentheses dropped). ok=false, the row reported, when it has not 3 cells (cells names
+// the three the table wants).
+func portTableRow(t *testing.T, line int, l, section, cells string) (ports []string, provided, third map[string]bool, ok bool) {
+	t.Helper()
+	cs := strings.Split(strings.Trim(l, "|"), "|")
+	if len(cs) != 3 {
+		t.Errorf("kb/architecture/overview.md:%d: §%s row with %d cells, want 3 (%s)", line, section, len(cs), cells)
+		return nil, nil, nil, false
+	}
+	for _, m := range portName.FindAllStringSubmatch(withoutParens(cs[0]), -1) {
+		ports = append(ports, m[1])
+	}
+	return ports, words(cs[1]), words(withoutParens(cs[2])), true
 }
 
 // The architecture overview's §10.3 lists every port a module provides, with its provider and every module that resolves

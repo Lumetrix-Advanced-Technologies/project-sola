@@ -40,7 +40,7 @@ const PRODUCTION_API = 'https://api.owletly.com'
  * an `upstream` block, in Caddy the environment variable (with a default), in Envoy a cluster: the one place to point at
  * owletly-core, or at the API server's gated `ops-api.<domain>` (kb/runbooks/deploy.md §1.10).
  */
-export interface ApiProxy {
+interface ApiProxy {
   /** Path prefixes, each ending in a slash (`/ops/`). */
   paths: readonly string[]
   /** The nginx upstream and Envoy cluster name. */

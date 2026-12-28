@@ -106,13 +106,7 @@ func TestCORSPreflightAllowsTheStreamCursorAndCachesForTwoHours(t *testing.T) {
 func TestCORSAlwaysVariesByOriginWhenConfigured(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	get := func(h http.Handler, origin string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, "/v1/catalog/products", nil)
-		if origin != "" {
-			r.Header.Set("Origin", origin)
-		}
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, r)
-		return rec
+		return getFrom(h, "/v1/catalog/products", origin)
 	}
 	for _, h := range []http.Handler{
 		CORS([]string{"https://app.owletly.test"})(ok),
@@ -147,13 +141,7 @@ func TestAnyOriginServesOneCopyToEveryOrigin(t *testing.T) {
 	}
 	h := CORS([]string{"https://ops.owletly.test"}, "https://app.owletly.test")(pre(AnyOrigin(ok)))
 	for _, origin := range []string{"https://app.owletly.test", "https://ops.owletly.test", "https://shop.example", ""} {
-		r := httptest.NewRequest(http.MethodGet, "/public/v1/billing/catalog", nil)
-		if origin != "" {
-			r.Header.Set("Origin", origin)
-		}
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, r)
-		hd := rec.Header()
+		hd := getFrom(h, "/public/v1/billing/catalog", origin).Header()
 		if hd.Get("Access-Control-Allow-Origin") != "*" || hd.Get("Access-Control-Allow-Credentials") != "" ||
 			!strings.Contains(hd.Get("Access-Control-Expose-Headers"), "Retry-After") {
 			t.Fatalf("origin %q: %v", origin, hd)
@@ -171,13 +159,7 @@ func TestAnyOriginAnswersStarWithoutCORSConfigured(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	h := CORS(nil)(AnyOrigin(ok))
 	for _, origin := range []string{"https://shop.example", ""} {
-		r := httptest.NewRequest(http.MethodGet, "/public/v1/billing/catalog", nil)
-		if origin != "" {
-			r.Header.Set("Origin", origin)
-		}
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, r)
-		if hd := rec.Header(); hd.Get("Access-Control-Allow-Origin") != "*" || hd.Get("Access-Control-Allow-Credentials") != "" || len(hd.Values("Vary")) != 0 {
+		if hd := getFrom(h, "/public/v1/billing/catalog", origin).Header(); hd.Get("Access-Control-Allow-Origin") != "*" || hd.Get("Access-Control-Allow-Credentials") != "" || len(hd.Values("Vary")) != 0 {
 			t.Fatalf("origin %q: %v", origin, hd)
 		}
 	}
@@ -190,19 +172,22 @@ func TestCORSOriginsMatchWithoutCase(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	h := CORS([]string{"https://Pay.Example.net"}, "https://Console.Example.net/")(ok)
 	for origin, creds := range map[string]string{"https://console.example.net": "true", "https://pay.example.net": ""} {
-		r := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
-		r.Header.Set("Origin", origin)
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, r)
-		if rec.Header().Get("Access-Control-Allow-Origin") != origin || rec.Header().Get("Access-Control-Allow-Credentials") != creds {
+		if rec := getFrom(h, "/v1/me", origin); rec.Header().Get("Access-Control-Allow-Origin") != origin || rec.Header().Get("Access-Control-Allow-Credentials") != creds {
 			t.Fatalf("%s: %v", origin, rec.Header())
 		}
 	}
-	r := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
-	r.Header.Set("Origin", "https://console.example.net.evil.test")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, r)
-	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
+	if rec := getFrom(h, "/v1/me", "https://console.example.net.evil.test"); rec.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("another origin: %v", rec.Header())
 	}
+}
+
+// getFrom is a GET of path through h from origin ("": no Origin header).
+func getFrom(h http.Handler, path, origin string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	return rec
 }

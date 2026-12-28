@@ -2,7 +2,6 @@
 export type ConfigKey = 'apiUrl' | 'consoleUrl' | 'siteUrl' | 'checkoutUrl'
 export type ConfigValues = Partial<Record<ConfigKey, string>>
 export const CONFIG_FILE: 'owletly-config.json'
-export const CONFIG_KEYS: ConfigKey[]
 export const PAGE_API_META: 'owletly-api-origin'
 export function namesPageApi(html: string): boolean
 export function pageApiOf(html: string): string | undefined

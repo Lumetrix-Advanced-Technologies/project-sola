@@ -284,16 +284,11 @@ func overviewTxPortRows(t *testing.T, doc string) []txPortRow {
 		if !in || !strings.HasPrefix(l, "| `") {
 			continue
 		}
-		cells := strings.Split(strings.Trim(l, "|"), "|")
-		if len(cells) != 3 {
-			t.Errorf("kb/architecture/overview.md:%d: §10.3.1 row with %d cells, want 3 (port, provided by, called in the caller's transaction by)", i+1, len(cells))
+		ports, provided, callers, ok := portTableRow(t, i+1, l, "10.3.1", "port, provided by, called in the caller's transaction by")
+		if !ok {
 			continue
 		}
-		r := txPortRow{line: i + 1, provided: words(cells[1]), callers: words(withoutParens(cells[2]))}
-		for _, m := range portName.FindAllStringSubmatch(withoutParens(cells[0]), -1) {
-			r.ports = append(r.ports, m[1])
-		}
-		rows = append(rows, r)
+		rows = append(rows, txPortRow{line: i + 1, ports: ports, provided: provided, callers: callers})
 	}
 	return rows
 }

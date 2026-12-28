@@ -137,7 +137,7 @@ the demo user in again.
 ### 2.3 One site, four parts
 
 The apps are built with `--base /app/`, `/ops/` and `/pay/`; the console's and ops' routers take that base as their
-basename themselves, as every production build does (`src/app/basename.ts`, hosting-topology WEB-7, 2026-12-28), and
+basename themselves, as every production build does (`deploy/web/runtime.ts`, hosting-topology WEB-7, 2026-12-28), and
 each app creates its router after the demo layer has started the recorded API. Each app's service worker is served from
 its own path and controls only that path (the console's answers `/app/pos` navigations offline, its rules follow the
 base too); the site has none.

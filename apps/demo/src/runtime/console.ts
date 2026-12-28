@@ -1,7 +1,7 @@
 /**
  * The console's demo hook (apps/console/src/main.tsx, only when built with VITE_OWLETLY_DEMO=1): the recorded API and the
  * demo shop owner signed in with a fake token (no password anywhere). The router under /app/ is the app's own: it
- * follows the build's base path (apps/console/src/app/basename.ts, hosting-topology.md WEB-7), and the app creates it
+ * follows the build's base path (deploy/web/runtime.ts, hosting-topology.md WEB-7), and the app creates it
  * after this hook, once the recorded API answers.
  */
 import type { AuthStore } from '@owletly/sdk'

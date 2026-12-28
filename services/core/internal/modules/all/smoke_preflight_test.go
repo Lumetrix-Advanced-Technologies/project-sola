@@ -1,8 +1,6 @@
 package all
 
 import (
-	"context"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,12 +9,9 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/config"
-	"github.com/patihash/owletly/core/internal/platform/db"
-	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit/must"
 )
 
@@ -47,21 +42,12 @@ func TestSmokePreflightMatchesCoreCORS(t *testing.T) {
 		}
 	}
 
-	reg, err := module.NewRegistry(Modules()...)
-	must.NoErr(t, err)
-	pool, err := pgxpool.New(context.Background(), "postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=1")
-	must.NoErr(t, err)
-	t.Cleanup(pool.Close)
 	cfg := config.Default()
 	cfg.Env, cfg.DatabaseURL = config.EnvTest, "postgres://smoke"
 	// compose's defaults (deploy/prod/compose.yml): the console, the checkout and ops; credentials for the console only
 	cfg.CORSOrigins = []string{"https://app.owletly.com", "https://pay.owletly.com", "https://ops.owletly.com"}
 	cfg.CORSCredentialOrigins = []string{"https://app.owletly.com"}
-	log := slog.New(slog.DiscardHandler)
-	d, err := app.BuildDeps(app.DepsOptions{Config: cfg, DB: db.Wrap(pool, "owletly_app", log), Registry: reg, Log: log})
-	must.NoErr(t, err)
-	must.NoErr(t, app.InitModules(context.Background(), d))
-	h := app.NewHandler(d, nil)
+	h := app.NewHandler(offlineDeps(t, cfg), nil)
 
 	// the path is a real route for the method asked about, not only something CORS answers before routing
 	routed := false

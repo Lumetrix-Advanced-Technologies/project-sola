@@ -6,14 +6,14 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // EDGE-7: callback_base_url and console_url left at their development defaults come from the deployment on a
 // production server (the API's public origin; the console's origin + /apps), so a fresh install never registers
 // localhost redirect and webhook URLs; an operator's own value always wins, and development keeps the dev server.
 func TestPublicURLsFollowTheDeployment(t *testing.T) {
-	prod := config.Default()
-	prod.Env, prod.PublicBaseURL, prod.PublicAPIURL = config.EnvProd, "https://pay.owletly.com", "https://api.owletly.com"
+	prod := testkit.ProdURLs()
 	for _, tc := range []struct {
 		name                   string
 		cfg                    config.Config
@@ -52,19 +52,8 @@ func TestPublicURLsFollowTheDeployment(t *testing.T) {
 // console moved to OWLETLY_CONSOLE_URL, so health names it; the development default resolves to the new console and
 // never is stale, and nothing is without OWLETLY_CONSOLE_URL.
 func TestStaleConsoleURLs(t *testing.T) {
-	prod := config.Default()
-	prod.Env, prod.PublicBaseURL, prod.PublicAPIURL = config.EnvProd, "https://pay.owletly.com", "https://api.owletly.com"
-	s := &service{d: &module.Deps{Config: prod}}
-	old := Settings{ConsoleURL: "https://app.owletly.com/apps"}
-	if got := s.staleConsoleURLs(old); len(got) != 0 {
-		t.Fatalf("without OWLETLY_CONSOLE_URL: %v", got)
-	}
-	s.d.Config.ConsoleURL = "https://console.example.net"
-	if got := s.staleConsoleURLs(old); !slices.Equal(got, []string{"console_url"}) {
-		t.Fatalf("moved console: %v", got)
-	}
-	_, back := publicURLs(devCallbackBaseURL, devConsoleURL, s.d.Config)
-	if got := s.staleConsoleURLs(Settings{ConsoleURL: back}); len(got) != 0 || back != "https://console.example.net/apps" {
-		t.Fatalf("the default %q: %v", back, got)
-	}
+	s := &service{d: &module.Deps{Config: testkit.ProdURLs()}}
+	stale := func(u string) []string { return s.staleConsoleURLs(Settings{ConsoleURL: u}) }
+	resolved := func() string { _, back := publicURLs(devCallbackBaseURL, devConsoleURL, s.d.Config); return back }
+	testkit.StaleConsoleURLs(t, &s.d.Config, stale, "https://app.owletly.com/apps", "console_url", resolved, "https://console.example.net/apps")
 }

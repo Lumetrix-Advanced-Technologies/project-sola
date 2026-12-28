@@ -536,7 +536,7 @@ builds and serves the same four apps on the same names, and nothing in core chan
   `owletly.test` (four archives in 6 s), its console archive configured for another API and its host configs passing
   `deploy/web/validate.sh`; served by `caddy:2.11-alpine` with its `site.caddy`, the console loaded the runtime file,
   linked its legal page to `https://owletly.test`, showed the unreachable-API banner, and logged no CSP violation.
-- **WEB-7, partly done.** Both routers take `basenameOf(import.meta.env.BASE_URL)` (`src/app/basename.ts`: the base without
+- **WEB-7, partly done.** Both routers take `basenameOf(import.meta.env.BASE_URL)` (`deploy/web/runtime.ts`: the base without
   its trailing slash, none at the root or for a relative base) and are created in `main.tsx` by `createRouter()` after
   the demo hook, so the demo's recorded API answers before a route loads. The demo's `rebase()` and
   `apps/demo/src/runtime/router.ts` are gone; its hooks no longer take or return a router. The console's service worker
@@ -545,7 +545,7 @@ builds and serves the same four apps on the same names, and nothing in core chan
   `/app/pos` and denies the API paths under the base and at the root. The proposal named the denylist only; the
   allowlist had to follow too (a root-anchored `/pos` never matches under a base, so a till under a path would not start
   offline), while the root API paths are outside such a worker's scope anyway. The rendered host configs still assume a
-  host root (`try_files … /index.html`); web-hosting §3.3 says so. Tests: `basename.test.ts` (console, ops),
+  host root (`try_files … /index.html`); web-hosting §3.3 says so. Tests: `deploy/web/runtime.test.ts`,
   `precache.test.ts` (rules at the root, under four bases, literal matching). What keeps WEB-7 open: core's
   `OWLETLY_CONSOLE_URL` refuses a path (batch 2), so core's links into a console under a path (resets, invitations,
   approvals) cannot name the prefix, and the host configs are rendered for a host root only (see *Not done*).

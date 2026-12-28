@@ -24,7 +24,7 @@ export interface ShellChunk {
 export const POS_NAVIGATION = /^\/pos(?:\/|$)/
 
 /** The API's paths (owletly-core's mounts), which a navigation fallback must never answer with index.html. */
-export const API_PATHS = ['v1', 'public', 'hooks', 'mcp'] as const
+const API_PATHS = ['v1', 'public', 'hooks', 'mcp'] as const
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 /** The build's base path ('/', '/app/'), always with one leading and one trailing slash ('./' and '' are the root). */

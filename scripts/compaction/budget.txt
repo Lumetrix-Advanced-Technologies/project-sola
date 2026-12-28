@@ -2,7 +2,10 @@
 # (ci.yml, job compaction). Set at batch K6 (2026-12-26), lowered at R4 (2026-12-27, compaction.md §17) to the figures
 # round 2 left; an area that was already above its budget and inside the margin (go telephony-gateway tests, console
 # tests, ops tests, packages/ui and its tests, brain tests) keeps its budget. Lower a budget when code is deleted;
-# raising one is a reviewed change of this file, with the reason in the commit.
+# raising one is a reviewed change of this file, with the reason in the commit. Raised at the front-end/back-end
+# separation (ADR-0034, 2026-12-29) to the figures measured then: packages/sdk and its tests (the runtime API config,
+# runtime.ts, hosting-topology WEB-2/WEB-8, and the cross-origin reachability check, WEB-10) and packages/ui tests (the
+# WEB-10 notice).
 #
 # loc AREA... CODE    scc's Code column of the area as measure.sh prints it; it fails above CODE plus the margin
 # margin PERCENT      the room an area has above its budget before the check fails
@@ -21,12 +24,12 @@ loc ts apps/console 81672
 loc ts apps/console tests 17235
 loc ts apps/ops 26690
 loc ts apps/ops tests 6884
-loc ts packages/sdk 4727
-loc ts packages/sdk tests 3230
+loc ts packages/sdk 4909
+loc ts packages/sdk tests 3514
 loc ts apps/checkout 6302
 loc ts apps/checkout tests 2155
 loc ts packages/ui 6255
-loc ts packages/ui tests 2846
+loc ts packages/ui tests 2907
 loc ts apps/demo 4502
 loc ts apps/demo tests 1925
 loc ts apps/site 1568

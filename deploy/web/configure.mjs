@@ -38,7 +38,7 @@ import { pathToFileURL } from 'node:url'
 export const CONFIG_FILE = 'owletly-config.json'
 /** The `<meta name>` of index.html naming the page's API (packages/sdk/src/runtime.ts PAGE_API_META; configure.test.ts checks they agree). */
 export const PAGE_API_META = 'owletly-api-origin'
-export const CONFIG_KEYS = ['apiUrl', 'consoleUrl', 'siteUrl', 'checkoutUrl']
+const CONFIG_KEYS = ['apiUrl', 'consoleUrl', 'siteUrl', 'checkoutUrl']
 const FLAGS = { '--api-url': 'apiUrl', '--console-url': 'consoleUrl', '--site-url': 'siteUrl', '--checkout-url': 'checkoutUrl' }
 
 /**

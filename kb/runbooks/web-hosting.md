@@ -373,7 +373,7 @@ status-page line, its certificate check and its DNS record ([deploy §1.9](deplo
 Watch it where it is hosted.
 
 **Under a path.** A build with `--base /app/` (one CDN domain serving `/app/` and `/ops/`, a reverse proxy under a
-prefix) works: the console's and ops' routers take the base as their basename (`src/app/basename.ts`), the runtime file
+prefix) works: the console's and ops' routers take the base as their basename (`deploy/web/runtime.ts`), the runtime file
 is fetched under it, and the console's service worker answers `/app/pos` navigations and denies the API paths under the
 base and at the root (`src/pos/precache.ts` `navigationRules`); its runtime cache of hashed files follows `<base>assets/`
 (`isBuildAsset`), and the web manifest's URLs are relative to it. The rendered host configs still assume the root of a

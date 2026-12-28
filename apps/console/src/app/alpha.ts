@@ -11,7 +11,7 @@ export const ALPHA = (import.meta.env.VITE_OWLETLY_ALPHA ?? '1') !== '0'
 export const BUILD = import.meta.env.VITE_OWLETLY_BUILD || 'dev'
 
 /** The public site when this deployment names none: owletly.com, where the legal pages are published. */
-export const DEFAULT_SITE = 'https://owletly.com'
+const DEFAULT_SITE = 'https://owletly.com'
 
 /**
  * The public site next to this console, for its legal pages: the deployment's `siteUrl` (owletly-config.json, else the

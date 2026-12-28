@@ -31,7 +31,12 @@ const runtime = await loadRuntimeConfig({
   pageUrl: `${import.meta.env.BASE_URL}index.html`,
   storageKey: 'owletly.checkout.runtime-config',
 })
-if (runtime.configMismatch || runtime.stale) console.error(`owletly: ${RUNTIME_CONFIG_FILE} names another API than this page allows (${runtime.apiUrl || 'this origin'}): run deploy/web/configure.mjs on this site (kb/runbooks/web-hosting.md §3.3)`)
+if (runtime.configMismatch || runtime.stale) {
+  console.error(
+    `owletly: ${RUNTIME_CONFIG_FILE} names another API than this page allows (${runtime.apiUrl || 'this origin'}): ` +
+      'run deploy/web/configure.mjs on this site (kb/runbooks/web-hosting.md §3.3)',
+  )
+}
 
 /**
  * Public pages carry no credentials: every call is `auth: false` and the link token is the only secret.
