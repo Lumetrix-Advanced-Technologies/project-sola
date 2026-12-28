@@ -5,8 +5,10 @@
  *   import { OwletlyProvider, useOwletlyQuery } from '@owletly/sdk/react'
  *   import { ops } from '@owletly/sdk/modules/ops'
  */
-export { createClient, paginate, buildQuery, newIdempotencyKey, isCrossOrigin, bindingCredentials } from './client'
-export type { OwletlyClient, ClientOptions, RequestOptions, Query, QueryValue, PageParams } from './client'
+export { createClient, paginate, buildQuery, newIdempotencyKey, isCrossOrigin, bindingCredentials, checkApiReachable, API_UNREACHABLE_CROSS_ORIGIN } from './client'
+export type { OwletlyClient, ClientOptions, RequestOptions, Query, QueryValue, PageParams, ApiReachability } from './client'
+export { loadRuntimeConfig, pageApiOrigin, parseRuntimeConfig, runtimeUrl, PAGE_API_META, RUNTIME_CONFIG_FILE, RUNTIME_CONFIG_KEYS } from './runtime'
+export type { RuntimeConfig, LoadedRuntimeConfig, LoadRuntimeConfigOptions, RuntimeConfigSource } from './runtime'
 export { ProblemError, toProblem, describeError } from './problem'
 export type { Problem, FieldError } from './problem'
 export { createAuthStore, decodeJwt, hasRole } from './auth'

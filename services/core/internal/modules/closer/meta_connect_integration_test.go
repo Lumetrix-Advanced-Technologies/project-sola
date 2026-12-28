@@ -109,7 +109,7 @@ func TestMetaConnectFacebookSimulator(t *testing.T) {
 
 	st, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: contracts.MetaKindFacebook, ReturnURL: consoleReturn})
 	must.NoErr(t, err)
-	if st.Mode != "simulator" || st.AppID != channel.SimulatorAppID || !strings.HasPrefix(st.ConsentURL, closer.MetaConsentPath+"?state=") ||
+	if st.Mode != "simulator" || st.AppID != channel.SimulatorAppID || !strings.HasPrefix(st.ConsentURL, h.env.Deps.Config.APIBaseURL()+closer.MetaConsentPath+"?state=") || // EDGE-7: the API's origin, never a relative path on the console's
 		st.GraphVersion != channel.MetaGraphVersion || !st.ExpiresAt.After(h.env.Clock.Now()) {
 		t.Fatalf("start %+v", st)
 	}

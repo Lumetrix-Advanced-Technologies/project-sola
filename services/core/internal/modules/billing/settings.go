@@ -67,9 +67,9 @@ type Settings struct {
 	IssuerIntl Issuer `json:"issuer_intl" doc:"Invoice profile of the international rail (Stripe): public issuer line, the regime of Lumetrix's country, filing time zone. Issued by Lumetrix (setting issuer)."`
 	// PublicAPIBaseURL is owletly-core's public origin (pay links, provider return URLs, bKash callbacks); empty by
 	// default, derived from the deployment (settings, BUG-0464).
-	PublicAPIBaseURL string `json:"public_api_base_url" max:"300" pattern:"^(|https?://[^\\s?#]+)$" default:"" doc:"Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator only."`
+	PublicAPIBaseURL string `json:"public_api_base_url" max:"300" pattern:"^(|https?://[^\\s?#]+)$" default:"" doc:"Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, required in production; localhost in development). Operator only."`
 	// ConsoleBillingURL is the console's billing page (where payers land after paying).
-	ConsoleBillingURL string `json:"console_billing_url" max:"300" pattern:"^(|https?://[^\\s?#]+)$" default:"" doc:"Console billing page payers return to. Empty = <console>/billing, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development)."`
+	ConsoleBillingURL string `json:"console_billing_url" max:"300" pattern:"^(|https?://[^\\s?#]+)$" default:"" doc:"Console billing page payers return to. Empty = <console>/billing, the console being OWLETLY_CONSOLE_URL (else derived: app.<domain>; localhost:5173 in development)."`
 	// Credentials are the team's PLATFORM payment credentials (never a merchant's).
 	Credentials Credentials `json:"credentials" doc:"The team's PLATFORM payment credentials (write-only; masked in responses)."`
 	// Stripe is the team's Stripe account (Flow A international).
@@ -615,8 +615,8 @@ func (s *service) settings(ctx context.Context) (Settings, error) {
 // publicURLs resolves public_api_base_url and console_billing_url: an operator's value wins; unset, they come from the
 // deployment (BUG-0464: the localhost defaults put the pay links, provider return URLs and bKash callbacks of a
 // production deployment on a dev port). Pay and return links use owletly-core's public API origin (config APIBaseURL:
-// OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL in prod, localhost:<port> in dev and test); payers land on the
-// console's billing page (config ConsoleBaseURL).
+// OWLETLY_PUBLIC_API_URL, required in prod, localhost:<port> in dev and test); payers land on the console's billing
+// page (config ConsoleBaseURL: OWLETLY_CONSOLE_URL, else derived).
 func (s *service) publicURLs(apiBase, consoleBilling string) (string, string) {
 	apiBase = strings.TrimRight(strings.TrimSpace(apiBase), "/")
 	if apiBase == "" {
@@ -637,6 +637,17 @@ func (s *service) unreachableURLs(cfg Settings) []string {
 		if s.d.Config.UnreachableURL(u[1]) {
 			out = append(out, u[0])
 		}
+	}
+	return out
+}
+
+// staleConsoleURLs names console_billing_url when an operator's value names another origin than OWLETLY_CONSOLE_URL
+// (config StaleConsoleURL): set by hand before the console moved, it still sends payers to the old host. Health
+// reports it (kb/runbooks/deploy.md §1.7).
+func (s *service) staleConsoleURLs(cfg Settings) []string {
+	out := []string{}
+	if s.d.Config.StaleConsoleURL(cfg.ConsoleBillingURL) {
+		out = append(out, "console_billing_url")
 	}
 	return out
 }

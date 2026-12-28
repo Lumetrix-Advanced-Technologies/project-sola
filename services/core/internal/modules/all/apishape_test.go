@@ -97,16 +97,22 @@ func checkSnapshot(t *testing.T, file, got string) {
 	}
 }
 
-// apiShapeDeps initialises every module the way the server does (app.BuildDeps, app.InitModules) over a pool that
-// never connects: Init must not touch the database, so the snapshot needs none and runs in every `go test ./...`.
+// apiShapeDeps initialises every module the way the server does (offlineDeps): the snapshot needs no database and runs
+// in every `go test ./...`.
 func apiShapeDeps(t *testing.T) *module.Deps {
+	cfg := config.Default()
+	cfg.Env, cfg.DatabaseURL = config.EnvTest, "postgres://apishape"
+	return offlineDeps(t, cfg)
+}
+
+// offlineDeps initialises every module with cfg the way the server does (app.BuildDeps, app.InitModules) over a pool
+// that never connects: Init must not touch the database.
+func offlineDeps(t *testing.T, cfg config.Config) *module.Deps {
 	reg, err := module.NewRegistry(Modules()...)
 	must.NoErr(t, err)
 	pool, err := pgxpool.New(context.Background(), "postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=1")
 	must.NoErr(t, err)
 	t.Cleanup(pool.Close)
-	cfg := config.Default()
-	cfg.Env, cfg.DatabaseURL = config.EnvTest, "postgres://apishape"
 	log := slog.New(slog.DiscardHandler)
 	d, err := app.BuildDeps(app.DepsOptions{Config: cfg, DB: db.Wrap(pool, "owletly_app", log), Registry: reg, Log: log})
 	must.NoErr(t, err)

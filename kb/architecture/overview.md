@@ -236,7 +236,7 @@ flowchart BT
 |---|---|---|---|
 | identity | — | `httpx.Authenticator` (JWT / API-key principals); `Workspace` (tenant profile and country pack) | all (every request); payments, billing, checkout (`Workspace`) |
 | ops | identity | `httpx.ModuleChecker` (guard: maintenance → kill switch → tenant status → enablement); decorates the authenticator for maintenance mode | the router, every module's mutating port methods (`RefuseIfKilled`) |
-| books | identity | `Ledger`, `Invoicing` | no module calls them yet (consumers integrate through events); they are the stable interface when `books` is extracted (ADR-0002) |
+| books | identity | `Ledger`, `Invoicing` (and the later ports of §10.3) | connect (clearing accounts, payouts, settlements), crm (an erasure's unpaid-invoice blockers), pos (counter payments, the till's accounts); sales posts through events. connect and pos call them inside their own transaction (§10.3.1), so books cannot be extracted on its own (corrected 2026-12-28, hosting-topology MOD-11; ADR-0002's extraction path) |
 | stock | identity | `Catalog`, `Inventory` | sales, closer, live, play, pulse, try, checkout (`Catalog`); sales, closer, live (`Inventory`) |
 | crm | identity | `Contacts` | sales, closer, shield, play, live, books, pulse, try, checkout |
 | sales | stock, books, crm | `Orders` | checkout, shield, closer, live, pulse, crm, play, payments |
@@ -699,12 +699,45 @@ flowchart TB
 ```
 
 * Ops host (`ops.`) is additionally restricted at the edge (VPN / zero-trust proxy / IP allow-list).
+* **The API needs its own origin** (a host such as `api.<domain>`, never a path such as `https://example.com/api`):
+  `/v1`, `/public`, `/hooks`, `/ops/v1`, `/oauth`, `/.well-known` and `/mcp` are mounted at the root, the OAuth issuer
+  has no path, and connect's callback base cannot carry one. `OWLETLY_PUBLIC_API_URL` names it, is required in prod and
+  is refused with a path (hosting-topology EDGE-8, EDGE-13). The web apps live on any other host against that origin:
+  every link back into them comes from `OWLETLY_CONSOLE_URL`, `OWLETLY_OPS_URL` and `OWLETLY_PUBLIC_BASE_URL`, never from
+  a request's `Host` ([deploy §1.7](../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors)).
+* **Behind the load balancer** (hosting-topology EDGE-1, EDGE-5, EDGE-11; [deploy §1.8](../runbooks/deploy.md#18-behind-a-load-balancer-or-a-cdn-client-address-probes-and-draining)):
+  `OWLETLY_TRUSTED_PROXIES` lists the LB's addresses and `OWLETLY_CLIENT_IP_HEADER` its header (`X-Forwarded-For` is
+  read from the right, so a client cannot pick its own address for the per-IP limits, audit rows and the ops network
+  allow-list); `OWLETLY_ADMIN_ADDR` serves `/readyz` and `/metrics` on a port of their own, off the listener the LB
+  forwards to (which keeps `/healthz` for liveness); `OWLETLY_DRAIN_DELAY` answers `/readyz` 503 `draining` after
+  SIGTERM for at least the LB's health-check interval times its threshold before the listener closes (keep the pod's
+  termination grace period above it plus `OWLETLY_SHUTDOWN_TIMEOUT`).
 * Runtime DB role is non-superuser (ADR-0003); migrations run as a separate job with the owner role before rollout.
 * `OWLETLY_INTEGRATIONS_MODE=live` only in production; staging stays `simulator` unless explicitly overridden.
 * Region: the cloud region nearest Bangladesh that satisfies data-residency advice (confirm with counsel);
   backups encrypted, cross-region copy.
 * Zero-downtime deploys: forward-only, backward-compatible migrations (expand → migrate → contract across
   releases); api and worker roll independently.
+
+### 7.3 Hosting roles (ADR-0034)
+
+The founder decided on 2026-12-28 to host the front end and the back end apart
+([ADR-0034](../adr/0034-front-end-and-back-end-hosted-apart.md); [deploy §1.10](../runbooks/deploy.md#110-the-front-end-and-the-back-end-on-separate-servers-the-web-stack)).
+The roles, and what each must stay together with:
+
+| Role | Runs | Stays together with |
+|---|---|---|
+| **web stack** | an edge of its own serving the console, the checkout and the site (and ops when asked) as static builds, pointed at the API at deploy time (`deploy/web/stack`) | nothing: another server, a second compose project on the API's host, or (for the ungated apps) a static host or a CDN |
+| **admin edge** | the API server's Caddy: `api.`, `auth.`, `mon.`, `status.`, `mta-sts.`, `mail.`, `ops.` by default (`ops-api.` for an ops console on the web stack), the sign-in gate, monitoring | one machine: the gate's sessions and TOTP devices are local, Grafana trusts the gate's user only from that Caddy, the status page reads the local VictoriaMetrics (hosting-topology DEP-7) |
+| **api**, **worker** | `owletly-core --role=api` and `--role=worker` (one process, role `all`, in the alpha's simulator mode: DEP-3) | Postgres, Redis and NATS; all twenty modules in each process |
+| **data** | Postgres, Redis, NATS | the API server's private network today (DEP-1) |
+| **brain** | owletly-brain and the AI slot | core's network (DEP-10) |
+| **voice** | the voice gateway (`deploy/voice`) | can already run elsewhere |
+
+Ops is same-origin only (A-13; hosting-topology WEB-3, EDGE-4, DEP-5): whatever serves `ops.` forwards `/ops/v1`, `/v1`
+and `/public` to core (the admin edge) or to the gated `ops-api.<domain>` (the web stack) and runs the gate. The
+backend's modules stay **one process group on one database**: the ports of §10.3.1 share the caller's transaction.
+Module groups, per-module services and splitting the backend across hosts were left out by the founder on 2026-12-28.
 
 ## 8. Scaling notes
 
@@ -773,7 +806,7 @@ flowchart LR
 | Component | Start | Health | Notes |
 |---|---|---|---|
 | Postgres, Redis, NATS | `make up` (docker compose) | `make ps` | ports are non-default on purpose (contract §3); volumes survive `make down` |
-| owletly-core | `make migrate seed run` | `GET :8080/readyz` (postgres, nats and redis critical; brain non-critical), `/healthz`, `/metrics` | `OWLETLY_NATS_URL` empty → in-process event relay; `OWLETLY_REDIS_URL` empty → in-memory cache and limits |
+| owletly-core | `make migrate seed run` | `GET :8080/readyz` (postgres, nats and redis critical; brain non-critical; on `OWLETLY_ADMIN_ADDR` instead when set), `/healthz`, `/metrics` | `OWLETLY_NATS_URL` empty → in-process event relay; `OWLETLY_REDIS_URL` empty → in-memory cache and limits |
 | owletly-brain | `make brain-venv brain-run` | `GET :8090/healthz`, `GET /v1/info` | works with no network and no key: deterministic NLU, template replies and hash embeddings; Claude phrasing only with `ANTHROPIC_API_KEY` and a fact guardrail (ADR-0011) |
 | console, ops, checkout | `make web-install` then `make web-dev-console` / `web-dev-ops` / `web-dev-checkout` | the page | Vite proxies `/v1`, `/public`, `/hooks` (and `/ops`) to `:8080`; production builds with `make web-build` |
 
@@ -908,6 +941,38 @@ provided port has no row here, a row names a port no module provides, a row leav
 
 `Vouchers` was not in the original contract (it carries play's voucher quote and redeem calls) and `Risk` is consumed by sales
 at order confirmation. Mutating port methods of a killed provider return 503 `module_killed` (`RefuseIfKilled`, D-064).
+
+#### 10.3.1 Transaction-coupled ports (hosting-topology MOD-1; ADR-0034)
+
+These port calls pass a context that carries the **caller's own database transaction** (`db.WithTx`), so the provider's
+reads and writes join it (`db.InTenantTx` joins a transaction of the same tenant): an order, its stock reservation,
+its ledger posting and their outbox events commit or roll back together (ADR-0002). They are why the backend stays one
+process group ([ADR-0034](../adr/0034-front-end-and-back-end-hosted-apart.md)): none of them can become a network call
+without a saga, a hold or an outbox posting in its place, and their providers and callers must keep sharing one
+Postgres. Every other row of §10.3 is resolved per call and could, in principle, be served elsewhere; events already
+cross processes over NATS. Derived on 2026-12-28 by `TestOverviewListsEveryTransactionCoupledPort`
+(`services/core/internal/modules/all`), which scans the modules' code for a port method called with such a context
+(directly, through a variable it was assigned to, or one function deep into the module's own helpers, matched by name)
+and fails when a port, or a module calling it so, is missing here, or when a row names a port no module provides. The
+scan errs on the side of listing; a row may name a caller the scan cannot see.
+
+| Port | Provided by | Called inside the caller's transaction by |
+|---|---|---|
+| `Orders` | sales | checkout (the public submit: the order exists exactly when the link is marked used), connect (marketplace imports and their settlement), live (claims turned into orders), pos (every counter sale), shield (verification, dispatch and advance-fee results) |
+| `OrderDelivery` | sales | shield (the COD a delivered parcel collected) |
+| `OrderRedaction` | sales | connect (privacy erasure of a channel's orders) |
+| `OrderReturns` | sales | pos (a return at the counter) |
+| `Catalog` | stock | checkout, pos, sales (prices and products read in the order's transaction) |
+| `Inventory` | stock | checkout, live, pos, sales (reservations and their release) |
+| `Branches` | stock | pos (the register's branch and warehouse) |
+| `Ledger` | books | connect (clearing, payouts and settlements), pos (counter payments, the session variance) |
+| `Invoicing` | books | pos (the cash method's account) |
+| `PaymentRefunds` | books | pos (the till's refund of a counter return) |
+| `TaxRegimes` | books | sales (the workspace's regime defaults on an order) |
+| `Links` | checkout | live (the claim's checkout link), shield (the advance-fee link) |
+| `Vouchers` | play | sales (price and redeem at confirmation) |
+| `ChannelContactErasure` | crm | connect (privacy erasure of contacts that came only from a channel) |
+| `Workspace` | identity | pos, sales (the tenant's profile, read through the caller's transaction) |
 
 ### 10.4 Integrations: live adapters versus simulators
 

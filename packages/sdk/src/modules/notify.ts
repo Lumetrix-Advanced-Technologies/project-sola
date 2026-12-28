@@ -28,7 +28,7 @@
  * `screenshot_exists`, `screenshot_window_closed`; 429 `rate_limited` (`retry_after` seconds);
  * 503 `sms_paused`, `sms_failed`, `feedback_disabled`, `module_killed`.
  */
-import type { RequestOptions, OwletlyClient, PageParams } from '../client'
+import { API_UNREACHABLE_CROSS_ORIGIN, isCrossOrigin, type RequestOptions, type OwletlyClient, type PageParams } from '../client'
 import type { ID, Page, Timestamp } from '../types'
 import type { ClientError, FeedbackInput, FeedbackTeam, FeedbackUpdate, NotificationPreferences, PhoneVerificationStarted, PreferencesPatch } from '../generated/notify.generated'
 export type * from '../generated/notify.generated'
@@ -195,7 +195,13 @@ export function createErrorTrail(size = 10, now: () => Date = () => new Date()) 
           }
           return res
         } catch (err) {
-          if (!(err instanceof DOMException && err.name === 'AbortError')) push({ kind: 'api', method, route: pathOf(input), message: 'network error' })
+          if (!(err instanceof DOMException && err.name === 'AbortError')) {
+            // a cross-origin API failing while the browser is online: most likely CORS or the page's CSP, not the
+            // network (client.ts `unreachable`, hosting-topology.md WEB-10); the code says so in the report
+            const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+            const cross = isCrossOrigin(raw) && globalThis.navigator?.onLine !== false
+            push({ kind: 'api', method, route: pathOf(input), ...(cross ? { code: API_UNREACHABLE_CROSS_ORIGIN, message: 'cross-origin request failed (CORS or CSP?)' } : { message: 'network error' }) })
+          }
           throw err
         }
       },

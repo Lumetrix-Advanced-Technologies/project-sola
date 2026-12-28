@@ -294,9 +294,12 @@ func (m *Module) publicRoutes(r chi.Router) {
 	r.Get("/pay/{token}", httpx.H(m.publicPay))
 	r.Get("/return/{token}", httpx.H(m.publicReturn))
 	r.Get("/document/{token}", httpx.H(m.publicDocument)) // the e-mailed PDF link (mushak.go)
-	// the site's pricing page (read-only, rate limited per IP by the platform)
-	r.Get("/catalog", httpx.H(m.publicCatalog))
-	r.Get("/quote", httpx.H(m.publicQuote))
+	// the site's pricing page (read-only, rate limited per IP by the platform). The GETs are Cache-Control: public, so
+	// a simple GET (no preflight: the SDK sends only Accept) gets "Access-Control-Allow-Origin: *" from every origin and
+	// does not vary by Origin: one cached copy serves all (httpx.AnyOrigin, hosting-topology EDGE-9). A preflighted GET
+	// still needs an origin in OWLETLY_CORS_ORIGINS (there is no OPTIONS route). They read no cookie and no token.
+	r.With(httpx.AnyOrigin).Get("/catalog", httpx.H(m.publicCatalog))
+	r.With(httpx.AnyOrigin).Get("/quote", httpx.H(m.publicQuote))
 	r.Post("/quote", httpx.H(m.publicQuote))
 }
 

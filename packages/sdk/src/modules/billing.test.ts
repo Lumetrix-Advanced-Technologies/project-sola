@@ -173,6 +173,18 @@ describe('per-module billing (2026-12-07: B-10, NEW-7, P2-05, P2-09)', () => {
     expect((quote!.init.headers as Record<string, string>).Authorization).toBeUndefined()
   })
 
+  it('reads the public catalogue with a simple request (no preflight), which is what its "*" answer covers', async () => {
+    // owletly-core answers GET /public/v1/billing/catalog with "Access-Control-Allow-Origin: *" (httpx.AnyOrigin) but
+    // has no OPTIONS route for it: a header outside the Fetch safelist would make the browser preflight, and an origin
+    // not in OWLETLY_CORS_ORIGINS would then be refused (billing.md §3.11.6)
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.publicCatalog(c, { country: 'AU', currency: 'AUD' })
+    const [cat] = m.calls
+    expect(cat!.init.method ?? 'GET').toBe('GET')
+    expect(Object.keys(cat!.init.headers as Record<string, string>).map((k) => k.toLowerCase())).toEqual(['accept'])
+  })
+
   it('reads the modules of a subscription', () => {
     const items = [
       { code: 'base', status: 'active', unit_amount_minor: 149000, currency: 'BDT', source: 'checkout', added_at: '' },

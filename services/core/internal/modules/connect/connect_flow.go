@@ -288,6 +288,12 @@ func withQuery(raw string, kv ...string) string {
 // kind is "redirect" (the browser, bind = the value of its binding cookie, "" when absent) or "key_post"
 // (WooCommerce posting keys server-to-server). Consent binding: see consent.go.
 func (s *service) Callback(ctx context.Context, q url.Values, body []byte, kind, bind string) (string, error) {
+	return s.callback(ctx, q, body, kind, bind, nil)
+}
+
+// callback is Callback; seen, when set, is called with the state row once it is resolved (the HTTP handler takes the
+// binding cookie's attributes from its redirect URI, consent.go expireBindCookie).
+func (s *service) callback(ctx context.Context, q url.Values, body []byte, kind, bind string, seen func(stateRow)) (string, error) {
 	state := q.Get("state")
 	if state == "" && len(body) > 0 { // key-grant platforms POST {user_id: <state>, ...}
 		var b struct {
@@ -327,6 +333,9 @@ func (s *service) Callback(ctx context.Context, q url.Values, body []byte, kind,
 		var err error
 		if st, err = stateByHash(ctx, tx, hash); err != nil {
 			return err
+		}
+		if seen != nil {
+			seen(st)
 		}
 		if st.UsedAt != nil {
 			if kind == "redirect" && st.ConnectionID == nil && st.SealedPending != "" && st.ConfirmHash == "" {

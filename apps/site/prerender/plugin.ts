@@ -8,8 +8,9 @@
  *  - `vite` (dev): the same pages rendered per request (an edit to a legal draft shows on reload), the CSS straight
  *    from src/site.css; any other path answers the 404 page with status 404, as the production host does.
  *
- * The legal pages come from kb/legal/drafts (OWLETLY_LEGAL_DIR overrides it). The host name for canonical links and
- * the console link is OWLETLY_EDGE_DOMAIN (the one deploy/web reads for the host configs), owletly.com by default.
+ * The legal pages come from kb/legal/drafts (OWLETLY_LEGAL_DIR overrides it). The host name for canonical links is
+ * OWLETLY_EDGE_DOMAIN (the one deploy/web reads for the host configs), owletly.com by default; the Tester sign-in link
+ * is VITE_OWLETLY_CONSOLE_URL (the console's runtime key, hosting-topology.md WEB-8), https://app.<domain> by default.
  * The pricing page's catalogue is owletly-core's public catalogue, read once per build from OWLETLY_PRICING_API when
  * set (a local preview; a failure stops the build), otherwise the committed snapshot (src/pricing/catalog.ts), which is
  * what the release builds and what ops → Pricing compares with; its generated stylesheet is emitted next to the pages
@@ -17,16 +18,22 @@
  */
 import { resolve } from 'node:path'
 import type { Plugin } from 'vite'
+import { configUrl } from '../../../deploy/web/configure.mjs'
 import { loadPricing, readSnapshot, type PricingData } from '../src/pricing/catalog.js'
 import { pageFor, renderSite, type SiteOptions } from '../src/render.js'
 
 const SITE_PLUGIN = 'owletly-site'
 
 export function siteOptions(root: string, env: Record<string, string | undefined> = process.env): Omit<SiteOptions, 'stylesheets'> {
-  return {
+  const opts: Omit<SiteOptions, 'stylesheets'> = {
     legalDir: env.OWLETLY_LEGAL_DIR ? resolve(env.OWLETLY_LEGAL_DIR) : resolve(root, '../../kb/legal/drafts'),
     domain: env.OWLETLY_EDGE_DOMAIN || 'owletly.com',
   }
+  // the console's address is configuration, like the apps' runtime keys (hosting-topology.md WEB-8)
+  const consoleUrl = configUrl(env.VITE_OWLETLY_CONSOLE_URL ?? '')
+  if (consoleUrl === undefined) throw new Error(`VITE_OWLETLY_CONSOLE_URL must be empty or an absolute http(s) URL, got ${JSON.stringify(env.VITE_OWLETLY_CONSOLE_URL)}`)
+  if (consoleUrl) opts.consoleUrl = consoleUrl
+  return opts
 }
 
 /** Content type of a dev-server response by the file's extension (the pages, the generated stylesheet, security.txt). */
@@ -43,7 +50,7 @@ export function owletlySite(): Plugin {
     name: SITE_PLUGIN,
     enforce: 'post',
     configResolved(config) {
-      opts = siteOptions(config.root)
+      opts = siteOptions(config.root, { ...process.env, ...config.env })
     },
     async buildStart() {
       pricing = await loadPricing()

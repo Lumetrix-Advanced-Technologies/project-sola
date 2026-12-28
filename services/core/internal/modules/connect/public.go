@@ -53,8 +53,12 @@ func securityHeaders(w http.ResponseWriter) {
 func (m *Module) callback(w http.ResponseWriter, r *http.Request) {
 	securityHeaders(w)
 	q := r.URL.Query()
-	bind := takeBindCookie(w, r, q.Get("state")) // consent binding (consent.go)
-	next, err := m.svc.Callback(r.Context(), q, nil, "redirect", bind)
+	name, bind := takeBindCookie(r, q.Get("state")) // consent binding (consent.go)
+	redirectURI := ""
+	next, err := m.svc.callback(r.Context(), q, nil, "redirect", bind, func(st stateRow) { redirectURI = st.RedirectURI })
+	if name != "" { // single use: expired with the attributes Start set it with (EDGE-12)
+		expireBindCookie(w, r, name, redirectURI)
+	}
 	if err != nil {
 		httpx.Problem(w, r, err)
 		return

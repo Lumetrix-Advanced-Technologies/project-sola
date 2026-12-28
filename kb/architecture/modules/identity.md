@@ -185,6 +185,13 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 * **AI assistants** sign in with OAuth 2.1 (authorization code + PKCE S256, dynamic registration or a client metadata
   document, RFC 8707 resource = the MCP server, RFC 9207 `iss`, rotated refresh tokens, RFC 7009 revocation). The
   approval is a **grant**: an API-key row without a secret (`kind: "oauth"`), revoked in the console like a key.
+* **Where the links go (2026-12-28, hosting-topology WEB-4).** The consent redirect opens the oauth `consent_url`
+  setting, else the console's origin (config `ConsoleBaseURL`: `OWLETLY_CONSOLE_URL`, else `app.` of the checkout's
+  domain); the e-mailed verification, password reset, invitation and closure links use notify's `console_url`, else the
+  same origin. Before, the consent screen had its own guess (`pay.` → `app.`, else the first credential CORS origin);
+  without `OWLETLY_CONSOLE_URL` a production server still takes the first credential CORS origin before the `app.`
+  guess (config `ConsoleBaseURL`). With `OWLETLY_CONSOLE_URL` set, an `oauth.consent_url` on another origin (set by
+  hand before the console moved) degrades identity's health (`stale_console_urls`).
 * **Console (apps/console, 2026-12-08).** The consent screen is `/oauth/consent?request=…` (signed in, outside the
   console frame, `apps/console/src/pages/OAuthConsent.tsx`): who asks (a self-registered client is said to be
   unverified; a metadata-document client shows its domain), the workspace it will act in, where it returns (a return to

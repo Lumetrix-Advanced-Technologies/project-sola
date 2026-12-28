@@ -34,11 +34,11 @@ features to switch off), hosted SaaS (sovereignty, A-22). Total for monitoring o
 
 | Job | Target | Gives |
 |---|---|---|
-| `owletly-core` | `core-api:8080/metrics` | `http_requests_total{module,route,status}`, `http_request_duration_seconds`, module metrics (`payments_*`, `connect_*`, …), Go and process |
+| `owletly-core` | `core-api:8080/metrics`, or the admin listener when `OWLETLY_ADMIN_ADDR` is set (`core-api:9090`; [deploy](deploy.md) §1.8) | `http_requests_total{module,route,status}`, `http_request_duration_seconds`, module metrics (`payments_*`, `connect_*`, …), Go and process |
 | `postgres` | postgres-exporter | `pg_*` plus the worker's queue from the database: `owletly_outbox_pending`, `owletly_outbox_oldest_pending_seconds`, `owletly_outbox_retrying`, `owletly_jobs_count{status}`, `owletly_jobs_oldest_due_seconds`, `owletly_db_size_bytes`, and notify's outcomes `owletly_notify_messages{channel,status}` (failed, bounced, complained in the last hour; `stuck` = queued 15+ minutes past due), aggregate counts from the SECURITY DEFINER function `notify.delivery_outcomes` (`postgres-exporter/queries.yml`; `owletly_monitor` reads only non-personal columns and that function, `postgres/grants.sh`) |
 | `node`, `caddy`, `gate`, `monitoring` | node exporter, Caddy `:2020`, Authelia `:9959`, the monitoring components | host CPU, memory, disk, network; edge requests; sign-ins |
-| `probe-internal` | `core-api /readyz`, `brain /healthz`, `nats /healthz` | liveness of what has no metrics of its own (the brain, the worker's dependencies) |
-| `probe-public` | `https://{api,pay,app,ops,auth}.owletly.com`, `https://owletly.com` | TLS, certificate expiry, routing, the gate (302 for `app.`, `ops.`); straight at Caddy through its network aliases |
+| `probe-internal` | `core-api /readyz` (on the same port as the metrics), `brain /healthz`, `nats /healthz` | liveness of what has no metrics of its own (the brain, the worker's dependencies) |
+| `probe-public` | `https://{api,pay,app,ops,auth}.owletly.com`, `https://owletly.com` | TLS, certificate expiry, routing, the gate (302 for `app.`, `ops.`); straight at Caddy through its network aliases. A web app this edge does not serve (`OWLETLY_EDGE_<APP>=off`, [deploy §1.9](deploy.md#19-which-web-apps-the-edge-serves)) is left out, and so is not on the status page, unless `OWLETLY_PROBE_EXTERNAL_APPS=on`: then it is probed over the internet where it is hosted (the web stack, a CDN; its name resolves through public DNS on the monitoring network), with the same labels, alert and status-page line ([deploy §1.10](deploy.md#110-the-front-end-and-the-back-end-on-separate-servers-the-web-stack); hosting-topology DEP-8). An app set to `web` (the web stack on this host) is probed through this Caddy like one it serves |
 | `probe-slots` | the optional slots, each **only while it is in use** (review 2026-12-08): **mail** (`mail.<domain>` 465 and 993 with TLS and the certificate verified, 587 up to STARTTLS: on while `OWLETLY_SMTP_URL` is set), **sms** (`http://sms-gateway:8085/health`, through the WireGuard tunnel to the phone; any HTTP answer is up: on while `OWLETLY_SMS_ANDROID_URL` is set), **ai** (`http://llm:8080/health`, 200 once the model is loaded: on while `OWLETLY_AI_PROFILE` is set). `OWLETLY_MONITOR_MAIL`, `_SMS`, `_AI` in `.env` override (empty = off; the rehearsal turns mail off: its catcher is no mail server) | the slot answers; mail's certificate expiry |
 | pushed | the backup job | `owletly_backup_*`, `owletly_restore_test_*` ([backups](backups.md) §2) |
 
@@ -71,11 +71,14 @@ alone, and expire it at resolution ([on call §4](on-call.md#4-the-critical-esca
 #### PublicEndpointDown
 A public address does not answer through Caddy for 3 minutes (critical). `compose.sh ps`; `compose.sh logs --tail 100
 caddy`; certificate errors (DNS changed, port 80 blocked: ACME fails) or the upstream (`core-api`, `gate`). The watch
-VPS should agree; if only it alerts, look at the network or the provider.
+VPS should agree; if only it alerts, look at the network or the provider. An app set to `web` that answers 502: the web
+stack on this host is down (`compose.sh web ps`, `compose.sh web logs edge`). An app hosted elsewhere (probed with
+`OWLETLY_PROBE_EXTERNAL_APPS=on`): on its server `deploy/web/stack/web.sh ps` and `web.sh smoke`, or its CDN's status.
 
 #### InternalServiceDown
 core's `/readyz`, the brain or NATS fails for 2 minutes (critical). `/readyz` names the failing component
-(`compose.sh exec core-api wget -qO- http://127.0.0.1:8080/readyz`). Brain down: core falls back to its local heuristics;
+(`compose.sh exec core-api wget -qO- http://127.0.0.1:8080/readyz`, `:9090` with `OWLETLY_ADMIN_ADDR=:9090`; `draining`
+means the process is stopping, `OWLETLY_DRAIN_DELAY`). Brain down: core falls back to its local heuristics;
 restart `brain`. NATS down: the outbox keeps events (OutboxStuck follows); restart `nats`.
 
 #### CoreAPIDown

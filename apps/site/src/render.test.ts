@@ -107,10 +107,12 @@ describe('owletly.com pages', () => {
     expect(sec).toContain(`<link rel="canonical" href="https://owletly.com${SECURITY_PATH}">`)
     expect(sec).toContain(`href="mailto:${SECURITY_EMAIL}"`)
     expect(sec).toContain('<a href="/.well-known/security.txt">')
-    // the scope list is the Caddyfile's host blocks (`{$OWLETLY_DOMAIN} {`, `app.{$OWLETLY_DOMAIN} {`, …), read from
-    // the repo so that a block added or removed at the edge fails here until render.ts follows
+    // the scope list is the Caddyfile's host blocks (`{$OWLETLY_DOMAIN} {`, `app.{$OWLETLY_DOMAIN} {`, …, the four app
+    // hosts one tab deeper inside their optional snippets), read from the repo so that a block added or removed at the
+    // edge fails here until render.ts follows
     const caddyfile = readFileSync(new URL('../../../deploy/prod/caddy/Caddyfile', import.meta.url), 'utf8')
-    const caddyHosts = [...caddyfile.matchAll(/^((?:[a-z0-9-]+\.)?)\{\$OWLETLY_DOMAIN\} \{$/gm)].map((m) => `${m[1]}owletly.com`)
+    // an app host has one block per edge mode (served here, or proxied to the web stack), so each host counts once
+    const caddyHosts = [...new Set([...caddyfile.matchAll(/^\t?((?:[a-z0-9-]+\.)?)\{\$OWLETLY_DOMAIN\} \{$/gm)].map((m) => `${m[1]}owletly.com`))]
     expect(caddyHosts.length).toBeGreaterThanOrEqual(10)
     const listed = [...sec.matchAll(/<li><code>([a-z0-9.-]+)<\/code><\/li>/g)].map((m) => m[1])
     expect(listed.sort()).toEqual([...caddyHosts].sort())
@@ -199,6 +201,9 @@ describe('owletly.com pages', () => {
     expect(staging.get('index.html')).toContain('href="https://app.owletly.test/"')
     expect(staging.get('index.html')).toContain('<link rel="canonical" href="https://owletly.test/">')
     expect(page('404.html')).not.toContain('rel="canonical"')
+    // a configured console elsewhere (a CDN, its own domain; WEB-8)
+    const cdn = renderSite({ legalDir, stylesheets: [], domain: 'owletly.com', consoleUrl: 'https://console.example.net' })
+    expect(cdn.get('index.html')).toContain('<a class="nav-signin" href="https://console.example.net/">Tester sign-in</a>')
   })
 
   it('maps request paths to pages like a static host (directories, trailing slashes, a miss)', () => {

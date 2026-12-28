@@ -140,11 +140,11 @@ func TestClientIP(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	r.RemoteAddr = "203.0.113.9:5555"
 	r.Header.Set("X-Forwarded-For", "1.2.3.4")
-	if clientIP(r) != "203.0.113.9" {
+	if (ClientIPConfig{}).clientIP(r) != "203.0.113.9" {
 		t.Fatal("public peer must not be able to spoof X-Forwarded-For")
 	}
 	r.RemoteAddr = "10.0.0.2:5555"
-	if clientIP(r) != "1.2.3.4" {
+	if (ClientIPConfig{}).clientIP(r) != "1.2.3.4" {
 		t.Fatal("private proxy peer: X-Forwarded-For should be trusted")
 	}
 }

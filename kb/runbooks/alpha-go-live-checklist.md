@@ -156,11 +156,14 @@ Check the boxes against what it printed; by hand:
 - [ ] Check the runtime role (BUG-0015): `deploy/prod/compose.sh logs core-api | grep 'database role check passed'`
       shows `session_user owletly_app_login`, `current_user owletly_app`; `deploy/prod/compose.sh run --rm cli alpha status`
       prints the live gates (all "blocking" in the alpha — that is right).
-- [ ] Public addresses in module settings, once, in the ops console after §5.1 ([deploy §6.4](deploy.md#64-after-the-first-deploy-public-addresses-in-module-settings)):
-      connect `callback_base_url=https://api.owletly.com`, connect `console_url=https://app.owletly.com/apps`. Payments
+- [ ] Public addresses in module settings ([deploy §6.4](deploy.md#64-after-the-first-deploy-public-addresses-in-module-settings)):
+      nothing to set by hand since 2026-12-28 (EDGE-7). Connect (`callback_base_url`, `console_url`), payments
       (`return_base_url`, `connect_return_url`) and billing (`public_api_base_url`, `console_billing_url`) derive theirs
-      from `OWLETLY_PUBLIC_API_URL` and `OWLETLY_PUBLIC_BASE_URL` when left empty (BUG-0464); evidence: a workspace's
-      `GET /v1/payments/settings` shows `return_base_url` `https://api.owletly.com`.
+      from `OWLETLY_PUBLIC_API_URL` and `OWLETLY_CONSOLE_URL` when left at their defaults (BUG-0464); evidence: a
+      workspace's `GET /v1/payments/settings` shows `return_base_url` `https://api.owletly.com`, and the connect, payments
+      and billing health in ops lists no `unreachable_urls` and no `stale_console_urls`. Connect values set by hand by an
+      earlier version of this step are the same addresses and keep working; reset them to the default before the console
+      or the API ever moves ([deploy §1.7](deploy.md#17-public-origins-the-api-the-web-apps-and-cors)).
 
 ## 5. People: operators, testers, the demo shop
 
@@ -501,7 +504,7 @@ up` then `rehearse.sh graduate` runs steps 3-10 below and asserts step 10 (beta 
 10b. [ ] **AI-assistant sign-in** (NEW-27): `curl https://api.<domain>/.well-known/oauth-authorization-server` names
        `issuer` = `https://api.<domain>` (set `OWLETLY_PUBLIC_API_URL`), `code_challenge_methods_supported: ["S256"]`;
        `curl -i -X POST https://api.<domain>/mcp` answers 401 with `resource_metadata=`; identity setting
-       `oauth.consent_url` empty (derived `https://app.<domain>`) or set; connect Claude.ai once with a test workspace
+       `oauth.consent_url` empty (= `OWLETLY_CONSOLE_URL`, else derived `https://app.<domain>`) or set; connect Claude.ai once with a test workspace
        and revoke it from the console ([open-platform §4.4](../architecture/open-platform.md)).
 10c. [ ] **Assistant order confirmation amounts** set by the founders (connect `open_platform.mcp_confirm_above`,
        per currency; defaults Tk 10,000 / US$100 / A$150).

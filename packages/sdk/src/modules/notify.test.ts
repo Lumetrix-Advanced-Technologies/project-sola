@@ -139,6 +139,26 @@ describe('automatic feedback triage (D-1127)', () => {
     expect(trail.recent()).toEqual([])
   })
 
+  it('names a failed cross-origin call while online as api_unreachable_cross_origin (hosting-topology.md WEB-10)', async () => {
+    const trail = createErrorTrail()
+    const failing = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    }) as unknown as typeof fetch
+    await expect(trail.fetch(failing)('https://api.owletly.com/v1/identity/me')).rejects.toThrow('Failed to fetch')
+    await expect(trail.fetch(failing)('/v1/identity/me')).rejects.toThrow('Failed to fetch')
+    const spy = vi.spyOn(globalThis.navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      await expect(trail.fetch(failing)('https://api.owletly.com/v1/identity/me')).rejects.toThrow('Failed to fetch')
+    } finally {
+      spy.mockRestore()
+    }
+    const [cross, same, offline] = trail.recent()
+    expect(cross).toMatchObject({ kind: 'api', route: '/v1/identity/me', code: 'api_unreachable_cross_origin', message: 'cross-origin request failed (CORS or CSP?)' })
+    expect(same).toMatchObject({ message: 'network error' })
+    expect(same!.code).toBeUndefined()
+    expect(offline).toMatchObject({ message: 'network error' })
+  })
+
   it('keeps the 500 with its code, request id and the path without the query', async () => {
     const trail = createErrorTrail()
     const inner = vi.fn(async () => new Response(JSON.stringify({ code: 'internal' }), { status: 503, headers: { 'X-Request-ID': 'req-9' } }))

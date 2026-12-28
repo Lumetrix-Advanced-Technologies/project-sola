@@ -410,6 +410,16 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	} else {
 		details["open_platform"] = op
 	}
+	if cfg, err := s.settings(ctx, uuid.Nil); err == nil {
+		if local := s.unreachableURLs(cfg); len(local) > 0 { // OAuth redirects, webhooks and owners' returns lead nowhere (EDGE-7)
+			details["unreachable_urls"] = local
+			status = module.HealthDegraded
+		}
+		if stale := s.staleConsoleURLs(cfg); len(stale) > 0 { // a value set by hand before the console moved (deploy §1.7)
+			details["stale_console_urls"] = stale
+			status = module.HealthDegraded
+		}
+	}
 	return module.Health{Status: status, Details: details}
 }
 

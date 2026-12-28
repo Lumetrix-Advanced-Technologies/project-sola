@@ -11,6 +11,9 @@
 # backend network (OWLETLY_NETWORK): `deploy/prod/compose.sh ai up -d llm` runs it with the profile named by
 # OWLETLY_AI_PROFILE in the env file (deploy/ai/profiles/<profile>.env). The voice gateway (deploy/voice/compose.voice.yml,
 # beta A13) is one too: `deploy/prod/compose.sh voice build && deploy/prod/compose.sh voice up -d` (kb/runbooks/voice.md).
+# So is the web stack on this host (deploy/web/stack, its local layout; kb/runbooks/deploy.md §1.10, ADR-0034):
+# `deploy/prod/compose.sh web up -d` runs it with this env file as project <project>-web, serving the apps set to `web`
+# (OWLETLY_EDGE_<APP>=web), which this stack's Caddy then forwards to it over the network compose.web.yml adds.
 # The server profile (OWLETLY_SERVER_PROFILE in the env file: small, the default, or large; deploy/prod/profiles/) is read
 # BEFORE the env file: it sets the memory limits and Postgres settings, and any value in the env file wins over it.
 # OWLETLY_ENV_FILE picks another env file and OWLETLY_COMPOSE_PROJECT another project name (the rehearsal uses both,
@@ -61,6 +64,12 @@ if [ "${1:-}" = voice ]; then
   exec docker compose --project-name "${project}-voice" --env-file "$env_file" -f "$here/../voice/compose.voice.yml" "$@"
 fi
 
+if [ "${1:-}" = web ]; then
+  shift
+  export OWLETLY_WEB_ENV_FILE="$env_file" OWLETLY_WEB_LAYOUT=local OWLETLY_WEB_PROJECT="${project}-web" OWLETLY_WEB_NETWORK="${project}-web"
+  exec "$here/../web/stack/web.sh" "$@"
+fi
+
 server_profile="$(get OWLETLY_SERVER_PROFILE || true)"
 server_profile="${server_profile:-small}"
 [[ "$server_profile" =~ ^[a-z0-9-]+$ ]] && [ -f "$here/profiles/$server_profile.env" ] || {
@@ -84,6 +93,22 @@ fi
 
 # the gate needs its accounts file, with at least one (disabled placeholder) account, before it starts
 OWLETLY_GATE_USERS="$here/gate/accounts/users.yml" "$here/gate/user.sh" init
+
+# Caddy's names on the monitoring network (compose.yml): an app this edge does not serve (OWLETLY_EDGE_<APP>=off,
+# deploy.md §1.9) gives up its public name there, so the probes and core reach it where it is hosted, not a Caddy
+# with no site for it. Exported for every app (the shell wins over the env file, so .env cannot set these). An app
+# set to `web` keeps its name here: this Caddy still answers it, forwarding to the web stack on this host
+# (compose.web.yml joins their shared network; deploy.md §1.10).
+domain="$(get OWLETLY_DOMAIN || true)"
+web=0
+for app in SITE:"" CONSOLE:app. OPS:ops. CHECKOUT:pay.; do
+  name="${app%%:*}"
+  switch="$(get "OWLETLY_EDGE_$name" || true)"
+  if [ "$switch" = off ]; then alias="${name,,}.edge-off.invalid"; else alias="${app#*:}$domain"; fi
+  [ "$switch" = web ] && web=1
+  export "OWLETLY_CADDY_ALIAS_$name=$alias"
+done
+[ "$web" = 0 ] || files+=(-f "$here/compose.web.yml")
 
 export OWLETLY_COMPOSE_PROJECT="$project"
 exec docker compose --project-name "$project" --project-directory "$here" --env-file "$here/profiles/$server_profile.env" \

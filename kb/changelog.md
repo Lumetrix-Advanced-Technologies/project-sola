@@ -48,6 +48,31 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.8 The front end hosted apart from the back end — 2026-12-28
+
+The web apps can now be deployed and hosted apart from the API (the founder, 2026-12-28: "just make the front end and
+back end separate"): [ADR-0034](adr/0034-front-end-and-back-end-hosted-apart.md), the audit in
+[hosting-topology.md](architecture/hosting-topology.md). Five batches, each checked by an independent reviewer and
+committed with every suite green. Decisions D-2234 to D-2295.
+
+### Added
+* (web) Build once, host anywhere: each app reads its API origin from the page at deploy time (`deploy/web/configure.mjs`
+  rewrites the page, its CSP, `_headers`, the host configs and the console's service worker), so one build serves any
+  API; release archives and an atomic release switch.
+* (deploy) A web stack of its own (`deploy/web/stack`): on a server of its own or as a second compose project on the
+  API's host; the API stack's edge serves each app `on`, `off` or from the web stack; the console's gate works across
+  servers (`OWLETLY_GATE_REMOTE`); ops stays same-origin with the API behind the gate by default and can be served by
+  the web stack through a gated `ops-api.<domain>`.
+* (core) `OWLETLY_CONSOLE_URL`, `OWLETLY_OPS_URL` and a required `OWLETLY_PUBLIC_API_URL` build every link; trusted
+  proxies and the client-IP header (`OWLETLY_TRUSTED_PROXIES`, `OWLETLY_CLIENT_IP_HEADER`); an admin listener for
+  health and metrics; a drain on shutdown for a load balancer.
+
+### Fixed
+* (live) Live-selling streams reconnect across origins (the CORS preflight allows `Last-Event-ID`).
+* (edge) Rate limits key on the client's address behind a proxy, never on a spoofable header (BUG-1233).
+
+Backend modules stay one process group: module groups and per-module services were left out by the founder.
+
 ## v0.8.0-beta.7 Compaction, round 2 — 2026-12-27
 
 The second round of the code reduction (D-1695, [compaction.md](architecture/compaction.md) §12 to §17), one batch at

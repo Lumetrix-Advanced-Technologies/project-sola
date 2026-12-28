@@ -579,7 +579,13 @@ off only the owner's free-module switch is applied (owlEDU on or off). An unpaid
 
 `GET /public/v1/billing/catalog?country=&currency=` and `GET|POST /public/v1/billing/quote` (`modules`, `switch_off`,
 `country`, `currency`, `interval`, `consumer`): no credentials, rate limited per IP and kill-switched by the platform,
-`Cache-Control: public, max-age=300`. The country picks the rail and billing currency (country lock: Bangladesh is
+`Cache-Control: public, max-age=300`. The two GETs answer a simple request (no preflight) with
+`Access-Control-Allow-Origin: *` (no credentials) from every origin, also when `OWLETLY_CORS_ORIGINS` is empty, and do
+not vary by `Origin` (`httpx.AnyOrigin`, 2026-12-28, hosting-topology EDGE-9), so a CDN or shared cache in front of the
+API keeps one copy for every caller. There is no OPTIONS route: a GET that needs a preflight (a header outside the Fetch
+safelist, such as `X-Request-ID`) works only from an origin in `OWLETLY_CORS_ORIGINS`, so a browser caller sends
+`Accept` only, as the SDK's `billing.publicCatalog` does (pinned by `billing.test.ts`). The POST quote keeps the
+platform's CORS list. The country picks the rail and billing currency (country lock: Bangladesh is
 quoted in BDT only, 422 `currency_not_offered` otherwise; AU in AUD; elsewhere USD); the tax assumes a business customer
 unless `consumer=true` (a held consumer abroad is flagged `tax.held`). Both carry `status: proposal` until the founders
 approve the prices.
@@ -1290,9 +1296,10 @@ abn, address_lines[], email}: the one legal seller and invoice issuer, ADR-0028 
 `bd_collection_agent` ({legal_name, bin, address}: optional, empty by default; one legal line on Bangladesh invoices when set),
 `issuer_bd` / `issuer_intl` ({name, address, tax_id, timezone}; `entity` deprecated and derived from `issuer.legal_name`),
 `public_api_base_url` and `console_billing_url` (operator only;
-empty since 2026-12-12, BUG-0464: owletly-core's public API origin `OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`,
-and `app.<domain>/billing` of `OWLETLY_PUBLIC_BASE_URL`; localhost in development; an operator's value wins, and one
-left on localhost on a production deployment degrades health: `unreachable_urls`),
+empty since 2026-12-12, BUG-0464: owletly-core's public API origin `OWLETLY_PUBLIC_API_URL` (required in production since
+2026-12-28), and the console's `/billing` (`OWLETLY_CONSOLE_URL`, else derived: `app.<domain>` of `OWLETLY_PUBLIC_BASE_URL`); localhost in
+development; an operator's value wins, and one left on localhost on a production deployment degrades health:
+`unreachable_urls`; a `console_billing_url` on another origin than `OWLETLY_CONSOLE_URL` does too, `stale_console_urls`),
 `credentials.bkash.{app_key, app_secret, username, password}` (writeOnly, masked by ops) and `.base_url`,
 `stripe.{secret_key, webhook_secret}` (writeOnly) and `stripe.{api_version, base_url}`, `mode` (test | live).
 0.2: `issuer_*.{country, registration_id, tax_registered, account_label, fiscal_year_start_month}` (`issuer_bd.country` is
@@ -1763,7 +1770,8 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   `TestWalletsMissingCredentials`).
 * 2026-12-12 — BUG-0464: `public_api_base_url` and `console_billing_url` default to "" and resolve from the deployment
   (config `APIBaseURL`: `OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`; config `ConsoleBaseURL`: `app.<domain>`
-  of `OWLETLY_PUBLIC_BASE_URL`; localhost in development) instead of localhost dev ports, which a production deployment's
+  of `OWLETLY_PUBLIC_BASE_URL`; localhost in development; since 2026-12-28 `OWLETLY_PUBLIC_API_URL` is required in
+  production and the console is `OWLETLY_CONSOLE_URL`) instead of localhost dev ports, which a production deployment's
   pay links, provider return URLs and bKash callbacks used (`TestPublicURLsFromTheDeployment`); an operator's localhost
   value on a production deployment degrades health (`unreachable_urls`, config `UnreachableURL`). BUG-0475: migration
   `0074_tenant_fk` gives the 14 tenant tables their foreign key to `platform.tenants` (`TestTenantTablesReferenceTenants`).
