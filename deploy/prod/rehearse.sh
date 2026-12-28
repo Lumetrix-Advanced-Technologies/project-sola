@@ -18,6 +18,15 @@
 #   deploy/prod/rehearse.sh gameday  the on-call game day (monitoring/gameday.sh, on-call.md §6): an acknowledged
 #                                    critical alert that escalates to nobody, an unacknowledged one that reaches the
 #                                    backup and the sponsor, the status page, recovery — timings in gameday.txt
+#   deploy/prod/rehearse.sh split [on|off]
+#                                    the front end and the back end apart on this one host (ADR-0034, deploy.md §1.10):
+#                                    the site, the console and the checkout set to `web`, so this rehearsal's Caddy keeps
+#                                    their names, the gate and the API routes and forwards the rest to the web stack
+#                                    (deploy/web/stack, its local layout: a second compose project, owletly-rehearsal-web,
+#                                    the same owletly-web image, its apps pointed at the API by configure.mjs); then the
+#                                    smoke test through Caddy. `split off` puts them back on this edge and removes the
+#                                    web stack. The web stack on ANOTHER server is the same files with its remote layout
+#                                    (deploy/web/stack/web.sh deploy <tag>; deploy.md §1.10 lists the steps)
 #   deploy/prod/rehearse.sh down     stop and delete everything the rehearsal made (containers, volumes, files)
 #   deploy/prod/rehearse.sh all      up, check, walk, e2e, down
 #   deploy/prod/rehearse.sh staging up|lab|status|cli …|down|destroy
@@ -131,7 +140,8 @@ check() {
 
   log "core: role check and readiness"
   "$compose" logs core-api 2>/dev/null | grep -o '"msg":"database role check passed"[^}]*' | head -n 1 | tee -a "$report"
-  "$compose" exec -T core-api wget -qO- http://127.0.0.1:8080/readyz | tee -a "$report"; echo
+  # shellcheck disable=SC2016 # expanded in the container: /readyz is on the admin listener when OWLETLY_ADMIN_ADDR is set
+  "$compose" exec -T core-api sh -c 'wget -qO- "http://127.0.0.1${OWLETLY_ADMIN_ADDR:-:8080}/readyz"' | tee -a "$report"; echo
   "$compose" run --rm -T cli outbox status | tail -n 5 | tee -a "$report"
 
   log "backup now, then the restore test in a throwaway container"
@@ -417,9 +427,37 @@ finish_graduate() {
   [ "$grad_failed" = 0 ] || exit 1
 }
 
+split() { # on | off: the web stack on this host as its own compose project (deploy.md §1.10)
+  [ -f "$OWLETLY_ENV_FILE" ] || { echo "rehearse.sh split: run rehearse.sh up first" >&2; exit 2; }
+  local a
+  case "${1:-on}" in
+    on)
+      log "split: the site, the console and the checkout served by the web stack (owletly-rehearsal-web) behind this Caddy"
+      for a in SITE CONSOLE CHECKOUT; do set_kv "OWLETLY_EDGE_$a" web; done
+      # Caddy joins the shared network (compose.web.yml) and renders the three hosts in their web form
+      "$compose" up -d --no-build --no-deps caddy
+      "$compose" web up -d --no-build
+      log "smoke test through Caddy, the apps from the web stack"
+      "$here/smoke.sh" | tee -a "$report"
+      ;;
+    off)
+      log "split off: every app back on this edge, the web stack removed"
+      "$compose" web down -v --remove-orphans || true
+      for a in SITE CONSOLE CHECKOUT OPS; do set_kv "OWLETLY_EDGE_$a" on; done
+      "$compose" up -d --no-build --no-deps caddy
+      docker network rm "$OWLETLY_COMPOSE_PROJECT-web" >/dev/null 2>&1 || true
+      ;;
+    *) echo "rehearse.sh split on|off" >&2; exit 2 ;;
+  esac
+}
+
 down() {
   log "removing the rehearsal (containers, volumes, images' containers, files)"
+  # the web stack of `split` first: its edge sits on this stack's shared network
+  [ -f "$OWLETLY_ENV_FILE" ] && "$compose" web down -v --remove-orphans >/dev/null 2>&1 || true
   [ -f "$OWLETLY_ENV_FILE" ] && "$compose" --profile tools --profile mail --profile sms down -v --remove-orphans || true
+  # the shared network compose.web.yml made, left once no app is set to web any more
+  docker network rm "$OWLETLY_COMPOSE_PROJECT-web" >/dev/null 2>&1 || true
   for a in "${gate_accounts[@]}"; do OWLETLY_GATE_USERS="$gate_users" "$here/gate/user.sh" remove "$a" >/dev/null 2>&1 || true; done
   if [ -f "$dir/users.yml.server" ]; then mv "$dir/users.yml.server" "$gate_users"; fi
   # root-owned files the backup container wrote
@@ -435,6 +473,7 @@ case "${1:-}" in
   graduate) graduate ;;
   gameday) exec "$here/monitoring/gameday.sh" ;;
   down) down ;;
+  split) split "${2:-on}" ;;
   all) up; check; walk; e2e; down ;;
   staging)
     # the workstation flavour of deploy/prod/staging.sh: the production compose in LIVE mode (the database is born in
@@ -445,5 +484,5 @@ case "${1:-}" in
     export OWLETLY_STAGING_ORIGIN_PORT="${OWLETLY_STAGING_ORIGIN_PORT:-:28443}"
     export OWLETLY_STAGING_IMAGES="${OWLETLY_STAGING_IMAGES:-local}"
     exec "$here/staging.sh" "$@" ;;
-  *) sed -n '2,32p' "$0"; exit 2 ;;
+  *) sed -n '2,40p' "$0"; exit 2 ;;
 esac

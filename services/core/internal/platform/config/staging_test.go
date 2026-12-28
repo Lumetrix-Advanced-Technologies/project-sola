@@ -19,7 +19,7 @@ func TestStagingSet(t *testing.T) {
 	}{
 		{"the staging VPS", staging, true},
 		{"the workstation staging set", workstation, true},
-		{"a staging label at the top", with(prodEnv(), "OWLETLY_PUBLIC_BASE_URL", "https://staging.example.org"), true},
+		{"a staging label at the top", with(prodEnv(), "OWLETLY_PUBLIC_BASE_URL", "https://staging.example.org", "OWLETLY_PUBLIC_API_URL", "https://api.staging.example.org"), true},
 		{"live production", prodEnv(), false},
 		{"the alpha on owletly.com", with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1"), false},
 		{"the simulator rehearsal on owletly.test", with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1", "OWLETLY_PUBLIC_BASE_URL", "https://pay.owletly.test"), false},

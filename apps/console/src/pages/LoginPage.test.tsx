@@ -142,11 +142,14 @@ describe('two-step login and the one-time password', () => {
 })
 
 describe('the public site next to the console', () => {
-  it('is the apex of app.<domain>, else owletly.com', () => {
-    expect(siteOrigin('app.owletly.com')).toBe('https://owletly.com')
-    expect(siteOrigin('app.owletly.test')).toBe('https://owletly.test')
-    expect(siteOrigin('localhost')).toBe('https://owletly.com')
-    expect(testerAgreementUrl('app.owletly.com')).toBe('https://owletly.com/legal/alpha-tester-agreement/')
+  it('is the configured site URL, else owletly.com; never guessed from the host name (hosting-topology.md WEB-8)', () => {
+    expect(siteOrigin('https://owletly.test:18443')).toBe('https://owletly.test:18443')
+    expect(siteOrigin('https://example.com/')).toBe('https://example.com')
+    expect(siteOrigin('')).toBe('https://owletly.com')
+    // the test build names no site (VITE_OWLETLY_SITE_URL unset, no owletly-config.json in tests)
+    expect(siteOrigin()).toBe('https://owletly.com')
+    expect(testerAgreementUrl('https://example.com')).toBe('https://example.com/legal/alpha-tester-agreement/')
+    expect(testerAgreementUrl()).toBe('https://owletly.com/legal/alpha-tester-agreement/')
   })
 })
 

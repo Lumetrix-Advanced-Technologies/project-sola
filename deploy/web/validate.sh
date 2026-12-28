@@ -11,6 +11,10 @@
 #   deploy/web/validate.sh              # the reference configs, deploy/web/hosts/<app>/
 #   deploy/web/validate.sh /tmp/edge    # what OWLETLY_EDGE_OUT=/tmp/edge wrote for a build (/tmp/edge/<app>/)
 #
+# With the four apps' site.caddy in the directory it also validates the web stack's edge (deploy/web/stack/Caddyfile,
+# ADR-0034) with those bodies imported, as the remote layout (a server of its own: https, the console and ops behind the
+# API server's gate, ops' API forwarded) and as the local one (behind the API's edge on one host: plain http on :8080).
+#
 # Needs docker and openssl. The images default to the ones below; OWLETLY_NGINX_IMAGE, OWLETLY_CADDY_IMAGE and
 # OWLETLY_ENVOY_IMAGE override them (docker pulls a missing one). Containers run with --network none and read-only
 # mounts and serve nothing. OWLETLY_VALIDATE_VERBOSE=1 prints every tool's full output. Exits 1 if any check fails.
@@ -47,7 +51,7 @@ check() {
   shift
   checked=$((checked + 1))
   out="$("$@" 2>&1)" || status=$?
-  if [ "$status" -eq 0 ] && printf '%s\n' "$out" | grep -qE "$WARNING"; then status=warning; fi
+  if [ "$status" -eq 0 ] && grep -qE "$WARNING" <<<"$out"; then status=warning; fi
   if [ "$status" = 0 ]; then
     printf 'ok    %s\n' "$label"
     if [ -n "${OWLETLY_VALIDATE_VERBOSE:-}" ]; then printf '%s\n' "$out" | sed 's/^/      /'; else printf '%s\n' "$out" | { grep -v '^\s*$' || true; } | tail -n 1 | sed 's/^/      /'; fi
@@ -128,6 +132,34 @@ for app_dir in "$dir"/*/; do
   if [ -f "$app_dir/Caddyfile" ]; then caddy_validate "$app" "$app_dir/Caddyfile"; fi
   if [ -f "$app_dir/envoy.yaml" ]; then envoy_validate "$app" "$app_dir/envoy.yaml"; fi
 done
+
+# the web stack's edge with these app bodies, in both layouts (the variables web.sh derives)
+stack="$here/stack/Caddyfile"
+if [ -f "$stack" ] && [ -f "$dir/site/site.caddy" ] && [ -f "$dir/console/site.caddy" ] && [ -f "$dir/ops/site.caddy" ] && [ -f "$dir/checkout/site.caddy" ]; then
+  # a release's host configs as activate.mjs leaves them: each app's site.caddy and the root.caddy that pins its files
+  for app in site console ops checkout; do
+    mkdir -p "$work/release/$app"
+    cp "$dir/$app/site.caddy" "$work/release/$app/"
+    printf '\troot * /srv/owletly/releases/validate/srv/%s\n' "$app" >"$work/release/$app/root.caddy"
+  done
+  chmod -R a+rX "$work/release"
+  stack_validate() { # label VAR=value...
+    local label="$1" kv envs=(); shift
+    for kv in "$@"; do envs+=(-e "$kv"); done
+    check "web stack/Caddyfile ($label): caddy validate ($CADDY_IMAGE)" \
+      docker run --rm --network none -e OWLETLY_DOMAIN=owletly.com "${envs[@]}" -v "$stack:/etc/caddy/Caddyfile:ro" \
+      -v "$work/release:/srv/owletly/current/hosts:ro" "$CADDY_IMAGE" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  }
+  stack_validate "remote: every app, the gate, ops forwarded" OWLETLY_WEB_SITE=on OWLETLY_WEB_CONSOLE=on OWLETLY_WEB_CHECKOUT=on \
+    OWLETLY_WEB_OPS_MODE=remote OWLETLY_WEB_CONSOLE_GATE=remote OWLETLY_WEB_GATE_URL=https://auth.owletly.com \
+    OWLETLY_WEB_OPS_API_UPSTREAM=https://ops-api.owletly.com
+  stack_validate "local: behind the API's edge on one host" OWLETLY_WEB_SITE=on OWLETLY_WEB_CONSOLE=on OWLETLY_WEB_CHECKOUT=on \
+    OWLETLY_WEB_OPS_MODE=static OWLETLY_WEB_CONSOLE_GATE=off OWLETLY_WEB_SCHEME=http:// OWLETLY_WEB_PORT=:8080 \
+    'OWLETLY_WEB_GLOBAL=auto_https off' OWLETLY_WEB_TRUSTED_PROXIES=private_ranges
+  check "web stack/Caddyfile: caddy fmt leaves it unchanged" \
+    sh -c 'docker run --rm --network none -v "$1:/etc/caddy/Caddyfile:ro" "$2" caddy fmt /etc/caddy/Caddyfile | diff -u "$1" - && echo "formatted as caddy fmt writes it"' \
+    _ "$stack" "$CADDY_IMAGE"
+fi
 
 [ "$checked" -gt 0 ] || die "no nginx.conf, Caddyfile or envoy.yaml under $dir/<app>/"
 if [ "$failed" -ne 0 ]; then

@@ -61,6 +61,16 @@ to its own database, (3) switching its subscriptions to NATS durable consumers (
 transport — ADR-0005). The trigger for extraction is a measured need (independent scaling, release
 cadence or blast-radius isolation), recorded in a new ADR.
 
+> **Update 2026-12-28** (hosting-topology audit MOD-1, MOD-11, MOD-14; [ADR-0034](0034-front-end-and-back-end-hosted-apart.md)).
+> As built, the path above holds only for a module outside the transaction cluster. Fifteen ports are called inside the
+> caller's own transaction (`db.WithTx`; [overview §10.3.1](../architecture/overview.md#1031-transaction-coupled-ports-hosting-topology-mod-1-adr-0034),
+> kept current by a test): `Orders`, `Inventory`, `Catalog`, `Ledger`, `Links`, `Vouchers` and others tie sales, stock,
+> books, checkout, play, pos, live, shield and connect to one database transaction. An HTTP or gRPC adapter for one of
+> them would lose that atomicity: step (1) also needs a saga, a hold or an outbox posting in its place. Step (2) is not
+> possible either: every schema has foreign keys to `platform.tenants`, and the outbox and job tables are shared. Books
+> in particular is called in-transaction by connect and pos. ADR-0034 keeps the backend one process group for now; the
+> front end is what is hosted apart.
+
 ### Consequences
 
 * Good, because an order, its stock reservation, its ledger posting request and its outbox event can

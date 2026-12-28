@@ -520,6 +520,26 @@ func TestConfigFromEnv(t *testing.T) {
 	if e := g.endpoint("+8801711000111"); e != "PJSIP/+8801711000111@trunk" {
 		t.Fatalf("e164 dial string %s", e)
 	}
+	// OWLETLY_VOICE_CALLBACK_HOSTS takes hosts and origins (compose passes owletly-core's OWLETLY_PUBLIC_API_URL)
+	env["OWLETLY_VOICE_CALLBACK_HOSTS"] = "api.owletly.com, https://core.example.net/, http://hooks.example.org:8443"
+	c, err = FromEnv(lookup)
+	if err != nil || !reflect.DeepEqual(c.CallbackHosts, []string{"api.owletly.com", "core.example.net", "hooks.example.org:8443"}) {
+		t.Fatalf("callback hosts %q %v", c.CallbackHosts, err)
+	}
+	g.cfg = c
+	for raw, ok := range map[string]bool{"https://core.example.net/hooks/shield/telephony": true, "https://api.owletly.com/hooks/x": true,
+		"http://hooks.example.org:8443/hooks": true, "https://hooks.example.org/hooks": false, "https://evil.example.net/hooks": false} {
+		if err := g.checkCallback(raw); (err == nil) != ok {
+			t.Errorf("checkCallback(%q) = %v", raw, err)
+		}
+	}
+	for _, bad := range []string{"https://core.example.net/api", "ftp://core.example.net", "https://u@core.example.net", "https://"} {
+		env["OWLETLY_VOICE_CALLBACK_HOSTS"] = bad
+		if _, err := FromEnv(lookup); err == nil || !strings.Contains(err.Error(), "OWLETLY_VOICE_CALLBACK_HOSTS") {
+			t.Errorf("OWLETLY_VOICE_CALLBACK_HOSTS=%q accepted: %v", bad, err)
+		}
+	}
+	delete(env, "OWLETLY_VOICE_CALLBACK_HOSTS")
 	for k, v := range map[string]string{"OWLETLY_VOICE_GATEWAY_API_KEY": "short", "OWLETLY_VOICE_ARI_PASSWORD": "", "OWLETLY_VOICE_MEDIA_DIR": "media", "OWLETLY_VOICE_QUIET_HOURS": "late",
 		"OWLETLY_VOICE_MAX_DURATION_SECONDS": "5", "OWLETLY_VOICE_ALLOWED_PREFIXES": "", "OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET": testKey,
 		"OWLETLY_VOICE_TTS_VOICE": "a voice; rm -rf"} {

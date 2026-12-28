@@ -40,7 +40,6 @@ import { Fact, ToneBadge, useModule, type ConnectCtx, SrOnlyHeader } from './sha
 import { WorkspaceMeta } from './WorkspaceMeta'
 
 const META_FLAGS = ['closer.meta_connect', 'closer.capi', 'connect.meta_catalog.enabled']
-const API = import.meta.env.VITE_OWLETLY_API_URL ?? ''
 
 /**
  * Meta, per workspace: the Facebook Pages, Instagram accounts and WhatsApp numbers connected to the inbox (closer), those
@@ -392,6 +391,8 @@ const DELETION_FILTERS = [
  * erased, the Meta catalog connections it flagged, and the erasure jobs that ran out of attempts.
  */
 function DataDeletions() {
+  // the public status page is on the API's origin: the client's base, i.e. the runtime apiUrl (hosting-topology.md WEB-2)
+  const api = useOwletlyClient().baseUrl
   const { byId } = useTenantLookup()
   const [status, setStatus] = useState<string | null>(null)
   const [choice, setChoice] = useState<ReviewChoice | null>(null)
@@ -414,7 +415,7 @@ function DataDeletions() {
       id: 'code',
       header: 'Confirmation code',
       cell: (r) => (
-        <a href={`${API}${dataDeletionStatusPath(r.confirmation_code)}`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 font-mono text-xs text-fg underline-offset-2 hover:underline">
+        <a href={`${api}${dataDeletionStatusPath(r.confirmation_code)}`} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 font-mono text-xs text-fg underline-offset-2 hover:underline">
           {r.confirmation_code}
           <ExternalLink className="size-3" aria-hidden="true" />
           <span className="sr-only">(opens the public status page in a new tab)</span>

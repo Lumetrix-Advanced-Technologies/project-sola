@@ -574,6 +574,12 @@ the digest's `SECURITY DEFINER` id list `pilot.digest_workspaces`). The catalogu
   job `pilot.notify_approval` (ops → jobs) and the person's notification settings (alerts by email; SMS needs a verified
   number); notify sends one message per approval, approver and channel. A link that says it is not valid any more was
   used, has expired (24 hours) or belongs to someone who is no longer an owner or admin.
+- **Links on the wrong host?** Every link pilot sends or answers — the approvers' approve and decline pages, the
+  digest's Activity and stop links, the anomaly notice, the stop page's `console_url` — is built on the merchant
+  console's origin (config `ConsoleBaseURL`): `OWLETLY_CONSOLE_URL`, else (production) the first entry of
+  `OWLETLY_CORS_CREDENTIAL_ORIGINS`, else `app.<domain>` derived from `OWLETLY_PUBLIC_BASE_URL` (owletly-core logs a
+  warning at start when it guessed). Pilot has no setting of its own: set `OWLETLY_CONSOLE_URL` (2026-12-28, WEB-4 and
+  EDGE-3 of [hosting-topology.md](../hosting-topology.md); [deploy runbook](../../runbooks/deploy.md) §1.7).
 - **Approvals expiring unanswered?** `pilot.expire_approvals` runs every five minutes; an expired proposal is never
   run, and the rule proposes again only on a new source event.
 - **Before graduation:** `owletly alpha status` lists the three gates of §11; stop every tester's autopilot, check that

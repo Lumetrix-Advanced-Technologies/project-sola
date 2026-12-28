@@ -1287,7 +1287,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1230](#bug-1230) | 2026-12-23 | deploy | S4 | deploy/prod/.env.example does not list OWLETLY_GATE_CONSOLE | Open |
 | [BUG-1231](#bug-1231) | 2026-12-23 | identity/ops | S4 | ConsoleGated is not surfaced by `alpha status` or the ops gates yet | Open |
 | [BUG-1232](#bug-1232) | 2026-12-23 | kb | S4 | security.md §9 `/hooks/*` row says 'edge coarse IP limit only' | Open |
-| [BUG-1233](#bug-1233) | 2026-12-23 | deploy | S4 | Edge limits key on {remote_host}: wrong if a CDN or proxy is ever put in front of Caddy | Open |
+| [BUG-1233](#bug-1233) | 2026-12-23 | deploy | S4 | Edge limits key on {remote_host}: wrong if a CDN or proxy is ever put in front of Caddy | Fixed |
 | [BUG-1234](#bug-1234) | 2026-12-23 | platform/cache (httpx.RateLimitByIP) | S3 | cache.Limiter engages the in-memory fallback on the request's own context cancellation | Open |
 | [BUG-1235](#bug-1235) | 2026-12-23 | deploy | S3 | gen-secrets.sh --rotate drops OWLETLY_GATE_CONSOLE, re-gating the console after graduation | Open |
 | [BUG-1236](#bug-1236) | 2026-12-23 | kb | S4 | security.md §9 `/public/v1/*` row states 60 req/min burst 20; the built default is 300/min burst 60 | Open |
@@ -1649,8 +1649,18 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1592](#bug-1592) | 2026-12-27 | shield (dispatch.go cancelShipment) | S3 | cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock | Fixed |
 | [BUG-1593](#bug-1593) | 2026-12-28 | pilot (redteam.go) | S4 | The autopilot's red-team self-check failed now and then: a random order id spelled a forbidden number | Fixed |
 | [BUG-1594](#bug-1594) | 2026-12-28 | identity (oauth_authorize.go) | S3 | GET /oauth/authorize was an open redirector before consent | Fixed |
+| [BUG-1595](#bug-1595) | 2026-12-28 | apps/demo (fixtures/console.json) | S4 | Demo recording lacks GET /v1/stock/branches | Open |
+| [BUG-1596](#bug-1596) | 2026-12-28 | deploy/prod/smoke.sh | S4 | smoke.sh stopped without a FAIL line when an answer lacked a header | Fixed |
+| [BUG-1597](#bug-1597) | 2026-12-28 | deploy/web/configure.mjs | S4 | configure.mjs wrote owletly-config.json before refusing an old index.html | Fixed |
+| [BUG-1598](#bug-1598) | 2026-12-28 | deploy/web/validate.sh | S4 | deploy/web/validate.sh has a shellcheck SC2337 warning (grep -q in a pipe under pipefail) | Open |
+| [BUG-1599](#bug-1599) | 2026-12-28 | deploy/web | S4 | validate.sh could miss a validator warning (grep -q in a pipe under pipefail) | Fixed |
+| [BUG-1600](#bug-1600) | 2026-12-28 | deploy/prod | S4 | smoke.sh's get() failed under set -e when a key was missing | Fixed |
+| [BUG-1601](#bug-1601) | 2026-12-28 | deploy/prod/caddy, deploy/web/stack | S2 | A trusted proxy's forged X-Forwarded-Host opened the sign-in gate | Fixed |
+| [BUG-1602](#bug-1602) | 2026-12-28 | deploy/prod/caddy | S4 | The remote gate check failed open while OWLETLY_GATE_REMOTE was off | Fixed |
+| [BUG-1603](#bug-1603) | 2026-12-28 | deploy/web/stack | S4 | A web stack release served new files under the previous release's headers until Caddy reloaded | Fixed |
+| [BUG-1604](#bug-1604) | 2026-12-28 | kb (ADR-0034, security.md, deploy.md, web-hosting.md) | S2 | The trust boundary was undocumented: hosts serving names under the domain receive the gate's admin sessions | Fixed |
 
-Next free number: **BUG-1595**.
+Next free number: **BUG-1605**.
 
 ---
 
@@ -14427,13 +14437,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1233
 
-**Edge limits key on {remote_host}: wrong if a CDN or proxy is ever put in front of Caddy** · 2026-12-23 · deploy · **S4** · Open
+**Edge limits key on {remote_host}: wrong if a CDN or proxy is ever put in front of Caddy** · 2026-12-23 · deploy · **S4** · Fixed
 
 * **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
 * **Symptom:** If a CDN/WAF terminates in front of Caddy, every request shares the CDN's address and the edge limits throttle everyone.
 * **Root cause:** ADR-0026 makes Caddy the internet-facing edge, so the client address is the remote host today.
 * **Fix:** If a proxy is added, switch the zone keys to {http.request.header.X-Forwarded-For} with Caddy's trusted_proxies configured, and update test_caddyfile_edge_limits.
 * **Links:** module `deploy`
+* **Note (2026-12-28):** Fixed by the hosting work (6264b114): the edge and status-page limits key on {client_ip}, with trusted_proxies static from OWLETLY_EDGE_TRUSTED_PROXIES and trusted_proxies_strict; the deploy tests assert it.
 
 ### BUG-1234
 
@@ -18206,6 +18217,106 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** fail() answered every pre-consent error with a 302 to the registered redirect URI, and anyone can register a client (dynamic registration, a client metadata document) and choose it (RFC 9700 §4.11.2).
 * **Fix:** Pre-consent errors render Owletly's own error page (400, no Location) with an optional 'Return to <host>' link; a blocked client gets no link; TestOAuthAuthorizeIsNotAnOpenRedirect.
 * **Links:** module `identity (oauth_authorize.go)`
+
+### BUG-1595
+
+**Demo recording lacks GET /v1/stock/branches** · 2026-12-28 · apps/demo (fixtures/console.json) · **S4** · Open
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** npm run demo:smoke fails 4 checks: the inbox, the token pages, the plans and Plan & billing are not in the recording (not: /v1/stock/branches).
+* **Root cause:** The console now lists branches through stock useBranches (shell and branch features), but fixtures/console.json was recorded before that and contains no stock/branches answer. This is unrelated to batch T4: the router basename and demo checks all pass.
+* **Fix:** Re-record the console fixture (npm run demo:record against a seeded core) so that it includes GET /v1/stock/branches.
+* **Links:** module `apps/demo (fixtures/console.json)`
+
+### BUG-1596
+
+**smoke.sh stopped without a FAIL line when an answer lacked a header** · 2026-12-28 · deploy/prod/smoke.sh · **S4** · Fixed
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** When a host did not connect, or an answer had no Location, CSP or HSTS header, smoke.sh exited 1 partway through without saying which check failed.
+* **Root cause:** header() was grep \| head \| cut under set -euo pipefail, so a grep with no match failed the variable assignment and set -e ended the script.
+* **Fix:** header() now uses { grep ... \|\| true; } and returns an empty value; the check that follows reports FAIL. Covered by test_smoke_skips_apps_off_the_edge.
+* **Links:** module `deploy/prod/smoke.sh`
+
+### BUG-1597
+
+**configure.mjs wrote owletly-config.json before refusing an old index.html** · 2026-12-28 · deploy/web/configure.mjs · **S4** · Fixed
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** Given an index.html without the owletly-api-origin tag, configure.mjs threw, but only after it had rewritten owletly-config.json, leaving the dist half configured.
+* **Root cause:** The runtime file was written before index.html was checked.
+* **Fix:** index.html is read and checked before any write. configure.test.ts asserts the file is unchanged after the refusal.
+* **Links:** module `deploy/web/configure.mjs`
+
+### BUG-1598
+
+**deploy/web/validate.sh has a shellcheck SC2337 warning (grep -q in a pipe under pipefail)** · 2026-12-28 · deploy/web/validate.sh · **S4** · Open
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** shellcheck -S style reports SC2337 at validate.sh line 50 (printf \| grep -qE "$WARNING" under pipefail): grep -q exiting early can make printf fail with SIGPIPE, so a warning match can be missed.
+* **Root cause:** The pipeline was written before shellcheck added this check. validate.sh is not in run.sh's shellcheck list, so CI never reports it.
+* **Fix:** Use grep -qE "$WARNING" <<<"$out" and add deploy/web/validate.sh to test_shellcheck's list. Not done here: the file is not part of this batch.
+* **Links:** module `deploy/web/validate.sh`
+
+### BUG-1599
+
+**validate.sh could miss a validator warning (grep -q in a pipe under pipefail)** · 2026-12-28 · deploy/web · **S4** · Fixed
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** When a config produced a warning, deploy/web/validate.sh could still report the check as clean, because `printf \| grep -q` races under pipefail (shellcheck SC2337). It showed up once validate.sh joined the shellcheck list.
+* **Root cause:** The warning detection fed the output through a pipe into `grep -qE` with pipefail set.
+* **Fix:** It now uses `grep -qE "$WARNING" <<<"$out"`.
+* **Links:** module `deploy/web`
+
+### BUG-1600
+
+**smoke.sh's get() failed under set -e when a key was missing** · 2026-12-28 · deploy/prod · **S4** · Fixed
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** Any new line in smoke.sh assigning `x="$(get KEY)"` for a key not in the env file silently ended the smoke test before its first check. This was found when the new code did exactly that; earlier code only called get() inside tests, so nothing had broken before.
+* **Root cause:** get() was `grep \| tail \| cut` under `set -euo pipefail`, so a missing key made the assignment fail.
+* **Fix:** get() now ends `{ grep … \|\| true; } \| tail \| cut`, and targets.sh guards its own reads with `\|\| true`.
+* **Links:** module `deploy/prod`
+
+### BUG-1601
+
+**A trusted proxy's forged X-Forwarded-Host opened the sign-in gate** · 2026-12-28 · deploy/prod/caddy, deploy/web/stack · **S2** · Fixed
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** With OWLETLY_EDGE_TRUSTED_PROXIES set on the API edge, or OWLETLY_WEB_TRUSTED_PROXIES on the web stack's edge, a client sending 'X-Forwarded-Host: auth.<domain>' through a proxy that passes it on (for example Cloudflare) got the gated console, ops., ops-api. and mon. without signing in.
+* **Root cause:** Caddy's reverse_proxy, which forward_auth uses, keeps a trusted peer's X-Forwarded-Host and -Proto. Authelia bypasses auth.<domain>, so it answered 200.
+* **Fix:** Every gate check, and the web stack's ops API proxy, sets X-Forwarded-Host to {http.request.hostport} (as a regex replacement, which avoids Caddy's warning) and X-Forwarded-Proto to https. Live tests send forged headers through trusted proxies on both edges.
+* **Links:** module `deploy/prod/caddy, deploy/web/stack`
+
+### BUG-1602
+
+**The remote gate check failed open while OWLETLY_GATE_REMOTE was off** · 2026-12-28 · deploy/prod/caddy · **S4** · Fixed
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** A remote web edge pointed at an API server whose OWLETLY_GATE_REMOTE was off let every visitor in, because auth. answered its checks about auth. itself with 200.
+* **Root cause:** auth./api/authz/* stayed open to outside callers while the remote gate was off.
+* **Fix:** gate_remote_off answers /api/authz/* with 403. smoke.sh checks the 403, and web.sh smoke reports the gate's answer.
+* **Links:** module `deploy/prod/caddy`
+
+### BUG-1603
+
+**A web stack release served new files under the previous release's headers until Caddy reloaded** · 2026-12-28 · deploy/web/stack · **S4** · Fixed
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** After activate.mjs made a release current, the edge served the new index.html and assets with the previous release's CSP until web.sh reloaded Caddy. If the reload failed, this lasted until someone reloaded by hand. With a changed OWLETLY_PUBLIC_API_URL, connect-src blocked the console's API calls.
+* **Root cause:** site.caddy's `root * /srv/owletly/<app>` follows the `current` link the moment it is renamed, while Caddy reads each release's headers only at start or reload.
+* **Fix:** activate.mjs writes hosts/<app>/root.caddy (`root * /srv/owletly/releases/<id>/srv/<app>`) into each release, and the web stack's Caddyfile imports it after site.caddy, so each Caddy load serves one release whole. A failed reload names what is served and how to finish. Covered by the live test and test_caddyfile_web_modes, and mutation-checked.
+* **Links:** module `deploy/web/stack`
+
+### BUG-1604
+
+**The trust boundary was undocumented: hosts serving names under the domain receive the gate's admin sessions** · 2026-12-28 · kb (ADR-0034, security.md, deploy.md, web-hosting.md) · **S2** · Fixed
+
+* **Found by:** front-end/back-end separation (2026-12-28)
+* **Symptom:** Nothing told operators that the gate's cookie (set on <domain>) reaches the web server, or a static host or CDN serving app., pay., the apex or www. Whoever controls that host could replay an admin session against mon. and the gate in front of ops.
+* **Root cause:** The gate's session cookie is scoped to the parent domain so that app. gets it on any server.
+* **Fix:** Documented as a rule: harden and restrict such hosts like the admin edge. A separate parent domain for the admin names is recorded as part of the founders' DEP-7 decision. Tests guard against log_credentials and check the documents keep the rule.
+* **Links:** module `kb (ADR-0034, security.md, deploy.md, web-hosting.md)`
 
 ---
 

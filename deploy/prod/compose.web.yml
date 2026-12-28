@@ -1,0 +1,12 @@
+# The web stack on THIS host (kb/runbooks/deploy.md §1.10, ADR-0034): added by compose.sh when any OWLETLY_EDGE_<APP> is
+# `web`, never by hand. Caddy joins the network the web stack's edge sits on (deploy/web/stack, its `local` layout:
+# `deploy/prod/compose.sh web up -d`, a compose project of its own) and reaches it at OWLETLY_WEB_UPSTREAM
+# (web-edge:8080). This project creates the network, so this stack starts first; the web stack joins it as external.
+services:
+  caddy:
+    networks:
+      web: {}
+
+networks:
+  web:
+    name: ${OWLETLY_COMPOSE_PROJECT:-owletly}-web

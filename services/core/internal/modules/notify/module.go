@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
@@ -159,6 +160,12 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		details["warning"] = "no SMTP server configured (OWLETLY_SMTP_URL): invitations show one-time passwords to operators and alerts are not emailed"
 	}
 	details["workspace_port"] = ports.Has[contracts.Workspace](m.deps.Ports)
+	if stale := m.svc.staleConsoleURLs(m.svc.settings(ctx, uuid.Nil)); len(stale) > 0 {
+		// console_url and ops_url set by hand before a console moved (deploy §1.7): the e-mailed links, and identity's
+		// password reset and invitations (which read console_url), still lead to the old host
+		details["stale_console_urls"] = stale
+		status = module.HealthDegraded
+	}
 	return module.Health{Status: status, Details: details}
 }
 

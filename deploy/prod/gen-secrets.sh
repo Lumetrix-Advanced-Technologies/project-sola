@@ -311,6 +311,50 @@ check() { # file → prints problems, returns 1 if any
   if [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ] && staging_domain "$d"; then staging=1; fi
   v="$(get OWLETLY_ORIGIN_PORT "$f")"
   [[ -z "$v" || "$v" =~ ^:[0-9]{2,5}$ ]] || problem "OWLETLY_ORIGIN_PORT must be empty or like :18443"
+  # core's admin listener (hosting-topology.md EDGE-5): compose builds the scrape target and the heartbeat's URL as
+  # core-api<value>, so a port only; never the API's own :8080
+  v="$(get OWLETLY_ADMIN_ADDR "$f")"
+  { [[ -z "$v" || "$v" =~ ^:[0-9]{2,5}$ ]] && [ "$v" != :8080 ]; } || problem "OWLETLY_ADMIN_ADDR must be empty or a port such as :9090 (not :8080, the API's)"
+  # the drain before the 25 s shutdown must fit in compose.yml's 30 s stop grace period (EDGE-11)
+  v="$(get OWLETLY_DRAIN_DELAY "$f")"
+  local drain_ok=0
+  if [[ -z "$v" || "$v" = 0 || "$v" =~ ^[0-5]s$ ]]; then drain_ok=1
+  elif [[ "$v" =~ ^[0-9]{1,4}ms$ ]] && [ "${v%ms}" -le 5000 ]; then drain_ok=1; fi
+  [ "$drain_ok" = 1 ] || problem "OWLETLY_DRAIN_DELAY must be empty or 0s..5s (the 25 s shutdown after it must fit in the 30 s stop grace period)"
+  # the web apps this edge serves (hosting-topology.md WEB-6, DEP-6; ADR-0034): on, off or web (the web stack on this
+  # host, behind this edge) each; the gate covers a console this edge serves (on, web) or one the web stack on another
+  # server gates through auth.<domain> (OWLETLY_GATE_REMOTE=on): a static host or a CDN cannot ask the gate, so moving
+  # it there while the gate is on would open it (DEP-7: the founders decide that)
+  local app
+  for app in SITE CONSOLE OPS CHECKOUT; do
+    v="$(get "OWLETLY_EDGE_$app" "$f")"
+    case "${v:-on}" in on|off|web) ;; *) problem "OWLETLY_EDGE_$app must be on, off or web";; esac
+  done
+  for v in OWLETLY_EDGE_OPS_API OWLETLY_GATE_REMOTE OWLETLY_PROBE_EXTERNAL_APPS; do
+    case "$(get "$v" "$f")" in ""|on|off) ;; *) problem "$v must be on or off";; esac
+  done
+  v="$(get OWLETLY_WEB_UPSTREAM "$f")"
+  [[ -z "$v" || "$v" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:[0-9]{2,5}$ ]] || problem "OWLETLY_WEB_UPSTREAM must be host:port (the web stack's edge on the shared network, web-edge:8080)"
+  if [ "$(get OWLETLY_EDGE_CONSOLE "$f")" = off ] && [ "$(get OWLETLY_GATE_CONSOLE "$f")" != off ] && [ "$(get OWLETLY_GATE_REMOTE "$f")" != on ]; then
+    problem "OWLETLY_EDGE_CONSOLE=off while OWLETLY_GATE_CONSOLE is on: the console is then gated only by the web stack on another server, which asks this gate through auth.<domain>: set OWLETLY_GATE_REMOTE=on (a static host or a CDN cannot be gated: OWLETLY_GATE_CONSOLE=off is the founders' decision, hosting-topology DEP-7; deploy.md §1.9, §1.10)"
+  fi
+  # ops is same-origin only (A-13): its API (/ops/v1) is routed only through ops.<domain> on this edge, or through the
+  # gated ops-api.<domain> for an ops console the web stack serves elsewhere (whose ops. is gated through auth.)
+  if [ "$(get OWLETLY_EDGE_OPS_API "$f")" = on ] && [ "$(get OWLETLY_GATE_REMOTE "$f")" != on ]; then
+    problem "OWLETLY_EDGE_OPS_API=on serves the ops API for an ops console on the web stack, which gates ops.<domain> through auth.<domain>: set OWLETLY_GATE_REMOTE=on too (A-13; deploy.md §1.10)"
+  fi
+  if [ "$(get OWLETLY_EDGE_OPS "$f")" = off ] && [ "$(get OWLETLY_EDGE_OPS_API "$f")" != on ]; then
+    warn "OWLETLY_EDGE_OPS=off: this server has no ops console at all; ops is same-origin only (its API is reached only through ops.<domain> here, or ops-api.<domain> with OWLETLY_EDGE_OPS_API=on for the web stack), so admins use the CLI (deploy.md §1.9, §1.10)"
+  fi
+  # the DNS target map and the CAA issuers (hosting-topology.md DEP-13; deploy/prod/dns.sh, doctor.sh, smoke.sh)
+  local name
+  for name in APEX WWW APP OPS PAY API AUTH MON STATUS OPS_API; do
+    v="$(get "OWLETLY_DNS_$name" "$f")"
+    [[ -z "$v" || "$v" = server || "$v" = external || "$v" =~ ^A:[0-9]{1,3}(\.[0-9]{1,3}){3}(,[0-9a-fA-F:]+)?$ || "$v" =~ ^CNAME:[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.?$ ]] \
+      || problem "OWLETLY_DNS_$name must be server, A:<ipv4>[,<ipv6>], CNAME:<target> or external"
+  done
+  v="$(get OWLETLY_CAA_ISSUERS "$f")"
+  [[ -z "$v" || "$v" =~ ^[a-z0-9.-]+([\ ,]+[a-z0-9.-]+)*$ ]] || problem "OWLETLY_CAA_ISSUERS: CA domain names, space or comma separated (letsencrypt.org pki.goog amazon.com …)"
   v="$(get OWLETLY_RELEASE_REPOSITORY "$f")"
   [[ -z "$v" || "$v" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || problem "OWLETLY_RELEASE_REPOSITORY must be <owner>/<repository> (or empty: the deploy workflow passes it)"
   v="$(get OWLETLY_VERIFY_SIGNATURES "$f")"

@@ -30,7 +30,7 @@ type Config struct {
 	DialFormat  string // OWLETLY_VOICE_DIAL_FORMAT: e164 (+8801711…, default) or national (01711…)
 
 	AllowedPrefixes []string      // OWLETLY_VOICE_ALLOWED_PREFIXES (default +8801: Bangladeshi mobiles only)
-	CallbackHosts   []string      // OWLETLY_VOICE_CALLBACK_HOSTS: hosts the result webhook may go to ("" = any)
+	CallbackHosts   []string      // OWLETLY_VOICE_CALLBACK_HOSTS: hosts (or origins, kept as their host) the result webhook may go to ("" = any)
 	Quiet           QuietHours    // OWLETLY_VOICE_QUIET_HOURS (default 21:00-09:00) in OWLETLY_VOICE_TIMEZONE (Asia/Dhaka)
 	MaxDuration     time.Duration // OWLETLY_VOICE_MAX_DURATION_SECONDS (default 180): the cap on any call, answered time
 	RingTimeout     time.Duration // OWLETLY_VOICE_RING_SECONDS (default 30)
@@ -124,6 +124,19 @@ func FromEnv(lookup func(string) (string, bool)) (Config, error) {
 	str(&c.DialFormat, "OWLETLY_VOICE_DIAL_FORMAT")
 	list(&c.AllowedPrefixes, "OWLETLY_VOICE_ALLOWED_PREFIXES")
 	list(&c.CallbackHosts, "OWLETLY_VOICE_CALLBACK_HOSTS")
+	for i, h := range c.CallbackHosts {
+		// an entry may be an origin (https://api.example.com[:port]): compose defaults the list to owletly-core's
+		// OWLETLY_PUBLIC_API_URL, so moving the API moves the allow-list with it (hosting-topology T2)
+		if !strings.Contains(h, "://") {
+			continue
+		}
+		u, err := url.Parse(h)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
+			errs = append(errs, fmt.Errorf("OWLETLY_VOICE_CALLBACK_HOSTS: %q is not a host or an http(s) origin", h))
+			continue
+		}
+		c.CallbackHosts[i] = u.Host
+	}
 	tz := get("OWLETLY_VOICE_TIMEZONE")
 	if tz != "" {
 		loc, err := time.LoadLocation(tz)

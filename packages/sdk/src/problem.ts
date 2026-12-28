@@ -66,9 +66,14 @@ export class ProblemError extends Error {
     return e instanceof ProblemError
   }
 
-  static network(code: 'network_error' | 'timeout' | 'aborted', detail: string, cause?: unknown): ProblemError {
-    const title = code === 'timeout' ? 'Request timed out' : code === 'aborted' ? 'Request cancelled' : 'Network error'
-    return new ProblemError({ type: `urn:owletly:problem:${code}`, title, status: 0, code, detail }, { cause })
+  /**
+   * A failure without an HTTP response (status 0). `api_unreachable_cross_origin` (since 2026-12-28): a cross-origin
+   * API did not answer while the browser was online, usually CORS or the page's CSP (client.ts `unreachable`); `extra`
+   * carries its `api_origin` and `hint`.
+   */
+  static network(code: 'network_error' | 'timeout' | 'aborted' | 'api_unreachable_cross_origin', detail: string, cause?: unknown, extra?: Record<string, string>): ProblemError {
+    const title = code === 'timeout' ? 'Request timed out' : code === 'aborted' ? 'Request cancelled' : code === 'api_unreachable_cross_origin' ? 'Server not reachable' : 'Network error'
+    return new ProblemError({ ...extra, type: `urn:owletly:problem:${code}`, title, status: 0, code, detail }, { cause })
   }
 }
 

@@ -4,7 +4,8 @@
 # Zero dependencies on purpose: no status-page product, no database, no extra container. Caddy's `templates` renders
 # index.html on every request from two sub-requests of this same host:
 #   /api/probes    ONE fixed, read-only VictoriaMetrics query (probe_success of the blackbox probes of the public names,
-#                  scrape.yml job probe-public: what a shopper's phone or a merchant's browser reaches). GET and HEAD
+#                  scrape.yml job probe-public: what a shopper's phone or a merchant's browser reaches; a web app
+#                  this edge does not serve, OWLETLY_EDGE_<APP>=off, is not probed and so not listed). GET and HEAD
 #                  only (anything else is a 405 before the proxy: VictoriaMetrics reads `query` from a POST form body
 #                  before the URL, so a body must never reach it) and the rewrite replaces the whole URI, query string
 #                  included, so a visitor cannot ask VictoriaMetrics anything else; the answer names only public
@@ -29,7 +30,7 @@
 			match {
 				path / /index.html
 			}
-			key {remote_host}
+			key {client_ip}
 			events 120
 			window 1m
 		}
@@ -38,7 +39,7 @@
 				path /api/probes
 				not remote_ip 127.0.0.1
 			}
-			key {remote_host}
+			key {client_ip}
 			events 120
 			window 1m
 		}

@@ -6,6 +6,8 @@ import { play, type Campaign, type IssuedLink } from '@owletly/sdk/modules/play'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, CodeBlock, DateTime, Dialog, Field, Input, cn } from '@owletly/ui'
 import { useDebounced } from '../../../lib/hooks'
+import { runtime } from '../../../app/runtime'
+import { gameLinkUrl } from '../lib/link'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { Bn } from './bits'
 
@@ -67,6 +69,7 @@ export function IssueLinkDialog({ campaign, open, onClose, defaultTtl }: { campa
   const [contact, setContact] = useState<Contact | null>(null)
   const [ttl, setTtl] = useState(String(defaultTtl))
   const [issued, setIssued] = useState<IssuedLink | null>(null)
+  const link = issued ? gameLinkUrl(issued.url, runtime.checkoutUrl) : null
   const issue = useOwletlyMutation((c, v: { contact_id: string; ttl_hours?: number }) => play.issueLink(c, campaign.id, v), { onSuccess: setIssued })
 
   function close() {
@@ -113,7 +116,14 @@ export function IssueLinkDialog({ campaign, open, onClose, defaultTtl }: { campa
           <p className="text-sm text-fg">
             {issued.reused ? 'This customer already had a live link for this campaign. Here it is again.' : 'Link ready. Copy it into the customer’s chat.'}
           </p>
-          <CodeBlock language="Game link" code={issued.url.startsWith('http') ? issued.url : `${window.location.origin}${issued.url.startsWith('/') ? '' : '/'}${issued.url}`} />
+          {link ? (
+            <CodeBlock language="Game link" code={link} />
+          ) : (
+            <p role="alert" className="text-sm text-down">
+              The server sent this link without its web address (<code>{issued.url}</code>), so it cannot be shared yet. Ask support to set the shopper pages’ address
+              (OWLETLY_PUBLIC_BASE_URL, or this console’s checkoutUrl).
+            </p>
+          )}
           <p className="text-xs text-fg-subtle">
             Works until <DateTime value={issued.expires_at} />. The customer game page is still being built, so the link shows a “not found” page until it ships; the
             link and its plays are already valid.

@@ -197,6 +197,18 @@ func TestCrossOriginConsentBinding(t *testing.T) {
 	if back.Query().Get("connect") != "connected" || back.Host != "app.owletly.example" {
 		t.Fatalf("a bound cross-origin consent did not connect at once: %s", back)
 	}
+	// EDGE-12 (hosting-topology.md): the callback expires the cookie with the attributes Start set it with (Secure from
+	// the https callback, SameSite=None), not from the request, which reached the API without TLS here as it does
+	// behind a TLS-terminating load balancer
+	var gone *http.Cookie
+	for _, c := range cb.Result().Cookies() {
+		if c.Name == cookie.Name {
+			gone = c
+		}
+	}
+	if gone == nil || gone.MaxAge >= 0 || !gone.Secure || gone.SameSite != http.SameSiteNoneMode || gone.Path != connect.CallbackPath || !gone.HttpOnly {
+		t.Fatalf("binding cookie not expired with its own attributes: %+v (headers %v)", gone, cb.Header().Values("Set-Cookie"))
+	}
 
 	// credentialed CORS: the console's origin (testkit: the dev default http://localhost:5173) only
 	pre := w.env.Do(t, "OPTIONS", "/v1/connect/connections", "", nil, "Origin", "http://localhost:5173", "Access-Control-Request-Method", "POST",

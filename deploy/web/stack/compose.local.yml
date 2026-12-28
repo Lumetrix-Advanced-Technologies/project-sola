@@ -1,0 +1,14 @@
+# The web stack on the API server's own host (web.sh, OWLETLY_WEB_LAYOUT=local; `deploy/prod/compose.sh web …`): no port
+# is published. The edge joins the network the API stack made for it (deploy/prod/compose.web.yml, OWLETLY_WEB_NETWORK)
+# as web-edge, and the API's Caddy forwards the names set to `web` there (OWLETLY_EDGE_<APP>=web) to it over plain
+# http. kb/runbooks/deploy.md §1.10.
+services:
+  edge:
+    networks:
+      web:
+        aliases: [web-edge]
+
+networks:
+  web:
+    name: ${OWLETLY_WEB_NETWORK:?run deploy/prod/compose.sh web}
+    external: true

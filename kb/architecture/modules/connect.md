@@ -199,6 +199,12 @@ Settings: as before (`orders_poll_interval_seconds`, `payouts_poll_interval_minu
 `webhook_body_retention_hours`, `run_retention_days`, `failures_before_error`, `token_refresh_skew_minutes`,
 `callback_base_url` (operator: the public origin of `/public` **and** `/hooks`; a change re-registers webhooks),
 `console_url`, `simulator_auto_order_minutes`, `accounts`). Related sales setting: `marketplace_cod_verification`.
+Since 2026-12-28 (hosting-topology EDGE-7) `callback_base_url` and `console_url` left at their development defaults
+(`http://localhost:5173`, `…/apps`) resolve on a production server to the deployment's origins: config `APIBaseURL`
+(`OWLETLY_PUBLIC_API_URL`) and `ConsoleBaseURL` + `/apps` (`OWLETLY_CONSOLE_URL`; also outside prod once that is set).
+An operator's value wins; one left on localhost in production degrades the health (`unreachable_urls`), and so does a
+`console_url` on another origin than `OWLETLY_CONSOLE_URL` once that is set (`stale_console_urls`: a value set by hand
+before the console moved, [deploy §1.7](../../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors)).
 
 Flags: `connect.<platform>.enabled` for all eight platforms (on in simulator mode; off in live mode until the gate).
 
@@ -425,6 +431,12 @@ nor stores cookies) and every connection needed the owner's confirmation. Now:
    browser without fetch metadata — an `Origin` other than the callback's), when the callback is https; otherwise
    `SameSite=Lax` (same origin behind a proxy, a same-site console such as `app.owletly.com` → `api.owletly.com`, http
    development). The platform's redirect back to the callback is a top-level navigation, which carries either.
+4. The callback expires the cookie (single use) with the attributes Start set it with (2026-12-28, hosting-topology
+   EDGE-12): `Path` the path of the state's redirect URI, `Secure` when that redirect URI is https, `SameSite=None`
+   when Secure (so the deletion matches a cookie a cross-site Start set). Before, it used the request path and
+   `r.TLS`, so behind a TLS-terminating load balancer (no `r.TLS`) or a path-rewriting proxy the deletion did not
+   match and the browser kept the cookie until its 15 minutes ran out (harmless, the nonce is single use, but untidy).
+   `expireBindCookie` (`consent.go`); tests `TestExpireBindCookieKeepsTheSetAttributes`, `TestCrossOriginConsentBinding`.
 
 Limits: a browser that blocks third-party cookies (Safari, Firefox strict, Chrome with third-party cookies off) does
 not store a cookie set by a cross-*site* response; the callback then asks the owner to confirm (the safe fallback, as

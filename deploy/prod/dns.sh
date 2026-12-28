@@ -17,8 +17,10 @@
 # Spaceship (checked 2026-12-11 against its public API schema, docs.spaceship.dev): record types A, AAAA, ALIAS, CAA,
 # CNAME, HTTPS, MX, NS, PTR, SRV, SVCB, TLSA, TXT; "Host" is the name without the domain and "@" is the domain itself;
 # TTL 60-3600 seconds; a TXT value is one string of up to 65,535 characters (type it without quotes); CAA takes a flag
-# (0 or 128), a tag (issue, issuewild, iodef) and a value; a CNAME at "@" becomes an ALIAS (CNAME flattening). Owletly
-# needs no CNAME or ALIAS: every name is an A record to the one server.
+# (0 or 128), a tag (issue, issuewild, iodef) and a value; a CNAME at "@" becomes an ALIAS (CNAME flattening). By
+# default every name is an A record to this one server. OWLETLY_DNS_<NAME> in the env file points a name elsewhere
+# (another server's A, a static host's or a CDN's CNAME, or external: not listed) and OWLETLY_CAA_ISSUERS widens the
+# CAA record to that host's CA (deploy/prod/targets.sh; hosting-topology.md DEP-13, kb/runbooks/deploy.md §1.10).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -90,14 +92,32 @@ fi
 [[ "$sts_id" =~ ^[A-Za-z0-9]{1,32}$ ]] || die "--mta-sts-id must be 1-32 letters or digits"
 
 # ── the records: type|host|value|extra (MX preference, or "flag tag" for CAA) ──
+# shellcheck source=deploy/prod/targets.sh
+. "$here/targets.sh"
 records=()
-web_hosts=(@ www app ops pay api auth mon status)
-for h in "${web_hosts[@]}" mail mta-sts; do
+# each public name where OWLETLY_DNS_<NAME> says (targets.sh): this server (the default), another server's address, a
+# CNAME (an ALIAS at the apex), or nothing for a name another host lists — by default a web app this edge does not serve
+# (OWLETLY_EDGE_<APP>=off, deploy.md §1.9): the host that serves it says what it points at
+elsewhere=() cnames=0
+for n in "${owletly_names[@]}"; do
+  h="$(label_of "$n")" tgt="$(target_of "$n")"
+  case "$tgt" in
+    server) records+=("A|$h|$ipv4|"); [ -n "$ipv6" ] && records+=("AAAA|$h|$ipv6|") ;;
+    A:*) a="${tgt#A:}"; records+=("A|$h|${a%%,*}|"); [[ "$a" != *,* ]] || records+=("AAAA|$h|${a#*,}|") ;;
+    CNAME:*) cnames=1; t="${tgt#CNAME:}"; t="${t%.}"; if [ "$h" = @ ]; then records+=("ALIAS|$h|$t|"); else records+=("CNAME|$h|$t|"); fi ;;
+    external) if [ -n "$(app_of "$n")" ] && [ -z "$(get "OWLETLY_DNS_$n")" ]; then elsewhere+=("$h|OWLETLY_EDGE_$(app_of "$n")=off"); else elsewhere+=("$h|OWLETLY_DNS_$n=external"); fi ;;
+    none) ;;
+  esac
+done
+for h in mail mta-sts; do
   records+=("A|$h|$ipv4|")
   [ -n "$ipv6" ] && records+=("AAAA|$h|$ipv6|")
 done
-# only Let's Encrypt may issue certificates for the domain (Caddy's issuer), never a wildcard; misissue reports by mail
-records+=("CAA|@|letsencrypt.org|0 issue" "CAA|@|;|0 issuewild" "CAA|@|mailto:security@$domain|0 iodef")
+# only these CAs may issue certificates for the domain (Let's Encrypt, Caddy's issuer, by default; OWLETLY_CAA_ISSUERS
+# adds a CDN's), never a wildcard; misissue reports by mail
+issuers=()
+while IFS= read -r ca; do issuers+=("$ca"); records+=("CAA|@|$ca|0 issue"); done < <(caa_issuers)
+records+=("CAA|@|;|0 issuewild" "CAA|@|mailto:security@$domain|0 iodef")
 if [ "$mail" = 1 ]; then
   records+=(
     "MX|@|mail.$domain|10"
@@ -130,6 +150,7 @@ EOF
     n=$((n + 1))
     case "$type" in
       MX) row "$n" "$type" "$host" "$value  (priority $extra)" "$ttl" ;;
+      ALIAS) row "$n" "$type" "$host" "$value  (a CNAME at @, flattened)" "$ttl" ;;
       CAA) row "$n" "$type" "$host" "flag ${extra% *}, tag ${extra#* }, value $value" "$ttl" ;;
       *) if [ "${#value}" -gt 50 ]; then
            row "$n" "$type" "$host" "(the line below, all of it)" "$ttl"
@@ -137,8 +158,11 @@ EOF
          else row "$n" "$type" "$host" "$value" "$ttl"; fi ;;
     esac
   done
-  echo "  (CAA: only Let's Encrypt, Caddy's issuer, may issue certificates; the value \";\" of issuewild means no wildcard"
-  echo "  certificate from anyone; iodef is where a CA reports a refused request.)"
+  echo "  (CAA: only ${issuers[*]} may issue certificates (Let's Encrypt is Caddy's issuer; OWLETLY_CAA_ISSUERS adds others);"
+  echo "  the value \";\" of issuewild means no wildcard certificate from anyone; iodef is where a CA reports a refused request.)"
+  if [ "$cnames" = 1 ]; then
+    echo "  (CNAME and ALIAS rows point a name at a static host or a CDN; Spaceship turns a CNAME at \"@\" into an ALIAS.)"
+  fi
   echo
   if [ "$mail" = 1 ] && [ -z "$dkim" ]; then
     echo "  DKIM ($selector._domainkey) is not listed yet: the mail server makes its key in \`deploy/prod/setup.sh mail\`,"
@@ -148,7 +172,19 @@ EOF
     echo "  Not at Spaceship: the reverse DNS (PTR) of $ipv4${ipv6:+ and $ipv6} → mail.$domain, set in the VPS provider's panel"
     echo "  (OVHcloud: Bare Metal Cloud → VPS → your server → IP → Modify the reverse DNS)."
   fi
+  print_elsewhere "  "
   echo "  Check from anywhere: deploy/prod/dns.sh --check (or deploy/prod/doctor.sh on the server)."
+}
+
+# the names of the apps hosted elsewhere, and what the CAA records above mean for them
+print_elsewhere() { # prefix
+  local e h app
+  [ "${#elsewhere[@]}" -gt 0 ] || return 0
+  for e in "${elsewhere[@]}"; do
+    h="${e%|*}" why="${e#*|}"
+    echo "${1}Not listed: $(fqdn "$h") ($why): add the record its static host or CDN gives you."
+  done
+  echo "${1}The CAA records cover those names too: a host whose CA is not ${issuers[*]} needs its CA added (OWLETLY_CAA_ISSUERS)."
 }
 
 print_zone() {
@@ -156,12 +192,15 @@ print_zone() {
   chunk() { local s="$1" out=""; while [ -n "$s" ]; do out+="\"${s:0:250}\" "; s="${s:250}"; done; printf '%s' "${out% }"; }
   echo "; Owletly records for $domain (deploy/prod/dns.sh, $(date -u +%Y-%m-%dT%H:%MZ)). Cloudflare: DNS → Records →"
   echo "; Import and Export → import this file, then set every record to \"DNS only\" (grey cloud)."
+  print_elsewhere "; "
   echo "\$ORIGIN $domain."
   echo "\$TTL $ttl"
   for r in "${records[@]}"; do
     IFS='|' read -r type host value extra <<<"$r"
     case "$type" in
       A|AAAA) printf '%-24s IN %-5s %s\n' "$host" "$type" "$value" ;;
+      # a CNAME at the apex is not standard DNS; Cloudflare imports it and flattens it
+      CNAME|ALIAS) printf '%-24s IN %-5s %s.\n' "$host" CNAME "$value" ;;
       MX) printf '%-24s IN %-5s %s %s.\n' "$host" "$type" "$extra" "$value" ;;
       CAA) printf '%-24s IN %-5s %s "%s"\n' "$host" "$type" "$extra" "$value" ;;
       TXT) printf '%-24s IN %-5s %s\n' "$host" "$type" "$(chunk "$value")" ;;
@@ -179,6 +218,8 @@ print_json() {
     first=0
     case "$type" in
       A|AAAA) printf '\n  {"type": "%s", "name": "%s", "address": "%s", "ttl": %s}' "$type" "$host" "$value" "$ttl" ;;
+      CNAME) printf '\n  {"type": "CNAME", "name": "%s", "cname": "%s", "ttl": %s}' "$host" "$value" "$ttl" ;;
+      ALIAS) printf '\n  {"type": "ALIAS", "name": "%s", "aliasName": "%s", "ttl": %s}' "$host" "$value" "$ttl" ;;
       MX) printf '\n  {"type": "MX", "name": "%s", "exchange": "%s", "preference": %s, "ttl": %s}' "$host" "$value" "$extra" "$ttl" ;;
       CAA) printf '\n  {"type": "CAA", "name": "%s", "flag": %s, "tag": "%s", "value": %s, "ttl": %s}' "$host" "${extra% *}" "${extra#* }" "$(json_str "$value")" "$ttl" ;;
       TXT) printf '\n  {"type": "TXT", "name": "%s", "value": %s, "ttl": %s}' "$host" "$(json_str "$value")" "$ttl" ;;
@@ -197,9 +238,11 @@ run_check() {
     else bad=$((bad + 1)); printf 'MISS  %s\n      fix: %s\n' "$2" "$3"; fi
   }
   echo "== DNS of $domain as $resolver answers it (a record added minutes ago can take up to its TTL to show)"
+  local e
+  for e in "${elsewhere[@]}"; do printf 'skip  %s: %s, served by another host\n' "$(fqdn "${e%|*}")" "${e#*|}"; done
   for r in "${records[@]}"; do
     IFS='|' read -r type host value extra <<<"$r"
-    if [ "$web_only" = 1 ]; then case "$type" in A|AAAA) ;; *) continue ;; esac; fi
+    if [ "$web_only" = 1 ]; then case "$type" in A|AAAA|CNAME|ALIAS) ;; *) continue ;; esac; fi
     name="$(fqdn "$host")"
     got="$(q "$name" "$type")"
     case "$type" in
@@ -209,6 +252,14 @@ run_check() {
           verdict 0 "$type $name → $got (want only $value)" "at Spaceship delete the other $type record(s) of Host \"$host\" ($others): two answers split the traffic"
         elif [ "$got" = "$value" ]; then verdict 1 "$type $name → $value" ""
         else verdict 0 "$type $name → nothing (want $value)" "add at Spaceship: $type  Host \"$host\"  Value $value"; fi ;;
+      CNAME)
+        if [ "$(tr '[:upper:]' '[:lower:]' <<<"${got%.}")" = "$value" ]; then verdict 1 "CNAME $name → $value" ""
+        else verdict 0 "CNAME $name → ${got:-nothing} (want $value)" "add at Spaceship: CNAME  Host \"$host\"  Value $value (and delete its A and AAAA records)"; fi ;;
+      ALIAS)
+        # a flattened CNAME answers with the target's addresses: any A answer is the ALIAS working
+        got="$(q "$name" A)"
+        if [ -n "$got" ]; then verdict 1 "ALIAS $name → $value (answers $got)" ""
+        else verdict 0 "ALIAS $name → nothing (want $value)" "add at Spaceship: ALIAS  Host \"@\"  Value $value (and delete its A and AAAA records)"; fi ;;
       MX)
         if grep -qiE "(^| )$extra mail\\.${domain//./\\.}\\.?( |$)" <<<"$got"; then verdict 1 "MX $name → $extra mail.$domain" ""
         else verdict 0 "MX $name → ${got:-nothing} (want $extra mail.$domain)" "add at Spaceship: MX  Host \"@\"  Value mail.$domain  priority $extra (and delete other MX records)"; fi ;;

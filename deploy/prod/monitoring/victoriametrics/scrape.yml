@@ -5,11 +5,12 @@ global:
   scrape_timeout: 10s
 
 scrape_configs:
-  # owletly-core, role api (/metrics: http_*, outbox_pending, payments_*, connect_*, go_*, process_*). The worker role
+  # owletly-core, role api (/metrics: http_*, outbox_pending, payments_*, connect_*, go_*, process_*), on core-api:8080
+  # or on its admin listener when OWLETLY_ADMIN_ADDR is set (OWLETLY_CORE_ADMIN_TARGET, compose.yml). The worker role
   # has no HTTP listener: its queue health comes from postgres-exporter (owletly_jobs_*, owletly_outbox_*).
   - job_name: owletly-core
     static_configs:
-      - targets: [core-api:8080]
+      - targets: ["%{OWLETLY_CORE_ADMIN_TARGET}"]
         labels: { role: api }
 
   - job_name: caddy
@@ -47,7 +48,7 @@ scrape_configs:
     params: { module: [http_2xx] }
     static_configs:
       - targets:
-          - http://core-api:8080/readyz
+          - http://%{OWLETLY_CORE_ADMIN_TARGET}/readyz
           - http://brain:8090/healthz
           - http://nats:8222/healthz
     relabel_configs:
@@ -83,22 +84,34 @@ scrape_configs:
 
   # the public names, straight at Caddy (its monitoring-network aliases): TLS, certificate expiry, routing, the gate.
   # The outside view (DNS, the provider's network) is the watch VPS's job (ADR-0026 §2).
+  # A web app this edge does not serve (OWLETLY_EDGE_SITE, _CONSOLE, _OPS or _CHECKOUT=off: an API-only or admin edge,
+  # deploy.md §1.9) is not probed here by default: Caddy has no site or certificate for its name, which a static host,
+  # a CDN or the web stack on another server serves, and a rehearsal's names do not resolve publicly, so a probe would
+  # page PublicEndpointDown forever. With OWLETLY_PROBE_EXTERNAL_APPS=on (hosting-topology.md DEP-8) such an app IS
+  # probed, over the internet: compose.sh has already given its name on the monitoring network back to public DNS
+  # (Caddy's alias for it is <app>.edge-off.invalid), so the probe reaches what a shopper reaches, its alert pages and
+  # the status page lists it. `__edge` and `__external` carry the switches to the first rule and, like every label
+  # starting with __, are gone after relabelling (the series keep today's labels). An app set to `web` (the web stack
+  # on this host) is still answered by this Caddy and probed through it.
   - job_name: probe-public
     metrics_path: /probe
     params: { module: ["%{OWLETLY_PROBE_MODULE}"] }
     static_configs:
-      - targets:
-          - https://api.%{OWLETLY_DOMAIN}/healthz
-          - https://pay.%{OWLETLY_DOMAIN}/
-          - https://%{OWLETLY_DOMAIN}/
+      - targets: [https://api.%{OWLETLY_DOMAIN}/healthz]
         labels: { gated: "no" }
+      - targets: [https://pay.%{OWLETLY_DOMAIN}/]
+        labels: { gated: "no", __edge: "%{OWLETLY_EDGE_CHECKOUT}", __external: "%{OWLETLY_PROBE_EXTERNAL_APPS}" }
+      - targets: [https://%{OWLETLY_DOMAIN}/]
+        labels: { gated: "no", __edge: "%{OWLETLY_EDGE_SITE}", __external: "%{OWLETLY_PROBE_EXTERNAL_APPS}" }
       # the console and ops answer anonymous visitors with the gate's redirect (302): that is up
-      - targets:
-          - https://app.%{OWLETLY_DOMAIN}/
-          - https://ops.%{OWLETLY_DOMAIN}/
-          - https://auth.%{OWLETLY_DOMAIN}/
+      - targets: [https://app.%{OWLETLY_DOMAIN}/]
+        labels: { gated: "yes", __edge: "%{OWLETLY_EDGE_CONSOLE}", __external: "%{OWLETLY_PROBE_EXTERNAL_APPS}" }
+      - targets: [https://ops.%{OWLETLY_DOMAIN}/]
+        labels: { gated: "yes", __edge: "%{OWLETLY_EDGE_OPS}", __external: "%{OWLETLY_PROBE_EXTERNAL_APPS}" }
+      - targets: [https://auth.%{OWLETLY_DOMAIN}/]
         labels: { gated: "yes" }
     relabel_configs:
+      - { source_labels: [__edge, __external], regex: "off;(off)?", action: drop }
       - { source_labels: [__address__], target_label: __param_target }
       - { source_labels: [__param_target], target_label: instance }
       - { target_label: __address__, replacement: blackbox:9115 }

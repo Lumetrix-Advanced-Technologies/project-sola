@@ -178,7 +178,8 @@ func prodEnv() map[string]string {
 		"OWLETLY_JWT_SECRET": strings.Repeat("j", 40), "OWLETLY_PII_PEPPER": strings.Repeat("p", 40),
 		"OWLETLY_LINK_SECRET": strings.Repeat("l", 40), "OWLETLY_VAULT_KEY": "k1:YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk=",
 		"OWLETLY_DATABASE_URL":    "postgres://owletly_app_login:s3cret@db.internal:5432/owletly?sslmode=require",
-		"OWLETLY_PUBLIC_BASE_URL": "https://pay.owletly.com", "OWLETLY_CORS_ORIGINS": "https://app.owletly.com,https://ops.owletly.com",
+		"OWLETLY_PUBLIC_BASE_URL": "https://pay.owletly.com", "OWLETLY_PUBLIC_API_URL": "https://api.owletly.com",
+		"OWLETLY_CORS_ORIGINS": "https://app.owletly.com,https://ops.owletly.com",
 	}
 }
 
@@ -386,7 +387,7 @@ func TestDisposable(t *testing.T) {
 		{"the alpha on owletly.com", alpha, false},
 		{"live production", prodEnv(), false},
 		{"the rehearsal on owletly.test", rehearsal, true},
-		{"an .example copy", with(alpha, "OWLETLY_PUBLIC_BASE_URL", "https://pay.example"), true},
+		{"an .example copy", with(alpha, "OWLETLY_PUBLIC_BASE_URL", "https://pay.example", "OWLETLY_PUBLIC_API_URL", "https://api.example"), true},
 		{"a look-alike domain", with(alpha, "OWLETLY_PUBLIC_BASE_URL", "https://pay.owletly.test.owletly.com"), false},
 		{"a public API origin outside the test domain", with(rehearsal, "OWLETLY_PUBLIC_API_URL", "https://api.owletly.com"), false},
 	}
@@ -403,6 +404,182 @@ func TestDisposable(t *testing.T) {
 	live := with(prodEnv(), "OWLETLY_PUBLIC_BASE_URL", "https://pay.owletly.test")
 	if c, err := FromLookup(lookup(live)); err != nil || c.Disposable() {
 		t.Fatalf("live mode on a test domain: disposable=%v err=%v", c.Disposable(), err)
+	}
+}
+
+// EDGE-8, EDGE-13: production names the API's own origin, and the API sits at the root of it (no path), in every
+// environment.
+func TestPublicAPIURLRequiredInProdAndNoPath(t *testing.T) {
+	_, err := FromLookup(lookup(without(prodEnv(), "OWLETLY_PUBLIC_API_URL")))
+	if err == nil || !strings.Contains(err.Error(), "OWLETLY_PUBLIC_API_URL is required with OWLETLY_ENV=prod") {
+		t.Fatalf("prod without OWLETLY_PUBLIC_API_URL: %v", err)
+	}
+	must.NoErr(t, func() error { _, err := FromLookup(lookup(prodEnv())); return err }())
+	for _, env := range []map[string]string{nil, prodEnv()} {
+		for _, bad := range []string{"https://owletly.com/api", "https://api.owletly.com/v1/", "https://api.owletly.com#x", "https://u@api.owletly.com"} {
+			_, err := FromLookup(lookup(with(env, "OWLETLY_PUBLIC_API_URL", bad)))
+			if err == nil || !strings.Contains(err.Error(), "OWLETLY_PUBLIC_API_URL must be an origin with no path") {
+				t.Errorf("env %v: %q accepted: %v", env["OWLETLY_ENV"], bad, err)
+			}
+		}
+	}
+	// production: public https only, like every other public origin (the docs promise "https and not local")
+	for _, bad := range []string{"http://api.owletly.com", "https://api.localhost", "https://localhost:8443", "https://127.0.0.1", "https://[::1]:8443"} {
+		_, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_PUBLIC_API_URL", bad)))
+		if err == nil || !strings.Contains(err.Error(), "OWLETLY_PUBLIC_API_URL must be a public https origin with OWLETLY_ENV=prod") {
+			t.Errorf("prod OWLETLY_PUBLIC_API_URL=%q accepted: %v", bad, err)
+		}
+		if _, err := FromLookup(lookup(map[string]string{"OWLETLY_PUBLIC_API_URL": bad})); err != nil {
+			t.Errorf("dev OWLETLY_PUBLIC_API_URL=%q refused: %v", bad, err)
+		}
+	}
+	// a trailing slash is no path
+	c, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_PUBLIC_API_URL", "https://api.owletly.com/")))
+	if err != nil || c.APIBaseURL() != "https://api.owletly.com" {
+		t.Fatalf("trailing slash: %q %v", c.APIBaseURL(), err)
+	}
+}
+
+// WEB-4, EDGE-3: OWLETLY_CONSOLE_URL and OWLETLY_OPS_URL name the consoles; derivation from the checkout's host is the
+// fallback only, and production warns about it.
+func TestConsoleAndOpsURLs(t *testing.T) {
+	c, err := FromLookup(lookup(nil))
+	must.NoErr(t, err)
+	if c.ConsoleBaseURL() != DevConsoleURL || c.OpsBaseURL() != DevOpsURL || c.URLWarnings() != nil {
+		t.Fatalf("dev defaults %q %q %v", c.ConsoleBaseURL(), c.OpsBaseURL(), c.URLWarnings())
+	}
+	// today's production: unset, derived from pay.<domain>, and warned about
+	c, err = FromLookup(lookup(prodEnv()))
+	must.NoErr(t, err)
+	if c.ConsoleBaseURL() != "https://app.owletly.com" || c.OpsBaseURL() != "https://ops.owletly.com" {
+		t.Fatalf("derived %q %q", c.ConsoleBaseURL(), c.OpsBaseURL())
+	}
+	if w := c.URLWarnings(); len(w) != 2 || !strings.Contains(w[0], "OWLETLY_CONSOLE_URL is not set") || !strings.Contains(w[0], "https://app.owletly.com") ||
+		!strings.Contains(w[1], "OWLETLY_OPS_URL is not set") {
+		t.Fatalf("warnings %q", w)
+	}
+	// a console on its own host (a CDN or Vercel domain): set, listed for credentialed CORS, used everywhere
+	split := with(prodEnv(), "OWLETLY_CONSOLE_URL", "https://console.example.net/", "OWLETLY_OPS_URL", "https://ops-admin.example.org",
+		"OWLETLY_CORS_CREDENTIAL_ORIGINS", "https://console.example.net")
+	c, err = FromLookup(lookup(split))
+	must.NoErr(t, err)
+	if c.ConsoleBaseURL() != "https://console.example.net" || c.OpsBaseURL() != "https://ops-admin.example.org" || c.URLWarnings() != nil {
+		t.Fatalf("configured %q %q %v", c.ConsoleBaseURL(), c.OpsBaseURL(), c.URLWarnings())
+	}
+	// not listed for credentialed CORS: refused (every API call from it would fail CORS)
+	_, err = FromLookup(lookup(without(split, "OWLETLY_CORS_CREDENTIAL_ORIGINS")))
+	if err == nil || !strings.Contains(err.Error(), `OWLETLY_CONSOLE_URL "https://console.example.net" is not in OWLETLY_CORS_CREDENTIAL_ORIGINS`) {
+		t.Fatalf("unlisted console origin: %v", err)
+	}
+	// the console on the API's own origin needs no CORS at all
+	_, err = FromLookup(lookup(with(prodEnv(), "OWLETLY_CONSOLE_URL", "https://api.owletly.com")))
+	must.NoErr(t, err)
+	for _, name := range []string{"OWLETLY_CONSOLE_URL", "OWLETLY_OPS_URL"} {
+		for _, bad := range []string{"app.owletly.com", "https://app.owletly.com/console", "https://app.owletly.com?x=1", "ftp://app.owletly.com"} {
+			if _, err := FromLookup(lookup(map[string]string{name: bad})); err == nil || !strings.Contains(err.Error(), name+" must be an origin") {
+				t.Errorf("%s=%q accepted: %v", name, bad, err)
+			}
+		}
+		for _, bad := range []string{"http://app.owletly.com", "https://localhost:5173"} {
+			m := with(prodEnv(), name, bad, "OWLETLY_CORS_CREDENTIAL_ORIGINS", "https://app.owletly.com")
+			if _, err := FromLookup(lookup(m)); err == nil || !strings.Contains(err.Error(), name+" must be a public https origin") {
+				t.Errorf("prod %s=%q accepted: %v", name, bad, err)
+			}
+		}
+		// dev takes a local console
+		if _, err := FromLookup(lookup(map[string]string{name: "http://localhost:3000"})); err != nil {
+			t.Errorf("dev %s: %v", name, err)
+		}
+	}
+}
+
+// Without OWLETLY_CONSOLE_URL, a production server takes the console's origin from the credentialed CORS list before
+// guessing a label of the checkout's host (identity's consent redirect knew this before WEB-4). Outside prod the dev
+// default list never replaces the derivation.
+func TestConsoleFallsBackToTheCredentialOrigin(t *testing.T) {
+	shop := with(prodEnv(), "OWLETLY_PUBLIC_BASE_URL", "https://shop.example.net", "OWLETLY_CORS_CREDENTIAL_ORIGINS", " https://console.example.net/ ,https://second.example.net")
+	c, err := FromLookup(lookup(shop))
+	must.NoErr(t, err)
+	if c.ConsoleBaseURL() != "https://console.example.net" {
+		t.Fatalf("console %q", c.ConsoleBaseURL())
+	}
+	if w := c.URLWarnings(); len(w) != 2 || !strings.Contains(w[0], "https://console.example.net") || !strings.Contains(w[0], "OWLETLY_CORS_CREDENTIAL_ORIGINS") {
+		t.Fatalf("warnings %q", w)
+	}
+	// OWLETLY_CONSOLE_URL still wins, and the ops console is never taken from the list
+	c, err = FromLookup(lookup(with(shop, "OWLETLY_CONSOLE_URL", "https://second.example.net")))
+	must.NoErr(t, err)
+	if c.ConsoleBaseURL() != "https://second.example.net" || c.OpsBaseURL() != "https://ops.shop.example.net" {
+		t.Fatalf("set %q %q", c.ConsoleBaseURL(), c.OpsBaseURL())
+	}
+	// a local entry (never a public link) is skipped
+	c = Config{Env: EnvProd, PublicBaseURL: "https://pay.owletly.com", CORSCredentialOrigins: []string{"http://localhost:5173", "https://127.0.0.1", "https://x.example.net/path", "*", "https://console.example.net"}}
+	if c.ConsoleBaseURL() != "https://console.example.net" {
+		t.Fatalf("local entries %q", c.ConsoleBaseURL())
+	}
+	c.CORSCredentialOrigins = []string{"http://localhost:5173"}
+	if c.ConsoleBaseURL() != "https://app.owletly.com" {
+		t.Fatalf("only local entries %q", c.ConsoleBaseURL())
+	}
+	// no credential list: the label guess, as before
+	c, err = FromLookup(lookup(without(shop, "OWLETLY_CORS_CREDENTIAL_ORIGINS")))
+	must.NoErr(t, err)
+	if c.ConsoleBaseURL() != "https://app.shop.example.net" || !strings.Contains(c.URLWarnings()[0], "OWLETLY_PUBLIC_BASE_URL") {
+		t.Fatalf("derived %q %q", c.ConsoleBaseURL(), c.URLWarnings())
+	}
+	// dev: the list (default or set) is not the console's name; the derivation stays
+	c, err = FromLookup(lookup(map[string]string{"OWLETLY_PUBLIC_BASE_URL": "https://pay.example.net", "OWLETLY_CORS_CREDENTIAL_ORIGINS": "http://localhost:3000"}))
+	must.NoErr(t, err)
+	if c.ConsoleBaseURL() != "https://app.example.net" {
+		t.Fatalf("dev %q", c.ConsoleBaseURL())
+	}
+}
+
+// A module's own console setting that names another origin than OWLETLY_CONSOLE_URL (a value set by hand before the
+// console moved) is stale; nothing is stale without OWLETLY_CONSOLE_URL, and the ops console has its own check.
+func TestStaleConsoleAndOpsURLs(t *testing.T) {
+	c := Config{ConsoleURL: "https://console.example.net", OpsURL: "https://ops.example.net"}
+	for raw, want := range map[string]bool{
+		"https://app.owletly.com/apps":             true,
+		"https://app.owletly.com":                  true,
+		"http://console.example.net/apps":          true, // another scheme is another origin
+		"https://console.example.net:8443/billing": true,
+		"https://console.example.net/apps":         false,
+		"https://Console.Example.net/":             false, // origins compare without case
+		"":                                         false,
+		"/payments/providers":                      false,
+	} {
+		if got := c.StaleConsoleURL(raw); got != want {
+			t.Errorf("StaleConsoleURL(%q) = %v, want %v", raw, got, want)
+		}
+	}
+	if !c.StaleOpsURL("https://ops.owletly.com") || c.StaleOpsURL("https://ops.example.net/x") || c.StaleOpsURL("") {
+		t.Fatal("StaleOpsURL")
+	}
+	if (Config{}).StaleConsoleURL("https://app.owletly.com") || (Config{}).StaleOpsURL("https://ops.owletly.com") {
+		t.Fatal("stale without OWLETLY_CONSOLE_URL or OWLETLY_OPS_URL")
+	}
+}
+
+// DeriveHost, the fallback of ConsoleBaseURL and OpsBaseURL: one algorithm for both (it was three, EDGE-3).
+func TestDeriveHost(t *testing.T) {
+	for _, tc := range []struct{ base, label, want string }{
+		{"https://pay.owletly.com", "app", "https://app.owletly.com"},
+		{"https://pay.staging.owletly.com:8443", "ops", "https://ops.staging.owletly.com:8443"},
+		{" https://api.owletly.com/ ", "app", "https://app.owletly.com"},
+		{"https://shop.example.net", "app", "https://app.shop.example.net"},
+		{"https://owletly.com", "ops", "https://ops.owletly.com"},
+		{"http://localhost:5175", "app", "fb"},
+		{"http://checkout.localhost:5175", "app", "fb"},
+		{"http://127.0.0.1:5175", "app", "fb"},
+		{"http://10.0.0.5:5175", "app", "fb"},
+		{"http://[::1]:5175", "app", "fb"},
+		{"http://checkout:5175", "app", "fb"},
+		{"", "app", "fb"},
+	} {
+		if got := DeriveHost(tc.base, tc.label, "fb"); got != tc.want {
+			t.Errorf("DeriveHost(%q, %q) = %q, want %q", tc.base, tc.label, got, tc.want)
+		}
 	}
 }
 

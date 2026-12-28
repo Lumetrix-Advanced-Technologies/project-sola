@@ -117,10 +117,16 @@ Prefer stdlib. Do not add others without an ADR.
 | 54222 / 58222 | NATS client / monitoring |
 
 Environment variables (all prefixed `OWLETLY_`, documented in `.env.example`): `OWLETLY_ENV` (dev|test|prod),
-`OWLETLY_HTTP_ADDR`, `OWLETLY_DATABASE_URL`, `OWLETLY_TEST_DATABASE_URL`, `OWLETLY_NATS_URL`, `OWLETLY_REDIS_URL`,
+`OWLETLY_HTTP_ADDR`, `OWLETLY_ADMIN_ADDR` (optional second listener for `/healthz`, `/readyz` and `/metrics`),
+`OWLETLY_TRUSTED_PROXIES` and `OWLETLY_CLIENT_IP_HEADER` (whose forwarding header names the client), `OWLETLY_DRAIN_DELAY`
+(the draining `/readyz` before a shutdown), `OWLETLY_DATABASE_URL`, `OWLETLY_TEST_DATABASE_URL`, `OWLETLY_NATS_URL`, `OWLETLY_REDIS_URL`,
 `OWLETLY_JWT_SECRET`, `OWLETLY_PII_PEPPER` (HMAC key for phone hashing), `OWLETLY_LINK_SECRET` (signed public links),
-`OWLETLY_BRAIN_URL`, `OWLETLY_KB_DIR` (path to `kb/`, served read-only to ops), `OWLETLY_PUBLIC_BASE_URL`,
-`OWLETLY_INTEGRATIONS_MODE` (`simulator` | `live`, default `simulator`), `OWLETLY_CORS_ORIGINS`.
+`OWLETLY_BRAIN_URL`, `OWLETLY_KB_DIR` (path to `kb/`, served read-only to ops), `OWLETLY_PUBLIC_BASE_URL` (the
+checkout), `OWLETLY_PUBLIC_API_URL` (the API's own origin, no path; required in prod), `OWLETLY_CONSOLE_URL` and
+`OWLETLY_OPS_URL` (the consoles' origins; guessed when unset: in prod the console from the first credential CORS
+origin, else from the checkout's host), `OWLETLY_INTEGRATIONS_MODE`
+(`simulator` | `live`, default `simulator`), `OWLETLY_CORS_ORIGINS`, `OWLETLY_CORS_CREDENTIAL_ORIGINS`
+([deploy §1.7](../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors)).
 
 ## 4. Module system (the heart of the contract)
 
@@ -361,7 +367,8 @@ Deterministic rule-based fallback always works offline; Claude is used when `ANT
 ## 10. HTTP API conventions
 
 - Base paths: `/v1/{module}/…` (authenticated tenant API), `/public/v1/{module}/…`, `/hooks/{module}/…`,
-  `/ops/v1/…` (platform admins only), `/healthz`, `/readyz`, `/metrics`.
+  `/ops/v1/…` (platform admins only), `/healthz`, `/readyz`, `/metrics` (the last two on `OWLETLY_ADMIN_ADDR` when it is
+  set, with `/healthz` on both).
 - JSON `snake_case`. Errors: RFC 9457 `application/problem+json` `{type, title, status, detail, code, errors?}`.
 - Auth: `Authorization: Bearer <jwt>` (claims `sub`, `tid` tenant, `roles`, `pa` platform-admin bool) or
   `Authorization: Bearer owletly_sk_<...>` API keys. Tenant always comes from the credential, never from the URL/body.

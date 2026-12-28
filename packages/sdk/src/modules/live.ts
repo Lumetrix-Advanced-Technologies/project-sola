@@ -10,7 +10,7 @@
  * The live console follows a session with `live.stream(...)` (Server-Sent Events over fetch, so the bearer
  * token is sent as a header; EventSource cannot) or polls `live.feed(...)` with the returned cursor.
  */
-import type { RequestOptions, OwletlyClient } from '../client'
+import { isCrossOrigin, type RequestOptions, type OwletlyClient } from '../client'
 import type { ID, List, Page } from '../types'
 import type { LiveClaim, LiveClaimStatus, LiveComment, LiveCommentAction, LiveEndResult, LiveFeatured, LiveFeaturedInput, LiveFeed, LiveManualClaimInput, LiveOverview, LiveParsed, LivePlatform, LiveProcessResult, LiveReplayResult, LiveSession, LiveSessionInput, LiveSessionPatch, LiveSessionStatus, LiveSimulateInput, LiveStats } from '../generated/live.generated'
 export type * from '../generated/live.generated'
@@ -104,12 +104,16 @@ export function parseSseFrame(frame: string): { id?: string; event?: string; dat
 
 /**
  * Follows a session: GET /v1/live/sessions/{id}/stream. Resolves when the stream ends for good (session ended,
- * aborted, or reconnect=false). Reconnects with Last-Event-ID so no change is lost.
+ * aborted, or reconnect=false). Reconnects from the last event id so no change is lost: as the Last-Event-ID header
+ * on the same origin, and as `?since=` (the server reads either, live/http.go) when the API is on another origin, so a
+ * reconnect needs no request header beyond Authorization in its CORS preflight (hosting-topology WEB-1, EDGE-2: the
+ * API allows Last-Event-ID too since 2026-12-28; the query keeps an older API or a strict proxy working).
  */
 export async function streamLiveSession(c: OwletlyClient, sessionId: ID, o: LiveStreamOptions): Promise<void> {
   const doFetch = o.fetch ?? ((...a: Parameters<typeof fetch>) => globalThis.fetch(...a))
   let last = o.lastEventId
   let delay = 1000
+  const cursorInQuery = isCrossOrigin(c.baseUrl)
   for (;;) {
     if (o.signal?.aborted) return
     let ended = false
@@ -131,9 +135,11 @@ export async function streamLiveSession(c: OwletlyClient, sessionId: ID, o: Live
       const headers: Record<string, string> = { Accept: 'text/event-stream' }
       const token = o.getToken()
       if (token) headers.Authorization = `Bearer ${token}`
-      if (last) headers['Last-Event-ID'] = last
+      let url = `${c.baseUrl}/v1/live/sessions/${enc(sessionId)}/stream`
+      if (last && cursorInQuery) url += `?since=${encodeURIComponent(last)}`
+      else if (last) headers['Last-Event-ID'] = last
       arm()
-      const res = await doFetch(`${c.baseUrl}/v1/live/sessions/${enc(sessionId)}/stream`, { headers, signal: conn.signal })
+      const res = await doFetch(url, { headers, signal: conn.signal })
       if (!res.ok || !res.body) throw new Error(`live stream: HTTP ${res.status}`)
       delay = 1000
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
