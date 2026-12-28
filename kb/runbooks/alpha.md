@@ -51,7 +51,9 @@ writes a matching env file and `deploy/prod/compose.yml` sets the rest. The valu
 | `OWLETLY_JWT_SECRET`, `OWLETLY_PII_PEPPER`, `OWLETLY_LINK_SECRET` | three different random values ≥ 32 characters | `openssl rand -base64 48` |
 | `OWLETLY_VAULT_KEY` | `<kid>:<base64 of 32 bytes>` | `openssl rand -base64 32` |
 | `OWLETLY_PUBLIC_BASE_URL` | `https://pay.owletly.com` | shopper pages; https, not localhost (a rehearsal uses `owletly.test`) |
-| `OWLETLY_PUBLIC_API_URL` | `https://api.owletly.com` | |
+| `OWLETLY_PUBLIC_API_URL` | `https://api.owletly.com` | required in prod; an origin with no path ([deploy §1.7](deploy.md#17-public-origins-the-api-the-web-apps-and-cors)) |
+| `OWLETLY_CONSOLE_URL` | `https://app.owletly.com` | every link back into the console; must be in `OWLETLY_CORS_CREDENTIAL_ORIGINS` |
+| `OWLETLY_OPS_URL` | `https://ops.owletly.com` | operator links in team mail |
 | `OWLETLY_CORS_ORIGINS` | `https://app.owletly.com,https://ops.owletly.com,https://pay.owletly.com` | |
 | `OWLETLY_CORS_CREDENTIAL_ORIGINS` | `https://app.owletly.com` | |
 | `OWLETLY_OPERATOR_MFA` | `required` (the prod default) | `optional` is refused in prod unless `OWLETLY_OPS_ALLOWED_CIDRS` is set |

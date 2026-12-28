@@ -67,10 +67,16 @@ x-core: &core
     OWLETLY_BRAIN_URL: http://brain:8090
     # sent on every call as a bearer key (accounts-and-secrets.md §7 G1, fixed 2026-12-07); the brain enforces it
     OWLETLY_BRAIN_API_KEY: ${OWLETLY_BRAIN_API_KEY}
-    OWLETLY_PUBLIC_BASE_URL: https://pay.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}
-    OWLETLY_PUBLIC_API_URL: https://api.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}
-    OWLETLY_CORS_ORIGINS: https://app.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-},https://ops.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-},https://pay.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}
-    OWLETLY_CORS_CREDENTIAL_ORIGINS: https://app.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}
+    # The public origins (.env.example §1.1, deploy.md §1.7): each defaults to its label of OWLETLY_DOMAIN, and the env
+    # file overrides any of them, so a web app on another host (a CDN, a static host, another domain) is a setting, not
+    # an edit here (hosting-topology.md WEB-5). The API keeps the root of its own origin (no path; EDGE-13).
+    OWLETLY_PUBLIC_BASE_URL: ${OWLETLY_PUBLIC_BASE_URL:-https://pay.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}}
+    OWLETLY_PUBLIC_API_URL: ${OWLETLY_PUBLIC_API_URL:-https://api.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}}
+    OWLETLY_CONSOLE_URL: ${OWLETLY_CONSOLE_URL:-https://app.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}}
+    OWLETLY_OPS_URL: ${OWLETLY_OPS_URL:-https://ops.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}}
+    # unset, the CORS lists follow the three web origins above, so moving one web app is one setting
+    OWLETLY_CORS_ORIGINS: ${OWLETLY_CORS_ORIGINS:-${OWLETLY_CONSOLE_URL:-https://app.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}},${OWLETLY_OPS_URL:-https://ops.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}},${OWLETLY_PUBLIC_BASE_URL:-https://pay.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}}}
+    OWLETLY_CORS_CREDENTIAL_ORIGINS: ${OWLETLY_CORS_CREDENTIAL_ORIGINS:-${OWLETLY_CONSOLE_URL:-https://app.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT:-}}}
     OWLETLY_OPERATOR_MFA: ${OWLETLY_OPERATOR_MFA:-required}
     OWLETLY_OPS_MAX_ADMINS: ${OWLETLY_OPS_MAX_ADMINS:-3}
     # the same switch Caddy reads (below): core refuses `off` while OWLETLY_ALPHA is set (A-14; deploy.md §5)

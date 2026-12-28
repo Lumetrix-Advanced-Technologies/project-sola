@@ -182,3 +182,27 @@ func TestAnyOriginAnswersStarWithoutCORSConfigured(t *testing.T) {
 		}
 	}
 }
+
+// Origins match without case: an operator's OWLETLY_CONSOLE_URL=https://Console.example.net, listed the same way in
+// OWLETLY_CORS_CREDENTIAL_ORIGINS, passes owletly-core's start-up check (which compares without case), so the
+// browser's lower-case Origin must match it too, and it is the browser's Origin that is echoed.
+func TestCORSOriginsMatchWithoutCase(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	h := CORS([]string{"https://Pay.Example.net"}, "https://Console.Example.net/")(ok)
+	for origin, creds := range map[string]string{"https://console.example.net": "true", "https://pay.example.net": ""} {
+		r := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+		r.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if rec.Header().Get("Access-Control-Allow-Origin") != origin || rec.Header().Get("Access-Control-Allow-Credentials") != creds {
+			t.Fatalf("%s: %v", origin, rec.Header())
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+	r.Header.Set("Origin", "https://console.example.net.evil.test")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("another origin: %v", rec.Header())
+	}
+}

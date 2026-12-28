@@ -699,6 +699,12 @@ flowchart TB
 ```
 
 * Ops host (`ops.`) is additionally restricted at the edge (VPN / zero-trust proxy / IP allow-list).
+* **The API needs its own origin** (a host such as `api.<domain>`, never a path such as `https://example.com/api`):
+  `/v1`, `/public`, `/hooks`, `/ops/v1`, `/oauth`, `/.well-known` and `/mcp` are mounted at the root, the OAuth issuer
+  has no path, and connect's callback base cannot carry one. `OWLETLY_PUBLIC_API_URL` names it, is required in prod and
+  is refused with a path (hosting-topology EDGE-8, EDGE-13). The web apps live on any other host against that origin:
+  every link back into them comes from `OWLETLY_CONSOLE_URL`, `OWLETLY_OPS_URL` and `OWLETLY_PUBLIC_BASE_URL`, never from
+  a request's `Host` ([deploy §1.7](../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors)).
 * Runtime DB role is non-superuser (ADR-0003); migrations run as a separate job with the owner role before rollout.
 * `OWLETLY_INTEGRATIONS_MODE=live` only in production; staging stays `simulator` unless explicitly overridden.
 * Region: the cloud region nearest Bangladesh that satisfies data-residency advice (confirm with counsel);

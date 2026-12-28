@@ -543,6 +543,15 @@ assert len(ports) == 1 and ports[0]["host_ip"] == "127.0.0.1", ports
 assert not d["voice-asterisk"].get("ports") and not d["softphone"].get("ports")
 assert d["voice-gateway"]["environment"]["OWLETLY_VOICE_TTS"] == "espeak", "the first e2e phase speaks with espeak-ng"
 ' || { echo "the e2e override exposes more than the API on loopback, or does not speak with espeak-ng first"; return 1; }
+  # the API on another host (deploy §1.7): the allow-list follows OWLETLY_PUBLIC_API_URL (the gateway keeps its host)
+  set_kv OWLETLY_PUBLIC_API_URL https://core.example.net "$f"
+  out="$(OWLETLY_ENV_FILE="$f" "$prod/compose.sh" voice config --format json 2>&1 |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["voice-gateway"]["environment"]["OWLETLY_VOICE_CALLBACK_HOSTS"])')"
+  [[ "$out" == "https://core.example.net" ]] || { echo "the callback allow-list does not follow OWLETLY_PUBLIC_API_URL: $out"; return 1; }
+  set_kv OWLETLY_VOICE_CALLBACK_HOSTS hooks.example.org "$f"
+  out="$(OWLETLY_ENV_FILE="$f" "$prod/compose.sh" voice config --format json 2>&1 |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["voice-gateway"]["environment"]["OWLETLY_VOICE_CALLBACK_HOSTS"])')"
+  [[ "$out" == "hooks.example.org" ]] || { echo "OWLETLY_VOICE_CALLBACK_HOSTS does not win: $out"; return 1; }
 }
 # The voice gateway's Asterisk entrypoint (services/telephony-gateway/asterisk/entrypoint.sh) renders the trunk from
 # the environment: a `;` in the password is escaped (it starts a comment in Asterisk's files), a host with a port is
@@ -1227,6 +1236,55 @@ test_staging_dry_run() {
   fi
   grep -q 'this is a production server' <<<"$out" || { echo "$out"; return 1; }
   [ ! -d "$work/staging-p" ] || { echo "wrote a staging directory on a production host"; return 1; }
+}
+# hosting-topology WEB-5, EDGE-10, DEP-12: every public origin and both CORS lists default to their label of
+# OWLETLY_DOMAIN (today's single-host deployment, unchanged) and the env file overrides each; moving the console is one
+# setting the CORS lists follow; .env.example §1.1 documents every one of them
+test_compose_public_origins() {
+  local f="$work/origins.env" json
+  "$gen" --env-file "$f" --domain owletly.com >/dev/null
+  origins() { OWLETLY_ENV_FILE="$1" "$prod/compose.sh" config --format json | python3 -c '
+import json, sys
+env = json.load(sys.stdin)["services"]["core-api"]["environment"]
+for k in ("OWLETLY_PUBLIC_BASE_URL", "OWLETLY_PUBLIC_API_URL", "OWLETLY_CONSOLE_URL", "OWLETLY_OPS_URL", "OWLETLY_CORS_ORIGINS", "OWLETLY_CORS_CREDENTIAL_ORIGINS"):
+    print(k + "=" + env.get(k, "<missing>"))'; }
+  json="$(origins "$f")" || { echo "$json"; return 1; }
+  want_all "$json" "OWLETLY_PUBLIC_BASE_URL=https://pay.owletly.com" "OWLETLY_PUBLIC_API_URL=https://api.owletly.com" \
+    "OWLETLY_CONSOLE_URL=https://app.owletly.com" "OWLETLY_OPS_URL=https://ops.owletly.com" \
+    "OWLETLY_CORS_ORIGINS=https://app.owletly.com,https://ops.owletly.com,https://pay.owletly.com" \
+    "OWLETLY_CORS_CREDENTIAL_ORIGINS=https://app.owletly.com" || return 1
+  # the rehearsal's port suffix reaches every derived origin
+  set_kv OWLETLY_ORIGIN_PORT :18443 "$f"
+  json="$(origins "$f")"
+  want_all "$json" "OWLETLY_CONSOLE_URL=https://app.owletly.com:18443" "OWLETLY_PUBLIC_API_URL=https://api.owletly.com:18443" \
+    "OWLETLY_CORS_ORIGINS=https://app.owletly.com:18443,https://ops.owletly.com:18443,https://pay.owletly.com:18443" || return 1
+  set_kv OWLETLY_ORIGIN_PORT "" "$f"
+  # the console on its own host: one line, and both CORS lists follow it
+  set_kv OWLETLY_CONSOLE_URL https://console.example.net "$f"
+  json="$(origins "$f")"
+  want_all "$json" "OWLETLY_CONSOLE_URL=https://console.example.net" \
+    "OWLETLY_CORS_ORIGINS=https://console.example.net,https://ops.owletly.com,https://pay.owletly.com" \
+    "OWLETLY_CORS_CREDENTIAL_ORIGINS=https://console.example.net" || return 1
+  # every variable on its own
+  set_kv OWLETLY_PUBLIC_BASE_URL https://checkout.example.net "$f"
+  set_kv OWLETLY_PUBLIC_API_URL https://core.example.net "$f"
+  set_kv OWLETLY_OPS_URL https://admin.example.net "$f"
+  set_kv OWLETLY_CORS_ORIGINS https://console.example.net,https://preview-1.example.net "$f"
+  set_kv OWLETLY_CORS_CREDENTIAL_ORIGINS https://console.example.net,https://console-2.example.net "$f"
+  json="$(origins "$f")"
+  want_all "$json" "OWLETLY_PUBLIC_BASE_URL=https://checkout.example.net" "OWLETLY_PUBLIC_API_URL=https://core.example.net" \
+    "OWLETLY_OPS_URL=https://admin.example.net" "OWLETLY_CORS_ORIGINS=https://console.example.net,https://preview-1.example.net" \
+    "OWLETLY_CORS_CREDENTIAL_ORIGINS=https://console.example.net,https://console-2.example.net" || return 1
+  # an empty line in the env file is the default, not an empty origin
+  set_kv OWLETLY_CONSOLE_URL "" "$f"
+  set_kv OWLETLY_CORS_CREDENTIAL_ORIGINS "" "$f"
+  json="$(origins "$f")"
+  want_all "$json" "OWLETLY_CONSOLE_URL=https://app.owletly.com" "OWLETLY_CORS_CREDENTIAL_ORIGINS=https://app.owletly.com" || return 1
+  # the template documents each (commented: the defaults apply)
+  local n
+  for n in OWLETLY_PUBLIC_API_URL OWLETLY_PUBLIC_BASE_URL OWLETLY_CONSOLE_URL OWLETLY_OPS_URL OWLETLY_CORS_ORIGINS OWLETLY_CORS_CREDENTIAL_ORIGINS; do
+    grep -q "^# $n=" <<<"$(sed -n '/^# 1.1 /,/^# ─/p' "$prod/.env.example")" || { echo "$n not in .env.example §1.1"; return 1; }
+  done
 }
 test_staging_compose_config() {
   # the staging env file through compose.sh exactly as staging.sh runs it: live mode, api + worker, the staging names,
@@ -3191,6 +3249,7 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "alerts: email trusts a private CA only through OWLETLY_ALERT_SMTP_CA_FILE (amtool)" test_alerts_render_email_ca_file
   t "alerts: the escalation chain — critical → on duty, backup after 15m, sponsor after 30m (amtool routes test); delays validated; each step needs its address" test_alerts_render_escalation
   t "compose: config resolves; only Caddy publishes; runtime role; brain key toggle" test_compose_config
+  t "compose: the public origins and CORS lists default to OWLETLY_DOMAIN's labels and the env file overrides each; the CORS lists follow OWLETLY_CONSOLE_URL; .env.example §1.1 lists them" test_compose_public_origins
   t "compose: the staging set resolves in live mode, api + worker, loopback only" test_staging_compose_config
   t "compose: the voice slot (beta A13) is its own project, hardened, publishes nothing, holds core's key, sends results only to core's API host; the e2e softphone stays private" test_voice_compose_config
   t "voice: Asterisk's entrypoint renders the trunk from the environment (escaped password, host:port), refuses multi-line values and a missing ARI password" test_voice_asterisk_entrypoint

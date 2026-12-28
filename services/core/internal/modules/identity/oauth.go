@@ -16,7 +16,6 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -69,7 +68,7 @@ type OAuthSettings struct {
 	RefreshTokenDays        int    `json:"refresh_token_days" min:"1" max:"365" default:"30" doc:"A refresh token not used for this long expires; the owner then connects the assistant again."`
 	DynamicRegistration     bool   `json:"dynamic_registration" default:"true" doc:"Accept RFC 7591 dynamic client registration (POST /oauth/register), which Claude.ai and ChatGPT connectors use."`
 	ClientMetadataDocuments bool   `json:"client_metadata_documents" default:"true" doc:"Accept https client ids that point to a client metadata document (fetched through the SSRF guard)."`
-	ConsentURL              string `json:"consent_url" max:"200" pattern:"^(https?://[^/?#\\s]+)?$" default:"" doc:"Origin of the merchant console that shows the consent screen (empty = derived: app.<domain>, or the dev console)."`
+	ConsentURL              string `json:"consent_url" max:"200" pattern:"^(https?://[^/?#\\s]+)?$" default:"" doc:"Origin of the merchant console that shows the consent screen (empty = the console's origin: OWLETLY_CONSOLE_URL, else app.<domain>, or the dev console)."`
 	RegistrationsPerHour    int    `json:"registrations_per_ip_per_hour" min:"1" max:"1000" default:"20" doc:"Dynamic client registrations per client address per hour."`
 }
 
@@ -110,30 +109,15 @@ func (s *service) canonicalResource(raw string) string {
 	return ""
 }
 
-// consentPage is the console's consent screen for a pending authorization request.
+// consentPage is the console's consent screen for a pending authorization request: on the oauth consent_url setting
+// when an operator set one, else on the merchant console's origin (config ConsoleBaseURL: OWLETLY_CONSOLE_URL, else
+// derived; WEB-4, EDGE-3).
 func (s *service) consentPage(ctx context.Context, requestID string) string {
 	origin := strings.TrimRight(s.oauthSettings(ctx).ConsentURL, "/")
 	if origin == "" {
-		origin = s.consoleOrigin()
+		origin = s.d.Config.ConsoleBaseURL()
 	}
 	return origin + "/oauth/consent?request=" + url.QueryEscape(requestID)
-}
-
-// consoleOrigin derives the merchant console's origin: pay.<domain> → app.<domain> (NEW-2), else the console's
-// credentialed CORS origin, else the dev console.
-func (s *service) consoleOrigin() string {
-	if u, err := url.Parse(s.d.Config.PublicBaseURL); err == nil && strings.HasPrefix(u.Host, "pay.") {
-		return u.Scheme + "://app." + strings.TrimPrefix(u.Host, "pay.")
-	}
-	for _, o := range s.d.Config.CORSCredentialOrigins {
-		if o = strings.TrimRight(strings.TrimSpace(o), "/"); o != "" && o != "*" {
-			return o
-		}
-	}
-	if s.d.Config.Env == config.EnvDev || s.d.Config.Env == config.EnvTest {
-		return "http://localhost:5173"
-	}
-	return strings.TrimRight(s.d.Config.PublicBaseURL, "/")
 }
 
 // oauthOn reports the identity.oauth flag (global, or for a workspace).

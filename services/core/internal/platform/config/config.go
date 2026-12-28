@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -106,9 +107,22 @@ type Config struct {
 	// "" = none.
 	LinkSecretPrevious []string
 	// PublicAPIURL is OWLETLY_PUBLIC_API_URL: the public origin of owletly-core's own API (e.g. https://api.owletly.com),
-	// announced to external clients such as AI assistants (the MCP endpoint <PublicAPIURL>/mcp). "" = derived:
-	// dev/test → http://localhost:<OWLETLY_HTTP_ADDR port>, prod → OWLETLY_PUBLIC_BASE_URL (APIBaseURL).
+	// announced to external clients such as AI assistants (the MCP endpoint <PublicAPIURL>/mcp). An origin only: the API
+	// is served at the root of its own origin (/v1, /public, /hooks, /oauth, /.well-known and /mcp; EDGE-13), so a path
+	// is refused. Required with OWLETLY_ENV=prod (EDGE-8: the checkout's host does not serve /oauth, /.well-known or
+	// /mcp). "" (dev and test only) = http://localhost:<OWLETLY_HTTP_ADDR port> (APIBaseURL).
 	PublicAPIURL string
+	// ConsoleURL is OWLETLY_CONSOLE_URL: the public origin of the merchant console (apps/console, e.g.
+	// https://app.owletly.com), which every link back into the console starts with: password reset and invitations,
+	// notify's e-mails, autopilot approvals, stop links and digests, payments and billing returns, connect's landing
+	// page and the MCP OAuth consent screen (hosting-topology.md WEB-4, EDGE-3). An origin only (the console is served at
+	// a host root). "" = guessed (ConsoleBaseURL: in prod the first OWLETLY_CORS_CREDENTIAL_ORIGINS entry, else
+	// pay.<domain> → app.<domain> of OWLETLY_PUBLIC_BASE_URL), which a production start warns about (URLWarnings). With OWLETLY_ENV=prod it must be https and, when it is not the API's
+	// own origin, listed in OWLETLY_CORS_CREDENTIAL_ORIGINS.
+	ConsoleURL string
+	// OpsURL is OWLETLY_OPS_URL: the public origin of the ops console (apps/ops, e.g. https://ops.owletly.com), for
+	// notify's operator links. An origin only. "" = derived like ConsoleURL (ops.<domain>, OpsBaseURL).
+	OpsURL string
 	// SimStateDir is OWLETLY_SIM_STATE_DIR: where the commerce simulator keeps its simulated channels (orders,
 	// listings with prices, payouts) and the payment simulators their sessions, refunds and subscriptions (<dir>/payment,
 	// BUG-0861) across restarts — simulator mode only (dev/test, and the alpha's explicit setting), never live. "" = in
@@ -226,6 +240,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	str("OWLETLY_KB_DIR", &c.KBDir)
 	str("OWLETLY_PUBLIC_BASE_URL", &c.PublicBaseURL)
 	str("OWLETLY_PUBLIC_API_URL", &c.PublicAPIURL)
+	str("OWLETLY_CONSOLE_URL", &c.ConsoleURL)
+	str("OWLETLY_OPS_URL", &c.OpsURL)
 	simDirSet := false
 	if v, ok := lookup("OWLETLY_SIM_STATE_DIR"); ok {
 		c.SimStateDir, simDirSet = strings.TrimSpace(v), true
@@ -317,6 +333,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	c.IntegrationsMode = strings.ToLower(c.IntegrationsMode)
 	c.PublicBaseURL = strings.TrimRight(c.PublicBaseURL, "/")
 	c.PublicAPIURL = strings.TrimRight(c.PublicAPIURL, "/")
+	c.ConsoleURL = strings.TrimRight(c.ConsoleURL, "/")
+	c.OpsURL = strings.TrimRight(c.OpsURL, "/")
 	c.BrainURL = strings.TrimRight(c.BrainURL, "/")
 	if !simDirSet && c.Env == EnvDev && c.IntegrationsMode == ModeSimulator {
 		c.SimStateDir = DefaultSimStateDir
@@ -449,9 +467,43 @@ func (c Config) Validate() error {
 	if c.PublicAPIURL != "" {
 		if u, err := url.Parse(c.PublicAPIURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" {
 			errs = append(errs, fmt.Errorf("OWLETLY_PUBLIC_API_URL must be an absolute http(s) origin, got %q", c.PublicAPIURL))
-		} else if c.Env == EnvProd && u.Scheme != "https" {
-			errs = append(errs, errors.New("OWLETLY_PUBLIC_API_URL must be https with OWLETLY_ENV=prod"))
+		} else if u.Path != "" || u.RawPath != "" || u.Fragment != "" || u.User != nil {
+			// EDGE-13: the routes, connect's callback_base_url and the OAuth issuer all live at the origin's root
+			errs = append(errs, fmt.Errorf("OWLETLY_PUBLIC_API_URL must be an origin with no path (the API is served at the root "+
+				"of its own origin, such as https://api.owletly.com; kb/runbooks/deploy.md §1.7), got %q", c.PublicAPIURL))
+		} else if c.Env == EnvProd && (u.Scheme != "https" || isLocalHost(u.Hostname())) {
+			errs = append(errs, fmt.Errorf("OWLETLY_PUBLIC_API_URL must be a public https origin with OWLETLY_ENV=prod "+
+				"(such as https://api.owletly.com), got %q", c.PublicAPIURL))
 		}
+	} else if c.Env == EnvProd {
+		errs = append(errs, errors.New("OWLETLY_PUBLIC_API_URL is required with OWLETLY_ENV=prod: the API's own public origin, "+
+			"such as https://api.owletly.com (the checkout's host does not serve /oauth, /.well-known or /mcp; EDGE-8)"))
+	}
+	consoleOK := true
+	for _, v := range []struct{ name, raw string }{{"OWLETLY_CONSOLE_URL", c.ConsoleURL}, {"OWLETLY_OPS_URL", c.OpsURL}} {
+		if v.raw == "" {
+			continue
+		}
+		u, err := url.Parse(v.raw)
+		bad := true
+		switch {
+		case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil:
+			errs = append(errs, fmt.Errorf("%s must be an origin such as https://app.example.com (no path), got %q", v.name, v.raw))
+		case c.Env == EnvProd && (u.Scheme != "https" || isLocalHost(u.Hostname())):
+			errs = append(errs, fmt.Errorf("%s must be a public https origin with OWLETLY_ENV=prod, got %q", v.name, v.raw))
+		default:
+			bad = false
+		}
+		if bad && v.name == "OWLETLY_CONSOLE_URL" {
+			consoleOK = false
+		}
+	}
+	if c.Env == EnvProd && c.ConsoleURL != "" && consoleOK && !strings.EqualFold(c.ConsoleURL, c.PublicAPIURL) && !slices.ContainsFunc(c.CORSCredentialOrigins,
+		func(o string) bool { return strings.EqualFold(strings.TrimRight(o, "/"), c.ConsoleURL) }) {
+		// the console on another origin than the API needs credentialed CORS (connect's consent binding); without it
+		// every API call fails CORS, which the console reports as "Could not reach the server"
+		errs = append(errs, fmt.Errorf("OWLETLY_CONSOLE_URL %q is not in OWLETLY_CORS_CREDENTIAL_ORIGINS: list the console's "+
+			"origin there too (kb/runbooks/deploy.md §1.7)", c.ConsoleURL))
 	}
 	if c.HTTPAddr == "" {
 		errs = append(errs, errors.New("OWLETLY_HTTP_ADDR is required"))
@@ -702,30 +754,35 @@ func (c Config) PublicBase(setting string) string {
 }
 
 // DeriveHost is the origin of one of Owletly's consoles next to base: the first label of base's host (pay, api, app or
-// ops; none for a bare domain) swapped for label ("app" → https://app.<domain>). Local or unparsable bases give fallback.
+// ops; none for a bare domain) swapped for label ("app" → https://app.<domain>, the port kept). A local base
+// (localhost, *.localhost, a loopback address), an IP address, a host without a dot or an unparsable base gives
+// fallback. It is the fallback of ConsoleBaseURL and OpsBaseURL only: OWLETLY_CONSOLE_URL and OWLETLY_OPS_URL name
+// the consoles (WEB-4, EDGE-3).
 func DeriveHost(base, label, fallback string) string {
-	u, err := url.Parse(base)
+	u, err := url.Parse(strings.TrimSpace(base))
 	if err != nil || u.Host == "" {
 		return fallback
 	}
 	host := u.Hostname()
-	if host == "localhost" || host == "127.0.0.1" || !strings.Contains(host, ".") {
+	if isLocalHost(host) || !strings.Contains(host, ".") {
 		return fallback
 	}
-	parts := strings.SplitN(host, ".", 2)
-	if parts[0] == "pay" || parts[0] == "api" || parts[0] == "app" || parts[0] == "ops" {
-		host = label + "." + parts[1]
-	} else {
-		host = label + "." + host
+	if _, err := netip.ParseAddr(host); err == nil {
+		return fallback // no label to swap on an address
 	}
+	if first, rest, ok := strings.Cut(host, "."); ok && (first == "pay" || first == "api" || first == "app" || first == "ops") {
+		host = rest
+	}
+	host = label + "." + host
 	if p := u.Port(); p != "" {
-		host += ":" + p
+		host = net.JoinHostPort(host, p)
 	}
 	return u.Scheme + "://" + host
 }
 
 // APIBaseURL is the public origin of owletly-core's API (no trailing slash): OWLETLY_PUBLIC_API_URL, else in dev and
-// test http://localhost:<port of OWLETLY_HTTP_ADDR>, else OWLETLY_PUBLIC_BASE_URL.
+// test http://localhost:<port of OWLETLY_HTTP_ADDR>, else OWLETLY_PUBLIC_BASE_URL (only a configuration that skipped
+// Validate: a production start requires OWLETLY_PUBLIC_API_URL, EDGE-8).
 func (c Config) APIBaseURL() string {
 	if c.PublicAPIURL != "" {
 		return c.PublicAPIURL
@@ -741,24 +798,100 @@ func (c Config) APIBaseURL() string {
 // DevConsoleURL is the merchant console's origin in development (apps/console's Vite dev server).
 const DevConsoleURL = "http://localhost:5173"
 
-// ConsoleBaseURL is the public origin of the merchant console (no trailing slash), for links that send a merchant back
-// into it: app.<domain> derived from OWLETLY_PUBLIC_BASE_URL (https://pay.<domain> → https://app.<domain>, the port
-// kept), else the dev console when that base is local (localhost, a loopback address or a host without a dot). Modules
-// whose settings leave a console URL unset use it (payments connect_return_url, billing console_billing_url; BUG-0464).
+// DevOpsURL is the ops console's origin in development (apps/ops's Vite dev server).
+const DevOpsURL = "http://localhost:5174"
+
+// ConsoleBaseURL is the public origin of the merchant console (no trailing slash), for every link that sends a
+// merchant back into it (WEB-4, EDGE-3): OWLETLY_CONSOLE_URL, else (prod) the first OWLETLY_CORS_CREDENTIAL_ORIGINS
+// entry, else app.<domain> derived from OWLETLY_PUBLIC_BASE_URL (DeriveHost: https://pay.<domain> →
+// https://app.<domain>, the port kept), else the dev console when that base is local. The modules' own console settings (notify console_url, connect console_url, payments connect_return_url,
+// billing console_billing_url, identity oauth consent_url) are overrides of it; unset, they use it (BUG-0464).
 func (c Config) ConsoleBaseURL() string {
-	u, err := url.Parse(strings.TrimSpace(c.PublicBaseURL))
-	if err != nil || u.Host == "" || isLocalHost(u.Hostname()) || !strings.Contains(u.Hostname(), ".") {
-		return DevConsoleURL
+	if c.ConsoleURL != "" {
+		return strings.TrimRight(c.ConsoleURL, "/")
 	}
-	host := u.Hostname()
-	if first, rest, ok := strings.Cut(host, "."); ok && (first == "pay" || first == "api" || first == "app" || first == "ops") {
-		host = rest
+	if o := c.credentialConsole(); o != "" {
+		return o
 	}
-	host = "app." + host
-	if p := u.Port(); p != "" {
-		host = net.JoinHostPort(host, p)
+	return DeriveHost(c.PublicBaseURL, "app", DevConsoleURL)
+}
+
+// credentialConsole is the first entry of OWLETLY_CORS_CREDENTIAL_ORIGINS with OWLETLY_ENV=prod ("" otherwise): only
+// the merchant console gets credentialed CORS, so an operator who named it there named the console's origin, a
+// better guess than a label of the checkout's host (the knowledge identity's consent redirect kept before WEB-4). In
+// prod the list is always the operator's own (FromLookup drops the dev default there); outside prod it is not used,
+// so the dev console default never replaces a derived app.<domain>. An entry that is not a public origin (local, with
+// a path, unparsable; Validate refuses most of them anyway) is skipped.
+func (c Config) credentialConsole() string {
+	if c.Env != EnvProd {
+		return ""
 	}
-	return u.Scheme + "://" + host
+	for _, o := range c.CORSCredentialOrigins {
+		o = strings.TrimRight(strings.TrimSpace(o), "/")
+		u, err := url.Parse(o)
+		if err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.Path == "" && u.RawQuery == "" &&
+			u.Fragment == "" && u.User == nil && !isLocalHost(u.Hostname()) {
+			return o
+		}
+	}
+	return ""
+}
+
+// OpsBaseURL is the public origin of the ops console (no trailing slash): OWLETLY_OPS_URL, else ops.<domain> derived
+// from OWLETLY_PUBLIC_BASE_URL like ConsoleBaseURL, else the dev ops console.
+func (c Config) OpsBaseURL() string {
+	if c.OpsURL != "" {
+		return strings.TrimRight(c.OpsURL, "/")
+	}
+	return DeriveHost(c.PublicBaseURL, "ops", DevOpsURL)
+}
+
+// URLWarnings are the start-up warnings about the public URLs (owletly-core logs each): with OWLETLY_ENV=prod, a
+// console origin guessed because OWLETLY_CONSOLE_URL or OWLETLY_OPS_URL is unset (from the credentialed CORS list or
+// the checkout's host). A wrong guess sends every e-mailed link, autopilot approval and provider return to a host
+// that does not exist (WEB-4). None outside prod.
+func (c Config) URLWarnings() []string {
+	if c.Env != EnvProd {
+		return nil
+	}
+	var out []string
+	if c.ConsoleURL == "" {
+		from := "OWLETLY_PUBLIC_BASE_URL"
+		if c.credentialConsole() != "" {
+			from = "the first entry of OWLETLY_CORS_CREDENTIAL_ORIGINS"
+		}
+		out = append(out, fmt.Sprintf("OWLETLY_CONSOLE_URL is not set: links into the merchant console use %s, derived from "+
+			"%s; set it to the console's origin", c.ConsoleBaseURL(), from))
+	}
+	if c.OpsURL == "" {
+		out = append(out, fmt.Sprintf("OWLETLY_OPS_URL is not set: links into the ops console use %s, derived from "+
+			"OWLETLY_PUBLIC_BASE_URL; set it to the ops console's origin", c.OpsBaseURL()))
+	}
+	return out
+}
+
+// StaleConsoleURL reports whether raw, a module's own console setting an operator set (notify console_url, connect
+// console_url, payments connect_return_url, billing console_billing_url, identity oauth consent_url), names another
+// origin than OWLETLY_CONSOLE_URL. Such a setting wins over the deployment's console, so after the console moved it
+// keeps sending owners to the old host; the modules' health reports it (stale_console_urls). Never without
+// OWLETLY_CONSOLE_URL: a setting that corrects a derived guess is the operator's fix, not a leftover.
+func (c Config) StaleConsoleURL(raw string) bool {
+	return c.ConsoleURL != "" && otherOrigin(raw, c.ConsoleURL)
+}
+
+// StaleOpsURL is StaleConsoleURL for the ops console (notify ops_url against OWLETLY_OPS_URL).
+func (c Config) StaleOpsURL(raw string) bool {
+	return c.OpsURL != "" && otherOrigin(raw, c.OpsURL)
+}
+
+// otherOrigin reports whether the absolute URL raw is on another origin than origin (scheme and host compare without
+// case, as origins do). An empty or relative raw is on none.
+func otherOrigin(raw, origin string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return !strings.EqualFold(u.Scheme+"://"+u.Host, strings.TrimRight(strings.TrimSpace(origin), "/"))
 }
 
 // UnreachableURL reports whether a public link built on raw reaches no one: a production deployment (OWLETLY_ENV=prod,

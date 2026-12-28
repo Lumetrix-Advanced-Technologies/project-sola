@@ -85,7 +85,9 @@ services:
       OWLETLY_VOICE_DIAL_FORMAT: ${OWLETLY_VOICE_DIAL_FORMAT:-e164}
       OWLETLY_VOICE_ALLOWED_PREFIXES: ${OWLETLY_VOICE_ALLOWED_PREFIXES:-+8801}
       # the result webhook goes only to core's public API host (shield's callback URL in prod, BUG-1511), never anywhere
-      OWLETLY_VOICE_CALLBACK_HOSTS: ${OWLETLY_VOICE_CALLBACK_HOSTS:-api.${OWLETLY_DOMAIN:-owletly.com}}
+      # else: core's OWLETLY_PUBLIC_API_URL when it is set (the gateway keeps an origin's host), so moving the API moves
+      # this allow-list too (deploy §1.7), else api.<domain>
+      OWLETLY_VOICE_CALLBACK_HOSTS: ${OWLETLY_VOICE_CALLBACK_HOSTS:-${OWLETLY_PUBLIC_API_URL:-api.${OWLETLY_DOMAIN:-owletly.com}}}
       OWLETLY_VOICE_QUIET_HOURS: ${OWLETLY_VOICE_QUIET_HOURS:-21:00-09:00}
       OWLETLY_VOICE_TIMEZONE: ${OWLETLY_VOICE_TIMEZONE:-Asia/Dhaka}
       OWLETLY_VOICE_MAX_DURATION_SECONDS: ${OWLETLY_VOICE_MAX_DURATION_SECONDS:-180}

@@ -325,11 +325,15 @@ func AnyOrigin(next http.Handler) http.Handler {
 // is cached for CORSPreflightMaxAge (Chromium's cap). Once CORS is configured at all, every response carries
 // "Vary: Origin" — allowed origin, other origin or none — so a shared cache in front of the API never serves one
 // origin's copy to another.
+//
+// Origins match without case (scheme and host are case-insensitive, RFC 6454): browsers send them lower-case, so a
+// configured https://Console.example.net matches, as owletly-core's start-up check (config Validate) already assumes.
+// The browser's own Origin is what is echoed.
 func CORS(origins []string, credentialOrigins ...string) Middleware {
 	allowAll := false
 	allowed := map[string]bool{}
 	for _, o := range origins {
-		o = strings.TrimRight(strings.TrimSpace(o), "/")
+		o = strings.ToLower(strings.TrimRight(strings.TrimSpace(o), "/"))
 		if o == "*" {
 			allowAll = true
 		}
@@ -337,7 +341,7 @@ func CORS(origins []string, credentialOrigins ...string) Middleware {
 	}
 	withCreds := map[string]bool{}
 	for _, o := range credentialOrigins {
-		if o = strings.TrimRight(strings.TrimSpace(o), "/"); o != "" && o != "*" {
+		if o = strings.ToLower(strings.TrimRight(strings.TrimSpace(o), "/")); o != "" && o != "*" {
 			withCreds[o] = true
 		}
 	}
@@ -349,8 +353,9 @@ func CORS(origins []string, credentialOrigins ...string) Middleware {
 				h.Add("Vary", "Origin")
 			}
 			origin := r.Header.Get("Origin")
-			creds := origin != "" && withCreds[origin]
-			if origin == "" || !(allowAll || allowed[origin] || creds) {
+			key := strings.ToLower(origin)
+			creds := origin != "" && withCreds[key]
+			if origin == "" || !(allowAll || allowed[key] || creds) {
 				next.ServeHTTP(w, r)
 				return
 			}

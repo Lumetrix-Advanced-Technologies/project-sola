@@ -2,9 +2,12 @@ package connect
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/platform/config"
 )
 
 // Settings are the module settings (manifest; operators tune them from owletly ops, per workspace or globally).
@@ -22,8 +25,8 @@ type Settings struct {
 	RunRetentionDays           int    `json:"run_retention_days" min:"1" max:"365" default:"30" doc:"Sync runs and processed webhook rows older than this are pruned."`
 	FailuresBeforeError        int    `json:"failures_before_error" min:"3" max:"1000" default:"20" doc:"Consecutive failed syncs before a connection is marked error (owner alerted)."`
 	TokenRefreshSkewMinutes    int    `json:"token_refresh_skew_minutes" min:"1" max:"1440" default:"10" doc:"Expiring access tokens are refreshed this long before they expire."`
-	CallbackBaseURL            string `json:"callback_base_url" max:"200" pattern:"^https?://[^\\s/]+$" default:"http://localhost:5173" doc:"Public origin serving owletly-core's /public routes: the OAuth redirect URI is <origin>/public/v1/connect/oauth/callback (register it with each platform). Operator-only."`
-	ConsoleURL                 string `json:"console_url" max:"300" pattern:"^https?://[^\\s]+$" default:"http://localhost:5173/apps" doc:"Where the owner lands after connecting (the console's Apps & channels page). Operator-only."`
+	CallbackBaseURL            string `json:"callback_base_url" max:"200" pattern:"^https?://[^\\s/]+$" default:"http://localhost:5173" doc:"Public origin serving owletly-core's /public routes: the OAuth redirect URI is <origin>/public/v1/connect/oauth/callback (register it with each platform). Operator-only. A production server left at this default uses the public API origin (OWLETLY_PUBLIC_API_URL)."`
+	ConsoleURL                 string `json:"console_url" max:"300" pattern:"^https?://[^\\s]+$" default:"http://localhost:5173/apps" doc:"Where the owner lands after connecting (the console's Apps & channels page). Operator-only. A production server (or one with OWLETLY_CONSOLE_URL set) left at this default uses the console's origin + /apps."`
 	SimulatorAutoOrderMinutes  int    `json:"simulator_auto_order_minutes" min:"0" max:"1440" default:"0" doc:"Simulator mode only: a simulated buyer places an order on every simulated connection this often (0 = off)."`
 	// P2i (NEW-16): a Meta data deletion request disconnects the person's catalog connections at once (nil = on);
 	// off = the operator decides by hand. The operator's review is due this many days after the request.
@@ -95,7 +98,57 @@ func (s *service) settings(ctx context.Context, tid uuid.UUID) (Settings, error)
 	if cfg.Accounts.Misc == "" {
 		cfg.Accounts.Misc = "6900"
 	}
+	cfg.CallbackBaseURL, cfg.ConsoleURL = publicURLs(cfg.CallbackBaseURL, cfg.ConsoleURL, s.d.Config)
 	return cfg, nil
+}
+
+// The development defaults of callback_base_url and console_url: the console's Vite dev server, which proxies /public
+// and /hooks to owletly-core.
+const (
+	devCallbackBaseURL = "http://localhost:5173"
+	devConsoleURL      = "http://localhost:5173/apps"
+)
+
+// publicURLs resolves callback_base_url and console_url (EDGE-7): an operator's value wins, but a setting left at its
+// development default on a production server comes from the deployment, like shield's webhook_base_url (BUG-1511) and
+// payments' and billing's URLs (BUG-0464). Callbacks, webhooks, the landing page and the Meta app go to owletly-core's
+// public API origin (config APIBaseURL); owners land on the console's Apps & channels page (config ConsoleBaseURL +
+// /apps), also outside prod once OWLETLY_CONSOLE_URL names the console. Otherwise a fresh install registers localhost
+// redirect and webhook URLs with every platform.
+func publicURLs(callback, console string, c config.Config) (string, string) {
+	if strings.TrimRight(strings.TrimSpace(callback), "/") == devCallbackBaseURL && c.Env == config.EnvProd {
+		if u := strings.TrimRight(c.APIBaseURL(), "/"); u != "" {
+			callback = u
+		}
+	}
+	if strings.TrimRight(strings.TrimSpace(console), "/") == devConsoleURL && (c.Env == config.EnvProd || c.ConsoleURL != "") {
+		console = c.ConsoleBaseURL() + "/apps"
+	}
+	return callback, console
+}
+
+// unreachableURLs names callback_base_url and console_url when they still point at this machine on a production
+// deployment (config UnreachableURL): an operator's value left from development. Health reports them.
+func (s *service) unreachableURLs(cfg Settings) []string {
+	out := []string{}
+	for _, u := range [][2]string{{"callback_base_url", cfg.CallbackBaseURL}, {"console_url", cfg.ConsoleURL}} {
+		if s.d.Config.UnreachableURL(u[1]) {
+			out = append(out, u[0])
+		}
+	}
+	return out
+}
+
+// staleConsoleURLs names console_url when an operator's value names another origin than OWLETLY_CONSOLE_URL (config
+// StaleConsoleURL): set by hand before the console moved (the old deploy §6.4 step), it still lands owners on the old
+// host. The development default never is: it resolves to the console's origin once OWLETLY_CONSOLE_URL is set.
+// Health reports it.
+func (s *service) staleConsoleURLs(cfg Settings) []string {
+	out := []string{}
+	if s.d.Config.StaleConsoleURL(cfg.ConsoleURL) {
+		out = append(out, "console_url")
+	}
+	return out
 }
 
 func (cfg Settings) lastUnitWindowSeconds() int {

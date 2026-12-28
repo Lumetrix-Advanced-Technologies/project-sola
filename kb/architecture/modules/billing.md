@@ -1296,9 +1296,10 @@ abn, address_lines[], email}: the one legal seller and invoice issuer, ADR-0028 
 `bd_collection_agent` ({legal_name, bin, address}: optional, empty by default; one legal line on Bangladesh invoices when set),
 `issuer_bd` / `issuer_intl` ({name, address, tax_id, timezone}; `entity` deprecated and derived from `issuer.legal_name`),
 `public_api_base_url` and `console_billing_url` (operator only;
-empty since 2026-12-12, BUG-0464: owletly-core's public API origin `OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`,
-and `app.<domain>/billing` of `OWLETLY_PUBLIC_BASE_URL`; localhost in development; an operator's value wins, and one
-left on localhost on a production deployment degrades health: `unreachable_urls`),
+empty since 2026-12-12, BUG-0464: owletly-core's public API origin `OWLETLY_PUBLIC_API_URL` (required in production since
+2026-12-28), and the console's `/billing` (`OWLETLY_CONSOLE_URL`, else derived: `app.<domain>` of `OWLETLY_PUBLIC_BASE_URL`); localhost in
+development; an operator's value wins, and one left on localhost on a production deployment degrades health:
+`unreachable_urls`; a `console_billing_url` on another origin than `OWLETLY_CONSOLE_URL` does too, `stale_console_urls`),
 `credentials.bkash.{app_key, app_secret, username, password}` (writeOnly, masked by ops) and `.base_url`,
 `stripe.{secret_key, webhook_secret}` (writeOnly) and `stripe.{api_version, base_url}`, `mode` (test | live).
 0.2: `issuer_*.{country, registration_id, tax_registered, account_label, fiscal_year_start_month}` (`issuer_bd.country` is
@@ -1769,7 +1770,8 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   `TestWalletsMissingCredentials`).
 * 2026-12-12 — BUG-0464: `public_api_base_url` and `console_billing_url` default to "" and resolve from the deployment
   (config `APIBaseURL`: `OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`; config `ConsoleBaseURL`: `app.<domain>`
-  of `OWLETLY_PUBLIC_BASE_URL`; localhost in development) instead of localhost dev ports, which a production deployment's
+  of `OWLETLY_PUBLIC_BASE_URL`; localhost in development; since 2026-12-28 `OWLETLY_PUBLIC_API_URL` is required in
+  production and the console is `OWLETLY_CONSOLE_URL`) instead of localhost dev ports, which a production deployment's
   pay links, provider return URLs and bKash callbacks used (`TestPublicURLsFromTheDeployment`); an operator's localhost
   value on a production deployment degrades health (`unreachable_urls`, config `UnreachableURL`). BUG-0475: migration
   `0074_tenant_fk` gives the 14 tenant tables their foreign key to `platform.tenants` (`TestTenantTablesReferenceTenants`).

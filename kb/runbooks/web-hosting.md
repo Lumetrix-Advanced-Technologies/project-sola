@@ -221,8 +221,12 @@ Until the server is up, the site's *Tester sign-in* link (`https://app.owletly.c
   same test, and `VITE_OWLETLY_API_URL=https://api.owletly.com` in the project's environment. Both must name the same
   origin: the build puts it into the page's own policy, `vercel.json` into the header, and browsers enforce both. For the
   console, `OWLETLY_WEB_META=off` in the environment goes with `meta: false` in the render;
-- on the server: nothing for CORS while the host names stay `app.` and `pay.` (`deploy/prod/compose.yml` already allows them);
-  a Vercel preview URL is not allowed and cannot call the API. The checkout is same-origin on the server, so on Vercel
+- on the server: nothing while the host names stay `app.` and `pay.` (the defaults of `deploy/prod/compose.yml`). On any
+  other host, one line in `deploy/prod/.env`: `OWLETLY_CONSOLE_URL` for the console or `OWLETLY_PUBLIC_BASE_URL` for the
+  checkout ([deploy §1.7](deploy.md#17-public-origins-the-api-the-web-apps-and-cors)); the CORS lists and every link
+  follow it, except a module setting an operator set by hand (it wins: reset it to the default, as §1.7 lists; with
+  `OWLETLY_CONSOLE_URL` set, the module's health names a console setting on another origin, `stale_console_urls`). A Vercel preview URL is allowed only if it is listed in `OWLETLY_CORS_ORIGINS` (exact origins, no
+  wildcard). The checkout is same-origin on the server, so on Vercel
   every shopper request becomes cross-origin (a preflight on phones; owletly-core lets a browser cache each preflight for
   two hours, `Access-Control-Max-Age: 7200`, and every response carries `Vary: Origin` once CORS is configured. A
   shared cache in front of the API that ignores `Vary` (Cloudflare does, for these answers) may cache only the routes

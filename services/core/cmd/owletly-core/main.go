@@ -49,6 +49,9 @@ func run() error {
 	}
 	cfg.Version = version
 	log := app.NewLogger(cfg)
+	for _, w := range cfg.URLWarnings() { // a console origin guessed from the checkout's host (WEB-4)
+		log.Warn(w)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

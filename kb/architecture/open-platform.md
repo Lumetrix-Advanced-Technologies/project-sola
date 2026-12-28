@@ -223,7 +223,9 @@ Write tools (`mcp:write`): `adjust_stock` (reason required), `create_manual_orde
   workspace. The console lists the tools at `GET /v1/connect/mcp/tools`, which also announces the server's
   **absolute** URL (`endpoint`, 2026-12-05; `endpoint_path` = `/mcp`): `OWLETLY_PUBLIC_API_URL` (the public origin of
   owletly-core's API, e.g. `https://api.owletly.com`; must be https in prod) + `/mcp`; when unset, dev and test announce
-  `http://localhost:<port of OWLETLY_HTTP_ADDR>/mcp` and prod falls back to `OWLETLY_PUBLIC_BASE_URL`. Before, it
+  `http://localhost:<port of OWLETLY_HTTP_ADDR>/mcp`; prod refuses to start without it (2026-12-28, EDGE-8 of
+  [hosting-topology.md](hosting-topology.md); before, prod fell back to `OWLETLY_PUBLIC_BASE_URL`, the checkout's host,
+  whose edge does not proxy `/mcp`). Before, it
   answered the relative `/mcp`, which an assistant outside the browser cannot resolve (and the console's dev proxy does
   not forward).
 * **Pre-authentication limit per client address** (2026-12-04): `mcp_ip_rate_per_minute` (global, default 300) is checked
@@ -468,7 +470,7 @@ curl -s -X POST https://api.owletly.com/v1/connect/webhook-endpoints/$ENDPOINT/t
 | Routes | `GET /v1/connect/mcp/confirmations`, `POST …/{id}/approve`, `…/{id}/reject` | §4.5 |
 | Root routes | `/.well-known/oauth-protected-resource[/mcp]` (connect); `/.well-known/oauth-authorization-server`, `/oauth/register`, `/oauth/authorize`, `/oauth/token`, `/oauth/revoke` (identity) | §4.4 |
 | Flag (identity) | `identity.oauth` (on) | AI-assistant sign-in; off globally: no registration or new connection and every assistant token refused; off for a workspace: its assistants refused |
-| Setting (identity, global) | `oauth.access_token_minutes` 60 · `refresh_token_days` 30 · `dynamic_registration` true · `client_metadata_documents` true · `consent_url` "" (= app.<domain>) · `registrations_per_ip_per_hour` 20 | §4.4 |
+| Setting (identity, global) | `oauth.access_token_minutes` 60 · `refresh_token_days` 30 · `dynamic_registration` true · `client_metadata_documents` true · `consent_url` "" (= the console's origin: `OWLETLY_CONSOLE_URL`, else derived) · `registrations_per_ip_per_hour` 20 | §4.4 |
 | Action (identity) | `identity.reissue_full_access_keys {dry_run, tenant_id?}` · `identity.oauth_clients` · `identity.oauth_block_client {client_id, blocked, reason}` | §2.1, §4.4 |
 | Job (identity) | `identity.oauth_prune` (hourly) | spent codes, expired / revoked tokens after 7 days, unused dynamic clients after 30 days |
 | Setting | `open_platform.webhook_max_attempts` 12 · `webhook_backoff_base_seconds` 30 · `webhook_backoff_max_seconds` 21600 · `webhook_timeout_seconds` 10 | retry policy |

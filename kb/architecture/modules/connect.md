@@ -199,6 +199,12 @@ Settings: as before (`orders_poll_interval_seconds`, `payouts_poll_interval_minu
 `webhook_body_retention_hours`, `run_retention_days`, `failures_before_error`, `token_refresh_skew_minutes`,
 `callback_base_url` (operator: the public origin of `/public` **and** `/hooks`; a change re-registers webhooks),
 `console_url`, `simulator_auto_order_minutes`, `accounts`). Related sales setting: `marketplace_cod_verification`.
+Since 2026-12-28 (hosting-topology EDGE-7) `callback_base_url` and `console_url` left at their development defaults
+(`http://localhost:5173`, `…/apps`) resolve on a production server to the deployment's origins: config `APIBaseURL`
+(`OWLETLY_PUBLIC_API_URL`) and `ConsoleBaseURL` + `/apps` (`OWLETLY_CONSOLE_URL`; also outside prod once that is set).
+An operator's value wins; one left on localhost in production degrades the health (`unreachable_urls`), and so does a
+`console_url` on another origin than `OWLETLY_CONSOLE_URL` once that is set (`stale_console_urls`: a value set by hand
+before the console moved, [deploy §1.7](../../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors)).
 
 Flags: `connect.<platform>.enabled` for all eight platforms (on in simulator mode; off in live mode until the gate).
 

@@ -377,6 +377,10 @@ func (m *Module) Health(ctx context.Context) module.Health {
 			details["unreachable_urls"] = local
 			status = module.HealthDegraded
 		}
+		if stale := s.staleConsoleURLs(cfg); len(stale) > 0 { // a value set by hand before the console moved
+			details["stale_console_urls"] = stale
+			status = module.HealthDegraded
+		}
 	}
 	details["live_mode_allowed"] = s.d.Flags.Enabled(ctx, uuid.Nil, FlagLiveMode)
 	details["bd_card_contingency"] = s.d.Flags.Enabled(ctx, uuid.Nil, FlagBDCardContingency) // global layer (per-workspace overrides in ops flags)

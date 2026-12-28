@@ -1,6 +1,6 @@
 # Owletly: hosting topology audit (front end, back end and modules on separate servers)
 
-> Status: **Audit; fixes in progress** (the done findings are marked **Done** and listed in §8) · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
+> Status: **Audit; fixes in progress** (the done findings are marked **Done** and listed in §8; batches 1-2 done) · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
 > Inputs: four area audits (web, edge, modules, deploy), merged and deduplicated here. Each finding keeps the id its auditor gave it. Where two auditors raised the same issue, both ids are listed.
 > Proposed home: `kb/architecture/hosting-topology.md`, with the decisions recorded in a new ADR-0034 "Hosting topology and module groups".
 
@@ -20,10 +20,10 @@ Severity scale:
 
 ### Short answers
 
-**Front end and back end on separate servers: yes, with fixes.** The code is already structured for it, and production already runs the merchant console cross-origin against `api.<domain>`. No blockers were found. There was one live bug: live-stream reconnects failed cross-origin (WEB-1/EDGE-2). It is fixed (§8, batch 1). Three gaps make other hosting choices fragile:
-- the API origin is baked in at build time;
-- the console URL is guessed from the checkout host;
-- the CORS lists are hard-coded in compose.
+**Front end and back end on separate servers: yes, with fixes.** The code is already structured for it, and production already runs the merchant console cross-origin against `api.<domain>`. No blockers were found. There was one live bug: live-stream reconnects failed cross-origin (WEB-1/EDGE-2). It is fixed (§8, batch 1). Three gaps made other hosting choices fragile:
+- the API origin is baked in at build time (open: batch 6);
+- the console URL is guessed from the checkout host (fixed in batch 2: `OWLETLY_CONSOLE_URL`, `OWLETLY_OPS_URL`);
+- the CORS lists are hard-coded in compose (fixed in batch 2: every origin is an env-file setting).
 
 Ops is the deliberate exception. It stays same-origin behind the sign-in gate.
 
@@ -105,8 +105,8 @@ Duplicates are merged and every source id is kept.
 | Ids | Finding | Evidence | Change | Effort |
 |---|---|---|---|---|
 | WEB-1, EDGE-2 | **Done (batch 1, 2026-12-28; §8).** **This bug affected production.** Live-stream reconnects fail the CORS preflight because `Last-Event-ID` is not allowed. The console retries for ever without telling the user. | `httpx/middleware.go:316`; `packages/sdk/src/modules/live.ts:134`; `live/stream.go:345-347`; `live/settings.go:39`; `apps/console/src/modules/live/lib/stream.ts:182-191` | Allow `Last-Event-ID` and add a preflight test. Optionally send `?since=` when cross-origin. | S |
-| WEB-4, EDGE-3 | Core has no console or ops URL setting. Both are guessed from the checkout host by label swapping, using three different algorithms. There are up to six per-module overrides, and pilot has none. | `config.go:705-763`; `identity/oauth.go:124-137`; `identity/recovery.go:106-114`; `pilot/stoplink.go:54,118`; `pilot/decide.go:219,358`; `pilot/digest.go:287`; `connect/settings.go:26` | Add `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, with derivation as the fallback only. Default the module settings to them. | M |
-| WEB-5, EDGE-10, DEP-12 | CORS origins and public URLs are literal labels of one `OWLETLY_DOMAIN` in compose, with no override. | `compose.yml:70-73`; `web-hosting.md:224-225` | Write each as `${VAR:-derived}` and document them. | S |
+| WEB-4, EDGE-3 | **Done (batch 2, 2026-12-28; §8).** Core has no console or ops URL setting. Both are guessed from the checkout host by label swapping, using three different algorithms. There are up to six per-module overrides, and pilot has none. | `config.go:705-763`; `identity/oauth.go:124-137`; `identity/recovery.go:106-114`; `pilot/stoplink.go:54,118`; `pilot/decide.go:219,358`; `pilot/digest.go:287`; `connect/settings.go:26` | Add `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, with derivation as the fallback only. Default the module settings to them. | M |
+| WEB-5, EDGE-10, DEP-12 | **Done (batch 2, 2026-12-28; §8).** CORS origins and public URLs are literal labels of one `OWLETLY_DOMAIN` in compose, with no override. | `compose.yml:70-73`; `web-hosting.md:224-225` | Write each as `${VAR:-derived}` and document them. | S |
 | WEB-2 | The API URL is baked into the bundle, the meta CSP and `_headers`: one build per API origin. | `apps/*/owletly.ts`; `deploy/web/vite.ts:53,63-66`; `web-hosting.md:221-223` | Add a runtime `/owletly-config.json` and deploy-time CSP substitution (`deploy/web/configure.mjs`). | M |
 | WEB-3, EDGE-4, DEP-5 | Ops works same-origin only, because `/ops` returns 404 on `api.`. Yet the reference configs and runbook §3 say to build it against `api.<domain>`. | `Caddyfile:130-146,174-177`; `web.Dockerfile:68`; `deploy/web/hosts.ts:36,61`; `web-hosting.md:136-139` vs `:195` | Declare ops same-origin-only (A-13), render its reference configs with proxy blocks, and fix the runbook. | S |
 | DEP-7 | The sign-in gate ties ops, mon and the gated console to the one Caddy host. Its storage is local SQLite. | `Caddyfile:43-48`; `gate/configuration.yml:50-52,90-108`; `compose.yml:126,179-180` | Name an "admin edge" role and document it. Moving the console to a CDN needs a founder decision on the gate. | M |
@@ -132,12 +132,12 @@ Duplicates are merged and every source id is kept.
 | WEB-8 | Cross-app links are guessed from hostname labels. | `apps/console/src/app/alpha.ts:15-16`; `apps/site/prerender/plugin.ts:28`; `play/components/IssueLink.tsx:116`; `developer/pages/Mcp.tsx:28` | Use runtime config keys. | S |
 | WEB-9 | Changing an app's origin strands per-origin state, including unsynced POS sales. | `packages/sdk/src/auth.ts`; `apps/console/vite.config.ts`; `apps/checkout/src/lib/networkNotice.ts:34` | Add an origin-change runbook section (drain POS queues first). | S |
 | WEB-10 | CORS and CSP failures surface as "check your connection". | `packages/sdk/src/client.ts:232` | Add a distinct cross-origin error and a boot health banner. | S |
-| EDGE-7 | Connect `callback_base_url` and `console_url` default to localhost, and closer falls back to the checkout or console origin. | `connect/settings.go:25-26`; `closer/meta_data_deletion.go:155-157`; `closer/meta_connect.go:320-324` | In prod, derive from `APIBaseURL` and `ConsoleBaseURL`. | S |
-| EDGE-8 | `OWLETLY_PUBLIC_API_URL` is optional in prod and falls back to the checkout host. | `config.go:449-455,729-739` | Require it in prod. | S |
+| EDGE-7 | **Done (batch 2, 2026-12-28; §8).** Connect `callback_base_url` and `console_url` default to localhost, and closer falls back to the checkout or console origin. | `connect/settings.go:25-26`; `closer/meta_data_deletion.go:155-157`; `closer/meta_connect.go:320-324` | In prod, derive from `APIBaseURL` and `ConsoleBaseURL`. | S |
+| EDGE-8 | **Done (batch 2, 2026-12-28; §8).** `OWLETLY_PUBLIC_API_URL` is optional in prod and falls back to the checkout host. | `config.go:449-455,729-739` | Require it in prod. | S |
 | EDGE-9 | **Done (batch 1, 2026-12-28; §8).** Preflight cache is short (600 s), and `Vary: Origin` is sent only for allowed origins. | `middleware.go:297-302,317`; `billing/http.go:309,339` | Set Max-Age to 7200, always send Vary, and answer `*` for the public catalog. | S |
 | EDGE-11 | Shutdown closes the listener with no draining period. | `app.go:342-372` | Add a draining /readyz state and a delay. | S |
 | EDGE-12 | The bind cookie expiry uses `r.TLS` and the request path instead of the original attributes. | `connect/consent.go:131` | Expire it with the original attributes. | S |
-| EDGE-13 | The API must sit at the root of its own origin, and this is undocumented. | `httpx/router.go:91-114`; `connect/settings.go:25`; `config.go:449-455` | Reject a path in validation and document the rule. | S |
+| EDGE-13 | **Done (batch 2, 2026-12-28; §8).** The API must sit at the root of its own origin, and this is undocumented. | `httpx/router.go:91-114`; `connect/settings.go:25`; `config.go:449-455` | Reject a path in validation and document the rule. | S |
 | EDGE-14, DEP-16, MOD-11 | Docs are stale or overstated: rate limits, the proxy assumption, digest pinning, the ADR-0002 extraction path, who calls Ledger. | `security.md:831-832`; `deploy.md:1023-1031`; `kb/adr/0002-go-modular-monolith.md`; `overview.md:239,716` | Correct them and write ADR-0034. | S |
 | MOD-13 | The DB pool size is hard-coded, and LISTEN does not survive transaction-mode PgBouncer. | `app.go:94-97`; `relay.go:560-585`; `overview.md:721` | Add `OWLETLY_DB_MAX_CONNS` and `OWLETLY_DB_DIRECT_URL`. | S |
 | MOD-14 | Schemas cannot move to separate databases: foreign keys to `platform.tenants`, shared outbox and jobs tables. | `internal/platform/migrations/0001_platform.sql`; `events/events.go:186-190`; `jobs.go:292` | None now. | L (defer) |
@@ -194,7 +194,7 @@ The plan is in priority order. "Decision" marks anything that changes the archit
 | # | Batch | Ids | Effort | Decision |
 |---|---|---|---|---|
 | 1 | **Done (2026-12-28).** Fix the live-stream CORS bug (production), Max-Age and Vary | WEB-1, EDGE-2, EDGE-9 | S | No |
-| 2 | First-class URLs: `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, overridable CORS and public URLs in compose, connect and closer defaults, required `PUBLIC_API_URL` without a path | WEB-4, EDGE-3, WEB-5, EDGE-10, DEP-12, EDGE-7, EDGE-8, EDGE-13 | M | No |
+| 2 | **Done (2026-12-28).** First-class URLs: `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, overridable CORS and public URLs in compose, connect and closer defaults, required `PUBLIC_API_URL` without a path | WEB-4, EDGE-3, WEB-5, EDGE-10, DEP-12, EDGE-7, EDGE-8, EDGE-13 | M | No |
 | 3 | ADR-0034 and docs: admin edge, ops same-origin, list of transaction-coupled ports, runbook and security fixes, origin-change runbook | WEB-3, EDGE-4, DEP-5, DEP-7, MOD-11, EDGE-14, DEP-16, WEB-9 | S | **Yes:** approve the ADR |
 | 4 | Multi-process safety: require NATS and Redis, job lease heartbeat, kernel-port check, DB pool settings | MOD-4, MOD-6, MOD-9, MOD-13 | S | No |
 | 5 | Load-balancer readiness: trusted proxies, admin listener (API and worker), drain on shutdown, cookie attributes | EDGE-1, DEP-14, EDGE-5, EDGE-6, MOD-10, EDGE-11, EDGE-12 | M | No |
@@ -259,3 +259,110 @@ Batches 1-6 need no founder decision. Together they take roughly 2-3 engineer-we
   where before they sent no CORS header. That is deliberate: the data is public, read-only, credential-free and rate
   limited per IP, and a CDN-hosted pricing page or checkout must be able to read it from any origin
   (`TestAnyOriginAnswersStarWithoutCORSConfigured`).
+
+### Batch 2 (2026-12-28): every public URL and CORS origin is configuration
+
+- **WEB-4, EDGE-3, done.** `config.Config` has `ConsoleURL` (`OWLETLY_CONSOLE_URL`) and `OpsURL` (`OWLETLY_OPS_URL`).
+  `ConsoleBaseURL()` returns the configured console origin, and the new `OpsBaseURL()` the ops one. `DeriveHost` is
+  their fallback only, and the three guessing algorithms are now one: `DeriveHost` swaps the first label (pay, api, app
+  or ops) and falls back for a local host, an IP address or a host without a dot. Every user goes through them:
+  identity's consent redirect (`consoleOrigin` is gone: the oauth `consent_url` setting, else `ConsoleBaseURL`),
+  identity's verification, reset, invitation and closure links (notify `console_url`, else `ConsoleBaseURL`), notify's
+  `console_url` and `ops_url` (else `ConsoleBaseURL` and `OpsBaseURL`), payments and billing (unchanged code, now on
+  the configured origin), connect's `console_url` (below), and pilot's approval, stop, digest and anomaly links, which
+  had no override before and now follow `OWLETLY_CONSOLE_URL`. The per-module settings stay as overrides. Validation:
+  both are origins with no path (the console is served at a host root, WEB-7); with `OWLETLY_ENV=prod` they are public
+  https origins, and `OWLETLY_CONSOLE_URL`, unless it is the API's own origin, must be listed in
+  `OWLETLY_CORS_CREDENTIAL_ORIGINS` (otherwise every call from the console fails CORS). Unset in prod, `URLWarnings()`
+  names each derived origin, and `owletly-core` logs it at start. Tests: config `TestConsoleAndOpsURLs`,
+  `TestDeriveHost`, `TestConsoleBaseURL`; notify `TestConsoleAndOpsURLsFollowTheDeployment`; identity
+  `TestLinksFollowTheConsoleURL` (the verification e-mail and the OAuth consent redirect on a configured console). Pilot
+  has no new test of its own: its code is unchanged and calls `ConsoleBaseURL()`, which the config tests cover.
+- **WEB-5, EDGE-10, DEP-12, done.** `deploy/prod/compose.yml` passes `OWLETLY_PUBLIC_BASE_URL`, `OWLETLY_PUBLIC_API_URL`,
+  `OWLETLY_CONSOLE_URL`, `OWLETLY_OPS_URL`, `OWLETLY_CORS_ORIGINS` and `OWLETLY_CORS_CREDENTIAL_ORIGINS` as
+  `${VAR:-<derived>}`. One step beyond the proposal: unset, the two CORS lists are built from the three web origins
+  rather than from the domain, so moving the console is one `.env` line and its credentialed CORS follows it. An empty
+  line is the default. `compose.sh` already drops exported shell variables, so only the env file can override.
+  Documented in `deploy/prod/.env.example` §1.1 (commented: the defaults apply), the root `.env.example`,
+  [deploy §1.7](../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors), web-hosting §3.2 and
+  alpha.md. Test: deploy `test_compose_public_origins` (defaults, the rehearsal port, each override, the CORS lists
+  following the console, the template). **Not done:** the optional suffix pattern for preview deployments
+  (`https://*.preview.example.com`). CORS origins stay exact. A wildcard would let any deployment under that suffix call
+  the API, and the need is not established. A preview origin can be listed in `OWLETLY_CORS_ORIGINS` by hand.
+- **EDGE-7, done.** connect's `settings()` resolves `callback_base_url` and `console_url` left at their development
+  defaults (`http://localhost:5173`, `…/apps`) on a production server to `APIBaseURL()` and `ConsoleBaseURL()+"/apps"`,
+  the shield `webhookBase` pattern. The console URL is also resolved outside prod when `OWLETLY_CONSOLE_URL` is set.
+  Every reader goes through `settings()`: the OAuth redirect, webhook registration, landing links, the Meta app's
+  `PublicBaseURL` and WooCommerce verification. A value an operator set still wins. A localhost value left on a
+  production server degrades connect's health (`unreachable_urls`, as in payments and billing). In closer, the data
+  deletion status URL falls back to `APIBaseURL()` instead of `PublicBaseURL`, and the simulator's TEST consent URL
+  falls back to `APIBaseURL()` instead of a relative path. The manual step in deploy §6.4 and the go-live checklist is
+  gone. Tests: connect `TestPublicURLsFollowTheDeployment` (also `unreachableURLs`); closer
+  `TestDeletionStatusURLFallsBackToTheAPIOrigin`, and `TestMetaConnectFacebookSimulator` now expects the API origin.
+- **EDGE-8, done.** With `OWLETLY_ENV=prod`, `OWLETLY_PUBLIC_API_URL` is required. Requiring it was chosen over deriving
+  `api.` from the checkout's host: the bundled compose always sets it, and a guess is what this batch removes.
+  `APIBaseURL()` keeps its `PublicBaseURL` fallback only for configurations that never ran `Validate`. Test: config
+  `TestPublicAPIURLRequiredInProdAndNoPath`.
+- **EDGE-13, done.** `OWLETLY_PUBLIC_API_URL` with a path (or a fragment or user info) is refused in every environment.
+  A trailing slash is trimmed. The rule ("the API needs its own origin") is stated in
+  [overview §7.2](overview.md#72-production-kubernetes-or-vms) and [deploy §1.7](../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors).
+  Same test.
+- **Snapshots, changed on purpose.** `testdata/apishape/config.txt`: two new names (`OWLETLY_CONSOLE_URL`,
+  `OWLETLY_OPS_URL`), their fields, `OpsBaseURL()` and `URLWarnings()` lines, their probe blocks, the dev probe
+  `OWLETLY_PUBLIC_API_URL=https://probe.example:8443/x` (now refused for its path), and the prod blocks (the new
+  `OWLETLY_PUBLIC_API_URL is required` error appears in every prod `Validate()` line). `manifests.json`: six setting
+  descriptions (closer `meta_public_base_url`, connect `callback_base_url` and `console_url`, identity oauth
+  `consent_url`, notify `console_url` and `ops_url`) say where an empty or default value now resolves. No route reads
+  or answers anything else (`routes.txt` unchanged).
+- **Defaults.** Today's single-host deployment is unchanged. Compose now also passes `OWLETLY_CONSOLE_URL` and
+  `OWLETLY_OPS_URL`, with the values the derivation gave (`https://app.<domain>`, `https://ops.<domain>`, plus the
+  rehearsal port), and the CORS lists resolve to the same strings as before. connect's two settings at their defaults
+  now resolve to `https://api.<domain>` and `https://app.<domain>/apps`, the values deploy §6.4 told operators to set.
+  The bundled web image is still built against `api.<OWLETLY_DOMAIN>` (WEB-2, batch 6), so moving the API itself needs
+  its own proxy and a web rebuild; deploy §1.7 says so. Outside the bundled compose, a production configuration without
+  `OWLETLY_PUBLIC_API_URL` now fails to start. That is the intended EDGE-8 change.
+- **Review round (2026-12-28).** A review of the batch found five gaps, all closed:
+  - *Settings set by hand win over the new variables.* The old deploy §6.4 and go-live step had operators set connect
+    `callback_base_url` and `console_url`, and any module's console setting may be set. An override still wins (that
+    is what an override is for), but once `OWLETLY_CONSOLE_URL` or `OWLETLY_OPS_URL` is set, a module's console setting
+    on another origin is reported: config `StaleConsoleURL` and `StaleOpsURL`, and `stale_console_urls` in the health of
+    notify (`console_url`, `ops_url`; also identity's reset and invitation links), identity (`oauth.consent_url`),
+    connect (`console_url`), payments (`connect_return_url`) and billing (`console_billing_url`) degrades it. Without
+    the variable nothing is stale (a setting that corrects a guess is the fix). API-side settings are not checked: the
+    checkout's host also proxies `/public` and `/hooks`, so another origin there can be right. Deploy §1.7 now lists
+    every setting to reset after a move, and §6.4, the checklist and web-hosting say so. Tests: config
+    `TestStaleConsoleAndOpsURLs`; `TestStaleConsoleURLs` in notify, connect, payments and billing; identity
+    `TestLinksFollowTheConsoleURL` (an override wins and degrades health).
+  - *The voice gateway's callback allow-list did not follow the API.* `deploy/voice/compose.voice.yml` now defaults
+    `OWLETLY_VOICE_CALLBACK_HOSTS` to `OWLETLY_PUBLIC_API_URL` when it is set, else `api.<domain>`, and the gateway takes
+    an origin there and keeps its host (a path, user info or another scheme is refused). Tests: gateway
+    `TestConfigFromEnv`; deploy `test_voice_compose_config` (default unchanged, the API moved, an explicit list wins).
+  - *The docs promised "https and not local" for every origin.* `OWLETLY_PUBLIC_API_URL` was only checked for https in
+    prod; it now also refuses `localhost`, `*.localhost` and loopback addresses, like the others. Test: config
+    `TestPublicAPIURLRequiredInProdAndNoPath`.
+  - *Removing identity's `consoleOrigin` lost one piece of knowledge.* It fell back to the first credential CORS origin
+    when the checkout's host did not start with `pay.`. `ConsoleBaseURL()` now does the same in prod, before the label
+    guess, skipping local entries; outside prod the dev default list is not used. `URLWarnings()` says which source the
+    guess came from. Test: config `TestConsoleFallsBackToTheCredentialOrigin`.
+  - *Case.* Validation compared `OWLETLY_CONSOLE_URL` with the credential list without case, but the CORS middleware
+    matched exactly. The middleware now matches origins without case (RFC 6454: scheme and host are case-insensitive;
+    browsers send them lower-case) and echoes the browser's own `Origin`. Test: httpx `TestCORSOriginsMatchWithoutCase`.
+  - Snapshots: none changed in this round (`config.txt`, `manifests.json`, `routes.txt` and the gateway's
+    `apishape.txt` are as batch 2 left them). The credential-origin fallback takes only a public origin with no path,
+    so the snapshot's probe values (with a path) still give the label guess.
+- **Second review round (2026-12-28).** Stale wording, no change in behaviour:
+  - *Two setting descriptions still described the removed guess.* payments `connect_return_url` and billing
+    `console_billing_url` said "the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL"; payments `return_base_url`
+    and billing `public_api_base_url` said "OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL", a fallback prod no
+    longer has. All four now name `OWLETLY_CONSOLE_URL` or say that `OWLETLY_PUBLIC_API_URL` is required in production.
+    `manifests.json` changed on purpose in exactly those four `description` lines (billing `console_billing_url` and
+    `public_api_base_url`, payments `connect_return_url` and `return_base_url`); `config.txt`, `routes.txt` and the
+    gateway's `apishape.txt` are unchanged. Test: `all` `TestSettingDocsNameTheConfiguredOrigins` (a description that
+    names `app.<domain>` or `ops.<domain>` must name `OWLETLY_CONSOLE_URL` or `OWLETLY_OPS_URL`, and none may promise
+    the checkout-host fallback for the API origin).
+  - *KB lines.* [payments](modules/payments.md) (settings table and the 2026-12-12 entry), the
+    [payments runbook](../runbooks/payments.md), [open platform](open-platform.md) (the MCP endpoint in prod and the
+    `consent_url` default), [billing](modules/billing.md) (the 2026-12-12 entry), the go-live checklist (step 10b) and
+    [pilot](modules/pilot.md) §15 (its links follow `OWLETLY_CONSOLE_URL`; pilot has no setting of its own) now say so.
+  - Not changed: `apps/demo/fixtures/ops.json` is a recorded demo walk-through and keeps the descriptions it was
+    recorded with; the site's console link (`apps/site/prerender/plugin.ts`) is WEB-8, a later batch.

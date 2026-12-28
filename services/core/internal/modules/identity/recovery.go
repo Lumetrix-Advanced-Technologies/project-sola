@@ -20,7 +20,6 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -100,9 +99,9 @@ func validLinkToken(token string) bool {
 	return err == nil
 }
 
-// consoleURL is the merchant console's origin the links open: notify's console_url setting when set, else derived
-// from the public base URL the way notify derives it (config.DeriveHost: https://pay.<domain> → https://app.<domain>),
-// else the dev console.
+// consoleURL is the merchant console's origin the links open: notify's console_url setting when an operator set one,
+// else the console's origin (config ConsoleBaseURL: OWLETLY_CONSOLE_URL, else derived from the public base URL;
+// WEB-4, EDGE-3).
 func (s *service) consoleURL(ctx context.Context) string {
 	var cfg struct {
 		ConsoleURL string `json:"console_url"`
@@ -110,7 +109,7 @@ func (s *service) consoleURL(ctx context.Context) string {
 	if err := s.d.Settings.Decode(ctx, uuid.Nil, "notify", &cfg); err == nil && strings.TrimSpace(cfg.ConsoleURL) != "" {
 		return strings.TrimRight(strings.TrimSpace(cfg.ConsoleURL), "/")
 	}
-	return config.DeriveHost(s.d.Config.PublicBaseURL, "app", "http://localhost:5173")
+	return s.d.Config.ConsoleBaseURL()
 }
 
 func (s *service) consoleLink(ctx context.Context, path, token string) string {

@@ -119,8 +119,12 @@ Prefer stdlib. Do not add others without an ADR.
 Environment variables (all prefixed `OWLETLY_`, documented in `.env.example`): `OWLETLY_ENV` (dev|test|prod),
 `OWLETLY_HTTP_ADDR`, `OWLETLY_DATABASE_URL`, `OWLETLY_TEST_DATABASE_URL`, `OWLETLY_NATS_URL`, `OWLETLY_REDIS_URL`,
 `OWLETLY_JWT_SECRET`, `OWLETLY_PII_PEPPER` (HMAC key for phone hashing), `OWLETLY_LINK_SECRET` (signed public links),
-`OWLETLY_BRAIN_URL`, `OWLETLY_KB_DIR` (path to `kb/`, served read-only to ops), `OWLETLY_PUBLIC_BASE_URL`,
-`OWLETLY_INTEGRATIONS_MODE` (`simulator` | `live`, default `simulator`), `OWLETLY_CORS_ORIGINS`.
+`OWLETLY_BRAIN_URL`, `OWLETLY_KB_DIR` (path to `kb/`, served read-only to ops), `OWLETLY_PUBLIC_BASE_URL` (the
+checkout), `OWLETLY_PUBLIC_API_URL` (the API's own origin, no path; required in prod), `OWLETLY_CONSOLE_URL` and
+`OWLETLY_OPS_URL` (the consoles' origins; guessed when unset: in prod the console from the first credential CORS
+origin, else from the checkout's host), `OWLETLY_INTEGRATIONS_MODE`
+(`simulator` | `live`, default `simulator`), `OWLETLY_CORS_ORIGINS`, `OWLETLY_CORS_CREDENTIAL_ORIGINS`
+([deploy §1.7](../runbooks/deploy.md#17-public-origins-the-api-the-web-apps-and-cors)).
 
 ## 4. Module system (the heart of the contract)
 

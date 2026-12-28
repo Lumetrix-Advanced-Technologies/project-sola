@@ -26,7 +26,7 @@ phone** (D-1126).
 > channel, and does the rest. Then `deploy/prod/doctor.sh` (§1.6) says what is still missing, in plain words. The
 > [go-live checklist](alpha-go-live-checklist.md) starts with "Alpha in 10 steps".
 
-Contents: 1 The server (1.4 the guided installer, 1.5 DNS at Spaceship, 1.6 the doctor) · 2 Images · 3 The stack (3.6 the
+Contents: 1 The server (1.4 the guided installer, 1.5 DNS at Spaceship, 1.6 the doctor, 1.7 public origins) · 2 Images · 3 The stack (3.6 the
 outside view) · 4 Memory and server profiles · 5 Access · 6 Deploy, roll back, smoke · 7 Rehearsal on a workstation (7.2 the
 installer in an 8 GB VM) · 8 CI · 9 Graduation to live · 10 Limitations
 
@@ -245,6 +245,64 @@ else), **memory** (the server's size for its profile, available memory, swap, co
 **disk**, **backups** (the last local and off-site backup and restore test, from the metrics), the **outside
 heartbeat** and alert channels, and the **SMS** route (the Android phone is flagged as alpha-only). Every FAIL and WARN
 carries a one-line fix in plain English; the exit status is 1 when anything FAILs. `--only dns,tls` runs some checks.
+
+### 1.7 Public origins: the API, the web apps and CORS
+
+owletly-core builds every absolute link from configuration, never from a request's `Host` header. Each origin is one
+variable ([`.env.example`](../../deploy/prod/.env.example) §1.1); `compose.yml` passes each as
+`${VAR:-<its label of OWLETLY_DOMAIN>}`, so the defaults are exactly the bundled edge's names and a `.env` line overrides
+one without editing compose (hosting-topology WEB-5, EDGE-10, DEP-12):
+
+| Variable | Default | What uses it |
+|---|---|---|
+| `OWLETLY_PUBLIC_API_URL` | `https://api.<domain>` | the OAuth issuer, the MCP endpoint and metadata, payment and billing returns, IPNs and callbacks, connect's OAuth redirect and webhooks (left at its development default), shield's and closer's public pages |
+| `OWLETLY_PUBLIC_BASE_URL` | `https://pay.<domain>` | the checkout's public links |
+| `OWLETLY_CONSOLE_URL` | `https://app.<domain>` | every link back into the merchant console: password reset and invitations, notify's e-mails, autopilot approvals, stop links and digests, payments and billing returns, connect's landing page (`/apps`), the MCP consent screen |
+| `OWLETLY_OPS_URL` | `https://ops.<domain>` | operator links in team mail |
+| `OWLETLY_CORS_ORIGINS` | the console, ops and checkout origins above | the web origins allowed to call the API |
+| `OWLETLY_CORS_CREDENTIAL_ORIGINS` | the console origin above | the origins that get credentialed CORS (connect's consent-binding cookie) |
+
+Rules owletly-core enforces at start with `OWLETLY_ENV=prod`:
+
+- **The API needs its own origin.** `OWLETLY_PUBLIC_API_URL` is required (EDGE-8) and is an origin with no path (EDGE-13):
+  `/v1`, `/public`, `/hooks`, `/ops/v1`, `/oauth`, `/.well-known` and `/mcp` all live at the root of the host, the OAuth
+  issuer has no path, and connect's `callback_base_url` cannot carry one. Use a subdomain such as `api.<domain>`;
+  hosting it at `https://example.com/api` behind a prefix-stripping proxy is not supported.
+- Every origin is https and not local (`OWLETLY_PUBLIC_API_URL`, `OWLETLY_PUBLIC_BASE_URL`, `OWLETLY_CONSOLE_URL` and
+  `OWLETLY_OPS_URL`; `localhost`, `*.localhost` and loopback addresses are refused); `OWLETLY_CONSOLE_URL` and
+  `OWLETLY_OPS_URL` have no path (the console is served at a host root).
+- `OWLETLY_CONSOLE_URL`, when it is not the API's own origin, must be in `OWLETLY_CORS_CREDENTIAL_ORIGINS` (the default
+  list follows it). Otherwise every API call from the console would fail CORS, which the console reports as "Could not
+  reach the server".
+- Without `OWLETLY_CONSOLE_URL` or `OWLETLY_OPS_URL` (a deployment that does not use the bundled compose), core guesses
+  and logs a warning at start for each: the console is the first `OWLETLY_CORS_CREDENTIAL_ORIGINS` entry (only the
+  console gets credentialed CORS), else `app.` of the checkout's parent domain; the ops console is `ops.` of it.
+- Origins compare without case, as browsers send them (lower-case); write them lower-case anyway.
+
+**Hosting a web app elsewhere** (a CDN, a static host, another domain; [web hosting](web-hosting.md)): build it against
+the API (`VITE_OWLETLY_API_URL=https://api.<domain>`), set its origin here (`OWLETLY_CONSOLE_URL` for the console,
+`OWLETLY_PUBLIC_BASE_URL` for the checkout; the CORS lists follow unless they are set too), and `compose.sh up -d
+core-api core-worker`. Ops stays on the bundled edge. The edge (Caddy) still answers only the `<label>.<domain>` names,
+and the bundled web image is built against `api.<domain>`: moving the **API** to another host needs its own proxy in
+front of core and a rebuild of the web apps against it. A Vercel preview URL is not allowed unless it is listed.
+
+**After moving a web app or the API, clear the addresses set by hand.** A module setting an operator set wins over
+these variables, so a value left from before the move keeps sending people to the old host. Earlier versions of §6.4
+and the go-live checklist had operators set connect `callback_base_url` and `console_url` by hand; any of these may
+also have been set: notify `console_url` and `ops_url` (notify's e-mails, and identity's password reset and invitation
+links), identity `oauth.consent_url`, payments `connect_return_url` and `return_base_url`, billing `console_billing_url`
+and `public_api_base_url`, connect `callback_base_url` and `console_url`, shield `webhook_base_url`. In the ops console
+(Modules → settings, global) reset each to its default (empty, or connect's and shield's localhost default, which a
+production server resolves from the deployment) unless it is meant to point elsewhere. Health helps for the console:
+with `OWLETLY_CONSOLE_URL` (or `OWLETLY_OPS_URL`) set, a module's console setting on another origin degrades that
+module's health (`stale_console_urls` in notify, identity, connect, payments and billing names it). API-side settings
+are not checked (the checkout's host also proxies `/public` and `/hooks`, so another origin there can be right): check
+them by hand when the API moves.
+
+**The voice gateway follows the API.** `deploy/voice/compose.voice.yml` defaults the gateway's callback allow-list
+(`OWLETLY_VOICE_CALLBACK_HOSTS`) to `OWLETLY_PUBLIC_API_URL` when it is set (the gateway keeps the origin's host), else
+`api.<domain>`, so shield's call results still reach core after the API moved. Recreate the voice slot after the
+change (`compose.sh voice up -d`); an explicit `OWLETLY_VOICE_CALLBACK_HOSTS` still wins.
 
 ## 2. Images
 
@@ -738,18 +796,25 @@ everything since). A bad migration: restore from backup ([backups](backups.md) �
 
 ### 6.4 After the first deploy: public addresses in module settings
 
-Some module settings default to localhost (D-748). Set them once in the ops console (Modules → settings, global):
-connect `callback_base_url` = `https://api.owletly.com` (the public origin of `/public` and `/hooks`; landing links and
-webhook registrations use it), connect `console_url` = `https://app.owletly.com/apps`.
+Nothing to set by hand since 2026-12-28 (hosting-topology EDGE-7). Connect's `callback_base_url` and `console_url`
+still default to the development console (D-748), but a production server left at those defaults uses
+`OWLETLY_PUBLIC_API_URL` (the public origin of `/public` and `/hooks`: the OAuth redirect URI, landing links, webhook
+registrations, the Meta app) and `OWLETLY_CONSOLE_URL` + `/apps`. A value an operator sets still wins; a value left
+pointing at localhost on a production deployment degrades the connect health (`unreachable_urls` names the setting),
+and so does a `console_url` on another origin than `OWLETLY_CONSOLE_URL` (`stale_console_urls`). The values set here by
+hand before (`https://api.owletly.com`, `https://app.owletly.com/apps`) are the same addresses and keep working; reset
+them to the default before moving the console or the API (§1.7).
+Register `https://api.owletly.com/public/v1/connect/oauth/callback` with each platform.
 
 Payments and billing need nothing here since 2026-12-12 (BUG-0464): left empty, payments `return_base_url` and billing
 `public_api_base_url` (shoppers' and payers' return links, bKash callbacks, the Stripe OAuth redirect, the SSLCommerz
-IPN) are owletly-core's public API origin, `OWLETLY_PUBLIC_API_URL` (else `OWLETLY_PUBLIC_BASE_URL`); payments
+IPN) are owletly-core's public API origin, `OWLETLY_PUBLIC_API_URL` (required in production, §1.7); payments
 `connect_return_url` and billing `console_billing_url` are the console's `/payments/providers` and `/billing` on
-`app.<domain>` of `OWLETLY_PUBLIC_BASE_URL`. A value an operator sets still wins (the values set by hand before, the
+`OWLETLY_CONSOLE_URL` (§1.7). A value an operator sets still wins (the values set by hand before, the
 same addresses, keep working). Check: `GET /v1/payments/settings` of a workspace shows `return_base_url`
 `https://api.owletly.com` and `connect_return_url` `https://app.owletly.com/payments/providers`. A value left pointing at
-localhost on a production deployment degrades the payments or billing health (`unreachable_urls` names the setting).
+localhost on a production deployment degrades the payments or billing health (`unreachable_urls` names the setting); a
+console URL on another origin than `OWLETLY_CONSOLE_URL` does too (`stale_console_urls`).
 
 ## 7. Rehearsal on a workstation
 
