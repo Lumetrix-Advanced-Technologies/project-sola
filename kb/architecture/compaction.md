@@ -327,8 +327,8 @@ git ls-files -co --exclude-standard -- services/core | grep '\.go$' | grep -v '_
 `deadcode ./...` and `deadcode -test ./...`, `staticcheck ./...` (from `services/core` and from
 `services/telephony-gateway`), knip from the repository root (`knip.json`), jscpd per language (`.jscpd.json`:
 TypeScript and TSX counting only those two formats, Go, Python), and for the brain `ruff check .` and `vulture src tests`.
-`knip.json` and `.jscpd.json` exclude the generated paths, `testdata` and the snapshots; every new generated path is
-added to them and to `measure.sh`.
+`knip.json` and `.jscpd.json` exclude the generated paths, `testdata` and the snapshots (knip.json no `testdata`, which
+holds no file knip reads: knip's own hint, 2026-12-29); every new generated path is added to them and to `measure.sh`.
 
 **The order of attack** is by yield and risk: first what the finders prove dead (deletions need no kit), then the
 repeated shapes of §7 one shape per batch (a kit, every call site moved, the old copies deleted), then the generated SDK

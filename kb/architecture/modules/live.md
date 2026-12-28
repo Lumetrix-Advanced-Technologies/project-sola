@@ -160,13 +160,17 @@ All under `/v1/live`, tenant from the credential; POSTs honour `Idempotency-Key`
 | `POST /claims/{id}/release` {reason?} | manage | release a locked claim (revokes the link) |
 | `GET /comments/{id}` · `POST /comments/{id}/claim` {product_id?, code?, qty?, size?, color?} | read · manage | comment + claim · manual claim (works with auto-claim off) |
 | `GET /sessions/{id}/stats` · `GET /stats?from&to` | read | session numbers (claims, conversion_bp, revenue_minor, top products, …) · tenant overview (`from`/`to`: RFC 3339 or dates of the workspace's zone, BUG-1043; the answer's `timezone` names the zone used, Asia/Dhaka with a warning logged while the profile cannot be read) |
-| `GET /sessions/{id}/stream` `?snapshot_only` (+ `Last-Event-ID`) | read | **SSE**: `snapshot`, `session`, `comment`, `claim`, `stats`, `end` |
+| `GET /sessions/{id}/stream` `?snapshot_only` (+ `Last-Event-ID` or `?since=`) | read | **SSE**: `snapshot`, `session`, `comment`, `claim`, `stats`, `end` |
 | `GET /sessions/{id}/feed?cursor=` | read | JSON polling alternative (same payloads) |
 | `POST /parse` {text, code_pattern?, session_id?} | read | parser preview ("test your code pattern") |
 
 Stream semantics: event id = cursor (unix ns of the DB clock); each poll re-reads a 3 s overlap window (late commits)
-and the connection drops (id, rev) pairs it already sent; a reconnect with `Last-Event-ID` gets newer changes, and
-rows inside the overlap may repeat (clients dedupe by id + rev). Same-process changes wake connections immediately;
+and the connection drops (id, rev) pairs it already sent; a reconnect with `Last-Event-ID` (or `?since=`, read when
+the header is absent) gets newer changes, and rows inside the overlap may repeat (clients dedupe by id + rev). The SDK
+sends the cursor as the header on the same origin and as `?since=` when the API is on another origin (the console on
+`app.` against `api.`), so a reconnect's CORS preflight asks for no header beyond `Authorization`; the platform's CORS
+allows `Last-Event-ID` as well (2026-12-28, hosting-topology WEB-1/EDGE-2: before that every cross-origin reconnect
+failed its preflight and the live console retried for ever). Same-process changes wake connections immediately;
 other instances are polled every `stream_poll_ms`. Connections end after `stream_max_minutes` or when the session ends.
 
 Hooks: `GET /hooks/live/meta` (subscription handshake with Owletly's verify token: `OWLETLY_META_VERIFY_TOKEN`, D-1676;

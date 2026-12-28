@@ -147,8 +147,8 @@ function httpStatusOf(err: unknown): number | null {
 
 /**
  * Follows a session over Server-Sent Events (GET /v1/live/sessions/{id}/stream) and folds every event into one
- * state: newest-first comments, claims, stats and the session itself. Reconnects with Last-Event-ID (SDK); a
- * refused stream (4xx other than 408/429) stops instead of retrying forever.
+ * state: newest-first comments, claims, stats and the session itself. Reconnects from the last event id (SDK:
+ * Last-Event-ID on the same origin, ?since= across origins); a refused stream (4xx other than 408/429) stops instead of retrying forever.
  * `reconnectKey`: change it to drop the connection and start over (the "Reconnect" button after a refusal).
  */
 export function useLiveRoom(sessionId: string | undefined, enabled = true, reconnectKey = 0) {

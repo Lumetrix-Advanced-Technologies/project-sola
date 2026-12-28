@@ -70,7 +70,10 @@ either is acceptable because the edge holds no business logic.
 ### Confirmation
 
 * `httpx` tests: unauthenticated → 401; wrong tenant → RLS empty/403; rate limiter returns 429 with
-  `Retry-After`; `X-Forwarded-For` ignored unless from trusted proxy CIDR.
+  `Retry-After`; `X-Forwarded-For` ignored unless from trusted proxy CIDR. As built (2026-12-28, hosting-topology
+  EDGE-1): `OWLETLY_TRUSTED_PROXIES` (default loopback and private) and `OWLETLY_CLIENT_IP_HEADER`, X-Forwarded-For
+  read from the right past the trusted proxies (`TestClientIPBehindProxies`); the bundled Caddy's own
+  `trusted_proxies` for a CDN in front of it (`OWLETLY_EDGE_TRUSTED_PROXIES`).
 * Module webhook tests per ADR-0013 run in CI without any gateway.
 * Production readiness checklist: edge terminates TLS with HSTS; ops host restricted; body-size caps set.
 

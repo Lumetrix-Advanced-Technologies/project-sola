@@ -54,6 +54,9 @@ set**. The ones you may touch:
 |---|---|---|
 | `OWLETLY_ENV` | `dev` | `dev` \| `test` \| `prod`. `prod` refuses the dev secrets below and `OWLETLY_CORS_ORIGINS=*` |
 | `OWLETLY_HTTP_ADDR` | `:8080` | core listen address |
+| `OWLETLY_ADMIN_ADDR` | empty | a second listener for `/healthz`, `/readyz` and `/metrics` (which then leave `OWLETLY_HTTP_ADDR`); empty = all on `OWLETLY_HTTP_ADDR` ([deploy](deploy.md) §1.8) |
+| `OWLETLY_TRUSTED_PROXIES`, `OWLETLY_CLIENT_IP_HEADER` | loopback and private; `X-Forwarded-For` | which peers' forwarding header names the client, and which header ([deploy](deploy.md) §1.8). A request from `localhost` with `X-Forwarded-For` is taken as that address |
+| `OWLETLY_DRAIN_DELAY` | `0s` | on SIGTERM, `/readyz` answers 503 `draining` for this long before the shutdown |
 | `OWLETLY_DATABASE_URL` | `postgres://owletly:owletly@localhost:55432/owletly?sslmode=disable` | owner connection; the runtime pool then does `SET ROLE owletly_app` |
 | `OWLETLY_TEST_DATABASE_URL` | – | admin URL used by `testkit.NewDB` to create throw-away databases; same server as above |
 | `OWLETLY_NATS_URL` | empty | e.g. `nats://localhost:54222`; empty = in-process bus |

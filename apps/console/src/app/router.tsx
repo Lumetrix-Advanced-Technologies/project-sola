@@ -1,4 +1,5 @@
 import { Outlet, createBrowserRouter, type RouteObject } from 'react-router'
+import { basenameOf } from '../../../../deploy/web/runtime'
 import { OwlLoader } from '@owletly/ui'
 import { MODULES } from '../modules'
 import { ConsoleLayout } from '../shell/ConsoleLayout'
@@ -62,4 +63,8 @@ const routes: RouteObject[] = [
   },
 ]
 
-export const router = createBrowserRouter(routes)
+/**
+ * The console's router under the build's base path (deploy/web/runtime.ts, WEB-7). main.tsx creates it once the page may
+ * start (the shareable demo first starts its recorded API).
+ */
+export const createRouter = () => createBrowserRouter(routes, { basename: basenameOf(import.meta.env.BASE_URL) })

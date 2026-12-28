@@ -32,8 +32,8 @@ type Settings struct {
 	PlatformFeeBps      int64    `json:"platform_fee_bps" min:"0" max:"0" default:"0"`
 	StatementDescriptor string   `json:"statement_descriptor" max:"22" default:"" doc:"Short merchant name shown on the hosted payment page (≤ 22 characters, at least one letter; never a card-like number)."`
 	// ReturnBaseURL is empty by default: derived from the deployment (publicURLs, BUG-0464).
-	ReturnBaseURL    string         `json:"return_base_url" max:"300" pattern:"^(|https?://[^\\s]+)$" default:"" doc:"Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page (also the Stripe OAuth redirect and the SSLCommerz IPN). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator-only."`
-	ConnectReturnURL string         `json:"connect_return_url" max:"500" pattern:"^(|https?://[^\\s]+)$" default:"" doc:"Where a merchant lands after Stripe Connect onboarding (the console's payments page). Empty = <console>/payments/providers, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development). Operator-only."`
+	ReturnBaseURL    string         `json:"return_base_url" max:"300" pattern:"^(|https?://[^\\s]+)$" default:"" doc:"Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page (also the Stripe OAuth redirect and the SSLCommerz IPN). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, required in production; localhost in development). Operator-only."`
+	ConnectReturnURL string         `json:"connect_return_url" max:"500" pattern:"^(|https?://[^\\s]+)$" default:"" doc:"Where a merchant lands after Stripe Connect onboarding (the console's payments page). Empty = <console>/payments/providers, the console being OWLETLY_CONSOLE_URL (else derived: app.<domain>; localhost:5173 in development). Operator-only."`
 	Credentials      Credentials    `json:"credentials" default:"" doc:"The merchant's own provider credentials (write-only; masked in every response)."`
 	Stripe           StripePlatform `json:"stripe" default:"" doc:"The Lumetrix Stripe account's settings that are not credentials (Stripe Connect platform for Flow B). GLOBAL layer only; never per workspace. The keys themselves (secret key, publishable key, Connect webhook secret) live in the server environment as OWLETLY_STRIPE_* (deploy/prod/.env, D-1676) and the mode follows the key; they are never settings."`
 }
@@ -289,8 +289,9 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 
 // publicURLs resolves the operator-only URLs: an operator's value wins; unset, they come from the deployment
 // (BUG-0464: the localhost defaults sent shoppers and merchants of a production deployment to a dev port). Shoppers
-// return to owletly-core's public API origin (config APIBaseURL: OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL
-// in prod, localhost:<port> in dev and test); merchants land on the console's payments page (config ConsoleBaseURL).
+// return to owletly-core's public API origin (config APIBaseURL: OWLETLY_PUBLIC_API_URL, required in prod,
+// localhost:<port> in dev and test); merchants land on the console's payments page (config ConsoleBaseURL:
+// OWLETLY_CONSOLE_URL, else derived).
 func (s *service) publicURLs(returnBase, connectReturn string) (string, string) {
 	returnBase = strings.TrimRight(strings.TrimSpace(returnBase), "/")
 	if returnBase == "" {
@@ -311,6 +312,17 @@ func (s *service) unreachableURLs(cfg Settings) []string {
 		if s.d.Config.UnreachableURL(u[1]) {
 			out = append(out, u[0])
 		}
+	}
+	return out
+}
+
+// staleConsoleURLs names connect_return_url when an operator's value names another origin than OWLETLY_CONSOLE_URL
+// (config StaleConsoleURL): set by hand before the console moved, it still sends merchants to the old host. Health
+// reports it (kb/runbooks/deploy.md §1.7).
+func (s *service) staleConsoleURLs(cfg Settings) []string {
+	out := []string{}
+	if s.d.Config.StaleConsoleURL(cfg.ConnectReturnURL) {
+		out = append(out, "connect_return_url")
 	}
 	return out
 }

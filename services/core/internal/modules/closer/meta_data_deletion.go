@@ -153,7 +153,8 @@ func (s *service) deletionStatusURL(cfg Settings, code string) string {
 		}
 	}
 	if base == "" {
-		base = strings.TrimRight(s.d.Config.PublicBaseURL, "/")
+		// the API's own origin, which serves /public/v1 (EDGE-7): the checkout's host does not once it is on a static host
+		base = strings.TrimRight(s.d.Config.APIBaseURL(), "/")
 	}
 	return base + MetaDataDeletionPath + "/" + code
 }

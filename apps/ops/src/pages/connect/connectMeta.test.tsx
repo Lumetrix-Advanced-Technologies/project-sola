@@ -140,7 +140,7 @@ describe('ops → Connect: Meta', () => {
     const user = userEvent.setup()
     const api = renderAt('/connect?tab=meta')
     const table = await screen.findByRole('table', { name: 'Meta data deletion requests' })
-    expect(await within(table).findByRole('link', { name: new RegExp(CODE) })).toHaveAttribute('href', `/public/v1/closer/meta/data-deletion/${CODE}`)
+    expect(await within(table).findByRole('link', { name: new RegExp(CODE) })).toHaveAttribute('href', `http://ops.test/public/v1/closer/meta/data-deletion/${CODE}`) // the client's base: the runtime apiUrl
     expect(within(table).getByText('1 login, 2 assets disconnected')).toBeInTheDocument()
     expect(within(table).getByText('Needs attention')).toBeInTheDocument()
     expect(within(table).getByText('graph timeout')).toBeInTheDocument()

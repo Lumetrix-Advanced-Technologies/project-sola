@@ -322,6 +322,11 @@ func (s *service) StartMetaConnect(ctx context.Context, tid uuid.UUID, in contra
 		if base == "" && validReturnURL(in.PublicBaseURL) {
 			base = strings.TrimRight(in.PublicBaseURL, "/")
 		}
+		if base == "" {
+			// the API's own origin serves /public/v1 (EDGE-7); a relative path would land on the console's origin, a
+			// static host that does not proxy /public once the console is hosted apart from the API
+			base = strings.TrimRight(s.d.Config.APIBaseURL(), "/")
+		}
 		out.ConsentURL = base + MetaConsentPath + "?" + url.Values{"state": {state}}.Encode()
 		out.AppID = channel.SimulatorAppID
 		return out, nil

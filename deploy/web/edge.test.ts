@@ -21,7 +21,11 @@ describe('the Caddy site body the single-server edge imports', () => {
     const t = referenceTarget(app)
     const site = renderCaddy(t)
     const inner = site.slice(site.indexOf(`${t.domain} {\n`) + `${t.domain} {\n`.length, site.lastIndexOf('}'))
-    expect(body(renderCaddySite(t))).toBe(body(inner))
+    // the same body; the reference Caddyfile of a same-origin app (ops) also forwards its API paths (hosts.ts
+    // OPS_API_PROXY), which an importing site routes itself (deploy/prod/caddy/Caddyfile, deploy/web/stack/Caddyfile)
+    const own = body(renderCaddySite(t))
+    expect(body(inner).startsWith(own)).toBe(true)
+    expect([...body(inner).slice(own.length).matchAll(/^\thandle (\S+) \{$/gm)].map((m) => m[1])).toEqual((t.proxy?.paths ?? []).map((path) => `${path}*`))
     // nothing in the body names a host: the importing site picks the address (and the gate, and the API routes)
     expect(renderCaddySite(t)).not.toContain(t.domain)
     for (const [name, value] of t.headers) expect(renderCaddySite(t)).toContain(`\t\t${name} "${value}"\n`)
@@ -37,7 +41,12 @@ describe('the Caddy site body the single-server edge imports', () => {
 
   it('the production Caddyfile imports every app body, gates ops and monitoring and gates the console by OWLETLY_GATE_CONSOLE', () => {
     const caddyfile = readFileSync(fileURLToPath(new URL('../prod/caddy/Caddyfile', import.meta.url)), 'utf8')
-    const site = (host: string) => caddyfile.match(new RegExp(`^${host.replace('.', '\\.')}\\{\\$OWLETLY_DOMAIN\\} \\{\\n([\\s\\S]*?)^\\}$`, 'm'))?.[1] ?? ''
+    // a site block at the top level, or inside its app's optional snippet (OWLETLY_EDGE_<APP>, one tab deeper), read
+    // back without that indentation
+    const site = (host: string) => {
+      const m = caddyfile.match(new RegExp(`^(\\t?)${host.replace('.', '\\.')}\\{\\$OWLETLY_DOMAIN\\} \\{\\n([\\s\\S]*?)^\\1\\}$`, 'm'))
+      return m ? m[2]!.replace(new RegExp(`^${m[1]}`, 'gm'), '') : ''
+    }
     // the owletly.com site (apps/site) joins once deploy/prod builds it and its apex block imports site.caddy
     const apps: Record<Exclude<WebApp, 'site'>, string> = { console: 'app.', ops: 'ops.', checkout: 'pay.' }
     for (const [app, host] of Object.entries(apps)) expect(site(host), host).toContain(`import /etc/caddy/apps/${app}/site.caddy`)
@@ -53,6 +62,21 @@ describe('the Caddy site body the single-server edge imports', () => {
     // the ops API is reached only through ops. (behind the gate), never on api.
     expect(site('api.')).toMatch(/@private path \/ops \/ops\/\* \/metrics \/readyz/)
     expect(site('ops.')).toMatch(/handle \/ops\/\* \{\n\t\timport core\n\t\}/)
+  })
+
+  it('each app’s site block is optional: OWLETLY_EDGE_<APP> on (the default) or off, the API and the gate’s hosts always (WEB-6, DEP-6)', () => {
+    const caddyfile = readFileSync(fileURLToPath(new URL('../prod/caddy/Caddyfile', import.meta.url)), 'utf8')
+    const hosts: Record<WebApp, string[]> = { site: ['', 'www.'], console: ['app.'], ops: ['ops.'], checkout: ['pay.'] }
+    for (const app of WEB_APPS) {
+      const on = caddyfile.match(new RegExp(`^\\(edge_${app}_on\\) \\{\\n([\\s\\S]*?)^\\}$`, 'm'))?.[1] ?? ''
+      for (const h of hosts[app]) expect(on, `${app}: ${h}<domain> inside its snippet`).toMatch(new RegExp(`^\\t${h.replace('.', '\\.')}\\{\\$OWLETLY_DOMAIN\\} \\{$`, 'm'))
+      expect(on).toContain(`import /etc/caddy/apps/${app}/site.caddy`)
+      expect(caddyfile).toMatch(new RegExp(`^\\(edge_${app}_off\\) \\{\\n\\}$`, 'm'))
+      expect(caddyfile).toMatch(new RegExp(`^import edge_${app}_\\{\\$OWLETLY_EDGE_${app.toUpperCase()}:on\\}$`, 'm'))
+      // the app's body is read only inside its snippet: an image without the app adapts with it off
+      expect(caddyfile.split(`import /etc/caddy/apps/${app}/site.caddy`)).toHaveLength(2)
+    }
+    for (const h of ['api.', 'auth.', 'mon.', 'status.']) expect(caddyfile, h).toMatch(new RegExp(`^${h.replace('.', '\\.')}\\{\\$OWLETLY_DOMAIN\\} \\{$`, 'm'))
   })
 })
 

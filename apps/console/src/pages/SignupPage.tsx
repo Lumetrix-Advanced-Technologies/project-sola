@@ -8,8 +8,8 @@ import { SUPPORT_EMAIL, siteOrigin } from '../app/alpha'
 import { RecoveryAlert, recoveryMessage } from './ForgotPage'
 
 /** The public site's legal pages (kb/legal/drafts/README.md: /legal/terms, /legal/privacy). */
-export const termsUrl = (hostname?: string) => `${siteOrigin(hostname)}/legal/terms`
-export const privacyUrl = (hostname?: string) => `${siteOrigin(hostname)}/legal/privacy`
+export const termsUrl = (site?: string) => `${siteOrigin(site)}/legal/terms`
+export const privacyUrl = (site?: string) => `${siteOrigin(site)}/legal/privacy`
 
 /** The option that is not a country: the person's country is not open yet, so the waiting list takes over. */
 const OTHER_COUNTRY = 'OTHER'

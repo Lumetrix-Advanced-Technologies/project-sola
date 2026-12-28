@@ -1,5 +1,6 @@
 import { createAuthStore, createClient } from '@owletly/sdk'
 import { createOwletlyQueryClient } from '@owletly/sdk/react'
+import { runtime } from './runtime'
 import { setSignOutReason } from './signout'
 import { errorTrail } from './errorTrail'
 import { watchTillSession } from '../pos/lib/signin'
@@ -10,8 +11,9 @@ export const auth = createAuthStore({ storageKey: 'owletly.console.session' })
 export const queryClient = createOwletlyQueryClient()
 
 export const client = createClient({
-  // Same origin: Vite proxies /v1, /public and /hooks to owletly-core in dev.
-  baseUrl: import.meta.env.VITE_OWLETLY_API_URL ?? '',
+  // owletly-config.json, else the build's VITE_OWLETLY_API_URL (./runtime.ts); '' is the same origin (Vite proxies
+  // /v1, /public and /hooks to owletly-core in dev)
+  baseUrl: runtime.apiUrl,
   getToken: () => auth.getToken(),
   // failed calls are remembered (codes and request ids only) for the next feedback report's context
   fetch: errorTrail.fetch((input, init) => globalThis.fetch(input, init)),

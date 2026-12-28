@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { owletlyHeaders } from '../../deploy/web/vite.js'
-import { POS_NAVIGATION, keepInPrecache, posShellFiles, type ShellChunk } from './src/pos/precache.js'
+import { isBuildAsset, keepInPrecache, navigationRules, posShellFiles, type ShellChunk } from './src/pos/precache.js'
 
 /** owletly-core in dev (contract §3). Override with OWLETLY_API_URL=http://host:port. */
 const api = process.env.OWLETLY_API_URL ?? 'http://localhost:8080'
@@ -37,7 +37,8 @@ const posShell: Plugin = {
  * (src/pos/lib/sw.ts), never reloads a page in the middle of a sale and keeps public/site.webmanifest as the manifest.
  * It answers navigations under /pos only, with the precached index.html (the till starts offline, on the version its
  * precache holds); every other console page loads index.html from the network, so a deploy reaches it at once
- * (navigateFallbackAllowlist, and no directory index: "/" is never answered from the precache). API calls are never
+ * (navigateFallbackAllowlist, and no directory index: "/" is never answered from the precache); under a base path
+ * (`--base /app/`) both lists follow it (src/pos/precache.ts navigationRules). API calls are never
  * cached (no runtime route for them): the POS app keeps its own data in IndexedDB. kb/runbooks/web-hosting.md §6.
  */
 export default defineConfig({
@@ -48,18 +49,21 @@ export default defineConfig({
     posShell,
     VitePWA({
       injectRegister: false,
+      // a build under a path (vite build --base /app/; hosting-topology.md WEB-7): the navigation rules follow the base
+      integration: { configureOptions: (vite, o) => void (o.workbox = { ...o.workbox, ...navigationRules(vite.base) }) },
       registerType: 'prompt',
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         manifestTransforms: [(entries) => ({ manifest: entries.filter((e) => keepInPrecache(e.url, shell)), warnings: [] })],
         navigateFallback: 'index.html',
-        navigateFallbackAllowlist: [POS_NAVIGATION],
-        navigateFallbackDenylist: [/^\/(v1|public|hooks|mcp)\//],
+        // replaced for the build's base below (the root: /pos and below; never an API path)
+        ...navigationRules('/'),
         directoryIndex: null,
         runtimeCaching: [
           {
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/'),
+            // <base>assets/ under any base: the worker reads the base from its own URL (src/pos/precache.ts)
+            urlPattern: isBuildAsset,
             handler: 'CacheFirst',
             options: { cacheName: 'owletly-assets', expiration: { maxEntries: 400 } },
           },

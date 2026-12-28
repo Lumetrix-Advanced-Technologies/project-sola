@@ -15,7 +15,8 @@
 #                                         move, run it again, read the release notes, rehearse, commit
 #
 # Files: compose.yml, the slot files (mail/, sms/, deploy/ai/compose.ai.yml: the llama.cpp server, beta D4;
-# deploy/voice/compose.voice.yml: the voice gateway, beta A13), rehearse.compose.yml, backup/Dockerfile, web.Dockerfile
+# deploy/voice/compose.voice.yml: the voice gateway, beta A13; deploy/web/stack/compose.yml: the web stack's Node,
+# ADR-0034), rehearse.compose.yml, backup/Dockerfile, web.Dockerfile
 # (the web host's Caddy and Node bases),
 # services/core/Dockerfile (owletly-core's golang build image and Alpine base, BUG-1507), services/brain/Dockerfile and
 # the voice gateway's two Dockerfiles (services/telephony-gateway/Dockerfile: the official
@@ -38,7 +39,7 @@ if [ -n "${OWLETLY_IMAGES_FILES:-}" ]; then
   files=($OWLETLY_IMAGES_FILES)
 else
   files=("$here/compose.yml" "$here/mail/compose.yml" "$here/sms/compose.yml" "$repo/deploy/ai/compose.ai.yml"
-    "$repo/deploy/voice/compose.voice.yml" "$here/rehearse.compose.yml" "$here/backup/Dockerfile" "$here/web.Dockerfile"
+    "$repo/deploy/voice/compose.voice.yml" "$repo/deploy/web/stack/compose.yml" "$here/rehearse.compose.yml" "$here/backup/Dockerfile" "$here/web.Dockerfile"
     "$repo/services/core/Dockerfile" "$repo/services/brain/Dockerfile" "$repo/services/telephony-gateway/Dockerfile" "$repo/services/telephony-gateway/asterisk/Dockerfile")
 fi
 for f in "${files[@]}"; do [ -f "$f" ] || { echo "images.sh: no such file: $f" >&2; exit 2; }; done

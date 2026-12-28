@@ -136,10 +136,11 @@ the demo user in again.
 
 ### 2.3 One site, four parts
 
-The apps are built with `--base /app/`, `/ops/` and `/pay/`; the console's and ops' routers are rebuilt with that
-basename by the demo layer before the first render (their production hosts are `app.` and `ops.` subdomains, so the
-routers have no basename of their own). Each app's service worker is served from its own path and controls only that
-path; the site has none.
+The apps are built with `--base /app/`, `/ops/` and `/pay/`; the console's and ops' routers take that base as their
+basename themselves, as every production build does (`deploy/web/runtime.ts`, hosting-topology WEB-7, 2026-12-28), and
+each app creates its router after the demo layer has started the recorded API. Each app's service worker is served from
+its own path and controls only that path (the console's answers `/app/pos` navigations offline, its rules follow the
+base too); the site has none.
 
 The shopper pages live at the origin's root in production (`/o/<token>`, `/try/<token>`, `/play/<token>`,
 `/pay/sim/<token>`), but a service worker controls only pages under its own path. So the checkout is served under

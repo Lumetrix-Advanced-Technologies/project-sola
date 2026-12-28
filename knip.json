@@ -1,9 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "ignore": ["**/*.generated.ts", "**/testdata/**"],
+  "ignore": ["**/*.generated.ts"],
   "workspaces": {
     ".": {
-      "entry": ["deploy/prod/load/*.js", "deploy/eslint.config.js", "deploy/prod/status/status.css"],
+      "entry": ["deploy/prod/load/*.js", "deploy/eslint.config.js", "deploy/prod/status/status.css", "deploy/web/stack/activate.mjs"],
       "ignoreDependencies": ["k6"]
     },
     "apps/site": { "entry": ["src/entry.ts"] },

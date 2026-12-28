@@ -3,12 +3,17 @@
 # the container environment (deploy/prod/compose.yml, deploy/prod/.env). No secret is written in this file.
 #
 # Who passes:
-#   ops.<domain>, mon.<domain>   group `admins` (at most 3 named people, A-13), password + TOTP (two_factor), always
+#   ops.<domain>, mon.<domain>   group `admins` (at most 3 named people, A-13), password + TOTP (two_factor), always;
+#   ops-api.<domain>             also ops-api.<domain>, the ops API for an ops console the web stack serves
+#                                (OWLETLY_EDGE_OPS_API=on; a name nobody routes while it is off)
 #   app.<domain>                 group `admins` with TOTP; group `testers` (the allow-list, A-14) with
 #                                OWLETLY_GATE_CONSOLE_POLICY (one_factor by default, two_factor once the gate can mail)
 # Everyone else is denied. Accounts live in accounts/users.yml (git-ignored, read-only to the gate; deploy/prod/gate/user.sh
 # adds, resets and removes them).
-# The API (api.), the shopper pages (pay.) and the placeholder site are never gated (A-14).
+# The API (api.), the shopper pages (pay.) and the placeholder site are never gated (A-14). The rules are the same when
+# app. or ops. is served by the web stack on another server: its edge asks this gate through auth.<domain>
+# (OWLETLY_GATE_REMOTE=on), and the session cookie below is set on the parent domain, so it reaches those names
+# wherever they are hosted (kb/runbooks/deploy.md §1.10).
 theme: auto
 default_2fa_method: totp
 
@@ -70,6 +75,7 @@ access_control:
       policy: bypass
     - domain:
         - 'ops.{{ env "OWLETLY_DOMAIN" }}'
+        - 'ops-api.{{ env "OWLETLY_DOMAIN" }}'
         - 'mon.{{ env "OWLETLY_DOMAIN" }}'
       subject: 'group:admins'
       policy: two_factor

@@ -41,7 +41,10 @@ type RouterConfig struct {
 	CORSCredentialOrigins []string
 	// OpsAllowedNets restricts /ops/v1 to these client networks (OWLETLY_OPS_ALLOWED_CIDRS); empty = everyone.
 	OpsAllowedNets []netip.Prefix
-	// Root registers extra root routes (/healthz, /readyz, /metrics).
+	// ClientIP says which peers are trusted proxies and which header carries the client address
+	// (OWLETLY_TRUSTED_PROXIES, OWLETLY_CLIENT_IP_HEADER); the zero value = loopback and private peers, X-Forwarded-For.
+	ClientIP ClientIPConfig
+	// Root registers extra root routes (/healthz; /readyz and /metrics unless OWLETLY_ADMIN_ADDR serves them).
 	Root func(r chi.Router)
 }
 
@@ -55,7 +58,7 @@ type RouterConfig struct {
 // The per-IP limits of the public and hook mounts never fail open: when the cache errors they run on a per-replica
 // in-memory bucket at the same rate (RateLimitByIP, cache.Limiter).
 //
-// Every request goes through RequestID → RealIP → Observe (log, metrics,
+// Every request goes through RequestID → RealIP (RealIPWith(c.ClientIP)) → Observe (log, metrics,
 // recover) → CORS. Unknown routes are 404 problem+json.
 func NewRouter(c RouterConfig) chi.Router {
 	if c.Log == nil {
@@ -68,7 +71,7 @@ func NewRouter(c RouterConfig) chi.Router {
 		c.HookRate = DefaultHookRate
 	}
 	r := chi.NewRouter()
-	r.Use(RequestIDMiddleware, RealIP, Observe(c.Log, c.Metrics), CORS(c.CORSOrigins, c.CORSCredentialOrigins...))
+	r.Use(RequestIDMiddleware, RealIPWith(c.ClientIP), Observe(c.Log, c.Metrics), CORS(c.CORSOrigins, c.CORSCredentialOrigins...))
 	r.NotFound(NotFoundHandler)
 	r.MethodNotAllowed(MethodNotAllowedHandler)
 	if c.Root != nil {

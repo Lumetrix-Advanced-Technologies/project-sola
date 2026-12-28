@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { CircleX, RotateCw, WifiOff } from 'lucide-react'
-import { ProblemError, type FieldError } from '@owletly/sdk'
+import { API_UNREACHABLE_CROSS_ORIGIN, ProblemError, type FieldError } from '@owletly/sdk'
 import { Button } from '../components/Button'
 import { cn } from '../lib/cn'
 
@@ -80,7 +80,10 @@ export function problemNotice({ message, label = fieldLabel, text = (e) => e.mes
     const fields = listFields ? (p?.errors.filter((e) => e.field && e.field !== '$' && !handled(e.field)) ?? []) : []
     const more = p && extra ? extra(p) : null
     const Icon = p?.isNetwork ? WifiOff : CircleX
-    const msg = message(error)
+    // a cross-origin API that did not answer while online (hosting-topology.md WEB-10): the SDK's own sentence names
+    // the server, asks to check the connection and names the deployment as the other cause, so it replaces a module's
+    // plain "check the connection"
+    const msg = p?.code === API_UNREACHABLE_CROSS_ORIGIN && p.detail ? p.detail : message(error)
     const detail = quoteDetail && p?.detail && p.detail !== msg && sentence(p.detail) !== msg ? p.detail : null
     return (
       <div role="alert" className={cn('flex gap-3 rounded-lg border border-down/25 bg-down/6 text-sm', compact ? 'px-3 py-2' : 'px-4 py-3', className)}>

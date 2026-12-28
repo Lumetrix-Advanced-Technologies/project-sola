@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 )
@@ -22,8 +21,8 @@ type Settings struct {
 		BounceAddress   string `json:"bounce_address" max:"254" pattern:"^([^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+)?$" default:"" doc:"Envelope sender for a relay that allows address extensions: each message is then sent as <local>+<message id>@. Empty (the default) = the From address itself, as the own mail server's sender-spoof protection requires (core's login may send only as no-reply@); bounces then return to no-reply@ and are matched by the original Message-ID."`
 		SecurityAddress string `json:"security_address" max:"254" pattern:"^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$" default:"security@owletly.com" doc:"Shown in two-step and password notices for \"this was not me\" reports."`
 	} `json:"email" global:"true" doc:"Sender identity of every email (aligned with the DKIM domain of the mail server: owletly.com)."`
-	ConsoleURL string `json:"console_url" max:"200" pattern:"^(https?://[^\\s]+)?$" global:"true" default:"" doc:"Origin of the merchant console used in links (empty = derived from OWLETLY_PUBLIC_BASE_URL: pay.<domain> → app.<domain>)."`
-	OpsURL     string `json:"ops_url" max:"200" pattern:"^(https?://[^\\s]+)?$" global:"true" default:"" doc:"Origin of the ops console used in team mail (empty = derived: ops.<domain>)."`
+	ConsoleURL string `json:"console_url" max:"200" pattern:"^(https?://[^\\s]+)?$" global:"true" default:"" doc:"Origin of the merchant console used in links (empty = OWLETLY_CONSOLE_URL, else derived from OWLETLY_PUBLIC_BASE_URL: pay.<domain> → app.<domain>)."`
+	OpsURL     string `json:"ops_url" max:"200" pattern:"^(https?://[^\\s]+)?$" global:"true" default:"" doc:"Origin of the ops console used in team mail (empty = OWLETLY_OPS_URL, else derived: ops.<domain>)."`
 	// SMSRoutes lists the SMS providers to try, in order, per destination country ("BD", "AU", "default").
 	SMSRoutes map[string][]string `json:"sms_routes" global:"true" doc:"SMS providers to try in order, per destination: BD, AU or default. Only providers configured on the server are used; the simulator is used when none is. android is the alpha-only phone gateway (refused in live mode)."`
 	Limits    struct {
@@ -101,19 +100,33 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) Settings {
 	return cfg
 }
 
-// consoleURL is the merchant console's origin: the setting, else derived from the public base URL
-// (https://pay.<domain> → https://app.<domain>), else the dev console.
+// consoleURL is the merchant console's origin: the setting, else the deployment's (config ConsoleBaseURL:
+// OWLETLY_CONSOLE_URL, else derived from the public base URL, pay.<domain> → app.<domain>; WEB-4, EDGE-3).
 func (s *service) consoleURL(cfg Settings) string {
 	if u := strings.TrimRight(cfg.ConsoleURL, "/"); u != "" {
 		return u
 	}
-	return config.DeriveHost(s.d.Config.PublicBaseURL, "app", "http://localhost:5173")
+	return s.d.Config.ConsoleBaseURL()
 }
 
-// opsURL is the ops console's origin.
+// staleConsoleURLs names console_url and ops_url when an operator's value names another origin than
+// OWLETLY_CONSOLE_URL or OWLETLY_OPS_URL (config StaleConsoleURL, StaleOpsURL). Health reports them.
+func (s *service) staleConsoleURLs(cfg Settings) []string {
+	out := []string{}
+	if s.d.Config.StaleConsoleURL(cfg.ConsoleURL) {
+		out = append(out, "console_url")
+	}
+	if s.d.Config.StaleOpsURL(cfg.OpsURL) {
+		out = append(out, "ops_url")
+	}
+	return out
+}
+
+// opsURL is the ops console's origin: the setting, else the deployment's (config OpsBaseURL: OWLETLY_OPS_URL, else
+// ops.<domain>).
 func (s *service) opsURL(cfg Settings) string {
 	if u := strings.TrimRight(cfg.OpsURL, "/"); u != "" {
 		return u
 	}
-	return config.DeriveHost(s.d.Config.PublicBaseURL, "ops", "http://localhost:5174")
+	return s.d.Config.OpsBaseURL()
 }

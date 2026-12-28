@@ -6,7 +6,7 @@ ops.owletly.com {
 	encode zstd gzip
 
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://api.owletly.com; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
 		Cross-Origin-Opener-Policy "same-origin"
 		X-Frame-Options "DENY"
 		X-Content-Type-Options "nosniff"
@@ -36,5 +36,19 @@ ops.owletly.com {
 		header Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
+	}
+
+	# The API is same-origin only (A-13): /ops/, /v1/, /public/ go to owletly-core on the private network, or to the
+	# API server's gated ops-api.<domain>. Keep this host behind the sign-in gate, a VPN or an IP allow-list (core
+	# still requires a platform admin with two-step login, and OWLETLY_OPS_ALLOWED_CIDRS when set).
+	# OWLETLY_OPS_API_UPSTREAM: host:port of core, or https://ops-api.<domain>.
+	handle /ops/* {
+		reverse_proxy {$OWLETLY_OPS_API_UPSTREAM:127.0.0.1:8080}
+	}
+	handle /v1/* {
+		reverse_proxy {$OWLETLY_OPS_API_UPSTREAM:127.0.0.1:8080}
+	}
+	handle /public/* {
+		reverse_proxy {$OWLETLY_OPS_API_UPSTREAM:127.0.0.1:8080}
 	}
 }

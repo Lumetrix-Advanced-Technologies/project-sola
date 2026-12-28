@@ -92,4 +92,13 @@ describe('the problem kit', () => {
     rerender(<Notice error={new Error('boom')} />)
     expect(screen.getByRole('alert')).toHaveTextContent('Error: boom')
   })
+
+  it('a cross-origin API that did not answer shows the SDK sentence instead of the module’s plain "check the connection" (WEB-10)', () => {
+    const Notice = problemNotice({ message: (e) => (e instanceof ProblemError && e.isNetwork ? 'Could not reach Owletly. Check the connection.' : 'x') })
+    const err = ProblemError.network('api_unreachable_cross_origin', 'Could not reach the server at api.example.com. Check your connection; if it works, this site may not be allowed to call that server.')
+    render(<Notice error={err} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not reach the server at api.example.com. Check your connection; if it works')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Could not reach Owletly')
+    expect(screen.getByText('No response, api_unreachable_cross_origin')).toBeInTheDocument()
+  })
 })

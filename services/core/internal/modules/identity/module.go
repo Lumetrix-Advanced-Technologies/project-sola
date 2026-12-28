@@ -453,5 +453,12 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	if err != nil {
 		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": err.Error()}}
 	}
-	return module.Health{Status: module.HealthOK, Details: map[string]any{"users": users, "active_api_keys": keys}}
+	details := map[string]any{"users": users, "active_api_keys": keys}
+	status := module.HealthOK
+	if m.svc.d.Config.StaleConsoleURL(m.svc.oauthSettings(ctx).ConsentURL) {
+		// oauth consent_url set by hand before the console moved (deploy §1.7): the MCP consent screen is on the old host
+		details["stale_console_urls"] = []string{"oauth.consent_url"}
+		status = module.HealthDegraded
+	}
+	return module.Health{Status: status, Details: details}
 }

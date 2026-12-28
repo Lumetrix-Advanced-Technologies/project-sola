@@ -321,7 +321,7 @@
             "type": "integer"
           },
           "console_billing_url": {
-            "description": "Console billing page payers return to. Empty = <console>/billing, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development).",
+            "description": "Console billing page payers return to. Empty = <console>/billing, the console being OWLETLY_CONSOLE_URL (else derived: app.<domain>; localhost:5173 in development).",
             "maxLength": 300,
             "pattern": "^(|https?://[^\\s?#]+)$",
             "type": "string"
@@ -1724,7 +1724,7 @@
             "x-global-only": true
           },
           "public_api_base_url": {
-            "description": "Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator only.",
+            "description": "Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, required in production; localhost in development). Operator only.",
             "maxLength": 300,
             "pattern": "^(|https?://[^\\s?#]+)$",
             "type": "string"
@@ -7256,7 +7256,7 @@
             "writeOnly": true
           },
           "meta_public_base_url": {
-            "description": "Public origin serving /public/v1 of owletly-core (the simulator's TEST consent page). Empty = a relative path on the console's origin.",
+            "description": "Public origin serving /public/v1 of owletly-core (the simulator's TEST consent page, the data deletion status page). Empty = connect's callback_base_url, else owletly-core's public API origin (OWLETLY_PUBLIC_API_URL).",
             "maxLength": 200,
             "pattern": "^(https?://[^\\s?#]+)?$",
             "type": "string"
@@ -7765,13 +7765,13 @@
             "type": "boolean"
           },
           "callback_base_url": {
-            "description": "Public origin serving owletly-core's /public routes: the OAuth redirect URI is <origin>/public/v1/connect/oauth/callback (register it with each platform). Operator-only.",
+            "description": "Public origin serving owletly-core's /public routes: the OAuth redirect URI is <origin>/public/v1/connect/oauth/callback (register it with each platform). Operator-only. A production server left at this default uses the public API origin (OWLETLY_PUBLIC_API_URL).",
             "maxLength": 200,
             "pattern": "^https?://[^\\s/]+$",
             "type": "string"
           },
           "console_url": {
-            "description": "Where the owner lands after connecting (the console's Apps & channels page). Operator-only.",
+            "description": "Where the owner lands after connecting (the console's Apps & channels page). Operator-only. A production server (or one with OWLETLY_CONSOLE_URL set) left at this default uses the console's origin + /apps.",
             "maxLength": 300,
             "pattern": "^https?://[^\\s]+$",
             "type": "string"
@@ -9105,7 +9105,7 @@
                 "type": "boolean"
               },
               "consent_url": {
-                "description": "Origin of the merchant console that shows the consent screen (empty = derived: app.<domain>, or the dev console).",
+                "description": "Origin of the merchant console that shows the consent screen (empty = the console's origin: OWLETLY_CONSOLE_URL, else app.<domain>, or the dev console).",
                 "maxLength": 200,
                 "pattern": "^(https?://[^/?#\\s]+)?$",
                 "type": "string"
@@ -10090,7 +10090,7 @@
         "additionalProperties": false,
         "properties": {
           "console_url": {
-            "description": "Origin of the merchant console used in links (empty = derived from OWLETLY_PUBLIC_BASE_URL: pay.<domain> → app.<domain>).",
+            "description": "Origin of the merchant console used in links (empty = OWLETLY_CONSOLE_URL, else derived from OWLETLY_PUBLIC_BASE_URL: pay.<domain> → app.<domain>).",
             "maxLength": 200,
             "pattern": "^(https?://[^\\s]+)?$",
             "type": "string",
@@ -10449,7 +10449,7 @@
             "x-global-only": true
           },
           "ops_url": {
-            "description": "Origin of the ops console used in team mail (empty = derived: ops.<domain>).",
+            "description": "Origin of the ops console used in team mail (empty = OWLETLY_OPS_URL, else derived: ops.<domain>).",
             "maxLength": 200,
             "pattern": "^(https?://[^\\s]+)?$",
             "type": "string",
@@ -11849,7 +11849,7 @@
             "type": "integer"
           },
           "connect_return_url": {
-            "description": "Where a merchant lands after Stripe Connect onboarding (the console's payments page). Empty = <console>/payments/providers, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development). Operator-only.",
+            "description": "Where a merchant lands after Stripe Connect onboarding (the console's payments page). Empty = <console>/payments/providers, the console being OWLETLY_CONSOLE_URL (else derived: app.<domain>; localhost:5173 in development). Operator-only.",
             "maxLength": 500,
             "pattern": "^(|https?://[^\\s]+)$",
             "type": "string"
@@ -12029,7 +12029,7 @@
             "uniqueItems": true
           },
           "return_base_url": {
-            "description": "Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page (also the Stripe OAuth redirect and the SSLCommerz IPN). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator-only.",
+            "description": "Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page (also the Stripe OAuth redirect and the SSLCommerz IPN). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, required in production; localhost in development). Operator-only.",
             "maxLength": 300,
             "pattern": "^(|https?://[^\\s]+)$",
             "type": "string"

@@ -1,0 +1,142 @@
+# The web stack's edge (deploy/web/stack, ADR-0034; kb/runbooks/deploy.md §1.10, kb/runbooks/web-hosting.md §3.4):
+#
+#   <domain>, www.   the owletly.com site (apps/site); www. redirects to the apex
+#   app.             the merchant console; behind the API server's sign-in gate while OWLETLY_GATE_CONSOLE=on (A-14)
+#   pay.             the shopper pages; never gated
+#   ops.             the ops console, only when asked (OWLETLY_WEB_OPS=on): behind the gate always (A-13), its API
+#                    (/ops, /v1, /public) forwarded to the API server's gated ops-api.<domain>, so it stays same-origin
+#
+# The files are the current release of the apps volume, pointed at the API by activate.mjs (deploy/web/configure.mjs);
+# the headers and caching are each app's own site.caddy from that release (deploy/web/headers.ts, the one source of
+# truth, as on the API's edge), and its root.caddy, imported after it, pins the files to that same release
+# (releases/<id>/srv/<app>): a release made current is served, files and headers together, from the next Caddy load
+# (web.sh reloads after `up -d`), and until then the previous one is served whole. Every OWLETLY_WEB_* variable is derived by web.sh from the env file and the layout:
+#
+#   remote   https on 80/443 with Let's Encrypt (OWLETLY_WEB_SCHEME and _PORT empty); the gate asked over https at
+#            OWLETLY_WEB_GATE_URL (https://auth.<domain>; OWLETLY_GATE_REMOTE=on on the API server)
+#   local    plain http on :8080 (OWLETLY_WEB_SCHEME=http://, OWLETLY_WEB_PORT=:8080, auto_https off) behind the API's
+#            edge on the same host, which holds the names, the certificates, the gate and the API routes
+#
+# The stock caddy binary is enough (no rate_limit here: the API's edge limits the API); the owletly-web image's is used.
+{
+	email {$OWLETLY_ACME_EMAIL:alerts@owletly.com}
+	{$OWLETLY_WEB_GLOBAL}
+	skip_install_trust
+	# the client address in the access log: Caddy is the edge on a server of its own (no proxy trusted unless
+	# OWLETLY_WEB_TRUSTED_PROXIES lists a CDN's ranges); behind the API's edge (local) the private ranges
+	servers {
+		trusted_proxies static {$OWLETLY_WEB_TRUSTED_PROXIES}
+		trusted_proxies_strict
+		client_ip_headers {$OWLETLY_WEB_CLIENT_IP_HEADER:X-Forwarded-For}
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+# OWLETLY_WEB_CONSOLE_GATE: remote (the console behind the API server's gate) or off (the public beta, or the local
+# layout, where the API's edge gates app. itself)
+(gate_off) {
+}
+
+# The API server's sign-in gate, over https: Caddy asks auth.<domain>'s forward-auth endpoint with the visitor's
+# cookie (the gate's session cookie is set on the parent domain, so it reaches this host) and names the visitor's host,
+# scheme, path and method in X-Forwarded-Host, -Proto, -Uri and -Method; the API server's auth. site passes those to
+# the gate (OWLETLY_GATE_REMOTE=on there; without it every visitor would be asked about auth. itself). To an https
+# upstream Caddy sends the upstream's own Host, so the API's edge routes the check to its auth. site. A refusal is the
+# gate's redirect to its sign-in page, which this edge passes on; while auth. does not answer, nothing behind the gate
+# is served (fail closed; the API server refuses the check with 403 while OWLETLY_GATE_REMOTE is off). The host and
+# scheme named are always this visitor's own: behind a CDN or load balancer (OWLETLY_WEB_TRUSTED_PROXIES) Caddy would
+# pass on the X-Forwarded-Host it was sent, and a client's "auth.<domain>" there would be let in, since everyone may open
+# auth. (written as a replacement of the value Caddy set, because caddy warns that the plain form is its default)
+(gate_remote) {
+	forward_auth {$OWLETLY_WEB_GATE_URL} {
+		uri /api/authz/forward-auth
+		header_up X-Forwarded-Host ^.*$ {http.request.hostport}
+		header_up X-Forwarded-Proto https
+		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+	}
+}
+
+# the ops API on the API server (its gated ops-api.<domain>, OWLETLY_EDGE_OPS_API=on there, under its own Host), with
+# the visitor's gate cookie: ops stays same-origin in the browser (A-13). The forwarded host is pinned as above (the API
+# server's gate asks about ops-api. itself whatever it is sent)
+(ops_api) {
+	reverse_proxy {$OWLETLY_WEB_OPS_API_UPSTREAM} {
+		header_up X-Forwarded-Host ^.*$ {http.request.hostport}
+		header_up X-Forwarded-Proto https
+	}
+}
+
+(web_site_on) {
+	{$OWLETLY_WEB_SCHEME}{$OWLETLY_DOMAIN}{$OWLETLY_WEB_PORT} {
+		import /srv/owletly/current/hosts/site/site.caddy
+		import /srv/owletly/current/hosts/site/root.caddy
+	}
+
+	{$OWLETLY_WEB_SCHEME}www.{$OWLETLY_DOMAIN}{$OWLETLY_WEB_PORT} {
+		redir https://{$OWLETLY_DOMAIN}{uri} permanent
+	}
+}
+
+(web_site_off) {
+}
+
+(web_console_on) {
+	{$OWLETLY_WEB_SCHEME}app.{$OWLETLY_DOMAIN}{$OWLETLY_WEB_PORT} {
+		import gate_{$OWLETLY_WEB_CONSOLE_GATE}
+		import /srv/owletly/current/hosts/console/site.caddy
+		import /srv/owletly/current/hosts/console/root.caddy
+	}
+}
+
+(web_console_off) {
+}
+
+(web_checkout_on) {
+	{$OWLETLY_WEB_SCHEME}pay.{$OWLETLY_DOMAIN}{$OWLETLY_WEB_PORT} {
+		import /srv/owletly/current/hosts/checkout/site.caddy
+		import /srv/owletly/current/hosts/checkout/root.caddy
+	}
+}
+
+(web_checkout_off) {
+}
+
+# OWLETLY_WEB_OPS_MODE: off (the default: ops stays on the API's edge), static (the local layout: the files only, the
+# API's edge gates ops. and routes its API) or remote (this edge gates ops. and forwards its API)
+(web_ops_off) {
+}
+
+(web_ops_static) {
+	{$OWLETLY_WEB_SCHEME}ops.{$OWLETLY_DOMAIN}{$OWLETLY_WEB_PORT} {
+		import /srv/owletly/current/hosts/ops/site.caddy
+		import /srv/owletly/current/hosts/ops/root.caddy
+	}
+}
+
+(web_ops_remote) {
+	{$OWLETLY_WEB_SCHEME}ops.{$OWLETLY_DOMAIN}{$OWLETLY_WEB_PORT} {
+		import gate_remote
+		request_body {
+			max_size 16MB
+		}
+		handle /ops/* {
+			import ops_api
+		}
+		handle /v1/* {
+			import ops_api
+		}
+		handle /public/* {
+			import ops_api
+		}
+		import /srv/owletly/current/hosts/ops/site.caddy
+		import /srv/owletly/current/hosts/ops/root.caddy
+	}
+}
+
+import web_site_{$OWLETLY_WEB_SITE}
+import web_console_{$OWLETLY_WEB_CONSOLE}
+import web_checkout_{$OWLETLY_WEB_CHECKOUT}
+import web_ops_{$OWLETLY_WEB_OPS_MODE}

@@ -15,7 +15,8 @@
 # Order: settings check → pull (nothing stops if a pull fails) → cosign verification of every owletly image's digest
 # (security.md §11; the verified local images are what `up` runs: --pull never) → on a rollback, the schema check →
 # a backup of the running database → migrations as the owner role (core-migrate, before api and worker) → api, then
-# worker and the rest (compose recreates what changed) → smoke test. Exits non-zero, leaving the previous containers
+# worker and the rest (compose recreates what changed) → the web stack on this host when any app is set to `web`
+# (deploy.md §1.10) → smoke test. Exits non-zero, leaving the previous containers
 # running, when anything before `up` fails.
 #
 # .deploy-history (tab separated: time, version, what): `deploy` and `rollback` lines are releases that came up
@@ -172,6 +173,15 @@ fi
 if [ -n "$(get OWLETLY_AI_PROFILE)" ]; then
   echo "deploy.sh: the local model server (profile $(get OWLETLY_AI_PROFILE), deploy/ai)"
   "$compose" ai up -d llm || echo "deploy.sh: WARNING the model server did not start: the brain answers with templates" >&2
+fi
+
+# the web stack on this host (OWLETLY_EDGE_<APP>=web; deploy.md §1.10): its own compose project, the same owletly-web
+# image of this release (the edge's, verified above, so never pulled again), staged, pointed at the API and made
+# current; Caddy reloads. --pull missing fetches only its configure step's Node the first time (pinned by digest).
+if grep -qE '^OWLETLY_EDGE_(SITE|CONSOLE|OPS|CHECKOUT)=web$' "$env_file"; then
+  echo "deploy.sh: the web stack on this host"
+  "$compose" web up -d --no-build --pull missing --remove-orphans \
+    || die "$version is up but the web stack on this host did not come up (deploy/prod/compose.sh web logs): the apps set to web answer 502 until it does"
 fi
 
 record "$version" "$kind"

@@ -209,6 +209,9 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		if local := s.unreachableURLs(cfg); len(local) > 0 { // pay links and returns lead nowhere
 			degrade("unreachable_urls", local)
 		}
+		if stale := s.staleConsoleURLs(cfg); len(stale) > 0 { // a value set by hand before the console moved
+			degrade("stale_console_urls", stale)
+		}
 		details["tax_setup_warnings"] = taxSetupWarnings(cfg) // informational: never degrades health
 		_, pricingWarnings := cfg.Pricing.validate(nil)
 		perr := cfg.pricingErr()

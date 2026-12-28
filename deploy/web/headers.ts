@@ -117,7 +117,8 @@ function checkoutDirectives(apiOrigin: string): Directives {
     ['style-src', [...FONTS.style]],
     ['font-src', [...FONTS.font]],
     ['img-src', ["'self'", 'data:', 'blob:', 'https:']],
-    ['connect-src', ["'self'", 'https:', 'blob:', 'data:', ...(apiOrigin && !apiOrigin.startsWith('https:') ? [apiOrigin] : [])]],
+    // a plain-http API (a LAN test host) right after 'self', where every app puts it (deploy/web/configure.mjs moves it)
+    ['connect-src', ["'self'", ...(apiOrigin && !apiOrigin.startsWith('https:') ? [apiOrigin] : []), 'https:', 'blob:', 'data:']],
     ['base-uri', ["'self'"]],
     ['form-action', ["'self'"]],
     ['object-src', ["'none'"]],
@@ -251,7 +252,16 @@ export const HTML_CACHE = 'no-cache'
  */
 export const PAGES_DEFAULT_CACHE = 'public, max-age=0, must-revalidate'
 
-/** The API origin a build calls (VITE_OWLETLY_API_URL), '' when the API is same-origin. Throws on a malformed URL. */
+/**
+ * The API origin a build calls (VITE_OWLETLY_API_URL), '' when the API is same-origin. Throws on a malformed URL and on
+ * one with a path, a query or a fragment: owletly-core sits at the root of its own origin (hosting-topology.md EDGE-13),
+ * and the client joins request paths to the value as it is. A trailing slash is fine.
+ */
 export function apiOriginOf(url: string | undefined | null): string {
-  return url ? new URL(url).origin : ''
+  if (!url || !url.trim()) return ''
+  const u = new URL(url.trim())
+  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.pathname.replace(/\/+$/, '') !== '' || u.search || u.hash || u.username || u.password || /[?#]/.test(url)) {
+    throw new Error(`VITE_OWLETLY_API_URL must be an http(s) origin with no path (the API sits at the root of its own origin), got ${JSON.stringify(url)}`)
+  }
+  return u.origin
 }
