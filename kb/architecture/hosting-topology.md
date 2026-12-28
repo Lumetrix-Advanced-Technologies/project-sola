@@ -1,0 +1,216 @@
+# Owletly: hosting topology audit (front end, back end and modules on separate servers)
+
+> Status: **Audit, read-only** · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
+> Inputs: four area audits (web, edge, modules, deploy), merged and deduplicated here. Each finding keeps the id its auditor gave it. Where two auditors raised the same issue, both ids are listed.
+> Proposed home: `kb/architecture/hosting-topology.md`, with the decisions recorded in a new ADR-0034 "Hosting topology and module groups".
+
+## 1. Introduction
+
+The founders asked two questions:
+
+1. Can the **front end and the back end be hosted on different servers**? That means each web app on its own host or CDN, and the API elsewhere.
+2. Can the **back end's modules be hosted on different servers** too?
+
+This audit covers `apps/*`, `packages/sdk`, `services/core` (platform, contracts, modules, the `owletly-core` binary), `services/brain`, `services/telephony-gateway`, `deploy/*` and the KB. No code was changed.
+
+Severity scale:
+- **blocker**: the split cannot run.
+- **major**: the split works only with manual hacks, or it breaks a feature.
+- **minor**: docs, defaults, polish.
+
+### Short answers
+
+**Front end and back end on separate servers: yes, with fixes.** The code is already structured for it, and production already runs the merchant console cross-origin against `api.<domain>`. No blockers were found. There is one live bug: live-stream reconnects fail cross-origin (WEB-1/EDGE-2), a one-line fix. Three gaps make other hosting choices fragile:
+- the API origin is baked in at build time;
+- the console URL is guessed from the checkout host;
+- the CORS lists are hard-coded in compose.
+
+Ops is the deliberate exception. It stays same-origin behind the sign-in gate.
+
+**Modules on separate servers: not today.** Full per-module services are not a sensible near-term goal. The module boundaries are clean, but:
+- every process runs all 20 modules;
+- nine modules share database transactions by design (ADR-0002);
+- the alpha's simulator mode forces a single process;
+- the shipped deploy layer assumes one host.
+
+The realistic step is **module groups**: every server links all modules but serves only a chosen subset, and all groups share one Postgres. It costs about 1.5-2 engineer-weeks once the preconditions are in, and should wait for a measured need.
+
+## 2. What already works
+
+### 2.1 Web tier
+
+| What | Evidence |
+|---|---|
+| Each app reaches the API through one configurable base URL. That covers SSE, blobs, KB files, feedback and uploads. No API host is hard-coded. | `packages/sdk/src/client.ts:178,185`; `apps/console/src/app/owletly.ts:14`; `apps/ops/src/app/owletly.ts:11`; `apps/checkout/src/main.tsx:24`; `packages/sdk/src/modules/live.ts:136`; `apps/ops/src/pages/KbPage.tsx:215` |
+| Bearer-only auth. Tokens live in memory or localStorage, fetch defaults to `same-origin`, there is no API session cookie and no refresh flow. | `packages/sdk/src/auth.ts:1-8,100-170`; `client.ts:191,206`; `httpx/middleware.go:337-367` |
+| The console already runs cross-origin in production. | `deploy/prod/web.Dockerfile:66`; `deploy/prod/caddy/Caddyfile:125-128,165-184`; `deploy/prod/compose.yml:72-73` |
+| The one cookie flow (connect consent binding) is designed for a cross-origin API. It uses SameSite=None when cross-site, takes Secure from the redirect scheme, and falls back to a confirm token. | `client.ts:217-223,268-286`; `connect/consent.go:21-40,64-118`; `middleware.go:270-276` |
+| CSP `connect-src` comes from the same variable as the client, and tests pin the meta tag and the header to each other. | `deploy/web/vite.ts:53,63-66`; `apps/console/src/csp.ts:64`; `deploy/web/headers.ts:99,120`; `deploy/web/headers.test.ts` |
+| Host-agnostic static configs for `_headers`, nginx, Caddy, Envoy and Vercel. Each has an SPA fallback and returns 404 for a missing asset. | `deploy/web/vite.ts:68-77`; `deploy/web/hosts/console/nginx.conf:34,44`; `deploy/web/validate.sh`; `kb/runbooks/web-hosting.md` §3 |
+| The POS service worker never caches the API, and its navigation fallback denies API paths. | `apps/console/vite.config.ts` (VitePWA block); `apps/console/src/pos/lib/sw.ts:43-45` |
+| The site and the demo are fully static. | `deploy/web/headers.ts:131-140`; `apps/site/src/pricing/catalog.ts:373-375`; `apps/demo/scripts/build.ts:75-81`; `apps/demo/vercel.json` |
+
+### 2.2 API edge
+
+| What | Evidence |
+|---|---|
+| CORS is configured per environment. Credentials go only to exact origins. Prod refuses `*`, localhost and non-https credential origins. Preflights are answered before auth. | `config/config.go:89,117,255-264,459-467,597-602`; `httpx/middleware.go:281-330`; `httpx/router.go:69` |
+| No absolute URL is built from Host or X-Forwarded-* headers. All links come from config (`APIBaseURL`, `PublicBaseURL`). | `identity/oauth.go:91,220-241`; `notify/service.go:590`; `pilot/decide.go:89`; `payments/settings.go:293-302`; `shield/settings.go:329-339` |
+| Request size limits are enforced inside core, not only at Caddy. | `httpx/respond.go:22-23,62,72-85`; `identity/oauth_token.go:55`; `billing/http.go:381` |
+| The live SSE stream is safe across replicas behind a load balancer. It polls, sends a 15 s keep-alive and extends its own write deadlines. | `live/stream.go:242-333`; `live/settings.go:37-39`; `httpx/middleware.go:178-198` |
+| Payment return and IPN URLs default to the API origin, not to `pay.`. | `payments/settings.go:34-35`; `config.go:727-739` |
+
+### 2.3 Modules and runtime
+
+| What | Evidence |
+|---|---|
+| No module imports another module. A grep finds no cross-schema SQL. Every cross-schema foreign key targets `platform.*` (194 point at `platform.tenants`). | ADR-0002; migration grep |
+| The ports could be turned into network calls without changing their signatures: no `pgx.Tx` in contracts, JSON-tagged DTOs, look-up at call time. | `internal/contracts/*.go`; `internal/platform/ports/ports.go:86-96` |
+| Outbox to NATS JetStream with one durable consumer per subscription and inbox dedupe. A consumer can run in any process. | `events/relay.go:330-349,392-440,604-640` |
+| The job queue is safe on many servers: SKIP LOCKED, singleton schedules, module-prefixed kinds. | `jobs/jobs.go:21-23,389-397,419-432` |
+| The api/worker role split exists, and a schema guard protects rolling deploys. | `cmd/owletly-core/main.go:38-100`; `app/app.go:186-205,252-277,370-380` |
+| Caches stay consistent across processes over NATS. Rate limits use shared Redis. | `cachesync/cachesync.go:1-10`; `cache/fallback.go:17-45` |
+| Refunds claim a row in their own transaction and then call Payments outside any transaction, so they are already safe over a network. | `sales/payments.go:362-367`; `shield/advance_payments_refunds.go:80-99` |
+| Every module mounts under its own URL prefix, so an edge can route by prefix. | `httpx/router.go:83-109`; `Caddyfile:136-159` |
+| The brain and the telephony gateway are already separate services with HTTP contracts. | `compose.yml:67-69`; `services/telephony-gateway/README.md`; `integrations/telephony/gateway.go:50-59` |
+| Kill switches, module enablement and tenant status live in the shared database and apply on every server. | `module/deps.go:72-95`; `app/deps.go` |
+
+### 2.4 Deploy
+
+| What | Evidence |
+|---|---|
+| Images are signed and pulled by prefix, so any host can run any image. | `compose.yml:38`; `.github/workflows/release.yml:6,74-76`; `deploy-alpha.yml:12-14` |
+| Every dependency of the binary is a URL from the environment. | `compose.yml:55-57,67` |
+| No user uploads sit on local disk. Exports are Postgres large objects and the KB is baked into the image. | `identity/export.go:453-466`; `services/core/Dockerfile:42,47` |
+| The voice gateway is already set up to run on its own host. | `compose.yml:129-132`; `deploy/voice/compose.voice.yml:76-98` |
+| Off-site backups and PITR go to a configurable S3-compatible endpoint. | `compose.yml:26-35,522-524` |
+
+## 3. Findings
+
+Duplicates are merged and every source id is kept.
+
+### 3.1 Blockers
+
+| Ids | Finding | Evidence | Change | Effort |
+|---|---|---|---|---|
+| MOD-2 | No process can serve only some modules. Every process mounts, schedules and consumes all 20. | `cmd/owletly-core/main.go:55` (`mods := all.Modules()`); `module/registry.go:56-66`; `httpx/router.go:83-109`; `jobs.go:600`; `relay.go:604-640`; `app.go:395-400` | Add `OWLETLY_HOST_MODULES`, keep initialising every module, and filter routes, job kinds, consumers and starters. | M |
+| MOD-1 | Nine modules share one database transaction through ambient `db.WithTx` joining: sales, stock, play, checkout, pos, live, shield, connect and books. | `db/db.go:184-196,240-252,307-311,400-411`; `sales/port.go:19-20`; `sales/confirm.go:85-93,210-284`; `checkout/public_submit.go:138,157-160`; `pos/sell.go:222-471`; `live/claims.go:582-631`; `shield/dispatch.go:304-308,566-589`; `connect/settlement.go:205,419,716` | Keep the cluster in one transaction domain, with every module linked everywhere. Remote ports would need sagas, holds or outbox postings (XL). Add a guard test that lists WithTx port calls. | XL (defer) |
+| MOD-3 | A binary built with only some modules reports the database as "ahead": /readyz fails and the worker refuses to start. | `app.go:186-213,370-375`; `migrate/migrate.go:477-512` | Avoid it with the MOD-2 design, or skip modules this binary does not embed in `SchemaAhead`. | S |
+| MOD-5, DEP-3 | Simulator mode (the alpha) forces one process with role=all. Simulator state is per process, and simulator webhooks go to loopback. | `compose.yml:263-269,285-286`; `integrations/hub.go:85-91,198-210`; `gen-secrets.sh:345-353` | Make `OWLETLY_SELF_URL` configurable and move simulator state to Postgres or Redis, or wait for live graduation. | M |
+| DEP-1 | The production compose works on one host only. Every address is a fixed Docker service name, and the data network is internal. | `compose.yml:1,55-57,67,235,777-778`; `Caddyfile:37,44`; `gate/configuration.yml:95`; `compose.sh:69-90` | Make every upstream a variable with today's value as the default, use role compose files selected by `OWLETLY_HOST_ROLES`, and bind data ports to a private interface. | L |
+| DEP-2, MOD-12 | No transport security once traffic leaves the Docker network: Postgres `sslmode=disable`, NATS and Redis without TLS, plain HTTP to the brain, an LLM with no key. | `compose.yml:55,57,67,235`; `deploy/prod/nats/nats.conf`; `deploy/ai/compose.ai.yml:45-74` | Use a WireGuard mesh (recommended) or TLS everywhere, and have `--check` refuse plaintext to a non-local host. | L |
+
+### 3.2 Major
+
+| Ids | Finding | Evidence | Change | Effort |
+|---|---|---|---|---|
+| WEB-1, EDGE-2 | **This bug affects production today.** Live-stream reconnects fail the CORS preflight because `Last-Event-ID` is not allowed. The console retries for ever without telling the user. | `httpx/middleware.go:316`; `packages/sdk/src/modules/live.ts:134`; `live/stream.go:345-347`; `live/settings.go:39`; `apps/console/src/modules/live/lib/stream.ts:182-191` | Allow `Last-Event-ID` and add a preflight test. Optionally send `?since=` when cross-origin. | S |
+| WEB-4, EDGE-3 | Core has no console or ops URL setting. Both are guessed from the checkout host by label swapping, using three different algorithms. There are up to six per-module overrides, and pilot has none. | `config.go:705-763`; `identity/oauth.go:124-137`; `identity/recovery.go:106-114`; `pilot/stoplink.go:54,118`; `pilot/decide.go:219,358`; `pilot/digest.go:287`; `connect/settings.go:26` | Add `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, with derivation as the fallback only. Default the module settings to them. | M |
+| WEB-5, EDGE-10, DEP-12 | CORS origins and public URLs are literal labels of one `OWLETLY_DOMAIN` in compose, with no override. | `compose.yml:70-73`; `web-hosting.md:224-225` | Write each as `${VAR:-derived}` and document them. | S |
+| WEB-2 | The API URL is baked into the bundle, the meta CSP and `_headers`: one build per API origin. | `apps/*/owletly.ts`; `deploy/web/vite.ts:53,63-66`; `web-hosting.md:221-223` | Add a runtime `/owletly-config.json` and deploy-time CSP substitution (`deploy/web/configure.mjs`). | M |
+| WEB-3, EDGE-4, DEP-5 | Ops works same-origin only, because `/ops` returns 404 on `api.`. Yet the reference configs and runbook §3 say to build it against `api.<domain>`. | `Caddyfile:130-146,174-177`; `web.Dockerfile:68`; `deploy/web/hosts.ts:36,61`; `web-hosting.md:136-139` vs `:195` | Declare ops same-origin-only (A-13), render its reference configs with proxy blocks, and fix the runbook. | S |
+| DEP-7 | The sign-in gate ties ops, mon and the gated console to the one Caddy host. Its storage is local SQLite. | `Caddyfile:43-48`; `gate/configuration.yml:50-52,90-108`; `compose.yml:126,179-180` | Name an "admin edge" role and document it. Moving the console to a CDN needs a founder decision on the gate. | M |
+| EDGE-1, DEP-14 | Client IP has no trusted-proxy setting. Behind a cloud load balancer it can be spoofed (bypassing rate limits and the ops CIDR list). Behind a CDN in front of Caddy, every client collapses to one IP. | `httpx/middleware.go:122-145`; `Caddyfile:36-39`; `security.md:831` | Add `OWLETLY_TRUSTED_PROXIES`, walk XFF from the right, and use Caddy `trusted_proxies` with `{client_ip}`. | M |
+| EDGE-5 | `/metrics` and `/readyz` share the public listener. Only a Caddy path rule hides them. | `app/app.go:322-336,345-351`; `Caddyfile:174-177` | Serve them on `OWLETLY_ADMIN_ADDR`. | S |
+| EDGE-6, MOD-10 | The worker role has no HTTP listener, so it has no health check and its metrics are never scraped. | `main.go:93-98`; `compose.yml:279-284`; `monitoring/victoriametrics/scrape.yml:8-13` | Start the admin listener in the worker role, and add a healthcheck and a scrape job. | S |
+| WEB-6, DEP-6 | The web apps ship inside the Caddy edge image. There are no separate static artefacts, and no API-only edge is possible. | `web.Dockerfile:54-104`; `Caddyfile:118,127,145,162`; `release.yml:74-76,111` | Publish each app's dist and host configs as release assets, and make the Caddyfile app blocks optional. | M |
+| MOD-4 | Without NATS, several processes lose events silently, because in-process delivery marks rows as published. Redis and NATS are not required. | `events/relay.go:28-31,352-381`; `config.go:425ff`; `app.go:121-129` | Require NATS and Redis for any multi-process layout. | S |
+| MOD-6 | The 15-minute job lease is shorter than 30-minute job timeouts and is never refreshed, so such jobs can run twice. | `jobs.go:64,428,587,621-627,667-680`; `identity/close.go:711,714`; `connect/open_platform.go:153`; `pulse/module.go:114` | Heartbeat `locked_at`, or use a per-kind lease. | S |
+| MOD-7 | MCP tool calls and autopilot actions call back into the process's own router. | `app.go:288-305`; `connect/mcp.go:648-670`; `connect/mcp_confirm.go:247-272`; `pilot/execute.go:74-110` | Add `OWLETLY_INTERNAL_API_URL` for targets that are not served locally. | S |
+| MOD-8 | The ops dashboard sees only its own process: health, consumers, job kinds. | `ops/overview.go:29-55,133-139,187`; `ops/overview_system.go:86-91` | Add a `platform.processes` heartbeat table that ops aggregates. | M |
+| MOD-9 | If identity or ops is left out of a process, auth and the module guard silently fall back to weaker versions. | `app/deps.go:183-207`; `ops/module.go:105-112` | Add a prod startup check on the provider ids. | S |
+| DEP-4 | The tooling allows one API container and one worker only. | `gen-secrets.sh:349-353`; `compose.yml:257-277`; `Caddyfile:36-40` | Accept api/N and worker/M, and give Caddy an upstream pool with health checks. | S |
+| DEP-8 | Monitoring sees one host. Public probes hit the local Caddy, and the heartbeat URL is hard-coded. | `scrape.yml:10-56,86-104`; `compose.yml:168-177,656,717-728`; `monitoring/heartbeat.sh:26` | Run an agent per host (remote write), add `OWLETLY_EXTERNAL_HOSTS`, and make the heartbeat URL a variable. | L |
+| DEP-9 | Backups assume every stateful volume is on one host. | `compose.yml:526-534`; `backup/backup.sh:97-104` | Run per-host restic jobs, or move gate storage to Postgres. | M |
+| DEP-10 | The brain and the LLM are wired as containers on core's network. The AI budget is a local file. | `compose.yml:67,346,357`; `compose.ai.yml:73-74,151-154` | Make `OWLETLY_BRAIN_URL` a variable, give the brain a standalone compose with TLS, and move the budget to Redis. | M |
+
+### 3.3 Minor
+
+| Ids | Finding | Evidence | Change | Effort |
+|---|---|---|---|---|
+| WEB-7 | The console and ops routers ignore `BASE_URL`, so they work only at a host root. | `apps/console/src/app/router.tsx:65`; `apps/ops/src/app/router.tsx:61` | Pass a basename from `BASE_URL`. | S |
+| WEB-8 | Cross-app links are guessed from hostname labels. | `apps/console/src/app/alpha.ts:15-16`; `apps/site/prerender/plugin.ts:28`; `play/components/IssueLink.tsx:116`; `developer/pages/Mcp.tsx:28` | Use runtime config keys. | S |
+| WEB-9 | Changing an app's origin strands per-origin state, including unsynced POS sales. | `packages/sdk/src/auth.ts`; `apps/console/vite.config.ts`; `apps/checkout/src/lib/networkNotice.ts:34` | Add an origin-change runbook section (drain POS queues first). | S |
+| WEB-10 | CORS and CSP failures surface as "check your connection". | `packages/sdk/src/client.ts:232` | Add a distinct cross-origin error and a boot health banner. | S |
+| EDGE-7 | Connect `callback_base_url` and `console_url` default to localhost, and closer falls back to the checkout or console origin. | `connect/settings.go:25-26`; `closer/meta_data_deletion.go:155-157`; `closer/meta_connect.go:320-324` | In prod, derive from `APIBaseURL` and `ConsoleBaseURL`. | S |
+| EDGE-8 | `OWLETLY_PUBLIC_API_URL` is optional in prod and falls back to the checkout host. | `config.go:449-455,729-739` | Require it in prod. | S |
+| EDGE-9 | Preflight cache is short (600 s), and `Vary: Origin` is sent only for allowed origins. | `middleware.go:297-302,317`; `billing/http.go:309,339` | Set Max-Age to 7200, always send Vary, and answer `*` for the public catalog. | S |
+| EDGE-11 | Shutdown closes the listener with no draining period. | `app.go:342-372` | Add a draining /readyz state and a delay. | S |
+| EDGE-12 | The bind cookie expiry uses `r.TLS` and the request path instead of the original attributes. | `connect/consent.go:131` | Expire it with the original attributes. | S |
+| EDGE-13 | The API must sit at the root of its own origin, and this is undocumented. | `httpx/router.go:91-114`; `connect/settings.go:25`; `config.go:449-455` | Reject a path in validation and document the rule. | S |
+| EDGE-14, DEP-16, MOD-11 | Docs are stale or overstated: rate limits, the proxy assumption, digest pinning, the ADR-0002 extraction path, who calls Ledger. | `security.md:831-832`; `deploy.md:1023-1031`; `kb/adr/0002-go-modular-monolith.md`; `overview.md:239,716` | Correct them and write ADR-0034. | S |
+| MOD-13 | The DB pool size is hard-coded, and LISTEN does not survive transaction-mode PgBouncer. | `app.go:94-97`; `relay.go:560-585`; `overview.md:721` | Add `OWLETLY_DB_MAX_CONNS` and `OWLETLY_DB_DIRECT_URL`. | S |
+| MOD-14 | Schemas cannot move to separate databases: foreign keys to `platform.tenants`, shared outbox and jobs tables. | `internal/platform/migrations/0001_platform.sql`; `events/events.go:186-190`; `jobs.go:292` | None now. | L (defer) |
+| DEP-11 | One `.env` holds every secret, so every host in a split would carry all of them. | `deploy/prod/.env.example`; `compose.sh:30-35,61,89-90` | Add `gen-secrets.sh --role`. | M |
+| DEP-13 | DNS, CAA, smoke and doctor assume one IP and one CA. | `dns.sh:20-21,94-100`; `smoke.sh:18,28`; `doctor.sh:128,140` | Add a per-name target map and a configurable CAA list. | S |
+| DEP-15 | Release and deploy run against a single host. | `.github/workflows/deploy-alpha.yml:5-14,57-72`; `deploy.sh:167` | Add `deploy.sh --role` and an ordered matrix. | M |
+
+## 4. Module dependency picture (from `ports.ProvideAs` and `ports.Get`)
+
+- **Kernel, linked everywhere:** identity (Authenticator, Workspace, API keys, sealed secrets) and ops (ModuleChecker, Incidents).
+- **Transaction cluster, one transaction domain:** sales, stock, books, play, checkout, pos, live, shield, connect.
+- **Separable with small changes:** payments, billing, notify, edu, pulse, try, closer, crm, pilot. These have no ambient-transaction coupling and talk mostly through events. pilot also needs MOD-7.
+- **Already separate services:** the brain and the telephony gateway. Across hosts they need TLS or WireGuard (MOD-12).
+
+## 5. Target topology
+
+The topology is sized for a two-person team. Each stage starts only when its trigger is met.
+
+**Stage 0, now: alpha, simulator mode, one VPS.**
+- One `owletly-core` process with `--role=all`. MOD-5 forces this.
+- Postgres, Redis, NATS and the brain on the same host.
+- The Caddy admin edge serves `api.`, `ops.`, `mon.`, `status.` and `auth.`, with the gate.
+- The site and the demo go to static hosting.
+- The console and checkout stay on the server edge while the console gate is on.
+- Work now goes only into correctness and configuration (batches 1-5), so later moves are config changes.
+
+**Stage 1, at live graduation: front end off the box, API and worker split, one database.**
+- The console and checkout go to a static host or CDN from release-built artefacts.
+- Ops stays on the admin edge permanently. It is same-origin, proxies `/ops/v1` and runs behind forward_auth (A-13).
+- `core-api` runs as N replicas and `core-worker` as M replicas. Both use the same full binary.
+- NATS and Redis are required.
+- The worker gets an admin listener.
+- Optionally, a second VPS joins over WireGuard, and the brain or LLM moves to its own host behind TLS and keys.
+- Postgres stays single.
+
+**Stage 2, on a measured trigger only: module groups.**
+- Every process links all modules. `OWLETLY_HOST_MODULES` selects what each group serves.
+- Caddy routes `/v1/<id>`, `/public/v1/<id>` and `/hooks/<id>` to each group.
+- Suggested groups:
+  - core-commerce: sales, stock, books, crm, checkout, pos, play, shield, live, connect, plus the kernel;
+  - core-channels: closer;
+  - core-money: payments, billing;
+  - core-misc: pulse, try, edu, notify, pilot.
+- All groups share one Postgres, each with a connection budget.
+
+**Not planned:** remote ports between modules, a database per module, independent per-module releases. Under ADR-0002 the transaction cluster stays together until a measured need justifies sagas.
+
+**Why this shape:** it delivers what matters (static front ends, horizontal API and worker scaling, isolation of webhook-heavy load) without distributed transactions, a service mesh or extra databases. A team of two can operate that.
+
+## 6. Plan
+
+The plan is in priority order. "Decision" marks anything that changes the architecture or costs money.
+
+| # | Batch | Ids | Effort | Decision |
+|---|---|---|---|---|
+| 1 | Fix the live-stream CORS bug (production), Max-Age and Vary | WEB-1, EDGE-2, EDGE-9 | S | No |
+| 2 | First-class URLs: `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, overridable CORS and public URLs in compose, connect and closer defaults, required `PUBLIC_API_URL` without a path | WEB-4, EDGE-3, WEB-5, EDGE-10, DEP-12, EDGE-7, EDGE-8, EDGE-13 | M | No |
+| 3 | ADR-0034 and docs: admin edge, ops same-origin, list of transaction-coupled ports, runbook and security fixes, origin-change runbook | WEB-3, EDGE-4, DEP-5, DEP-7, MOD-11, EDGE-14, DEP-16, WEB-9 | S | **Yes:** approve the ADR |
+| 4 | Multi-process safety: require NATS and Redis, job lease heartbeat, kernel-port check, DB pool settings | MOD-4, MOD-6, MOD-9, MOD-13 | S | No |
+| 5 | Load-balancer readiness: trusted proxies, admin listener (API and worker), drain on shutdown, cookie attributes | EDGE-1, DEP-14, EDGE-5, EDGE-6, MOD-10, EDGE-11, EDGE-12 | M | No |
+| 6 | Front end build-once: runtime config, CSP substitution, release artefacts, optional Caddy app blocks, basename, cross-app links, clear cross-origin errors | WEB-2, WEB-6, DEP-6, WEB-7, WEB-8, WEB-10 | M | No |
+| 7 | Move the console and checkout to a static host or CDN: DNS and CAA, external probes | DEP-7, DEP-13, WEB-9, DEP-8 | S-M | **Yes:** gate off for the console, CDN cost |
+| 8 | Shared simulator state (lifts the single-process rule) | MOD-5, DEP-3 | M | **Yes:** now, or wait for graduation |
+| 9 | Multi-host deploy layer: variable upstreams, role compose files, WireGuard or TLS, replicas, per-host monitoring and backups, per-role secrets, ordered deploys | DEP-1, DEP-2, DEP-4, DEP-8, DEP-9, DEP-10, DEP-11, DEP-15, MOD-12 | L | **Yes:** second server cost, WireGuard or TLS |
+| 10 | Module groups: `OWLETLY_HOST_MODULES`, schema-guard fix, internal API URL, process heartbeats | MOD-2, MOD-3, MOD-7, MOD-8 | M-L | **Yes:** architecture change and its trigger |
+| 11 | Per-module services: remote ports, sagas, a database per module. Add only the WithTx guard test now. | MOD-1, MOD-14 | XL | **Yes:** defer |
+
+Batches 1-6 need no founder decision. Together they take roughly 2-3 engineer-weeks. They make the front-end split a configuration task and make the backend ready to run as several processes. Batches 7-10 are each started by a founder decision and a measured trigger.
+
+## 7. Method and limits
+
+- The audit was read-only.
+- The edge auditor ran `go test ./internal/platform/httpx -run 'CORS|RealIP|ClientIP'`, which passed. Coverage there is thin: one CORS test and none on Allow-Headers.
+- The modules auditor ran `owletly modules --json`.
+- The synthesis re-checked the key evidence lines: `middleware.go:316`, `main.go:55,93-98`, `compose.yml:70-73`, `jobs.go:64`, `live.ts:134` and `web-hosting.md:134-141,195`.
+- Not covered: browser-based MCP clients (`/mcp` has no CORS of its own), and load testing of any split.
