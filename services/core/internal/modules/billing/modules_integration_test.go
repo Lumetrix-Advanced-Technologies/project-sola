@@ -382,6 +382,35 @@ func TestPublicCatalogAndQuote(t *testing.T) {
 	if q.Currency != "USD" || q.TaxMinor != 0 || q.Tax.Code != "GST_EXPORT" || q.TotalMinor != (1_900+2_500)*10 || q.MonthlyMinor != 3_667 {
 		t.Fatalf("US yearly quote %+v", q)
 	}
+	// the POST is not cacheable: plain CORS, varying by Origin like every other route
+	if rec.Header().Get("Access-Control-Allow-Origin") != "" || !strings.Contains(strings.Join(rec.Header().Values("Vary"), ","), "Origin") {
+		t.Fatalf("POST quote CORS %v", rec.Header())
+	}
+	// the cacheable GETs answer "*" to every origin and do not vary by it, so one cached copy serves all (EDGE-9)
+	for _, path := range []string{"/public/v1/billing/catalog?country=AU", "/public/v1/billing/quote?modules=closer&country=AU"} {
+		for _, origin := range []string{"", "https://shop.example", "http://localhost:5173"} {
+			var hdr []string
+			if origin != "" {
+				hdr = []string{"Origin", origin}
+			}
+			rec = h.env.Do(t, "GET", path, "", nil, hdr...)
+			testkit.Status(t, rec, 200)
+			if rec.Header().Get("Access-Control-Allow-Origin") != "*" || rec.Header().Get("Access-Control-Allow-Credentials") != "" ||
+				strings.Contains(strings.Join(rec.Header().Values("Vary"), ","), "Origin") || rec.Header().Get("Cache-Control") != "public, max-age=300" {
+				t.Fatalf("%s from %q: %v", path, origin, rec.Header())
+			}
+		}
+	}
+	// "*" is for simple GETs (the SDK's publicCatalog sends only Accept): a GET that needs a preflight is answered by
+	// the platform's CORS list, so a listed origin passes and any other gets no "*" (no OPTIONS route here; billing.md
+	// §3.11.6, hosting-topology §8)
+	for origin, want := range map[string]string{"http://localhost:5174": "http://localhost:5174", "https://shop.example": ""} {
+		rec = h.env.Do(t, "OPTIONS", "/public/v1/billing/catalog?country=AU", "", nil,
+			"Origin", origin, "Access-Control-Request-Method", "GET", "Access-Control-Request-Headers", "x-request-id")
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != want || (want != "") != (rec.Code == 204) {
+			t.Fatalf("preflight from %s: %d %v", origin, rec.Code, rec.Header())
+		}
+	}
 	rec = h.do("GET", "/public/v1/billing/quote?modules=shield&country=BD&currency=USD", "", nil)
 	testkit.Status(t, rec, 422) // country lock: Bangladesh is billed in BDT
 	rec = h.do("GET", "/public/v1/billing/quote?modules=nope", "", nil)

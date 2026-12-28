@@ -149,10 +149,10 @@ GET /ops/v1/tenants/{tid}/pos/day  module=ops mount=ops perm=ops.tenant.read ref
 GET /ops/v1/tenants/{tid}/shield/calibration  module=ops mount=ops perm=ops.tenant.read refuse=403:platform_admin_required
 GET /ops/v1/training/exports  module=ops mount=ops perm=ops.audit.read refuse=403:platform_admin_required
 POST /ops/v1/training/exports  module=ops mount=ops perm=ops.training_export.run refuse=403:platform_admin_required
-GET /public/v1/billing/catalog  module=billing mount=public
+GET /public/v1/billing/catalog  module=billing mount=public header=Access-Control-Allow-Origin:* Access-Control-Expose-Headers:X-Request-ID, Retry-After, Idempotent-Replayed, X-RateLimit-Limit, X-RateLimit-Remaining, Location
 GET /public/v1/billing/document/{token}  module=billing mount=public
 GET /public/v1/billing/pay/{token}  module=billing mount=public
-GET /public/v1/billing/quote  module=billing mount=public
+GET /public/v1/billing/quote  module=billing mount=public header=Access-Control-Allow-Origin:* Access-Control-Expose-Headers:X-Request-ID, Retry-After, Idempotent-Replayed, X-RateLimit-Limit, X-RateLimit-Remaining, Location
 POST /public/v1/billing/quote  module=billing mount=public
 GET /public/v1/billing/return/{token}  module=billing mount=public
 GET /public/v1/checkout/links/{token}  module=checkout mount=public header=Cache-Control:no-store Pragma:no-cache Referrer-Policy:no-referrer X-Content-Type-Options:nosniff

@@ -265,6 +265,50 @@ func Observe(base *slog.Logger, metrics *telemetry.Metrics) Middleware {
 // CORS
 // ---------------------------------------------------------------------------
 
+// AllowedCORSHeaders are the request headers a cross-origin preflight allows: every header the SDK, the web apps and
+// browser MCP clients send that is not on the Fetch safelist. Last-Event-ID is required: the SDK resumes a live-session
+// stream with it (packages/sdk/src/modules/live.ts), and a preflight that refuses it fails every reconnect.
+const AllowedCORSHeaders = "Authorization, Content-Type, Idempotency-Key, X-Request-ID, Last-Event-ID, MCP-Protocol-Version"
+
+// CORSPreflightMaxAge is how long, in seconds, a browser may cache a preflight answer: 7200 is Chromium's cap (Firefox
+// allows a day). Every /v1 call carries Authorization, so each distinct URL is preflighted at most this often.
+const CORSPreflightMaxAge = 7200
+
+// exposedCORSHeaders are the response headers a cross-origin caller may read.
+const exposedCORSHeaders = "X-Request-ID, Retry-After, Idempotent-Replayed, X-RateLimit-Limit, X-RateLimit-Remaining, Location"
+
+// AnyOrigin is for a public, read-only, credential-free route whose answer a shared cache may keep (billing's public
+// catalogue and GET quote, Cache-Control: public): it answers "Access-Control-Allow-Origin: *" without credentials,
+// whatever the Origin (or none, and also when no CORS origin is configured), and drops Origin from Vary, so the cached
+// copy is the same for every origin and a CDN that ignores Vary cannot serve one origin's Access-Control-Allow-Origin
+// to another (EDGE-9). It runs inside CORS and overrides it. It covers simple requests only: it wraps the route's own
+// method, so a preflight (a GET with a header outside the Fetch safelist) is still answered by CORS, which passes an
+// origin outside its list through to the router, and with no OPTIONS route the browser refuses the call. Never use it
+// on a route that reads a cookie or a bearer token.
+func AnyOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", "*")
+		h.Del("Access-Control-Allow-Credentials")
+		h.Set("Access-Control-Expose-Headers", exposedCORSHeaders)
+		if vary := h.Values("Vary"); len(vary) > 0 {
+			h.Del("Vary")
+			for _, v := range vary {
+				var keep []string
+				for _, f := range strings.Split(v, ",") {
+					if f = strings.TrimSpace(f); f != "" && !strings.EqualFold(f, "Origin") {
+						keep = append(keep, f)
+					}
+				}
+				if len(keep) > 0 {
+					h.Add("Vary", strings.Join(keep, ", "))
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // CORS answers preflight requests and sets CORS headers for allowed origins
 // (OWLETLY_CORS_ORIGINS; "*" allows any origin). Credentials are bearer tokens,
 // so Access-Control-Allow-Credentials is sent only to the exact origins listed in
@@ -274,6 +318,13 @@ func Observe(base *slog.Logger, metrics *telemetry.Metrics) Middleware {
 // path, so no request to /v1 ever carries it (connect.md §10). A credential origin
 // is an allowed origin too, and is always echoed (never "*", which browsers refuse
 // with credentials).
+//
+// Cross-origin hosting (kb/architecture/hosting-topology.md WEB-1, EDGE-2, EDGE-9; 2026-12-28): the preflight allows
+// every request header a browser client of this API sends that is not on the Fetch safelist (AllowedCORSHeaders:
+// Last-Event-ID is how the SDK resumes a live-session stream, MCP-Protocol-Version is sent by browser MCP clients), and
+// is cached for CORSPreflightMaxAge (Chromium's cap). Once CORS is configured at all, every response carries
+// "Vary: Origin" — allowed origin, other origin or none — so a shared cache in front of the API never serves one
+// origin's copy to another.
 func CORS(origins []string, credentialOrigins ...string) Middleware {
 	allowAll := false
 	allowed := map[string]bool{}
@@ -290,16 +341,19 @@ func CORS(origins []string, credentialOrigins ...string) Middleware {
 			withCreds[o] = true
 		}
 	}
+	configured := len(allowed) > 0 || len(withCreds) > 0
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := w.Header()
+			if configured {
+				h.Add("Vary", "Origin")
+			}
 			origin := r.Header.Get("Origin")
 			creds := origin != "" && withCreds[origin]
 			if origin == "" || !(allowAll || allowed[origin] || creds) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			h := w.Header()
-			h.Add("Vary", "Origin")
 			if allowAll && !creds {
 				h.Set("Access-Control-Allow-Origin", "*")
 			} else {
@@ -308,13 +362,13 @@ func CORS(origins []string, credentialOrigins ...string) Middleware {
 			if creds {
 				h.Set("Access-Control-Allow-Credentials", "true")
 			}
-			h.Set("Access-Control-Expose-Headers", "X-Request-ID, Retry-After, Idempotent-Replayed, X-RateLimit-Limit, X-RateLimit-Remaining, Location")
+			h.Set("Access-Control-Expose-Headers", exposedCORSHeaders)
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 				h.Add("Vary", "Access-Control-Request-Method")
 				h.Add("Vary", "Access-Control-Request-Headers")
 				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-ID")
-				h.Set("Access-Control-Max-Age", "600")
+				h.Set("Access-Control-Allow-Headers", AllowedCORSHeaders)
+				h.Set("Access-Control-Max-Age", strconv.Itoa(CORSPreflightMaxAge))
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}

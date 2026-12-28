@@ -223,7 +223,14 @@ Until the server is up, the site's *Tester sign-in* link (`https://app.owletly.c
   console, `OWLETLY_WEB_META=off` in the environment goes with `meta: false` in the render;
 - on the server: nothing for CORS while the host names stay `app.` and `pay.` (`deploy/prod/compose.yml` already allows them);
   a Vercel preview URL is not allowed and cannot call the API. The checkout is same-origin on the server, so on Vercel
-  every shopper request becomes cross-origin (a preflight on phones);
+  every shopper request becomes cross-origin (a preflight on phones; owletly-core lets a browser cache each preflight for
+  two hours, `Access-Control-Max-Age: 7200`, and every response carries `Vary: Origin` once CORS is configured. A
+  shared cache in front of the API that ignores `Vary` (Cloudflare does, for these answers) may cache only the routes
+  that go through `httpx.AnyOrigin`: billing's public catalogue and GET quote answer `Access-Control-Allow-Origin: *`
+  to every simple request, so one copy is right for everyone. Every other answer depends on the origin, the
+  `Cache-Control: public` OAuth metadata included (`/.well-known/oauth-authorization-server` and
+  `/.well-known/oauth-protected-resource[/mcp]` echo a listed origin, with credentials for the console's, and `*` only
+  to others): leave them, and `/v1`, out of such a cache or key it on `Origin`);
 - **a decision on the gate**: `app.` is behind the self-hosted sign-in gate (A-14), which Vercel does not have. Only
   owletly-core's own access list ([alpha §5](alpha.md#5-the-console-access-list-a-14)) would then keep others out;
 - provider webhooks on the API host (`https://api.owletly.com/hooks/…`), since `pay.` would no longer reach core.

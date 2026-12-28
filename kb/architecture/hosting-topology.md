@@ -1,6 +1,6 @@
 # Owletly: hosting topology audit (front end, back end and modules on separate servers)
 
-> Status: **Audit, read-only** · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
+> Status: **Audit; fixes in progress** (the done findings are marked **Done** and listed in §8) · Owner: Architecture · Date 2026-12-28 · Branch `chore/hosting-topology` (cut from `dev`)
 > Inputs: four area audits (web, edge, modules, deploy), merged and deduplicated here. Each finding keeps the id its auditor gave it. Where two auditors raised the same issue, both ids are listed.
 > Proposed home: `kb/architecture/hosting-topology.md`, with the decisions recorded in a new ADR-0034 "Hosting topology and module groups".
 
@@ -20,7 +20,7 @@ Severity scale:
 
 ### Short answers
 
-**Front end and back end on separate servers: yes, with fixes.** The code is already structured for it, and production already runs the merchant console cross-origin against `api.<domain>`. No blockers were found. There is one live bug: live-stream reconnects fail cross-origin (WEB-1/EDGE-2), a one-line fix. Three gaps make other hosting choices fragile:
+**Front end and back end on separate servers: yes, with fixes.** The code is already structured for it, and production already runs the merchant console cross-origin against `api.<domain>`. No blockers were found. There was one live bug: live-stream reconnects failed cross-origin (WEB-1/EDGE-2). It is fixed (§8, batch 1). Three gaps make other hosting choices fragile:
 - the API origin is baked in at build time;
 - the console URL is guessed from the checkout host;
 - the CORS lists are hard-coded in compose.
@@ -104,7 +104,7 @@ Duplicates are merged and every source id is kept.
 
 | Ids | Finding | Evidence | Change | Effort |
 |---|---|---|---|---|
-| WEB-1, EDGE-2 | **This bug affects production today.** Live-stream reconnects fail the CORS preflight because `Last-Event-ID` is not allowed. The console retries for ever without telling the user. | `httpx/middleware.go:316`; `packages/sdk/src/modules/live.ts:134`; `live/stream.go:345-347`; `live/settings.go:39`; `apps/console/src/modules/live/lib/stream.ts:182-191` | Allow `Last-Event-ID` and add a preflight test. Optionally send `?since=` when cross-origin. | S |
+| WEB-1, EDGE-2 | **Done (batch 1, 2026-12-28; §8).** **This bug affected production.** Live-stream reconnects fail the CORS preflight because `Last-Event-ID` is not allowed. The console retries for ever without telling the user. | `httpx/middleware.go:316`; `packages/sdk/src/modules/live.ts:134`; `live/stream.go:345-347`; `live/settings.go:39`; `apps/console/src/modules/live/lib/stream.ts:182-191` | Allow `Last-Event-ID` and add a preflight test. Optionally send `?since=` when cross-origin. | S |
 | WEB-4, EDGE-3 | Core has no console or ops URL setting. Both are guessed from the checkout host by label swapping, using three different algorithms. There are up to six per-module overrides, and pilot has none. | `config.go:705-763`; `identity/oauth.go:124-137`; `identity/recovery.go:106-114`; `pilot/stoplink.go:54,118`; `pilot/decide.go:219,358`; `pilot/digest.go:287`; `connect/settings.go:26` | Add `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, with derivation as the fallback only. Default the module settings to them. | M |
 | WEB-5, EDGE-10, DEP-12 | CORS origins and public URLs are literal labels of one `OWLETLY_DOMAIN` in compose, with no override. | `compose.yml:70-73`; `web-hosting.md:224-225` | Write each as `${VAR:-derived}` and document them. | S |
 | WEB-2 | The API URL is baked into the bundle, the meta CSP and `_headers`: one build per API origin. | `apps/*/owletly.ts`; `deploy/web/vite.ts:53,63-66`; `web-hosting.md:221-223` | Add a runtime `/owletly-config.json` and deploy-time CSP substitution (`deploy/web/configure.mjs`). | M |
@@ -134,7 +134,7 @@ Duplicates are merged and every source id is kept.
 | WEB-10 | CORS and CSP failures surface as "check your connection". | `packages/sdk/src/client.ts:232` | Add a distinct cross-origin error and a boot health banner. | S |
 | EDGE-7 | Connect `callback_base_url` and `console_url` default to localhost, and closer falls back to the checkout or console origin. | `connect/settings.go:25-26`; `closer/meta_data_deletion.go:155-157`; `closer/meta_connect.go:320-324` | In prod, derive from `APIBaseURL` and `ConsoleBaseURL`. | S |
 | EDGE-8 | `OWLETLY_PUBLIC_API_URL` is optional in prod and falls back to the checkout host. | `config.go:449-455,729-739` | Require it in prod. | S |
-| EDGE-9 | Preflight cache is short (600 s), and `Vary: Origin` is sent only for allowed origins. | `middleware.go:297-302,317`; `billing/http.go:309,339` | Set Max-Age to 7200, always send Vary, and answer `*` for the public catalog. | S |
+| EDGE-9 | **Done (batch 1, 2026-12-28; §8).** Preflight cache is short (600 s), and `Vary: Origin` is sent only for allowed origins. | `middleware.go:297-302,317`; `billing/http.go:309,339` | Set Max-Age to 7200, always send Vary, and answer `*` for the public catalog. | S |
 | EDGE-11 | Shutdown closes the listener with no draining period. | `app.go:342-372` | Add a draining /readyz state and a delay. | S |
 | EDGE-12 | The bind cookie expiry uses `r.TLS` and the request path instead of the original attributes. | `connect/consent.go:131` | Expire it with the original attributes. | S |
 | EDGE-13 | The API must sit at the root of its own origin, and this is undocumented. | `httpx/router.go:91-114`; `connect/settings.go:25`; `config.go:449-455` | Reject a path in validation and document the rule. | S |
@@ -193,7 +193,7 @@ The plan is in priority order. "Decision" marks anything that changes the archit
 
 | # | Batch | Ids | Effort | Decision |
 |---|---|---|---|---|
-| 1 | Fix the live-stream CORS bug (production), Max-Age and Vary | WEB-1, EDGE-2, EDGE-9 | S | No |
+| 1 | **Done (2026-12-28).** Fix the live-stream CORS bug (production), Max-Age and Vary | WEB-1, EDGE-2, EDGE-9 | S | No |
 | 2 | First-class URLs: `OWLETLY_CONSOLE_URL` and `OWLETLY_OPS_URL`, overridable CORS and public URLs in compose, connect and closer defaults, required `PUBLIC_API_URL` without a path | WEB-4, EDGE-3, WEB-5, EDGE-10, DEP-12, EDGE-7, EDGE-8, EDGE-13 | M | No |
 | 3 | ADR-0034 and docs: admin edge, ops same-origin, list of transaction-coupled ports, runbook and security fixes, origin-change runbook | WEB-3, EDGE-4, DEP-5, DEP-7, MOD-11, EDGE-14, DEP-16, WEB-9 | S | **Yes:** approve the ADR |
 | 4 | Multi-process safety: require NATS and Redis, job lease heartbeat, kernel-port check, DB pool settings | MOD-4, MOD-6, MOD-9, MOD-13 | S | No |
@@ -210,7 +210,52 @@ Batches 1-6 need no founder decision. Together they take roughly 2-3 engineer-we
 ## 7. Method and limits
 
 - The audit was read-only.
-- The edge auditor ran `go test ./internal/platform/httpx -run 'CORS|RealIP|ClientIP'`, which passed. Coverage there is thin: one CORS test and none on Allow-Headers.
+- The edge auditor ran `go test ./internal/platform/httpx -run 'CORS|RealIP|ClientIP'`, which passed. Coverage there was thin: one CORS test and none on Allow-Headers (batch 1 added three, §8).
 - The modules auditor ran `owletly modules --json`.
 - The synthesis re-checked the key evidence lines: `middleware.go:316`, `main.go:55,93-98`, `compose.yml:70-73`, `jobs.go:64`, `live.ts:134` and `web-hosting.md:134-141,195`.
 - Not covered: browser-based MCP clients (`/mcp` has no CORS of its own), and load testing of any split.
+
+## 8. Implementation log
+
+### Batch 1 (2026-12-28): live-stream CORS, preflight cache, Vary
+
+- **WEB-1, EDGE-2, done.** `httpx.CORS` (`services/core/internal/platform/httpx/middleware.go`) now allows
+  `Authorization, Content-Type, Idempotency-Key, X-Request-ID, Last-Event-ID, MCP-Protocol-Version`
+  (`AllowedCORSHeaders`). A fixed allow-list was chosen over reflecting `Access-Control-Request-Headers`: it names
+  every non-safelisted header the SDK, the web apps and browser MCP clients send, it is reviewable, and the answer does
+  not depend on the request beyond the origin. The SDK (`packages/sdk/src/modules/live.ts`) also sends the cursor as
+  `?since=` instead of the header when the API is on another origin (`isCrossOrigin`), so a reconnect preflight asks
+  for `Authorization` only; on the same origin it keeps `Last-Event-ID`. The server already read either
+  (`live/http.go`). Tests: httpx `TestCORSPreflightAllowsTheStreamCursorAndCachesForTwoHours` (preflights
+  `authorization, last-event-id`), SDK `live.test.ts` (header on the same origin, `?since=` across origins).
+- **EDGE-9, done.** `Access-Control-Max-Age` is 7200 (`CORSPreflightMaxAge`, Chromium's cap). Once any CORS origin is
+  configured, every response carries `Vary: Origin`, whether the origin is allowed, another one or absent; with no
+  origin configured nothing changes. Billing's `GET /public/v1/billing/catalog` and `GET /public/v1/billing/quote`
+  go through the new `httpx.AnyOrigin`: a simple request (no preflight) from any origin gets
+  `Access-Control-Allow-Origin: *` without credentials, and `Origin` is removed from `Vary`, so a shared cache keeps one
+  copy that is right for every caller. `AnyOrigin` wraps the GET handler only: a GET that needs a preflight (a header
+  outside the Fetch safelist) is answered by `httpx.CORS`, which passes an unlisted origin through to the router, and
+  with no OPTIONS route that origin is refused. Today's browser callers send `Accept` only (the SDK's
+  `billing.publicCatalog`; the site reads the catalogue at build time, outside a browser), pinned by `billing.test.ts`;
+  an OPTIONS answer with `*` can follow if a caller ever needs headers. The auditor's two proposals pull against each other on those routes ("always send Vary" and "the
+  cached copy is the same for every origin"); since their answer no longer depends on the origin, dropping `Origin`
+  from their `Vary` is the correct header and the one a CDN can cache well. `POST /quote` keeps the platform's CORS
+  list. Tests: httpx `TestCORSAlwaysVariesByOriginWhenConfigured`, `TestAnyOriginServesOneCopyToEveryOrigin`,
+  `TestAnyOriginAnswersStarWithoutCORSConfigured`, billing `TestPublicCatalogAndQuote` (also the preflight: a listed
+  origin passes, another gets no `*`), SDK `billing.test.ts` (the public catalogue request carries `Accept` only). The API-shape snapshot `routes.txt` changed on purpose for the two GET lines (they now
+  list the `Access-Control-Allow-Origin: *` and `Access-Control-Expose-Headers` headers).
+- Not changed, and not safe behind a cache that ignores `Vary`: the two other `Cache-Control: public, max-age=300`
+  answers, identity's `/.well-known/oauth-authorization-server` (`identity/oauth.go`) and connect's
+  `/.well-known/oauth-protected-resource[/mcp]` (`connect/oauth_resource.go`). They set `*` only when
+  `Access-Control-Allow-Origin` is still empty, so a listed origin keeps `httpx.CORS`'s per-origin answer (with
+  `Access-Control-Allow-Credentials` for the console's) and, now, `Vary: Origin`; any other origin gets `*`. Their own
+  preflights (identity's `oauthPreflight`, `*` with Max-Age 600; connect's `*` without Max-Age) also stay. Moving them
+  onto `httpx.AnyOrigin` is a candidate for a later batch; until then the runbook
+  ([web-hosting §3](../runbooks/web-hosting.md)) says to keep them out of such a cache or key it on `Origin`.
+- Defaults: no new setting. With `OWLETLY_CORS_ORIGINS` configured (as `deploy/prod/compose.yml` always does), today's
+  single-host deployment changes only by the extra `Vary` field, the longer preflight cache and the two billing GETs'
+  `*`. With no CORS origin configured at all, `httpx.CORS` still adds nothing, but `GET /public/v1/billing/catalog` and
+  `GET /public/v1/billing/quote` now answer `Access-Control-Allow-Origin: *` (and `Access-Control-Expose-Headers`),
+  where before they sent no CORS header. That is deliberate: the data is public, read-only, credential-free and rate
+  limited per IP, and a CDN-hosted pricing page or checkout must be able to read it from any origin
+  (`TestAnyOriginAnswersStarWithoutCORSConfigured`).

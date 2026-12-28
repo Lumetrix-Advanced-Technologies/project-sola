@@ -579,7 +579,13 @@ off only the owner's free-module switch is applied (owlEDU on or off). An unpaid
 
 `GET /public/v1/billing/catalog?country=&currency=` and `GET|POST /public/v1/billing/quote` (`modules`, `switch_off`,
 `country`, `currency`, `interval`, `consumer`): no credentials, rate limited per IP and kill-switched by the platform,
-`Cache-Control: public, max-age=300`. The country picks the rail and billing currency (country lock: Bangladesh is
+`Cache-Control: public, max-age=300`. The two GETs answer a simple request (no preflight) with
+`Access-Control-Allow-Origin: *` (no credentials) from every origin, also when `OWLETLY_CORS_ORIGINS` is empty, and do
+not vary by `Origin` (`httpx.AnyOrigin`, 2026-12-28, hosting-topology EDGE-9), so a CDN or shared cache in front of the
+API keeps one copy for every caller. There is no OPTIONS route: a GET that needs a preflight (a header outside the Fetch
+safelist, such as `X-Request-ID`) works only from an origin in `OWLETLY_CORS_ORIGINS`, so a browser caller sends
+`Accept` only, as the SDK's `billing.publicCatalog` does (pinned by `billing.test.ts`). The POST quote keeps the
+platform's CORS list. The country picks the rail and billing currency (country lock: Bangladesh is
 quoted in BDT only, 422 `currency_not_offered` otherwise; AU in AUD; elsewhere USD); the tax assumes a business customer
 unless `consumer=true` (a held consumer abroad is flagged `tax.held`). Both carry `status: proposal` until the founders
 approve the prices.
