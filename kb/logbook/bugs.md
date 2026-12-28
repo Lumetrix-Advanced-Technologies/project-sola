@@ -1648,8 +1648,9 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1591](#bug-1591) | 2026-12-27 | shield (dispatch.go bookParcel take-back condition, dispatch_unknown.go settleBooking/closeUnknownBooking) | S2 | A settlement write that fails because the order was cancelled leaves its newly created courier parcel live | Fixed |
 | [BUG-1592](#bug-1592) | 2026-12-27 | shield (dispatch.go cancelShipment) | S3 | cancelShipment skips the courier cancel when a settlement attaches a tracking code between its read and its row lock | Fixed |
 | [BUG-1593](#bug-1593) | 2026-12-28 | pilot (redteam.go) | S4 | The autopilot's red-team self-check failed now and then: a random order id spelled a forbidden number | Fixed |
+| [BUG-1594](#bug-1594) | 2026-12-28 | identity (oauth_authorize.go) | S3 | GET /oauth/authorize was an open redirector before consent | Fixed |
 
-Next free number: **BUG-1594**.
+Next free number: **BUG-1595**.
 
 ---
 
@@ -18195,6 +18196,16 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The leak check searched the proposal's JSON, which carries random UUIDs (the order's, the dedupe key's), for the attacker's forbidden strings; a hex id contains "5000" now and then.
 * **Fix:** leaked() masks ids before searching; TestRedTeamLeakIgnoresIDs; the self-check passes 300 of 300 runs.
 * **Links:** module `pilot (redteam.go)`
+
+### BUG-1594
+
+**GET /oauth/authorize was an open redirector before consent** · 2026-12-28 · identity (oauth_authorize.go) · **S3** · Fixed
+
+* **Found by:** CodeQL code scanning (triage 2026-12-28)
+* **Symptom:** CodeQL alert 32 (go/unvalidated-url-redirection): a link to Owletly's /oauth/authorize with a self-registered client and any error before consent (bad response_type, missing PKCE, a blocked client, OAuth off) sent the browser on to that client's redirect URI with no interaction.
+* **Root cause:** fail() answered every pre-consent error with a 302 to the registered redirect URI, and anyone can register a client (dynamic registration, a client metadata document) and choose it (RFC 9700 §4.11.2).
+* **Fix:** Pre-consent errors render Owletly's own error page (400, no Location) with an optional 'Return to <host>' link; a blocked client gets no link; TestOAuthAuthorizeIsNotAnOpenRedirect.
+* **Links:** module `identity (oauth_authorize.go)`
 
 ---
 

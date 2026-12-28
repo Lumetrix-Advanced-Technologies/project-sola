@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -148,7 +149,8 @@ func TestOAuthAuthorizationServer(t *testing.T) {
 		t.Fatalf("public client %v", reg)
 	}
 
-	// authorization endpoint: never redirects to an unregistered address; other errors go back with state and iss
+	// authorization endpoint: never redirects to an unregistered address; other errors before consent show a page
+	// with a link back (the error, state and iss on it), never an automatic redirect
 	p := newPKCE()
 	if rec := e.Do(t, "GET", "/oauth/authorize?client_id=nobody&response_type=code", "", nil); rec.Code != 400 ||
 		!strings.Contains(rec.Body.String(), "not registered") {
@@ -171,10 +173,12 @@ func TestOAuthAuthorizationServer(t *testing.T) {
 			q[k] = v
 		}
 		rec := e.Do(t, "GET", "/oauth/authorize?"+q.Encode(), "", nil)
-		loc, _ := url.Parse(rec.Header().Get("Location"))
-		if rec.Code != 302 || loc.Host != "claude.ai" || loc.Query().Get("error") != name || loc.Query().Get("state") != "s1" ||
-			loc.Query().Get("iss") != issuer {
-			t.Fatalf("%s: %d %s", name, rec.Code, loc)
+		if rec.Code != 400 || rec.Header().Get("Location") != "" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Header().Get("Location"))
+		}
+		back, _ := url.Parse(oauthPageLink(t, rec.Body.String()))
+		if back.Host != "claude.ai" || back.Query().Get("error") != name || back.Query().Get("state") != "s1" || back.Query().Get("iss") != issuer {
+			t.Fatalf("%s: link back %s", name, back)
 		}
 	}
 
@@ -366,8 +370,9 @@ func TestOAuthAuthorizationServer(t *testing.T) {
 	}
 	q = url.Values{"response_type": {"code"}, "client_id": {client}, "redirect_uri": {claudeCallback}, "code_challenge": {p.challenge},
 		"code_challenge_method": {"S256"}}
-	if loc, _ := url.Parse(e.Do(t, "GET", "/oauth/authorize?"+q.Encode(), "", nil).Header().Get("Location")); loc.Query().Get("error") != "access_denied" {
-		t.Fatalf("blocked client authorize %s", loc)
+	if rec := e.Do(t, "GET", "/oauth/authorize?"+q.Encode(), "", nil); rec.Code != 400 || rec.Header().Get("Location") != "" ||
+		!strings.Contains(rec.Body.String(), "blocked") || strings.Contains(rec.Body.String(), "claude.ai") {
+		t.Fatalf("blocked client authorize %d %s %s", rec.Code, rec.Header().Get("Location"), rec.Body)
 	}
 	clients, err := invoke(t, e.Env, identity.ActionOAuthClients, map[string]any{})
 	if err != nil || len(clients["clients"].([]any)) != 2 {
@@ -379,6 +384,70 @@ func TestOAuthAuthorizationServer(t *testing.T) {
 		if !auditHas(t, e.Env, a) {
 			t.Fatalf("not audited: %s", a)
 		}
+	}
+}
+
+// oauthPageLink is the href of the error page's "Return to" link, HTML-unescaped.
+func oauthPageLink(t *testing.T, body string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(body, `<a href="`)
+	if !ok {
+		t.Fatalf("no link back on the page: %s", body)
+	}
+	href, _, _ := strings.Cut(rest, `"`)
+	return html.UnescapeString(href)
+}
+
+// CodeQL go/unvalidated-url-redirection (alert 32): anyone may register a client and so pick its redirect URI;
+// GET /oauth/authorize must never send a browser there by itself before consent (RFC 9700 §4.11.2), or every
+// Owletly link becomes an open redirect. A blocked client gets no link back at all.
+func TestOAuthAuthorizeIsNotAnOpenRedirect(t *testing.T) {
+	e := newOAuthEnv(t)
+	evil := "https://evil.example/cb"
+	client := e.register(map[string]any{"redirect_uris": []string{evil}, "token_endpoint_auth_method": "none"})["client_id"].(string)
+	p := newPKCE()
+	ok := url.Values{"response_type": {"code"}, "client_id": {client}, "redirect_uri": {evil}, "code_challenge": {p.challenge},
+		"code_challenge_method": {"S256"}}
+	cases := map[string]url.Values{
+		"bad response_type": {"response_type": {"token"}},
+		"no PKCE":           {"code_challenge": nil, "code_challenge_method": nil},
+		"no redirect_uri":   {"redirect_uri": nil, "response_type": {"x"}}, // the client's only URI is used
+	}
+	for name, change := range cases {
+		q := url.Values{}
+		for k, v := range ok {
+			q[k] = v
+		}
+		for k, v := range change {
+			if v == nil {
+				q.Del(k)
+			} else {
+				q[k] = v
+			}
+		}
+		rec := e.Do(t, "GET", "/oauth/authorize?"+q.Encode(), "", nil)
+		if rec.Code != 400 || rec.Header().Get("Location") != "" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("%s: %d Location=%q", name, rec.Code, rec.Header().Get("Location"))
+		}
+		if !strings.Contains(rec.Body.String(), "evil.example") { // the host is named, so the person can judge it
+			t.Fatalf("%s: the page does not name where the link goes: %s", name, rec.Body)
+		}
+	}
+
+	// OAuth switched off: no redirect either
+	must.NoErr(t, e.Deps.Flags.Set(context.Background(), nil, identity.FlagOAuth, false, "test"))
+	if rec := e.Do(t, "GET", "/oauth/authorize?"+ok.Encode(), "", nil); rec.Code != 400 || rec.Header().Get("Location") != "" {
+		t.Fatalf("oauth off: %d Location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	must.NoErr(t, e.Deps.Flags.Set(context.Background(), nil, identity.FlagOAuth, true, "test"))
+
+	// a blocked client: a page, no redirect and no link to its address
+	if _, err := invoke(t, e.Env, identity.ActionOAuthBlockClient, map[string]any{"client_id": client, "reason": "phishing"}); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.Do(t, "GET", "/oauth/authorize?"+ok.Encode(), "", nil)
+	if rec.Code != 400 || rec.Header().Get("Location") != "" || strings.Contains(rec.Body.String(), "evil.example") {
+		t.Fatalf("blocked: %d Location=%q %s", rec.Code, rec.Header().Get("Location"), rec.Body)
 	}
 }
 

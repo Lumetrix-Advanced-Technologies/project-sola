@@ -244,25 +244,44 @@ func (s *service) serveASMetadata(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(md)
 }
 
-// oauthPage is the small page the authorization endpoint shows when it must not redirect (an unknown client or a
-// redirect URI that is not registered: RFC 6749 §4.1.2.1).
+// oauthPage is the small page the authorization endpoint shows instead of redirecting: an unknown client or a
+// redirect URI that is not registered (RFC 6749 §4.1.2.1), and every other error before the consent screen, because
+// a self-registered client's redirect URI is not one Owletly trusts (RFC 9700 §4.11.2). Back, when set, is a plain
+// link to the application's own address with the error on it; the person chooses whether to follow it.
 var oauthPage = template.Must(template.New("o").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Owletly</title></head>
 <body style="font-family:-apple-system,'Segoe UI',Roboto,'Noto Sans Bengali',Arial,sans-serif;background:#F3F8F7;color:#0E2E32;padding:32px">
 <main style="max-width:480px;margin:auto;background:#fff;border-radius:12px;padding:28px">
 <h1 style="font-size:20px">This sign-in link does not work</h1>
-<p>{{.}}</p>
+<p>{{.Message}}</p>
 <p>Start connecting your AI assistant again from the assistant itself.</p>
+{{- if .Back}}
+<p style="font-size:14px">The application asked to return to <strong>{{.BackHost}}</strong>, an address Owletly has not checked.
+<a href="{{.Back}}" rel="noopener noreferrer">Return to {{.BackHost}}</a> only if you started this connection yourself.</p>
+{{- end}}
 <p style="font-size:13px;color:#415F62">Lumetrix · Owletly team</p>
 </main></body></html>`))
 
-func writeOAuthPage(w http.ResponseWriter, msg string) {
+type oauthPageData struct {
+	Message  string
+	Back     string
+	BackHost string
+}
+
+func writeOAuthPage(w http.ResponseWriter, msg string) { writeOAuthErrorPage(w, msg, "", "") }
+
+// writeOAuthErrorPage answers 400 with the page and never a Location header; back (with its host shown) is offered
+// as a link only.
+func writeOAuthErrorPage(w http.ResponseWriter, msg, back, backHost string) {
+	if backHost == "" {
+		back = ""
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 	w.WriteHeader(http.StatusBadRequest)
-	_ = oauthPage.Execute(w, msg)
+	_ = oauthPage.Execute(w, oauthPageData{Message: msg, Back: back, BackHost: backHost})
 }
 
 // --- jobs and actions -----------------------------------------------------------------------------------------------
