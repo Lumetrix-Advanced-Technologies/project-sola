@@ -107,11 +107,21 @@ func (s *service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := q.Get("state")
+	// fail never sends the browser on by itself. Anyone can register a client (dynamic registration, a metadata
+	// document) and so choose its redirect URIs: an automatic redirect here would make Owletly an open redirector
+	// for any link an attacker sends (RFC 9700 §4.11.2: redirect automatically only to a redirect URI the server
+	// trusts). The page names the error and offers a plain link back to the application's address, shown by host,
+	// so the person decides; the error parameters ride on that link as RFC 6749 §4.1.2.1 has them.
 	fail := func(code, desc string) {
-		http.Redirect(w, r, s.authRedirect(redirect, map[string]string{"error": code, "error_description": desc}, state), http.StatusFound)
+		back := s.authRedirect(redirect, map[string]string{"error": code, "error_description": desc}, state)
+		host := ""
+		if u, err := url.Parse(redirect); err == nil {
+			host = u.Host
+		}
+		writeOAuthErrorPage(w, "The application's request could not be accepted: "+desc+".", back, host)
 	}
-	if c.Blocked {
-		fail("access_denied", "this application has been blocked by Owletly")
+	if c.Blocked { // a blocked client gets no way back to its own address, not even a link
+		writeOAuthPage(w, "Owletly has blocked the application asking for access.")
 		return
 	}
 	if !s.oauthOn(ctx, uuid.Nil) {
@@ -140,7 +150,7 @@ func (s *service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := auth.GenerateOAuthToken("req_")
 	if err != nil {
-		fail("server_error", "try again")
+		fail("server_error", "Owletly could not start the sign-in; try again")
 		return
 	}
 	p := pendingAuth{ID: id.Secret, ClientID: c.ClientID, RedirectURI: redirect, State: truncate(state, 500), CodeChallenge: q.Get("code_challenge"),
